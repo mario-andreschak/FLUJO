@@ -101,7 +101,7 @@ export async function saveTask(page) {
   await openTab(page, /^(Tasks|Aufgaben)$/);
   await page.getByRole('button', { name: /^(New task|Neue Aufgabe)$/ }).click();
   await page.getByRole('textbox', { name: /^(What is to be done\?|Was ist zu tun\?)/ }).fill('Journey saved receipt');
-  await page.getByRole('textbox', { name: /^(Details|Einzelheiten)$/ }).fill('JOURNEY_TASK: obtain one receipt from the granted local App, then finish.');
+  await page.getByRole('textbox', { name: 'Details' }).fill('JOURNEY_TASK: obtain one receipt from the granted local App, then finish.');
   await page.getByRole('button', { name: /^(Add task|Aufgabe hinzufügen)$/ }).click();
   const next = page.getByRole('textbox', { name: /^(Next step|Nächster Schritt)$/ });
   await next.fill('Call the receipt App with JOURNEY_TASK.');

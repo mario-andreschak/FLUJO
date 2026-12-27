@@ -7,7 +7,6 @@ import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { flowService } from '@/frontend/services/flow';
-import { useLastSetup } from '@/frontend/chat/setup/lastSetup';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 import type { Agents } from '../page/useAutomationNames';
 import NotRead from '../start/NotRead';
@@ -49,12 +48,11 @@ export function useWorkerChoices({ ais = NOBODY, flows = NOBODY, withMemory = NO
   ], [ais, flows, withMemory]);
 }
 
-/** Who does the work of a new automation until somebody else is chosen: who answered last, or the first agent, or the first AI. */
-export function useFirstWorker(choices: readonly WorkerChoice[], { isLooking }: Agents): WorkerChoice | undefined {
-  const { answerer } = useLastSetup();
+/** Who does the work of a new automation until somebody else is chosen: who answers a new chat, or the first agent, or the first AI. */
+export function firstWorker(choices: readonly WorkerChoice[], { isLooking }: Agents, usualId: string | undefined): WorkerChoice | undefined {
   if (isLooking) return undefined;
   const ready = choices.filter(({ isOff }) => !isOff);
-  return ready.find(({ id }) => id === answerer?.id) ?? ready.find(({ kind }) => kind === 'agent') ?? ready[0];
+  return ready.find(({ id }) => id === usualId) ?? ready.find(({ kind }) => kind === 'agent') ?? ready[0];
 }
 
 const NOBODY: readonly never[] = [];

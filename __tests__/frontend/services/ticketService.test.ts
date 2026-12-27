@@ -140,7 +140,7 @@ describe('ticketService', () => {
   });
 
   it('encodes ids in single-ticket routes', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(undefined));
+    fetchMock.mockResolvedValue(jsonResponse({ success: true }));
 
     await ticketService.deleteTicket('a/b');
 

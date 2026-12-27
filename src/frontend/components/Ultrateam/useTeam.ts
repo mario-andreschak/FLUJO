@@ -5,11 +5,11 @@ import { useInterval } from '@/frontend/hooks/timing';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { serverNow } from '@/frontend/services/serverClock';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
-import type { FleetMachineView } from '@/shared/types/fleet';
+import type { FleetErrorCode, FleetMachineView } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
-import { actOnTeam, readEventsPage, readLinkedMachines, readTeam, UltrateamRequestError, type TeamMachine, type TeamPlace, type TeamRead } from './api';
+import { actOnTeam, readEventsPage, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace, type TeamRead } from './api';
 import { messagesOf, type MessageEvent } from './replay';
-import { errorText } from './teamText';
+import { reasonOf, reasonText, RequestError } from '@/frontend/utils/request';
 
 const WORKING_REFRESH_MS = 3_000;
 const RESTING_REFRESH_MS = 30_000;
@@ -61,7 +61,7 @@ function useTeamMessages(teamId: string, place: TeamPlace, status: UltrateamView
       }
       return true;
     } catch (error) {
-      if (turn === reading.current) setState((current) => ({ ...current, problem: errorText(error) }));
+      if (turn === reading.current) setState((current) => ({ ...current, problem: reasonOf(error) }));
       return false;
     }
   }, [teamId, place]);
@@ -99,14 +99,14 @@ function useLinkedMachines() {
     let isCurrent = true;
     void Promise.resolve().then(() => readLinkedMachines()).then(
       ({ thisMachineId, machines }) => { if (isCurrent) setLinked({ thisMachineId, list: machines, problem: null }); },
-      (error) => { if (isCurrent) setLinked({ list: [], problem: errorText(error) }); },
+      (error) => { if (isCurrent) setLinked({ list: [], problem: reasonOf(error) }); },
     );
     return () => { isCurrent = false; };
   }, []);
   return linked;
 }
 
-const isMachineAway = (error: unknown) => error instanceof UltrateamRequestError && isAway(error.code);
+const isMachineAway = (error: unknown) => error instanceof RequestError && isAway(error.code as FleetErrorCode);
 
 /** One AI team (#1870) as it is now, its messages, and what a person can change about it. */
 export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: string; workspace?: string; machineId?: string; onChanged?: (team: UltrateamView) => void }) {
@@ -122,7 +122,7 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
 
   const load = useCallback(() => Promise.resolve().then(() => readTeam(teamId, place)).then(
     (next) => { setRead({ of: teamId, answer: next, at: serverNow() }); setReadProblem(null); return true; },
-    (error) => { setReadProblem({ text: errorText(error), isAway: isMachineAway(error) }); return false; },
+    (error) => { setReadProblem({ text: reasonOf(error), isAway: isMachineAway(error) }); return false; },
   ), [teamId, place]);
   useTeamChanges(teamId, place, team?.status, load);
   const { messages, problem: historyProblem } = useTeamMessages(teamId, place, team?.status);
@@ -136,14 +136,12 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
       setRead((now) => ({ of: teamId, at: serverNow(), answer: { ...(now?.of === teamId ? now.answer : {}), team: changed } }));
       onChanged?.(changed);
       if (action.action === 'resume' && changed.status === 'stopped') {
-        setActionProblem(t('ultrateam.action.staysStopped'));
+        setActionProblem(reasonText(t('ultrateam.action.staysStopped')));
         return false;
       }
       return { task };
     } catch (error) {
-      setActionProblem(isMachineAway(error)
-        ? t('fleet.away', { machine: machines.teamMachineName })
-        : t('ultrateam.action.failed', { error: errorText(error) }));
+      setActionProblem(isMachineAway(error) ? reasonText(t('fleet.away', { machine: machines.teamMachineName })) : reasonOf(error));
       return false;
     } finally { setIsBusy(false); }
   }, [teamId, place, onChanged, machines.teamMachineName, t]);
@@ -154,7 +152,7 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
     machines,
     machinesProblem: linked.problem ?? (machineId ? answer?.machinesProblem ?? null : null),
     /** The team's machine does not answer: when it was read last, if ever, and what exactly went wrong. */
-    away: readProblem?.isAway ? { since: read?.of === teamId ? read.at : undefined, details: readProblem.text } : undefined,
+    away: readProblem?.isAway ? { since: read?.of === teamId ? read.at : undefined, details: readProblem.text.trim() } : undefined,
     readProblem: readProblem?.text,
     historyProblem,
     actionProblem,

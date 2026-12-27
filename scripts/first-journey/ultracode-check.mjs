@@ -117,8 +117,8 @@ function startStub() {
 }
 
 const seeText = (page, value, timeout = WAIT) => page.getByText(value).filter({ visible: true }).first().waitFor({ timeout });
-const openWorkflow = (page, name) => showEverything(page, `Workflow: ${name}`);
-const plan = (page) => question(page, 'Start this workflow with several helpers?');
+const openWorkflow = (page, name) => showEverything(page, `Job: ${name}`);
+const plan = (page) => question(page, 'Let several helpers do this job?');
 
 async function postJson(baseUrl, route, body) {
   const response = await fetch(routeUrl(baseUrl, route), {
@@ -234,12 +234,12 @@ export const STAGES = [
       await panel.getByText('Saved. Type /slow-checks', { exact: false }).waitFor({ timeout: WAIT });
       await closeDetails(page);
       await sendMessage(page, '/workflows');
-      await seeText(page, 'Workflows of this chat');
+      await seeText(page, 'Jobs with many helpers in this chat');
       await seeText(page, `${FIRST_WORKFLOW}: finished`);
       await sendMessage(page, '/ultracode on');
       await seeText(page, 'Ultracode is on for this chat.');
       await sendMessage(page, '/status');
-      await seeText(page, 'Ultracode is on: the AI may run workflows with many helpers.');
+      await seeText(page, 'Ultracode is on: the AI may let many helpers work.');
       await page.reload();
       await settle(page);
       await sendMessage(page, '/slow-checks go');

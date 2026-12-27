@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import groupBy from 'lodash/groupBy';
+import orderBy from 'lodash/orderBy';
+import uniqBy from 'lodash/uniqBy';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { flowService } from '@/frontend/services/flow';
@@ -8,6 +11,7 @@ import { readJsonEventStream } from '@/frontend/utils/jsonEventReader';
 import { magicLinkPath, type MagicLinkKind } from '@/frontend/utils/magicLink';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { fitTo } from '@/shared/utils/searchWords';
 import type { AppPart, AppParts, ReferenceFileMatches } from '@/shared/types/referenceSearch';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { wordsForAddress } from '../store';
@@ -34,7 +38,30 @@ const linkTo = (kind: MagicLinkKind, name: string, id: string) =>
 /** Says what it finds, the best so far, until it is through or `signal` breaks it off. */
 type Look = (query: string, onFound: (items: Mentionable[]) => void, signal: AbortSignal) => Promise<void>;
 
-const knownIn = (chatId: string | undefined): Look => async (_query, onFound, signal) => {
+const plain = (path: string) => path.replaceAll('\\', '/');
+/** Windows does not tell small letters from capital ones. */
+const keyOf = (path: string) => /^[a-z]:/i.test(path) ? path.toLowerCase() : path;
+
+/** A file, as the AI finds it: by its path in the folder of the chat. */
+function fileAt(folder: string | undefined, path: string, end = ''): Mentionable {
+  const whole = plain(path);
+  const root = folder && plain(folder).replace(/\/*$/, '/');
+  const shown = `${root && keyOf(whole).startsWith(keyOf(root)) ? whole.slice(root.length) : whole}${end}`;
+  const [name] = /[^/]*\/?$/.exec(shown)!;
+  return { kind: 'file', id: keyOf(whole), name, note: shown, words: `\`${shown}\`` };
+}
+
+/** What an app read from a file of this computer is that file. */
+function fileOfResource(uri: string): string | undefined {
+  if (!/^file:/i.test(uri) || !URL.canParse(uri)) return undefined;
+  try {
+    return decodeURIComponent(new URL(uri).pathname).replace(/^\/(?=[a-z]:)/i, '');
+  } catch {
+    return undefined;
+  }
+}
+
+const knownIn = (chatId: string | undefined, folder: string | undefined): Look => async (_query, onFound, signal) => {
   const [flows, personas, servers] = await Promise.all([
     flowService.loadFlows().catch(() => []),
     personasService.list().catch(() => []),
@@ -57,29 +84,27 @@ const knownIn = (chatId: string | undefined): Look => async (_query, onFound, si
   const response = await fetch(`/api/reference-search/apps${chatId === undefined ? '' : `?conversationId=${encodeURIComponent(chatId)}`}`, { signal });
   if (!response.ok) return;
   await readJsonEventStream<AppParts>(response, ({ app, parts }) => {
-    items.push(...parts.map(({ kind, id, name, about }): Mentionable => ({
-      kind, id: `${app}:${id}`, name, note: [shownServerName(apps, app), about].filter(Boolean).join(' · '),
-      words: wordsForAddress(name, withWorkspaceUrl(magicLinkPath({ kind: 'mcp-server', id: app, extra: { [kind]: id } }))),
-      app: { server: app, ...(kind === 'tool' ? { tool: id } : {}) },
-    })));
+    items.push(...parts.map(({ kind, id, name, about }): Mentionable => {
+      const file = kind === 'resource' ? fileOfResource(id) : undefined;
+      if (file !== undefined) return { ...fileAt(folder, file), app: { server: app } };
+      return {
+        kind, id: `${app}:${id}`, name, note: [shownServerName(apps, app), about].filter(Boolean).join(' · '),
+        words: wordsForAddress(name, withWorkspaceUrl(magicLinkPath({ kind: 'mcp-server', id: app, extra: { [kind]: id } }))),
+        app: { server: app, ...(kind === 'tool' ? { tool: id } : {}) },
+      };
+    }));
     onFound([...items]);
   });
 };
-
-function pathIn(folder: string, path: string): string {
-  const inside = path.startsWith(folder) ? path.slice(folder.length).replace(/^[\\/]+/, '') : path;
-  return inside.replaceAll('\\', '/');
-}
 
 const filesIn = (folder: string | undefined): Look => async (query, onFound, signal) => {
   if (!query || !folder) return;
   const address = new URLSearchParams({ q: query, roots: JSON.stringify([folder]) });
   const response = await fetch(`/api/reference-search/files?${address}`, { signal });
   if (!response.ok) return;
-  await readJsonEventStream<ReferenceFileMatches>(response, ({ items }) => onFound(items.map(({ path, isDirectory }) => {
-    const name = `${pathIn(folder, path)}${isDirectory ? '/' : ''}`;
-    return { kind: 'file', id: path, name, words: `\`${name}\`` };
-  })));
+  await readJsonEventStream<ReferenceFileMatches>(response, ({ items }) => onFound(
+    items.map(({ path, isDirectory }) => fileAt(folder, path, isDirectory ? '/' : '')),
+  ));
 };
 
 interface Found {
@@ -108,18 +133,16 @@ function useFound(query: string | undefined, look: Look): Found | undefined {
   return found;
 }
 
-/** Names that begin with what was typed come first, then those that have it somewhere, then those it says something about. */
-function closest(query: string, items: readonly Mentionable[]): Mentionable[] {
-  const typed = query.trim().toLocaleLowerCase();
-  const distance = ({ name }: Mentionable) => {
-    const at = name.toLocaleLowerCase().indexOf(typed);
-    return at === 0 ? 0 : at > 0 ? 1 : 2;
-  };
-  return items
-    .filter(({ name, note }) => isFound(query, name, note))
-    .map(item => ({ item, far: distance(item) }))
-    .sort((one, other) => one.far - other.far)
-    .map(({ item }) => item);
+/** What the name fits best, whatever it is. Of the same fit files come first, the shortest name before the others. */
+function closest(typed: string, items: readonly Mentionable[]): Mentionable[] {
+  const isPath = typed.includes('/');
+  const fitOf = fitTo(typed);
+  const fits = items.flatMap(item => {
+    const isFile = item.kind === 'file';
+    const fit = fitOf(isPath && isFile ? item.note! : item.name, item.note);
+    return fit === undefined ? [] : [{ item, fit, isFile, length: isFile ? item.name.length : 0 }];
+  });
+  return orderBy(fits, ['fit', 'isFile', 'length'], ['asc', 'desc', 'asc']).map(({ item }) => item);
 }
 
 const nothing: { items: Mentionable[]; isSearching: boolean } = { items: [], isSearching: false };
@@ -138,7 +161,7 @@ export function useMentions(search: Search | undefined, { chatId, folder }: { ch
   const isOpen = query !== undefined;
   const asked = useDebouncedValue(query?.trim(), 120);
 
-  const lookForKnown = useMemo(() => knownIn(chatId), [chatId]);
+  const lookForKnown = useMemo(() => knownIn(chatId, folder), [chatId, folder]);
   const lookForFiles = useMemo(() => filesIn(folder), [folder]);
   const lookForChats = useCallback<Look>(async (title, onFound) => {
     const rows = await findChats(title);
@@ -154,12 +177,14 @@ export function useMentions(search: Search | undefined, { chatId, folder }: { ch
   const variables = Object.keys(globalEnvVars).map((name): Mentionable => ({
     kind: 'variable', id: name, name, words: `\`\${global:${name}}\``,
   }));
-  const near = closest(query, [...known?.items ?? [], ...typed ? variables : []]);
-  const ofKind = (kind: Mentionable['kind']) => near.filter(item => item.kind === kind).slice(0, shownPerKind);
-  const parts = typed ? [...ofKind('tool'), ...ofKind('resource'), ...ofKind('variable')] : [];
+  const [files, chats] = found.map(one => one?.items ?? []);
+  const named = known?.items ?? [];
+  const all = typed ? [...files, ...named, ...variables, ...chats] : [...named.filter(({ kind }) => kind === 'agent' || kind === 'app'), ...chats];
+  const near = closest(typed, uniqBy(all, ({ kind, id }) => `${kind}:${id}`));
   const isAsked = (one: Found | undefined) => one?.query === typed;
-  const others = found.flatMap(one => one?.items.filter(({ name }) => isAsked(one) || isFound(query, name)) ?? []);
-  const items = [...ofKind('agent'), ...ofKind('app'), ...parts, ...others];
+  const { file = [], ...others } = groupBy(near, 'kind');
+  const shown = new Set([...file, ...Object.values(others).flatMap(ofOneKind => ofOneKind.slice(0, shownPerKind))]);
+  const items = near.filter(item => shown.has(item));
   const isSearching = !known?.isThrough || !found.every(one => isAsked(one) && one?.isThrough);
   if (typed && !items.length && !isSearching) setNoName({ ...search, folder });
   return { items, isSearching };

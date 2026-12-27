@@ -54,7 +54,7 @@ afterEach(() => { global.fetch = savedFetch; jest.restoreAllMocks(); });
 test('renders sign-in before protected workspace/bootstrap providers', async () => {
   serve(OWNER_NEEDED);
   render(<AppWrapper><OwnerLoginPage /></AppWrapper>);
-  expect(await screen.findByLabelText(/^Owner credential/)).toBeInTheDocument();
+  expect(await screen.findByLabelText(/^Access code of the owner/)).toBeInTheDocument();
   expect(WorkspaceBootstrap).not.toHaveBeenCalled();
 });
 
@@ -83,7 +83,7 @@ test('exchanges a transient credential, clears it and goes on without browser st
   const posts = serve(OWNER_NEEDED, () => new Promise((resolve) => { done = resolve; }));
   const store = jest.spyOn(Storage.prototype, 'setItem');
   render(<OwnerLoginPage />);
-  await type(/^Owner credential/, 'synthetic-owner-bearer');
+  await type(/^Access code of the owner/, 'synthetic-owner-bearer');
   signIn();
   const busy = await screen.findByRole('button', { name: /Signing in/ });
   fireEvent.submit(busy.closest('form')!);
@@ -94,16 +94,16 @@ test('exchanges a transient credential, clears it and goes on without browser st
 });
 
 test.each([
-  [401, 'invalid, expired or revoked'],
-  [403, 'not authorized'],
-  [503, 'unavailable'],
+  [401, 'wrong, too old or was taken back'],
+  [403, 'does not count here'],
+  [503, 'does not work right now'],
 ])('says why the owner does not get in (%s), without server diagnostics or the credential', async (status, words) => {
   serve(OWNER_NEEDED, () => answer(status, { error: 'synthetic-private-path-or-secret' }));
   render(<OwnerLoginPage />);
-  await type(/^Owner credential/, 'invalid-private-bearer');
+  await type(/^Access code of the owner/, 'invalid-private-bearer');
   signIn();
   expect(await screen.findByRole('alert')).toHaveTextContent(words);
-  expect(screen.getByLabelText(/^Owner credential/)).toHaveValue('');
+  expect(screen.getByLabelText(/^Access code of the owner/)).toHaveValue('');
   expect(screen.queryByText(/synthetic-private/)).not.toBeInTheDocument();
 });
 
@@ -122,7 +122,7 @@ test('a person who leaves the page while it signs in is not taken along', async 
 });
 
 test.each([
-  ['an owner', OWNER_NEEDED, /^Owner credential/, () => OWNER_NEEDED],
+  ['an owner', OWNER_NEEDED, /^Access code of the owner/, () => OWNER_NEEDED],
   ['a person', PERSON_NEEDED, /^Password/, () => answer(200, { mode: 'on', user: null })],
 ])('says to %s that the browser did not keep the sign-in, and lets them try again', async (_who, before, field, whoIsIt) => {
   global.fetch = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) => (
@@ -141,8 +141,8 @@ describe('people with accounts of their own (#574)', () => {
     const posts = serve(PERSON_NEEDED, () => answer(200, { user: { id: 'u_1' } }));
     render(<OwnerLoginPage />);
     expect(await screen.findByRole('heading', { name: 'Sign in to FLUJO' })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/^Owner credential/)).not.toBeInTheDocument();
-    expect(screen.queryByText('Pair the first owner')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Access code of the owner/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Set up the first owner')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
     await type(/^Name/, 'ada');
     await type(/^Password/, 'a long enough test password');

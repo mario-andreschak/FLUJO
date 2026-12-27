@@ -1,3 +1,4 @@
+import { isProblemCode } from '@/shared/problemCodes';
 import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
 import type { Translator } from '@/frontend/i18n/core';
 import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
@@ -97,6 +98,7 @@ export function asProblem(value: unknown): FleetProblem | null {
     ...(typeof value.detail === 'string' ? { detail: value.detail } : {}),
     ...(typeof value.action === 'string' ? { action: value.action } : {}),
     ...(typeof value.href === 'string' ? { href: value.href } : {}),
+    ...(isRecord(value.refusal) && isProblemCode(value.refusal.code) ? { refusal: value.refusal as FleetProblem['refusal'] } : {}),
   };
 }
 
@@ -126,8 +128,7 @@ export function problemFromAnswer(status: number, body: unknown, text: string, t
     : isRecord(body) && isRecord(body.error) && typeof body.error.message === 'string' ? body.error.message
       : text.trim().slice(0, 400) || undefined;
   if (status === 404) return made('INTERNAL', t('fleet.problem.missing'), { detail: words, action: t('fleet.problem.missingAction') });
-  if (isRecord(body) && body.code === 'ADMIN_REQUIRED') return made('SCOPE_DENIED', t('refused.admin'));
-  if (isRecord(body) && body.code === 'COMPUTER_UNKNOWN') return made('SCOPE_DENIED', t('refused.computerUnknown'));
+  if (isRecord(body) && (body.code === 'ADMIN_REQUIRED' || body.code === 'COMPUTER_UNKNOWN')) return made('SCOPE_DENIED', t(`problem.${body.code}`));
   if (status === 403) return made('SCOPE_DENIED', t('fleet.problem.ownerOnly'), { detail: words, action: t('fleet.problem.ownerOnlyAction') });
   if (status === 423) return made('INTERNAL', t('fleet.problem.locked'), { detail: words, action: t('fleet.problem.lockedAction') });
   return made('INTERNAL', t('fleet.problem.http', { status }), { detail: words, action: t('fleet.problem.tryAgainAction') });

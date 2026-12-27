@@ -3,6 +3,7 @@
 import { useMemo, type KeyboardEvent } from 'react';
 import { ButtonRow, Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { bringIntoView } from '@/frontend/utils/bringIntoView';
 import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { sourceOf } from '@/shared/types/chatPage';
@@ -51,7 +52,7 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
     event.preventDefault();
   };
   return (
-    <div className={styles.editor}>
+    <div ref={bringIntoView} className={styles.editor}>
       <Field
         autoFocus
         multiline

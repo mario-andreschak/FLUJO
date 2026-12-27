@@ -15,10 +15,7 @@ import styles from './Start.module.css';
 export function AboutMeeting() {
   const { t } = useI18n();
   const { addDraftFiles, changeDraft, readDraftFile, removeDraftFile } = useChatActions();
-  const { text, files } = useChatStore(({ drafts }) => {
-    const draft = drafts.get(NEW_CHAT);
-    return { text: draft?.text ?? '', files: draft?.files ?? [] };
-  });
+  const { text = '', files = [] } = useChatStore(({ drafts }) => drafts.get(NEW_CHAT)) ?? {};
   const picker = useRef<HTMLInputElement>(null);
   const add = (added: File[]) => { if (added.length) addDraftFiles(NEW_CHAT, added); };
   const putIntoText = async ({ id }: DraftFile) => {

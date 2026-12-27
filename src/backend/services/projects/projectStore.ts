@@ -73,7 +73,7 @@ function requireProject(projects: string[], project: unknown): string {
   const match = typeof project === 'string'
     ? projects.find(root => sameFilesystemPath(root, project))
     : undefined;
-  if (!match) throw new WorkspaceMutationError('WORKSPACE_INVALID_ROOTS', 'That folder is not a project of this workspace.');
+  if (!match) throw new WorkspaceMutationError('folder-not-here', 'That folder is not a project of this workspace.');
   return match;
 }
 

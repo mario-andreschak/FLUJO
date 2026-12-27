@@ -123,14 +123,14 @@ describe('DELETE /api/mcp/servers/{name} (#1389)', () => {
     expect(mockDelete).toHaveBeenCalledTimes(1);
   });
 
-  it('says why a delete stopped, with the app kept', async () => {
+  it('says the real reason why a delete stopped, with the app kept', async () => {
     mockFindUsage.mockResolvedValue(usedByFlow);
-    mockDelete.mockResolvedValue({ status: 'refused', error: 'Could not change flow "Triage". The app was not deleted.' });
+    mockDelete.mockResolvedValue({ status: 'refused', error: 'Could not change flow "Triage". The app was not deleted.', code: 'disk-full' });
 
     const response = await DELETE(request({ plan: { choices: { 'flow:triage': { remove: true } } } }), ctx);
 
     expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toMatchObject({ code: 'MCP_SERVER_DELETE_REFUSED', error: expect.stringContaining('not deleted') });
+    await expect(response.json()).resolves.toEqual({ success: false, code: 'disk-full', error: expect.stringContaining('not deleted') });
   });
 
   it('changes an automation that runs a Persona only from this computer', async () => {

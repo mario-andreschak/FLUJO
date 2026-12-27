@@ -12,7 +12,8 @@ import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, instructionsOfAgent, markOfInstructions, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
 import { wordForMemoryAgent } from './memoryAgents';
-import { memoryAgentOf, nameOf, nameOfAi, setupParts } from './setupOfChat';
+import { nameOfAi } from './newChat';
+import { memoryAgentOf, nameOf, setupParts } from './setupOfChat';
 import { tellSetup } from './tellSetup';
 
 const log = createLogger('backend/execution/flow/chatSetup/recordOfAnswer');

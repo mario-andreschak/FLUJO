@@ -54,7 +54,7 @@ export default function HistoryDetails({ entry }: { entry: PersonaHistoryEntry }
         : !details ? <CircularProgress size={20} aria-label={t('agentPage.loading')} /> : (
           <>
             {details.asked ? <Part title={t('agentPage.history.asked')}>{details.asked}</Part> : null}
-            {details.result && details.result !== entry.resultSummary
+            {details.result && !entry.memoryUpkeep && details.result !== entry.resultSummary
               ? <Part title={t('agentPage.history.answer')}>{details.result}</Part> : null}
             {details.resultGoesOnInChat ? <div>{t('agentPage.history.goesOnInChat')}</div> : null}
             {details.problem ? (

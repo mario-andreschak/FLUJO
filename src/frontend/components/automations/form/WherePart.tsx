@@ -41,7 +41,7 @@ export default function WherePart({ draft: { workFolder, approvalPolicy, modelId
       </Fold>
       <Fold title={level ? t('automations.form.choice', { what: t('chat.box.level'), chosen: t(`chat.box.level.${level}`) }) : t('chat.box.level')} defaultOpen={!level}>
         {!level && <Typography variant="body2" sx={{ mb: 1 }}>{t('automations.form.endsWhenAsking')}</Typography>}
-        <LevelChooser level={level} onChange={next => onChange({ approvalPolicy: POLICY_OF_LEVEL[next] })} />
+        <LevelChooser setup={{ level }} onChange={next => onChange({ approvalPolicy: POLICY_OF_LEVEL[next] })} />
       </Fold>
     </Stack>
   );

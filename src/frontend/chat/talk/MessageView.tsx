@@ -143,12 +143,14 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
   const { editor, meeting } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
   const automation = useMemo(() => byAutomation(message), [message]);
-  const writer = speakerOf(message, t) ?? (automation ? startOf(automation, i18n) : name);
+  const writer = speakerOf(message, i18n) ?? (automation ? startOf(automation, i18n) : name);
   const speaker = isSameAsBefore && writer === name ? undefined : writer;
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && writer === undefined;
-  const isVoice = message.agentMessage?.kind === 'voice';
+  const kind = message.agentMessage?.kind;
+  const isVoice = kind === 'voice' || kind === 'opinion';
+  const isAsked = kind === 'asked';
   const hasActions = as !== 'words' && !isOpen && !own;
 
   const comeWithMouse = ({ pointerType }: PointerEvent<HTMLElement>) => {
@@ -172,7 +174,8 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       tabIndex={0}
       data-message={message.id}
       className={[
-        styles.message, isMine ? styles.mine : styles[isVoice ? 'voice' : as === 'request' ? 'said' : as],
+        styles.message, isMine || isAsked ? styles.mine : styles[isVoice ? 'voice' : as === 'request' ? 'said' : as],
+        isAsked ? styles.asked : '',
         message.disabled ? styles.leftOut : '',
       ].join(' ')}
       onPointerEnter={comeWithMouse}
@@ -188,9 +191,11 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
           {speaker}
         </p>
       )}
-      <div className={styles.body}>
-        <Body message={message} />
-      </div>
+      {!(isAsked && !textOf(message)) && (
+        <div className={styles.body}>
+          <Body message={message} />
+        </div>
+      )}
       {automation && (
         <details className={styles.runInfo}>
           <summary>{t('chat.page.errorDetails')}</summary>

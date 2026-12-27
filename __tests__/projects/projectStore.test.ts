@@ -67,7 +67,7 @@ describe('workspace projects', () => {
 
     await inWorkspace(() => setActiveProject(one));
     expect((await listWorkspaces()).find(w => w.name === 'side')).toMatchObject({ roots: [one, two], activeProject: one });
-    await expect(inWorkspace(() => setActiveProject(dataRoot))).rejects.toMatchObject({ code: 'WORKSPACE_INVALID_ROOTS' });
+    await expect(inWorkspace(() => setActiveProject(dataRoot))).rejects.toMatchObject({ code: 'folder-not-here' });
     await expect(inWorkspace(() => addProject(path.join(dataRoot, 'missing')))).rejects.toMatchObject({ code: 'WORKSPACE_INVALID_ROOTS' });
   });
 

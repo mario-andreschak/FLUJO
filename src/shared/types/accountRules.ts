@@ -14,13 +14,6 @@ export const PASSWORD_MIN_LENGTH = 15;
 /** Upper bound keeps one hash cheap enough; NIST asks to allow at least 64. */
 export const PASSWORD_MAX_LENGTH = 256;
 
-/** Why a change of people, teams or a password is refused. The page has words for each one. */
-export type AccountRefusal =
-  | 'SIGN_IN_NAME_UNUSABLE' | 'SIGN_IN_NAME_TAKEN' | 'NAME_TOO_LONG'
-  | 'PASSWORD_TOO_SHORT' | 'PASSWORD_TOO_LONG' | 'PASSWORD_TOO_EASY' | 'PASSWORD_IS_NAME'
-  | 'PERSON_GONE' | 'PERSON_IS_OFF' | 'TEAM_GONE' | 'INVITATION_GONE' | 'WORKSPACE_GONE' | 'TOKEN_GONE'
-  | 'LAST_ADMIN' | 'NOT_FOR_YOURSELF' | 'TEAM_OWNER_REQUIRED' | 'ADMIN_REQUIRED' | 'MULTI_USER_OFF' | 'ACCOUNTS_REFUSED';
-
 /** Sign-in name: lower case, no spaces. Unique ignoring case. */
 export const USER_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 

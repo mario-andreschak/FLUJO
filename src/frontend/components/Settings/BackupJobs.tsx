@@ -92,14 +92,14 @@ export default function BackupJobs({ list, backups, file, onReview, onRestore, o
     ? t('settings.backup.of', { date: formatDate(createdAt, { dateStyle: 'medium', timeStyle: 'short' }) })
     : t('settings.backup.restoreOf', { name: fileName });
 
-  const resultOf = ({ kind, state, error, missingBytes, backup, restore, agents, isUndoing, undone }: BackupJob): [StatusState, string] => {
+  const resultOf = ({ kind, state, error, selections, missingBytes, backup, restore, agents, isUndoing, undone }: BackupJob): [StatusState, string] => {
     if (state === 'waiting') return ['paused', t('settings.backup.waiting')];
     if (state === 'review') return ['needs-you', t('settings.personaRecovery.review')];
     if (state === 'disk-full') return ['needs-you', missingBytes ? t('settings.backup.diskFull', { size: size(missingBytes) }) : t('settings.storageUsage.short')];
     if (state === 'running' && isUndoing) return ['working', t('settings.backup.undoing')];
     if (state === 'finished' && undone) return ['done', undone.kept > 0 ? tp('settings.backup.undone.except', undone.kept) : t('settings.backup.undone')];
     if (state === 'running') return ['working', t(kind === 'backup' ? 'settings.backup.creating' : 'settings.backup.restoring')];
-    if (state === 'failed') return ['failed', t(kind === 'backup' ? 'settings.backup.createFailed' : ERRORS[error ?? 'failed'])];
+    if (state === 'failed') return ['failed', t(kind === 'restore' ? ERRORS[error ?? 'failed'] : selections.length > 0 ? 'settings.backup.createFailed' : 'settings.backup.unusable')];
     if (kind === 'backup') return backup?.status === 'partial' ? ['needs-you', t('settings.backup.partial')] : ['done', t('settings.backup.created')];
     if (agents) return ['done', t('settings.personaRecovery.success', { workspace: agents.preview?.destinationWorkspace ?? agents.destination })];
     if (restore?.code === 'HOST_ACCESS_REQUIRED') return ['needs-you', t('settings.backup.restoreHostAccess')];

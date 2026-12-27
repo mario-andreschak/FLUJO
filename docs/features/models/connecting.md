@@ -29,7 +29,7 @@ For a new connection, **LiteLLM** uses Responses. If your proxy only supports Ch
 
 ## MartLLM
 
-[MartLLM](https://martllm.com) is a paid service that gives you many models with one key. In the manual form, open **Provider**, choose **MartLLM** under **Routers & gateways**, and paste your MartLLM API key. The base URL is filled in for you: `https://api.martllm.com/v1`. FLUJO talks to it in the OpenAI Chat Completions format.
+[MartLLM](https://martllm.com) is a paid service that gives you many models with one key. In the manual form, open **Provider**, choose **MartLLM** under **One key for many AIs**, and paste your MartLLM API key. The base URL is filled in for you: `https://api.martllm.com/v1`. FLUJO talks to it in the OpenAI Chat Completions format.
 
 The technical name has the form `vendor/model`, for example `deepseek/deepseek-v4.1-flash`. FLUJO loads MartLLM's model list, so you can pick a name from the suggestions. Prices are listed at [martllm.com/models](https://martllm.com/models).
 

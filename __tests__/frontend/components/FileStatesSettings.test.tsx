@@ -60,7 +60,7 @@ it('says plainly that something failed, without paths of the computer', async ()
   fails = true;
   render(<FileStatesSettings />);
   fireEvent.click(await screen.findByRole('button', { name: 'Open the folder' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('The folder did not open. Try again.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('The folder did not open.');
   expect(document.body.textContent).not.toContain('private');
 });
 

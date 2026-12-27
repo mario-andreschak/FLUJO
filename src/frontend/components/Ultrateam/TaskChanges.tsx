@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
-import { Field, Fold, ItemRow, MainButton, MoreMenu, QuietButton, UndoToast, type FieldProps, type MoreMenuItem } from '@/frontend/components/ui';
+import { Field, type FieldProps, Fold, ItemRow, MainButton, MoreMenu, type MoreMenuItem, QuietButton, Reason, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useKeptHere } from '@/frontend/hooks/useKeptHere';
 import type { Translator } from '@/frontend/i18n/core';
@@ -14,9 +14,10 @@ import {
 import { readTask } from './api';
 import { HandIn } from './HandIn';
 import { LeadMessage } from './LeadMessage';
-import { errorText, isTeamLive } from './teamText';
+import { isTeamLive } from './teamText';
 import { TEAM_MACHINE, useModelChoices } from './useModelChoices';
 import type { Act, TeamMachines } from './useTeam';
+import { reasonOf } from '@/frontend/utils/request';
 
 type NewState = Omit<Extract<UltrateamAction, { action: 'change-task' }>, 'action' | 'taskId'>;
 /** What was just changed, and what Undo makes of it. */
@@ -62,7 +63,7 @@ function History({ teamId, taskId, changedAt, machines }: { teamId: string; task
     let isCurrent = true;
     readTask(teamId, taskId, place).then(
       (task) => { if (isCurrent) setRead({ changes: task?.changes ?? [] }); },
-      (error) => { if (isCurrent) setRead({ changes: [], problem: errorText(error) }); },
+      (error) => { if (isCurrent) setRead({ changes: [], problem: reasonOf(error) }); },
     );
     return () => { isCurrent = false; };
   }, [teamId, taskId, place, changedAt]);
@@ -73,7 +74,7 @@ function History({ teamId, taskId, changedAt, machines }: { teamId: string; task
     const machine = by.kind === 'machine' ? by.name : place.machineId && teamMachineName;
     return machine ? t('ultrateam.task.changedFrom', { machine }) : t('ultrateam.task.changedByYou');
   };
-  if (read.problem) return <Typography variant="body2" color="error">{read.problem}</Typography>;
+  if (read.problem) return <Typography component="div" variant="body2" color="error"><Reason>{read.problem}</Reason></Typography>;
   return (
     <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0, overflowWrap: 'anywhere' }}>
       {read.changes.map((change, index) => (

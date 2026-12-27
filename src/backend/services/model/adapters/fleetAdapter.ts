@@ -178,7 +178,7 @@ const SEND_WHOLE_TURN = new Set(['previous_response_not_found', 'previous_respon
  */
 function levelThere(input: Pick<CompletionInput, 'approvalLevel' | 'conversationId'>): Json {
   const level = approvalLevelNow(input.conversationId, input.approvalLevel ?? 'never');
-  return { requireApproval: level === 'never' ? 'false' : 'true', ...(level === 'matters' ? { approvalLevel: level } : {}) };
+  return { requireApproval: level === 'never' ? 'false' : 'true', ...(level === 'never' || level === 'ask' ? {} : { approvalLevel: level }) };
 }
 
 function isModelKind(model: Model): boolean {

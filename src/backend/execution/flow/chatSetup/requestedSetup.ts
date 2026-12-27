@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { ChatSetup } from '@/shared/types/chatPage';
+import { APPROVAL_LEVELS } from '@/shared/types/approval';
+import type { ChatSetup, OneAnswerer } from '@/shared/types/chatPage';
 
 export const RequestedOptions = z.object({
   effort: z.string(),
@@ -49,7 +50,7 @@ const RequestedSetup = z.object({
   instructions: z.string().nullable(),
   apps: z.array(z.object({ server: z.string().min(1), tools: z.array(z.string()).optional() })),
   folder: z.object({ path: z.string().min(1), name: z.string().default(''), branch: z.string().optional() }).nullable(),
-  level: z.enum(['ask', 'matters', 'never']),
+  level: z.enum(APPROVAL_LEVELS),
   options: RequestedOptions.nullable(),
   meeting: RequestedMeeting,
   isTry: z.literal(true),
@@ -87,4 +88,12 @@ export function requestedSetupChange(body: unknown): ((now: ChatSetup) => ChatSe
   if (!read.success || Object.keys(read.data).length === 0) return undefined;
   const whole = WholeSetup.safeParse(read.data);
   return now => setupWith(whole.data ?? { ...now, ...read.data });
+}
+
+/** Who should answer in a new chat and where it should work, as far as somebody chose it. `undefined` when it cannot be read. */
+export function requestedChoices(body: unknown): { answerer?: OneAnswerer; folder?: string | null } | undefined {
+  const { data } = RequestedSetup.pick({ answerer: true, folder: true }).safeParse(body);
+  if (!data) return undefined;
+  const { answerer, folder } = data;
+  return { ...(answerer?.id && answerer.kind !== 'meeting' ? { answerer: { ...answerer, kind: answerer.kind } } : {}), ...(folder === undefined ? {} : { folder: folder?.path ?? null }) };
 }

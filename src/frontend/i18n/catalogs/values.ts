@@ -16,7 +16,7 @@ export const valuesMessageRows = {
     'Type it again to make it readable. The stored one stays hidden.', 'Escríbelo de nuevo para que se pueda leer. El guardado sigue oculto.', 'Gib ihn noch einmal ein, damit er lesbar wird. Der gespeicherte bleibt verborgen.',
     'Saisissez-la à nouveau pour la rendre lisible. Celle qui est enregistrée reste cachée.', 'Scrivilo di nuovo per renderlo leggibile. Quello salvato resta nascosto.', 'Digite de novo para que fique legível. O valor salvo continua oculto.', '请重新输入才能显示。已保存的值仍会隐藏。',
   ],
-  'values.needed': ['The app needs this.', 'La app necesita esto.', 'Die App braucht das.', 'L’application en a besoin.', 'L’app ne ha bisogno.', 'O app precisa disto.', '应用需要此项。'],
+  'values.needed': ['The app needs this.', 'La app necesita esto.', 'Die App braucht das.', 'L’app en a besoin.', 'L’app ne ha bisogno.', 'O app precisa disto.', '应用需要此项。'],
   'values.more': ['More for {name}', 'Más para {name}', 'Mehr für {name}', 'Plus pour {name}', 'Altro per {name}', 'Mais para {name}', '{name} 的更多操作'],
   'values.shared': ['Shared value {name}', 'Valor compartido {name}', 'Geteilter Wert {name}', 'Valeur partagée {name}', 'Valore condiviso {name}', 'Valor compartilhado {name}', '共享值 {name}'],
   'values.typeOne': ['Type a value', 'Escribir un valor', 'Einen Wert eingeben', 'Saisir une valeur', 'Scrivi un valore', 'Digitar um valor', '输入一个值'],

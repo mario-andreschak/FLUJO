@@ -566,6 +566,25 @@ describe('a question of a chat', () => {
       expect(resultOf(await finished('answered-from-here'), 'Askmain_0_0')).toEqual([expect.stringContaining('"Which colour?" = "Red"')]);
     });
 
+    it.each(['before the answer', 'while the answer waits'])('takes a yes to a call the chat holds, also when it was saved there %s', async (when) => {
+      const id = `held-${when.split(' ')[0]}`;
+      script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]] };
+      void start(id, chatFlow(id, 'Ask main.'), { requireApproval: true });
+      const [open] = await matters();
+      await restart();
+      await flujo.loadConversationState(id);
+      const isWaiting = when !== 'before the answer';
+      await theirRunIs(id, isWaiting ? 'running' : 'paused');
+      const told = answer(open.id, { action: 'approve' });
+      if (isWaiting) {
+        while (!await isAtRest()) await nextTurn();
+        await theirRunIs(id, 'paused');
+      }
+      expect(await told).toMatchObject({ input: { outcome: 'answered', answer: { action: 'approve' } } });
+      expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
+      expect(toolCalls('send_it')).toHaveLength(1);
+    });
+
     it('says where to answer when that run does not come to its rest, and keeps the question', async () => {
       const open = await asksThere('answer-it-there');
       process.env.FLUJO_CHAT_ADMISSION_WAIT_MS = '50';
@@ -1144,11 +1163,26 @@ describe('an agent asked for a second opinion', () => {
     const own = consult.participants[0].conversationId;
     chats.add(own);
     const [open] = await matters();
-    expect(open).toMatchObject({ kind: 'approval', chat: 'opinion', helper: own, options: { asks: { reason: 'step' } } });
+    expect(open).toMatchObject({ kind: 'approval', chat: 'opinion', helper: own, options: { asks: { reason: 'appSend' } } });
     expect(toolCalls('send_it')).toHaveLength(0);
     await answer(open.id, { action: 'approve' });
     await waitUntil(async () => JSON.stringify((await savedChat('opinion'))?.messages).includes('Take the short way.'), { waitingFor: 'the second opinion' });
     expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
+  it.each([undefined, 'never', 'matters', 'ask'] as const)('asks in the chat before it does more than look, also when that chat says "%s"', async (level) => {
+    const chat = `opinion-level-${level}`;
+    script = { 'Ask main.': ['Which way?'], 'You are the guest.': [[{ name: flujo.encodeToolName('srv', 'send_it') }], 'Take the short way.'] };
+    await start(chat, chatFlow(chat, 'Ask main.'), level ? { requireApproval: level } : {});
+    chatFlow(`${chat}-guest`, 'You are the guest.');
+    const { participants } = await flujo.meetingEngine.createConsult({ conversationId: chat, participants: [{ name: 'Guest', flowId: `${chat}-guest` }] });
+    chats.add(participants[0].conversationId);
+    const [open] = await matters();
+    expect(open).toMatchObject({ kind: 'approval', chat, helper: participants[0].conversationId });
+    expect(toolCalls('send_it')).toHaveLength(0);
+    await answer(open.id, { action: 'reject' });
+    await waitUntil(async () => JSON.stringify((await savedChat(chat))?.messages).includes('Take the short way.'), { waitingFor: 'the second opinion' });
+    expect(toolCalls('send_it')).toHaveLength(0);
   });
 
   /** A killed FLUJO would hear that its meeting is no longer its own, and end the turn it is in. */
@@ -1172,7 +1206,7 @@ describe('an agent asked for a second opinion', () => {
     Object.assign(meeting.personaReservationIntent!, { createdAt: 1, updatedAt: 1, expiresAt: 2 });
     await flujo.saveMeeting(meeting);
   }
-  const answers = async (chat: string) => (await savedChat(chat))!.messages.filter((message) => message.agentMessage).map((message) => String(message.content));
+  const answers = async (chat: string) => (await savedChat(chat))!.messages.filter((message) => message.agentMessage?.kind === 'opinion').map((message) => String(message.content));
   const askedGuest = () => requests.filter(({ step }) => step === GUEST);
 
   it.each([
@@ -1214,12 +1248,15 @@ describe('an agent asked for a second opinion', () => {
     expect(askedGuest()).toHaveLength(1);
   });
 
-  it('goes on by itself when the tool ran that was allowed after a restart, and does not run it again', async () => {
+  it('asks in the chat whether the tool happened that was allowed after a restart, and goes on with the answer', async () => {
     const chat = 'opinion-started-later';
     const guest = await askGuest(chat);
     await restartWithMeeting(guest.id);
     await flujo.meetingEngine.healMeetings();
     await closedWhileItsToolRan(guest);
+    const [open] = await matters();
+    expect(open).toMatchObject({ chat, kind: 'decision', actions: ['happened', 'again', 'stop'] });
+    await answer(open.id, { action: 'happened' });
     await reaches('the end of the second opinion', async () => (await flujo.getMeeting(guest.id))?.status === 'completed');
     expect(await answers(chat)).toEqual([expect.stringContaining('Take the short way.')]);
     expect(toolCalls('send_it')).toHaveLength(1);

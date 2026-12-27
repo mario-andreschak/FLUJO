@@ -6,6 +6,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/history/[key]/route');
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
       : NextResponse.json({ error: 'Not found.' }, { status: 404 });
   } catch (error) {
     log.error('Failed to read the details of earlier work', error);
-    return NextResponse.json({ error: 'Failed to read the details.' }, { status: 500 });
+    return brokeOff(error, 'Failed to read the details.');
   }
 }
 

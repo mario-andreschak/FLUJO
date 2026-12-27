@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo } from 'react';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { ANSWER_OF, answererOfLink, AT_MESSAGE, CHAT_PAGES, chatAddress, DETAILS, isChatPage, meetingOfLink, startOfLink } from '@/frontend/utils/chatAddresses';
+import type { ChatSetup } from '@/shared/types/chatPage';
 import { NEW_CHAT } from './store';
 import { useChatActions } from './store/react';
 
@@ -14,7 +15,7 @@ export interface OpenedPlace {
 }
 
 /** Whom a link to a new meeting brings along, if anybody. */
-export type MeetingOfLink = NonNullable<ReturnType<typeof meetingOfLink>>;
+export type MeetingOfLink = NonNullable<ReturnType<typeof meetingOfLink>> & Pick<ChatSetup, 'folder'>;
 
 /** The chat the address names, and the ways to another one. `onMeeting`: a link begins a meeting. */
 export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLink) => void }) {

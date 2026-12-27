@@ -14,7 +14,7 @@ export default function NameAndGive({ file }: { file: PackageFile }) {
   const { t } = useI18n();
   const { about, describe, missing, done } = file;
   const published = done && 'published' in done ? done.published : undefined;
-  const needsAccount = published?.code === 'not_authenticated' || published?.code === 'unconfirmed';
+  const needsAccount = ['not_authenticated', 'unauthorized', 'unconfirmed'].includes(published?.code ?? '');
   const [showsAccount, setShowsAccount] = useState(false);
   return (
     <Stack spacing={2.5}>

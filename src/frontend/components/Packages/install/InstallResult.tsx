@@ -1,11 +1,12 @@
 'use client';
 
 import { Alert, Stack, Typography } from '@mui/material';
-import { Fold, MainButton, QuietButton } from '@/frontend/components/ui';
+import { Fold, MainButton, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import type { InstallSummary } from '@/frontend/services/packages';
+import { toldReason } from '@/frontend/utils/request';
 import type { InstallStep, InstallStepStatus } from '@/shared/types/package/install';
 import KeptChanges from './KeptChanges';
 
@@ -20,18 +21,22 @@ const STATUS: Record<InstallStepStatus, TranslationKey> = {
   failed: 'packages.install.status.failed',
 };
 const NOTES = { 'app-is-off': 'packages.install.appIsOff', 'old-app-stays': 'packages.install.oldAppStays', 'automation-off': 'packages.install.automationOff', 'address-gone': 'apps.install.gone', 'only-there': 'packages.install.onlyThere' } as const;
+const WENT_WRONG: readonly InstallStepStatus[] = ['skipped', 'failed'];
 const NEEDS_A_LOOK: readonly InstallStepStatus[] = ['skipped', 'disabled', 'needs-key', 'failed'];
 
 function Steps({ steps }: { steps: InstallStep[] }) {
   const { t, formatList } = useI18n();
-  const about = ({ note, needs, detail }: InstallStep) => {
-    if (note) return t(NOTES[note], { reason: detail ?? '' });
-    return needs ? t('packages.install.needsKeyHelp', { names: formatList(needs) }) : detail;
+  const about = ({ note, needs, detail, refusal, status, entityType }: InstallStep) => {
+    const says = note ? t(NOTES[note])
+      : needs ? t(entityType === 'model' ? 'packages.install.aiNeedsKey' : 'packages.install.needsKeyHelp', { names: formatList(needs) })
+        : toldReason(refusal);
+    const words = !toldReason(refusal) && WENT_WRONG.includes(status) ? detail : undefined;
+    return words ? <Reason says={says}>{words}</Reason> : says;
   };
   return steps.map(step => (
     <div key={`${step.order}:${step.name}`}>
       <Typography sx={{ overflowWrap: 'anywhere' }}>{step.name} · {t(STATUS[step.status])}</Typography>
-      <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{about(step)}</Typography>
+      <Typography component="div" variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{about(step)}</Typography>
       {step.entityType === 'server' && step.id && NEEDS_A_LOOK.includes(step.status) && (
         <QuietButton size="small" sx={{ ml: -1 }} href={magicLinkPath({ kind: 'mcp-server', id: step.id })} aria-label={t('chat.messages.showAppNamed', { name: step.name })}>
           {t('chat.messages.showApp')}
@@ -57,7 +62,7 @@ export default function InstallResult({ result, name, onShow, onAgain, onClose }
     <Stack spacing={2}>
       {result.ok
         ? <Alert severity={open.length > 0 ? 'warning' : 'success'}>{t(open.length > 0 ? 'packages.install.partial' : 'packages.install.success', { name })}</Alert>
-        : <Alert severity="error">{t('packages.install.failed')}{result.errors.map(error => <div key={error}>{error}</div>)}</Alert>}
+        : <Alert severity="error"><Reason says={t('packages.install.failed')}>{result.errors.join('\n')}</Reason></Alert>}
       <Steps steps={open} />
       {result.package && result.kept && <KeptChanges packageName={result.package.name} kept={result.kept} />}
       {result.missingGlobals.length > 0 && <Alert severity="warning">{t('packages.install.missingGlobals', { names: formatList(result.missingGlobals) })}</Alert>}

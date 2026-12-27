@@ -123,14 +123,15 @@ function PasswordForm({ name, systemKey, onOpen }: { name: string; systemKey?: S
     }
   };
 
+  const store = systemKey && t(STORE_NAME_KEYS[systemKey.keptIn ?? systemKey.available ?? 'windows']);
   return (
     <Stack component="form" spacing={2} noValidate onSubmit={unlock}>
-      {systemKey?.problem && <Typography role="alert">{systemKey.problem}</Typography>}
+      {store && systemKey.problem && <Typography role="alert">{t(`encryption.systemKey.problem.${systemKey.problem}`, { store })}</Typography>}
       <Field
         autoFocus
         label={systemKey ? t('encryption.systemKey.label') : t('encryption.unlock.password', { workspace: name })}
-        help={systemKey
-          ? t('encryption.systemKey.description', { store: t(STORE_NAME_KEYS[systemKey.keptIn ?? systemKey.available ?? 'windows']) })
+        help={store
+          ? t('encryption.systemKey.description', { store })
           : t('encryption.unlock.description')}
         error={error && t(error, { workspace: name })}
         type={isShown ? 'text' : 'password'}

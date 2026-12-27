@@ -32,7 +32,7 @@ async function POST_handler(request: NextRequest) {
   const deletion = await deletionSoon(id);
   return Response.json({
     ...deletion,
-    kept: [...deletion.kept, ...unknown.map((thing) => ({ id: String((thing as { id?: unknown } | null)?.id), reason: 'FLUJO does not know what this is.' }))],
+    kept: [...deletion.kept, ...unknown.map((thing) => ({ id: String((thing as { id?: unknown } | null)?.id), reason: { error: 'FLUJO does not know what this is.' } }))],
   });
 }
 

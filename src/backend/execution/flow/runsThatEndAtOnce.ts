@@ -1,6 +1,8 @@
 // Runs that end before their first step.
+import { refusal } from '@/shared/refusal';
 import { createLogger } from '@/utils/logger';
 import { CIRCLE_MESSAGE, startsInACircle } from './flowCallChain';
+import { normalizeChatError } from './normalizeError';
 import { asksWhetherItHappened } from './pendingInputs';
 import type { FlowRunInput, FlowRunResult } from './runFlowContract';
 import { ERROR_ACTION, STAY_ON_NODE_ACTION, type SharedState } from './types';
@@ -12,9 +14,11 @@ export function endBeforeFirstStep(sharedState: SharedState, input: FlowRunInput
   const { messages } = sharedState;
   if (startsInACircle(sharedState, input.flowId ?? input.flowDefinition?.id)) {
     log.error('Stopped flows that start each other in a circle', { callers: sharedState.callerFlowIds, runDepth: sharedState.runDepth });
+    const reason = refusal('agents-in-a-circle', CIRCLE_MESSAGE);
     sharedState.status = 'error';
+    sharedState.lastError = normalizeChatError({ ...reason, message: CIRCLE_MESSAGE });
     return {
-      status: 'error', conversationId, outputText: '', messages, error: { message: CIRCLE_MESSAGE, statusCode: 500 }, finalAction: ERROR_ACTION, sharedState,
+      status: 'error', conversationId, outputText: '', messages, error: { message: CIRCLE_MESSAGE, details: { message: CIRCLE_MESSAGE, code: reason.code }, statusCode: 500 }, finalAction: ERROR_ACTION, sharedState,
     };
   }
   if (!asksWhetherItHappened(sharedState)) return undefined;

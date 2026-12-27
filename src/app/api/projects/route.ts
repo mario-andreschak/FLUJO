@@ -32,6 +32,7 @@ import { forgetNextFolder } from '@/backend/execution/flow/chatSetup/changeSetup
 import { tellSetup } from '@/backend/execution/flow/chatSetup/tellSetup';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { SharedFreshChecks } from '@/utils/sharedFreshCheck';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/projects/route');
 
@@ -111,11 +112,11 @@ function errorResponse(error: unknown): NextResponse {
     const status = error.code === 'DIRTY_WORKTREE' || error.code === 'WORKTREE_EXISTS' || error.code === 'GIT_FAILED'
       ? 409
       : 400;
-    return NextResponse.json({ error: error.message, code: error.code }, { status });
+    return NextResponse.json(refusalOf(error), { status });
   }
   if (error instanceof WorkspaceMutationError) {
     return NextResponse.json(
-      { error: error.message, code: error.code },
+      refusalOf(error),
       { status: error.code === 'WORKSPACE_NOT_FOUND' ? 404 : 400 },
     );
   }

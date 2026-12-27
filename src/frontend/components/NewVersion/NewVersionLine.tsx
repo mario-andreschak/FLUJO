@@ -2,7 +2,7 @@
 
 import React, { useId, useState } from 'react';
 import { Box, Link, Typography } from '@mui/material';
-import { Fold, QuietButton } from '@/frontend/components/ui';
+import { Fold, QuietButton, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ReleaseNotes, VersionNews } from '@/shared/types/newVersions';
 import { CopyCommand } from './CopyCommand';
@@ -90,9 +90,7 @@ export function NewVersionLine({ news, isAway, act, doing, notDone, isNotice = f
       {notDone && <Typography variant="body2" role="alert" color="error">{t('newVersion.notAnswering')}</Typography>}
       {problem?.detail && !renewal && (
         <Fold title={t('newVersion.details')}>
-          <Typography component="pre" variant="body2" sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '30vh', overflowY: 'auto' }}>
-            {problem.detail}
-          </Typography>
+          <Raw text={problem.detail} scrolls />
         </Fold>
       )}
       {command && isAboutNewest && !renewal && (!news.canRenew || problem) && <CopyCommand command={command} />}

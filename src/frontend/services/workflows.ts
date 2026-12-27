@@ -1,5 +1,6 @@
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { answerOf } from '@/frontend/utils/request';
 
 /**
  * The chat's Ultracode workflows (#1706): the per-chat switch, the runs with
@@ -8,29 +9,13 @@ import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 
 const BASE = '/v1/chat/conversations';
 
-export class WorkflowRequestError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message);
-    this.name = 'WorkflowRequestError';
-  }
-}
-
 async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(withWorkspaceUrl(url), {
     cache: 'no-store',
     ...init,
     headers: init.body ? { 'Content-Type': 'application/json', ...(init.headers ?? {}) } : init.headers,
   });
-  const text = await response.text();
-  let body: unknown;
-  try { body = text ? JSON.parse(text) : undefined; } catch { body = text; }
-  if (!response.ok) {
-    const message = body && typeof body === 'object' && typeof (body as { error?: unknown }).error === 'string'
-      ? (body as { error: string }).error
-      : `Request failed (${response.status})`;
-    throw new WorkflowRequestError(message, response.status);
-  }
-  return body as T;
+  return answerOf<T>(response);
 }
 
 const chat = (conversationId: string) => `${BASE}/${encodeURIComponent(conversationId)}`;

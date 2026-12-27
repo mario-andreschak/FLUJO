@@ -5,6 +5,7 @@ import { NextRequest } from 'next/server';
 import { GET, POST } from '@/app/api/deletions/route';
 import { POST as UNDO } from '@/app/api/deletions/[id]/undo/route';
 import { modelService } from '@/backend/services/model';
+import { deleteTrashItemForGood } from '@/backend/services/trash';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import type { ThingToDelete } from '@/shared/types/deletion';
 import { useTemporaryDataDir } from '../accounts/helpers';
@@ -45,6 +46,13 @@ it('deletes things of several kinds in one request, leaves out what it does not 
 
   expect((await undo('several')).undo).toEqual({ done: 2, isDone: true, failed: [] });
   expect([await ais(), await automations()]).toEqual([['one', 'two'], ['Morning']]);
+});
+
+it('names the reason why something could not come back', async () => {
+  await modelService.addModel({ id: 'ai-one', name: 'one', displayName: 'one', ApiKey: '', baseUrl: 'http://127.0.0.1:1/v1', provider: 'openai' } as never);
+  const { json } = await remove({ id: 'emptied', things: [{ kind: 'ai', id: 'ai-one', name: 'one' }] });
+  await deleteTrashItemForGood(json.deleted[0].trashId);
+  expect((await undo('emptied')).undo.failed).toEqual([{ error: expect.any(String), code: 'trash-gone' }]);
 });
 
 it('says so when it is not told what to delete', async () => {

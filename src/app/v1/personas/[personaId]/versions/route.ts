@@ -10,6 +10,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/versions/route');
 export const dynamic = 'force-dynamic';
@@ -38,7 +39,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json(await listVersions(taskId ? 'persona-task' : 'persona', taskId ?? personaId, before));
   } catch (error) {
     log.error('Failed to read earlier versions', error);
-    return NextResponse.json({ error: 'Failed to read earlier versions.' }, { status: 500 });
+    return brokeOff(error, 'Failed to read earlier versions.');
   }
 }
 
@@ -56,7 +57,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
     const response = personaDomainErrorResponse(error);
     if (response) return response;
     log.error('Failed to bring back an earlier version', error);
-    return NextResponse.json({ error: 'Failed to bring back this version.' }, { status: 500 });
+    return brokeOff(error, 'Failed to bring back this version.');
   }
 }
 

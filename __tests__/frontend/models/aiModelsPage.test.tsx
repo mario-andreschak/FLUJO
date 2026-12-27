@@ -155,6 +155,7 @@ it('marks the AI that really answers new chats, and lets the one at the top take
   choose('Use for new chats');
   await waitFor(() => expect(page.changeModel).toHaveBeenCalledWith('Claude', { before: 'Claude' }));
   await waitFor(() => expect(answering()).toEqual(['Claude']));
+  expect(page.services.forgetLastAnswerer).toHaveBeenCalled();
 });
 
 it('says that an AI without apps does not answer new chats, and does not offer it', async () => {
@@ -206,7 +207,7 @@ it('signs the same AI in again instead of adding others', async () => {
   const sheet = await screen.findByRole('dialog', { name: 'Sign in again' });
   click(await within(sheet).findByRole('button', { name: 'FLUJO runs on another computer' }));
   expect(within(sheet).queryByRole('button', { name: /Claude Console/ })).toBeNull();
-  type(within(sheet).getByLabelText('Token from claude setup-token'), 'typed');
+  type(within(sheet).getByLabelText('Token that “claude setup-token” gave you'), 'typed');
   click(within(sheet).getByRole('button', { name: 'Connect' }));
   await waitFor(() => expect(flujo.models.map(({ id, ApiKey }) => [id, ApiKey])).toEqual([['GPT', 'saved'], ['My Opus', 'typed']]));
   expect(addModel).not.toHaveBeenCalled();

@@ -1,6 +1,12 @@
 import { literalTexts } from '../styleText.mjs';
 
-const READ_OUT = new Set(['label', 'title', 'aria-label', 'alt']);
+const READ_OUT = new Set([
+  'label', 'title', 'aria-label', 'alt', 'description', 'help', 'helperText', 'tooltip', 'primary', 'secondary', 'says', 'summary', 'heading',
+  'subheader', 'actionLabel', 'confirmLabel', 'emptyText',
+]);
+/** Names under which the program keeps a text until it shows it. `message` and `error` are words of the program: <Reason> puts them behind "Details". */
+const KEPT_FOR_LATER = new Set(['label', 'title', 'description', 'text', 'placeholder', 'help', 'helperText', 'tooltip', 'hint', 'heading', 'subtitle']);
+const SHOWS = /^(?:set|show|notify|toast|announce|say)(?:$|[A-Z])/;
 const WORD = /\p{L}{2,}/u;
 const SENTENCE = /^\p{Lu}\p{L}*\s+\p{L}/u;
 
@@ -33,6 +39,14 @@ export default {
         const name = node.name.type === 'JSXIdentifier' ? node.name.name : '';
         if (READ_OUT.has(name)) report(node, visibleTexts(node.value), WORD);
         if (name === 'placeholder') report(node, visibleTexts(node.value), SENTENCE);
+      },
+      Property(node) {
+        const name = node.computed ? '' : node.key.name ?? node.key.value;
+        if (KEPT_FOR_LATER.has(name)) report(node, visibleTexts(node.value), SENTENCE);
+      },
+      CallExpression(node) {
+        const name = node.callee.name ?? node.callee.property?.name ?? '';
+        if (SHOWS.test(name)) for (const given of node.arguments) report(given, visibleTexts(given), SENTENCE);
       },
     };
   },

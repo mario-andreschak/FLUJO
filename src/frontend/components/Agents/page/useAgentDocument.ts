@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { AnswerError, flowService } from '@/frontend/services/flow';
+import { flowService } from '@/frontend/services/flow';
 import { mayNow, useMay } from '@/frontend/access/rights';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { AgentDocument, AgentGone, AgentRefused, type SaveEdit } from './agentDocument';
+import { RequestError } from '@/frontend/utils/request';
 
 /** Agents with something that is not saved yet stay here, also when their page is left. */
 const documents = new Map<string, AgentDocument>();
@@ -14,8 +15,8 @@ const saveIn = (workspace: string): SaveEdit => async (base, mine, keepsVersion)
   try {
     return await flowService.saveChanges(base, mine, { workspace, keepsVersion });
   } catch (error) {
-    if (error instanceof AnswerError && error.status === 404) throw new AgentGone(error.message);
-    if (error instanceof AnswerError && [400, 403].includes(error.status)) throw new AgentRefused(error);
+    if (error instanceof RequestError && error.status === 404) throw new AgentGone(error.message);
+    if (error instanceof RequestError && [400, 403].includes(error.status)) throw new AgentRefused(error);
     throw error;
   }
 };

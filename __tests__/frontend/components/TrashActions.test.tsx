@@ -9,6 +9,7 @@ jest.mock('@/frontend/contexts/I18nContext', () => ({
 }));
 
 import { useState } from 'react';
+import { GoneLine } from '@/frontend/components/trash/Gone';
 import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
 
 const item = (id: string, more = 0) => ({ id, kind: 'ticket', itemId: id, label: id, deletedAt: 1, expiresAt: 2, counts: { more } });
@@ -37,7 +38,7 @@ it('keeps Undo while the person clicks elsewhere, and restores with it', async (
   fireEvent.click(screen.getByRole('button', { name: 'ui.undo' }));
   await waitFor(() => expect(onRestored).toHaveBeenCalled());
   expect(onClose).toHaveBeenCalledTimes(1);
-  expect(mockFetch).toHaveBeenCalledWith('/api/trash/trash-1/restore', { method: 'POST' });
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash/trash-1/restore', expect.objectContaining({ method: 'POST' }));
 });
 
 it('offers Undo for each of two quick deletes', async () => {
@@ -51,7 +52,7 @@ it('offers Undo for each of two quick deletes', async () => {
   expect(buttons).toHaveLength(2);
   fireEvent.click(buttons[0]);
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'ui.undo' })).toHaveLength(1));
-  expect(mockFetch).toHaveBeenCalledWith('/api/trash/one/restore', { method: 'POST' });
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash/one/restore', expect.objectContaining({ method: 'POST' }));
   expect(screen.getByText('Second')).toBeInTheDocument();
 });
 
@@ -66,7 +67,7 @@ it('says when Undo did not work and still offers it', async () => {
 it('lists what was deleted, restores one thing and deletes another for good', async () => {
   let items = [item('one', 2), item('two')];
   mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (!init) return answer(items);
+    if (init?.method !== 'POST' && init?.method !== 'DELETE') return answer(items);
     items = items.filter(({ id }) => !url.includes(id));
     return answer({});
   });
@@ -74,14 +75,14 @@ it('lists what was deleted, restores one thing and deletes another for good', as
   render(<RecentlyDeletedMenu kind="ticket" onRestored={onRestored} />);
   await openList();
   expect(await screen.findByText('trash.labelAndMore {"name":"one","count":2}')).toBeInTheDocument();
-  expect(mockFetch).toHaveBeenCalledWith('/api/trash?kind=ticket', undefined);
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash?kind=ticket', expect.objectContaining({ method: 'GET' }));
 
   fireEvent.click(screen.getAllByRole('button', { name: 'trash.restore' })[0]);
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'trash.restore' })).toHaveLength(1));
   expect(onRestored).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'trash.deleteForGood' }));
   expect(await screen.findByText('trash.none')).toBeInTheDocument();
-  expect(mockFetch).toHaveBeenCalledWith('/api/trash/two', { method: 'DELETE' });
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash/two', expect.objectContaining({ method: 'DELETE' }));
 });
 
 it('lists several kinds together, the last deleted first, and names a draft without a name', async () => {
@@ -109,4 +110,12 @@ it('names a deleted ticket of FLUJO in the language of the page, and by its save
   await openList();
   expect(await screen.findByText(/tickets\.problem\.title/)).toHaveTextContent('Inbox');
   expect(screen.getByText('Kept name')).toBeInTheDocument();
+});
+
+it('says why something deleted did not come back, and that a machine which left needs an invitation', async () => {
+  mockFetch.mockResolvedValue(answer({ code: 'PEER_REFUSED' }, false));
+  render(<GoneLine gone={{ kind: 'machine', id: 'box', name: 'Box', trashId: 'machine~box' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'gone.bringBack' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('gone.failed The other machine has ended the connection itself. Connect it with an invitation.');
+  expect(mockFetch).toHaveBeenCalledWith('/api/fleet/links/deleted/box', expect.objectContaining({ method: 'POST' }));
 });

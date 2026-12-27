@@ -6,6 +6,8 @@
  */
 
 import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
+import { brokeOff } from '@/app/api/_brokeOff';
+import { refusalOf } from '@/shared/refusal';
 
 /**
  * Build a JSON Response with the given status code.
@@ -20,6 +22,6 @@ export function json(body: unknown, status = 200, headers?: Record<string, strin
 /** The answer to a request that broke off. An agent that could not be read is told apart from one that is gone (404). */
 export function failed(error: unknown): Response {
   return error instanceof AgentNotReadableError
-    ? json({ error: error.message }, 503)
-    : json({ error: 'Internal server error' }, 500);
+    ? json(refusalOf(error), 503)
+    : brokeOff(error, 'Internal server error');
 }

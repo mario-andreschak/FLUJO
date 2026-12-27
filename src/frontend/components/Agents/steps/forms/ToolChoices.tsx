@@ -7,7 +7,7 @@ import { ForOneself } from '@/frontend/access/LookOnly';
 import { Field, Found, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MCPToolResponse } from '@/shared/types/mcp';
-import { getMCPToolDisplayName, getMCPToolSection } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Modals/mcpToolPresentation';
+import { nameOfTool, sectionOfTool } from './toolWords';
 
 const LONG_LIST = 8;
 const SECTIONS = ['readOnly', 'otherChanges', 'destructive'] as const;
@@ -21,7 +21,7 @@ export default function ToolChoices({ tools, chosen, onChange }: {
   const { t } = useI18n();
   const [search, setSearch] = useState('');
   const wanted = search.trim().toLocaleLowerCase();
-  const found = tools.filter(tool => `${getMCPToolDisplayName(tool)} ${tool.name} ${tool.description ?? ''}`.toLocaleLowerCase().includes(wanted));
+  const found = tools.filter(tool => `${nameOfTool(tool)} ${tool.name} ${tool.description ?? ''}`.toLocaleLowerCase().includes(wanted));
   const names = tools.map(({ name }) => name);
   const count = names.filter(name => chosen.includes(name)).length;
   const toggle = (name: string, isOn: boolean) => onChange(isOn ? [...chosen, name] : chosen.filter(item => item !== name));
@@ -48,7 +48,7 @@ export default function ToolChoices({ tools, chosen, onChange }: {
       )}
       <Stack spacing={2}>
         {SECTIONS.map(section => {
-          const items = found.filter(tool => getMCPToolSection(tool) === section);
+          const items = found.filter(tool => sectionOfTool(tool) === section);
           if (!items.length) return null;
           return (
             <Box key={section} role="group" aria-label={t(`agentEdit.app.${section}`)}>
@@ -60,7 +60,7 @@ export default function ToolChoices({ tools, chosen, onChange }: {
                     control={<Checkbox size="small" sx={{ py: 0.5 }} checked={chosen.includes(tool.name)} onChange={(_event, isOn) => toggle(tool.name, isOn)} />}
                     label={(
                       <Box sx={{ py: 0.5, minWidth: 0, overflowWrap: 'anywhere' }}>
-                        <Typography component="div">{getMCPToolDisplayName(tool)}</Typography>
+                        <Typography component="div">{nameOfTool(tool)}</Typography>
                         {tool.description && <Typography component="div" variant="body2" color="textSecondary">{tool.description}</Typography>}
                       </Box>
                     )}

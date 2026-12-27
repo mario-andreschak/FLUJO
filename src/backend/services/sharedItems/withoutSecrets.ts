@@ -2,6 +2,8 @@ import path from 'node:path';
 import type {
   EnvVarValue, MCPServerConfig, MCPSSEConfig, MCPStdioConfig, MCPStreamableConfig, MCPWebSocketConfig,
 } from '@/shared/types/mcp';
+import type { LeftOutReason, LeftOutValue } from '@/shared/types/teamCopy';
+import { keyNeededAt } from '@/backend/services/model/storedKey';
 import { detectHeuristicSecrets, looksLikeToken } from '@/backend/services/packages/secretHeuristics';
 import { isSecretEnvVar } from '@/utils/shared/common';
 import { isEncryptedValue, isGlobalReference, isSecretKey } from './secrets';
@@ -83,23 +85,25 @@ export const MCP_FIELDS = {
   authorizationUrl: 'drop',
 } as const satisfies Record<McpFieldName, FieldRule>;
 
-export interface MissingValue {
-  /** Where the value was, in words: "Environment variable GITHUB_TOKEN". */
-  readonly field: string;
-  /** What to do about it. */
-  readonly hint: string;
-}
+const ENTER_VALUE = {
+  secret: 'Not copied, because it may be secret. Enter the team\'s own value in the team workspace.',
+  address: 'Part of this address looked like a password or key and was not copied. Check the address in the team workspace.',
+  folder: 'This points into your own workspace folder, which the team cannot use. Install the app in the team workspace instead.',
+  signIn: 'Your own sign-in is not copied. Sign in with the team\'s own account in the team workspace.',
+  variable: 'Add this variable in the team workspace, with the team\'s own value.',
+} as const satisfies Record<Exclude<LeftOutReason, 'keyElsewhere'>, string>;
 
-const ENTER_VALUE = 'Not copied, because it may be secret. Enter the team\'s own value in the team workspace.';
-
-/** Collects what was left out, once per field. */
+/** Collects what was left out, once per field and reason. */
 export class Missing {
-  private readonly seen = new Set<string>();
-  readonly list: MissingValue[] = [];
-  add(field: string, hint = ENTER_VALUE): void {
-    if (this.seen.has(field)) return;
-    this.seen.add(field);
-    this.list.push({ field, hint });
+  readonly list: LeftOutValue[] = [];
+  add(field: string, why: keyof typeof ENTER_VALUE = 'secret'): void {
+    if (this.list.some(value => value.field === field && value.why === why)) return;
+    this.list.push({ field, why, hint: ENTER_VALUE[why] });
+  }
+
+  /** The key was saved for another address. */
+  addKeyOf(place: string): void {
+    this.list.push({ field: 'API key', why: 'keyElsewhere', place, hint: keyNeededAt(place).error });
   }
 }
 
@@ -195,7 +199,7 @@ export function scrubUrl(value: unknown, label: string, missing: Missing): unkno
     changed = true;
   }
   if (!changed) return value;
-  missing.add(label, 'Part of this address looked like a password or key and was not copied. Check the address in the team workspace.');
+  missing.add(label, 'address');
   return url.toString();
 }
 
@@ -253,8 +257,7 @@ function scrubArgs(args: unknown, label: string, privateFolder: string | undefin
     }
     if (privateFolder && insideFolder(arg, privateFolder)) {
       out.push('');
-      missing.add(`${label} (a folder in your own workspace)`,
-        'This points into your own workspace folder, which the team cannot use. Install the server in the team workspace instead.');
+      missing.add(label, 'folder');
       continue;
     }
     out.push(arg);
@@ -276,8 +279,7 @@ function scrubCommand(command: unknown, privateFolder: string | undefined, missi
     return '';
   }
   if (!privateFolder || !insideFolder(command, privateFolder)) return command;
-  missing.add(`${label} (a folder in your own workspace)`,
-    'This program lives in your own workspace folder, which the team cannot use. Install the server in the team workspace instead.');
+  missing.add(label, 'folder');
   return '';
 }
 

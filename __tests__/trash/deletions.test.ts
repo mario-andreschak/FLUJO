@@ -35,6 +35,7 @@ function disk(count: number, pace = Infinity) {
       if (!trash.includes(trashId)) throw new Error('Deleted item not found');
       trash.splice(trash.indexOf(trashId), 1);
       here.push(trashId.replace('trash-', ''));
+      return undefined;
     },
   };
   return { here, trash, hands, isAtRest, goesOn() { pace = Infinity; } };
@@ -64,14 +65,14 @@ it('goes to the end without anybody who waits, and says what stays', async () =>
   await startDeletion('all', things(4), {
     restore: never,
     async remove({ id }) {
-      if (id === 'a1') return { reason: 'It is needed.' };
+      if (id === 'a1') return { reason: { error: 'It is needed.', code: 'agent-already' } };
       if (id === 'a2') throw new Error('The disk does not answer.');
       return id === 'a3' ? {} : { deleted: { trashId: `trash-${id}` } };
     },
   });
   expect(await untilOver('all')).toMatchObject({
     done: 4, isDone: true, deleted: [{ trashId: 'trash-a0' }],
-    kept: [{ id: 'a1', reason: 'It is needed.' }, { id: 'a2', reason: 'The disk does not answer.' }],
+    kept: [{ id: 'a1', reason: { error: 'It is needed.', code: 'agent-already' } }, { id: 'a2', reason: { error: 'The disk does not answer.' } }],
   });
   expect(await runningDeletions()).toEqual([]);
 });
@@ -156,6 +157,6 @@ it('says why something could not come back, and brings back the rest', async () 
   await untilOver('one-is-lost');
   trash.splice(1, 1);
   await undoDeletion('one-is-lost', hands);
-  expect((await untilOver('one-is-lost')).undo?.failed).toEqual(['Deleted item not found']);
+  expect((await untilOver('one-is-lost')).undo?.failed).toEqual([{ error: 'Deleted item not found' }]);
   expect(here).toEqual(['a2', 'a0']);
 });

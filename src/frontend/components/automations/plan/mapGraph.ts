@@ -3,6 +3,7 @@ import sortBy from 'lodash/sortBy';
 import sum from 'lodash/sum';
 import type { Edge, Node, NodeHandle, Position } from '@xyflow/react';
 import type { FlowNode } from '@/frontend/types/flow/flow';
+import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { NamedApps } from '@/frontend/components/Agents/steps/stepWords';
 import type {
   AutomationMapEndpoint,
@@ -79,16 +80,7 @@ export interface MapGraph {
   flowNodeIds: Map<string, string>;
 }
 
-export interface MapGraphCopy {
-  workspaceLabel?: string;
-  workspaceDescription?: string;
-  sharedContentLabel?: string;
-  flowCount?: (count: number) => string;
-  relationThen?: string;
-  relationOnError?: string;
-  relationCompletedOrError?: string;
-  relationSubflow?: string;
-  relationParallelSubflow?: string;
+export interface MapWords extends Pick<ReturnType<typeof useI18n>, 't' | 'tp'> {
   /** What each app is called today. */
   appNames?: NamedApps;
 }
@@ -132,16 +124,16 @@ function groupKey(entry: AutomationMapFlow): string {
   return '__shared__';
 }
 
-function groupLabel(key: string, entry: AutomationMapFlow, copy: MapGraphCopy): string {
-  if (key === '__workspace__') return copy.workspaceLabel ?? 'My workspace';
-  if (key === '__shared__') return copy.sharedContentLabel ?? 'Shared package content';
-  return entry.packageNames[0] ?? 'Package';
+function groupLabel(key: string, entry: AutomationMapFlow, words: MapWords): string {
+  if (key === '__workspace__') return words.t('automations.plan.own');
+  if (key === '__shared__') return words.t('automations.map.shared');
+  return entry.packageNames[0];
 }
 
 function buildGroups(
   data: AutomationMapResponse,
+  words: MapWords,
   isShown: IsShown = () => true,
-  copy: MapGraphCopy = {},
 ): Group[] {
   const buckets = new Map<string, AutomationMapFlow[]>();
   for (const entry of data.flows) {
@@ -159,11 +151,11 @@ function buildGroups(
       const subtitle = id === '__shared__'
         ? [...new Set(entries.flatMap((entry) => entry.packageNames))].join(' · ')
         : id === '__workspace__'
-          ? copy.workspaceDescription ?? 'Agents created in this workspace'
-          : copy.flowCount?.(entries.length) ?? `${entries.length} ${entries.length === 1 ? 'agent' : 'agents'}`;
+          ? ''
+          : words.tp('automations.map.agents', entries.length);
       return {
         id,
-        label: groupLabel(id, first, copy),
+        label: groupLabel(id, first, words),
         subtitle,
         flowEntries: entries,
       };
@@ -195,16 +187,14 @@ const LABEL = {
   labelBgPadding: [6, 3] as [number, number],
 };
 
-export function relationLabel(relation: AutomationMapRelation, copy: MapGraphCopy = {}): string {
+function relationLabel(relation: AutomationMapRelation, { t }: MapWords): string {
   if (relation.kind === 'signal') return relation.topic;
   if (relation.kind === 'subflow') {
-    return relation.mode === 'parallel'
-      ? copy.relationParallelSubflow ?? 'parallel subflow'
-      : copy.relationSubflow ?? 'subflow';
+    return t(relation.mode === 'parallel' ? 'automations.map.helpers' : 'automations.map.helper');
   }
-  if (relation.on.length === 1 && relation.on[0] === 'error') return copy.relationOnError ?? 'on error';
-  if (relation.on.length === 1 && relation.on[0] === 'completed') return copy.relationThen ?? 'then';
-  return copy.relationCompletedOrError ?? 'completed / error';
+  if (relation.on.length === 1 && relation.on[0] === 'error') return t('automations.map.onError');
+  if (relation.on.length === 1 && relation.on[0] === 'completed') return t('automations.map.then');
+  return t('automations.map.always');
 }
 
 const NAMED_ON_A_CARD = new Set(['process', 'static', 'human', 'mcp', 'resource']);
@@ -296,10 +286,10 @@ function sidesOf(from: Node, to: Node, goesBothWays: boolean, isHidden: boolean)
 export function buildSimpleMap(
   data: AutomationMapResponse,
   followed: Followed | undefined,
+  words: MapWords,
   isShown: IsShown = () => true,
-  copy: MapGraphCopy = {},
 ): MapGraph {
-  const groups = buildGroups(data, isShown, copy);
+  const groups = buildGroups(data, words, isShown);
   const starting = new Set(data.relations.filter(({ kind }) => kind !== 'subflow').flatMap(simpleRelationEndpoints));
   const nodes: Node[] = [];
   const edges: Edge[] = [];
@@ -320,7 +310,7 @@ export function buildSimpleMap(
         packageNames: entry.packageNames,
         executions: flowExecutions(data, entry),
         steps: stepsOf(entry),
-        appNames: copy.appNames,
+        appNames: words.appNames,
         signalTopics: signalTopicsForFlow(data, entry.flow.id),
         subflowCount: outgoingSubflows(data, entry.flow.id),
         dimmed,
@@ -395,20 +385,20 @@ export function buildSimpleMap(
     if (!sourceNode || !targetNode) continue;
     const [out, into] = sidesOf(sourceNode, targetNode, directions.has(`${endpoints[1]}\0${endpoints[0]}`), hidesBehind(agents, sourceNode, targetNode));
     const dimmed = groupedRelations.every((item) => relationIsDimmed(item, followed));
-    let label = relationLabel(relation, copy);
+    let label = relationLabel(relation, words);
     if (relation.kind === 'completion') {
       const on = [...new Set(groupedRelations.flatMap((item) => (
         item.kind === 'completion' ? item.on : []
       )))];
       label = on.length === 1 && on[0] === 'error'
-        ? copy.relationOnError ?? 'on error'
+        ? words.t('automations.map.onError')
         : on.length === 1 && on[0] === 'completed'
-          ? copy.relationThen ?? 'then'
-          : copy.relationCompletedOrError ?? 'completed / error';
+          ? words.t('automations.map.then')
+          : words.t('automations.map.always');
     } else if (relation.kind === 'subflow' && groupedRelations.some((item) => (
       item.kind === 'subflow' && item.mode === 'parallel'
     ))) {
-      label = copy.relationParallelSubflow ?? 'parallel subflow';
+      label = words.t('automations.map.helpers');
     }
     edges.push({
       id: `simple-relation:${encodeURIComponent(relationKey)}`,
@@ -548,10 +538,10 @@ function relationAnchorPositions(
 export function buildStepsMap(
   data: AutomationMapResponse,
   followed: Followed | undefined,
+  words: MapWords,
   isShown: IsShown = () => true,
-  copy: MapGraphCopy = {},
 ): MapGraph {
-  const groups = buildGroups(data, isShown, copy);
+  const groups = buildGroups(data, words, isShown);
   const flowById = new Map(data.flows.map((entry) => [entry.flow.id, entry]));
   const executionById = new Map(data.executions.map((execution) => [execution.executionId, execution]));
   const nodes: Node[] = [];
@@ -701,7 +691,7 @@ export function buildStepsMap(
     const source = sourceId && nodeById.get(sourceId);
     const target = targetId && nodeById.get(targetId);
     if (!source || !target) continue;
-    const key = [relation.kind, sourceId, targetId, relationLabel(relation, copy)].join('\0');
+    const key = [relation.kind, sourceId, targetId, relationLabel(relation, words)].join('\0');
     const line = lines.get(key);
     if (line) line.relations.push(relation);
     else lines.set(key, { source, target, relations: [relation] });
@@ -746,7 +736,7 @@ export function buildStepsMap(
       targetHandle: 'in',
       type: 'smoothstep',
       animated: false,
-      label: relationLabel(relation, copy),
+      label: relationLabel(relation, words),
       ...LABEL,
       style: { stroke: LINE, strokeWidth: followed && !dimmed ? 3.2 : 2.2, opacity: dimmed ? 0.1 : 0.9 },
       markerEnd: { type: 'arrowclosed' as never, color: LINE },

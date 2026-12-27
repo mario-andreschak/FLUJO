@@ -4,7 +4,7 @@ import {
   ACCOUNTS_SCHEMA_VERSION, ACCOUNT_TOKEN_SCOPES, INSTALLATION_ROLES, USER_NAME_PATTERN, WORKSPACE_NAME_PATTERN,
   type AccountApiToken, type AccountTokenScope, type AccountUser, type AccountsFile, type InstallationRole,
 } from '@/shared/types/accounts';
-import { signInNameFrom, type AccountRefusal } from '@/shared/types/accountRules';
+import { signInNameFrom } from '@/shared/types/accountRules';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import type { OwnerPolicy } from '@/backend/services/security/ownerCredentials';
@@ -13,6 +13,7 @@ import { hashPassword, passwordProblem } from './passwords';
 import { appendAudit, loadAccountsState, mutateAccounts } from './store';
 import { endAllSessions, endSessionsForUser } from './sessions';
 import { DEFAULT_TOKEN_LIFETIME_MS, issueAccountToken, ownerTokensFor } from './tokens';
+import { RefusedError, type ProblemCode, type ProblemValues } from '@/shared/refusal';
 
 const log = createLogger('backend/services/accounts/admin');
 
@@ -22,10 +23,10 @@ const log = createLogger('backend/services/accounts/admin');
  * Every change is one atomic write of `accounts.json` plus one audit line.
  */
 
-export class AccountInputError extends Error {
-  constructor(readonly code: AccountRefusal, message: string, readonly status = 400) {
-    super(message);
-    this.name = 'AccountInputError';
+/** The code first: without one the person reads the words for other programs behind "Details". */
+export class AccountInputError extends RefusedError {
+  constructor(code: ProblemCode | undefined, message: string, status = 400, values?: ProblemValues) {
+    super(message, status, code, values);
   }
 }
 
@@ -85,7 +86,7 @@ function cleanDisplayName(value: unknown, fallback: string): string {
 
 function checkPassword(password: unknown, names: readonly string[]): string {
   const problem = passwordProblem(typeof password === 'string' ? password : '', names);
-  if (problem) throw new AccountInputError(problem.code, problem.message);
+  if (problem) throw new AccountInputError(problem.code, problem.error, 400, problem.values);
   return password as string;
 }
 
@@ -98,7 +99,7 @@ async function write(change: (current: AccountsFile | null) => AccountsFile | Pr
     if (error instanceof ZodError) {
       const issue = error.issues[0]?.message ?? 'The change is not valid.';
       throw /active admin/.test(issue)
-        ? new AccountInputError('LAST_ADMIN', 'There must always be at least one active admin.') : new AccountInputError('ACCOUNTS_REFUSED', issue);
+        ? new AccountInputError('LAST_ADMIN', 'There must always be at least one active admin.') : new AccountInputError(undefined, issue);
     }
     throw error;
   }
@@ -393,7 +394,7 @@ export async function createToken(userId: string, input: TokenInput, now = Date.
   const scopes = Array.isArray(input.scopes)
     ? ACCOUNT_TOKEN_SCOPES.filter(scope => (input.scopes as unknown[]).includes(scope))
     : ['openai:read', 'openai:execute', 'mcp:access'] as AccountTokenScope[];
-  if (scopes.length === 0) throw new AccountInputError('ACCOUNTS_REFUSED', 'Choose at least one permission for the token.');
+  if (scopes.length === 0) throw new AccountInputError('token-needs-permission', 'Choose at least one permission for the token.');
   const days = typeof input.expiresInDays === 'number' && Number.isFinite(input.expiresInDays) ? input.expiresInDays : 365;
   const label = typeof input.label === 'string' && input.label.trim() ? input.label.trim().slice(0, 100) : undefined;
   const { token, record } = issueAccountToken({

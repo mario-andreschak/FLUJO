@@ -72,6 +72,7 @@ import { openLinkedAsk } from '@/backend/execution/flow/linkedAsk';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { buildConsultPromptFromConversation, chatCharactersFor, chatSince, mirrorAnswersToOriginChat, newestMessageOf } from './chatConsult';
+import { levelOfMeeting } from './levelOfMeeting';
 import { MeetingActionError, MeetingInputError, meetingWorkCaller } from './meetingAccess';
 import { holdMeetingTeams, resumeMeetingTeams, startAcceptedTeams } from './meetingTeams';
 import { freeName } from '@/shared/utils/freeName';
@@ -940,6 +941,7 @@ async function runTurn(
         participant.id,
         handle,
       );
+      const level = await levelOfMeeting(meeting);
       await copyFolderOfChat(chatAbove(meeting), participant.conversationId);
       if (participant.modelId) {
         const outcome = await runModelParticipantTurn({
@@ -961,6 +963,7 @@ async function runTurn(
           executionAuthority,
           abortSignal: AbortSignal.any([handle.abortController.signal, goOnWithout]),
           onReachable,
+          level,
         });
         throwIfNotPartOfIt();
         return outcome;
@@ -1019,7 +1022,7 @@ async function runTurn(
         mode: 'conversation',
         ...turnToRun(before, turnMessages, openLinkedAsk(existing)?.nodeId ?? startNodeId),
         flujo: true,
-        requireApproval: false,
+        requireApproval: level,
         approvalConversationId: participant.conversationId,
         debug: false,
         source: 'meeting',
@@ -1875,6 +1878,7 @@ export class MeetingEngine {
         return current;
       });
       initializeRun(meeting);
+      void this.bringAnswersToChat(meetingId);
 
       const loop = runForLinkedMachine(handle.workOfMachine, () => this.runLoop(meeting!, handle))
       .catch(async (error) => {
@@ -2153,7 +2157,7 @@ export class MeetingEngine {
       const run = this.runtimeRegistry.get(key);
       const isWaitingToStart = Boolean(run && !run.cancelRequested) && (meeting.status === 'paused' || meeting.status === 'draft');
       if (meeting.status === 'running') {
-        throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409);
+        throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409, 'meeting-answering');
       }
       if (!meeting.participants.some(isThere)) {
         throw new Error(`Meeting ${meetingId} has no participants available to continue.`);
@@ -2337,7 +2341,7 @@ export class MeetingEngine {
     if (!meetingBefore) throw new Error(`Meeting ${meetingId} not found.`);
     meetingWorkCaller(meetingBefore);
     if (meetingBefore.status === 'running') {
-      throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409);
+      throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409, 'meeting-answering');
     }
 
     const needHostSeat =
@@ -2359,7 +2363,7 @@ export class MeetingEngine {
       const latest = await getMeeting(meetingId);
       if (!latest) throw new Error(`Meeting ${meetingId} not found.`);
       if (latest.participants.length < 2) {
-        throw new MeetingActionError('A meeting needs at least two participants. Add one more first.', 400);
+        throw new MeetingActionError('A meeting needs at least two participants. Add one more first.', 400, 'meeting-needs-two');
       }
       latest.mode = 'meeting';
       latest.policy.controlsMode = 'full';

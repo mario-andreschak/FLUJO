@@ -10,8 +10,9 @@ import EnvEditor, { type EnvChanges } from '../mcp/MCPEnvManager/EnvEditor';
 import type { SavedValues } from '@/frontend/components/shared/values/valuesInRows';
 import { ValuesChanged } from '@/frontend/services/sharedValues';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { isRefusal, useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { useTimeout } from '@/frontend/hooks/timing';
+import { Reason } from '@/frontend/components/ui';
+import { reasonOf } from '@/frontend/utils/request';
 import ValuesChangedQuestion, { type ValuesChoice } from './ValuesChangedQuestion';
 
 const SUCCESS_MESSAGE_MS = 3000;
@@ -24,8 +25,7 @@ interface Asked {
 export default function GlobalEnvSettings() {
   const { globalEnvVars, setGlobalEnvVars } = useStorage();
   const { t, formatList } = useI18n();
-  const wordsOf = useRefusalWords();
-  const [message, setMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+  const [message, setMessage] = useState<{ type: 'success' | 'info' | 'error'; text: React.ReactNode } | null>(null);
   const [asked, setAsked] = useState<Asked>();
   useTimeout(() => setMessage(null), message?.type === 'success' ? SUCCESS_MESSAGE_MS : null, message);
 
@@ -67,10 +67,7 @@ export default function GlobalEnvSettings() {
         : { type: 'success', text: t('settings.globalEnv.success') });
     } catch (error) {
       if (!(error instanceof ValuesChanged)) {
-        setMessage({
-          type: 'error',
-          text: isRefusal(error) ? t('settings.save.refused', { reason: wordsOf(error) }) : t('settings.globalEnv.failed'),
-        });
+        setMessage({ type: 'error', text: <Reason says={t('settings.save.refused')}>{reasonOf(error)}</Reason> });
       }
       // The editor must know the save failed, so it keeps the rows as typed.
       throw error;

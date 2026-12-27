@@ -5,7 +5,7 @@ import { ItemRow, MoreMenu, QuietButton, StatusLabel, type MoreMenuItem } from '
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PersonaTaskSummary } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
-import { goalOf, taskStatus } from '../agentStatus';
+import { goalOf, nextStepOf, taskStatus } from '../agentStatus';
 import RecordLinks from '../RecordLinks';
 import InterruptedActions from './InterruptedActions';
 import { useTaskActions } from './useTaskActions';
@@ -17,13 +17,14 @@ export function useTaskDetail() {
     const item = detail.workItems.find(({ id }) => id === task.id);
     const others = formatList(task.blockerTitles);
     const goal = goalOf(item, detail);
+    const step = nextStepOf(task, t);
     return [
       task.interrupted ? t('agentPage.interruptedHelp') : '',
       others && task.state !== 'blocked' ? t('agentPage.task.waitsFor', { tasks: others }) : others,
       task.priority === 'normal' ? '' : t('agentPage.task.priority', { priority: t(`personas.priority.${task.priority}`) }),
       task.deadline ? t('agentPage.task.due', { date: formatDate(task.deadline, { dateStyle: 'medium' }) }) : '',
       goal ? t('agentPage.task.partOf', { goal: goal.title }) : '',
-      task.nextAction ? t('agentPage.task.nextStep', { step: task.nextAction }) : '',
+      step ? t('agentPage.task.nextStep', { step }) : '',
     ].filter(Boolean).join(' · ');
   };
 }

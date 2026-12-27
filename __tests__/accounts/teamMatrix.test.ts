@@ -295,6 +295,8 @@ describe('three-role team matrix', () => {
     expect(await rights('anna')).toEqual([ids.anna, { 'sales-ws': ['read', 'edit', 'run', 'admin'] }]);
     expect((await rights('admin'))[1]).toMatchObject({ 'sales-ws': ['read', 'edit', 'run', 'admin', 'host', 'installation'] });
     expect(await rights('ivan')).toEqual([ids.ivan, {}]);
+    const { workspaces } = await (await listWorkspacesRoute(request('GET', '/api/workspaces', 'vera'))).json();
+    expect(workspaces.map(({ admins }: { admins: string[] }) => admins)).toEqual([[expect.stringMatching(/^admin$/i)]]);
     const owners = async (person: Person) => (await (await listWorkspacesRoute(request('GET', '/api/workspaces', person))).json()).workspaces
       .map(({ name, owner }: { name: string; owner?: { kind: string; name: string } }) => [name, owner?.kind, owner?.name]);
     expect(await owners('admin')).toEqual(expect.arrayContaining([['default-workspace', 'me', 'Admin'], ['cleo-ws', 'person', 'Cleo'], ['sales-ws', 'team', 'Sales']]));

@@ -7,6 +7,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/memories/[memoryId]/route');
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to read Persona memory', error);
-    return NextResponse.json({ error: 'Failed to read Persona memory.' }, { status: 500 });
+    return brokeOff(error, 'Failed to read Persona memory.');
   }
 }
 
@@ -41,7 +42,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to forget Persona memory', error);
-    return NextResponse.json({ error: 'Failed to forget Persona memory.' }, { status: 500 });
+    return brokeOff(error, 'Failed to forget Persona memory.');
   }
 }
 

@@ -24,6 +24,7 @@ import type { ChatCompletionRequest } from '../chat/completions/requestParser';
 import {
   askWithNumber, forgetEarlierAsks, forgetWaitingResponse, isStoppedNumber, keepAsk, type KeptAsk, type NumberedAsk, type WaitingResponse,
 } from './waitingResponses';
+import { refusal } from '@/shared/refusal';
 
 /**
  * A linked machine uses one of this machine's models or agents as a Fleet model (#1954): the person chats there,
@@ -98,11 +99,11 @@ async function planRun(data: ChatCompletionRequest): Promise<FleetAgentRun> {
 
 /** The model's Quick Chat here. A failure to read this machine's tool servers is tried again a few times first. */
 async function setUpQuickChat(conversationId: string, callAs: string): Promise<BuildQuickChatResult> {
-  let built: BuildQuickChatResult = { success: false, error: 'This machine no longer offers this model.', statusCode: 404 };
+  let built: BuildQuickChatResult = { success: false, ...refusal('ai-gone', 'This machine no longer offers this model.'), statusCode: 404 };
   for (const wait of SETUP_WAITS_MS) {
     if (wait) await new Promise(resolve => setTimeout(resolve, wait));
     const model = await findOfferedModel(callAs);
-    if (!model) return { success: false, error: 'This machine no longer offers this model.', statusCode: 404 };
+    if (!model) return { success: false, ...refusal('ai-gone', 'This machine no longer offers this model.'), statusCode: 404 };
     built = await buildQuickChatFlow({ conversationId, modelId: model.id });
     if (built.success || built.statusCode !== 503) return built;
   }

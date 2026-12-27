@@ -1,15 +1,15 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, type ReactNode } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import { SwitchRow } from '@/frontend/components/Settings/SavedRow';
 import WhenRead from '@/frontend/components/shared/WhenRead';
-import { QuietButton, SettingRow } from '@/frontend/components/ui';
+import { QuietButton, Reason, SettingRow } from '@/frontend/components/ui';
+
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Reading } from '@/frontend/hooks/useReading';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { useNotificationPreferences } from '@/frontend/notifications/preferences';
-import { request } from '@/frontend/utils/request';
+import { reasonOf, request } from '@/frontend/utils/request';
 import type { PhonesView, PhoneView } from '@/shared/types/phones';
 import { BrowserRefusal, choose, PHONES, turnOff, turnOn, useThisPhone } from './messages';
 
@@ -42,7 +42,7 @@ export function TellThisPhone({ phones }: { phones: Reading<PhonesView> }) {
       return await turnOn(publicKey!, locale);
     } catch (cause) {
       if (!(cause instanceof BrowserRefusal)) throw cause;
-      setBrowserSays(cause.message);
+      setBrowserSays(reasonOf(cause));
       return false;
     }
   };
@@ -54,7 +54,7 @@ export function TellThisPhone({ phones }: { phones: Reading<PhonesView> }) {
         description={(
           <>
             {t(WORDS[state])}
-            {browserSays && <Typography component="span" variant="inherit" role="alert" color="error" sx={{ display: 'block' }}>{t('phone.tell.failed', { reason: browserSays })}</Typography>}
+            {browserSays && <Typography component="div" variant="inherit" role="alert" color="error"><Reason says={t('phone.tell.failed')}>{browserSays}</Reason></Typography>}
           </>
         )}
         stored={isOn}
@@ -93,12 +93,11 @@ type Tried = 'taken' | 'later' | 'gone';
 
 function PhoneRow({ phone, isThis }: { phone: PhoneView; isThis: boolean }) {
   const { t, formatDate } = useI18n();
-  const wordsOf = useRefusalWords();
   const { name, id, since, isWaiting } = phone;
-  const [said, setSaid] = useState<string>();
+  const [said, setSaid] = useState<ReactNode>();
   const doing = async (work: () => Promise<string | undefined>) => {
     setSaid(undefined);
-    setSaid(await work().catch(wordsOf));
+    setSaid(await work().catch((cause) => <Reason>{reasonOf(cause)}</Reason>));
   };
   const tryIt = async () => {
     const { state } = await request<{ state: Tried }>(`${PHONES}/${id}/try`, 'POST');
@@ -111,7 +110,7 @@ function PhoneRow({ phone, isThis }: { phone: PhoneView; isThis: boolean }) {
       description={(
         <>
           {t(isThis ? 'phone.list.thisSince' : 'phone.list.since', { date })}
-          <Typography component="span" variant="inherit" role="status" sx={{ display: 'block' }}>
+          <Typography component="div" variant="inherit" role="status">
             {said ?? (isWaiting ? t('phone.list.waiting') : '')}
           </Typography>
         </>

@@ -7,6 +7,8 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/readiness');
 export const dynamic = 'force-dynamic';
@@ -21,10 +23,10 @@ async function POST_handler(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid Persona configuration.' }, { status: 400 });
     }
     if (error instanceof RoleVersionNotFoundError) {
-      return NextResponse.json({ error: error.message }, { status: 404 });
+      return NextResponse.json(refusalOf(error), { status: 404 });
     }
     log.error('Failed to check Persona readiness', error);
-    return NextResponse.json({ error: 'Could not check Persona setup.' }, { status: 500 });
+    return brokeOff(error, 'Could not check Persona setup.');
   }
 }
 

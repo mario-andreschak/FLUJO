@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
+import { OWN_TEXTS } from '@/shared/ownTexts';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
 import type { WorkflowRunStatus, WorkflowRunView, WorkflowUsage } from '@/shared/types/workflow';
@@ -327,7 +328,7 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
         const growingPauseMs = Math.min(MAX_USAGE_LIMIT_PAUSE_MS, FIRST_USAGE_LIMIT_PAUSE_MS * 2 ** (entry.attempts - 1));
         const pausedUntil = kind === 'usage-limit' ? usageLimitResetAt(result.error ?? '') ?? Date.now() + growingPauseMs : undefined;
         pauseRun(run, {
-          pauseReason: kind === 'usage-limit' ? 'An AI reached its usage limit; the run goes on after the reset.' : 'An AI has no credits left. Add credits, then continue the run.',
+          pauseReason: OWN_TEXTS[kind === 'usage-limit' ? 'workflow-waits-for-usage' : 'workflow-out-of-credit'],
           ...(pausedUntil ? { pausedUntil } : {}),
         });
         if (await mayStart(run)) continue;
@@ -629,7 +630,7 @@ function belongs(record: WorkflowRunRecord | undefined | null, conversationId?: 
 export async function pauseWorkflowRun(runId: string, conversationId?: string): Promise<WorkflowControlResult> {
   const run = runs.get(runKey(runId));
   if (!run || !belongs(run.record, conversationId)) return { ok: false, error: 'That workflow is not running.' };
-  pauseRun(run, { pauseReason: 'Paused by a person.' });
+  pauseRun(run, { pauseReason: OWN_TEXTS['workflow-paused-by-person'] });
   return { ok: true, run: view(run) };
 }
 

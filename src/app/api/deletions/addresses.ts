@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import type { Hands, ThingOutcome } from '@/backend/services/trash/deletions';
+import { refusalOf, type Refusal } from '@/shared/refusal';
 import { DELETABLE_KINDS, type DeletableKind, type ThingToDelete } from '@/shared/types/deletion';
 import { readDeletedHeader, type DeletedAnswer, type TrashEntry } from '@/shared/types/trash';
 
@@ -88,25 +89,22 @@ function requestTo(request: NextRequest, method: string, path: string): NextRequ
   return new NextRequest(url, { method, headers });
 }
 
-const refusalOf = async (response: Response): Promise<string> => {
-  const { error } = await response.json().catch(() => ({})) as { error?: unknown };
-  return typeof error === 'string' ? error : `HTTP ${response.status}`;
-};
+const refusalIn = async (response: Response) => refusalOf(await response.json().catch(() => undefined), `HTTP ${response.status}`);
 
 const deleteThingFor = (request: NextRequest) => async ({ kind, id }: ThingToDelete): Promise<ThingOutcome> => {
   const { path, at, answer } = ADDRESSES[kind];
   const response = await (await at(id))(requestTo(request, 'DELETE', path + encodeURIComponent(id)));
   if (response.status === 404) return {};
-  return response.ok ? { deleted: await answer(response) } : { reason: await refusalOf(response) };
+  return response.ok ? { deleted: await answer(response) } : { reason: await refusalIn(response) };
 };
 
-const restoreFor = (request: NextRequest) => async (trashId: string): Promise<void> => {
+const restoreFor = (request: NextRequest) => async (trashId: string): Promise<Refusal | undefined> => {
   const { POST } = await import('../trash/[id]/restore/route');
   const response = await POST(
     requestTo(request, 'POST', `/api/trash/${encodeURIComponent(trashId)}/restore`),
     { params: Promise.resolve({ id: trashId }) },
   );
-  if (!response.ok) throw new Error(await refusalOf(response));
+  return response.ok ? undefined : refusalIn(response);
 };
 
 export const handsOf = (request: NextRequest): Hands => ({ remove: deleteThingFor(request), restore: restoreFor(request) });

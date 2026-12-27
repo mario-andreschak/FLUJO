@@ -168,7 +168,7 @@ describe('NetworkExposureSettings', () => {
     const answers = global.fetch as jest.Mock;
     const usual = answers.getMockImplementation()!;
     answers.mockImplementation(async (url: string, init?: RequestInit) => (
-      init?.method === 'PATCH' ? answer({ error: 'unusableForAppViews' }, 400) : usual(url, init)));
+      init?.method === 'PATCH' ? answer({ error: 'App views cannot use this address.', code: 'address-unusable' }, 400) : usual(url, init)));
     render(<NetworkExposureSettings />);
     const field = await screen.findByRole('textbox', { name: 'Address for app views' });
     fireEvent.change(field, { target: { value: 'https://flujo.example.com' } });

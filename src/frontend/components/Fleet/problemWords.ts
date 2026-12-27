@@ -3,6 +3,7 @@ import type { AppAway } from '@/shared/types/mcp/missingApp';
 import { formatNumber, type Translator } from '@/frontend/i18n/core';
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { toldReason } from '@/frontend/utils/request';
 import { isMadeHere } from './api';
 import { changedItem } from './settingNames';
 
@@ -96,6 +97,8 @@ export interface ProblemWords {
 export function problemWords(problem: FleetProblem, t: Translator, locale: SupportedLocale, machine?: string): ProblemWords {
   const keys = PROBLEM_KEYS[problem.code] ?? PROBLEM_KEYS.INTERNAL;
   if (isMadeHere(problem)) return { title: problem.message, action: problem.action, details: problem.detail ? [problem.detail] : [] };
+  const refusal = problem.refusal && toldReason(problem.refusal);
+  if (refusal) return { title: refusal, details: [problem.message, problem.detail].filter((part): part is string => Boolean(part)) };
   const withClock = (action: string) => [clockWords(problem.clockAheadMs, machine, t, locale), action].filter(Boolean).join(' ');
   if (locale === 'en') {
     return { title: problem.message || t(keys.message), action: withClock(problem.action ?? t(keys.action)), details: problem.detail ? [problem.detail] : [] };

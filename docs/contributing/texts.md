@@ -16,6 +16,13 @@ nobody shows.
 Change the row and save. There is nothing to run: with `npm run dev` the open
 page shows the new text, and a build takes it along.
 
+## Room for a word
+
+German, French and Portuguese texts are often half as long again as English
+ones. `e2e/features/every-text-fits.spec.ts` opens every page, sheet and menu
+with each text in the language in which it is longest, and names those that are
+cut. Let a text wrap, or say it with fewer words.
+
 ## Showing a word
 
 ```tsx

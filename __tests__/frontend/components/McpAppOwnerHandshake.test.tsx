@@ -225,7 +225,7 @@ it('asks for the address again after the frame stayed silent', async () => {
     const first = render(frame);
     await waitFor(() => expect(first.container.querySelector('iframe')?.src).toContain(sandboxOrigin));
     await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
-    expect(screen.getByText('chat.app.proxyTimeout')).toBeInTheDocument();
+    expect(screen.getByText(/chat\.app\.proxyTimeout/)).toBeInTheDocument();
     first.unmount();
     const { container } = render(frame);
     await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull());

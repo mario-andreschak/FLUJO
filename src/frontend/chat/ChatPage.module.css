@@ -179,12 +179,31 @@
   color: var(--text-2);
 }
 
+/* Who should answer, in a chat that has nobody. */
+.question:not(:empty) {
+  width: 100%;
+  max-width: 768px;
+  max-height: 75%;
+  flex: none;
+  margin: 0 auto;
+  padding: 0 24px 12px;
+  overflow-y: auto;
+}
+
 .notice:not(:empty) {
   width: 100%;
   max-width: 808px;
   flex: none;
   margin: 0 auto;
   padding: 8px 24px;
+}
+
+/* On a phone at 200 % a notice would leave no room for the talk. */
+@media (max-height: 500px) {
+  .notice:not(:empty) {
+    max-height: 25dvh;
+    overflow-y: auto;
+  }
 }
 
 /* Only a phone has something here: the button that opens the chats. */

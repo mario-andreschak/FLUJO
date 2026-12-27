@@ -41,5 +41,6 @@ export { default as Section } from './Section';
 export { default as TabbedContent } from './TabbedContent';
 export { default as LongList } from './LongList';
 export { default as Raw } from './Raw';
+export { default as Reason } from './Reason';
 export { default as ListTools } from './ListTools';
 export { default as ChosenBar } from './ChosenBar';

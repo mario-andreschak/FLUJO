@@ -50,10 +50,10 @@ export interface NewAgentSheetProps {
   onConnectAi: () => void;
   /** Something new is there. */
   onChanged: () => void;
-  /** An AI built an agent. The sheet may be closed by then. */
-  onBuilt: (built: Built, isClosed: boolean) => void;
   /** This agent is new, and its page opens now. */
   onMade: (id: string) => void;
+  /** An AI built an agent. The sheet may be closed by then. */
+  onBuilt: (built: Built, isClosed: boolean) => void;
   onPackageRemoved: (name: string, deleted: DeletedSummary, onRestored: () => void) => void;
   onTemplateDeleted: (deleted: TrashEntry, onRestored: () => void) => void;
   /** Shows what of this kind was deleted, in the place of this sheet. */

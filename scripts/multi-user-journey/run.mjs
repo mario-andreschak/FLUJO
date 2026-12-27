@@ -97,7 +97,7 @@ export function teamStages(people) {
   const removeBen = choose(`More for ${ben.display}`, 'Remove', membersOfTeam);
   const signInAgain = { exact: false, within: { role: 'dialog', name: 'Your sign-in has ended.' } };
   const LOOK_ONLY = 'You can look here. Ask an owner of the team if you want to change something.';
-  const WHO_CAN_START = 'Only people who may use the computer FLUJO runs on can start this. An admin can allow it.';
+  const WHO_CAN_START = 'Only someone who may use the computer FLUJO runs on can do this. An admin can allow it.';
   const WORKS_WITHOUT = 'only people who may use the computer FLUJO runs on can start it.';
   const askFlujo = (place) => [
     goto(place('/flows')), click('link', people.asker), click('button', 'Chat', { exact: true }), waitFor('button', `Who answers: ${people.asker}`),

@@ -195,7 +195,7 @@ describe('a guest that hands off to Finish', () => {
     const { id } = await meetingEngine.createConsult({ conversationId: chat, autoStart: false, participants: [{ name: 'Model', modelId: 'model-1' }] });
     await meetingEngine.runToCompletion(id);
     await new MeetingEngine({ isolateProcessRuntime: true }).reconcileInterrupted(id);
-    const answers = (await loadConversationState(chat))!.messages.filter((message) => message.agentMessage);
+    const answers = (await loadConversationState(chat))!.messages.filter((message) => message.agentMessage?.kind === 'opinion');
     expect(answers.map((message) => message.content)).toEqual([expect.stringContaining('Blue-green.')]);
   });
 

@@ -17,7 +17,7 @@ export default function EmptyState({ title, action, description, example, wholeP
       <Typography component={wholePage ? 'h1' : 'h2'} variant="h2">
         {title}
       </Typography>
-      {description ? <Typography color="textSecondary">{description}</Typography> : null}
+      {description ? <Typography component="div" color="textSecondary">{description}</Typography> : null}
       {example ? <Typography component="div" variant="body2" color="textSecondary">{example}</Typography> : null}
       {action}
     </Stack>

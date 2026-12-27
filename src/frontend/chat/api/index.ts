@@ -31,6 +31,7 @@ import type {
   SendMessage,
   StopChat,
 } from '@/shared/types/chatPage';
+import { answerOf } from '@/frontend/utils/request';
 import { listen } from '@/frontend/services/oneStream';
 
 export interface ListPageQuery extends ChatListQuery {
@@ -112,15 +113,6 @@ export interface ChatPageApi extends TalkApi, MeetingsApi {
   stream(request: () => ChatPageStreamRequest, handlers: ChatPageStreamHandlers): () => void;
 }
 
-export class ChatPageApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-    this.name = 'ChatPageApiError';
-  }
-}
 
 function withQuery(path: string, values: object): string {
   const query = new URLSearchParams();
@@ -129,19 +121,6 @@ function withQuery(path: string, values: object): string {
   }
   const text = query.toString();
   return text ? `${path}?${text}` : path;
-}
-
-async function answerOf<Value>(response: Response): Promise<Value> {
-  if (response.ok) return await response.json() as Value;
-  const text = await response.text();
-  let said: string | undefined;
-  try {
-    const body = JSON.parse(text) as { error?: unknown; message?: unknown } | null;
-    said = [body?.error, body?.message].find((value): value is string => typeof value === 'string');
-  } catch {
-    said = text;
-  }
-  throw new ChatPageApiError(said || `HTTP ${response.status}`, response.status);
 }
 
 /** `fetch` does not say how much of a body has gone out. */

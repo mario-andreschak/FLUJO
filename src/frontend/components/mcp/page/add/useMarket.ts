@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
 import type { RegistryListResponse, RegistryServerResult } from '@/utils/mcp/registry';
+import { reasonOf, RequestError } from '@/frontend/utils/request';
 
 const PER_PAGE = 30;
 const TYPING_MS = 300;
@@ -16,7 +17,7 @@ async function read(search: string, cursor?: string, signal?: AbortSignal): Prom
   // The place in the list is only kept for a while; then the search starts anew and adds what is not shown yet.
   if (response.status === 410 && cursor) return read(search, undefined, signal);
   const answer = await response.json() as RegistryListResponse & { success?: boolean; error?: string };
-  if (!response.ok || answer.success === false) throw new Error(answer.error || String(response.status));
+  if (!response.ok || answer.success === false) throw new RequestError(answer, response.status);
   const results = answer.servers ?? [];
   return { results, next: results.length ? answer.metadata?.nextCursor : undefined };
 }
@@ -25,8 +26,6 @@ interface Found extends MarketPage {
   search: string;
   failed?: string;
 }
-
-const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /** What the open market of apps has for some words, while the person types them. */
 export function useMarket(words: string) {
@@ -40,7 +39,7 @@ export function useMarket(words: string) {
     const reading = new AbortController();
     read(search, undefined, reading.signal).then(
       page => setFound({ search, ...page }),
-      error => { if (!reading.signal.aborted) setFound({ search, results: [], failed: messageOf(error) }); },
+      error => { if (!reading.signal.aborted) setFound({ search, results: [], failed: reasonOf(error) }); },
     );
     return () => reading.abort();
   }, [search, round]);
@@ -50,7 +49,7 @@ export function useMarket(words: string) {
     if (!found?.next) return;
     setIsLoadingMore(true);
     const { failed, ...page } = await read(found.search, found.next)
-      .then(answer => ({ ...answer, failed: undefined }), (error: unknown) => ({ results: [], next: found.next, failed: messageOf(error) }));
+      .then(answer => ({ ...answer, failed: undefined }), (error: unknown) => ({ results: [], next: found.next, failed: reasonOf(error) }));
     setFound(before => before?.search !== found.search ? before : {
       ...before,
       ...page,

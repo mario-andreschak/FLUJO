@@ -6,6 +6,7 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 import { createLogger } from '@/utils/logger';
 import { PastedSourceError } from '@/utils/mcp/pastedSource';
 import { json } from '../_helpers';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/mcp/resolve/route');
 
@@ -24,9 +25,9 @@ async function POST_handler(request: NextRequest) {
     const { config, github, missingInputs } = await resolveDirectMcpInstall({ source });
     return json({ config, github, missingInputs });
   } catch (error) {
-    if (error instanceof PastedSourceError) return json({ error: error.message }, 422);
+    if (error instanceof PastedSourceError) return json(refusalOf(error), 422);
     log.warn('Could not read what was pasted to add an app', error);
-    return json({ error: 'FLUJO could not read this. Check it and your internet connection, then try again.' }, 422);
+    return json(refusal('app-source-unreadable', 'FLUJO could not read this. Check it and your internet connection, then try again.'), 422);
   }
 }
 

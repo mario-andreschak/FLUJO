@@ -340,8 +340,13 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     senderConversationId: string;
     senderName?: string;
     recipientConversationId: string;
-    /** `voice`: somebody who takes part in the meeting this chat belongs to spoke. */
-    kind: 'message' | 'completion' | 'voice';
+    /**
+     * `voice`: somebody who takes part in the meeting this chat belongs to spoke. `asked`: the person asked others for
+     * their opinion about this chat. `opinion`: what one of them said.
+     */
+    kind: 'message' | 'completion' | 'voice' | 'asked' | 'opinion';
+    /** The names of those who were `asked`. */
+    asked?: string[];
   };
 
   /**

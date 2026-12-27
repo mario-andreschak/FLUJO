@@ -7,32 +7,12 @@ import type {
   PersonaExportSelection,
   PersonaSettingsOptions,
 } from '@/shared/types/enduringAgent';
-
-import { PersonasApiError } from './index';
+import { answerOf } from '@/frontend/utils/request';
 
 const BASE = '/v1/personas';
 
 function personaPath(personaId: string, suffix = ''): string {
   return `${BASE}/${encodeURIComponent(personaId)}${suffix}`;
-}
-
-async function apiError(response: Response): Promise<PersonasApiError> {
-  const body = await response.json().catch(() => null) as {
-    error?: unknown;
-    code?: unknown;
-    details?: unknown;
-  } | null;
-  const details = body?.details;
-  return new PersonasApiError(
-    response.status,
-    typeof body?.error === 'string'
-      ? body.error
-      : `Persona request failed (HTTP ${response.status}).`,
-    typeof body?.code === 'string' ? body.code : undefined,
-    details !== null && typeof details === 'object' && !Array.isArray(details)
-      ? details as Record<string, unknown>
-      : undefined,
-  );
 }
 
 async function json<T>(path: string, body?: unknown): Promise<T> {
@@ -41,8 +21,7 @@ async function json<T>(path: string, body?: unknown): Promise<T> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw await apiError(response);
-  return await response.json() as T;
+  return answerOf<T>(response);
 }
 
 function attachmentFilename(response: Response): string {
@@ -74,7 +53,7 @@ export const personaSettingsService = {
         body: JSON.stringify(selection),
       },
     );
-    if (!response.ok) throw await apiError(response);
+    if (!response.ok) await answerOf(response);
     return {
       blob: await response.blob(),
       filename: attachmentFilename(response),

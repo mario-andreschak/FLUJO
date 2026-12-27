@@ -11,7 +11,7 @@ import { useMay } from './rights';
 type Needed = Extract<WorkspaceRight, 'admin' | 'host' | 'installation'>;
 
 const MAY_SEE: Readonly<Record<Needed, TranslationKey>> = {
-  admin: 'refused.workspace', host: 'refused.host', installation: 'refused.admin',
+  admin: 'problem.WORKSPACE_ADMIN_REQUIRED', host: 'problem.HOST_ACCESS_REQUIRED', installation: 'problem.ADMIN_REQUIRED',
 };
 const MAY_CHANGE: Readonly<Record<Needed, TranslationKey>> = {
   admin: 'people.change.admin', host: 'people.change.host', installation: 'people.change.installation',

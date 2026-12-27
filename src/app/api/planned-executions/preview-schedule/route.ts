@@ -6,6 +6,7 @@ import { validateSchedule, scheduleNextRuns } from '@/backend/services/scheduler
 import { isEveryWeeks } from '@/backend/services/scheduler/startCheck';
 import { json } from '../_helpers';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/planned-executions/preview-schedule/route');
 
@@ -31,7 +32,7 @@ async function POST_handler(request: NextRequest) {
     }
     const result = validateSchedule(cron, timezone);
     if (!result.valid) {
-      return json({ valid: false, error: result.error, nextRuns: [] }, 200);
+      return json({ valid: false, ...refusalOf(result), nextRuns: [] }, 200);
     }
     return json({ valid: true, nextRuns: scheduleNextRuns({ cron, timezone, everyWeeks }, 3) }, 200);
   } catch (error) {

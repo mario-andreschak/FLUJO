@@ -1,5 +1,5 @@
 import type {
-  FleetCopyResult, FleetCopyResultItem, FleetProblem, FleetReceiveRequest, FleetTransferItem,
+  FleetCopyNote, FleetCopyResult, FleetCopyResultItem, FleetProblem, FleetReceiveRequest, FleetTransferItem,
 } from '@/shared/types/fleet';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
@@ -12,7 +12,7 @@ import {
 } from '@/backend/services/enduringAgents/personaCopy';
 import { listPersonas } from '@/backend/services/enduringAgents/store';
 import { modelService } from '@/backend/services/model';
-import { keyNeededMessage } from '@/backend/services/model/storedKey';
+import { keyNeededAt } from '@/backend/services/model/storedKey';
 import { mcpService } from '@/backend/services/mcp';
 import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, fleetProblem, problemFrom } from './errors';
@@ -21,7 +21,7 @@ import { asWorkOf } from './fleetCaller';
 import { withKeysOf, type ItemContent } from './inStepItems';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink } from './links';
-import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS, RETIRED_SETTINGS } from './copyRules';
+import { CLAUDE_LOGIN, COPYABLE_SETTINGS, RETIRED_SETTINGS } from './copyRules';
 import { noteItemSave, settingContent } from './machineChanges';
 import { missingPrograms } from './programCheck';
 import { receiveCopiedLogin } from './loginRoaming';
@@ -60,6 +60,7 @@ function isFurtherPart({ item, data }: FleetTransferItem): boolean {
 interface Outcome {
   name?: string;
   notice?: string;
+  note?: FleetCopyNote;
   problem?: FleetProblem;
 }
 
@@ -115,13 +116,14 @@ export async function receiveOne({ principal, request, from }: Delivery, transfe
       throw FleetError.of('INVALID_REQUEST', 'A key arrived although the copy was made without secrets.');
     }
     const outcome = await store(principal, transfer, from);
-    const notice = outcome.notice ?? transfer.notice;
+    const { notice, note } = outcome.notice ? outcome : transfer;
     return {
       ...base,
       ...(outcome.name ? { name: outcome.name } : {}),
       ok: !outcome.problem,
       ...(outcome.problem ? { problem: outcome.problem } : {}),
       ...(notice ? { notice } : {}),
+      ...(note ? { note } : {}),
     };
   } catch (error) {
     return { ...base, ok: false, problem: problemFrom(error) };
@@ -183,7 +185,10 @@ async function storeModel(transfer: FleetTransferItem, from: string): Promise<Ou
   if (!result.success) {
     throw FleetError.of('INVALID_REQUEST', 'This model could not be saved there.', { detail: result.error, action: 'Fix the model here, then copy it again.' });
   }
-  return { name: model.displayName || model.name, ...(result.keyNeeded ? { notice: keyNeededMessage(result.keyNeeded) } : {}) };
+  return {
+    name: model.displayName || model.name,
+    ...(result.keyNeeded && { notice: keyNeededAt(result.keyNeeded).error, note: { code: 'key-needed', values: { place: result.keyNeeded } } }),
+  };
 }
 
 async function storeServer(transfer: FleetTransferItem): Promise<Outcome> {
@@ -282,7 +287,7 @@ async function storeLogin(principal: FleetPrincipal, transfer: FleetTransferItem
   if (id === 'codex') return receiveCopiedLogin(principal.peerId, transfer.data);
   if (id.startsWith('claude:')) {
     const outcome = await storeModel(transfer, from);
-    return { ...outcome, notice: CLAUDE_LOGIN_NOTICE };
+    return { ...outcome, ...CLAUDE_LOGIN };
   }
   throw FleetError.of('INVALID_REQUEST', 'This login cannot be copied here.', { detail: id });
 }

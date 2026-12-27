@@ -132,9 +132,9 @@ const CURATED_GROUPS: ApiGroup[] = [
       { method: 'GET', path: '/api/trash', summary: 'List what was deleted and can still be restored, newest first.', response: 'TrashEntry[] with id, kind, itemId, label, deletedAt and expiresAt.' },
       { method: 'DELETE', path: '/api/trash/{id}', summary: 'Delete one entry for good, with everything that was kept for it.', response: '{ deleted: true } or 404.' },
       { method: 'POST', path: '/api/trash/{id}/restore', summary: 'Bring one entry back.', response: '{ restored: true, item } or 404.' },
-      { method: 'POST', path: '/api/deletions', summary: 'Move many agents, automations, apps and AI models to the trash in one step. It goes on to its end without you; send the same body again to wait for the rest.', response: '{ id, things, done, isDone, deleted: [{ trashId }], kept: [{ id, reason }] }' },
+      { method: 'POST', path: '/api/deletions', summary: 'Move many agents, automations, apps and AI models to the trash in one step. It goes on to its end without you; send the same body again to wait for the rest.', response: '{ id, things, done, isDone, deleted: [{ trashId }], kept: [{ id, reason: { error, code? } }] }' },
       { method: 'GET', path: '/api/deletions', summary: 'What you delete or bring back right now.', response: 'An array of the same answers.' },
-      { method: 'POST', path: '/api/deletions/{id}/undo', summary: 'End a deletion where it is and bring back everything it deleted. It goes on to its end without you; send the same request again to wait for the rest.', response: 'The deletion, with undo: { done, isDone, failed: string[] }. failed has the reasons why something could not come back.' },
+      { method: 'POST', path: '/api/deletions/{id}/undo', summary: 'End a deletion where it is and bring back everything it deleted. It goes on to its end without you; send the same request again to wait for the rest.', response: 'The deletion, with undo: { done, isDone, failed: [{ error, code? }] }. failed has the reasons why something could not come back.' },
       { method: 'GET', path: '/api/missing', summary: 'Which of these things are not here, how they were called last and what brings them back.', paramsLabel: 'Query', params: [{ name: 'kind', type: 'string', required: true, description: "'ai', 'agent', 'memory', 'app', 'automation' or 'machine'." }, { name: 'id', type: 'string', required: true, description: 'The id, or the name of an app. Repeat it for several.' }], response: '{ gone: [{ kind, id, name, trashId?, deletedAt?, keptUntil?, restingAutomations? }] }. Whatever is here is left out.' },
     ],
   },
@@ -150,8 +150,8 @@ const CURATED_GROUPS: ApiGroup[] = [
   },
   {
     id: 'persistent-agents',
-    name: 'Personas and Roles (experimental)',
-    description: 'Persistent agents and reusable role definitions. These are guarded administration endpoints, not ordinary OpenAI-compatible model calls.',
+    name: 'Agents with memory (personas and roles)',
+    description: 'Agents that remember, and the abilities they are made from. These are guarded administration endpoints, not ordinary OpenAI-compatible model calls.',
     endpoints: [
       { method: 'GET', path: '/v1/personas', summary: 'List Personas in the selected workspace.' },
       { method: 'POST', path: '/v1/personas', summary: 'Create a Persona from a Role using the current Persona factory schema.', notes: ['Requires local access and an unlocked workspace. Invalid configuration returns 400; missing role version returns 404; conflicts return 409.'] },

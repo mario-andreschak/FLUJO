@@ -2,7 +2,6 @@ import { createRef } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { MessageBoxHandle } from '@/frontend/chat/box/MessageBox';
 import type { WorkflowRunView } from '@/shared/types/workflow';
-import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { WorkspaceRight } from '@/shared/types/accounts';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -33,6 +32,32 @@ describe('what is chosen below the text', () => {
     await user.click(await screen.findByRole('button', { name: /^shop/ }));
     await waitFor(() => expect(server.talk('a').setup.folder).toEqual({ path: 'C:/work/shop', name: 'shop' }));
     expect(server.talk('a').setup.level).toBe('matters');
+  });
+
+  describe('when this computer asks in every chat', () => {
+    const here = { name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [] };
+    afterEach(() => act(() => knownWorkspaces.set([here])));
+
+    it('the button shows what counts, and the menu says so with the way to the setting', async () => {
+      const server = openedChat({ level: 'never', atLeast: 'matters' });
+      await openBox({ server, chat: 'a' });
+      await user.click(screen.getByRole('button', { name: 'When it asks you: Ask when it matters' }));
+      expect(screen.getByText('This computer always asks when it matters.')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Change this in Settings' })).toHaveAttribute('href', '/settings?section=approvals');
+      expect(screen.getByRole('radio', { name: /^Ask when it matters/ })).toBeChecked();
+      expect(screen.getByRole('radio', { name: /^Don’t ask/ })).toBeDisabled();
+      fireEvent.click(screen.getByRole('radio', { name: /^Ask first/ }));
+      await waitFor(() => expect(server.talk('a').setup.level).toBe('ask'));
+    });
+
+    it('somebody who may not change that reads whom to ask', async () => {
+      act(() => knownWorkspaces.set([{ ...here, may: ['read', 'edit'], admins: ['Ravi', 'Sara'] }]));
+      await openBox({ server: openedChat({ level: 'never', atLeast: 'ask' }), chat: 'a' });
+      await user.click(screen.getByRole('button', { name: 'When it asks you: Ask first' }));
+      expect(screen.getByText('This computer always asks before every tool.')).toBeInTheDocument();
+      expect(screen.getByText('Ravi or Sara can change that.')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Change this in Settings' })).toBeNull();
+    });
   });
 
   it('the choice of a folder closes, also when that folder has branches, and the box shows it', async () => {
@@ -156,8 +181,7 @@ describe('who answers in a new chat', () => {
   const agent = { kind: 'agent', id: 'flow-1', name: 'Sales agent' } as const;
   const answers = (name: string) => screen.findByRole('button', { name: `Who answers: ${name}` });
 
-  it('a folder chosen before the AIs are read leaves open who answers', async () => {
-    answerRequests([], { '/api/model': new Promise(() => undefined) });
+  it('a folder that was chosen leaves open who answers', async () => {
     const device = new StandInDevice();
     const { store, unmount } = await openBox({ device });
     await user.click(screen.getByRole('button', { name: 'Folder: No folder' }));
@@ -165,7 +189,6 @@ describe('who answers in a new chat', () => {
     expect(store.getState().drafts.get('new')?.setup).toMatchObject({ folder: { path: 'C:/work/shop', name: 'shop' } });
     expect(store.getState().drafts.get('new')?.setup).not.toHaveProperty('answerer');
     unmount();
-    answerRequests();
     await openBox({ device });
     expect(await screen.findByRole('button', { name: 'Folder: shop' })).toBeInTheDocument();
     expect(await answers('Claude')).toBeInTheDocument();
@@ -175,17 +198,14 @@ describe('who answers in a new chat', () => {
     ['an AI', { kind: 'ai', id: 'removed', name: 'Old AI' } as const],
     ['an agent', { ...agent, id: 'removed' }],
     ['an agent with memory', { kind: 'memory', id: 'removed', name: 'Ada' } as const],
-  ])('%s that is not there any more is replaced, also when it was chosen for this chat', async (_, answerer) => {
-    rememberSetup({ answerer });
+  ])('%s that is not there any more is replaced', async (_, answerer) => {
     const { store } = await openBox();
-    expect(await answers('Claude')).toBeInTheDocument();
     act(() => store.changeDraft('new', { setup: { answerer } }));
     expect(await answers('Claude')).toBeInTheDocument();
   });
 
   it('nobody is replaced because the server is away', async () => {
-    answerRequests([], { '/api/flow': new Error('away') });
-    rememberSetup({ answerer: agent });
+    answerRequests([], { '/api/flow': new Error('away'), '/v1/chat/new-chat': { answerer: agent, level: 'matters' } });
     await openBox();
     await act(async () => {});
     await user.click(await answers('Sales agent'));

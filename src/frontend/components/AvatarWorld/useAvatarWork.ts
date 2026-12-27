@@ -10,8 +10,10 @@ import { parseAskFlujoResponse, extractAskFlujoToolActions } from '@/frontend/ut
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import type { EyePhase } from './Eyes';
-import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
+import { reasonOf, reasonText, RequestError, ToldError } from '@/frontend/utils/request';
+import { endedWords } from '@/frontend/utils/waitingWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import { useLatest } from '@/frontend/hooks/useLatest';
 
 const SYSTEM_PROMPT = `You are the user's FLUJO guide, represented by white eyes in an evolving world. You are the selected work AI: handle all substantive reasoning, planning, configuration, and work through Flujo's existing tools and runtimes. Speak briefly and naturally in the user's language. Discover capabilities when needed; Flujo supports advanced multi-model flows, connected apps, tools, resources, automations, Personas, meetings, packages and recovery. Never claim an operation ran or succeeded without its actual result. Never ask for secrets in chat: open the appropriate setup panel. Distinguish stopping voice from cancelling work.
@@ -69,6 +71,7 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
   const [phase, setPhase] = useState<EyePhase>('idle');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const say = useCallback((key: TranslationKey) => setError(reasonText(tRef.current(key))), [tRef]);
   const [activity, setActivity] = useState<string | null>(null);
   const idRef = useRef<string | null>(null);
   const sending = useRef(false);
@@ -104,8 +107,8 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
     if (!pending) { setActivity(null); awaitingControl.current = false; }
     setPhase(canonical.status === 'running' ? awaitingControl.current ? 'waiting' : 'thinking' : canonical.status === 'awaiting_tool_approval' || canonical.status === 'paused_debug' ? 'waiting' : canonical.status === 'error' && !isStoppedConversation(canonical) ? 'error' : 'idle');
     if (canonical.lastError && !isStoppedConversation(canonical)) {
-      const words = fleetErrorWords(canonical.lastError.fleet, tRef.current, localeRef.current);
-      setError(words ? [words.message, words.said].filter(Boolean).join(' ') : canonical.lastError.message);
+      const words = endedWords(canonical, { t: tRef.current, locale: localeRef.current });
+      setError(reasonText([words?.title, words?.help].filter(Boolean).join(' '), canonical.lastError.message));
     }
     return canonical;
   }, [localeRef, tRef]);
@@ -130,9 +133,9 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
         if (['run:awaiting_approval', 'run:awaiting_elicitation', 'run:awaiting_question', 'run:paused'].includes(event.type)) { awaitingControl.current = true; setActivity(null); setPhase('waiting'); }
         if (event.type === 'error') { setPhase('error'); }
         if (event.type === 'run:done') awaitingControl.current = false;
-        if (event.type === 'run:done' || event.type === 'message') void refresh(id).catch(() => setError(tRef.current('world.unavailable')));
+        if (event.type === 'run:done' || event.type === 'message') void refresh(id).catch(() => say('world.unavailable'));
       }, onError() {
-        if (mounted.current && streamGeneration.current === generation && idRef.current === id) void refresh(id).catch(() => setError(tRef.current('world.unavailable')));
+        if (mounted.current && streamGeneration.current === generation && idRef.current === id) void refresh(id).catch(() => say('world.unavailable'));
       }, onReset(control) {
         if (!mounted.current || streamGeneration.current !== generation || idRef.current !== id) return;
         detach();
@@ -143,11 +146,11 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
             retryTimer.current = undefined;
             if (mounted.current && streamGeneration.current === recoveryGeneration && idRef.current === id) connect(control.nextSeq);
           }, 3000);
-        }).catch(() => { if (mounted.current && idRef.current === id) setError(tRef.current('world.unavailable')); });
+        }).catch(() => { if (mounted.current && idRef.current === id) say('world.unavailable'); });
       } }, startSeq, { activityOnly: true });
     };
     connect(fromSeq);
-  }, [detach, refresh, tRef]);
+  }, [detach, refresh, say, tRef]);
   useEffect(() => {
     mounted.current = true;
     const saved = window.localStorage.getItem(workspaceLocalStorageKey('flujo-avatar:conversation'));
@@ -167,7 +170,7 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
   const ensureConversation = async () => {
     if (idRef.current) return idRef.current;
     const selected = targetRef.current;
-    if (selected.kind === 'guide' && !modelId) throw new Error(tRef.current('world.noWork'));
+    if (selected.kind === 'guide' && !modelId) throw new ToldError(tRef.current('world.noWork'));
     const id = crypto.randomUUID();
     const now = Date.now();
     if (selected.kind === 'persona') {
@@ -176,7 +179,7 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
       await chatService.createConversation({ id, title: selected.name, flowId: selected.id, createdAt: now, updatedAt: now });
     } else {
       const loaded: unknown = await mcpService.loadServerConfigs();
-      if (!Array.isArray(loaded)) throw new Error(tRef.current('world.unavailable'));
+      if (!Array.isArray(loaded)) throw new ToldError(tRef.current('world.unavailable'));
       const configs = loaded as MCPServerConfig[];
       const servers = configs.filter(server => !server.disabled && server.source && 'id' in server.source && server.source.id === '@mario.andreschak/mcp-flujo')
         .map(server => ({ name: server.name, enabledTools: ['propose_ui_action'] }));
@@ -190,21 +193,21 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
   };
   const send = async (request: string) => {
     if (!request.trim()) return false;
-    if (injecting.current) { setError(tRef.current('world.steerNotReady')); return false; }
+    if (injecting.current) { say('world.steerNotReady'); return false; }
     // A non-streaming completion stays pending while work runs. Steering has
     // its own delivery lock and never starts a second completion on rejection.
     if (sending.current) {
       const id = idRef.current;
-      if (!id) { setError(tRef.current('world.steerNotReady')); return false; }
+      if (!id) { say('world.steerNotReady'); return false; }
       injecting.current = true; setError(null);
       try {
         const response = await fetch(`/v1/chat/conversations/${encodeURIComponent(id)}/inject`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: request, id: crypto.randomUUID() }) });
-        if (!response.ok) throw new Error(tRef.current(response.status === 409 ? 'world.steerNotReady' : 'world.uncertain'));
+        if (!response.ok) throw new ToldError(tRef.current(response.status === 409 ? 'world.steerNotReady' : 'world.uncertain'));
         await refresh(id); setActivity(tRef.current('world.steer')); return true;
-      } catch (err) { setError(err instanceof Error ? err.message : tRef.current('world.uncertain')); return false; }
+      } catch (err) { setError(reasonOf(err)); return false; }
       finally { injecting.current = false; }
     }
-    if (!idRef.current && targetRef.current.kind === 'guide' && !modelId) { setError(tRef.current('world.noWork')); return false; }
+    if (!idRef.current && targetRef.current.kind === 'guide' && !modelId) { say('world.noWork'); return false; }
     sending.current = true; setError(null);
     if (!idRef.current) { setBusy(true); setPhase('thinking'); }
     const userId = crypto.randomUUID();
@@ -213,10 +216,10 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
       if (busy) {
         const injection = await fetch(`/v1/chat/conversations/${encodeURIComponent(id)}/inject`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: request, id: userId }) });
         if (injection.ok) { await refresh(id); setActivity(tRef.current('world.steer')); return true; }
-        if (injection.status !== 409) throw new Error(tRef.current('world.uncertain'));
+        if (injection.status !== 409) throw new ToldError(tRef.current('world.uncertain'));
         const latest = await refresh(id);
         if (!latest || ['running', 'awaiting_tool_approval', 'paused_debug'].includes(latest.status ?? '')) {
-          setError(tRef.current('world.steerNotReady')); return false;
+          say('world.steerNotReady'); return false;
         }
       }
       const page = await contextRef.current();
@@ -229,11 +232,11 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
           metadata: { flujo: 'true', conversationId: id, appendMessages: 'true', ...(ownedConversation.requireApproval ? { requireApproval: 'true' } : {}), ...personaChatRoutingMetadata(ownedConversation) } }),
       });
       const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error?.message || (typeof result?.error === 'string' ? result.error : `Flujo (${response.status})`));
+      if (!response.ok) throw new RequestError(result, response.status);
       await refresh(id);
       return true;
     } catch (err) {
-      setError(err instanceof TypeError ? tRef.current('world.uncertain') : err instanceof Error ? err.message : tRef.current('world.unavailable'));
+      if (err instanceof TypeError) say('world.uncertain'); else setError(reasonOf(err));
       if (idRef.current) {
         const canonical = await refresh(idRef.current).catch(() => undefined);
         // An accepted request can fail during work. Retain its canonical

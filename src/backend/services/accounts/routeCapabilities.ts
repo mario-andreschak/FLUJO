@@ -369,6 +369,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/stop': 'workspace',
   '/v1/chat/conversations/[conversationId]/truncate': 'workspace',
   '/v1/chat/conversations/[conversationId]/wire-preview': 'workspace',
+  '/v1/chat/new-chat': 'workspace', // what the person's own next chat begins with
   '/v1/chat/events': 'workspace',
   '/v1/chat/stream': 'workspace',
   '/v1/flows/[flowRef]/readiness': 'workspace',

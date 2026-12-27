@@ -7,14 +7,14 @@ import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
 import { useWorkWords } from '@/frontend/components/NewVersion/useWorkWords';
 import PathField from '@/frontend/components/shared/PathField';
 import WhenRead from '@/frontend/components/shared/WhenRead';
-import { MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { MainButton, QuietButton, Reason, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
-import { request } from '@/frontend/utils/request';
+import { reasonOf } from '@/frontend/utils/request';
 import type { DataFolderNews, HowFolder, LookedInto } from '@/shared/types/dataFolder';
 import GoBackToFolder from './GoBackToFolder';
-import { lookedAt, PROBLEMS, useDataFolder, useFolderWords } from './useDataFolder';
+import { lookedAt, useDataFolder } from './useDataFolder';
 
 const USUALLY: DataFolderNews = { folder: 'C:\\Users\\somebody\\AppData\\Local\\FLUJO', isGiven: false, isWaiting: false, canOpen: true };
 
@@ -28,7 +28,6 @@ type Act = ReturnType<typeof useDataFolder>['act'];
 
 function Folder({ news, act }: { news: DataFolderNews; act: Act }) {
   const { t } = useI18n();
-  const wordsOf = useFolderWords();
   const mayUseComputer = useMay('host');
   const [isMoving, setIsMoving] = useState(false);
   const [failure, setFailure] = useState<unknown>();
@@ -45,7 +44,7 @@ function Folder({ news, act }: { news: DataFolderNews; act: Act }) {
       {before && <Typography color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{t('dataFolder.before', { before: before.folder })}</Typography>}
       {problem && (
         <Alert severity="warning" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
-          {[t('dataFolder.notMoved', { to: problem.to }), t(PROBLEMS[problem.why]), problem.why === 'failed' && problem.detail].filter(Boolean).join(' ')}
+          <Reason says={`${t('dataFolder.notMoved', { to: problem.to })} ${t(`problem.data-folder-${problem.why}`)}`}>{(problem.why === 'failed' && problem.detail) || ''}</Reason>
         </Alert>
       )}
       {moving && (
@@ -61,7 +60,7 @@ function Folder({ news, act }: { news: DataFolderNews; act: Act }) {
         {!moving && <GoBackToFolder news={news} act={act} />}
         {moving && <QuietButton size="small" onClick={() => tryTo({ action: 'stop' })}>{t('dataFolder.stop')}</QuietButton>}
       </Box>
-      {failure !== undefined && <Typography role="alert" color="error">{wordsOf(failure)}</Typography>}
+      {failure !== undefined && <Typography component="div" role="alert" color="error"><Reason>{reasonOf(failure)}</Reason></Typography>}
       <Sheet open={isMoving} title={t('dataFolder.move')} onClose={() => setIsMoving(false)}>
         <ChooseFolder folder={folder} act={act} onDone={() => setIsMoving(false)} />
       </Sheet>
@@ -71,7 +70,6 @@ function Folder({ news, act }: { news: DataFolderNews; act: Act }) {
 
 function ChooseFolder({ folder, act, onDone }: { folder: string; act: Act; onDone: () => void }) {
   const { t } = useI18n();
-  const wordsOf = useFolderWords();
   const work = useWorkWords(true);
   const [wanted, setWanted] = useState('');
   const [doing, setDoing] = useState<HowFolder>();
@@ -102,7 +100,7 @@ function ChooseFolder({ folder, act, onDone }: { folder: string; act: Act; onDon
         label={t('dataFolder.title')}
         value={wanted}
         onChange={setWanted}
-        error={found && 'problem' in found && t(PROBLEMS[found.problem])}
+        error={found && 'problem' in found && t(`problem.data-folder-${found.problem}`)}
       />
       {found && 'place' in found && (
         <>
@@ -124,7 +122,7 @@ function ChooseFolder({ folder, act, onDone }: { folder: string; act: Act; onDon
             )}
         </>
       )}
-      {failure !== undefined && <Typography role="alert" color="error">{wordsOf(failure)}</Typography>}
+      {failure !== undefined && <Typography component="div" role="alert" color="error"><Reason>{reasonOf(failure)}</Reason></Typography>}
     </Stack>
   );
 }

@@ -2,8 +2,8 @@
 
 import type { PersonaActivity } from '@/shared/types/enduringAgent';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { answerOf } from '@/frontend/utils/request';
 
-import { PersonasApiError } from './index';
 
 const SUMMARY_PATH = '/v1/personas/summary';
 
@@ -53,21 +53,6 @@ export interface ListPersonaSummariesOptions {
   signal?: AbortSignal;
 }
 
-async function parseSummary(response: Response): Promise<PersonaSummaryPage> {
-  const body = await response.json().catch(() => null) as {
-    error?: unknown;
-  } | PersonaSummaryPage | null;
-  if (!response.ok) {
-    throw new PersonasApiError(
-      response.status,
-      body && 'error' in body && typeof body.error === 'string'
-        ? body.error
-        : `Persona request failed (HTTP ${response.status}).`,
-    );
-  }
-  return body as PersonaSummaryPage;
-}
-
 export function listPersonaSummaries({
   cursor,
   pageSize,
@@ -79,5 +64,5 @@ export function listPersonaSummaries({
   const query = params.toString();
   return fetch(withWorkspaceUrl(
     query ? `${SUMMARY_PATH}?${query}` : SUMMARY_PATH,
-  ), { signal }).then(parseSummary);
+  ), { signal }).then((response) => answerOf<PersonaSummaryPage>(response));
 }

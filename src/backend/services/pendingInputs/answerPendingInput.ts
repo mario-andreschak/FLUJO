@@ -3,6 +3,7 @@
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type OpenAI from 'openai';
 import { ChatWorksElsewhereError } from '@/backend/execution/flow/chatRequestError';
+import { refusalOf, type Refusal } from '@/shared/refusal';
 import { appendRawForState, messagesNotLogged } from '@/backend/execution/flow/conversationLog';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -39,6 +40,7 @@ import {
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { createLogger } from '@/utils/logger';
 import { continueAnsweredChat, loadWaitingParents, resumeWorkOfPersona, rootOf, runAnsweredChat, workOfPersona } from './continueChat';
+import { openHeldApprovals } from './heldApprovals';
 
 const log = createLogger('backend/services/pendingInputs/answerPendingInput');
 
@@ -59,7 +61,7 @@ export type AnswerOutcome =
   /** `answer` is the one that counts: this one, or with `repeat` the one given before. It is missing for a run that saves no chat. */
   | { outcome: 'answered'; conversationId: string; answer?: PendingInputAnswer; repeat?: boolean; changed?: ChangedPlaces }
   | { outcome: 'not_waiting' }
-  | { outcome: 'refused'; status: 400 | 403 | 409 | 503; error: string };
+  | { outcome: 'refused'; status: 400 | 403 | 409 | 503 } & Refusal;
 
 const refused = (status: 400 | 409, error: string): AnswerOutcome => ({ outcome: 'refused', status, error });
 
@@ -210,9 +212,14 @@ async function chatStillTakenOver(root: SharedState | undefined): Promise<Shared
   return chat && chat.personaAttribution?.activityId === personaAttribution.activityId && isInterruptedRun(chat) ? chat : undefined;
 }
 
-/** One matter as it is now: the chat that asked, and `root`, whose run goes on with the answer. */
-async function findMatter(conversationId: string, inputId: string) {
+/**
+ * One matter as it is now: the chat that asked, and `root`, whose run goes on with the answer. Calls the chat holds are
+ * looked up here each time, because another FLUJO can have saved the chat since and then its copy is read anew.
+ */
+async function findMatter(conversationId: string, inputId: string, isFromList: boolean) {
   await forgetOutdatedCopy(conversationId);
+  const shown = isFromList ? await loadConversationState(conversationId, { throwOnReadError: true }) : undefined;
+  if (shown) openHeldApprovals(shown, inputId);
   const state = await askingChat(conversationId, inputId);
   const parents = state ? await loadWaitingParents(state) : [];
   const known = state && rootOf(state, parents);
@@ -230,9 +237,10 @@ async function findMatter(conversationId: string, inputId: string) {
  * goes on in the background, and so does an approved tool. A repeated answer also lets a chat go on
  * that could not before. While another FLUJO works on the chat, or has the work of an agent with memory or takes it
  * over, the answer waits; when that takes long, the person answers there.
+ * `isFromList`: it can also be about a call that the chat of an API model holds.
  */
-export async function answerPendingInput(conversationId: string, inputId: string, answer: PersonAnswer): Promise<AnswerOutcome> {
-  const { state, parents, root, input, earlier } = await findMatter(conversationId, inputId);
+export async function answerPendingInput(conversationId: string, inputId: string, answer: PersonAnswer, isFromList = false): Promise<AnswerOutcome> {
+  const { state, parents, root, input, earlier } = await findMatter(conversationId, inputId, isFromList);
   const chat = state?.conversationId ?? conversationId;
   if (state?.personaArchived) return refused(409, 'An anonymized Persona archive is read-only.');
   // A team goes on asking for approvals when the chat's own run is over (#1965); nothing else does.
@@ -265,7 +273,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
     const receipt = await new Promise<{ answer?: PendingInputAnswer; repeat?: boolean } | undefined>((resolve, reject) => {
       const inTurn = answer.kind === 'approval' ? withDecidedRun : withConversationExecutionLock;
       const take = () => inTurn(throughPersona ? root.conversationId! : chat, async () => {
-        const { state, parents, root, input, earlier, isTakenOver } = await findMatter(conversationId, inputId);
+        const { state, parents, root, input, earlier, isTakenOver } = await findMatter(conversationId, inputId, isFromList);
         if (earlier) return { answer: earlier, repeat: true };
         if (!state || !root || !input) return undefined;
         if (isTakenOver) return 'busy' as const;
@@ -282,7 +290,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
         let answered: PendingInputAnswer | undefined;
         const stands = await resumeWorkOfPersona(root, async (install) => {
           // The FLUJO that gave this work away can have saved the chats once more until now.
-          const now = await findMatter(conversationId, inputId);
+          const now = await findMatter(conversationId, inputId, isFromList);
           if (!now.state || !now.root || !now.input || now.isTakenOver) return undefined;
           [now.state, ...now.parents].forEach(install);
           answered = await give(now.state, now.input);
@@ -300,7 +308,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
     return receipt ? { outcome: 'answered', conversationId: chat, ...receipt } : { outcome: 'not_waiting' };
   } catch (error) {
     if (error instanceof InvalidQuestionAnswerError || error instanceof InvalidElicitationResponseError) return refused(400, error.message);
-    if (error instanceof ChatWorksElsewhereError) return refused(409, error.message);
+    if (error instanceof ChatWorksElsewhereError) return { outcome: 'refused', status: 409, ...refusalOf(error) };
     if (persona) {
       return refused(409, 'This agent cannot take the answer right now. Try again in a moment.');
     }

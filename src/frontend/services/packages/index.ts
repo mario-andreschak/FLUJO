@@ -18,6 +18,7 @@ import type { SecretProposal } from '@/shared/types/package/secretProposal';
 import type { InstallSummary, KeptSettings } from '@/shared/types/package/install';
 import type { PackageGlobal } from '@/shared/types/package/package';
 import type { RegistryPackageSearchResult } from '@/shared/types/package/registry';
+import { answerOf, RequestError } from '@/frontend/utils/request';
 
 const log = createLogger('frontend/services/packages');
 
@@ -50,11 +51,7 @@ class PackageService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(selection),
     });
-    const body = await response.json();
-    if (!response.ok) {
-      throw new Error(body?.error || `HTTP ${response.status}`);
-    }
-    return body as ResolveResult;
+    return answerOf<ResolveResult>(response);
   }
 
   /**
@@ -76,11 +73,7 @@ class PackageService {
         enableRepoSlug: options.enableRepoSlug,
       }),
     });
-    const body = await response.json();
-    if (!response.ok) {
-      throw new Error(body?.error || `HTTP ${response.status}`);
-    }
-    return body as DeriveSecretsResult;
+    return answerOf<DeriveSecretsResult>(response);
   }
 
   /**
@@ -94,11 +87,7 @@ class PackageService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ selection }),
     });
-    const body = await response.json();
-    if (!response.ok) {
-      throw new Error(body?.error || `HTTP ${response.status}`);
-    }
-    return (body?.candidates ?? []) as SecretValueCandidate[];
+    return (await answerOf<{ candidates?: SecretValueCandidate[] }>(response)).candidates ?? [];
   }
 
   /** Search/browse published packages on the hosted registry (issue #198 follow-up). */
@@ -109,11 +98,7 @@ class PackageService {
     if (params.page) qs.set('page', String(params.page));
     if (params.pageSize) qs.set('pageSize', String(params.pageSize));
     const response = await fetch(`/api/packages/search${qs.toString() ? `?${qs.toString()}` : ''}`);
-    const body = await response.json();
-    if (!response.ok) {
-      throw new Error(body?.error || `HTTP ${response.status}`);
-    }
-    return body as RegistryPackageSearchResult;
+    return answerOf<RegistryPackageSearchResult>(response);
   }
 
   /**
@@ -148,7 +133,7 @@ class PackageService {
     });
     const body = await response.json();
     if (!response.ok && body?.ok === undefined) {
-      throw new Error(body?.error || `HTTP ${response.status}`);
+      throw new RequestError(body, response.status);
     }
     return body as InstallSummary;
   }
@@ -163,9 +148,7 @@ class PackageService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(change),
     });
-    const { error, code, needsKey = false } = await response.json().catch(() => ({})) as { error?: string; code?: string; needsKey?: boolean };
-    if (response.ok) return { needsKey };
-    throw Object.assign(new Error(error ?? `HTTP ${response.status}`), { code });
+    return { needsKey: (await answerOf<{ needsKey?: boolean }>(response)).needsKey ?? false };
   }
 
   /** Build the package manifest; returns the structured build result. */
@@ -189,11 +172,11 @@ class PackageService {
         contentType,
         preview: text.slice(0, 200),
       });
-      throw new Error(`Package build failed: HTTP ${response.status} returned a non-JSON response`);
+      throw new RequestError(undefined, response.status);
     }
     const body = (await response.json()) as BuildManifestResult & { error?: string };
     if (!response.ok && body?.ok === undefined) {
-      throw new Error(body?.error || `HTTP ${response.status}`);
+      throw new RequestError(body, response.status);
     }
     return body;
   }

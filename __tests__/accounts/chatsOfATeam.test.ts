@@ -77,7 +77,7 @@ it('names who deleted a chat, also after a restart, and everybody who may write 
 
 it('deletes chats of others for good only for an owner of the workspace', async () => {
   await call(tom, 'delete', everything);
-  expect((await call(tom, 'delete', { ids: ['chat-sara'], forGood: true })).status).toBe(409);
+  expect(await call(tom, 'delete', { ids: ['chat-sara'], forGood: true })).toMatchObject({ status: 409, json: { code: 'chats-of-others' } });
   const { json } = await call(tom, 'delete', { filter: { view: 'deleted' } });
   expect(json.deleted).toEqual(['chat-tom']);
   expect(json.kept.map(({ id }: { id: string }) => id).sort()).toEqual(['chat-old', 'chat-ravi', 'chat-sara']);

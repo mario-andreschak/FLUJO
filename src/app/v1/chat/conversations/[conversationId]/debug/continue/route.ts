@@ -16,6 +16,7 @@ import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import { letGo, letPersonaGoOn } from '@/backend/execution/flow/pausedWork';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/debug/continue/route');
 
@@ -46,7 +47,7 @@ async function POST_handler(
 
     if (!sharedState) {
       log.warn(`Conversation state not found for debug continue`, { requestId, conversationId });
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+      return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     }
 
     if (isPersonaOwnedConversationState(sharedState)) {
@@ -55,7 +56,7 @@ async function POST_handler(
     }
     if (sharedState.personaArchived) {
       return NextResponse.json(
-        { error: 'An anonymized Persona archive cannot be resumed.' },
+        refusal('agent-deleted-chat', 'An anonymized Persona archive cannot be resumed.'),
         { status: 409 },
       );
     }

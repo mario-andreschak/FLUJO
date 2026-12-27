@@ -19,6 +19,7 @@ import { directConfigurationTargetFor, shouldOpenNodePicker } from '@/frontend/c
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { isShortcut } from '@/frontend/utils/keyboard';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
 import { validTargetTypesFor } from '@/utils/shared/connectionRules';
 import { HUMAN_ROUTES } from '@/utils/shared/humanStep';
@@ -160,13 +161,12 @@ function TheMap({ shown }: { shown?: string }) {
   const onKeyDown = (event: KeyboardEvent) => {
     const focused = event.target as Element;
     if ((event.key === 'Enter' || event.key === ' ') && focused.matches('.react-flow__node, .react-flow__edge')) open(focused.getAttribute('data-id') ?? undefined);
-    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-    const key = event.key.toLowerCase();
-    if ((key === 'c' || key === 'x') && copySteps(agent, steps.chosenSteps)) {
+    const cuts = isShortcut(event.nativeEvent, 'x');
+    if ((cuts || isShortcut(event.nativeEvent, 'c')) && copySteps(agent, steps.chosenSteps)) {
       event.preventDefault();
-      if (key === 'x') remove(steps.chosenSteps, steps.chosenWays);
+      if (cuts) remove(steps.chosenSteps, steps.chosenWays);
     }
-    if (key === 'v') {
+    if (isShortcut(event.nativeEvent, 'v')) {
       event.preventDefault();
       paste();
     }

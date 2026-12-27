@@ -1275,6 +1275,8 @@ export interface SharedState extends DebuggerStateView {
     linkedMachine?: string;
     /** The person this run is done for, set on every entry. It goes on for the same one. */
     startedBy?: string;
+    /** The person who set this chat up on the start page. What they choose in it counts for their next new chat. */
+    begunBy?: string;
     /** Who wrote each run variable, for conditions that demand a source. */
     variableSources?: Record<string, RecordedVariableSource>;
     /** The connected tools model steps may use, from the latest decision. */

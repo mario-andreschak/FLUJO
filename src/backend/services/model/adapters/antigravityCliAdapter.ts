@@ -58,7 +58,7 @@ import { ANTIGRAVITY_RESTART_STATUS } from '@/shared/types/model/antigravityProb
 import { assertAntigravitySignInUse, antigravitySignInWorked, outsideAppSignInError, withAntigravitySignInRun } from './antigravitySignIn';
 import { modelCallerOf } from './modelCaller';
 import { createRecordedAt } from './recordedAt';
-import { UNKNOWN_TOOL_ANSWER } from './unknownToolAnswers';
+import { OWN_TEXTS } from '@/shared/ownTexts';
 
 const log = createLogger('backend/services/model/adapters/antigravityCliAdapter');
 /** agy offers each tool to the model as `mcp_flujo_<name>`, and Gemini function names end at 64 characters. */
@@ -887,7 +887,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
                 conversationId, nodeId, toolCalls: activeToolCount });
               answersMissing = true;
               closingTools.abort();
-              settlePendingTools(UNKNOWN_TOOL_ANSWER);
+              settlePendingTools(OWN_TEXTS['tool-answer-unknown']);
             }
             break;
           } catch (error) {

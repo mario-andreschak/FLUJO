@@ -7,7 +7,7 @@ import { removeChatProjectRecord, writeChatProjectRecord, type ChatProjectBindin
 import { assertAgentsCanWorkIn } from './projectAccess';
 import { lookForBranch } from './lookForBranch';
 import { knownBranch } from './projectBranches';
-import { isProjectCheckout } from './projectGit';
+import { canTellCopies, isProjectCheckout } from './projectGit';
 import { bindChatProject, loadProjectState, readChatBinding, readEffectiveChatBinding, usableBinding } from './projectStore';
 
 export type ChatFolder = NonNullable<ChatSetup['folder']>;
@@ -23,7 +23,7 @@ export async function projectOwning(folder: string | undefined): Promise<string>
   const owners = await Promise.all(projects.map(async project => (await isProjectCheckout(project, folder)) ? project : null));
   const owner = owners.find((project): project is string => project !== null);
   if (owner) return owner;
-  throw new WorkspaceMutationError('WORKSPACE_INVALID_ROOTS', 'That folder is not a project of this workspace or one of its worktrees.');
+  throw new WorkspaceMutationError('folder-not-here', 'That folder is not a project of this workspace or one of its worktrees.');
 }
 
 /** This folder as a chat keeps it. Throws when agents cannot work there. */
@@ -33,17 +33,31 @@ export async function placeInFolder(folder: string): Promise<ChatProjectBinding>
   return { project, path: path.resolve(folder) };
 }
 
-function shownFolder(chat: string, { project, path: folder }: ChatProjectBinding): ChatFolder {
+function shownFolder({ project, path: folder }: ChatProjectBinding, chat?: string): ChatFolder {
   const branch = knownBranch(folder);
-  if (branch === undefined) lookForBranch(folder, chat);
+  if (branch === undefined && chat) lookForBranch(folder, chat);
   return { path: folder, name: path.basename(project) || project, ...(branch ? { branch } : {}) };
+}
+
+/** A folder somebody chose, or nothing when it is no project here any more. Throws while Git cannot tell that. `main`: of a separate copy the folder it is a copy of. */
+export async function folderToShow(folder: string | null | undefined, which: 'itself' | 'main' = 'itself'): Promise<ChatFolder | undefined> {
+  if (!folder) return undefined;
+  try {
+    const project = await projectOwning(folder);
+    return shownFolder({ project, path: which === 'main' ? project : path.resolve(folder) });
+  } catch (error) {
+    if (!(error instanceof WorkspaceMutationError)) throw error;
+    const { projects } = await loadProjectState();
+    if ((await Promise.all(projects.map(canTellCopies))).every(Boolean)) return undefined;
+    throw new Error('Git cannot tell right now whether this folder is a separate copy of a project.', { cause: error });
+  }
 }
 
 /** The folder the next answer of a chat works in. `next` is one that was picked and counts from that answer on. */
 export async function folderOfChat(conversationId: string, next?: ChatProjectBinding | null): Promise<ChatFolder | undefined> {
   if (next === null) return undefined;
   const binding = next ? await usableBinding(next) : (await readEffectiveChatBinding(conversationId)).binding;
-  return binding && shownFolder(conversationId, binding);
+  return binding && shownFolder(binding, conversationId);
 }
 
 export const isSameFolder = (a: ChatSetup['folder'] | null, b: ChatSetup['folder'] | null): boolean =>

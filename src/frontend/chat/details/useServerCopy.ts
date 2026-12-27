@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { reasonOf } from '@/frontend/utils/request';
 import type { ChatTopic, ChatWord } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 
@@ -27,8 +28,6 @@ export const isNotForThisChat = ({ status }: ServerCopy<unknown>) => status === 
 export const hasNothing = (copy: ServerCopy<readonly unknown[] | object | null>) =>
   (Array.isArray(copy.value) ? !copy.value.length : !copy.value) && (!copy.problem || isNotForThisChat(copy));
 
-export const wordsOf = (error: unknown) => error instanceof Error ? error.message : String(error);
-
 /** One request at a time, however often something changes meanwhile; the last change is always read. */
 function createReader<Value>(
   ask: ReturnType<typeof useChatActions>['ask'],
@@ -54,14 +53,14 @@ function createReader<Value>(
       try {
         const answer = await ask(() => read(value), {
           signal: gone.signal,
-          onTrouble: error => tell({ problem: error === undefined ? undefined : wordsOf(error) }),
+          onTrouble: error => tell({ problem: error === undefined ? undefined : reasonOf(error) }),
         });
         tell({
           value: changesMeanwhile.reduce<Value>((before, change) => change(before), answer),
           problem: undefined, refused: undefined, status: undefined,
         });
       } catch (error) {
-        tell({ problem: wordsOf(error), refused: true, status: (error as { status?: number }).status });
+        tell({ problem: reasonOf(error), refused: true, status: (error as { status?: number }).status });
       }
     }
     reading = undefined;

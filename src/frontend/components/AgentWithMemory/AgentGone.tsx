@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { EmptyState, Fold, MainButton } from '@/frontend/components/ui';
+import { EmptyState, MainButton, Reason } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AgentLoad } from './useAgent';
@@ -19,9 +19,8 @@ export default function AgentGone({ agentId, load, reload, listHref }: {
     <EmptyState
       wholePage
       title={t('agentPage.loadFailed')}
-      description={t('agentPage.loadFailedHelp')}
+      description={<Reason says={t('agentPage.loadFailedHelp')}>{load.reason}</Reason>}
       action={<MainButton onClick={() => void reload()}>{t('ui.tryAgain')}</MainButton>}
-      example={<Fold title={t('ui.details')}>{load.reason}</Fold>}
     />
   );
 }

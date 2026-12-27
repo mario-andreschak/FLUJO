@@ -3,6 +3,8 @@ import RegistryAccountSettings from '@/frontend/components/Packages/RegistryAcco
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
 
+/** The reason stands behind the sentence. */
+const startsWith = { exact: false };
 const getStatusMock = jest.fn();
 const getSettingsMock = jest.fn();
 const resendConfirmationMock = jest.fn();
@@ -58,13 +60,13 @@ describe.each([
     fireEvent.change(password, { target: { value: 'a-retained-form-value' } });
     const button = screen.getByRole('button', { name: copy.forgot });
     fireEvent.click(button);
-    expect(await screen.findByText(copy.resetFailed)).toBeInTheDocument();
+    expect(await screen.findByText(copy.resetFailed, startsWith)).toBeInTheDocument();
     expect(email).toHaveValue('new@example.com');
     expect(password).toHaveValue('a-retained-form-value');
     expect(button).toBeEnabled();
     expect(screen.queryByText('not found')).not.toBeInTheDocument();
     fireEvent.click(button);
-    await waitFor(() => expect(screen.queryByText(copy.resetFailed)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(copy.resetFailed, startsWith)).not.toBeInTheDocument());
     expect(requestPasswordResetMock).toHaveBeenCalledTimes(2);
     expect(button).toBeEnabled();
   });
@@ -81,13 +83,13 @@ describe.each([
     expect(button).toBeDisabled();
     await act(async () => rejectRequest(new TypeError('Failed to fetch')));
 
-    expect(await screen.findByText(copy.resendFailed)).toBeInTheDocument();
+    expect(await screen.findByText(copy.resendFailed, startsWith)).toBeInTheDocument();
     expect(screen.getByText('new@example.com')).toBeInTheDocument();
     expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument();
     expect(button).toBeEnabled();
     fireEvent.click(button);
     expect(await screen.findByText(copy.sent)).toBeInTheDocument();
-    expect(screen.queryByText(copy.resendFailed)).not.toBeInTheDocument();
+    expect(screen.queryByText(copy.resendFailed, startsWith)).not.toBeInTheDocument();
     expect(resendConfirmationMock).toHaveBeenCalledTimes(2);
   });
 
@@ -105,13 +107,13 @@ describe.each([
     expect(button).toBeDisabled();
     await act(async () => rejectRequest(new TypeError('Failed to fetch')));
 
-    expect(await screen.findByText(copy.saveFailed)).toBeInTheDocument();
+    expect(await screen.findByText(copy.saveFailed, startsWith)).toBeInTheDocument();
     expect(address).toHaveValue('https://my-catalogue.example.com');
     expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument();
     expect(button).toBeEnabled();
     fireEvent.click(button);
     expect(await screen.findByText(copy.saved)).toBeInTheDocument();
-    expect(screen.queryByText(copy.saveFailed)).not.toBeInTheDocument();
+    expect(screen.queryByText(copy.saveFailed, startsWith)).not.toBeInTheDocument();
     await waitFor(() => expect(button).toBeEnabled());
     expect(saveSettingsMock).toHaveBeenNthCalledWith(1, 'https://my-catalogue.example.com');
     expect(saveSettingsMock).toHaveBeenNthCalledWith(2, 'https://my-catalogue.example.com');

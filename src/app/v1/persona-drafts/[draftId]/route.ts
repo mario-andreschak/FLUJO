@@ -12,6 +12,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/persona-drafts/[draftId]/route');
 export const dynamic = 'force-dynamic';
@@ -46,7 +47,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
       : NextResponse.json({ error: 'Persona draft not found.' }, { status: 404 });
   } catch (error) {
     log.error(`Failed to read Persona draft ${JSON.stringify(draftId)}`, error);
-    return NextResponse.json({ error: 'Failed to read Persona draft.' }, { status: 500 });
+    return brokeOff(error, 'Failed to read Persona draft.');
   }
 }
 
@@ -61,7 +62,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = draftErrorResponse(error); if (response) return response;
     log.error(`Failed to update Persona draft ${JSON.stringify(draftId)}`, error);
-    return NextResponse.json({ error: 'Failed to update Persona draft.' }, { status: 500 });
+    return brokeOff(error, 'Failed to update Persona draft.');
   }
 }
 
@@ -76,7 +77,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = draftErrorResponse(error); if (response) return response;
     log.error(`Failed to discard Persona draft ${JSON.stringify(draftId)}`, error);
-    return NextResponse.json({ error: 'Failed to discard Persona draft.' }, { status: 500 });
+    return brokeOff(error, 'Failed to discard Persona draft.');
   }
 }
 

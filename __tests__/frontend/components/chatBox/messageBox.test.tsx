@@ -1,6 +1,5 @@
 import { reach } from '@/frontend/services/reach';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
 import { StandInDevice, StandInServer } from '../../chat/standInServer';
 import { answerRequests, completeWindow, messageField, openBox, openedChat, option, said, user } from './boxWindow';
 
@@ -68,15 +67,8 @@ describe('sending', () => {
     await waitFor(() => expect(said(server)).toEqual(['Early']));
   });
 
-  it('does not begin a chat with an AI that is not connected any more', async () => {
-    rememberSetup({ answerer: { kind: 'ai', id: 'old', name: 'Old AI' }, level: 'never' });
-    await openBox();
-    expect(await screen.findByRole('button', { name: 'Who answers: Claude' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'When it asks you: Don’t ask' })).toBeInTheDocument();
-  });
-
   it('says that nobody is there who can answer, and keeps the words', async () => {
-    answerRequests([], { '/api/model': [] });
+    answerRequests([], { '/v1/chat/new-chat': { answerer: { kind: 'ai', id: '', name: '' }, level: 'matters' } });
     const onNoAnswerer = jest.fn();
     const { started } = await openBox({ onNoAnswerer });
     await user.type('Hello');
@@ -218,6 +210,30 @@ describe('files', () => {
     const { store } = await openBox({ server, chat: 'a' });
     act(() => { store.addDraftFiles('a', [new File(['1'], 'report.docx')]); });
     expect(await screen.findByText(/^Text extracted · .*1,000/)).toBeInTheDocument();
+  });
+
+  it('says how many there are only while some of them are out of sight', async () => {
+    const watchers: Array<() => void> = [];
+    global.ResizeObserver = class {
+      constructor(onChange: () => void) { watchers.push(onChange); }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as never;
+    try {
+      const { store } = await openBox({ server: openedChat(), chat: 'a' });
+      act(() => { store.addDraftFiles('a', Array.from({ length: 7 }, (_, at) => new File(['1'], `${at}.pdf`))); });
+      const list = await screen.findByRole('list', { name: 'Files' });
+      expect(screen.queryByText('With 7 files')).toBeNull();
+      Object.defineProperties(list, { scrollHeight: { value: 230, configurable: true }, clientHeight: { value: 176, configurable: true } });
+      act(() => watchers.forEach(tell => tell()));
+      expect(screen.getByText('With 7 files')).toBeVisible();
+      Object.defineProperty(list, 'scrollHeight', { value: 176 });
+      act(() => watchers.forEach(tell => tell()));
+      expect(screen.queryByText('With 7 files')).toBeNull();
+    } finally {
+      completeWindow();
+    }
   });
 
   it('a refused upload says so at the file and can be tried again', async () => {

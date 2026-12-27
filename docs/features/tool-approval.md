@@ -9,14 +9,20 @@ automation that works for this chat.
 |---|---|
 | **Ask first** | Asks before every use of a tool. |
 | **Ask when it matters** | Reads and works by itself in the folder of the chat. Asks before it deletes something FLUJO cannot bring back, deletes or changes something elsewhere, publishes, sends, signs in, pays, shows passwords to the AI, or does something FLUJO cannot judge. |
-| **Don’t ask** | Does everything by itself, also what cannot be undone. This is what a chat does that never chose anything. |
+| **Don’t ask** | Does everything by itself, also what cannot be undone. |
+
+A new chat begins with what you chose last, and with "Ask when it matters" when you
+never chose. What other people choose, and chats you bring in from other apps, change
+nothing about it. If you used FLUJO before there was this choice, your new chats keep
+"Don’t ask" until you choose.
 
 Files an agent changes, overwrites, moves or deletes come back with one click, at every
 choice: FLUJO keeps how they were ([files can always come back](../architecture/earlier-files.md)).
 
 What exactly matters stands in Settings → Privacy and access → "When agents ask
 you". The same place says how often this computer asks at least, whatever a chat
-says; only an admin of the computer can change that.
+says; only an admin of the computer can change that. The button below the message box
+always shows what counts, and its menu says when that is the rule of the computer.
 
 It is a question, not a lock: a script that lies in the folder of the chat may run
 without a question, and it can do whatever you can do.

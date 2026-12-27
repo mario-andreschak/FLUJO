@@ -144,7 +144,7 @@ describe('chatService REST methods', () => {
     await expect(chatService.getConversation('missing')).rejects.toMatchObject({
       name: 'ChatApiError',
       status: 404,
-      message: 'Conversation not found',
+      words: 'Conversation not found',
     });
     await expect(chatService.getConversation('missing2')).rejects.toBeInstanceOf(ChatApiError);
   });
@@ -194,7 +194,7 @@ describe('chatService REST methods', () => {
       (err) => {
         expect(err).toBeInstanceOf(ChatApiError);
         expect(err.status).toBe(500);
-        expect(err.message).toBe('boom');
+        expect(err.words).toBe('boom');
         expect(err.body).toEqual({ error: 'boom' });
       }
     );

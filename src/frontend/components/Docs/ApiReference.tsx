@@ -9,6 +9,7 @@ import {
   Paper,
   Typography,
 } from '@mui/material';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import { buildOpenApiDocument } from './openApi';
 import {
@@ -29,6 +30,10 @@ import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { ForOneself } from '@/frontend/access/LookOnly';
 
 const GROUP_MESSAGE_KEYS = {
+  workspaces: { name: 'docs.group.workspaces.name', description: 'docs.group.workspaces.description' },
+  trash: { name: 'docs.group.trash.name', description: 'docs.group.trash.description' },
+  tickets: { name: 'docs.group.tickets.name', description: 'docs.group.tickets.description' },
+  'persistent-agents': { name: 'docs.group.persistentAgents.name', description: 'docs.group.persistentAgents.description' },
   openai: { name: 'docs.group.openai.name', description: 'docs.group.openai.description' },
   conversations: { name: 'docs.group.conversations.name', description: 'docs.group.conversations.description' },
   model: { name: 'docs.group.model.name', description: 'docs.group.model.description' },
@@ -127,8 +132,9 @@ function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspac
       )}
 
       {endpoint.notes?.map((note, i) => (
-        <Typography key={i} variant="caption" sx={{ display: 'block', mt: 1, color: 'warning.main' }}>
-          ⚠ {note}
+        <Typography key={i} variant="caption" sx={{ display: 'flex', gap: 0.75, mt: 1, color: 'text.secondary' }}>
+          <InfoOutlinedIcon fontSize="inherit" sx={{ flexShrink: 0, mt: '0.25em' }} />
+          <span>{note}</span>
         </Typography>
       ))}
 

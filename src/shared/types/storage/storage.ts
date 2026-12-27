@@ -43,6 +43,8 @@ export enum StorageKey {
   AGENT_PERMISSIONS = 'agent_permissions',
   /** What people allowed for good, and how often this computer asks at least. */
   TOOL_PERMISSIONS = 'tool_permissions',
+  /** What each person chose last in a chat of their own: the next one begins like that. */
+  LAST_CHOICES = 'last_choices',
   /** Skills a person allowed in a chat. */
   MCP_SKILL_APPROVALS = 'mcp_skill_approvals',
   /** Per-app decisions used while the optional click-to-display policy is enabled. */

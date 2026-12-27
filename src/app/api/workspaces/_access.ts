@@ -16,6 +16,7 @@ import {
   accountRequestUser, accountsDamagedResponse, denialResponse, unknownWorkspaceResponse, type AccountRequestUser,
 } from '@/backend/services/accounts/requestAccess';
 import { hasHostAccess, workspaceActions } from '@/backend/services/accounts/access';
+import { refusalOf } from '@/shared/refusal';
 import { AccountsDamagedError } from '@/backend/services/accounts/store';
 
 const log = createLogger('app/api/workspaces');
@@ -85,7 +86,7 @@ export function mutationErrorResponse(error: unknown, action: string): NextRespo
       : error.code === 'DEFAULT_WORKSPACE_PROTECTED'
         ? 403
         : 409;
-    return NextResponse.json({ error: error.message, code: error.code }, { status });
+    return NextResponse.json(refusalOf(error), { status });
   }
   log.error(`Failed to ${action} workspace`, error);
   return NextResponse.json(

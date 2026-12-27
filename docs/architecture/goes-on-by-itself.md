@@ -78,7 +78,7 @@ later, leaves that chat alone and goes on with the others.
 4. The helpers of a run are taken over with it. Each goes on where it stood, and what a
    helper has to ask stands in the chat that waits for it too, and what it has an answer to
    no longer does, also when FLUJO was killed between the two saves. A helper its chat knows
-   nothing of was lost with the last save of that chat. It ends as stopped, because the
+   nothing of was lost with the last save of that chat. It ends as stopped, also when it asked something, because the
    chat asks for a helper again.
 5. A Static step notes at which entry it stands (`staticHold`), so its calls follow the
    same rules. A call that was cut off counts there as one that did not work. The step goes on
@@ -90,10 +90,11 @@ is older than the work of another FLUJO is dropped (`forgetOlderThan` in
 delivery, a change or an answer. An answer is given in the FLUJO where it was clicked. When a
 run of that chat has not come to its rest in the other one, or that one holds the work of the
 agent with memory, the answer waits until it is free (`whenWorkIsFree` in
-`answerPendingInput.ts`): saved earlier, it would be written over there. A run there that waits
+`answerPendingInput.ts`): saved earlier, it would be written over there. It also waits while
+a FLUJO takes over the chat of a helper that asks already (`chatStillTakenOver`), and then
+looks at both chats once more, as they are saved by then. A run there that waits
 with an open line for the answer does not rest, so in the end the person reads that they can
-answer there, and the question stays. It also waits while a FLUJO takes over the chat of a helper
-that asks already (`chatStillTakenOver`), and then looks at both chats once more, as they are saved by then. An answer to a helper
+answer there, and the question stays. An answer to a helper
 brings its chat here too. The chat is saved before the helper (`saveAnswered`), so the other
 FLUJO never sees an answered helper without seeing who goes on with it.
 

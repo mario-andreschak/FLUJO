@@ -7,6 +7,7 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { BringInSheet } from '@/frontend/components/BringIn/BringInSheet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useKeyNames } from '@/frontend/hooks/useKeyNames';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { isPartOfWord } from '@/frontend/utils/keyboard';
 import { useChatStore } from '../store/react';
@@ -14,6 +15,9 @@ import { FilterPanel } from './FilterPanel';
 import type { ListView } from './listView';
 import type { ListActions } from './useListActions';
 import styles from './ListHead.module.css';
+
+/** The field that searches the chats. */
+export const CHAT_SEARCH = 'chat-search';
 
 export interface ListHeadProps {
   view: ListView;
@@ -26,9 +30,11 @@ export interface ListHeadProps {
 
 function NewChat({ newChat, onlyIcon = false }: Pick<ListHeadProps, 'newChat'> & { onlyIcon?: boolean }) {
   const { t } = useI18n();
+  const { withKeys } = useKeyNames();
   const name = t('chat.list.new');
+  if (useIsLookOnly()) return null;
   return (
-    <a className={styles.newChat} {...newChat} data-tour="nav-chat" {...(onlyIcon ? { 'aria-label': name, title: name } : {})}>
+    <a className={styles.newChat} {...newChat} data-tour="nav-chat" title={withKeys(name, 'Ctrl+Shift+O')} aria-keyshortcuts="Control+Shift+O" aria-label={onlyIcon ? name : undefined}>
       <AddRounded aria-hidden />
       {!onlyIcon && <span>{name}</span>}
     </a>
@@ -38,6 +44,7 @@ function NewChat({ newChat, onlyIcon = false }: Pick<ListHeadProps, 'newChat'> &
 /** New chat, the search and the menu of the list. */
 export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHeadProps) {
   const { t } = useI18n();
+  const { withKeys } = useKeyNames();
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
   const [isBringingIn, setIsBringingIn] = useState(false);
@@ -73,7 +80,8 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
             type="button"
             className={styles.icon}
             aria-label={t('chat.list.search')}
-            title={t('chat.list.search')}
+            title={withKeys(t('chat.list.search'), 'Ctrl+K')}
+            aria-keyshortcuts="Control+K"
             onClick={() => view.setText('')}
           >
             <SearchRounded aria-hidden />
@@ -84,11 +92,12 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
           <SearchRounded aria-hidden />
           {/* eslint-disable-next-line flujo/heard-as-seen -- FoundNote above the list says it */}
           <input
+            id={CHAT_SEARCH}
             type="search"
             autoFocus
             value={view.text}
             aria-label={t('chat.list.search')}
-            placeholder={t('chat.list.search')}
+            placeholder={t('ui.list.search')}
             autoComplete="off"
             onChange={event => view.setText(event.target.value)}
             onKeyDown={event => {
@@ -140,6 +149,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
 /** The same two things in the narrow column. */
 export function ListRail({ newChat, onSearch }: Pick<ListHeadProps, 'newChat'> & { onSearch?: () => void }) {
   const { t } = useI18n();
+  const { withKeys } = useKeyNames();
   return (
     <div className={styles.rail}>
       <NewChat newChat={newChat} onlyIcon />
@@ -148,7 +158,8 @@ export function ListRail({ newChat, onSearch }: Pick<ListHeadProps, 'newChat'> &
           type="button"
           className={`${styles.icon} ${styles.quiet}`}
           aria-label={t('chat.list.search')}
-          title={t('chat.list.search')}
+          title={withKeys(t('chat.list.search'), 'Ctrl+K')}
+          aria-keyshortcuts="Control+K"
           onClick={onSearch}
         >
           <SearchRounded aria-hidden />

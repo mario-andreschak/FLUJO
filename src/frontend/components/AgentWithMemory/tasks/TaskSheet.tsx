@@ -6,6 +6,7 @@ import { Field, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { dayInputValue } from '@/frontend/utils/dayInput';
+import { ownTextIn } from '@/shared/ownTexts';
 import { PERSONA_PRIORITIES, type PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import { goalOf, taskStatus } from '../agentStatus';
@@ -13,7 +14,7 @@ import EarlierVersions from '../EarlierVersions';
 import RecordLinks from '../RecordLinks';
 import SavedChoice from '../SavedChoice';
 import SavedField from '../SavedField';
-import { useSaveProblem } from '../useSaveProblem';
+import NotSaved from '@/frontend/components/shared/NotSaved';
 import GoalItem from './GoalItem';
 import { taskDeadlineFromInput } from './taskDeadline';
 import { tasksThatWaitFor } from './tasksThatWaitFor';
@@ -23,7 +24,6 @@ function WaitsFor({ item }: { item: PersonaWorkItem }) {
   const { t } = useI18n();
   const { id: agentId, detail } = useAgentPage();
   const { save } = useTaskActions();
-  const saveProblem = useSaveProblem();
   const { value, change, flush, failure } = useSavedValue(
     `${agentId}/task/${item.id}/first`,
     item.dependencyIds,
@@ -51,7 +51,7 @@ function WaitsFor({ item }: { item: PersonaWorkItem }) {
           <Field
             {...params}
             label={t('agentPage.task.first')}
-            error={saveProblem(failure)}
+            error={failure ? <NotSaved cause={failure} /> : undefined}
             help={t('agentPage.task.firstHelp')}
           />
         )}
@@ -89,7 +89,7 @@ function TaskFields({ item }: { item: PersonaWorkItem }) {
       <SavedField
         field={`task/${item.id}/next`}
         label={t('agentPage.task.next')}
-        stored={item.nextAction ?? ''}
+        stored={ownTextIn(item.nextAction) ? '' : item.nextAction ?? ''}
         save={(value) => save(item.id, { nextAction: value.trim() || null })}
       />
       <SavedField
