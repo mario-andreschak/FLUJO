@@ -93,7 +93,9 @@ export default function CopyPicker({
               <LongList main items={entries} itemKey={({ item }) => item.id}>
                 {(entry) => (
                   <ItemRow
-                    leading={<Checkbox size="small" checked={isChosen(entry)} onChange={(event) => choose([entry], event.target.checked)} slotProps={{ input: { 'aria-label': itemLabel(entry, t) } }} sx={{ p: 0.5 }} />}
+                    checked={isChosen(entry)}
+                    onSelect={() => choose([entry], !isChosen(entry))}
+                    leading={<Checkbox size="small" aria-hidden="true" checked={isChosen(entry)} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.5 }} />}
                     primary={itemLabel(entry, t)}
                   />
                 )}

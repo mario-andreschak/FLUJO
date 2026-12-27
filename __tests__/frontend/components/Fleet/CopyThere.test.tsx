@@ -16,7 +16,7 @@ it('offers an agent with memory once, not the parts it is made of (#1916)', asyn
   answerOnce('GET /api/flow', { status: 200, body: [{ id: 'flow-review', name: 'Code reviewer' }, { id: 'flow-core', name: 'Travel planner Core', personaOwnership: { personaId: 'p-travel', kind: 'core' } }] });
   const sheet = await openCopy();
   await openKind(sheet, 'machines.has.agents', 1);
-  expect((await within(sheet).findAllByRole('checkbox')).map((box) => box.getAttribute('aria-label'))).toEqual(['Code reviewer']);
+  expect((await within(sheet).findAllByRole('checkbox')).map((box) => box.textContent)).toEqual(['Code reviewer']);
 });
 
 it('words the note on a copied Antigravity model in the language of the person', async () => {
@@ -86,11 +86,11 @@ it('copies an agent with what it remembers, or without', async () => {
   await waitFor(() => expect(writes(COPY)[0]?.body).toEqual({ withSecrets: false, withMemories: false, items: [{ kind: 'persona', id: 'p-travel' }] }));
 });
 
-it('copies the settings that have a value here, named in plain words', async () => {
+it('copies the settings that have a value here, named in plain words and chosen by a click on the name', async () => {
   const sheet = await openCopy();
   await openKind(sheet, 'fleet.copy.settings', 2);
-  expect((await within(sheet).findAllByRole('checkbox')).map((box) => box.getAttribute('aria-label'))).toEqual([t('fleet.copy.setting.theme'), t('fleet.copy.setting.speech_settings')]);
-  fireEvent.click(within(sheet).getByRole('checkbox', { name: t('fleet.copy.setting.theme') }));
+  expect((await within(sheet).findAllByRole('checkbox')).map((box) => box.textContent)).toEqual([t('fleet.copy.setting.theme'), t('fleet.copy.setting.speech_settings')]);
+  fireEvent.click(within(sheet).getByText(t('fleet.copy.setting.theme')));
   fireEvent.click(within(sheet).getByRole('button', { name: 'Copy 1 item' }));
   await waitFor(() => expect(writes(COPY)[0]?.body).toEqual({ withSecrets: false, items: [{ kind: 'setting', id: 'theme' }] }));
   expect(await within(await within(sheet).findByRole('list', { name: t('fleet.copy.results') })).findByText(t('fleet.copy.setting.theme'))).toBeInTheDocument();
