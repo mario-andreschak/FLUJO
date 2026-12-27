@@ -7,7 +7,10 @@ import {
   executeRegisterTools,
   type RegisterToolsService,
 } from '@/backend/execution/flow/toolLoading/learnedTools';
+import { letAppsRest } from '@/backend/services/mcp/restingApps';
+import { isWaitingForApp } from '@/backend/services/mcp/untilAppIsReady';
 import type { MCPServerConfig, MCPServiceResponse, MCPToolResponse } from '@/shared/types/mcp';
+import { waitUntil } from '../helpers/waitFor';
 
 class ClassBackedService implements RegisterToolsService {
   private readonly clients = new Map<string, { tools: MCPToolResponse[] }>();
@@ -54,6 +57,39 @@ describe('register_tools with the class-based MCP service (#1856)', () => {
       registered: [expect.objectContaining({ tool: 'read_file' })],
     });
     expect(registered).toEqual([{ server: 'filesystem', tools: ['read_file'] }]);
+  });
+
+  describe('while the app is updated', () => {
+    const lookUp = (signal: AbortSignal) => {
+      const service = new ClassBackedService();
+      service.loadServerConfigs = async () => [{ name: 'filesystem', transport: 'stdio', command: 'node', args: [], env: {}, rootPath: __dirname, disabled: false } as unknown as MCPServerConfig];
+      const connects = jest.spyOn(service, 'connectServer');
+      return { connects, outcome: executeRegisterTools({ server: 'filesystem' }, { service, callThrough: false, conversationId: 'chat-waits', signal }) };
+    };
+    const saysThatItWaits = () => waitUntil(() => isWaitingForApp('chat-waits'), { waitingFor: 'the chat to say that it waits' });
+
+    it('says in the chat that it waits, and goes on when the app is ready', async () => {
+      const ready = letAppsRest(__dirname);
+      const { connects, outcome } = lookUp(new AbortController().signal);
+      try {
+        await saysThatItWaits();
+        expect(connects).not.toHaveBeenCalled();
+      } finally { ready(); }
+      expect((await outcome).success).toBe(true);
+      expect(isWaitingForApp('chat-waits')).toBe(false);
+    });
+
+    it('ends at once with Stop', async () => {
+      const ready = letAppsRest(__dirname);
+      try {
+        const stop = new AbortController();
+        const { connects, outcome } = lookUp(stop.signal);
+        await saysThatItWaits();
+        stop.abort();
+        expect((await outcome).success).toBe(false);
+        expect(connects).not.toHaveBeenCalled();
+      } finally { ready(); }
+    });
   });
 
   it('does not let a method be called after it was taken off the service', () => {

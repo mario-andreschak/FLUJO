@@ -48,6 +48,7 @@ import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { withLoggedMessages } from '@/backend/execution/flow/conversationLog';
+import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { copyConversation } from '@/backend/execution/flow/copyConversation';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -123,6 +124,15 @@ const rightBefore = (step: 'executeRound' | 'finalize', act: () => Promise<unkno
     await act();
     return real(...what);
   });
+};
+/** The chat of the meeting as a FLUJO left it that was killed while the meeting worked. */
+const saveAsCutOff = async (chat: string) => {
+  const file = path.join(getWorkspaceDbDir(), 'conversations', `${chat}.json`);
+  const room = JSON.parse(await fs.readFile(file, 'utf8')) as SharedState;
+  Object.assign(room, { status: 'running', recovery: { ...room.recovery, classification: 'running', terminalAt: undefined, ownerId: 'gone', owner: goneProcess(1) } });
+  await fs.writeFile(file, JSON.stringify(room));
+  getConversationStates().clear();
+  await refreshConversationInIndex(chat);
 };
 const has = (chat: string, type: MeetingEvent['type']) => waitUntil(async () => (await readMeetingEvents(chat)).some((event) => event.type === type));
 
@@ -533,11 +543,7 @@ describe('a meeting that goes on after it was stopped', () => {
     const chat = newChat();
     await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
     await isOver(chat);
-    const file = path.join(getWorkspaceDbDir(), 'conversations', `${chat}.json`);
-    const room = JSON.parse(await fs.readFile(file, 'utf8')) as SharedState;
-    Object.assign(room, { status: 'running', recovery: { ...room.recovery, classification: 'running', terminalAt: undefined, ownerId: 'gone', owner: goneProcess(1) } });
-    await fs.writeFile(file, JSON.stringify(room));
-    getConversationStates().clear();
+    await saveAsCutOff(chat);
 
     await goOnAfterRestart({ full: true });
     expect(await roomOf(chat)).toMatchObject({ status: 'error', recovery: { classification: 'interrupted' } });
@@ -558,6 +564,24 @@ describe('a meeting that goes on after it was stopped', () => {
       answer = ({ name }) => ({ text: `${name} is back` });
       return restarted;
     }
+
+    it('is at work in the list all the time, also when somebody opens it, until the round has ended', async () => {
+      const chat = newChat();
+      const restarted = await justRestarted(chat);
+      const inList = async () => {
+        await goOnAfterRestart({ full: true });
+        const { groups } = await chatsInList({}, false);
+        return Object.entries(groups).flatMap(([group, rows]) => rows.some(({ id }) => id === chat) ? [group] : []);
+      };
+      await saveAsCutOff(chat);
+      expect(await inList()).toEqual(['working']);
+      await roomOf(chat);
+      expect(await inList()).toEqual(['working']);
+      await waitUntil(async () => ((await getMeeting(chat))!.personaReservationIntent?.expiresAt ?? 0) < Date.now());
+      await restarted.healMeetings();
+      await waitUntil(async () => (await roomOf(chat)).status !== 'running');
+      expect(await inList()).not.toContain('working');
+    });
 
     it('goes on as soon as the meeting is free', async () => {
       const chat = newChat();

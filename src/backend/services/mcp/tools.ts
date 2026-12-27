@@ -3,7 +3,7 @@ import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } fr
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { normalizeToolArguments } from "./toolArguments";
-import { mcpProtocolError, isMcpRequestTimeout, mcpErrorStatus } from "./protocolErrors";
+import { brokeDuringRequest, mcpProtocolError, isMcpRequestTimeout, mcpErrorStatus } from "./protocolErrors";
 import { resolveGlobalVars } from "@/backend/utils/resolveGlobalVars";
 import {
   MCPToolResponse as ToolResponse,
@@ -43,7 +43,7 @@ import { McpIsolationError } from '../security/isolatedMcp';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
 import type { ToolCallFolders } from './roots';
-import { MAX_TIMEOUT_MS, serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
+import { lineBrokeMessage, MAX_TIMEOUT_MS, serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
 import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { stoppedCallText, withOutput } from '@/shared/utils/stoppedCall';
@@ -477,6 +477,7 @@ export async function callTool(
       log.warn(`Stopped waiting for tool ${toolName}: ${serverName} gave no sign of life`);
       return { success: false, error: serverGoneMessage(serverName), errorType: 'server-gone', toolName, statusCode: 504 };
     }
+    if (brokeDuringRequest(error)) return { success: false, error: lineBrokeMessage(serverName), errorType: 'server-gone', toolName, statusCode: 504 };
 
     // SDK request timer fired (-32001). The SDK has already sent a
     // notifications/cancelled for the in-flight request as part of its timeout

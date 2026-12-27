@@ -45,6 +45,7 @@ classic SDK on purpose; they are not user-configured servers.
 | Modern clients get ordinary tools without owner sign-in on a localhost install (same admission as older clients); Tasks need the owner bearer | Yes | `resolveModernOwner` in flowsTasksServer.ts | `flowsTasksServer.test.ts` "serves ordinary modern tools without owner sign-in" |
 | Unknown method: HTTP 404 with `-32601` | Yes (was HTTP 200 before) | flowsTasksServer.ts | `flowsTasksServer.test.ts` "answers an unknown method with HTTP 404" |
 | `/mcp-proxy/<server>` serves both generations: tools, resources, Skills, Apps, progress, error codes | Yes | [mcp-proxy route](../../../src/app/mcp-proxy/[server]/route.ts), [proxyModernServer.ts](../../../src/backend/services/mcp/proxyModernServer.ts) | `proxyModernServing.test.ts` (official 2026-07-28 and 2025 SDK clients) |
+| A tool call that takes minutes keeps its line: the answer is an event stream that opens at once, stays alive and carries the tool's progress, for both generations and both addresses | Yes | [statelessHttpTransport.ts](../../../src/backend/services/mcp/statelessHttpTransport.ts), [modernAnswer.ts](../../../src/backend/services/mcp/modernAnswer.ts) | `proxyModernServing.test.ts` "keeps the line and the server open while a tool works", `statelessHttpTransport.test.ts` |
 | FLUJO serves MCP over stdio | Not applicable: FLUJO's own MCP endpoints are HTTP only | — | — |
 
 ### Official conformance tool

@@ -454,20 +454,21 @@ async function letAnAutomationFailOn(b, helpers) {
   const made = await postJson(b, '/api/planned-executions', {
     name: 'Morning news', enabled: false, saveConversations: true, flowId, prompt: 'Collect the news.', trigger: { type: 'schedule', cron: '0 8 * * *' },
   }, { owner: true });
+  const automation = made.json?.execution?.id;
   const runs = [];
   for (let run = 0; run < 2; run += 1) {
-    const ended = await patiently('the automation on B', () => postJson(b, `/api/planned-executions/${made.json?.execution?.id}/run`, {}, { owner: true, timeoutMs: 600_000 }));
+    const ended = await patiently('the automation on B', () => postJson(b, `/api/planned-executions/${automation}/run`, {}, { owner: true, timeoutMs: 600_000 }));
     runs.push(ended.json?.record?.conversationId);
   }
-  return runs;
+  return { automation, runs };
 }
 
 /** An automation that failed on B is one entry of A's list, and once it was seen on A, B knows that (#1914). */
 async function seesAFailedAutomationOfB(a, b, cardB, helpers) {
-  const [older, newest] = await letAnAutomationFailOn(b, helpers);
+  const { automation, runs: [older, newest] } = await letAnAutomationFailOn(b, helpers);
   const seenOnB = async () => {
-    const { rows } = (await call(b.port, '/v1/chat/conversations/list?limit=50')).json;
-    return Object.fromEntries(rows.filter(({ id }) => id === older || id === newest).map(({ id, seenAt }) => [id, seenAt]));
+    const { rows, groups } = (await call(b.port, `/v1/chat/conversations/list?limit=50&automation=${automation}`)).json;
+    return Object.fromEntries([...rows, ...Object.values(groups).flat()].filter(({ id }) => id === older || id === newest).map(({ id, seenAt }) => [id, seenAt]));
   };
   const entries = async () => ((await call(a.port, '/api/needs-you')).json?.matters ?? []).filter(({ chat }) => chat.endsWith(older) || chat.endsWith(newest));
   const listed = await waitFor('the failed automation of B on A', entries, (found) => Array.isArray(found) && found.length > 0, 90_000);
@@ -695,7 +696,8 @@ async function teamWithMemberOnB(a, b, idB, modelId) {
   check(`${TEAM.builders[1]} worked on B`, remote?.machineId === idB && (remote.turns ?? 0) > 0, `machine ${remote?.machineId}, ${remote?.turns ?? 0} turns`);
   const part = team?.tasks?.find((task) => task.taskId === PARTS[1].taskId);
   check(`${TEAM.builders[1]}'s part was handed in from B and accepted`, part?.column === 'done', `${part?.status} round ${part?.round ?? 1}`);
-  const said = (from, to, text) => team?.messages?.some((message) => message.from === from && message.to === to && message.text === text);
+  const history = (await call(a.port, `/api/ultrateam/${teamId}/events?limit=1000`)).json?.events ?? [];
+  const said = (from, to, text) => history.some((message) => message.from === from && message.to === to && message.text === text);
   check(`${TEAM.builders[0]} and ${TEAM.builders[1]} talked across the machines`, said(TEAM.builders[0], TEAM.builders[1], QUESTION) && said(TEAM.builders[1], TEAM.builders[0], ANSWER));
   if (remote?.childConversationId) {
     const path = `/chat?conversation=${encodeURIComponent(remote.childConversationId)}`;

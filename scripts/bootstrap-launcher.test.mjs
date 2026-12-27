@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SAVED_BEGIN, SAVED_END } from '../bin/start-values.mjs';
 import { terminalText } from '../bin/terminal-texts.mjs';
+import { stopServerWithLauncher } from '../bin/server-stop.mjs';
 import { START_AGAIN, TRY_AGAIN } from '../bin/versions.mjs';
 import { CAN_BEGIN_ANEW } from './launch-next.mjs';
 import { unusedPort } from './packaged-acceptance/targets.mjs';
@@ -189,6 +190,25 @@ for (const name of ['npm', 'source']) {
     assert.deepEqual([await ends(), await ends()], [TRY_AGAIN, 0]);
   });
 }
+
+test('a launcher whose FLUJO started again leaves closing to the one that runs now', t => {
+  const { mock: said } = t.mock.method(console, 'log', () => {});
+  const parent = Object.assign(new EventEmitter(), { platform: 'linux' });
+  const launch = () => {
+    const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: t.mock.fn() });
+    const stopping = stopServerWithLauncher(child, { startedAt: Date.now(), hearsMessages: false, onStop: () => {}, parent });
+    const end = (code) => { child.exitCode = code; child.emit('exit', code); };
+    return { child, stopping, end };
+  };
+  const before = launch();
+  before.end(START_AGAIN);
+  const now = launch();
+  parent.emit('SIGTERM');
+  now.end(0);
+  assert.deepEqual(said.calls.map((call) => call.arguments[0]), [terminalText('closing')]);
+  assert.equal(now.child.kill.mock.callCount(), 1);
+  assert.equal(before.stopping.askedBy(), 'SIGTERM');
+});
 
 test('npm keeps data in the folder the Windows installer chose', t => {
   const f = fixture(t);

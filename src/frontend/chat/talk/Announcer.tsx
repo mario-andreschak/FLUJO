@@ -16,10 +16,12 @@ interface AnnouncerProps {
   endedAt: number;
   state: 'working' | 'waiting' | 'stopping' | 'retry' | 'done' | NonNullable<ChatRun['waitsFor']>;
   app?: string;
+  /** What keeps it from going on, where the state alone does not say enough. */
+  why?: string;
 }
 
 /** Says for screen readers what a person sees happen: a new state at once, text in finished sentences now and then. */
-export const Announcer = memo(function Announcer({ written, open, endedAt, state, app = '' }: AnnouncerProps) {
+export const Announcer = memo(function Announcer({ written, open, endedAt, state, app = '', why }: AnnouncerProps) {
   const { t } = useI18n();
   const [announcements] = useState(createAnnouncements);
   const [firstState] = useState(state);
@@ -43,7 +45,7 @@ export const Announcer = memo(function Announcer({ written, open, endedAt, state
 
   return (
     <div style={visuallyHidden}>
-      <p role="status">{hasChanged && t(`chat.talk.state.${state === 'done' && wasStopped ? 'stopped' : state}`, { app })}</p>
+      <p role="status">{hasChanged && (why ?? t(`chat.talk.state.${state === 'done' && wasStopped ? 'stopped' : state}`, { app }))}</p>
       <p role="log" aria-live="polite">{words}</p>
     </div>
   );

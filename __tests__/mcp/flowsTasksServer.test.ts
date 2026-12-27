@@ -68,7 +68,9 @@ function request(method: string, params: Record<string, unknown> = {}, options: 
 async function dispatch(method: string, params: Record<string, unknown> = {}, options: Parameters<typeof request>[2] = {}) {
   const response = await runWithWorkspace(options.workspace ?? workspace,
     () => handleModernFlowsMcpRequest(request(method, params, options)));
-  const body = JSON.parse(await response.text()) as RpcBody;
+  const text = await response.text();
+  const isStream = response.headers.get('content-type')?.startsWith('text/event-stream');
+  const body = JSON.parse(isStream ? text.split('data: ')[1] : text) as RpcBody;
   return { status: response.status, body };
 }
 /** Replaces the policy the way an operator tool must on Windows: a rename over a file
