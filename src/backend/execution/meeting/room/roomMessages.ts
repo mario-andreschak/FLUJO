@@ -1,3 +1,4 @@
+import type { Person } from '@/shared/types/accounts';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FileReference } from '@/shared/types/chatPage';
 import type { MeetingEvent, MeetingNews, MeetingRecord } from '@/shared/types/meeting';
@@ -76,7 +77,7 @@ function byPerson(content: string, id?: string, files?: readonly FileReference[]
 }
 
 /** Words somebody said: the person, somebody who takes part, or a team that works for the meeting. */
-function saidIn(meeting: MeetingRecord, event: MeetingEvent): Said | undefined {
+function saidIn(meeting: MeetingRecord, event: MeetingEvent, author: Person | undefined): Said | undefined {
   const said = (kind: 'voice' | 'completion' | 'message', content: string, senderName: string, senderConversationId = '') => ({
     content, agentMessage: { senderConversationId, senderName, recipientConversationId: meeting.id, kind },
   });
@@ -85,6 +86,7 @@ function saidIn(meeting: MeetingRecord, event: MeetingEvent): Said | undefined {
       return {
         ...byPerson(meeting.origin ? meeting.title : meeting.openingPrompt, meeting.openingMessageId, meeting.openingFiles),
         ...(meeting.openingMedia?.length ? { media: meeting.openingMedia } : {}),
+        ...(author ? { writtenBy: author } : {}),
       };
     case 'meeting:resumed':
       return event.direction ? { content: event.direction } : undefined;
@@ -94,6 +96,7 @@ function saidIn(meeting: MeetingRecord, event: MeetingEvent): Said | undefined {
         : {
             ...byPerson(event.content, event.messageId, event.files),
             ...(event.to ? { meetingTo: { id: event.to, name: nameIn(meeting, event.to) } } : {}),
+            ...(event.writtenBy ? { writtenBy: event.writtenBy } : {}),
           };
     case 'participant:spoke':
       return {
@@ -108,8 +111,8 @@ function saidIn(meeting: MeetingRecord, event: MeetingEvent): Said | undefined {
 }
 
 /** The message with which the chat of a meeting says what happened there. `undefined` when nobody needs to read it. */
-export function roomMessageOf(meeting: MeetingRecord, event: MeetingEvent): FlujoChatMessage | undefined {
-  const said = saidIn(meeting, event);
+export function roomMessageOf(meeting: MeetingRecord, event: MeetingEvent, author?: Person): FlujoChatMessage | undefined {
+  const said = saidIn(meeting, event, author);
   const words = said ? undefined : wordsOf(meeting, event);
   if (!said && words === undefined) return undefined;
   return {

@@ -1,4 +1,5 @@
 import type { ChatSetup } from '@/shared/types/chatPage';
+import { DEFAULT_WORKSPACE, getSelectedWorkspace, WORKSPACE_QUERY_PARAM } from './workspaceSelection';
 
 type Answerer = ChatSetup['answerer'];
 
@@ -16,11 +17,14 @@ export const ANSWER_OF = 'automation';
 /** The part of the details with all chats that belong together. */
 export const CONNECTED_CHATS = 'map';
 
+/** The address of a chat says in which workspace it lies, unless that is the one every FLUJO begins with. */
 export function chatAddress(chatId?: string, { message, details }: { message?: string; details?: string } = {}): string {
+  const workspace = getSelectedWorkspace();
   const query = new URLSearchParams({
     ...(chatId === undefined ? {} : { conversation: chatId }),
     ...(message === undefined ? {} : { [AT_MESSAGE]: message }),
     ...(details === undefined ? {} : { [DETAILS]: details }),
+    ...(chatId === undefined || workspace === DEFAULT_WORKSPACE ? {} : { [WORKSPACE_QUERY_PARAM]: workspace }),
   }).toString();
   return `${chatId === undefined ? START : CHATS}${query && `?${query}`}`;
 }

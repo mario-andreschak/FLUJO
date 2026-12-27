@@ -259,7 +259,7 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
     await finish('first');
     await ends();
     await isNews();
-    const { row, messages } = await open();
+    const { row } = await open();
     await api.markChats([chat], { seenAt: chatNewsAt(row) });
     expect((await open()).seen).toBeUndefined();
 
@@ -270,7 +270,7 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
     await finish('second');
     await ends();
     await isNews();
-    const { id: messageId, timestamp: at } = messages.at(-1)!;
+    const { id: messageId, timestamp: at } = (await open()).messages.findLast(({ role }) => role === 'user')!;
     expect((await api.openChat(chat, { limit: 1 })).seen).toEqual({ messageId, at });
     await server.restart();
     expect((await open()).seen).toEqual({ messageId, at });

@@ -84,7 +84,8 @@ const EXPECTED: Readonly<Record<Person, Readonly<Record<WorkspaceAction, 'allow'
 
 /** Real routes for each action; object ids are guesses that do not exist. */
 const ROUTES: Readonly<Record<WorkspaceAction, ReadonlyArray<readonly [method: string, route: string]>>> = {
-  read: [['GET', '/api/flow'], ['GET', '/api/flow/guessed-flow-id'], ['GET', '/v1/chat/conversations/guessed-chat'], ['GET', '/api/history?kind=flow&id=f1']],
+  read: [['GET', '/api/flow'], ['GET', '/api/flow/guessed-flow-id'], ['GET', '/v1/chat/conversations/guessed-chat'], ['GET', '/api/history?kind=flow&id=f1'],
+    ['PATCH', '/v1/chat/conversations/marks']],
   edit: [['POST', '/api/flow'], ['PUT', '/api/model/guessed-model'], ['DELETE', '/api/flow/guessed-flow-id'], ['POST', '/api/edit-locks']],
   run: [['POST', '/v1/chat/completions'], ['POST', '/api/planned-executions/p1/run'], ['POST', '/api/mcp/servers/bash/tools/run']],
   admin: [['POST', '/api/backup'], ['POST', '/api/backups'], ['POST', '/api/credential-transfer'], ['POST', '/api/restore']],

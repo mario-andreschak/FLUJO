@@ -475,6 +475,14 @@ export const WORKSPACE_ADMIN_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePa
 ]);
 
 /**
+ * Workspace routes that keep only something of the person who asks, such as
+ * what they have read. Whoever may look at the workspace may use every method.
+ */
+export const OWN_THINGS_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePattern>([
+  '/v1/chat/conversations/marks',
+]);
+
+/**
  * Workspace `admin` steps that a route can only tell apart from its body or
  * query. The route handler asks `decideWorkspaceAccess(..., 'admin', ...)`
  * before doing them (#574). Everything else in these routes keeps its normal
@@ -490,6 +498,12 @@ export const WORKSPACE_ADMIN_STEPS: ReadonlyArray<{ readonly route: RoutePattern
   { route: '/api/workspaces', step: 'PATCH and DELETE (rename or delete the named workspace)' },
   { route: '/api/workspaces/deleted/[name]', step: 'POST and DELETE (bring the named workspace back, or remove it for good)' },
 ]);
+
+function actionOn(pattern: RoutePattern, method: string): WorkspaceAction {
+  const action = workspaceActionForMethod(method);
+  if (action === 'read' || OWN_THINGS_ROUTES.has(pattern)) return 'read';
+  return WORKSPACE_ADMIN_ROUTES.has(pattern) ? 'admin' : action;
+}
 
 export interface RouteCapability {
   readonly pattern: RoutePattern;
@@ -544,11 +558,10 @@ export function routePatternFor(pathname: string): RoutePattern | undefined {
 export function routeCapabilityFor(pathname: string, method: string): RouteCapability | undefined {
   const pattern = routePatternFor(pathname);
   if (!pattern) return undefined;
-  const reads = workspaceActionForMethod(method) === 'read';
   return Object.freeze({
     pattern,
     kind: ROUTE_CAPABILITIES[pattern],
-    workspaceAction: !reads && WORKSPACE_ADMIN_ROUTES.has(pattern) ? 'admin' : workspaceActionForMethod(method),
+    workspaceAction: actionOn(pattern, method),
     signedOutAllowed: SIGNED_OUT_ROUTES.has(pattern),
   });
 }

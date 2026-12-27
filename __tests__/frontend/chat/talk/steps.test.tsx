@@ -18,6 +18,19 @@ const opened = async (messages: Parameters<typeof openTalk>[0]) => {
 const from = (machine?: string) => ({ mcpToolCalls: { c: { serverName: 'files', toolName: 'read_file', ...(machine ? { machine } : {}) } } });
 
 describe('a step of the talk', () => {
+  it('shows a command with its output, and what the programs wrote only on demand', async () => {
+    const answer = JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ exitCode: 0, shell: 'bash', output: 'one\ntwo' }) }] });
+    await openTalk([asks('1'), calls('2', 'c', 'bash__run', { command: 'ls "my files"' }), results('3', 'c', answer), answers('4')]);
+    await click(/1 action/);
+    await click(/^Ran ls/);
+    expect(screen.getByLabelText('The command').textContent).toBe('ls "my files"');
+    expect(screen.getByLabelText('What came back').textContent).toBe('one\ntwo');
+    expect(screen.queryByText(/exitCode/)).toBeNull();
+    await click('Show details');
+    expect(screen.getByText(/exitCode/)).toBeTruthy();
+    expect(screen.getByText('bash__run')).toBeTruthy();
+  });
+
   it('shows the last line its tool wrote, and is stopped alone', async () => {
     const { server } = await openTalk([asks('1'), answers('2')], on => on.callTool('chat', 'c', 'bash__run'));
     server.event('chat', { type: 'tool:progress', toolCallId: 'c', name: 'bash__run', progress: 1, message: 'Copied 3 of 9\nCopied 4 of 9\n' }, false);
@@ -74,7 +87,7 @@ describe('a step of the talk', () => {
     ]);
     expect(screen.getByText('begin')).toBeTruthy();
     expect(screen.getByText(/1,200.*Office|Office.*1,200/)).toBeTruthy();
-    expect(screen.getByText('read_file · files · Office')).toBeTruthy();
+    expect(screen.getByText('files · Office')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Try this tool' })).toBeNull();
   });
 });

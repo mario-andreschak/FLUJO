@@ -33,7 +33,7 @@ import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { chatRunOf } from './chatWork';
 import { isBeginningAgain, isHeldBeforeItBegan, waitsForItsTurn } from '@/shared/chatRun';
 import { conversationActivity, openConversationIndex, type RunsOfAutomation } from './conversationIndex';
-import { loadConversationMarks, markOf, markOfAutomation, newestMarks, type PersonMarks } from './conversationMarks';
+import { loadConversationMarks, markOf, markOfAutomation, newestMarks, signedInPerson, type PersonMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { peopleOfChats } from './peopleOfChats';
@@ -294,12 +294,13 @@ function runInList(id: string, { hasPerson }: ConversationSummary, { automation,
 /** The rows of chats at rest. There is nothing in them but the summary, the person's marks and the name of where a meeting began. */
 const restingRows = new WeakMap<
   ConversationSummary,
-  { mark: PersonMarks['marks'][string] | undefined; since: number; from: string | undefined; run: RunOf | undefined; row: ConversationListItem }
+  { person: string; mark: PersonMarks['marks'][string] | undefined; since: number; from: string | undefined; run: RunOf | undefined; row: ConversationListItem }
 >();
 
 /** Makes rows out of chats. Everything it needs is there already, so a row and the version read beside it fit together. */
 export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => ConversationListItem {
   const marks = newestMarks(loaded);
+  const me = signedInPerson(marks);
   const questions = openQuestions();
   const notes = waitingNotesByChat();
   const suggested = (id: string): ChatWait | undefined => {
@@ -310,10 +311,10 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     from && ('chat' in from ? chats.get(from.chat)?.title : from.machine);
   const isVersion = (id: string) => chats.versionsOf(id).length > 1;
   const versionsIn = (id: string): ChatVersion[] => chats.versionsOf(id).map(version => {
-    const { chat, replaces, message } = chats.get(version)!.versionOf ?? {};
+    const { chat, replaces, message, again } = chats.get(version)!.versionOf ?? {};
     return {
       chat: version,
-      ...(chat && replaces && message ? { corrected: { message, replaces: { message: replaces, ...(chats.get(chat) ? { chat } : {}) } } } : {}),
+      ...(chat && replaces && message ? { corrected: { message, replaces: { message: replaces, ...(chats.get(chat) ? { chat } : {}) }, ...(again ? { again } : {}) } } : {}),
     };
   });
   const branchedFrom = ({ branchOf }: ConversationSummary) => {
@@ -379,6 +380,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(root === id ? {} : parent ? { parentConversationId: parent } : { shownAs: root }),
       ...(isVersion(id) ? { versions: versionsIn(id) } : {}),
       ...(branchOf ? { branchOf } : {}),
+      ...(chat.author && me ? { author: { name: chat.author.name, ...(chat.author.id === me ? { isMe: true as const } : {}) } } : {}),
       ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
       ...(chat.isMemoryUpkeep ? { isMemoryUpkeep: true } : {}),
       ...(chat.isTry ? { isTry: true } : {}),
@@ -416,8 +418,8 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const from = beganIn(summary);
     const run = runOf(id);
     let known = restingRows.get(summary);
-    if (!known || known.mark !== mark || known.since !== marks.since || known.from !== from || !isEqual(known.run, run)) {
-      known = { mark, since: marks.since, from, run, row: rowOf(id) };
+    if (!known || known.person !== marks.person || known.mark !== mark || known.since !== marks.since || known.from !== from || !isEqual(known.run, run)) {
+      known = { person: marks.person, mark, since: marks.since, from, run, row: rowOf(id) };
       restingRows.set(summary, known);
     }
     return known.row;
@@ -541,7 +543,7 @@ export async function readChatHelpers(id: string, personas: boolean): Promise<Ch
 const CHOICES = {
   view: ['active', 'archived', 'all', 'deleted'],
   state: ['needs-you', 'working', 'paused', 'done', 'failed'],
-  source: ['chat', 'api', 'schedule', 'subflow', 'meeting'],
+  source: ['chat', 'api', 'schedule', 'subflow', 'meeting', 'me', 'others'],
   only: ['with-helpers'],
 } as const;
 const TEXTS = ['agent', 'triesOf', 'ai', 'folder', 'machine', 'automation', 'q'];

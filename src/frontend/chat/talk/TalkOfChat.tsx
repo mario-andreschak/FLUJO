@@ -14,7 +14,7 @@ const nothing: ReadonlySet<string> = new Set();
 type TalkOfChatProps =
   & Pick<
     ReadingColumnProps,
-    | 'ref' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'end' | 'renderSlot' | 'renderStep' | 'onReadHelper' | 'onOpenVersion' | 'onAction'
+    | 'ref' | 'openedAt' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'askingAgain' | 'end' | 'renderSlot' | 'renderStep' | 'onReadHelper' | 'onOpenVersion' | 'onAction'
   >
   & { chatId: string };
 

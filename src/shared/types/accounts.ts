@@ -372,3 +372,9 @@ export interface BackgroundActor {
 export function isMultiUserEnabled(file: Pick<AccountsFile, 'enabled'> | null | undefined): boolean {
   return file?.enabled === true;
 }
+
+/** Somebody who did something in a FLUJO with several people, by the name they had then. */
+export interface Person {
+  id: string;
+  name: string;
+}

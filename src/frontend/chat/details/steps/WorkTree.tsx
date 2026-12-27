@@ -1,6 +1,7 @@
 'use client';
 
 import { CutText, QuietButton, Raw } from '@/frontend/components/ui';
+import { WhatStepDid } from '@/frontend/components/WhatStepDid/WhatStepDid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
 import { isHeldBeforeStep } from '../../store';
@@ -60,6 +61,7 @@ function Step({ step, ...rest }: TreeProps & { step: WorkStep }) {
             <HelperWork chatId={chat} name={name} {...rest} />
           </Fold>
         ))}
+        <WhatStepDid step={step} result={step.result} failed={step.state === 'failed'} />
         <Fold title={t('chat.details.steps.raw')}>
           <Quiet>{step.toolName}</Quiet>
           {step.arguments && <Raw text={step.arguments} label={t('chat.details.steps.sent')} />}

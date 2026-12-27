@@ -7,7 +7,6 @@ import { standInSetup } from '../standInServer';
 import { answers, asks } from './talkFixtures';
 import { changedFile } from '../../../helpers/changedFile';
 import { stubMatchMedia } from '../../../helpers/scrollStub';
-import { showDetails } from '../../../helpers/showDetails';
 
 describe('a place in the talk', () => {
   const talkWith = (length: number) => Array.from({ length }, (_, index) =>
@@ -207,6 +206,63 @@ describe('a place in the talk', () => {
       expect(versions().getByText(place)).toBeTruthy();
     }
     expect(server.wholeList().filter(id => id === last || saidIn(id)[0] === 'First')).toEqual([last]);
+  });
+
+  it('is answered again as often as the person wants, also by another AI, and arrows lead to every answer', async () => {
+    const { server, onOpenChat, showChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')], on => {
+      on.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];
+    });
+    const opened = () => onOpenChat.mock.calls.at(-1)![0] as string;
+    const answer = async (id: string) => {
+      server.addMessage(opened(), answers(id));
+      server.finishRun(opened());
+      await showChat(opened());
+    };
+    await click('Answer again', await actionsOf('4'));
+    await answer('5');
+    await click('Answer again with another AI', await actionsOf('5'));
+    expect(within(screen.getByRole('dialog')).getByRole<HTMLButtonElement>('button', { name: 'Answer again' }).disabled).toBe(true);
+    choose(/Who answers now/, 'Gemini');
+    await click('Answer again', within(screen.getByRole('dialog')));
+    await showChat(opened());
+    const arrows = () => within(screen.getByRole('group', { name: 'Answers to this message' }));
+    expect(arrows().getByText('3 of 3')).toBeTruthy();
+    await answer('6');
+    expect(server.openChat(opened(), {}).setup.answerer.name).toBe('Gemini');
+    expect(server.talk(opened()).messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Second', 'Done']);
+    expect(screen.queryByRole('group', { name: 'Versions of this message' })).toBeNull();
+    for (const place of ['2 of 3', '1 of 3']) {
+      await click('Answer before', arrows());
+      await showChat(opened());
+      expect(arrows().getByText(place)).toBeTruthy();
+    }
+    expect(opened()).toBe('chat');
+  });
+
+  it('shows that another answer is on its way for as long as the server needs, and takes no second wish meanwhile', async () => {
+    const { network, onOpenChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
+    const at = (id: string, name: string) => within(messageWith(id)).getByRole('button', { name });
+    network.held = [];
+    await click('Answer again', await actionsOf('4'));
+    const other = await actionsOf('2');
+    expect(at('4', 'Answer again').getAttribute('aria-busy')).toBe('true');
+    expect(within(messageWith('4')).getByRole('status').textContent).toBe('Asking for another answer');
+    for (const button of [at('4', 'Answer again'), at('4', 'Answer again with another AI'), other.getByRole('button', { name: 'Answer again' })]) {
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(button);
+    }
+    await wait();
+    expect(network.count('correctMessage')).toBe(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => network.release());
+    await wait();
+    expect(onOpenChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('in the run of an automation is answered again in a new chat, and says so', async () => {
+    await openTalk([asks('1', 'First'), answers('2')], on => on.changeRow('chat', { source: 'schedule', automation: { tell: 'always', newest: 'chat' } }));
+    await click('Answer again with another AI', await actionsOf('2'));
+    expect(screen.getByText('Your message is answered again in a new chat. This chat stays as it is.')).toBeTruthy();
   });
 
   it.each([
@@ -434,6 +490,23 @@ describe('a place in the talk', () => {
     expect(server.filesTriedAgain).toEqual([['plan.docx'], ['plan.docx']]);
   });
 
+  it('shows pictures the person sent small and side by side with the files in a row below, and those of an answer large', async () => {
+    const picture = (name: string) => ({ type: 'image' as const, url: `data:image/png;base64,${name}`, name: `${name}.png`, mimeType: 'image/png' });
+    const file = (name: string) => ({ type: 'file' as const, url: `data:text/csv;base64,${name}`, name: `${name}.csv`, mimeType: 'text/csv' });
+    await openTalk([
+      asks('1', 'Look at these', { media: [picture('AAAA'), file('BBBB'), picture('CCCC'), file('DDDD')] }),
+      answers('2', 'Here is mine', { media: [picture('EEEE')] }),
+    ]);
+    const [first, second, answer] = screen.getAllByRole('img');
+    expect([first, second].map(image => image.className)).toEqual(['tile', 'tile']);
+    expect(first.closest('.sent')).toBe(second.closest('.sent'));
+    expect(answer.className).toBe('picture');
+    expect([...document.querySelectorAll('.sent')].map(row => [...row.querySelectorAll('img, a')].map(item => item.getAttribute('alt') ?? item.textContent)))
+      .toEqual([['AAAA.png', 'CCCC.png'], ['BBBB.csv', 'DDDD.csv']]);
+    fireEvent.click(screen.getByRole('button', { name: /CCCC\.png/ }));
+    expect(screen.getByRole('dialog', { name: 'CCCC.png' })).toBeTruthy();
+  });
+
   it('gives back the files of a message as well, and takes exactly them out again', async () => {
     const image = 'data:image/png;base64,AAAA';
     const { store } = await openTalk([
@@ -481,7 +554,7 @@ describe('a place in the talk', () => {
     const sheet = await goBackTo('3');
     expect(sheet.getByRole('alert').textContent).toContain('FLUJO does not answer right now. Try again.');
     expect(sheet.queryByText('Bad gateway')).toBeNull();
-    await showDetails();
+    await click('What happened');
     expect(sheet.getByText('Bad gateway')).toBeTruthy();
     await click('Try again', sheet);
     expect(sheet.getByRole('button', { name: 'Go back' })).toBeTruthy();

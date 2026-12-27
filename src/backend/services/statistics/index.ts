@@ -254,11 +254,11 @@ function statisticsErrorClassOf(raw: string): StatisticsErrorClass {
   if (/403|permission|authoriz/.test(text)) return 'authorization';
   if (/429|rate.?limit/.test(text)) return 'rate_limit';
   if (/context|token.?limit/.test(text)) return 'context_limit';
-  if (/timeout/.test(text)) return 'timeout';
-  if (/network|fetch|socket|econn/.test(text)) return 'network';
+  if (/timeout|timedout/.test(text)) return 'timeout';
+  if (/network|fetch|socket|econn|enotfound|eai_again/.test(text)) return 'network';
   if (/config|model_not_found/.test(text)) return 'configuration';
   if (/valid|parse|schema/.test(text)) return 'validation';
-  if (/provider|api_error/.test(text)) return 'provider';
+  if (/provider|api_error|server_error|overloaded/.test(text)) return 'provider';
   return 'unknown';
 }
 

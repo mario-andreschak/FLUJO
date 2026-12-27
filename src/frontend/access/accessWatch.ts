@@ -77,6 +77,9 @@ export const accessWatch = {
   },
 };
 
+/** The person at this page, where several people can sign in. It stays the same until the page loads anew. */
+export const whoIAm = (): string | undefined => person;
+
 type Loss = 'ended' | 'less';
 
 async function lossIn(response: Response): Promise<Loss | undefined> {

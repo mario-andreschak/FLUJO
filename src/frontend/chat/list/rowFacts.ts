@@ -1,12 +1,14 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
+import { whoIAm } from '@/frontend/access/accessWatch';
 import type { TranslationKey } from '@/frontend/i18n';
 import { serverNow } from '@/frontend/services/serverClock';
-import { endedWords, waitingWords, type Asked } from '@/frontend/utils/waitingWords';
+import { endedWords, sayEnded, waitingWords, type Asked } from '@/frontend/utils/waitingWords';
 import {
   chatStateOf,
   chatTimeOf,
   isUnread,
   type ChatActivity,
+  type ChatListQuery,
   type ChatState,
   type ConversationListItem,
   type MatterMachine,
@@ -29,9 +31,9 @@ type RowFact =
   | { kind: 'held'; name: string }
   | { kind: 'unanswered'; retryAt: number }
   | { kind: 'archived' }
+  | { kind: 'from' | 'by'; name: string }
   | { kind: 'deleted'; at: number; by?: string }
   | { kind: 'kept'; until: number }
-  | { kind: 'from'; name: string }
   | { kind: 'folder'; name: string };
 
 /** What several chats of this list have differently, so that it is worth saying. */
@@ -67,6 +69,7 @@ function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[]
     ...(row.elsewhere ? [{ kind: row.elsewhere.isAnswered ? 'answered' : 'elsewhere', machine: row.elsewhere } as const] : []),
     ...(state ? [state] : []),
     ...(row.team?.total ? [{ kind: 'team', team: row.team } as const] : []),
+    ...(row.author && !row.author.isMe ? [{ kind: 'by', name: row.author.name } as const] : []),
     ...(row.from ? [{ kind: 'from', name: row.from } as const] : []),
     ...(worthSaying.archived && row.archivedAt !== undefined ? [{ kind: 'archived' } as const] : []),
     ...(worthSaying.folder && row.folder ? [{ kind: 'folder', name: row.folder.name } as const] : []),
@@ -90,7 +93,7 @@ export function sayAsked(asked: Asked, i18n: I18n): string {
 export function sayWhyFailed(row: ConversationListItem, i18n: Pick<I18n, 't' | 'locale'>, whole = false): string {
   const { t } = i18n;
   const ended = endedWords(row, i18n);
-  if (whole) return ended ? t('chat.list.notFinished', { text: ended.title }) : t('chat.list.stoppedEarly');
+  if (whole) return ended ? t('chat.list.notFinished', { text: sayEnded(ended) }) : t('chat.list.stoppedEarly');
   return ended?.short ?? t('chat.list.notDone');
 }
 
@@ -110,6 +113,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
     case 'held': return t('chat.list.waitsForAutomation', { name: fact.name });
     case 'unanswered': return t('chat.list.noAnswer', { time: timeWords(fact.retryAt, today, i18n) });
     case 'archived': return t('chat.list.archivedMark');
+    case 'by': return t('chat.list.by', { name: fact.name });
     case 'deleted': return fact.by ? t('chat.list.deletedBy', { name: fact.by }) : whole ? t('chat.list.deletedAt', { time: timeWords(fact.at, today, i18n) }) : '';
     case 'kept': return t('trash.keptUntil', { date: formatDate(fact.until, { month: 'long', day: 'numeric' }) });
     case 'from': return t('chat.meeting.from', { name: fact.name });
@@ -144,13 +148,22 @@ export const signName: Record<RowSign, TranslationKey> = {
   unread: 'chat.list.unread',
 };
 
-export const sourceName: Record<NonNullable<ConversationListItem['source']>, TranslationKey> = {
-  chat: 'chat.list.source.chat',
+type Source = NonNullable<ChatListQuery['source']>;
+
+const sourceName: Record<Exclude<Source, 'chat'>, TranslationKey> = {
+  me: 'chat.list.source.me',
+  others: 'chat.list.source.others',
   schedule: 'chat.list.source.schedule',
   meeting: 'chat.list.source.meeting',
   api: 'chat.list.source.api',
   subflow: 'chat.list.source.subflow',
 };
+
+/** Where chats come from. Where several people sign in, nobody is told that all of them are their own. */
+export function sourceNames(): Partial<Record<Source, TranslationKey>> {
+  const { me, others, ...rest } = sourceName;
+  return whoIAm() ? { me, others, chat: 'chat.list.source.person', ...rest } : { chat: 'chat.list.source.chat', ...rest };
+}
 
 /** The clock for today and yesterday, the day of the week for the last days, then the date. */
 export function timeOf(row: ConversationListItem, today: number, { formatDate }: I18n): string {

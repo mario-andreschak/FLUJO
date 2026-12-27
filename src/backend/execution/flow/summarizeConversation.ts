@@ -169,7 +169,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
     ...(state.broughtIn ? { broughtIn: pick(state.broughtIn, 'app', 'at', 'goneFolder', 'mark') } : {}),
-    ...pick(state, 'branchOf', 'versionOf'),
+    ...pick(state, 'branchOf', 'versionOf', 'author'),
     ...(state.startedBy ? { startedBy: state.startedBy } : {}),
     ...(error ? { lastError: pick(error, END_REASON) } : {}),
   };
