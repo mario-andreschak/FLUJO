@@ -12,7 +12,7 @@ import { PAGE_SIZE } from './pageSize';
 import { createNumberedCopy, type NumberedCopy } from './numberedCopy';
 import type { ReadingPlace } from './state';
 
-/** Chats that stay in memory, so that going back is instant: ten, and more where the browser says it has the room. */
+/** Numbered copies that stay live: ten, and more where the browser says it has the room. Display snapshots stay until the window closes. */
 function chatsInMemory(): number {
   const gigabytes = (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 0;
   return Math.max(10, gigabytes * 5);
@@ -50,13 +50,14 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
   let cameWithMessage = false;
   const pageRequests = new Map<string, Promise<void>>();
   const listeners = new Map<string, Set<ChatListener>>();
+  const forgetCopy = (chatId: string) => copies.delete(chatId);
   const forget = (chatId: string) => {
-    copies.delete(chatId);
+    forgetCopy(chatId);
     server.setContent(chatId, undefined);
   };
   const forgetOldest = () => {
     for (const id of [...copies.keys()].slice(0, -chatsInMemory())) {
-      if (id !== core.openedChat() && !listeners.has(id)) forget(id);
+      if (id !== core.openedChat() && !listeners.has(id)) forgetCopy(id);
     }
   };
   const tell = (chatId: string, word?: ChatWord) => {

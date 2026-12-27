@@ -215,7 +215,10 @@ describe('sending', () => {
       page.store.openChat(`chat-${index}`);
       await settle();
     }
-    expect(page.state().chats.size).toBeLessThanOrEqual(11);
+    const reads = page.network.count('openChat');
+    page.store.openChat('chat-0');
+    await settle();
+    expect(page.network.count('openChat')).toBe(reads + 1);
     await settle(aWhile);
     expect(contents(server, 'chat-0')).toEqual(['Hello']);
   });

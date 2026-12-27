@@ -14,6 +14,26 @@ afterEach(() => jest.useRealTimers());
 const without = (index: number) => (words: ChatPageWord[]) => words.filter((_word, at) => at !== index);
 
 describe('a chat follows the server', () => {
+  it('keeps an already-read chat visible while it catches up after many others', async () => {
+    const server = new StandInServer();
+    server.addChats(12);
+    server.addMessage('chat-0', { id: 'read', content: 'Already read' });
+    const page = await openWindow(server, { chat: 'chat-0' });
+    expect(page.texts()).toEqual(['Already read']);
+    for (let index = 1; index < 12; index += 1) {
+      page.store.openChat(`chat-${index}`);
+      await settle();
+    }
+    page.network.held = [];
+
+    page.store.openChat('chat-0');
+
+    expect(page.texts('chat-0')).toEqual(['Already read']);
+    await settle();
+    expect(page.network.count('openChat')).toBe(13);
+    expect(page.texts('chat-0')).toEqual(['Already read']);
+  });
+
   it('shows what the AI writes, its steps and the finished message', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });
