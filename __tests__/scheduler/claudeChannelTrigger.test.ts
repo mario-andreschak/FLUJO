@@ -291,6 +291,17 @@ describe('deliverClaudeChannelEvents', () => {
     expect(getState().seenIds).toEqual(['channel:1', 'channel:2']);
   });
 
+  it('queues and delivers a channel message larger than the former byte limit', async () => {
+    const content = 'x'.repeat(256 * 1024 + 1);
+    const inbound = parseClaudeChannelNotification('chat', { content, meta: { message_id: 'large' } }, () => NOW)!;
+    const { scheduler, deps } = setup();
+
+    await expect(deliverClaudeChannelEvents(deps, 'exec-c', [inbound])).resolves.toBe('accepted');
+
+    const payload = (scheduler.queueFire.mock.calls[0] as unknown[])[1] as { context: { messages: Array<{ content: string }> } };
+    expect(payload.context.messages[0].content).toHaveLength(content.length);
+  });
+
   it('runs a repeated message id only once, sharing the webhook dedup', async () => {
     const { scheduler, deps } = setup();
     await deliverClaudeChannelEvents(deps, 'exec-c', [event(1)]);
