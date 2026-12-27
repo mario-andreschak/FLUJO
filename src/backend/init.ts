@@ -33,10 +33,10 @@ import { lookWhenSaved } from '@/utils/storage/lookWhenSaved';
 import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import { adoptSavedModelForDefaultAgent, ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import {
-  inspectAndReconcilePersonaRuntime,
-  listPersonasToReconcile,
   pruneWorkspacePersonaLeaseHistories,
   reconcilePersonaRoleBehaviors,
+  repairPersonasAtRest,
+  repairPersonasAtWork,
   runPersonaRuntimeRetentionSweep,
   startPersonaFlowDispatcher,
   startPersonaGoalRuntime,
@@ -779,15 +779,8 @@ function startSecretDependentServices(): Promise<void> {
       // through the runtime observation returned by GET /v1/personas/:id.
       try {
         await reconcilePersonaRoleBehaviors();
-        const personas = await listPersonasToReconcile();
-        await Promise.all(personas.map((persona) =>
-          inspectAndReconcilePersonaRuntime(persona.id).catch(error => {
-            log.warn(`Persona runtime reconciliation failed for ${persona.id}:`, error);
-            return null;
-          })
-        ));
+        await repairPersonasAtWork();
         await startPersonaFlowDispatcher();
-        await startPersonaGoalRuntime();
       } catch (error) {
         log.error('Failed to start Persona Flow dispatcher:', error);
       }
@@ -805,6 +798,10 @@ function startSecretDependentServices(): Promise<void> {
       await getSchedulerService()
         .start()
         .catch(error => log.error('Failed to start scheduler:', error));
+
+      // Both go through all that Personas have ever done, so nothing waits for them.
+      void startPersonaGoalRuntime().catch(error => log.error('Failed to start ongoing Persona goals:', error));
+      void repairPersonasAtRest().catch(error => log.warn('Personas at rest could not all be looked at:', error));
 
       // Arm the run-resource retention sweep (#251). Independent of secrets, but
       // armed here so it shares the once-per-process startup path.

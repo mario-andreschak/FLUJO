@@ -324,25 +324,37 @@ export async function readPersonaRuntimeSnapshot(
   return { bundle, runtime: { ...observeRuntime(bundle), recentEvents: recentEvents.map(sanitizeEvent) } };
 }
 
+async function isAtRest({ id, lifecycleState }: Persona): Promise<boolean> {
+  return !['busy', 'waiting', 'error'].includes(lifecycleState)
+    && await getPersonaLease(id).then((lease) => lease?.status !== 'active', () => false);
+}
+
+async function hasUnfinishedWork({ id }: Persona): Promise<boolean> {
+  const [activities, mailbox, leases] = await Promise.all([getActivityIndex(id), getMailboxIndex(id), getLeaseHistoryIndex(id)]);
+  return activities.entries.some(({ status }) => !['completed', 'cancelled', 'error'].includes(status!))
+    || mailbox.entries.some(({ status }) => !['completed', 'rejected'].includes(status!))
+    || leases.entries.some(({ status }) => status === 'active');
+}
+
+async function repair({ id }: Persona): Promise<void> {
+  await inspectAndReconcilePersonaRuntime(id).catch((error) => log.warn(`Persona runtime reconciliation failed for ${id}:`, error));
+}
+
+/** After a start, repairs the Personas that were at work when FLUJO ended. Each says so itself, however much work it has finished. */
+export async function repairPersonasAtWork(): Promise<void> {
+  await Promise.all((await listPersonas()).map(async (persona) => {
+    if (!await isAtRest(persona)) await repair(persona);
+  }));
+}
+
 /**
- * The Personas whose last work may not have ended cleanly. The indexes tell it, so no finished work is opened, however
- * much of it a Persona has.
+ * Repairs what a Persona that seems to be at rest left half done. Its indexes tell it without opening finished work, but
+ * they list all of it, so nothing waits for this.
  */
-export async function listPersonasToReconcile(): Promise<Persona[]> {
-  const personas = await listPersonas();
-  const hasUnfinished = async (personaId: string) => {
-    const [activities, mailbox, leases] = await Promise.all([
-      getActivityIndex(personaId), getMailboxIndex(personaId), getLeaseHistoryIndex(personaId),
-    ]);
-    return activities.entries.some(({ status }) => !['completed', 'cancelled', 'error'].includes(status!))
-      || mailbox.entries.some(({ status }) => !['completed', 'rejected'].includes(status!))
-      || leases.entries.some(({ status }) => status === 'active');
-  };
-  const ended = await Promise.all(personas.map(async ({ id, lifecycleState }) => (
-    !['busy', 'waiting', 'error'].includes(lifecycleState) && !await hasUnfinished(id)
-    && await getPersonaLease(id).then((lease) => lease?.status !== 'active', () => false)
-  )));
-  return personas.filter((_persona, index) => !ended[index]);
+export async function repairPersonasAtRest(): Promise<void> {
+  for (const persona of await listPersonas()) {
+    if (await isAtRest(persona) && await hasUnfinishedWork(persona)) await repair(persona);
+  }
 }
 
 /**

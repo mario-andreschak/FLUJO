@@ -7,13 +7,15 @@ import {
   getPersona,
   getPersonaLease,
   listPersonas,
-  listPersonasToReconcile,
   reconcilePersonaFlowDispatches,
   reconcilePersonaRoleBehaviors,
+  repairPersonasAtRest,
+  repairPersonasAtWork,
   savePersonaWorkItem,
   startPersonaGoalRuntime,
   stopPersonaGoalRuntime,
 } from '@/backend/services/enduringAgents';
+import { listPersonaRuntimeBundle } from '@/backend/services/enduringAgents/activityRuntime';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { invalidatePersonaRecordCache } from '@/backend/services/enduringAgents/personaRecordCache';
 import { dispatchesWhere } from '@/backend/services/enduringAgents/dispatchIndex';
@@ -22,6 +24,12 @@ import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
+
+jest.mock('@/backend/services/enduringAgents/activityRuntime', () => {
+  const actual = jest.requireActual('@/backend/services/enduringAgents/activityRuntime');
+  return { ...actual, listPersonaRuntimeBundle: jest.fn(actual.listPersonaRuntimeBundle) };
+});
+const repairs = jest.mocked(listPersonaRuntimeBundle);
 
 let workspaces = 0;
 const inFreshWorkspace = (task: () => Promise<void>) => runWithWorkspace(`start-open-work-${process.pid}-${workspaces += 1}`, task);
@@ -56,17 +64,27 @@ const RECORDS = [
   ENDURING_AGENT_COLLECTIONS.activities, ENDURING_AGENT_COLLECTIONS.mailboxItems, ENDURING_AGENT_COLLECTIONS.memoryItems, ENDURING_AGENT_COLLECTIONS.workItems,
 ];
 
-/** The records of work and memories that `task` opens. */
-async function recordsOpenedBy(task: () => Promise<unknown>): Promise<string[]> {
+const isRecord = (file: string) => RECORDS.some((collection) => file.includes(`/db/${collection}/`));
+
+async function filesOpenedBy(task: () => Promise<unknown>): Promise<string[]> {
   for (const persona of await listPersonas()) RECORDS.forEach((collection) => invalidatePersonaRecordCache(collection, persona.id));
   const spies = [jest.spyOn(fs, 'open'), jest.spyOn(fs, 'readFile')];
   try {
     await task();
-    return spies.flatMap((spy) => spy.mock.calls.map(([file]) => String(file).replace(/\\/g, '/')))
-      .filter((file) => RECORDS.some((collection) => file.includes(`/db/${collection}/`)));
+    return spies.flatMap((spy) => spy.mock.calls.map(([file]) => String(file).replace(/\\/g, '/')));
   } finally {
     spies.forEach((spy) => spy.mockRestore());
   }
+}
+
+/** The records of work and memories that `task` opens. */
+const recordsOpenedBy = async (task: () => Promise<unknown>) => (await filesOpenedBy(task)).filter(isRecord);
+
+/** The Personas that `task` repairs. */
+async function repairedBy(task: () => Promise<void>): Promise<string[]> {
+  repairs.mockClear();
+  await task();
+  return [...new Set(repairs.mock.calls.map(([personaId]) => personaId))].sort();
 }
 
 it('repairs only the Personas whose last work may not have ended', async () => {
@@ -83,10 +101,16 @@ it('repairs only the Personas whose last work may not have ended', async () => {
       personaId: 'persona_asked', idempotencyKey: 'later', kind: 'assignment', source: { kind: 'assignment', sourceId: 'ticket' }, summary: 'Later.',
     });
 
-    const found: string[] = [];
-    const opened = await recordsOpenedBy(async () => found.push(...(await listPersonasToReconcile()).map(({ id }) => id)));
-    expect(found.sort()).toEqual(['persona_asked', 'persona_failed', 'persona_half_released', 'persona_working']);
-    expect(opened).toEqual([]);
+    const opened = await filesOpenedBy(async () => {
+      expect(await repairedBy(repairPersonasAtRest)).toEqual(['persona_asked']);
+    });
+    expect(opened.filter((file) => isRecord(file) && file.includes('persona_done'))).toEqual([]);
+
+    await forgetWhatIsInMemory();
+    const openedAtOnce = await filesOpenedBy(async () => {
+      expect(await repairedBy(repairPersonasAtWork)).toEqual(['persona_failed', 'persona_half_released', 'persona_working']);
+    });
+    expect(openedAtOnce.filter((file) => (isRecord(file) || file.includes('/persona-records/')) && /persona_(done|new|asked)/.test(file))).toEqual([]);
   });
 });
 
