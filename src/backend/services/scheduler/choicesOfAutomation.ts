@@ -10,13 +10,13 @@ import { loadRunRecords } from './runHistory';
 export type ChosenForAutomation = Pick<PlannedExecution, 'flowId' | 'modelId' | 'given' | 'workFolder' | 'approvalPolicy'>;
 
 /** What an automation takes over from the chat it is made in. Without `flowId` nobody answers there who gets work from an AI. */
-export async function choicesOfChat(chat: SharedState): Promise<Omit<ChosenForAutomation, 'flowId'> & { flowId?: string; agentWithMemory?: string }> {
+export async function choicesOfChat(chat: SharedState): Promise<Omit<ChosenForAutomation, 'flowId'> & { flowId?: string }> {
   const { setupOfChat } = await import('@/backend/execution/flow/chatSetup/setupOfChat');
-  const { answerer: { kind, id, name }, folder, level, instructions, apps, options } = await setupOfChat(chat.conversationId!, chat);
+  const { answerer: { kind, id }, folder, level, instructions, apps, options } = await setupOfChat(chat.conversationId!, chat);
   const isAi = kind === 'ai' || kind === 'choice';
   const given = { ...(instructions ? { instructions } : {}), ...(apps.length > 0 ? { apps } : {}), ...(options ? { options } : {}) };
   return {
-    ...(id && isAi ? { flowId: '', modelId: id } : id && kind === 'agent' ? { flowId: id } : kind === 'memory' ? { agentWithMemory: name } : {}),
+    ...(id && isAi ? { flowId: '', modelId: id } : id && (kind === 'agent' || kind === 'memory') ? { flowId: id } : {}),
     ...(Object.keys(given).length > 0 ? { given } : {}),
     workFolder: folder?.path ?? null,
     approvalPolicy: POLICY_OF_LEVEL[level],

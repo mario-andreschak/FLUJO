@@ -224,6 +224,18 @@ describe('security backstops', () => {
     })).toThrow(/Persona-targeted planned executions cannot be packaged/);
   });
 
+  it('keeps an automation that waits for an agent with memory out of packages, on the way out and on the way in', () => {
+    const waiting: PlannedExecution = {
+      ...plannedWebhook, trigger: { type: 'flow-event', source: { personaId: 'persona_support' }, on: ['completed'] },
+    };
+    expect(() => serializePackage({ ...baseInput, plannedExecutions: [waiting] })).toThrow(/cannot be packaged/);
+
+    const { package: pkg } = serializePackage({ ...baseInput, plannedExecutions: [plannedWebhook] });
+    const res = validatePackage({ ...pkg, plannedExecutions: [{ ...pkg.plannedExecutions[0], trigger: waiting.trigger }] });
+    expect(res.success).toBe(false);
+    expect(res.errors!.join(' ')).toMatch(/trigger\.source\.personaId is not supported/);
+  });
+
   it('rejects an encrypted: blob anywhere in the manifest', () => {
     const pkg: any = {
       schemaVersion: 1,

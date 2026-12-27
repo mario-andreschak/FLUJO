@@ -1,3 +1,4 @@
+import get from 'lodash/get';
 import type { AppProblem } from '@/shared/types/execution/errors';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { WorkerRecoveryStatus } from './workerRecovery';
@@ -200,15 +201,16 @@ export interface UrlWatchTriggerConfig {
 export interface FlowEventTriggerConfig {
   type: 'flow-event';
   /**
-   * What upstream event to react to. EXACTLY ONE of the four must be set:
+   * What upstream event to react to. EXACTLY ONE of the five must be set:
    *  - `executionId`  — a specific planned execution's runs (most precise).
    *  - `flowId`       — any run of a given flow (chat/API/manual/scheduled).
    *  - `flowName`     — same, matched by the flow's current name.
+   *  - `personaId`    — any work of an agent with memory, whichever of its parts did it.
    *  - `topic`        — a `signal` node emission with this topic (issue #117):
    *                     a deterministic, mid-run event rather than a terminal
    *                     run. Free-form name (no registry), like a webhook id.
    */
-  source: { flowId?: string; flowName?: string; executionId?: string; topic?: string };
+  source: { flowId?: string; flowName?: string; personaId?: string; executionId?: string; topic?: string };
   /**
    * Which terminal statuses fire this trigger. Required for a flow/execution
    * source; ignored for a `topic` (signal) source, which has no completed/error
@@ -245,6 +247,12 @@ export function automationAiGate(execution: Pick<PlannedExecution, 'trigger' | '
   return trigger.type === 'mcp-poll'
     && (trigger.evaluate.mode === 'llm-gate' || trigger.evaluate.mode === 'flow-gate')
     ? trigger.evaluate : null;
+}
+
+/** The AIs it asks itself, without an agent: the one that does the work and the one that checks its condition. */
+export function aisOfAutomation(execution: Pick<PlannedExecution, 'trigger' | 'aiGate' | 'modelId'>): string[] {
+  const gate = automationAiGate(execution);
+  return [...new Set([execution.modelId, gate?.mode === 'llm-gate' ? gate.modelId : undefined])].filter(id => typeof id === 'string').filter(Boolean);
 }
 
 /** The shared condition replaces the legacy watcher evaluator, never both. */
@@ -482,6 +490,18 @@ export function isPersonaControlledPlannedExecution(value: unknown): boolean {
     'personaArchived',
   ].some((field) => Object.prototype.hasOwnProperty.call(value, field));
 }
+
+/** Whether an agent with memory does this work or starts it. Such an agent lives in one workspace, so the work cannot be shared. */
+export const isBoundToAgentWithMemory = (work: unknown): boolean =>
+  isPersonaControlledPlannedExecution(work) || get(work, 'trigger.source.personaId') !== undefined;
+
+/** The agent with memory it waits for. */
+export const awaitedAgentWithMemory = ({ trigger }: Pick<PlannedExecution, 'trigger'>): string | undefined =>
+  trigger.type === 'flow-event' ? trigger.source.personaId : undefined;
+
+/** The agents with memory it cannot work without: the one that does the work and the one it waits for. */
+export const agentsWithMemoryOf = (execution: Pick<PlannedExecution, 'personaId' | 'trigger'>): string[] =>
+  [execution.personaId, awaitedAgentWithMemory(execution)].filter((id) => id !== undefined);
 
 /** Envelope persisted at db/planned_executions.json. */
 export interface PlannedExecutionsFile {

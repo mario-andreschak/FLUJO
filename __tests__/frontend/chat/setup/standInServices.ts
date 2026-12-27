@@ -64,6 +64,7 @@ export const localAisNow = (more: Partial<LocalAiCapability> = {}): LocalAiCapab
   freeDiskBytes: 100e9,
   installedModels: [],
   wholeContext: [],
+  passedOn: [],
   offers: [
     { model: 'qwen3.5:4b', name: 'Qwen3.5 4B', downloadBytes: 3.3e9, memoryBytes: 9.9e9, isQuick: false },
     { model: 'qwen3.5:2b', name: 'Qwen3.5 2B', downloadBytes: 2.7e9, memoryBytes: 5.2e9, isQuick: true },

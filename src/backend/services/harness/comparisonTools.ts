@@ -13,6 +13,7 @@ import { isMCPResourceToolName } from '@/backend/execution/flow/handlers/mcpReso
 import { isTodoToolName } from '@/backend/execution/flow/handlers/todoTool';
 import { isQuestionToolName } from '@/backend/execution/flow/handlers/runQuestionTool';
 import type { Model } from '@/shared/types/model';
+import { passedOnTo } from '@/shared/types/model/passedOn';
 import type {
   HarnessComparisonCost,
   HarnessComparisonCostSource,
@@ -50,7 +51,7 @@ export function callCost(call: Pick<HarnessComparisonCall, 'model' | 'usage' | '
     return { source: 'sdk-estimate', usd: call.sdkEstimateUsd };
   }
   if (SUBSCRIPTION_PROVIDERS.has(call.model.provider)) return { source: 'subscription' };
-  if (LOCAL_PROVIDERS.has(call.model.provider)) return { source: 'local', usd: 0 };
+  if (LOCAL_PROVIDERS.has(call.model.provider) && !passedOnTo(call.model)) return { source: 'local', usd: 0 };
   return { source: 'unknown' };
 }
 

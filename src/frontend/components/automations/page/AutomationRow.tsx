@@ -7,8 +7,10 @@ import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import LanguageRounded from '@mui/icons-material/LanguageRounded';
 import LinkRounded from '@mui/icons-material/LinkRounded';
 import WidgetsOutlined from '@mui/icons-material/WidgetsOutlined';
-import { ItemRow, RowName, SIDE_BY_SIDE } from '@/frontend/components/ui';
+import { useGoneWords } from '@/frontend/components/trash/Gone';
+import { CutText, ItemRow, RowName, SIDE_BY_SIDE } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { MissingInChat } from '@/shared/types/gone';
 import type { PlannedExecution, TriggerType } from '@/shared/types/plannedExecution';
 import type { Shown } from './automationState';
 import StateText from './StateText';
@@ -28,6 +30,7 @@ export interface AutomationRowProps {
   /** When it starts and whom, in one sentence. */
   sentence: string;
   shown: Shown;
+  missing?: MissingInChat;
   href: string;
   isOpen: boolean;
   /** Set while several are chosen: a click chooses instead of opening. */
@@ -35,8 +38,9 @@ export interface AutomationRowProps {
   onSelect: () => void;
 }
 
-export default function AutomationRow({ execution, sentence, shown, href, isOpen, isChosen, onSelect }: AutomationRowProps) {
+export default function AutomationRow({ execution, sentence, shown, missing, href, isOpen, isChosen, onSelect }: AutomationRowProps) {
   const { t } = useI18n();
+  const wordsOf = useGoneWords();
   const Icon = START_ICONS[execution.trigger.type];
   return (
     <div data-automation-id={execution.id}>
@@ -55,7 +59,7 @@ export default function AutomationRow({ execution, sentence, shown, href, isOpen
         )}
         primary={<RowName isStarred={execution.favorite}>{execution.name}</RowName>}
         secondary={sentence}
-        state={<StateText shown={shown} />}
+        state={<><StateText shown={shown} />{missing?.goesOnWith && <CutText variant="body2" color="warning.main">{wordsOf(missing)}</CutText>}</>}
       />
     </div>
   );

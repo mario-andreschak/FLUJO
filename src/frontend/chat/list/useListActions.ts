@@ -26,26 +26,31 @@ export interface ListPlace {
   onOpen: (chatId?: string, messageId?: string) => void;
 }
 
+interface ActionPlace extends ListPlace {
+  /** The open chat was deleted or is back: another page opens, and the person stays in the list. */
+  onMove?: ListPlace['onOpen'];
+}
+
 /** What a person does with the chats of the list. `onDone` is called with the chats that were changed. */
-export function useListActions(place: ListPlace, onDone: (ids: readonly string[]) => void) {
+export function useListActions(place: ActionPlace, onDone: (ids: readonly string[]) => void) {
   const store = useChatActions();
   const { t } = useI18n();
-  const latest = useLatest({ ...place, onDone, t });
+  const latest = useLatest({ ...place, onMove: place.onMove ?? place.onOpen, onDone, t });
   const [question, setQuestion] = useState<ListQuestion>();
 
   const actions = useMemo(() => {
     const done = (ids: readonly string[]) => latest.current.onDone(ids);
     const nameOf = (id: string) => store.getState().rows.get(id)?.title ?? '';
     const deleteNow = async (ids: readonly string[]) => {
-      const { openedChat, onOpen } = latest.current;
+      const { openedChat, onMove } = latest.current;
       const left = openedChat !== undefined && ids.includes(openedChat) ? openedChat : undefined;
       const names = new Map(ids.map(id => [id, nameOf(id)]));
       const answer = store.deleteChats(ids);
       done(ids);
-      if (left !== undefined) onOpen();
+      if (left !== undefined) onMove();
       const address = window.location.href;
       const goBack = () => {
-        if (left !== undefined && window.location.href === address) latest.current.onOpen(left);
+        if (left !== undefined && window.location.href === address) latest.current.onMove(left);
       };
       const offer = (deleted: readonly string[]) => ({
         says: ({ t: say, tp }: Pick<I18nContextValue, 't' | 'tp'>) => deleted.length === 1

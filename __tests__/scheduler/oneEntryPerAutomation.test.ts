@@ -102,6 +102,41 @@ it('keeps only the newest chat of one that starts often, and those a person has 
   expect(runs.map(({ outputText, hasChat }) => [outputText, hasChat])).toEqual([['One.', undefined], ['Two.', true], ['Three.', undefined], ['Four.', true]]);
 });
 
+it('keeps only the newest chat of an agent with memory too, once the agent has made its notes from the others', async () => {
+  const { answerer } = await jim.newJim('works often');
+  const often = await create('often for Jim', { flowId: answerer.id, trigger: everyFiveMinutes });
+  const { listPersonaFlowDispatches } = jim.dispatcher();
+  const work = async (kind: string) => (await listPersonaFlowDispatches(answerer.id)).filter(({ admission }) => admission.kind === kind);
+  const isReading = () => waitUntil(async () => (await work('maintenance')).some(({ state }) => state === 'running'), { waitingFor: 'Jim to read the chat for his notes' });
+
+  const first = await run(often, 'One.');
+  await isReading();
+  const running = start(often);
+  jim.flujo.ai.finishAll();
+  const second = await running as RunRecord;
+  await jim.isDone();
+  await jim.flujo.api().markChats([second.conversationId], { seenAt: Date.now() });
+  jim.flujo.ai.thinks = false;
+  const third = await start(often) as RunRecord;
+  await jim.isDone();
+  const fourth = await start(often) as RunRecord;
+  await isGone(first.conversationId);
+  await isGone(third.conversationId);
+  await jim.isDone();
+  await expect(jim.flujo.api().openChat(second.conversationId, {})).resolves.toBeDefined();
+  expect((await rowsOf(often)).map(({ id }) => id)).toEqual([fourth.conversationId]);
+
+  const madeNotesIn = (await work('maintenance')).map(({ outcome }) => outcome!.conversationId!);
+  expect(madeNotesIn).toHaveLength(4);
+  const isThere = await Promise.all(madeNotesIn.map(chat => jim.flujo.api().openChat(chat, {}).then(() => true, () => false)));
+  expect(isThere).toEqual([false, true, false, true]);
+
+  const { readPersonaHistory } = jim.flujo.part<typeof import('@/backend/services/enduringAgents/personaPage')>('backend/services/enduringAgents/personaPage');
+  const history = await readPersonaHistory(answerer.id, { chats: 10, entries: 50, kind: 'scheduled' });
+  expect(history!.chats).toMatchObject({ count: 2, shown: [{ conversationId: fourth.conversationId }, { conversationId: second.conversationId }] });
+  expect(history!.entries.map(({ recordLinks }) => recordLinks.map(({ id }) => id))).toEqual([[fourth.conversationId], [], [second.conversationId], []]);
+});
+
 it('stays pinned with the next answer, and does not bring back the one before when it is deleted', async () => {
   const pinned = await create('pinned');
   const first = await run(pinned, 'One.');

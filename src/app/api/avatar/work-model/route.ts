@@ -1,7 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { modelService } from '@/backend/services/model';
-import { selectVerifiedAvatarWorkModel } from '@/backend/services/avatar/workModel';
+import { chooseAvatarWorkModel } from '@/backend/services/avatar/workModel';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 export const runtime = 'nodejs';
@@ -23,7 +23,7 @@ async function POST_handler(request: Request) {
     if (JSON.stringify(current) !== JSON.stringify(model)) {
       return Response.json({ error: 'The connection changed during verification. Test it again.' }, { status: 409 });
     }
-    await selectVerifiedAvatarWorkModel(model);
+    await chooseAvatarWorkModel(model);
     return Response.json({ ready: true, test });
   }
   return Response.json({ ready: false, test });

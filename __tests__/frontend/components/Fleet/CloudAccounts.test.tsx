@@ -45,7 +45,7 @@ it('removes an account also while machines run with it, says what that means, an
   fireEvent.click(screen.getByRole('button', { name: t('ui.undo') }));
   await choose(sheet, 'Fly.io personal', t('fleet.account.remove'));
   expect(writes('/api/fleet/accounts/acc-fly')).toHaveLength(0);
-  const toast = (await screen.findByText(said)).parentElement as HTMLElement;
+  const toast = (await screen.findByText(said)).parentElement!.parentElement!;
   fireEvent.click(within(toast).getByRole('button', { name: t('ui.close') }));
   await waitFor(() => expect(writes('/api/fleet/accounts/acc-fly')).toEqual([expect.objectContaining({ method: 'DELETE', ownerHeader: true })]));
   await waitFor(() => expect(within(sheet).queryByText('Fly.io personal')).toBeNull());

@@ -44,6 +44,7 @@ export const MODEL_IN_FILE = {
   compactionThresholdPercent: 'inside',
   folder: 'inside',
   favorite: 'inside',
+  passedOnTo: 'beside',
   azureApiVersion: 'beside',
   standInId: 'beside',
   fallbackPolicy: 'beside',

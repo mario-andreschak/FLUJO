@@ -1,3 +1,4 @@
+import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { appsOfStep, modelUsage, subflowStepTargets, whereUsedHref } from '@/utils/shared/whereUsed';
 
 const flows = [
@@ -22,6 +23,18 @@ describe('where-used (#1278)', () => {
   it('names the agent with memory instead of its inner parts, once', () => {
     const part = (id: string) => ({ id, name: `Rosa ${id}`, personaOwnership: { personaId: 'rosa' }, nodes: [{ data: { type: 'process', properties: { boundModel: 'opus' } } }] });
     expect(modelUsage([part('Core'), part('Primary')], [], [{ id: 'rosa', name: 'Rosa' }]).opus).toEqual([{ kind: 'persona', id: 'rosa', name: 'Rosa' }]);
+  });
+
+  it('names the automations that ask an AI themselves, for the work or for their condition', () => {
+    const automation = (id: string, more: Partial<PlannedExecution>) => ({ id, name: `Automation ${id}`, trigger: { type: 'schedule' }, ...more }) as PlannedExecution;
+    const usage = modelUsage([], [], [], [
+      automation('works', { modelId: 'opus', aiGate: { mode: 'llm-gate', condition: 'new', modelId: 'opus' } }),
+      automation('checks', { flowId: 'a', aiGate: { mode: 'llm-gate', condition: 'new', modelId: 'sonnet' } }),
+      automation('agent', { flowId: 'a', aiGate: { mode: 'flow-gate', condition: 'new', flowId: 'b' } }),
+    ]);
+    expect(usage).toEqual({
+      opus: [{ kind: 'automation', id: 'works', name: 'Automation works' }], sonnet: [{ kind: 'automation', id: 'checks', name: 'Automation checks' }],
+    });
   });
 
   it('knows every agent a step calls, also side by side and when only the node has the type (#1389)', () => {

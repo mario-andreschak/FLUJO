@@ -16,6 +16,7 @@
  *  - every package-internal flow reference (subflow / planned-execution
  *    `flowId`) must resolve to a packaged flow.
  */
+import has from 'lodash/has';
 import { z } from 'zod';
 import {
   ENCRYPTED_PREFIX,
@@ -115,6 +116,7 @@ export const packagedModelSchema = z
 export const packagedModelExtrasSchema = z
   .object({
     azureApiVersion: z.string().optional(),
+    passedOnTo: z.string().optional(),
     standInId: publicPackageString.min(1).optional(),
     fallbackPolicy: z
       .object({
@@ -289,18 +291,19 @@ export const packagedPlannedExecutionSchema = z
   .superRefine((execution, ctx) => {
     // Persona identities and Behavior bindings are workspace-local trusted
     // control-plane targets. A portable package may describe only a legacy
-    // Flow execution; accepting either field would let registry content target
+    // Flow execution; accepting any of these fields would let registry content target
     // an existing Persona when installed into an unrelated workspace.
     for (const field of [
       'personaId',
       'behaviorSlotKey',
       'personaRetired',
       'personaArchived',
-    ] as const) {
-      if (Object.prototype.hasOwnProperty.call(execution, field)) {
+      'trigger.source.personaId',
+    ]) {
+      if (has(execution, field)) {
         ctx.addIssue({
           code: 'custom',
-          path: [field],
+          path: field.split('.'),
           message: `${field} is not supported in packaged planned executions`,
         });
       }

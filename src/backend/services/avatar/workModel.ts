@@ -1,26 +1,20 @@
-import { createHash } from 'node:crypto';
+import { flowService } from '@/backend/services/flow';
 import type { Model } from '@/shared/types/model';
+import { answersNewChats, newChatAiOf } from '@/shared/types/model/newChats';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import type { AvatarWorldSnapshot } from '@/shared/types/avatar';
 
-interface WorkModelPreference { modelId: string; fingerprint: string; verifiedAt: number }
-
-/** Credentials participate in invalidation but their hash never leaves storage. */
-function fingerprint(model: Model): string {
-  return createHash('sha256').update(JSON.stringify(model)).digest('hex');
-}
-
+/** The AI somebody chose for the World, or while that one is gone or cannot use apps, the one that answers new chats. */
 export async function readAvatarWorkModel(models: Model[]): Promise<AvatarWorldSnapshot['workModel']> {
-  const preference = await loadItem<WorkModelPreference | null>(StorageKey.AVATAR_WORLD, null);
-  if (!preference) return null;
-  const model = models.find(m => m.id === preference.modelId);
-  if (!model) return null;
-  return { modelId: model.id, label: model.displayName || model.name, verifiedAt: preference.verifiedAt,
-    ready: preference.fingerprint === fingerprint(model) && model.supportsTools !== false };
+  const [chosen, agents] = await Promise.all([
+    loadItem<{ modelId: string } | null>(StorageKey.AVATAR_WORLD, null),
+    flowService.loadFlows().catch(() => []),
+  ]);
+  const model = answersNewChats(models, chosen?.modelId, newChatAiOf(agents));
+  return model ? { modelId: model.id, label: model.displayName || model.name } : null;
 }
 
-/** Call only after Flujo's real model + tool test succeeds for this model. */
-export async function selectVerifiedAvatarWorkModel(model: Model): Promise<void> {
-  await saveItem(StorageKey.AVATAR_WORLD, { modelId: model.id, fingerprint: fingerprint(model), verifiedAt: Date.now() });
+export async function chooseAvatarWorkModel({ id }: Model): Promise<void> {
+  await saveItem(StorageKey.AVATAR_WORLD, { modelId: id });
 }

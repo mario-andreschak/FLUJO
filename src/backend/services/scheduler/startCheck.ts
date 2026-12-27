@@ -92,7 +92,7 @@ export function whatIsWrongWithStart(trigger: PlannedExecution['trigger'] | unde
     }
     case 'flow-event': {
       const src = trigger.source;
-      const set = [src?.executionId, src?.flowId, src?.flowName, src?.topic].filter(
+      const set = [src?.executionId, src?.flowId, src?.flowName, src?.personaId, src?.topic].filter(
         v => typeof v === 'string' && v.trim().length > 0
       );
       if (set.length !== 1) {
