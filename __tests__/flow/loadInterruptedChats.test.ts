@@ -1,9 +1,11 @@
 import { promises as fs } from 'node:fs';
 import { listConversationSummaries } from '@/backend/execution/flow/conversationIndex';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
+import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { takeOverInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { savePendingInput } from '@/backend/execution/flow/pendingInputs';
 import { commitRecoveryCheckpoint, initializeRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadRunState } from '@/backend/execution/flow/runStateLoading';
@@ -12,6 +14,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import { CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, saveChat, says } from '../helpers/chatOnDisk';
 import { goneProcess } from '../helpers/goneProcess';
+import { waitUntil } from '../helpers/waitFor';
 
 beforeAll(keepLogsNextToChats);
 
@@ -43,6 +46,35 @@ it('ends a helper as stopped when the chat it helped knows nothing of it and ask
   await restartFlujo();
   const left = await Promise.all(['expected', 'forgotten'].map((id) => loadConversationState(id, { throwOnReadError: true })));
   expect(left.map((helper) => [helper!.recovery!.classification, Boolean(helper!.isCancelled)])).toEqual([['interrupted', false], ['cancelled', true]]);
+});
+
+it('asks nothing for a helper whose chat was not saved any more with it and asks another one', async () => {
+  const toolCall = { id: 'send', type: 'function' as const, function: { name: 'send_it', arguments: '{}' } };
+  const main = { ...newChat('main'), status: 'running' as const, helperCalls: { call: 'expected' } };
+  await addAndSave(main, [says('question')]);
+  for (const [id, parentRunId] of [['expected', 'main'], ['forgotten', 'main'], ['alone', 'never-saved']]) {
+    const helper: SharedState = {
+      ...newChat(id), status: 'running', parentRunId, subflowLane: { laneIndex: 0, toolCallId: 'call' }, pendingToolCalls: [toolCall],
+      pendingInputs: [{ kind: 'approval', id: 'send', toolCallId: 'send', toolCall, text: 'May it?', askedAt: 1, askedBy: { kind: 'helper', conversationId: id } }],
+    };
+    Object.assign(initializeRecovery(helper, id), { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
+    await addAndSave(helper, [says('task')]);
+  }
+  await restartFlujo();
+  const left = await Promise.all(['expected', 'forgotten', 'alone'].map((id) => loadConversationState(id, { throwOnReadError: true })));
+  expect(left.map((helper) => [helper!.status, helper!.pendingInputs?.length ?? 0, helper!.pendingToolCalls?.length ?? 0]))
+    .toEqual([['awaiting_tool_approval', 1, 1], ['error', 0, 0], ['error', 0, 0]]);
+});
+
+it('sees a question that another FLUJO saved after this one had read the chat', async () => {
+  const there: SharedState = { ...newChat('asks-there'), status: 'running' };
+  Object.assign(initializeRecovery(there, 'run'), { ownerId: 'another FLUJO', owner: { pid: process.pid, processInstanceId: 'another' } });
+  await addAndSave(there, [says('question')]);
+  getConversationStates().set('asks-there', structuredClone(there));
+  await waitUntil(() => Date.now() > there.recovery!.updatedAt, { waitingFor: 'the next millisecond' });
+  await savePendingInput(there, { kind: 'question', id: 'when', toolCallId: 'when', text: 'When?', questions: [{ question: 'When?', header: 'When', options: [], multiple: false }] } as never);
+  await forgetOutdatedCopy('asks-there');
+  expect((await loadConversationState('asks-there'))!.pendingInputs).toHaveLength(1);
 });
 
 it('does not bring a chat back that another FLUJO deleted while this one read it', async () => {
