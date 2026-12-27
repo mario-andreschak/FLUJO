@@ -194,10 +194,15 @@ export function evaluateNewItems(
     return { fire: false, newState: { seenIds: mergeSeenIds(undefined, allIds) } };
   }
 
-  const knownIds = new Set(seen);
+  const activeIds = new Set(allIds);
+  const activeSeen = seen.filter(id => activeIds.has(id));
+  const knownIds = new Set(activeSeen);
   const fresh = withIds.filter(({ id }) => !knownIds.has(id));
   if (fresh.length === 0) {
-    return { fire: false, newState: {} };
+    return {
+      fire: false,
+      newState: activeSeen.length === seen.length ? {} : { seenIds: activeSeen },
+    };
   }
   // Deliver at most MAX_NEW_ITEMS per fire; the rest of the backlog stays unseen
   // and is drained by subsequent polls (issue #140 — no silent overflow drop).
@@ -215,6 +220,6 @@ export function evaluateNewItems(
     // Commit ONLY the delivered ids so overflow items (>50) stay unseen and the
     // next poll re-fires to drain them, 50 at a time (issue #140).
     newState: {},
-    pendingState: { seenIds: mergeSeenIds(seen, delivered.map(({ id }) => id)) },
+    pendingState: { seenIds: mergeSeenIds(activeSeen, delivered.map(({ id }) => id)) },
   };
 }

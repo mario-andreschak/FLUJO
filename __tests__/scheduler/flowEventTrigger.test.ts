@@ -5,6 +5,8 @@
  * once the event-chain depth cap is reached, increments chainDepth on the
  * fired payload, and unsubscribes on dispose.
  */
+import { publishRunFlowEvent } from '@/backend/execution/flow/runFlowEvents';
+import type { SharedState } from '@/backend/execution/flow/types';
 import { armFlowEvent } from '@/backend/services/scheduler/triggers/flowEvent';
 import { getFlowRunEventBus, FlowRunEvent, FlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import type { FlowEventTriggerConfig } from '@/shared/types/plannedExecution';
@@ -104,7 +106,7 @@ describe('armFlowEvent', () => {
     t2.dispose();
   });
 
-  it('applies the outputMatch contains + regex filter', () => {
+  it('applies the outputMatch contains + regex filter', async () => {
     const contains = makeDeps();
     const t1 = armFlowEvent(
       {
@@ -119,7 +121,18 @@ describe('armFlowEvent', () => {
     expect(contains.onFire).not.toHaveBeenCalled();
     publish({ outputText: 'step FAILED here' });
     expect(contains.onFire).toHaveBeenCalledTimes(1);
-    publish({ outputText: `${'x'.repeat(16_385)}FAILED` });
+    await publishRunFlowEvent({
+      flowId: 'flow-A',
+      flowSnapshot: { name: 'Flow A' },
+      source: 'chat',
+      conversationId: 'conv-late-match',
+      messages: [{
+        id: 'answer-late-match',
+        role: 'assistant',
+        content: `${'x'.repeat(4_097)}FAILED`,
+        timestamp: Date.now(),
+      }],
+    } as unknown as SharedState, 'completed');
     expect(contains.onFire).toHaveBeenCalledTimes(2);
     t1.dispose();
 

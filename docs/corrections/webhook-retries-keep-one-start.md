@@ -4,3 +4,5 @@ When a sender repeats a valid delivery key, every automation target derives the 
 
 Enforced by:
 - `__tests__/scheduler/webhookRoute.test.ts`
+- `__tests__/scheduler/startLine.test.ts`
+- `__tests__/scheduler/personaScheduler.test.ts`

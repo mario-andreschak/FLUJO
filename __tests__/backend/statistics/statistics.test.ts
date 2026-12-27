@@ -8,8 +8,10 @@ import {
   createStatisticsEvent,
   credentialFingerprint,
   flushStatisticsEvents,
+  pendingStatisticsEventCount,
   readStatisticsEvents,
   recordStatisticsEvent,
+  replayStatisticsEvents,
 } from '@/backend/services/statistics';
 import {
   sanitizeStatisticsEvent,
@@ -365,21 +367,32 @@ describe('metadata-only statistics store', () => {
     await expect(readStatisticsEvents('2026-07-30')).resolves.toEqual([first, second]);
   });
 
-  it('keeps append failures isolated and retries them after storage recovers', async () => {
-    jest.useFakeTimers();
-    const blockedPath = path.join(tempDir, 'not-a-directory');
-    await fs.writeFile(blockedPath, 'occupied', 'utf8');
-    _setStatisticsDirForTests(blockedPath);
+  it('spools append failures durably and replays them after a restart', async () => {
+    const append = fs.appendFile.bind(fs);
+    let recordsUnavailable = true;
+    const appendSpy = jest.spyOn(fs, 'appendFile').mockImplementation(async (...args) => {
+      if (recordsUnavailable && String(args[0]).endsWith('2026-07-30.jsonl')) {
+        throw Object.assign(new Error('storage unavailable'), { code: 'EIO' });
+      }
+      return append(...args);
+    });
 
-    expect(() => recordStatisticsEvent(runStarted('best-effort'))).not.toThrow();
-    await expect(flushStatisticsEvents()).resolves.toBeUndefined();
+    try {
+      expect(() => recordStatisticsEvent(runStarted('best-effort'))).not.toThrow();
+      await expect(flushStatisticsEvents()).resolves.toBeUndefined();
+      await expect(pendingStatisticsEventCount()).resolves.toBe(1);
+      await expect(fs.readFile(`${tempDir}.pending.jsonl`, 'utf8')).resolves.toContain('best-effort');
 
-    await fs.unlink(blockedPath);
-    await fs.mkdir(blockedPath);
-    await jest.advanceTimersByTimeAsync(1_000);
-    await expect(flushStatisticsEvents()).resolves.toBeUndefined();
-    await expect(readStatisticsEvents('2026-07-30')).resolves.toMatchObject([{ runId: 'best-effort' }]);
-    jest.useRealTimers();
+      _setStatisticsDirForTests(tempDir);
+      recordsUnavailable = false;
+      await replayStatisticsEvents();
+
+      await expect(pendingStatisticsEventCount()).resolves.toBe(0);
+      await expect(readStatisticsEvents('2026-07-30')).resolves.toMatchObject([{ runId: 'best-effort' }]);
+      await expect(fs.stat(`${tempDir}.pending.jsonl`)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      appendSpy.mockRestore();
+    }
   });
 
   it('creates stable installation-local credential groups without storing credentials', async () => {

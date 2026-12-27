@@ -76,9 +76,9 @@ describe('evaluateNewItems', () => {
     expect(withNew.summary).toBe('2 new items');
     expect((withNew.context as { newItems: Array<{ id: number }> }).newItems.map(i => i.id)).toEqual([3, 4]);
     // The merged ids are held PENDING (committed only after a successful run,
-    // #75); old ids stay remembered so a rotating feed can't re-trigger item 1.
+    // #75); ids that left the active feed are compacted at the same commit.
     expect(withNew.newState.seenIds).toBeUndefined();
-    expect(withNew.pendingState?.seenIds).toEqual(['1', '2', '3', '4']);
+    expect(withNew.pendingState?.seenIds).toEqual(['2', '3', '4']);
   });
 
   it('dedups across restarts via the persisted seen-set', () => {
@@ -114,6 +114,22 @@ describe('evaluateNewItems', () => {
     }
   });
 
+  it('compacts high-churn history to the complete active feed', () => {
+    const size = 1_200;
+    let state: PlannedExecutionState = {
+      seenIds: evaluateNewItems(feed(Array.from({ length: size }, (_, index) => index)), 'items', 'id', {})
+        .newState.seenIds,
+    };
+
+    for (let generation = 1; generation <= 2_000; generation += 1) {
+      const current = Array.from({ length: size }, (_, index) => generation + index);
+      const result = evaluateNewItems(feed(current), 'items', 'id', state);
+      expect(result.fire).toBe(true);
+      state = { seenIds: result.pendingState?.seenIds };
+      expect(state.seenIds).toHaveLength(size);
+    }
+  });
+
   it('delivers all fresh items and commits them all when ≤ 50 (no overflow)', () => {
     // Primed seen-set + a poll with 30 fresh items: unchanged behavior.
     const state: PlannedExecutionState = { seenIds: ['seed'] };
@@ -122,11 +138,10 @@ describe('evaluateNewItems', () => {
     const ctx = result.context as { newItems: unknown[]; omitted?: number };
     expect(ctx.newItems).toHaveLength(30);
     expect(ctx.omitted).toBeUndefined();
-    // All 30 delivered ids are committed alongside the prior seed.
-    expect(result.pendingState?.seenIds).toEqual([
-      'seed',
-      ...Array.from({ length: 30 }, (_, i) => String(i)),
-    ]);
+    // All 30 delivered ids are committed; the inactive seed is compacted.
+    expect(result.pendingState?.seenIds).toEqual(
+      Array.from({ length: 30 }, (_, i) => String(i)),
+    );
   });
 
   it('caps a burst at 50 and commits ONLY the delivered ids (overflow stays unseen, #140)', () => {
@@ -139,11 +154,10 @@ describe('evaluateNewItems', () => {
     // Only 50 delivered, 70 reported as omitted (drained later, not dropped).
     expect(ctx.newItems).toHaveLength(50);
     expect(ctx.omitted).toBe(70);
-    // Seen-set gains ONLY the 50 delivered ids (0..49) on top of the prior seed.
-    expect(result.pendingState?.seenIds).toEqual([
-      'seed',
-      ...Array.from({ length: 50 }, (_, i) => String(i)),
-    ]);
+    // Seen-set gains ONLY the 50 delivered active ids (0..49).
+    expect(result.pendingState?.seenIds).toEqual(
+      Array.from({ length: 50 }, (_, i) => String(i)),
+    );
     // An overflow id (e.g. 80) is NOT marked seen — so it can still be delivered.
     expect(result.pendingState?.seenIds).not.toContain('80');
   });
