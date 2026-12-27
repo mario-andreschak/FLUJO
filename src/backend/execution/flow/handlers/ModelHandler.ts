@@ -86,10 +86,9 @@ import { isStreamedAssistantProse, removeFailedStreamedAssistantProse } from './
 import { buildRunResourceMarkers, isContextOverflowError } from './contextWindowFit';
 import { extractProviderErrorDetails, shapeCompletionError } from './providerErrorShape';
 import type { GenerateCompletionOptions } from './modelCompletionContract';
-import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
 import { buildWireContext, letRequestGoFirst, prepareNextFold, withReply, type WireContextDeps, type WireContextStep } from '../context/wireContext';
-import { showContextSummaryLine } from '../context/contextSummaryLine';
+import { contextCompactionProgress, showContextSummaryAfterCompaction } from '../context/contextSummaryLine';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
@@ -348,15 +347,8 @@ export class ModelHandler {
       maxTokens: effectiveMaxTokens, nodeCompaction: { compactionMode, compactionKeepTokens },
       tools, modelCatalogAdmission: input.modelCatalogAdmission, durableContext, shouldAbort,
     };
-    const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages,
-      active => onSessionEvent(contextCompactionStatus(active)));
-    if (compaction?.checkpoint && conversationId && emit) {
-      const state = getConversationStates().get(conversationId);
-      if (state) {
-        try { showContextSummaryLine(state, compaction.checkpoint.boundaryId, nodeId, emit); }
-        catch (error) { log.warn('Could not show the context summary line yet; the next model call tries again', { conversationId, error }); }
-      }
-    }
+    const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages, contextCompactionProgress(onSessionEvent));
+    showContextSummaryAfterCompaction(compaction, conversationId, nodeId, emit);
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
     });
