@@ -14,6 +14,7 @@ import fieldWithLabelAbove from './rules/field-with-label-above.mjs';
 import fleetTargetFromFixedOrigin from './rules/fleet-target-from-fixed-origin.mjs';
 import freeMemoryThroughHelper from './rules/free-memory-through-helper.mjs';
 import heardAsSeen from './rules/heard-as-seen.mjs';
+import hideReactFlowAttribution from './rules/hide-react-flow-attribution.mjs';
 import jsonBodyThroughHelper from './rules/json-body-through-helper.mjs';
 import lazyLoadNeedsBoundary from './rules/lazy-load-needs-boundary.mjs';
 import letterKeysThroughHelper from './rules/letter-keys-through-helper.mjs';
@@ -73,6 +74,7 @@ const flujoPlugin = {
     'fleet-target-from-fixed-origin': fleetTargetFromFixedOrigin,
     'free-memory-through-helper': freeMemoryThroughHelper,
     'heard-as-seen': heardAsSeen,
+    'hide-react-flow-attribution': hideReactFlowAttribution,
     'json-body-through-helper': jsonBodyThroughHelper,
     'lazy-load-needs-boundary': lazyLoadNeedsBoundary,
     'letter-keys-through-helper': letterKeysThroughHelper,

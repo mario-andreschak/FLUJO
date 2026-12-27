@@ -84,6 +84,17 @@ tester.run('date-time-through-helper', rules['date-time-through-helper'], {
   ],
 });
 
+tester.run('hide-react-flow-attribution', rules['hide-react-flow-attribution'], {
+  valid: [
+    'const map = <ReactFlow proOptions={{ hideAttribution: true }} />;',
+    'const other = <Canvas />;',
+  ],
+  invalid: [
+    { code: 'const map = <ReactFlow />;', errors: [{ messageId: 'hide' }] },
+    { code: 'const map = <ReactFlow proOptions={{ hideAttribution: false }} />;', errors: [{ messageId: 'hide' }] },
+  ],
+});
+
 tester.run('no-workaround-comment', rules['no-workaround-comment'], {
   valid: [
     '// Keep the newest event first so the list reads top-down.',

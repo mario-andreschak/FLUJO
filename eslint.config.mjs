@@ -137,6 +137,7 @@ export default defineConfig([
       'flujo/no-literal-output-cap': 'error',
       'flujo/visually-hidden-from-mui': 'error',
       'flujo/wheel-stop-through-listener': 'error',
+      'flujo/hide-react-flow-attribution': 'error',
       '@typescript-eslint/ban-ts-comment': ['error', {
         'ts-expect-error': 'allow-with-description',
         'ts-ignore': true,

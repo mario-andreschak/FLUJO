@@ -36,7 +36,7 @@ const expected = {
     selected: '#e6e4f8',
     text: '#17181f',
     text2: '#5c6070',
-    text3: '#6f7383',
+    text3: '#626675',
     line: '#e4e5ec',
     strong: '#8b8fa0',
     accent: '#5546d8',
@@ -103,7 +103,7 @@ describe('calm palette', () => {
         expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5);
       }
     }
-    for (const surface of [palette.page, palette.raised]) {
+    for (const surface of surfaces) {
       expect(contrast(palette.text3, surface)).toBeGreaterThanOrEqual(4.5);
     }
   });
