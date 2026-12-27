@@ -346,7 +346,7 @@ describe('what this computer says', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Trip planner/ }));
     const sheet = await screen.findByRole('dialog', { name: /Trip planner/ });
     fireEvent.click(await within(sheet).findByRole('button', { name: t('machineChange.undo') }));
-    await waitFor(() => expect(writes('/api/fleet/changes/change-planner')).toEqual([expect.objectContaining({ body: { action: 'undo' }, ownerHeader: true })]));
+    await waitFor(() => expect(writes('/api/fleet/changes/change-planner')).toEqual([expect.objectContaining({ body: { action: 'undo', revision: 'planner-revision' }, ownerHeader: true })]));
     await waitFor(async () => expect(await row('This computer')).toHaveTextContent('1 change by another machine'));
   });
 

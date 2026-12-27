@@ -64,7 +64,7 @@ const RAW_DELETES: readonly RawDelete[] = [
     owner: {
       module: 'src/backend/services/mcp/serverConfigUpdate.ts',
       service: 'src/backend/services/mcp/index.ts',
-      handOff: 'return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName);',
+      handOff: 'return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName, beforeChange);',
     },
   },
 ];

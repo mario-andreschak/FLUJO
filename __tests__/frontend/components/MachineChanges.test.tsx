@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import MachineChangesList from '@/frontend/components/MachineChanges/MachineChangesList';
 import { differingLines, fieldName } from '@/frontend/components/MachineChanges/changeWords';
-import { refreshMachineChanges, useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
+import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { eventLine } from '@/frontend/components/Fleet/problemWords';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate } from '@/frontend/i18n/messages';
@@ -12,7 +12,7 @@ import { changedFile } from '../../helpers/changedFile';
 import type { FleetEvent, MachineChangeDetail, MachineChangeView } from '@/shared/types/fleet';
 
 const change = (extra: Partial<MachineChangeView> = {}): MachineChangeView => ({
-  id: `agent-${'a'.repeat(40)}`, kind: 'agent', itemId: 'a1', name: 'Writer', what: 'changed',
+  id: `agent-${'a'.repeat(40)}`, revision: 'shown-revision', kind: 'agent', itemId: 'a1', name: 'Writer', what: 'changed',
   by: [{ machineId: 'm_abcdefghijklmnopqrstuvwxyz', name: 'Studio PC', at: Date.now() }], ...extra,
 });
 const detail = (extra: Partial<MachineChangeDetail> = {}): MachineChangeDetail => ({
@@ -68,7 +68,7 @@ describe('the mark on a card', () => {
     changes = [];
     fireEvent.click(within(dialog).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: /Studio PC/ })).toBeNull());
-    expect(post).toHaveBeenCalledWith(`/api/fleet/changes/${change().id}`, { action: 'undo' });
+    expect(post).toHaveBeenCalledWith(`/api/fleet/changes/${change().id}`, { action: 'undo', revision: 'shown-revision' });
     expect(reload).toHaveBeenCalledTimes(1);
     expect(cardClicked).not.toHaveBeenCalled();
   });
@@ -81,12 +81,25 @@ describe('the mark on a card', () => {
     await waitFor(() => expect(screen.queryByRole('button')).toBeNull());
   });
 
-  it('keeps what it shows when FLUJO does not answer', async () => {
+  it('keeps an old mark after a failed local-change refresh, then retries until it is current', async () => {
     show(<MachineChangeMark kind="agent" itemId="a1" />);
     await screen.findByRole('button');
+    changes = [];
     (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('offline'));
-    await act(() => refreshMachineChanges());
-    expect(screen.getByRole('button')).toBeInTheDocument();
+    act(() => { window.dispatchEvent(new Event('flujo:models-changed')); });
+    expect(await screen.findByText('FLUJO could not check this change again. It may be out of date. FLUJO will try again by itself.', {}, { timeout: 3_000 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button')).toBeNull(), { timeout: 3_000 });
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
+  });
+
+  it('keeps it also while the difference cannot be read', async () => {
+    const read = global.fetch;
+    global.fetch = jest.fn((url: string, init?: RequestInit) => (
+      init?.method === 'POST' || url.endsWith('/changes') ? read(url, init) : Promise.reject(new Error('offline')))) as unknown as typeof fetch;
+    show(<MachineChangeMark kind="agent" itemId="a1" />);
+    fireEvent.click(await screen.findByRole('button'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep it' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(`/api/fleet/changes/${change().id}`, { action: 'keep', revision: change().revision }));
   });
 
   it('says why an undo failed and lets the person try again', async () => {
