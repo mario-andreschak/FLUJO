@@ -28,7 +28,7 @@ import styles from './ChatList.module.css';
 const forMouse = { heading: 32, oneLine: 32, twoLines: 52, threeLines: 71 };
 const forFingers = { heading: 36, oneLine: 44, twoLines: 58, threeLines: 77 };
 /** So much of the list is still below what is drawn when the next chats are asked for. */
-const LOAD_AHEAD = 3_000;
+const LOAD_AHEAD = 2_000;
 
 export interface ChatRowsProps {
   shown: ShownChats;
