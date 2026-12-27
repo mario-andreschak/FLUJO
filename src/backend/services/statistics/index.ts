@@ -195,7 +195,7 @@ export async function anonymizeStatisticsPersonaAttribution(personaId: string): 
 
 /** Enqueue an event without allowing storage failure to alter execution. */
 export function recordStatisticsEvent(event: StatisticsEvent): void {
-  const retry = bindToCurrentWorkspace((failures = 0): void => {
+  const retry = bindToCurrentWorkspace((failures: number = 0): void => {
     void appendStatisticsEvent(event).catch(() => {
       if (failures === 0) log.warn('Statistics event append failed; it will be retried', { type: event.type });
       const delay = Math.min(1_000 * 2 ** failures, 60_000);
