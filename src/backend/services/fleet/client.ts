@@ -440,10 +440,16 @@ async function throughLineRelays(attempt: Attempt, relayed: string, state: Relay
   const links = (await readAllLinks()).filter(link => !link.revokedAt && link.machineId !== target && holding.has(link.machineId)
     && hasOpenInbox(link.machineId, { encrypted: secret }));
   for (const relay of relayOrder(attempt, links)) {
-    const answer = await downOpenLine(attempt, relay.machineId, relayed, `through ${linkName(relay)}'s open line`);
-    if (answer instanceof Response) return { response: answer, route: 'relay', relayVia: relay.machineId };
-    state.refused.add(relay.machineId);
-    noteRelayRefusal(attempt, relay, relayRefusalOf(answer, target));
+    try {
+      const answer = await downOpenLine(attempt, relay.machineId, relayed, `through ${linkName(relay)}'s open line`);
+      if (answer instanceof Response) return { response: answer, route: 'relay', relayVia: relay.machineId };
+      state.refused.add(relay.machineId);
+      noteRelayRefusal(attempt, relay, relayRefusalOf(answer, target));
+    } catch (error) {
+      if (!(error instanceof FleetError) || error.problem.code !== 'CLOCK_SKEW') throw error;
+      state.refused.add(relay.machineId);
+      noteLinkProblem(relay, error.problem);
+    }
   }
   return null;
 }
@@ -473,6 +479,11 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
         continue;
       }
       const code = error instanceof FleetError ? error.problem.code : undefined;
+      if (code === 'CLOCK_SKEW') {
+        state.refused.add(relay.machineId);
+        noteLinkProblem(relay, (error as FleetError).problem);
+        continue;
+      }
       if (code !== 'NOT_LINKED' && !(attempt.idempotent && code === 'PEER_UNREACHABLE')) throw error;
       notes.failures.push(`through ${linkName(relay)}: ${(error as FleetError).problem.message}`);
       state.refused.add(relay.machineId);
