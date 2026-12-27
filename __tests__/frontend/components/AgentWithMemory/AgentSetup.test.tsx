@@ -225,6 +225,14 @@ it('adds, swaps and removes apps, and an app comes back with the tools it had', 
   await waitFor(() => expect(add).toHaveBeenLastCalledWith('ada', { mcpServerName: 'mail', enabledTools: ['read'], toolParameterPresets: undefined }));
 });
 
+it('says in the language of the page why an app does not work', async () => {
+  serveSetup({ detail: { appGrants: [grant] } });
+  jest.mocked(mcpService.loadStatuses).mockResolvedValue({ mail: { status: 'error', message: 'MCP error -32001: Request timed out' } } as never);
+  await openAgent('?area=setup');
+  expect(await screen.findByText(/did not answer in time/)).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent('-32001');
+});
+
 it('asks an app what it can do only when its tools are opened, and shows its views there', async () => {
   serveSetup({ detail: { appGrants: [grant] } });
   jest.mocked(mcpService.listServerResources).mockResolvedValue({

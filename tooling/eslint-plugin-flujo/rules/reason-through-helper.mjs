@@ -1,18 +1,23 @@
 const FAILURE = /^(?:e|err|error|cause|failure|reason|problem)$|(?:Err|Error|Failure)$/;
 const WORDS = new Set(['message', 'error']);
+/** What a page keeps about something that did not work: `{ text, reason }`. */
+const KEPT = /^(?:failed|load)$/;
 const TELLS = new Set(['Reason', 'Raw']);
 const SETTER = /^set[A-Z]/;
 
 const nameOf = (node) => (node?.type === 'Identifier' ? node.name : node?.type === 'MemberExpression' ? node.property.name : undefined);
 
-/** `error.message`, `result.error` or `String(error)` in an expression, but not in what is handed to a helper such as reasonOf(error). */
+/** `error.message`, `result.error`, `failed.reason` or `String(error)` in an expression, but not in what is handed to a helper such as reasonOf(error). */
 function rawWords(node) {
   switch (node?.type) {
     case 'ConditionalExpression': return rawWords(node.consequent) ?? rawWords(node.alternate);
     case 'LogicalExpression': return rawWords(node.right) ?? (node.operator === '&&' ? undefined : rawWords(node.left));
     case 'TemplateLiteral': return node.expressions.map(rawWords).find(Boolean);
     case 'ChainExpression': return rawWords(node.expression);
-    case 'MemberExpression': return WORDS.has(node.property.name) && FAILURE.test(nameOf(node.object) ?? '') ? node : undefined;
+    case 'MemberExpression': {
+      const owner = nameOf(node.object) ?? '';
+      return (WORDS.has(node.property.name) && FAILURE.test(owner)) || (node.property.name === 'reason' && KEPT.test(owner)) ? node : undefined;
+    }
     case 'CallExpression': return node.callee.name === 'String' && FAILURE.test(nameOf(node.arguments[0]) ?? '') ? node : undefined;
     default: return undefined;
   }

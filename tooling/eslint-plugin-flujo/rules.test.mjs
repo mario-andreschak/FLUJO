@@ -1001,6 +1001,7 @@ tester.run('ui-text-from-catalogs', rules['ui-text-from-catalogs'], {
 tester.run('reason-through-helper', rules['reason-through-helper'], {
   valid: [
     ui('const view = <Reason>{error.message}</Reason>;'),
+    ui('const view = <Reason says={failed.text}>{failed.reason}</Reason>;'),
     ui('const view = <p>{item.message}{failed && t("row.failed")}</p>;'),
     ui('setError(reasonOf(error)); setMessage(ticket.message);'),
     ui('log.warn("no answer", error.message);'),
@@ -1011,6 +1012,7 @@ tester.run('reason-through-helper', rules['reason-through-helper'], {
     uiBad('const view = <p>{run?.failure?.message}</p>;', 'raw'),
     uiBad("setError(cause instanceof Error ? cause.message : t('row.failed'));", 'raw'),
     uiBad('setProblem(String(err));', 'raw'),
+    uiBad('const view = <Alert>{deletion.failed.text} {deletion.failed.reason}</Alert>;', 'raw'),
     uiBad("throw new Error(answer.error ?? t('row.gone'));", 'told'),
     uiBad("throw new Error(tRef.current('row.gone'));", 'told'),
     uiBad('setProblem(`${title}: ${loadError.message}`);', 'raw'),

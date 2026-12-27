@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import { appNamed, isInTrouble, nameOfApp, stateOf, type AppConfig } from '@/frontend/components/mcp/page/appFacts';
 import { useApps } from '@/frontend/components/mcp/page/useApps';
+import { useWhyBroken } from '@/frontend/components/mcp/page/useWhyBroken';
 import type { McpDiscoveredApp } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { Field, Found, ItemRow, LongList, MoreMenu, QuietButton, Section, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -55,6 +56,7 @@ function AppChoices({ apps, checking, isBroken, onChoose }: {
 export default function Apps({ opened }: { opened?: string }) {
   const { t, tp } = useI18n();
   const { id, detail, act, hrefTo } = useAgentPage();
+  const whyBroken = useWhyBroken();
   const { store, apps, statuses, starting, newNames, isLoaded } = useApps();
   /** 'new', or the id of the app another one takes the place of. */
   const [choosing, setChoosing] = useState<string | null>(null);
@@ -109,7 +111,7 @@ export default function Apps({ opened }: { opened?: string }) {
                   <StatusLabel
                     state="failed"
                     label={t('agentPage.apps.notWorking')}
-                    detail={!app ? t('agentPage.apps.gone') : state?.kind === 'broken' ? state.reason : undefined}
+                    detail={!app ? t('agentPage.apps.gone') : state?.kind === 'broken' ? whyBroken(app!, state).text : undefined}
                   />
                 )}
                 trailing={(
