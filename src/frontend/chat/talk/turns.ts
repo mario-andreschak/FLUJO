@@ -213,7 +213,10 @@ function createWork(run: ChatRun | undefined, done: number) {
     step.endedAt = message.timestamp;
     const text = textOf(message);
     step.state = refusalIn(text) || isStoppedCallText(text) ? 'stopped' : isFailedToolResult(message) ? 'failed' : 'done';
-    if (isHandoffToolName(step.toolName)) step.goesTo = stepIn(message);
+    if (isHandoffToolName(step.toolName)) {
+      step.goesTo = stepIn(message);
+      if (!step.goesTo) { take(step); return; }
+    }
     if (isHelperCall(step)) step.helpers = helpersIn(message);
     const answered = answeredIn(message, step);
     if (answered) {

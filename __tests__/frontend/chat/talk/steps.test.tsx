@@ -56,14 +56,14 @@ describe('a step of the talk', () => {
     await wait(2 * server.pingEvery);
   });
 
-  it('says by its name to which step the work went on', async () => {
+  it('says by its name to which step the work went on, and leaves out the final handoff', async () => {
     const goesOn = (id: string, tool: string, step?: string) => [
       calls(id, `c${id}`, tool), results(`${id}r`, `c${id}`, JSON.stringify({ status: 'Handoff processed', targetNodeId: 'n', step })),
     ];
     await openTalk([asks('1'), ...goesOn('2', 'handoff_to_pr_fen', 'Prüfen'), ...goesOn('3', 'handoff_to_finish_node'), answers('4')]);
-    await click(/2 actions/);
+    await click(/1 action/);
     expect(screen.getByText('Went on to Prüfen')).toBeTruthy();
-    expect(screen.getByText('Went on to the next step')).toBeTruthy();
+    expect(screen.queryByText('Went on to the next step')).toBeNull();
   });
 
   it('says the app of another machine by the name it is listed with', async () => {
