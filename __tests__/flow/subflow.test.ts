@@ -108,7 +108,7 @@ describe('SubflowNode', () => {
     const node = makeNode({ subflowId: 'inner-flow', saveConversation: false }, 'edge-next');
     const state = makeState({ requestModelOverrides: { maxTokens: 50 } });
     runFlowMock.mockResolvedValueOnce({
-      status: 'completed', conversationId: 'sub', outputText: 'partial',
+      status: 'completed', conversationId: 'sub', outputText: 'partial', outputLimitReached: true,
       messages: [
         { id: 'partial', role: 'assistant', content: 'partial', cutOff: 'length' },
         { id: 'final', role: 'assistant', content: 'final' },

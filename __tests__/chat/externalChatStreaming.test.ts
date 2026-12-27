@@ -77,6 +77,7 @@ describe('recording a finished turn for an outside chat app', () => {
         { id: 'partial', role: 'assistant', content: 'part', cutOff: 'length' },
         { id: 'last', role: 'assistant', content: 'hi' },
       ],
+      outputLimitReached: true,
       sharedState: { status: 'completed', messages: [{ id: 'last', role: 'assistant', content: 'hi' }] },
     } as never);
 
@@ -89,7 +90,11 @@ describe('recording a finished turn for an outside chat app', () => {
   it('does not carry an older turn\'s output limit into a later answer', async () => {
     jest.mocked(runFlow).mockResolvedValue({
       ...finished('completed'),
-      messages: [{ id: 'current', role: 'assistant', content: 'complete' }],
+      messages: [
+        { id: 'old', role: 'assistant', content: 'part', cutOff: 'length' },
+        { id: 'current', role: 'assistant', content: 'complete' },
+      ],
+      outputLimitReached: false,
       sharedState: { status: 'completed', messages: [
         { id: 'old', role: 'assistant', content: 'part', cutOff: 'length' },
         { id: 'current', role: 'assistant', content: 'complete' },

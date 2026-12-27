@@ -269,9 +269,7 @@ async function processChatCompletionInternal(
     tool_calls: options.callerTools ? undefined : result.toolCalls,
   };
   const latestModelUsage = latestCallOf(result.messages)?.usage;
-  const reachedOutputLimit = result.messages.some(
-    message => message.role === 'assistant' && message.cutOff === 'length',
-  );
+  const reachedOutputLimit = Boolean(result.outputLimitReached);
   const media = latestAssistantMedia(result.messages);
   if (media) responseMessage.media = media;
 

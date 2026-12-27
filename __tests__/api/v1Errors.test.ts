@@ -1,15 +1,42 @@
-import { NextRequest } from 'next/server';
-import { GET as GET_UNKNOWN, DELETE as DELETE_UNKNOWN } from '@/app/v1/[[...path]]/route';
+jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
+
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  DELETE as DELETE_UNKNOWN,
+  GET as GET_UNKNOWN,
+  HEAD as HEAD_UNKNOWN,
+  OPTIONS as OPTIONS_UNKNOWN,
+  PATCH as PATCH_UNKNOWN,
+  POST as POST_UNKNOWN,
+  PUT as PUT_UNKNOWN,
+} from '@/app/v1/[[...path]]/route';
 import { POST as POST_MESSAGES } from '@/app/v1/messages/route';
 import { POST as POST_RESPONSES } from '@/app/v1/responses/route';
 import { compatibilityErrorResponse } from '@/app/v1/_errors';
 import { proxy } from '@/proxy';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
 
+const UNKNOWN_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
+const UNKNOWN_HANDLERS = {
+  GET: GET_UNKNOWN,
+  POST: POST_UNKNOWN,
+  PUT: PUT_UNKNOWN,
+  PATCH: PATCH_UNKNOWN,
+  DELETE: DELETE_UNKNOWN,
+  HEAD: HEAD_UNKNOWN,
+  OPTIONS: OPTIONS_UNKNOWN,
+};
 const context = (path?: string[]) => ({ params: Promise.resolve({ path }) });
 const wrongMethod = (path: string, method: string) => proxy(new NextRequest(`http://localhost:4200${path}`, {
   method,
   headers: { host: 'localhost:4200' },
 }));
+const unknownMessages = (method: typeof UNKNOWN_METHODS[number], query = '') => UNKNOWN_HANDLERS[method](
+  new NextRequest(`http://localhost/v1/messages/unknown${query}`, { method }),
+  context(['messages', 'unknown']),
+);
+
+beforeEach(() => jest.mocked(assertUnlocked).mockReset().mockResolvedValue(null));
 
 it.each([
   ['the API root', () => GET_UNKNOWN(new Request('http://localhost/v1'), context()), 404, {
@@ -38,6 +65,26 @@ it.each([
   expect(response.status).toBe(status);
   expect(response.headers.get('content-type')).toMatch(/^application\/json/);
   expect(await response.json()).toMatchObject(body);
+});
+
+it.each(UNKNOWN_METHODS)('returns every locked unknown Messages %s request in Anthropic form', async method => {
+  jest.mocked(assertUnlocked).mockResolvedValue(NextResponse.json({
+    error: { message: 'FLUJO is locked.', type: 'encryption_locked', code: 'encryption_locked' },
+  }, { status: 423 }));
+
+  const response = await unknownMessages(method);
+
+  expect(response.status).toBe(423);
+  expect(await response.json()).toEqual({
+    type: 'error', error: { type: 'api_error', message: 'FLUJO is locked.', details: { error_code: 'encryption_locked' } },
+  });
+});
+
+it.each(UNKNOWN_METHODS)('returns every workspace-refused unknown Messages %s request in Anthropic form', async method => {
+  const response = await unknownMessages(method, '?workspace=../wrong');
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ type: 'error', error: { type: 'invalid_request_error' } });
 });
 
 it('keeps workspace refusals in the protocol of the requested API', async () => {

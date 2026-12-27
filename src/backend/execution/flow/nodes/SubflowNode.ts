@@ -85,8 +85,6 @@ const nativePreparedSubflows = new WeakMap<
   NonNullable<SharedState['executionExtensionContext']>
 >();
 const consumedNativeSubflows = new WeakSet<SubflowNodePrepResult>();
-const reachedOutputLimit = (messages: readonly FlujoChatMessage[] | undefined): boolean =>
-  Boolean(messages?.some(message => message.role === 'assistant' && message.cutOff === 'length'));
 
 function isNativeRootExecutionContext(
   context: SharedState['executionExtensionContext'],
@@ -1258,7 +1256,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       success: true,
       outputText: result.outputText,
       outputMedia: result.outputMedia,
-      outputLimitReached: reachedOutputLimit(result.messages),
+      outputLimitReached: Boolean(result.outputLimitReached),
       subStatus: result.status,
     };
   }
@@ -2087,7 +2085,7 @@ export async function runSubflowLanes(
                 success: true,
                 outputText: upwardOutputText,
                 outputMedia: r.outputMedia,
-                outputLimitReached: reachedOutputLimit(r.messages),
+                outputLimitReached: Boolean(r.outputLimitReached),
                 laneTitle: lane.laneTitle,
                 laneId: lane.laneId,
                 conversationId: laneConversationId,
@@ -2098,7 +2096,7 @@ export async function runSubflowLanes(
           durableLane.status = r.status === 'error' ? (cancelled ? 'cancelled' : 'error') : 'completed';
           durableLane.outputText = r.status === 'error' ? undefined : upwardOutputText;
           durableLane.outputMedia = r.status === 'error' ? undefined : r.outputMedia;
-          durableLane.outputLimitReached = r.status === 'error' ? undefined : reachedOutputLimit(r.messages);
+          durableLane.outputLimitReached = r.status === 'error' ? undefined : Boolean(r.outputLimitReached);
           durableLane.error = r.status === 'error' ? (r.error?.message || 'Subflow execution failed') : undefined;
           durableLane.updatedAt = Date.now();
           invocation!.updatedAt = Date.now();

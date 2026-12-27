@@ -162,7 +162,7 @@ it('carries the public request ceiling through every lane and reports a capped c
   const requestModelOverrides = { maxTokens: 50 };
   const child = jest.fn(async (input: any) => {
     expect(input.requestModelOverrides).toEqual(requestModelOverrides);
-    return { status: 'completed', outputText: 'partial', sharedState: {},
+    return { status: 'completed', outputText: 'partial', outputLimitReached: true, sharedState: {},
       messages: [{ id: 'partial', role: 'assistant', content: 'partial', cutOff: 'length' }] };
   });
   const result = await runSubflowLanes({
@@ -174,6 +174,37 @@ it('carries the public request ceiling through every lane and reports a capped c
   expect(result).toMatchObject({ outputLimitReached: true, lanes: [
     { outputLimitReached: true }, { outputLimitReached: true },
   ] });
+});
+
+it('does not carry a persisted session visit\'s output limit into its next visit', async () => {
+  const shared = state();
+  const sessionKey = 'saved-session';
+  const sessionIdentity = resolveSessionIdentity(shared.logicalRunId, 'sub-node', 'per-key', sessionKey)!;
+  shared.subflowSessions = { [sessionIdentity]: {
+    version: 1, conversationId: 'saved-child', nodeId: 'sub-node', sessionKey, visits: 1, lastUsedAt: 1, status: 'idle',
+  } };
+  FlowExecutor.conversationStates.set(shared.conversationId!, shared);
+  const messages = [
+    { id: 'old', role: 'assistant', content: 'partial', cutOff: 'length' },
+    { id: 'new-user', role: 'user', content: 'try again' },
+    { id: 'complete', role: 'assistant', content: 'complete' },
+  ];
+  const child = jest.fn(async () => ({
+    status: 'completed', conversationId: 'saved-child', outputText: 'complete', outputLimitReached: false, messages,
+    sharedState: { conversationId: 'saved-child', status: 'completed', messages },
+  }));
+
+  const result = await runSubflowLanes({
+    nodeId: 'sub-node', nodeType: 'subflow', parentRunId: shared.conversationId, depth: 1, showSteps: false,
+    persistConversation: true, sessionScope: 'per-key', sessionInputMode: 'resume',
+    lanes: [{ subflowId: 'child', sessionKey }],
+  } as SubflowNodePrepResult, child as any, { nodeId: 'sub-node', nodeType: 'subflow' }, { prompt: 'try again' });
+
+  expect(child).toHaveBeenCalledWith(expect.objectContaining({
+    conversationId: 'saved-child', resumeAsNewTurn: true,
+    lane: expect.objectContaining({ sessionVisit: 2 }),
+  }));
+  expect(result).toMatchObject({ outputLimitReached: false, lanes: [{ outputLimitReached: false }] });
 });
 
 it('does not impose preparation source limits on existing child output fallback', async () => {

@@ -181,6 +181,8 @@ export interface FlowRunResult {
   toolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];
   /** Full transcript of THIS run. */
   messages: FlujoChatMessage[];
+  /** Whether an AI answer made during this call reached its output limit. */
+  outputLimitReached?: boolean;
   /** Aggregated token/cost totals for the run. */
   usage?: UsageTotals;
   pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];

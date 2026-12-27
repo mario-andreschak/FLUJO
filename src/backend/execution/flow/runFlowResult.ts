@@ -5,6 +5,15 @@ import { TOOL_CALL_ACTION, type ErrorDetails, type SharedState } from '@/backend
 import { latestAssistantMedia, upsertMessageById } from './conversationMessages';
 import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import type { FlowRunInput } from './runFlowContract';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+
+export function outputLimitReachedSince(
+  messages: readonly FlujoChatMessage[],
+  messageIdsAtStart: ReadonlySet<string>,
+): boolean {
+  return messages.some(message => !messageIdsAtStart.has(message.id)
+    && message.role === 'assistant' && message.cutOff === 'length');
+}
 
 /** Resuming after an approval starts a new logical run, so each response reports only its own stretch. */
 export function decisionsOfThisRun(sharedState: SharedState): FlowDecision[] | undefined {
