@@ -40,7 +40,7 @@ async function GET_handler(request: Request) {
       if (open) {
         let state;
         try {
-          state = await loadConversationState(entry.conversationId);
+          state = await loadConversationState(entry.conversationId, { throwOnReadError: true });
         } catch {
           strict = true;
           continue;

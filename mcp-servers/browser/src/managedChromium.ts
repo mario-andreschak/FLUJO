@@ -3,6 +3,7 @@
 // until someone runs the installer by hand (#1857).
 
 const MISSING_BROWSER = /Executable doesn't exist/i;
+const ANOTHER_INSTALLER_AT_WORK = /An active lockfile is found/;
 const REASON_CHARS = 300;
 
 export type ChromiumInstaller = () => Promise<void>;
@@ -25,11 +26,28 @@ export function launchFailureReason(error: unknown): string {
   return safe.length > REASON_CHARS ? `${safe.slice(0, REASON_CHARS - 3)}...` : safe;
 }
 
+/** Its first line names the cause. The output of the installer follows it. */
+export function installFailure(ended: string, output: string): Error {
+  const cause = /^Error: .+/m.exec(output)?.[0] ?? output.trim().split(/\r?\n/).pop();
+  return new Error(`Downloading Chromium failed: ${ended}: ${launchFailureReason(cause)}\n${output}`);
+}
+
+/** Patchright's installer waits some minutes for another one and then gives up. On a slow line the other one needs longer. */
+async function installAfterOthers(install: ChromiumInstaller): Promise<void> {
+  for (;;) {
+    try {
+      return await install();
+    } catch (error) {
+      if (!ANOTHER_INSTALLER_AT_WORK.test(errorText(error))) throw error;
+    }
+  }
+}
+
 let pendingInstall: Promise<void> | undefined;
 
 /** One download at a time: callers that arrive while it runs share it, and the next failure may try again. */
 export function installManagedChromiumOnce(install: ChromiumInstaller): Promise<void> {
-  pendingInstall ??= install().finally(() => {
+  pendingInstall ??= installAfterOthers(install).finally(() => {
     pendingInstall = undefined;
   });
   return pendingInstall;

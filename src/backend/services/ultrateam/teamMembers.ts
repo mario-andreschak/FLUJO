@@ -276,29 +276,58 @@ function taskIdFor(text: string, taken: ReadonlySet<string>): string {
   return id;
 }
 
+const TASK_OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function taskOperationId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !TASK_OPERATION_ID.test(value)) {
+    throw new UltrateamActionError('operationId is not a UUID.', 400);
+  }
+  return value.toLowerCase();
+}
+
 /** Gives a builder a task of the person's own, as a further part of the team's job; the lead hears of it (#1918). */
-export async function addUltrateamTask(teamId: string, input: { name?: unknown; text?: unknown }): Promise<void> {
+export async function addUltrateamTask(teamId: string, input: { name?: unknown; text?: unknown; operationId?: unknown }): Promise<void> {
   const record = await liveRecord(teamId);
-  const member = memberWhoTakesWork(record, input.name);
-  if (member.role !== 'builder') throw new UltrateamActionError(`${member.name} does not build. Give the task to a builder.`, 409, 'team-member-not-builder', { member: member.name });
-  const problem = textOf(input.text, 'what should be done');
-  await onOpenBoard(teamId, async (team) => {
+  const operationId = taskOperationId(input.operationId);
+  const earlier = operationId ? record.taskAddOperations?.[operationId] : undefined;
+  const problem = earlier?.problem ?? textOf(input.text, 'what should be done');
+  const assigned = await onOpenBoard(teamId, async (team) => {
     const board = team.supervisor();
     const { tasks = [] }: { tasks?: Array<{ taskId: string; status: string }> } = await board.call('factory_workflow', { action: 'list' });
+    if (earlier && tasks.some(({ taskId }) => taskId === earlier.taskId)) return undefined;
     if (!OPEN_FOR_PARTS.has(tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK)?.status ?? '')) {
       throw new UltrateamActionError('The lead already handed in the whole job, so no part can be added now. Tell the lead what is missing.', 409, 'team-job-handed-in');
     }
-    const taskId = taskIdFor(problem, new Set(tasks.map((task) => task.taskId)));
+    const member = memberWhoTakesWork(record, earlier?.name ?? input.name);
+    if (member.role !== 'builder') throw new UltrateamActionError(`${member.name} does not build. Give the task to a builder.`, 409, 'team-member-not-builder', { member: member.name });
+    let operation = earlier ?? { taskId: taskIdFor(problem, new Set(tasks.map((task) => task.taskId))), name: member.name, problem };
+    if (operationId && !earlier) {
+      const reserved = await mutateUltrateam(teamId, (current) => {
+        if (current.taskAddOperations?.[operationId]) return undefined;
+        const taken = new Set([
+          ...tasks.map((task) => task.taskId),
+          ...Object.values(current.taskAddOperations ?? {}).map(({ taskId }) => taskId),
+        ]);
+        operation = { taskId: taskIdFor(problem, taken), name: member.name, problem };
+        return { ...current, taskAddOperations: { ...current.taskAddOperations, [operationId]: operation } };
+      });
+      operation = reserved?.taskAddOperations?.[operationId] ?? operation;
+      if (tasks.some(({ taskId }) => taskId === operation.taskId)) return undefined;
+    }
     try {
       await board.call('factory_assign', {
-        taskId, assignee: member.name, problem, acceptance: problem, parentTask: ULTRATEAM_GOAL_TASK,
+        taskId: operation.taskId, assignee: operation.name, problem: operation.problem, acceptance: operation.problem, parentTask: ULTRATEAM_GOAL_TASK,
         verificationPolicy: { mode: 'review-only', reason: 'The person added this task; the team\'s reviewer judges the work against it.' },
       });
     } catch (error) {
       throw boardRefused('The task could not be added', error);
     }
+    return operation;
   });
-  await tellLead(record, `The person added a task for ${member.name}: ${problem}\nIt is on the board as a part of the team's job. Put its result together with the other parts.`);
+  if (assigned) {
+    await tellLead(record, `The person added a task for ${assigned.name}: ${assigned.problem}\nIt is on the board as a part of the team's job. Put its result together with the other parts.`);
+  }
 }
 
 /** A message from the person to the team's lead, about one task when `taskId` is given. */
