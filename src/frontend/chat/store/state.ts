@@ -251,6 +251,7 @@ export type ProblemAbout =
   | 'matter'
   /** "Try again" for chats of the list. */
   | 'again'
+  | 'work'
   | 'draft'
   | 'device';
 

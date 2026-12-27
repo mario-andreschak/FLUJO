@@ -1,7 +1,7 @@
 import isEqual from 'lodash/isEqual';
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
-import { isRefusal, type Asking } from './asking';
+import { isRefusal, problemOf, type Asking } from './asking';
 import type { Chats } from './chats';
 import type { Core } from './core';
 import type { ChatWork } from './state';
@@ -66,9 +66,21 @@ export function createChatWork({ api, asking, core, chats }: Options) {
       isReading = true;
       while (hasMoved && !isOver) {
         hasMoved = false;
-        const part = await asking.until(() => read[topic](chatId), { isFinal: error => isOver || isRefusal(error) })
-          .catch(() => undefined);
-        if (part && !isOver) show(chatId, part);
+        const tellProblem = (error?: unknown, again?: () => void) => {
+          core.setProblem('work', nameOf(chatId, topic), error ? { ...problemOf(error), again } : undefined);
+          core.publish();
+        };
+        const part = await asking.until(() => read[topic](chatId), {
+          isFinal: error => isOver || isRefusal(error),
+          onTrouble: tellProblem,
+        }).catch(error => {
+          if (!isOver) tellProblem(error, () => void look());
+          return undefined;
+        });
+        if (part && !isOver) {
+          tellProblem();
+          show(chatId, part);
+        }
       }
       isReading = false;
     };
