@@ -105,7 +105,11 @@ try {
         const inspected = spawnSync('docker', ['inspect', id], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
         assert.equal(inspected.status, 0);
         const [record] = JSON.parse(inspected.stdout);
-        if (record.Image === image && record.State.Running && record.Config.Cmd[0] === 'scan') activeId = record.Id;
+        if (record.Image !== image || !record.State.Running || record.Config.Cmd[0] !== 'scan') continue;
+        // The scan stands still, so that it cannot end before the disconnect below.
+        const paused = spawnSync('docker', ['pause', id], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
+        assert.equal(paused.status, 0, paused.stderr);
+        activeId = record.Id;
       }
     }
     assert.ok(activeId, 'Observe actual route scanner before disconnect');
