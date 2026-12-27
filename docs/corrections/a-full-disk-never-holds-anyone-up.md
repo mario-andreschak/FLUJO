@@ -8,6 +8,8 @@ person can clear up, and lets a lock go between two tries.
 
 An answer goes on too: what a chat has said so far waits in memory (`saveChatLater`, `linesNotSaved`), and an agent with
 memory keeps its right to work, which only another owner can take. Nothing may turn a failed save into a failed answer.
+A long tool result that cannot be stored waits in memory under its address (`holdUntilStored`, `heldTexts.ts`), so the AI
+can still read its middle.
 Stop and "Put away" in a chat count at once as well (`savedNowOrLater`).
 
 Enforced by:
@@ -17,3 +19,4 @@ Enforced by:
 - `__tests__/chat/fullDiskWhileAnswering.test.ts`
 - `__tests__/chat/answerOnFullDisk.test.ts`
 - `__tests__/chat/endedChat.test.ts`
+- `__tests__/flow/heldToolResult.test.ts`

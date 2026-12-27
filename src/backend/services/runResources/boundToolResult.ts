@@ -23,8 +23,8 @@ import { countLines, measureText, measureToolResult } from './toolResultBound';
  * instead of overflowing the model and failing the run.
  *
  * Pure/near-pure and dependency-light on purpose: the only side effect is the
- * `writeRunResource` spill, and a spill failure degrades gracefully to a lossy
- * head+tail preview rather than ever letting the full content through.
+ * `writeRunResource` spill. While the storage refuses it, the full content waits
+ * in memory under the same URI, so its middle is never gone.
  */
 
 const log = createLogger('backend/services/runResources/boundToolResult');
@@ -165,6 +165,7 @@ export async function boundToolResult(input: BoundToolResultInput): Promise<Boun
         toolName,
         toolCallId,
       },
+      holdUntilStored: true,
     });
     if (!('skipped' in written)) {
       uri = written.uri;
