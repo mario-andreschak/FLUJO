@@ -189,7 +189,7 @@ export function StepApps({ step }: { step: FlowNode }) {
           };
         })}
         onOpen={open}
-        onRemove={id => changeWithUndo(current => detach(current, step.id, id), nameOf(used.find(node => node.id === id)!), t('agentEdit.removed'))}
+        onRemove={id => changeWithUndo(current => detach(current, step.id, id), nameOf(used.find(node => node.id === id)!))}
         addLabel={t('agentEdit.apps.add')}
         addable={apps?.filter(({ name }) => !used.some(node => node.data.properties?.boundServer === name))
           .map(app => {
@@ -232,7 +232,7 @@ export function StepHelpers({ step }: { step: FlowNode }) {
       help={used.length ? undefined : t('agentEdit.helpers.help')}
       items={used.map(node => ({ id: node.id, name: nameOf(node), problem: agents && !helperOf(node) ? t('agentEdit.helpers.missing') : undefined }))}
       onOpen={open}
-      onRemove={id => changeWithUndo(current => detach(current, step.id, id), nameOf(used.find(node => node.id === id)!), t('agentEdit.removed'))}
+      onRemove={id => changeWithUndo(current => detach(current, step.id, id), nameOf(used.find(node => node.id === id)!))}
       addLabel={t('agentEdit.helpers.add')}
       addable={helpersToPick(agents, agent.id, t)?.filter(({ id }) => !used.some(node => node.data.properties?.subflowId === id))}
       onAdd={id => {

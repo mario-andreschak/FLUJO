@@ -11,12 +11,14 @@ import type { PlannedExecutionState } from '@/shared/types/plannedExecution';
 
 const createCompletionMock = jest.fn();
 const getModelMock = jest.fn();
+const loadModelsMock = jest.fn();
 const resolveKeyMock = jest.fn();
 const runFlowMock = jest.fn();
 
 jest.mock('@/backend/services/model', () => ({
   modelService: {
     getModel: (...args: unknown[]) => getModelMock(...args),
+    loadModels: () => loadModelsMock(),
     resolveAndDecryptApiKey: (...args: unknown[]) => resolveKeyMock(...args),
   },
 }));
@@ -46,6 +48,7 @@ const today = new Date().toISOString().slice(0, 10);
 
 beforeEach(() => {
   getModelMock.mockReset().mockResolvedValue({ id: 'model-1', name: 'small', ApiKey: 'enc' });
+  loadModelsMock.mockReset().mockResolvedValue([{ id: 'model-1' }]);
   resolveKeyMock.mockReset().mockResolvedValue('test-key');
   createCompletionMock.mockReset().mockResolvedValue(modelAnswer('{"fire": true, "reason": "invoice found"}'));
 });
@@ -197,8 +200,23 @@ describe('evaluateLlmGate', () => {
     expect(fresh.newState.llmCallsCount).toBe(1);
   });
 
-  it('reports a missing model as a trigger error without firing', async () => {
+  it('lets another AI check while the chosen one is deleted, as it does for agents', async () => {
     getModelMock.mockResolvedValue(null);
+    const other = { id: 'other', name: 'other', ApiKey: 'enc' };
+    loadModelsMock.mockResolvedValue([other]);
+    expect(await evaluateAiGate({ v: 2 }, gateConfig(), { lastHash: hashResult({ v: 1 }) })).toMatchObject({ fire: true });
+    expect(createCompletionMock).toHaveBeenCalledWith(expect.objectContaining({ model: other }));
+  });
+
+  it('asks no other AI when the chosen one is here but may not answer', async () => {
+    getModelMock.mockResolvedValue(null);
+    loadModelsMock.mockResolvedValue([{ id: 'model-1' }, { id: 'other', name: 'other', ApiKey: 'enc' }]);
+    expect(await evaluateAiGate({ v: 2 }, gateConfig(), { lastHash: hashResult({ v: 1 }) })).toMatchObject({ fire: false, error: expect.any(String) });
+    expect(createCompletionMock).not.toHaveBeenCalled();
+  });
+
+  it('reports a missing model as a trigger error without firing', async () => {
+    loadModelsMock.mockResolvedValue([]);
     const state: PlannedExecutionState = { lastHash: hashResult({ v: 1 }) };
     const result = await evaluateAiGate({ v: 2 }, gateConfig(), state);
     expect(result.fire).toBe(false);

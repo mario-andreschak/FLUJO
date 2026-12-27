@@ -68,7 +68,8 @@ export function useRest(
 
   const toasts: UndoToastItem[] = rested.map(({ id, message, still, undo }) => ({
     id,
-    message: <>{message} {still}</>,
+    message,
+    more: still,
     onUndo: () => { dismiss(id); undo(); },
   }));
   return { switchOff, switchOn, pause, toasts, dismiss };

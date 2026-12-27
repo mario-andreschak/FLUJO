@@ -1,7 +1,6 @@
-import { flowService } from '@/backend/services/flow';
+import { ownAgentsMeantBy } from '@/backend/services/scheduler/wholeAgent';
 import { theOneMeant } from '@/shared/apiNames';
 import type { AskedCall } from '@/shared/types/approval';
-import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { TriggerConfig } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
 
@@ -16,7 +15,7 @@ function startIn({ trigger, cron }: Given): TriggerConfig | undefined {
 }
 
 async function nameOfAgent(ref: unknown): Promise<string | undefined> {
-  return typeof ref === 'string' ? theOneMeant(ref, flowsMeantBy(ref.trim(), await flowService.loadFlows()))?.name : undefined;
+  return typeof ref === 'string' ? theOneMeant(ref, await ownAgentsMeantBy(ref.trim()))?.name : undefined;
 }
 
 /** The scheduler starts chats, and chats ask what this file answers. */
@@ -32,8 +31,8 @@ async function startToRead(given: Given): Promise<TriggerConfig | undefined> {
   const { whatIsWrongWithStart } = await import('@/backend/services/scheduler/startCheck');
   if (!start || whatIsWrongWithStart(start) !== null) return undefined;
   if (start.type !== 'flow-event' || start.source.topic !== undefined) return start;
-  const { executionId, flowId, flowName } = start.source;
-  return { ...start, source: { flowName: executionId ? await nameOfAutomation(executionId) : flowName ?? await nameOfAgent(flowId) } };
+  const { executionId, flowId, flowName, personaId } = start.source;
+  return { ...start, source: { flowName: executionId ? await nameOfAutomation(executionId) : flowName ?? await nameOfAgent(personaId ?? flowId) } };
 }
 
 /** Who will do the work of an automation and what starts it, as far as FLUJO understands what the AI asked for. */

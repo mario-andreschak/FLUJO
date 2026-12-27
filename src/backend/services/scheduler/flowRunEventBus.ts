@@ -34,6 +34,8 @@ export interface FlowRunEvent {
   flowId: string;
   /** The flow's current name, best-effort (may be undefined if unresolvable). */
   flowName?: string;
+  /** The agent with memory that did the work. */
+  personaId?: string;
   /** Planned-execution id, when the run was fired by the scheduler. */
   executionId?: string;
   /** The run's conversation id (the run identity for this event). */

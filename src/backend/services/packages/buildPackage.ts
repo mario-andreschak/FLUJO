@@ -66,7 +66,7 @@ import type { Model } from '@/shared/types/model';
 import type { Flow } from '@/shared/types/flow';
 import type { EnvVarValue, MCPServerConfig, MCPServerSource } from '@/shared/types/mcp';
 import {
-  isPersonaControlledPlannedExecution,
+  isBoundToAgentWithMemory,
   type PlannedExecution,
 } from '@/shared/types/plannedExecution';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
@@ -753,7 +753,7 @@ export async function resolvePackageSelection(selection: PackageSelection): Prom
   const requestedExecutionIds = new Set(selection.plannedExecutionIds ?? []);
   if (entities.plannedExecutions.some((execution) => (
     requestedExecutionIds.has(execution.id)
-    && isPersonaControlledPlannedExecution(execution)
+    && isBoundToAgentWithMemory(execution)
   ))) {
     // Package workflows are portable legacy-Flow workflows. Refuse at the
     // shared selection choke point so resolve, secret scanning/model passes,

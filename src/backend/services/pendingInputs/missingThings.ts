@@ -10,7 +10,7 @@ import { findUsesOfMissingFlows, needingAnotherFlow, putBackHelpers, replaceMiss
 import { shownNameOf } from '@/backend/services/fleet/shownServerName';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { findAutomationsOfMissingApps, needingAnotherApp, replaceMissingApp } from '@/backend/services/mcp/serverDeletion';
-import { agentsInTrash } from '@/backend/services/scheduler/agentsInTrash';
+import { deletedAgentsWithMemory } from '@/backend/services/scheduler/agentsInTrash';
 import { readTrashItems, TRASH_RETENTION_MS, type TrashEntry } from '@/backend/services/trash';
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { goneThing } from '@/backend/services/missing/goneThings';
@@ -19,7 +19,7 @@ import type { GoneKind, GoneThing } from '@/shared/types/gone';
 import {
   MISSING, matterOfMissing, type Matter, type MatterAnswer, type MatterOptions, type ChangedPlaces, type MissingThing,
 } from '@/shared/types/chatPage';
-import { isPersonaControlledPlannedExecution, type PlannedExecution } from '@/shared/types/plannedExecution';
+import { agentsWithMemoryOf, awaitedAgentWithMemory, isPersonaControlledPlannedExecution, type FlowEventTriggerConfig, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
@@ -95,10 +95,10 @@ async function missingApps(): Promise<Missing[]> {
   }));
 }
 
-/** The switched-on automations of each agent with memory that is in the trash. */
+/** The switched-on automations that each deleted agent with memory works for or starts. */
 async function automationsWithoutTheirAgent(): Promise<Map<string, PlannedExecution[]>> {
   const enabled = (await (await scheduler()).listConfigs()).filter((execution) => execution.enabled);
-  return new Map([...await agentsInTrash(enabled)].map((id) => [id, enabled.filter(({ personaId }) => personaId === id)]));
+  return new Map([...await deletedAgentsWithMemory(enabled)].map((id) => [id, enabled.filter((execution) => agentsWithMemoryOf(execution).includes(id))]));
 }
 
 async function missingAgentsWithMemory(): Promise<Missing[]> {
@@ -191,8 +191,12 @@ async function replaceAgentWithMemory(id: string, personaId: string): Promise<Re
   const executions = (await automationsWithoutTheirAgent()).get(id);
   if (!executions) return undefined;
   const replaced: Replaced = { automations: [], agents: [], putBack: [] };
+  if (!(await listPersonas()).some((persona) => persona.id === personaId)) return { ...replaced, error: 'The chosen agent is not here any more. Choose another one.' };
   for (const execution of executions) {
-    const { execution: changed, error } = await (await scheduler()).update(execution.id, { personaId, behaviorSlotKey: undefined });
+    const { execution: changed, error } = await (await scheduler()).update(execution.id, {
+      ...(execution.personaId === id ? { personaId, behaviorSlotKey: undefined } : {}),
+      ...(awaitedAgentWithMemory(execution) === id ? { trigger: { ...execution.trigger, source: { personaId } } as FlowEventTriggerConfig } : {}),
+    });
     if (error) return { ...replaced, error: `Could not change automation "${execution.name}": ${error}.` };
     replaced.automations.push(execution.name);
     if (changed) replaced.putBack.push({ kind: 'automation', id: execution.id, name: execution.name, before: execution, changed });

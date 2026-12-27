@@ -91,6 +91,9 @@ export function armFlowEvent(config: FlowEventTriggerConfig, deps: FlowEventDeps
     if (src.executionId) {
       return event.executionId === src.executionId;
     }
+    if (src.personaId) {
+      return event.personaId === src.personaId;
+    }
     if (src.flowId) {
       return event.flowId === src.flowId;
     }

@@ -4,7 +4,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { PackageSelection } from '@/frontend/services/packages';
-import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution/plannedExecution';
+import { isBoundToAgentWithMemory } from '@/shared/types/plannedExecution/plannedExecution';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 
@@ -64,7 +64,7 @@ export async function readParts(): Promise<AllParts> {
     flowIds: named(distinctFlowNames(agentsToChoose(flows))),
     modelIds: named(distinctModelNames(models)),
     mcpServerNames: Array.isArray(servers) ? servers.map(({ name }: { name: string }) => ({ id: name, label: name })) : [],
-    plannedExecutionIds: planned.executions.filter(({ execution }) => !isPersonaControlledPlannedExecution(execution)).map(({ execution }) => ({ id: execution.id, label: execution.name || execution.id })),
+    plannedExecutionIds: planned.executions.filter(({ execution }) => !isBoundToAgentWithMemory(execution)).map(({ execution }) => ({ id: execution.id, label: execution.name || execution.id })),
   };
 }
 

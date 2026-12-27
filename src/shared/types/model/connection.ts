@@ -2,6 +2,7 @@ import { isA2AModel } from '@/shared/a2aModels';
 import { isFleetModel, type AiPayment } from '@/shared/fleetModels';
 import { keyDestinationName } from './keyDestination';
 import { isOwnerCredentialBoundModel, type Model } from './model';
+import { passedOnTo } from './passedOn';
 import { PROVIDER_INFO, getProviderProfile, resolveModelAdapter, type ModelProvider } from './provider';
 import { serviceNameOf } from './serviceNames';
 
@@ -12,6 +13,8 @@ export type Connection =
   | { kind: 'agent' }
   | { kind: 'here' }
   | { kind: 'ownServer'; name: string }
+  /** An Ollama of the person is asked, and a service on the internet answers. */
+  | { kind: 'cloud'; name: string }
   | { kind: 'plan'; plan: 'claude' | 'chatgpt' | 'google' }
   | { kind: 'key'; service: string; isMissing: boolean };
 
@@ -38,10 +41,12 @@ export function connectionOf(model: Model, models: readonly Model[] = []): Conne
   if (adapter === 'antigravity-cli') return hasKey ? { kind: 'key', service: 'Google', isMissing: false } : { kind: 'plan', plan: 'google' };
 
   const host = hostOf(model.baseUrl);
-  if (model.provider !== 'litellm') {
-    if (THIS_COMPUTER.test(host)) return { kind: 'here' };
-    if (host && HOME_NETWORK.test(host)) return { kind: 'ownServer', name: host };
-    if (model.provider === 'ollama') return { kind: 'ownServer', name: host || 'Ollama' };
+  const isHere = THIS_COMPUTER.test(host);
+  const isNear = isHere || (host !== '' && HOME_NETWORK.test(host));
+  if (model.provider !== 'litellm' && (isNear || (model.provider === 'ollama' && host !== 'ollama.com'))) {
+    const name = passedOnTo(model);
+    if (name) return { kind: HOME_NETWORK.test(name) ? 'ownServer' : 'cloud', name };
+    return isHere ? { kind: 'here' } : { kind: 'ownServer', name: host || 'Ollama' };
   }
   const named = model.provider && model.provider !== 'openai' ? serviceNameOf(model.provider) : undefined;
   const place = keyDestinationName(model);
@@ -58,7 +63,7 @@ export function paymentOf(model: Model, models: readonly Model[]): AiPayment | u
   switch (connection.kind) {
     case 'order': return connection.first && paymentOf(connection.first, []);
     case 'plan': return connection.plan;
-    case 'key': return 'perUse';
+    case 'key': case 'cloud': return 'perUse';
     case 'here': return 'nothing';
     default: return undefined;
   }

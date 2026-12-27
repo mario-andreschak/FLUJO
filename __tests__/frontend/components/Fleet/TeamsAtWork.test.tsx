@@ -39,7 +39,7 @@ describe('a team of this computer', () => {
       fireEvent.click(await screen.findByRole('menuitem', { name: t('chat.card.stop') }));
       return screen.findByText(t('fleet.swarm.stoppedNotice', { name: 'Website relaunch' }));
     };
-    fireEvent.click(within((await stop()).parentElement!).getByRole('button', { name: t('ui.undo') }));
+    fireEvent.click(within((await stop()).parentElement!.parentElement!).getByRole('button', { name: t('ui.undo') }));
     await waitFor(() => expect(bodies(HERE)).toEqual([{ action: 'stop' }, { action: 'resume' }]));
     await team().findByRole('button', { name: t('chat.card.pause') });
     await stop();

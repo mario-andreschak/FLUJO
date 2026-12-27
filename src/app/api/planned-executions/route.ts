@@ -12,7 +12,7 @@ import { startBackendInBackground } from '@/backend/init';
 import { json } from './_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { peopleOfAutomations } from '@/backend/services/accounts/automationStarter';
-import { agentOfPart } from '@/backend/services/scheduler/wholeAgent';
+import { concernsAgentWithMemory } from '@/backend/services/scheduler/wholeAgent';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -44,6 +44,10 @@ async function GET_handler(request: Request) {
     const [missing, flows, apps] = await Promise.all([
       missingTargets(entries.map(({ execution }) => execution)), flowService.loadFlows(), mcpService.loadServerConfigs(),
     ]);
+    const missingOf = ({ execution }: typeof entries[number]) => {
+      const thing = missing.get(execution.id);
+      return thing?.kind === 'memory' && assertLocalRequest(request, { strictLoopback: true }) ? undefined : thing;
+    };
     const appProblem = ({ execution }: typeof entries[number]) =>
       isPersonaControlledPlannedExecution(execution) || !execution.flowId || !Array.isArray(apps) ? undefined : appProblemOf(execution.flowId, flows, apps);
     return json({
@@ -53,7 +57,7 @@ async function GET_handler(request: Request) {
       executions: entries.map(entry => ({
         ...entry,
         ...(entry.execution.personaRetired || entry.execution.personaArchived ? {} : peopleOf(entry.execution.startedBy)),
-        ...(missing.has(entry.execution.id) ? { missing: missing.get(entry.execution.id) } : {}),
+        missing: missingOf(entry),
         appProblem: appProblem(entry),
       })),
     }, 200);
@@ -76,7 +80,7 @@ async function POST_handler(request: NextRequest) {
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
     const body = jsonBody.value;
-    if (isPersonaControlledPlannedExecution(body) || await agentOfPart(body?.flowId)) {
+    if (await concernsAgentWithMemory(body)) {
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
     }

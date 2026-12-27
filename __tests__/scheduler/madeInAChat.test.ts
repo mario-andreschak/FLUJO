@@ -10,9 +10,9 @@ import { waitUntil } from '../helpers/waitFor';
 jest.setTimeout(120_000);
 
 const jim = chatWithJim();
-const tool = async (name: string, args: object, chat?: string) => {
+const tool = async (name: string, args: object, chat?: string, isOwner = false) => {
   const { internalCallTool } = jim.flujo.part<typeof import('@/backend/services/mcp/internalTools')>('backend/services/mcp/internalTools');
-  const { content } = await internalCallTool({} as never, name, args as Record<string, unknown>, undefined, chat && `conversation:${chat}`);
+  const { content } = await internalCallTool({} as never, name, args as Record<string, unknown>, undefined, chat && `conversation:${chat}`, undefined, isOwner);
   const { error, id } = JSON.parse((content[0] as { text: string }).text) as { id: string; error?: string };
   if (error) throw new Error(error);
   return { id };
@@ -82,11 +82,13 @@ it('asks only when it matters, also with instructions of its own', async () => {
   expect((await jim.flujo.api().openChat(record!.conversationId, {})).setup).toMatchObject({ level: 'matters', instructions: 'Amounts in euros.' });
 });
 
-it('is made by the person for an agent with memory, and works in its folder', async () => {
+it('is made for the agent with memory that answers, and works in its folder', async () => {
   const folder = await newFolder('letters');
   const setup = await jim.newJim('letters');
   const chat = await chatWith(setup);
-  await expect(tool('create_planned_execution', { name: 'Letters', cron: '0 9 * * 1' }, chat)).rejects.toThrow(/Only the person can make .*page Automations.*"Jim"/);
+  await expect(tool('create_planned_execution', { name: 'Letters', cron: '0 9 * * 1' }, chat)).rejects.toThrow(/Only the person this FLUJO belongs to/);
+  const made = await tool('create_planned_execution', { name: 'Letters in the chat', cron: '0 9 * * 1' }, chat, true);
+  expect(await kept(made.id)).toMatchObject({ personaId: setup.answerer.id });
 
   const { core } = await (await fetch(`/v1/personas/${setup.answerer.id}/composition`)).json() as { core: { effectiveFlowRef: string } };
   const input = { name: 'Letters', enabled: true, flowId: core.effectiveFlowRef, personaId: setup.answerer.id, prompt: 'sort the letters', trigger: { type: 'schedule', cron: '0 9 * * 1' }, workFolder: folder, tell: 'always' } as const;

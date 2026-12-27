@@ -2,12 +2,15 @@ import type { AiPayment } from '@/shared/fleetModels';
 import type { Flow } from '@/shared/types/flow';
 import { connectionOf } from '@/shared/types/model/connection';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
-import { STATISTICS_THIS_MACHINE, type StatisticsDetailRow, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
+import { STATISTICS_THIS_MACHINE, type StatisticsDetailRow, type StatisticsDimension, type StatisticsFilters, type StatisticsRankingRow } from '@/shared/types/statistics';
 import { loadEnabledAccounts } from '@/backend/services/accounts/store';
 import { readTrashItems } from '@/backend/services/trash';
 import { createLogger } from '@/utils/logger';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
 import { listWorkspaces, runWithWorkspace } from '@/utils/workspace';
+import { sumOf } from './numbers';
+import type { TotalsRow } from './rangeTotals';
 
 const log = createLogger('backend/services/statistics/names');
 
@@ -15,24 +18,29 @@ type Known = Pick<StatisticsRankingRow, 'name' | 'billing' | 'paidBy' | 'since' 
 const EVERY_DAY = { from: '0001-01-01', to: '9999-12-31' };
 const named = (names: ReadonlyMap<string, string>): Map<string, Known> => new Map([...names].map(([id, name]) => [id, { name }]));
 
-/** The agents, each inner part of one with memory under the name of the whole. */
-async function savedFlows(): Promise<Flow[]> {
-  const [{ flowService }, { listPersonas }] = await Promise.all([import('@/backend/services/flow'), import('@/backend/services/enduringAgents/store')]);
-  const [flows, withMemory] = await Promise.all([flowService.loadFlows(), listPersonas()]);
-  const names = new Map(withMemory.map(({ id, name }) => [id, name]));
-  return flows.map(flow => {
-    const whole = names.get(flow.personaOwnership?.personaId ?? '');
-    return whole ? { ...flow, name: flow.personaOwnership?.kind === 'core' ? whole : `${whole} · ${flow.name}` } : flow;
-  });
+const savedFlows = async (): Promise<Flow[]> => (await import('@/backend/services/flow')).flowService.loadFlows();
+
+/** The agents with their names, an agent with memory once. Each of its inner parts has the name of the whole. */
+async function agentNames(flows: readonly Flow[]): Promise<Map<string, string>> {
+  const { listPersonas } = await import('@/backend/services/enduringAgents/store');
+  const agents: Array<Pick<Flow, 'id' | 'name' | 'folder'>> = [...agentsToChoose(flows), ...await listPersonas()];
+  const names = distinctNames(agents, ({ name }) => name, [({ folder }) => folder]);
+  return new Map([
+    ...names,
+    ...flows.flatMap(({ id, name, personaOwnership }): Array<[string, string]> => personaOwnership ? [[id, names.get(personaOwnership.personaId) ?? name]] : []),
+  ]);
+}
+
+/** Each inner part of an agent with memory, and that agent. */
+async function wholeOfParts(): Promise<Array<[part: string, whole: string]>> {
+  return (await savedFlows()).flatMap(({ id, personaOwnership }): Array<[string, string]> => personaOwnership ? [[id, personaOwnership.personaId]] : []);
 }
 
 const BILLING_THERE: Record<AiPayment, Known['billing']> = { claude: 'subscription', chatgpt: 'subscription', google: 'subscription', perUse: 'api', nothing: 'local' };
 
-const agentNames = (flows: readonly Flow[]) => distinctNames(flows, ({ name }) => name, [({ folder }) => folder]);
-
 /** Steps of many agents have the same name, so each also says whose it is. A copied agent shares the steps of the first. */
-function stepNames(flows: readonly Flow[]): Map<string, string> {
-  const agents = agentNames(flows);
+async function stepNames(flows: readonly Flow[]): Promise<Map<string, string>> {
+  const agents = await agentNames(flows);
   const places = flows.flatMap(({ id, nodes }) =>
     [...distinctNames(nodes, node => node.data.label)].map(([step, name]) => ({ step, name, agent: agents.get(id) })));
   return new Map([...Map.groupBy(places, ({ step }) => step)].map(([step, [first, ...copies]]) =>
@@ -55,9 +63,9 @@ const KNOWN: Partial<Record<StatisticsDimension, () => Promise<Map<string, Known
       return [model.id, { name: names.get(model.id), ...paid }];
     }));
   },
-  flows: async () => named(agentNames(await savedFlows())),
-  subflows: async () => named(agentNames(await savedFlows())),
-  nodes: async () => named(stepNames(await savedFlows())),
+  flows: async () => named(await agentNames(await savedFlows())),
+  subflows: async () => named(await agentNames(await savedFlows())),
+  nodes: async () => named(await stepNames(await savedFlows())),
   async personas() {
     const { listPersonas } = await import('@/backend/services/enduringAgents/store');
     return named(new Map((await listPersonas()).map(({ id, name }) => [id, name])));
@@ -82,15 +90,14 @@ const KNOWN: Partial<Record<StatisticsDimension, () => Promise<Map<string, Known
   },
 };
 
-const TRASH_KIND: Partial<Record<StatisticsDimension, string>> = {
-  flows: 'flow', subflows: 'flow', models: 'model', personas: 'persona', plannedExecutions: 'automation',
+const TRASH_KINDS: Partial<Record<StatisticsDimension, string[]>> = {
+  flows: ['flow', 'persona'], subflows: ['flow', 'persona'], models: ['model'], personas: ['persona'], plannedExecutions: ['automation'],
 };
 
 /** What can be looked up here, and the last name of what was deleted. */
 async function knownHere(dimension: StatisticsDimension): Promise<Map<string, Known>> {
   try {
-    const kind = TRASH_KIND[dimension];
-    const deleted = kind ? await readTrashItems({ kind }) : [];
+    const deleted = (await Promise.all((TRASH_KINDS[dimension] ?? []).map(kind => readTrashItems({ kind })))).flat();
     const gone = deleted.toReversed().map(({ itemId, label }): [string, Known] => [itemId, { name: label, isGone: true }]);
     return new Map([...gone, ...await KNOWN[dimension]?.() ?? []]);
   } catch (error) {
@@ -99,10 +106,38 @@ async function knownHere(dimension: StatisticsDimension): Promise<Map<string, Kn
   }
 }
 
-async function knownNow(dimension: StatisticsDimension, everyWorkspace?: boolean): Promise<Map<string, Known>> {
-  if (!everyWorkspace) return knownHere(dimension);
-  const known = await Promise.all((await listWorkspaces()).map(({ name }) => runWithWorkspace(name, () => knownHere(dimension))));
-  return new Map(known.flatMap(names => [...names]));
+async function inWorkspaces<T>(everyWorkspace: boolean | undefined, read: () => Promise<Iterable<T>>): Promise<T[]> {
+  if (!everyWorkspace) return [...await read()];
+  return (await Promise.all((await listWorkspaces()).map(({ name }) => runWithWorkspace(name, read)))).flatMap(found => [...found]);
+}
+
+const knownNow = async (dimension: StatisticsDimension, everyWorkspace?: boolean): Promise<Map<string, Known>> =>
+  new Map(await inWorkspaces(everyWorkspace, () => knownHere(dimension)));
+
+async function wholeNow(everyWorkspace?: boolean): Promise<Map<string, string>> {
+  try {
+    return new Map(await inWorkspaces(everyWorkspace, wholeOfParts));
+  } catch (error) {
+    log.warn('The parts of agents with memory could not be read', error);
+    return new Map();
+  }
+}
+
+/** What the inner parts of an agent with memory did counts for that agent, in one row. */
+export async function rowsOfAgents(dimension: StatisticsDimension, rows: readonly TotalsRow[], everyWorkspace?: boolean): Promise<readonly TotalsRow[]> {
+  if (dimension !== 'flows' && dimension !== 'subflows') return rows;
+  const whole = await wholeNow(everyWorkspace);
+  return [...Map.groupBy(rows, ({ id }) => whole.get(id) ?? id)].map(([id, parts]) =>
+    parts[0].id === id && parts.length === 1 ? parts[0] : { id, totals: sumOf(parts.map(({ totals }) => totals)) });
+}
+
+/** Who asks for an agent with memory means everything its inner parts did. */
+export async function withPartsOfAgents(filters: StatisticsFilters): Promise<StatisticsFilters> {
+  const { flowIds, subflowIds } = filters;
+  if (!flowIds && !subflowIds) return filters;
+  const whole = [...await wholeNow()];
+  const withParts = (ids: readonly string[]) => [...new Set([...ids, ...whole.flatMap(([part, agent]) => ids.includes(agent) ? [part] : [])])].sort();
+  return { ...filters, ...(flowIds ? { flowIds: withParts(flowIds) } : {}), ...(subflowIds ? { subflowIds: withParts(subflowIds) } : {}) };
 }
 
 /** Adds what the records do not hold: the name a thing has now, and how an AI model is paid. What is gone keeps its recorded name. */

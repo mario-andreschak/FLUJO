@@ -137,6 +137,12 @@ describe('what the list says about an automation', () => {
     expect(stateOf('a', {}, { missing: { kind: 'agent', id: 'x', name: 'Kim' }, lastRun })).toMatchObject({ state: 'failed', fix: { label: 'Choose another agent' } });
     expect(stateOf('a', {}, { lastRun })).not.toHaveProperty('state');
   });
+
+  it('asks for another AI only while nobody answers instead of the deleted one', () => {
+    const missing = { kind: 'ai' as const, id: 'x', name: 'Sam' };
+    expect(stateOf('a', {}, { missing })).toMatchObject({ state: 'failed', text: 'Its AI was deleted', fix: { label: 'Choose another AI' } });
+    expect(stateOf('a', {}, { missing: { ...missing, goesOnWith: { kind: 'ai', name: 'Kim' } } })).not.toHaveProperty('state');
+  });
 });
 
 it('says how each run ended', () => {

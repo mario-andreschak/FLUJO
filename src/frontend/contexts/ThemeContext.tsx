@@ -180,6 +180,8 @@ export function SavedColours({ children }: { children: ReactNode }) {
   return <MuiThemeProvider theme={theme}><CssBaseline />{children}</MuiThemeProvider>;
 }
 
+export const useLandscapeMode = (): LandscapeMode | undefined => useContext(ThemeContext)?.landscapeMode;
+
 export const useTheme = (): ThemeContextProps => {
   const context = useContext(ThemeContext);
   if (!context) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
@@ -14,7 +14,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
-import { CutText, Sheet, UndoToast } from '@/frontend/components/ui';
+import { CutText, Sheet, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { needsInvitation, TrashError, trashService } from '@/frontend/services/trash';
@@ -28,9 +28,8 @@ const log = createLogger('frontend/components/trash/TrashActions');
 const whyNotRestored = (cause: unknown) =>
   (cause instanceof TrashError && needsInvitation(cause.code) ? 'gone.needsInvitation' : 'trash.restoreFailed');
 
-export interface DeletedNotice {
+export interface DeletedNotice extends Pick<UndoToastItem, 'message' | 'more'> {
   trashId: string;
-  says: ReactNode;
 }
 
 /** Says what was deleted and offers Undo for each. Render it all the time, also with nothing to say. */
@@ -66,9 +65,10 @@ export function TrashUndoToast({
   return (
     <>
       <UndoToast
-        items={notices.map(({ trashId, says }) => ({
+        items={notices.map(({ trashId, message, more }) => ({
           id: trashId,
-          message: says,
+          message,
+          more,
           onUndo: (id) => void undo(id),
         }))}
         onDismiss={onClose}

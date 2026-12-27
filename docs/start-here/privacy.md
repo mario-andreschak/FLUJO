@@ -4,7 +4,7 @@ FLUJO is MIT-licensed software that runs on your computer. It does not include a
 
 ## What leaves your computer
 
-Your workspace stores agents, model connections, conversations and settings locally. When you choose a cloud model, its provider receives the prompt, selected context and authentication needed for the request. Connected tools may send data to their own services. Using local Ollama can keep model inference on your computer; check the tools you enable too.
+Your workspace stores agents, model connections, conversations and settings locally. When you choose a cloud model, its provider receives the prompt, selected context and authentication needed for the request. Connected tools may send data to their own services. Using local Ollama can keep model inference on your computer; check the tools you enable too. Ollama also offers models of its own cloud, such as `gemma4:cloud`. They answer on the internet, and FLUJO shows them apart, with the place your messages go to.
 
 Cloud API calls, connection tests and scheduled runs may incur provider charges. Subscription connections use the account's model access and allowance. Local models need your own hardware. A fallback policy can send a request to another configured provider when the selected failure conditions occur; each provider's terms and charges apply.
 

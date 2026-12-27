@@ -17,7 +17,7 @@ jest.setTimeout(60_000);
 /** Every setting an AI can have. The compiler asks for a new one here too. */
 const writer: Required<Omit<Model, 'fallbackPolicy' | 'ownerCredentialBinding' | 'fleet' | 'a2a'>> = {
   id: 'writer', name: 'gpt-5', displayName: 'Writer', apiName: 'writer', description: 'Writes', ApiKey: 'sk-very-private', baseUrl: 'https://ai.example/v1',
-  azureApiVersion: '2026-01-01', standInId: 'spare', provider: 'openai', adapter: 'openai', promptTemplate: 'Be kind', guidance: 'full', reasoningSchema: '{}',
+  azureApiVersion: '2026-01-01', passedOnTo: 'ollama.com', standInId: 'spare', provider: 'openai', adapter: 'openai', promptTemplate: 'Be kind', guidance: 'full', reasoningSchema: '{}',
   temperature: '0.5', reasoningEffort: 'high', reasoningEffortOptions: ['low', 'high'], reasoningEffortWire: 'reasoning_effort', thinkingLevel: 'high', thinkingBudget: 9,
   serviceTier: 'priority', functionCallingSchema: '{}', contextWindow: 400_000, supportsTools: true, supportedParameters: ['temperature'], inputModalities: ['text'],
   outputModalities: ['text'], visionInputCapability: 'supported', maxTurns: 7, maxTokens: 5000, compactionThreshold: 300_000, compactionThresholdPercent: 80, folder: 'Work', favorite: true, keyRefused: true,
@@ -72,7 +72,7 @@ it('works in the other FLUJO with the AIs, their stand-ins, and an automation th
   expect(summary.errors).toEqual([]);
 
   const [first, second, either] = await Promise.all(['Writer', 'Spare', 'Either one'].map(named));
-  expect(first).toMatchObject({ standInId: second.id, azureApiVersion: '2026-01-01', maxTurns: 7 });
+  expect(first).toMatchObject({ standInId: second.id, azureApiVersion: '2026-01-01', passedOnTo: 'ollama.com', maxTurns: 7 });
   expect(either.fallbackPolicy).toEqual({ modelIds: [first.id, second.id], cooldownSeconds: 30 });
 
   const [installed] = await flowService.loadFlows();

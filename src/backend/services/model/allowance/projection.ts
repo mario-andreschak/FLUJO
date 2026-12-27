@@ -1,6 +1,7 @@
 import type { Model } from '@/shared/types/model/model';
 import type { AllowanceSnapshot, ModelAllowance, AllowanceFailureReason } from '@/shared/types/model/allowance';
 import { currentAllowanceWindows, isAllowanceOutdated } from '@/shared/types/model/allowance';
+import { passedOnTo } from '@/shared/types/model/passedOn';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
 
 /** Subscription CLIs signed in with the user's own account rather than an API key. */
@@ -14,8 +15,9 @@ export function allowancePlanProvider(model: Model): 'claude' | 'codex' | 'antig
 }
 
 /** An Ollama address that cannot be read never counts as this computer. */
-function runsHere({ provider, baseUrl }: Model): boolean {
-  if (provider !== 'ollama') return false;
+function runsHere(model: Model): boolean {
+  const { provider, baseUrl } = model;
+  if (provider !== 'ollama' || passedOnTo(model)) return false;
   const address = baseUrl || 'http://localhost:11434';
   return URL.canParse(address) && ['localhost', '127.0.0.1', '[::1]', '::1'].includes(new URL(address).hostname.toLowerCase());
 }

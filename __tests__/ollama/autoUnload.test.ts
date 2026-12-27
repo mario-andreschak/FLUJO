@@ -1,4 +1,6 @@
 import { normaliseOllamaRoot, withOllamaLock, getLoadedModel, setLoadedModel, clearRegistry } from '../../src/backend/services/ollama/modelRegistry';
+import { oneOllamaModelAtATime } from '../../src/backend/execution/flow/handlers/oneOllamaModelAtATime';
+import type { Model } from '../../src/shared/types/model';
 import { nextTurn } from '../helpers/waitFor';
 
 beforeEach(() => clearRegistry());
@@ -49,6 +51,19 @@ describe('withOllamaLock', () => {
     first.release();
     await Promise.all([p1, p2]);
     expect(order).toEqual(['1 started', '1 finished', '2']);
+  });
+
+  it('lets a model that Ollama only passes on answer at once, and leaves the loaded one in memory', async () => {
+    const root = 'http://localhost:11434';
+    setLoadedModel(root, 'qwen3.5:9b');
+    const local = heldUntilReleased();
+    const working = withOllamaLock(root, () => local.released);
+    const cloud = { id: 'cloud', name: 'gemma4:cloud', provider: 'ollama', baseUrl: `${root}/v1`, ApiKey: '' } as Model;
+    const answer = oneOllamaModelAtATime(cloud, async () => 'answered', { beforeNoting: async () => undefined });
+    expect(await Promise.race([answer, nextTurn()])).toBe('answered');
+    expect(getLoadedModel(root)).toBe('qwen3.5:9b');
+    local.release();
+    await working;
   });
 
   it('allows concurrent calls on different roots', async () => {

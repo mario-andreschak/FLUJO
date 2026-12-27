@@ -36,7 +36,7 @@ export default function PersonStepForm({ step }: { step: FlowNode }) {
     set({ review: isPlain ? undefined : { source, ...(source === 'variable' ? { variable: variable ?? '' } : {}), ...(format === 'json' ? { format } : {}) } });
   };
   const removeQuestion = (index: number, title: string) => changeWithUndo(agent => changeStep(agent, step.id, data =>
-    withValues(data, { fields: (data.properties as HumanStepProperties).fields?.filter((_, at) => at !== index) })), title, t('agentEdit.removed'));
+    withValues(data, { fields: (data.properties as HumanStepProperties).fields?.filter((_, at) => at !== index) })), title);
   return (
     <Stack spacing={2.5}>
       <NeededText

@@ -3,8 +3,9 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Box } from '@mui/material';
 import { visuallyHidden } from '@mui/utils';
-import { Controls, MiniMap, ReactFlow, ReactFlowProvider, useNodesData, useReactFlow, useViewportStore, type MiniMapNodeProps, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
+import { MiniMap, ReactFlow, ReactFlowProvider, useNodesData, useReactFlow, useViewportStore, type MiniMapNodeProps, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import MapControls, { useMapWords } from '@/frontend/components/shared/MapControls';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { MACHINE_RADIUS, type FleetLayout } from '../layout';
 import type { Opened } from '../page/useMachinesAddress';
@@ -108,13 +109,7 @@ function MapOfMachines({ onOpen, subscribe, ...shown }: MachinesMapProps) {
         elementsSelectable={false}
         onMoveStart={(event) => { if (event) setHasMoved(true); }}
         proOptions={{ hideAttribution: true }}
-        ariaLabelConfig={{
-          'controls.ariaLabel': t('fleet.map.controls'),
-          'controls.zoomIn.ariaLabel': t('fleet.map.zoomIn'),
-          'controls.zoomOut.ariaLabel': t('fleet.map.zoomOut'),
-          'controls.fitView.ariaLabel': t('fleet.map.fit'),
-          'minimap.ariaLabel': t('fleet.map.small'),
-        }}
+        ariaLabelConfig={useMapWords()}
       >
         <InView layout={layout} openId={openId} hasMoved={hasMoved} />
         {hasMoved && (
@@ -123,9 +118,7 @@ function MapOfMachines({ onOpen, subscribe, ...shown }: MachinesMapProps) {
           </Box>
         )}
       </ReactFlow>
-      <Box className="react-flow" sx={{ height: 'auto', p: 0.5, borderTop: 1, borderColor: 'divider' }}>
-        <Controls orientation="horizontal" showInteractive={false} fitViewOptions={{ ...ALL, duration: MOVE_MS }} onFitView={() => setHasMoved(false)} style={{ position: 'static', margin: 0, width: 'max-content' }} />
-      </Box>
+      <MapControls fitViewOptions={{ ...ALL, duration: MOVE_MS }} onFitView={() => setHasMoved(false)} />
     </Box>
   );
 }

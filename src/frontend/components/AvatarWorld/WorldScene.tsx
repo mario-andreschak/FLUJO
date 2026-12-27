@@ -8,7 +8,7 @@ export default function WorldScene({ snapshot, ...scene }: Omit<WorldSceneProps,
   const all = Object.values(snapshot?.counts ?? {}).reduce((sum, count) => sum + count, 0);
   return (
     <>
-      <Scene {...scene} snapshot={snapshot && { ...snapshot, truncated: [] }} />
+      <Scene {...scene} snapshot={snapshot && { ...snapshot, truncated: [], workModel: snapshot.workModel && { ...snapshot.workModel, ready: true, verifiedAt: snapshot.checkedAt } }} />
       <FarLights count={all - (snapshot?.objects.length ?? 0)} />
     </>
   );

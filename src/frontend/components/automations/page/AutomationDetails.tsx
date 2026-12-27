@@ -11,7 +11,7 @@ import { sentence, whenText, type Fix } from '@/frontend/utils/automationText';
 import { folderName } from '@/frontend/chat/setup/projects';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { automationAiGate, tellOf, type PlannedExecution } from '@/shared/types/plannedExecution';
-import { BringItBack } from '@/frontend/components/trash/Gone';
+import { BringItBack, GoneLine } from '@/frontend/components/trash/Gone';
 import RunsWhileOpen from '../RunsWhileOpen';
 import { automationState } from './automationState';
 import LastRuns from './LastRuns';
@@ -74,6 +74,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
   const { execution, status: { waitingStarts, nextRun }, lastRun, missing, now = NONE, needsStarter, mayNotRun, runsFor } = entry;
   const shown = automationState(entry, at, i18n, names);
   const agent = names.runs(execution);
+  const goesOnWith = missing?.goesOnWith;
 
   const { run, notStarted } = useRunNow(execution.id, onRan);
 
@@ -100,12 +101,13 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
           <NextStart execution={execution} start={nextRun} text={t('automations.pause.button')} onPause={onPause} />
         </Stack>
         {!!waitingStarts && <QuietButton changes size="small" onClick={onClearStarts}>{tp('automations.page.clearStarts', waitingStarts)}</QuietButton>}
-        {missing && <BringItBack gone={missing} onBack={onRan} />}
+        {missing && !missing.goesOnWith && <BringItBack gone={missing} onBack={onRan} />}
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}
         {shown.canTryAgain && <QuietButton changes size="small" onClick={() => void run()}>{t('chat.talk.tryAgain')}</QuietButton>}
         {shown.technical && <TechnicalText>{shown.technical}</TechnicalText>}
       </Box>
-      {!missing && notStarted}
+      {goesOnWith?.kind === 'ai' && <GoneLine gone={missing!} goesOn={t('gone.goesOn.ai', { name: goesOnWith.name })} onBack={onRan} onChoose={onEdit} />}
+      {(!missing || goesOnWith) && notStarted}
       {(needsStarter || mayNotRun?.canTakeOver) && (
         <Alert severity="info" action={<QuietButton changes size="small" onClick={onTakeOver}>{t('automations.page.takeOver')}</QuietButton>}>
           {t(needsStarter ? 'automations.page.needsStarter' : 'automations.page.needsOther')}

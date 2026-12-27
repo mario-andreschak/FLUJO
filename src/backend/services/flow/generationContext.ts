@@ -18,6 +18,7 @@ import { Flow } from '@/shared/types/flow';
 import { TOOL_RESULT_BYTES_PER_TOKEN, toolResultContextWindow } from '@/shared/toolResultLimit';
 import { shortenToFit } from '@/shared/utils/shortenToFit';
 import { flowsMeantBy } from '@/shared/types/flow/apiName';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { flowService } from '@/backend/services/flow';
@@ -144,7 +145,7 @@ export async function gatherGenerationContext(contextWindow?: number): Promise<G
   } catch (error) {
     log.warn('Could not load flows for the authoring context', error);
   }
-  const blockFlows: BuildingBlockFlow[] = flows.map((f) => ({
+  const blockFlows: BuildingBlockFlow[] = agentsToChoose(flows).map((f) => ({
     id: f.id,
     name: f.name,
     ...(f.apiName ? { apiName: f.apiName } : {}),

@@ -58,7 +58,6 @@ import { restsUntilLater, type PlannedExecution, type TriggerConfig } from '@/sh
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { callsGoInACircle, CIRCLE_MESSAGE } from '@/backend/execution/flow/flowCallChain';
 import { randomUUID } from 'node:crypto';
-import omit from 'lodash/omit';
 import partition from 'lodash/partition';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
@@ -67,6 +66,8 @@ import { runOfOwnerScope } from './ownerScope';
 import { choicesOfChat, type ChosenForAutomation } from '@/backend/services/scheduler/choicesOfAutomation';
 import { inFolderOfAsker } from '@/backend/services/projects/chatFolder';
 import { chatOfPerson, zoneOfPerson } from '@/backend/services/scheduler/personOfChat';
+import { concernsAgentWithMemory, ownAgentsMeantBy, type OwnAgent } from '@/backend/services/scheduler/wholeAgent';
+import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { toolCallInFlightOf, withToolCallOfRun } from './toolCallsInFlight';
 import { whyAgentCannotRun } from '@/backend/services/flow/appsAgentsNeed';
 import { compileSpec } from '@/backend/services/flow/compileFlow';
@@ -163,7 +164,7 @@ const MCP_SERVER_STATUSES = [
 const MCP_TRANSPORTS = ['stdio', 'websocket', 'sse', 'streamable'] as const;
 const PLANNED_EXECUTION_STATES = ['enabled', 'disabled', 'running', 'attention'] as const;
 const CRON_FORMS = 'Besides the usual five fields: "0 9 * * 1,4" several weekdays, "0 9 L * *" the last day of the month, "0 9 * * 1#1" the first Monday, "0 9 * * 5#L" the last Friday, "0 9 24 12 *" once a year, and a local time such as "2027-01-04T15:00:00" for once and never again.';
-const TRIGGER_FIELDS = 'The whole start as one of: {"type":"schedule","cron","timezone","everyWeeks":{"count":2,"from":"2027-01-04"}} (everyWeeks only for every other week; "from" is a day in the first one), {"type":"file-watch","path","events":["add","change","unlink"]}, {"type":"url-watch","url","cron"}, {"type":"mcp-poll","serverName","toolName","args","cron","evaluate":{"mode":"on-change"}}, {"type":"mcp-event","serverName","eventName"}, {"type":"flow-event","source":{"flowId"} or {"executionId"},"on":["completed","error"]}, {"type":"webhook"}.';
+const TRIGGER_FIELDS = 'The whole start as one of: {"type":"schedule","cron","timezone","everyWeeks":{"count":2,"from":"2027-01-04"}} (everyWeeks only for every other week; "from" is a day in the first one), {"type":"file-watch","path","events":["add","change","unlink"]}, {"type":"url-watch","url","cron"}, {"type":"mcp-poll","serverName","toolName","args","cron","evaluate":{"mode":"on-change"}}, {"type":"mcp-event","serverName","eventName"}, {"type":"flow-event","source":{"flowId"} (a flow or an agent with memory) or {"executionId"},"on":["completed","error"]}, {"type":"webhook"}.';
 const TRIGGER_TYPES = ['schedule', 'webhook', 'file-watch', 'mcp-poll', 'mcp-event', 'url-watch', 'flow-event'] as const;
 const RUN_STATUSES = ['completed', 'error', 'skipped', 'needs_approval', 'capped'] as const;
 
@@ -277,7 +278,8 @@ export function internalToolDefinitions(): Tool[] {
       description:
         'List all flows in this FLUJO instance with lightweight metadata only ' +
         '(id, name, description, node count) and no flow content. One with ' +
-        'innerPartOf is only a part of that agent with memory. Use this to ' +
+        'hasMemory is an agent with memory: planned executions can run it and ' +
+        'wait for it like a flow, and read_persona_composition shows what it is made of. Use this to ' +
         'enumerate flows cheaply. Use list_flow_building_blocks only when you ' +
         'need the full authoring catalog (models + servers + flows).',
       inputSchema: listInputSchema({
@@ -571,7 +573,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'create_planned_execution',
       description:
-        'Create a new planned execution: bind a flow to a trigger so it runs headlessly. Provide "name", an optional "flow" (a flow name or id; without it whoever answers in this chat does the work, with the instructions and apps of the chat; an agent with memory cannot get automations this way: the person makes one for it on the page Automations), an optional "prompt", optional "enabled" (default true), and EITHER a full "trigger" object OR a convenience "cron" (which creates a schedule trigger). It works in the folder of this chat, asks the person when this chat would, and its times are on the clock of the person. Flow-driven cadence is clamped to a minimum interval. A webhook trigger\'s secret token is minted server-side and never returned.',
+        'Create a new planned execution: bind a flow to a trigger so it runs headlessly. Provide "name", an optional "flow" (a flow name or id; without it whoever answers in this chat does the work, with the instructions and apps of the chat; an agent with memory works with its memory), an optional "prompt", optional "enabled" (default true), and EITHER a full "trigger" object OR a convenience "cron" (which creates a schedule trigger). It works in the folder of this chat, asks the person when this chat would, and its times are on the clock of the person. Flow-driven cadence is clamped to a minimum interval. A webhook trigger\'s secret token is minted server-side and never returned.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -684,15 +686,18 @@ async function requireFlow(ref: string, flows?: readonly Flow[]): Promise<Flow> 
   );
 }
 
-/** An agent that can work for an automation by itself. An inner part of an agent with memory would work without the memory. */
-async function requireOwnAgent(ref: string): Promise<Flow> {
+/** An agent that can work for an automation. An inner part of an agent with memory means that agent. */
+async function requireOwnAgent(ref: string): Promise<OwnAgent> {
+  const agent = theOneMeant(ref, await ownAgentsMeantBy(ref));
+  if (agent) return agent;
   const flow = await requireFlow(ref);
-  if (!flow.personaOwnership) return flow;
-  const { getPersona } = await import('@/backend/services/enduringAgents/store');
-  const owner = await getPersona(flow.personaOwnership.personaId);
-  throw new NotOneMeantError(
-    `"${flow.name}" is an inner part of the agent with memory "${owner?.name ?? flow.personaOwnership.personaId}" and would work without its memory. The person can choose that agent on the page Automations.`,
-  );
+  return { id: flow.id, name: flow.name, flow };
+}
+
+/** What an agent with memory does belongs to the person of this FLUJO, for an AI as for a browser. */
+async function assertMayUse(work: Partial<PlannedExecution>, isOwner: boolean): Promise<void> {
+  if (isOwner || !await concernsAgentWithMemory(work)) return;
+  throw new NotOneMeantError('Only the person this FLUJO belongs to can use an agent with memory in an automation, on the page Automations. Do not take another flow instead, it would work without the memory.');
 }
 
 async function executeFlow(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
@@ -1102,7 +1107,7 @@ async function discoverCapabilities(
   const skippedServers: Array<{ server: string; status: string }> = [];
 
   if (kinds.includes('flow')) {
-    const flows = await flowService.loadFlows();
+    const flows = agentsToChoose(await flowService.loadFlows());
     for (const flow of flows) {
       const relevance = score(flow.name, `${flow.name} ${flow.description ?? ''} ${flow.folder ?? ''}`);
       if (relevance < 0) continue;
@@ -1297,7 +1302,12 @@ async function setMcpServerEnabled(
   return textResult({ server, enabled });
 }
 
-async function listFlows(args: Record<string, unknown>): Promise<CallToolResult> {
+interface ListedFlow extends Pick<Flow, 'id' | 'name' | 'apiName' | 'description' | 'folder' | 'favorite' | 'createdAt' | 'updatedAt'> {
+  hasMemory?: true;
+  nodeCount?: number;
+}
+
+async function listFlows(args: Record<string, unknown>, isOwner: boolean): Promise<CallToolResult> {
   // Lightweight enumeration: reuses flowService.loadFlows() and returns the same
   // reduced per-flow metadata shape as list_flow_building_blocks' `flows` array
   // (id, name, truncated description, nodeCount) — never node/edge content or
@@ -1314,11 +1324,12 @@ async function listFlows(args: Record<string, unknown>): Promise<CallToolResult>
     const updatedBefore = optionalFiniteNumber(args, 'updatedBefore');
     const { listPersonas } = await import('@/backend/services/enduringAgents/store');
     const [flows, withMemory] = await Promise.all([flowService.loadFlows(), listPersonas()]);
-    const nameOfWhole = new Map(withMemory.map(({ id, name }) => [id, name]));
-    const flowList = flows.map((f) => ({
+    const wholeAgents = !isOwner ? [] : withMemory.map(({ id, name, mission, createdAt, updatedAt }): ListedFlow => ({
+      id, name, hasMemory: true, ...(mission ? { description: truncate(mission, MAX_FLOW_DESCRIPTION_CHARS) } : {}), createdAt, updatedAt,
+    }));
+    const flowList = [...wholeAgents, ...agentsToChoose(flows).map((f): ListedFlow => ({
       id: f.id,
       name: f.name,
-      ...(f.personaOwnership ? { innerPartOf: nameOfWhole.get(f.personaOwnership.personaId) ?? f.personaOwnership.personaId } : {}),
       ...(f.apiName ? { apiName: f.apiName } : {}),
       ...(f.description ? { description: truncate(f.description, MAX_FLOW_DESCRIPTION_CHARS) } : {}),
       nodeCount: f.nodes?.length ?? 0,
@@ -1326,7 +1337,7 @@ async function listFlows(args: Record<string, unknown>): Promise<CallToolResult>
       ...(f.favorite ? { favorite: true } : {}),
       ...(f.createdAt !== undefined ? { createdAt: f.createdAt } : {}),
       ...(f.updatedAt !== undefined ? { updatedAt: f.updatedAt } : {}),
-    })).filter((flow) => {
+    }))].filter((flow) => {
       const timestamp = flow.updatedAt ?? flow.createdAt ?? 0;
       return (!parsed.query || `${flow.id} ${flow.name} ${flow.apiName ?? ''} ${flow.description ?? ''} ${flow.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)) &&
         (folder === undefined || (flow.folder ?? '') === folder) &&
@@ -1341,8 +1352,8 @@ async function listFlows(args: Record<string, unknown>): Promise<CallToolResult>
         case 'name-desc': return b.name.localeCompare(a.name) || b.id.localeCompare(a.id);
         case 'updated-desc': return bTime - aTime || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
         case 'updated-asc': return aTime - bTime || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
-        case 'nodes-desc': return b.nodeCount - a.nodeCount || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
-        case 'nodes-asc': return a.nodeCount - b.nodeCount || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+        case 'nodes-desc': return (b.nodeCount ?? 0) - (a.nodeCount ?? 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+        case 'nodes-asc': return (a.nodeCount ?? 0) - (b.nodeCount ?? 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
         default: return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
       }
     });
@@ -1418,7 +1429,7 @@ async function listModels(args: Record<string, unknown>): Promise<CallToolResult
   return pagedCallToolResult(paginateList(safeModels, parsed));
 }
 
-async function listPlannedExecutions(args: Record<string, unknown>): Promise<CallToolResult> {
+async function listPlannedExecutions(args: Record<string, unknown>, isOwner: boolean): Promise<CallToolResult> {
   const parsed = parseListArgs(args, {
     allowed: ['states', 'triggerTypes', 'lastRunStatuses', 'flow', 'folder', 'armed'],
     sorts: PLANNED_EXECUTION_SORTS,
@@ -1430,16 +1441,15 @@ async function listPlannedExecutions(args: Record<string, unknown>): Promise<Cal
   const flowRef = optionalString(args, 'flow');
   const folder = optionalString(args, 'folder', { allowEmpty: true });
   const armed = optionalBoolean(args, 'armed');
-  const resolvedFlow = flowRef ? await resolveFlow(flowRef) : undefined;
-  const flowId = resolvedFlow?.id ?? flowRef;
+  const flowId = flowRef && (theOneMeant(flowRef, await ownAgentsMeantBy(flowRef))?.id ?? flowRef);
   let entries = await getSchedulerService().list();
   entries = entries.filter((entry) =>
-    !entry.execution.personaId &&
+    (isOwner || !entry.execution.personaId) &&
     (!parsed.query || matchesPlannedExecutionSearch(entry, parsed.query)) &&
     (!states || states.some((state) => matchesPlannedExecutionStatus(entry, state as PlannedExecutionFilter))) &&
     (!triggerTypes || triggerTypes.includes(entry.execution.trigger.type)) &&
     (!lastRunStatuses || (entry.lastRun && lastRunStatuses.includes(entry.lastRun.status))) &&
-    (flowId === undefined || entry.execution.flowId === flowId) &&
+    (flowId === undefined || workerIdOf(entry.execution) === flowId) &&
     (folder === undefined || (entry.execution.folder ?? '') === folder) &&
     (armed === undefined || Boolean(entry.status?.armed) === armed));
   entries = sortPlannedExecutions(entries, parsed.sort as PlannedExecutionSortOption);
@@ -1468,12 +1478,12 @@ async function listPlannedExecutions(args: Record<string, unknown>): Promise<Cal
   return pagedCallToolResult(paginateList(safeEntries, parsed));
 }
 
-async function runPlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
+async function runPlannedExecution(args: Record<string, unknown>, isOwner: boolean): Promise<CallToolResult> {
   const ref = String(args?.execution ?? args?.id ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "execution": a planned execution id or name (see list_planned_executions).' }, true);
   }
-  const target = await requirePlannedExecution(ref);
+  const target = await requirePlannedExecution(ref, isOwner);
   await assertBundledFlujoWorkloadEffectCurrent();
   const { record, queued, error } = await getSchedulerService().runNow(target.id);
   if (queued) {
@@ -1497,12 +1507,13 @@ async function runPlannedExecution(args: Record<string, unknown>): Promise<CallT
 }
 
 /** The planned execution with this id or name. Throws with a sentence that helps to name the right one. */
-async function requirePlannedExecution(ref: string): Promise<PlannedExecution> {
-  const [own, withMemory] = partition((await getSchedulerService().list()).map(({ execution }) => execution), ({ personaId }) => !personaId);
+async function requirePlannedExecution(ref: string, isOwner: boolean): Promise<PlannedExecution> {
+  const [own, withMemory] = partition((await getSchedulerService().list()).map(({ execution }) => execution), ({ personaId }) => isOwner || !personaId);
   const nameOf = ({ name }: PlannedExecution) => name;
   const target = theOneMeant(ref, meantBy(ref, own, nameOf));
   if (target) return target;
-  if (meantBy(ref, withMemory, nameOf).length) throw new NotOneMeantError('Persona planned executions require the trusted local control plane.');
+  const [ofMemory] = meantBy(ref, withMemory, nameOf);
+  if (ofMemory) await assertMayUse(ofMemory, isOwner);
   throw new NotOneMeantError(`No planned execution with id or name "${ref}".${closestNamesHint(ref, own.map(nameOf))} Use list_planned_executions to see them.`);
 }
 
@@ -1526,12 +1537,14 @@ function startsOf(execution: PlannedExecution): Record<string, unknown> {
  * secret token (or any other trigger detail) can never ride back into the
  * calling model's context.
  */
+const workerIdOf = ({ personaId, flowId }: PlannedExecution) => personaId ?? flowId;
+
 function redactExecution(execution: PlannedExecution): Record<string, unknown> {
   return {
     id: execution.id,
     name: execution.name,
     enabled: execution.enabled,
-    flowId: execution.flowId,
+    flowId: workerIdOf(execution),
     triggerType: execution.trigger?.type,
     ...startsOf(execution),
     ...(restsUntilLater(execution) ? { pausedUntil: execution.pausedUntil } : {}),
@@ -1594,26 +1607,27 @@ const staysOff = (agent: Flow, problem: string) =>
 const onClockOf = (trigger: TriggerConfig, zone: string | undefined): TriggerConfig =>
   triggerHasCron(trigger) && !trigger.timezone && zone ? { ...trigger, timezone: zone } : trigger;
 
-async function updatePlannedExecution(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
+async function updatePlannedExecution(args: Record<string, unknown>, ownerScope: string | undefined, isOwner: boolean): Promise<CallToolResult> {
   const ref = String(args?.execution ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "execution": a planned execution id or name (see list_planned_executions).' }, true);
   }
-  const target = await requirePlannedExecution(ref);
+  const target = await requirePlannedExecution(ref, isOwner);
 
   const patch: Partial<Omit<PlannedExecution, 'id' | 'createdAt' | 'updatedAt'>> = {};
   if (typeof args?.enabled === 'boolean') patch.enabled = args.enabled;
   if (typeof args?.prompt === 'string') patch.prompt = args.prompt;
   if (typeof args?.pausedUntil === 'string') patch.pausedUntil = args.pausedUntil || undefined;
 
+  let worker: Flow | undefined;
   const flowRef = String(args?.flowId ?? args?.flow ?? '').trim();
   if (flowRef) {
-    const flow = await requireOwnAgent(flowRef);
-    patch.flowId = flow.id;
-    patch.modelId = undefined;
+    const { id, flow } = await requireOwnAgent(flowRef);
+    Object.assign(patch, { flowId: id, modelId: undefined }, target.personaId && { personaId: undefined, behaviorSlotKey: undefined });
+    worker = flow;
   }
   const switchesOn = patch.enabled ?? (patch.flowId !== undefined && target.enabled);
-  const agent = switchesOn ? await flowService.getFlow(patch.flowId ?? target.flowId) : null;
+  const agent = switchesOn ? worker ?? await flowService.getFlow(target.flowId) : null;
   const problem = agent ? await whyAgentCannotRun(agent) : undefined;
   if (problem) patch.enabled = false;
 
@@ -1648,6 +1662,7 @@ async function updatePlannedExecution(args: Record<string, unknown>, ownerScope?
     return textResult({ error: 'Nothing to update. Provide at least one of: enabled, prompt, flowId, cron, trigger, pausedUntil.' }, true);
   }
 
+  await assertMayUse(patch, isOwner);
   await assertBundledFlujoWorkloadEffectCurrent();
   const result = await getSchedulerService().update(target.id, patch);
   if (result.error || !result.execution) {
@@ -1656,7 +1671,7 @@ async function updatePlannedExecution(args: Record<string, unknown>, ownerScope?
   return textResult({ updated: true, ...redactExecution(result.execution), ...(agent && problem ? { note: staysOff(agent, problem) } : {}) });
 }
 
-async function createPlannedExecution(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
+async function createPlannedExecution(args: Record<string, unknown>, ownerScope: string | undefined, isOwner: boolean): Promise<CallToolResult> {
   const name = String(args?.name ?? '').trim();
   if (!name) {
     return textResult({ error: 'Provide "name": a name for the planned execution.' }, true);
@@ -1664,16 +1679,14 @@ async function createPlannedExecution(args: Record<string, unknown>, ownerScope?
   const flowRef = String(args?.flow ?? args?.flowId ?? '').trim();
   const chat = await chatOfPerson(ownerScope);
   const fromChat = chat && await choicesOfChat(chat);
-  if (!flowRef && fromChat?.agentWithMemory) {
-    return textResult({ error: `Only the person can make an automation for an agent with memory. Tell them how: page Automations, "New automation", choose "${fromChat.agentWithMemory}" under "Who answers". Do not take another flow instead, it would work without the memory.` }, true);
-  }
   if (!flowRef && fromChat?.flowId === undefined) {
     return textResult({ error: 'Provide "flow": a flow name or id to run.' }, true);
   }
-  const flow = flowRef ? await requireOwnAgent(flowRef) : fromChat?.flowId ? await requireOwnAgent(fromChat.flowId) : undefined;
-  const whoAndWhere: ChosenForAutomation = flow && flow.id !== fromChat?.flowId
-    ? { flowId: flow.id, workFolder: fromChat?.workFolder, approvalPolicy: fromChat?.approvalPolicy }
-    : { ...omit(fromChat, 'agentWithMemory'), flowId: flow?.id ?? '' };
+  const worker = flowRef || fromChat?.flowId ? await requireOwnAgent(flowRef || fromChat!.flowId!) : undefined;
+  const flow = worker?.flow;
+  const whoAndWhere: ChosenForAutomation = worker && worker.id !== fromChat?.flowId
+    ? { flowId: worker.id, workFolder: fromChat?.workFolder, approvalPolicy: fromChat?.approvalPolicy }
+    : { ...fromChat, flowId: worker?.id ?? '' };
 
   let trigger: TriggerConfig;
   if (args?.trigger && typeof args.trigger === 'object' && !Array.isArray(args.trigger)) {
@@ -1700,6 +1713,7 @@ async function createPlannedExecution(args: Record<string, unknown>, ownerScope?
     prompt: typeof args?.prompt === 'string' ? args.prompt : '',
     trigger,
   };
+  await assertMayUse(input, isOwner);
   await assertBundledFlujoWorkloadEffectCurrent();
   const result = await getSchedulerService().create(input);
   if (result.error || !result.execution) {
@@ -1708,12 +1722,12 @@ async function createPlannedExecution(args: Record<string, unknown>, ownerScope?
   return textResult({ created: true, ...redactExecution(result.execution), ...(flow && problem ? { note: staysOff(flow, problem) } : {}) });
 }
 
-async function deletePlannedExecution(args: Record<string, unknown>): Promise<CallToolResult> {
+async function deletePlannedExecution(args: Record<string, unknown>, isOwner: boolean): Promise<CallToolResult> {
   const ref = String(args?.execution ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "execution": a planned execution id or name (see list_planned_executions).' }, true);
   }
-  const target = await requirePlannedExecution(ref);
+  const target = await requirePlannedExecution(ref, isOwner);
   await assertBundledFlujoWorkloadEffectCurrent();
   const result = await getSchedulerService().delete(target.id);
   if (!result.success) {
@@ -1722,9 +1736,9 @@ async function deletePlannedExecution(args: Record<string, unknown>): Promise<Ca
   return textResult({ deleted: true, id: target.id, name: target.name });
 }
 
-async function clearWaitingStarts(args: Record<string, unknown>): Promise<CallToolResult> {
+async function clearWaitingStarts(args: Record<string, unknown>, isOwner: boolean): Promise<CallToolResult> {
   const ref = String(args?.execution ?? '').trim();
-  const target = await requirePlannedExecution(ref);
+  const target = await requirePlannedExecution(ref, isOwner);
   await assertBundledFlujoWorkloadEffectCurrent();
   const cleared = await getSchedulerService().clearStarts(target.id);
   return textResult({ cleared: cleared?.cleared ?? 0, id: target.id, name: target.name });
@@ -2021,6 +2035,8 @@ export async function internalCallTool(
   source: ToolCallSource = 'host',
   ownerScope?: string,
   signal?: AbortSignal,
+  /** The call works for the person this FLUJO belongs to, not for somebody in the network. */
+  isOwner = false,
 ): Promise<CallToolResult> {
   try {
     if (isAuthoringTool(toolName)) {
@@ -2036,7 +2052,7 @@ export async function internalCallTool(
       case 'create_ticket_for_human':
         return await createTicketForHumanTool(args, source);
       case 'list_flows':
-        return await listFlows(args);
+        return await listFlows(args, isOwner);
       case 'discover_capabilities':
         return await discoverCapabilities(service, args, source);
       case 'execute_flow':
@@ -2070,17 +2086,17 @@ export async function internalCallTool(
       case 'list_models':
         return await listModels(args);
       case 'list_planned_executions':
-        return await listPlannedExecutions(args);
+        return await listPlannedExecutions(args, isOwner);
       case 'run_planned_execution':
-        return await runPlannedExecution(args);
+        return await runPlannedExecution(args, isOwner);
       case 'update_planned_execution':
-        return await updatePlannedExecution(args, ownerScope);
+        return await updatePlannedExecution(args, ownerScope, isOwner);
       case 'create_planned_execution':
-        return await createPlannedExecution(args, ownerScope);
+        return await createPlannedExecution(args, ownerScope, isOwner);
       case 'delete_planned_execution':
-        return await deletePlannedExecution(args);
+        return await deletePlannedExecution(args, isOwner);
       case 'clear_waiting_starts':
-        return await clearWaitingStarts(args);
+        return await clearWaitingStarts(args, isOwner);
       case 'list_conversations':
         return await listConversations(args);
       case 'read_conversation':

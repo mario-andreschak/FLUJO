@@ -62,6 +62,10 @@ export const aiModelsMessageRows = {
     'Runs on this computer, costs nothing', 'Funciona en este equipo, no cuesta nada', 'Läuft auf diesem Computer, kostet nichts',
     'Tourne sur cet ordinateur, ne coûte rien', 'Gira su questo computer, non costa nulla', 'Roda neste computador, não custa nada', '在这台电脑上运行，不花钱',
   ],
+  'aiModels.line.cloud': [
+    'Answers on the internet at {name}, through Ollama', 'Responde en internet, en {name}, a través de Ollama', 'Antwortet im Internet bei {name}, über Ollama',
+    'Répond sur internet chez {name}, par Ollama', 'Risponde su internet presso {name}, tramite Ollama', 'Responde na internet em {name}, pelo Ollama', '通过 Ollama 由互联网上的 {name} 回答',
+  ],
   'aiModels.line.machine': ['Runs on “{name}”', 'Funciona en «{name}»', 'Läuft auf „{name}“', 'Tourne sur « {name} »', 'Gira su «{name}»', 'Roda em “{name}”', '在“{name}”上运行'],
   'aiModels.line.there.claude': ['With your Claude plan on “{name}”', 'Con tu plan de Claude en «{name}»', 'Mit deinem Claude-Tarif auf „{name}“', 'Avec votre abonnement Claude sur « {name} »', 'Con il tuo piano Claude su «{name}»', 'Com seu plano Claude em “{name}”', '使用“{name}”上的 Claude 套餐'],
   'aiModels.line.there.chatgpt': ['With your ChatGPT plan on “{name}”', 'Con tu plan de ChatGPT en «{name}»', 'Mit deinem ChatGPT-Tarif auf „{name}“', 'Avec votre abonnement ChatGPT sur « {name} »', 'Con il tuo piano ChatGPT su «{name}»', 'Com seu plano ChatGPT em “{name}”', '使用“{name}”上的 ChatGPT 套餐'],
@@ -229,6 +233,9 @@ export const aiModelsMessageRows = {
     'O serviço cobra pelo que você usa.', '该服务按用量收费。',
   ],
   'aiModels.cost.here': ['Costs nothing.', 'No cuesta nada.', 'Kostet nichts.', 'Ne coûte rien.', 'Non costa nulla.', 'Não custa nada.', '不花钱。'],
+  'aiModels.cost.cloud': [
+    'It uses your Ollama account.', 'Usa tu cuenta de Ollama.', 'Sie nutzt dein Ollama-Konto.', 'Elle utilise votre compte Ollama.', 'Usa il tuo account Ollama.', 'Usa sua conta do Ollama.', '它使用你的 Ollama 账户。',
+  ],
   'aiModels.cost.ownServer': [
     'Whoever runs that server pays for it.', 'Lo paga quien tiene ese servidor.', 'Wer den Server betreibt, bezahlt sie.', 'C’est celui qui fait tourner ce serveur qui la paie.', 'La paga chi gestisce quel server.',
     'Quem mantém o servidor paga por ela.', '由运行该服务器的一方支付。',
