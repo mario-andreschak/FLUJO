@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { fetchModelsFromProvider } from '@/backend/services/model/provider';
-import { listAis, WHOLE_CONTEXT, withWholeContext } from '@/backend/services/ollama';
+import { listAis, WHOLE_CONTEXT, withWholeContext, type RoomForAis } from '@/backend/services/ollama';
 
 /** As Ollama 0.40 answers: what it only passes on names the address behind it, here with and without "cloud" in the name. */
 const cloud = 'https://ollama.com:443';
@@ -60,6 +60,44 @@ test('a model starts with the whole context from then on', async () => {
     { model: 'big:latest-flujo', from: 'big:latest', parameters: { num_ctx: WHOLE_CONTEXT }, stream: false },
   ]);
   expect(WHOLE_CONTEXT).toBeGreaterThanOrEqual(200_000);
+});
+
+describe('how much it is told to hold', () => {
+  const GB = 1e9;
+  const build = { 'made-up.block_count': 50, 'made-up.attention.head_count': 32, 'made-up.attention.head_count_kv': 2, 'made-up.attention.key_length': 128 };
+  const perToken = 50 * 2 * 128 * 4;
+  const holding = async (longest: number, room?: RoomForAis, info: Record<string, number> = build) => {
+    const answer = global.fetch;
+    global.fetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/tags') return Response.json({ models: [{ name: 'big:latest', size: 20 * GB }] });
+      if (path === '/api/show') return Response.json({ model_info: { 'made-up.context_length': longest, ...info } });
+      return answer(input, init);
+    }) as typeof fetch;
+    const { contextWindow } = await withWholeContext(address, 'big', room);
+    expect(created).toEqual([expect.objectContaining({ from: 'big', parameters: { num_ctx: contextWindow } })]);
+    return contextWindow;
+  };
+
+  test('all it can hold, when the memory has room for that', async () => {
+    expect(await holding(1_048_576, { bytes: 96 * GB, quickBytes: 0 })).toBe(1_048_576);
+  });
+
+  test('as much as the memory has room for', async () => {
+    expect(await holding(1_048_576, { bytes: 48 * GB, quickBytes: 0 })).toBe(Math.floor(28 * GB / perToken));
+  });
+
+  test('no more than the graphics card has room for, when it fits there', async () => {
+    expect(await holding(1_048_576, { bytes: 96 * GB, quickBytes: 32 * GB })).toBe(Math.floor(12 * GB / perToken));
+  });
+
+  test.each([
+    ['when the memory is small', { bytes: 24 * GB, quickBytes: 0 }, build],
+    ['when Ollama runs on another computer', undefined, build],
+    ['when Ollama does not say how it is built', { bytes: 96 * GB, quickBytes: 0 }, {}],
+  ])('never less than 200,000 tokens, %s', async (_when, room, info) => {
+    expect(await holding(1_048_576, room, info as Record<string, number>)).toBe(WHOLE_CONTEXT);
+  });
 });
 
 test('a model that holds less is never started with a context it does not have', async () => {

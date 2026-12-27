@@ -73,8 +73,29 @@ export const WHOLE_CONTEXT = 200_000;
 export const hostBehind = ({ name, remote_host: address }: OllamaTag): string | undefined =>
   passedOnTo({ name, passedOnTo: address && (URL.canParse(address) ? new URL(address).hostname : address) });
 
-/** What Ollama says about one of its models, and how many tokens it can hold at most. */
-async function describe(url: string, model: string): Promise<{ longest: number; passedOnTo?: string }> {
+/** The memory an AI may take, and the part of it that makes it answer quickly. */
+export interface RoomForAis { bytes: number; quickBytes: number }
+
+interface ModelInfo {
+  /** The tokens it can hold at most. */
+  longest: number;
+  /** What a model keeps in memory for each token. Nothing when Ollama does not say how it is built. */
+  bytesPerToken?: number;
+  passedOnTo?: string;
+}
+
+/** Layers x key/value heads x head size x 4 bytes. A layer that looks back only a little counts as a whole one, so this is never too low. */
+function bytesPerToken(info: (name: string) => unknown): number | undefined {
+  const layers = info('block_count');
+  const heads = info('attention.head_count');
+  const kvHeads = info('attention.head_count_kv') ?? heads;
+  const headSize = info('attention.key_length') ?? Number(info('embedding_length')) / Number(heads);
+  const bytes = 4 * Number(layers) * Number(kvHeads) * Number(headSize);
+  return bytes > 0 && Number.isFinite(bytes) ? bytes : undefined;
+}
+
+/** What Ollama says about one of its models. */
+async function describe(url: string, model: string): Promise<ModelInfo> {
   const res = await fetch(`${url}/api/show`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -82,8 +103,17 @@ async function describe(url: string, model: string): Promise<{ longest: number; 
   });
   if (!res.ok) throw new Error(`Ollama could not describe "${model}" (HTTP ${res.status})`);
   const { model_info, remote_host } = (await res.json()) as { model_info?: Record<string, unknown>; remote_host?: string };
-  const length = Object.entries(model_info ?? {}).find(([key]) => key.endsWith('.context_length'))?.[1];
-  return { longest: typeof length === 'number' ? length : 0, passedOnTo: hostBehind({ name: model, remote_host }) };
+  const info = (name: string) => Object.entries(model_info ?? {}).find(([key]) => key.endsWith(`.${name}`))?.[1];
+  const length = info('context_length');
+  return { longest: typeof length === 'number' ? length : 0, bytesPerToken: bytesPerToken(info), passedOnTo: hostBehind({ name: model, remote_host }) };
+}
+
+/** As many tokens as fit into the memory, but not so many that a quick AI becomes a slow one. Never fewer than FLUJO needs. */
+function tokensThatFit({ longest, bytesPerToken: each }: ModelInfo, modelBytes: number | undefined, room: RoomForAis | undefined): number {
+  if (!room || !each || !modelBytes) return WHOLE_CONTEXT;
+  const isQuick = modelBytes + WHOLE_CONTEXT * each <= room.quickBytes;
+  const fitting = Math.floor(((isQuick ? room.quickBytes : room.bytes) - modelBytes) / each);
+  return Math.min(longest, Math.max(WHOLE_CONTEXT, fitting));
 }
 
 const WHOLE_CONTEXT_COPY = '-flujo';
@@ -103,22 +133,25 @@ export async function listAis(url: string): Promise<Pick<LocalAiCapability, 'ins
 
 /**
  * Ollama starts a model with a few thousand tokens whatever it can hold, and a chat request cannot change that. So the
- * model gets a second name with the whole context as its setting. It shares its files with the first one. A model that
- * answers somewhere else has its whole context there.
+ * model gets a second name with its context as its setting: what it can hold and the memory has room for. It shares its
+ * files with the first one. A model that answers somewhere else has its whole context there.
  */
-export async function withWholeContext(url: string, model: string): Promise<{ model: string; contextWindow: number; passedOnTo?: string }> {
-  const { longest, passedOnTo: host } = await describe(url, model);
+export async function withWholeContext(url: string, model: string, room?: RoomForAis): Promise<{ model: string; contextWindow: number; passedOnTo?: string }> {
+  const info = await describe(url, model);
+  const { longest, passedOnTo: host } = info;
   if (longest < WHOLE_CONTEXT) throw new Error(`"${model}" cannot hold ${WHOLE_CONTEXT} tokens`);
   if (host) return { model, contextWindow: longest, passedOnTo: host };
-  const name = `${model}${model.includes(':') ? '' : ':latest'}${WHOLE_CONTEXT_COPY}`;
+  const tag = `${model}${model.includes(':') ? '' : ':latest'}`;
+  const name = `${tag}${WHOLE_CONTEXT_COPY}`;
+  const contextWindow = tokensThatFit(info, (await listTags(url)).find(known => known.name === tag)?.size, room);
   const res = await fetch(`${url}/api/create`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: name, from: model, parameters: { num_ctx: WHOLE_CONTEXT }, stream: false }),
+    body: JSON.stringify({ model: name, from: model, parameters: { num_ctx: contextWindow }, stream: false }),
   });
   if (!res.ok) throw new Error(`Ollama could not prepare "${model}" (HTTP ${res.status})`);
   await res.text();
-  return { model: name, contextWindow: WHOLE_CONTEXT };
+  return { model: name, contextWindow };
 }
 
 /**

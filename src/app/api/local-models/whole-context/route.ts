@@ -2,8 +2,10 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { findOllama, withWholeContext } from '@/backend/services/ollama';
+import { roomForAis } from '@/backend/services/ollama/capability';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { isOnThisComputer } from '@/utils/paths';
 
 const log = createLogger('app/api/local-models/whole-context/route');
 
@@ -27,7 +29,7 @@ async function POST_handler(request: NextRequest) {
   }
   try {
     const url = await findOllama();
-    return NextResponse.json({ ...await withWholeContext(url, model), url });
+    return NextResponse.json({ ...await withWholeContext(url, model, isOnThisComputer(url) ? await roomForAis() : undefined), url });
   } catch (error) {
     log.warn('A local model could not be prepared', error);
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
