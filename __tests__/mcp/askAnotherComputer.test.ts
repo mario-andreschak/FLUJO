@@ -40,3 +40,9 @@ it('leaves a tool at work alone, however long it takes', async () => {
   await called;
   expect(answers).not.toHaveBeenCalled();
 });
+
+it.each(['initialize', 'tools/call'])('says of an app that is switched off there that it is, not that its address is wrong: %s', async (method) => {
+  const asked = ask(method);
+  answer(Response.json({ error: "MCP server 'notes' is not found or not exposed." }, { status: 404 }));
+  await expect(asked).rejects.toMatchObject({ problem: { code: 'APP_OFF_THERE' }, message: 'This app is switched off there, or it is no longer there.' });
+});
