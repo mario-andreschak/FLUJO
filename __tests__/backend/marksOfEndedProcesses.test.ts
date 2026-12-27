@@ -42,6 +42,63 @@ it('opens the workspace folders although an ended start left its mark', async ()
   }
 });
 
+it('keeps the same workspace migration lock directory while its owner mark is still being published', async () => {
+  const lock = path.join(getWorkspacesDir(), '.workspace-layout.lock');
+  const owner = path.join(lock, 'pid');
+  await fs.mkdir(lock, { recursive: true });
+  const before = await fs.lstat(lock);
+  const self = await getRuntimeProcessIdentity();
+  const readFile = fs.readFile.bind(fs);
+  const ownerRead = Promise.withResolvers<void>();
+  const readOwner = Promise.withResolvers<void>();
+  const ownerReadFinished = Promise.withResolvers<void>();
+  let firstRead = true;
+  const reading = jest.spyOn(fs, 'readFile').mockImplementation((async (file, ...rest: []) => {
+    if (String(file) === owner && firstRead) {
+      firstRead = false;
+      ownerRead.resolve();
+      await readOwner.promise;
+      try {
+        return await readFile(file, ...rest);
+      } finally {
+        ownerReadFinished.resolve();
+      }
+    }
+    return readFile(file, ...rest);
+  }) as typeof fs.readFile);
+
+  _resetWorkspaceMigrationState();
+  const migration = migrateWorkspaceLayout();
+  await ownerRead.promise;
+  const during = await fs.lstat(lock);
+  const sameDirectory = during.dev === before.dev && during.ino === before.ino;
+  await fs.writeFile(owner, `${self.pid}\n${JSON.stringify(self)}`);
+  readOwner.resolve();
+  await ownerReadFinished.promise;
+  await fs.rm(lock, { recursive: true, force: true });
+  await migration;
+  reading.mockRestore();
+  expect(sameDirectory).toBe(true);
+});
+
+it.each([
+  ['before it wrote its name', undefined, -60_000],
+  ['while it wrote its name', '', -60_000],
+  ['with the power, so its name is only zeros', '\0\0\0\0', -60_000],
+  ['before the clock was set back', undefined, 3_600_000],
+])('opens the workspace folders although a start ended %s', async (_when, name, age) => {
+  const lock = path.join(getWorkspacesDir(), '.workspace-layout.lock');
+  await fs.mkdir(lock, { recursive: true });
+  if (name !== undefined) await fs.writeFile(path.join(lock, 'pid'), name);
+  const then = new Date(Date.now() + age);
+  await fs.utimes(lock, then, then);
+
+  _resetWorkspaceMigrationState();
+  await migrateWorkspaceLayout();
+
+  await expect(fs.access(lock)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 it('goes on with a chat whose answer was cut by a hard end', async () => {
   for (const [name, mark] of Object.entries(await marks())) {
     const lease = path.join(getWorkspaceDataDir(), 'db', 'claude-sessions-v2', 'leases', `${sessionValueHash(name)}.lock`);

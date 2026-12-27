@@ -82,9 +82,15 @@ describe('deleting an agent with memory', () => {
     expect(await listTrash({ kind: 'persona-task', ownerId: personaId })).toHaveLength(1);
     await movePersonaToTrash(personaId);
 
-    expect(await listTrash({ kind: 'persona', now: Date.now() + TRASH_RETENTION_MS + 1 })).toEqual([]);
-    expect(await getPersonaDeletionTombstone(personaId)).toMatchObject({ status: 'completed' });
-    expect(await listMemoryItems(personaId)).toEqual([]);
+    const now = Date.now.bind(Date);
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + TRASH_RETENTION_MS + 1);
+    try {
+      expect(await listTrash({ kind: 'persona' })).toEqual([]);
+      expect(await getPersonaDeletionTombstone(personaId)).toMatchObject({ status: 'completed' });
+      expect(await listMemoryItems(personaId)).toEqual([]);
+    } finally {
+      clock.mockRestore();
+    }
     expect(await listTrash()).toEqual([]);
   }));
 

@@ -2,7 +2,7 @@ import { EventEmitter, once } from 'node:events';
 import type { SaveProblem, WaitingSave, WaitingSaveKind } from '@/shared/types/waitingSave';
 import { createLogger } from '@/utils/logger';
 import { diskErrorCode, isDiskFull, retryTransientFileOperation, TRANSIENT_FILE_ERROR_CODES } from '@/utils/transientFileRetry';
-import { workspaceCacheKey } from '@/utils/workspace';
+import { getCurrentWorkspace, isWorkspaceGone, workspaceCacheKey } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 
 const log = createLogger('utils/durableSave');
@@ -72,7 +72,7 @@ export function saveProblemOf(kind: WaitingSaveKind, id: string): SaveProblem | 
 /**
  * Tries a save again, with growing pauses, until the storage takes it, and shows it as waiting meanwhile. Any other
  * error is thrown at once. It can take as long as the storage is broken: never await it while holding a shared lock,
- * or where a person waits for Stop, Pause or Delete.
+ * or where a person waits for Stop, Pause or Delete. Once the workspace is removed for good, it is tried no more.
  */
 export async function saveUntilStored<T>(
   operation: () => T | Promise<T>,
@@ -80,13 +80,17 @@ export async function saveUntilStored<T>(
 ): Promise<T> {
   const entry = Symbol(options.id);
   const workspace = workspaceKey();
-  const pause = (delayMs: number) => new Promise<void>(resolve => {
-    const goOn = () => { clearTimeout(timer); options.signal?.removeEventListener('abort', goOn); resolve(); };
-    const timer = setTimeout(goOn, delayMs);
-    options.signal?.addEventListener('abort', goOn, { once: true });
-    const save = waiting.get(entry);
-    if (save) save.tryNow = goOn;
-  });
+  const folder = getCurrentWorkspace();
+  const pause = async (delayMs: number) => {
+    await new Promise<void>(resolve => {
+      const goOn = () => { clearTimeout(timer); options.signal?.removeEventListener('abort', goOn); resolve(); };
+      const timer = setTimeout(goOn, delayMs);
+      options.signal?.addEventListener('abort', goOn, { once: true });
+      const save = waiting.get(entry);
+      if (save) save.tryNow = goOn;
+    });
+    if (isWorkspaceGone(folder)) throw new Error('What waited for the storage is not saved: its workspace was removed for good.');
+  };
   try {
     return await retryTransientFileOperation(operation, {
       label: `${options.kind}-save`,
