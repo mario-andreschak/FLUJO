@@ -26,7 +26,7 @@ export interface HumanTaskSweepReport {
 
 /** Put a list entry right when its conversation no longer waits for that step. */
 async function repairEntry(entry: HumanTaskIndexEntry, now: Date): Promise<boolean> {
-  const state = await loadConversationState(entry.conversationId).catch(() => undefined);
+  const state = await loadConversationState(entry.conversationId, { throwOnReadError: true });
   if (isHumanTaskOpen(state, entry.requestId)) return false;
   const applied = state?.humanTaskLog?.find((record) => record.requestId === entry.requestId);
   await syncHumanTaskEntry(() => updateHumanTaskEntry(entry.requestId, applied
