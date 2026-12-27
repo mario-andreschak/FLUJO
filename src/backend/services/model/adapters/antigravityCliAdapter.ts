@@ -1,5 +1,5 @@
 import { isHandoffToolName } from '@/shared/utils/handoffNaming';
-import { refusalText } from '@/backend/services/approvals/refusalText';
+import { refusalText } from '@/shared/utils/refusalText';
 import { setTimeout as delay } from 'node:timers/promises';
 import OpenAI from 'openai';
 import type { Usage } from '@agentclientprotocol/sdk/unstable';

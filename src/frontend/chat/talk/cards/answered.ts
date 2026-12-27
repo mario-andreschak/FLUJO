@@ -1,4 +1,5 @@
 import { DECLINED_QUESTION_REPLY, LATE_QUESTION_REPLY, NEW_MESSAGE_REPLY, UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
+import { refusalIn } from '@/shared/utils/refusalText';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import {
   HUMAN_STEP_APPROVED_RESULT, HUMAN_STEP_MESSAGE_RESULT, HUMAN_STEP_REJECTED_RESULT, HUMAN_STEP_TIMED_OUT_RESULT, HUMAN_STEP_TOOL_NAME, type HumanField,
@@ -11,6 +12,8 @@ export interface Answered {
   kind: 'answer' | 'no-answer' | 'yes' | 'no' | 'message' | 'too-late' | 'nobody';
   /** What was asked, with what the person said to it. */
   said: Array<{ question: string; answer?: string | boolean }>;
+  /** What the AI is to do instead, as the person wrote it with their no. */
+  instead?: string;
 }
 
 function argumentsOf(step: TalkStep): Record<string, unknown> {
@@ -73,7 +76,8 @@ export function answeredOf(step: TalkStep): Answered | undefined {
       ? { kind: 'yes', said: [{ question }] }
       : { kind: 'answer', said: answersOfTask(result, question, fields) };
   }
-  if (result === HUMAN_STEP_REJECTED_RESULT) return { kind: 'no', said: asked };
+  const refusal = refusalIn(result);
+  if (refusal) return { kind: 'no', said: asked, instead: refusal.said };
   if (stepLineOf(step).key !== 'chat.step.askedYou') return undefined;
   const said = answersIn(result, questions);
   if (said.length) return { kind: 'answer', said };
