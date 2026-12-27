@@ -51,6 +51,7 @@ import { MASKED_API_KEY } from '@/shared/types/constants';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { canonicalRealpath } from '@/utils/realpath';
 import { runWithWorkspace } from '@/utils/workspace';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 import { _resetBashSessionsForTests, bashCallTool } from '../../mcp-servers/bash/src/tools';
 import { itWithRealShell } from '../helpers/childProcessCapability';
@@ -86,6 +87,18 @@ const promptOf = async (id: string) => (await flowService.getFlow(id))?.nodes.fi
 beforeEach(() => { mockEvents.length = 0; });
 
 describe('an agent', () => {
+  it('tells open pages when another machine makes a new change', inWorkspace(async () => {
+    await save(agent('a1', 'mine'));
+    const heard: string[] = [];
+    const stop = followWorkspaceChanges((topic) => { heard.push(topic); });
+    try {
+      await asStudio(() => save(agent('a1', 'theirs')));
+      expect(heard).toContain('fleet');
+    } finally {
+      stop();
+    }
+  }));
+
   it('keeps how it was before the first change through many changes, and goes back to it', inWorkspace(async () => {
     await save(agent('a1', 'mine'));
     await asStudio(() => save(agent('a1', 'theirs')));
