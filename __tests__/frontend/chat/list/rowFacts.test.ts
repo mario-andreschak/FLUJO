@@ -87,6 +87,21 @@ describe('what a row says', () => {
     expect(signOf(chat(more))).toBe(sign);
   });
 
+  it('asks about the action in plain words instead of naming the tool', () => {
+    expect(say({
+      waitingFor: 'approval',
+      waitingText: 'delete',
+      waitingAbout: { action: { key: 'chat.step.deletedFiles' } },
+    }, nothing, 'de')).toBe('Das löschen?');
+  });
+
+  it.each([
+    ['at work', { status: 'running', activity: { key: 'chat.step.usedInApp', values: { tool: 'note', app: 'filesystem · Laptop' }, startedAt: 1 } }],
+    ['waiting', { waitingFor: 'approval', waitingText: 'note', waitingAbout: { action: { key: 'chat.step.usedInApp', values: { tool: 'note', app: 'filesystem · Laptop' } } } }],
+  ] as Array<[string, Partial<ConversationListItem>]>)('names an app of another machine as the page Apps does, %s', (_when, row) => {
+    expect(say(row, nothing, 'de')).toContain('Dateien · Laptop');
+  });
+
   it('calls only a question a question where it stands without its row', () => {
     const words = i18n('en');
     const lastError = { message: 'Subflow node has no flow selected.', code: 'step-without-agent' };

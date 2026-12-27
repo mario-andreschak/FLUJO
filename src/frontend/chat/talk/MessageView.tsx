@@ -216,7 +216,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
         <div className={styles.below}>
           {isMine && <Versions messageId={message.id} />}
           {isMine && isUnanswered && <Versions messageId={message.id} areAnswers />}
-          {asked && <Versions messageId={asked} areAnswers />}
+          {asked && <Versions messageId={asked} areAnswers answer={message.id} />}
           {(isActive || menuAt || (asked && askingAgain === asked)) && (
             <>
               <MessageActions message={message} isMine={isMine} asked={asked} menuAt={menuAt} onMenu={setMenuAt} />

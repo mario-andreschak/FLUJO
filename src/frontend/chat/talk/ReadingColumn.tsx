@@ -21,7 +21,7 @@ import { spokeBeforeEach } from './speaker';
 import { daysBetween, firstNewMessage, newMessagesAfter, orderOf, shownMessages } from './talkMarks';
 import { openWithout } from './stepGroups';
 import { createTalkScroll, messageElement, type TalkScroll } from './talkScroll';
-import { idsAround, turnsOf } from './turns';
+import { answersOf, idsAround, turnsOf } from './turns';
 import { TurnView } from './TurnView';
 import { useTalkKeys } from './useTalkKeys';
 import type { ReadingColumnProps, TalkTurn } from './types';
@@ -61,6 +61,12 @@ function turnOfOwn(message: OwnMessage): TalkTurn {
   return turn;
 }
 
+/** Another chat knows only what was asked there: its answer is found once the messages are here. */
+function placeIn(turns: readonly TalkTurn[], { messageId, offset, isAnswer }: ReadingPlace): ReadingPlace {
+  const { parts = [] } = (isAnswer && turns.find(({ request }) => request?.id === messageId)) || {};
+  return { messageId: [...answersOf(parts)].at(-1) ?? messageId, offset };
+}
+
 /** The talk of one chat. The page gives every chat a column of its own with `key`. */
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
@@ -93,7 +99,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
     const found = firstNewMessage(loaded, lastVisit!);
     if (found !== undefined && !(found === null && isCatchingUp)) setFirstNew(found);
   }
-  const [firstPlace] = useState(isWaiting ? undefined : place);
+  const [firstPlace] = useState(() => isWaiting ? undefined : place && placeIn(loaded, place));
   const [isFollowing, setFollowing] = useState(true);
   const [lastSeen, setLastSeen] = useState(lastVisit?.messageId);
   const told = useRef<{ place?: ReadingPlace; seen?: string }>({ place: firstPlace, seen: lastVisit?.messageId });
@@ -190,7 +196,11 @@ export function ReadingColumn(props: ReadingColumnProps) {
 
   const talk = useMemo<TalkContextValue>(() => ({
     unfolded, shownWork, folder, helpers, editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper,
-    onOpenVersion, onAction,
+    onAction,
+    onOpenVersion(chat, messageId, answer) {
+      const from = answer && messageElement(content.current!, answer);
+      onOpenVersion?.(chat, messageId, from ? from.getBoundingClientRect().top - scroller.current!.getBoundingClientRect().top : undefined);
+    },
     onUnfold(ids, isOpen) {
       scroll.current?.hold();
       onUnfold(ids, isOpen);

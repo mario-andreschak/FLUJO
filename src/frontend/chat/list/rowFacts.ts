@@ -14,7 +14,7 @@ import {
   type MatterMachine,
   type TeamOfChat,
 } from '@/shared/types/chatPage';
-import { sayStep } from '@/shared/utils/stepLineOf';
+import { sayStep } from '@/frontend/utils/shippedApps';
 import { clock, sayAnswer, sayMachine, startOfDay, timeWords } from '../store/timeWords';
 
 type I18n = ReturnType<typeof useI18n>;

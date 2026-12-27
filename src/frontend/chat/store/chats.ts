@@ -343,8 +343,8 @@ export function createChats({
       if (chatId === core.openedChat()) cameWithMessage = true;
     },
     takePlaces(saved: readonly SavedPlace[]) {
-      for (const { chat, messageId, offset } of saved) {
-        if (!places.has(chat)) places.set(chat, { messageId, offset });
+      for (const { chat, ...place } of saved) {
+        if (!places.has(chat)) places.set(chat, place);
       }
     },
   };

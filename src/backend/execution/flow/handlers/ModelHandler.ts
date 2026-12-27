@@ -86,9 +86,9 @@ import { isStreamedAssistantProse, removeFailedStreamedAssistantProse } from './
 import { buildRunResourceMarkers, isContextOverflowError } from './contextWindowFit';
 import { extractProviderErrorDetails, shapeCompletionError } from './providerErrorShape';
 import type { GenerateCompletionOptions } from './modelCompletionContract';
-import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
 import { buildWireContext, letRequestGoFirst, prepareNextFold, withReply, type WireContextDeps, type WireContextStep } from '../context/wireContext';
+import { contextCompactionProgress, showContextSummaryAfterCompaction } from '../context/contextSummaryLine';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
@@ -347,8 +347,8 @@ export class ModelHandler {
       maxTokens: effectiveMaxTokens, nodeCompaction: { compactionMode, compactionKeepTokens },
       tools, modelCatalogAdmission: input.modelCatalogAdmission, durableContext, shouldAbort,
     };
-    const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages,
-      active => onSessionEvent(contextCompactionStatus(active)));
+    const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages, contextCompactionProgress(onSessionEvent));
+    showContextSummaryAfterCompaction(compaction, conversationId, nodeId, emit);
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
     });

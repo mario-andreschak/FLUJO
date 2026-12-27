@@ -446,6 +446,7 @@ describe('toApiMessages (provider boundary — OpenAI-spec fields only)', () => 
       toolFailed: true,
       executionOrigin: 'internal',
       changedFiles: [{ path: 'a.txt', status: 'M' }],
+      answerAgainFiles: [{ path: 'earlier.txt', status: 'M', call: 7 }],
       outOfContext: true,
     } as FlujoChatMessage;
     const messages = [sys('NODE', 'node-sys'), user('q', 'u1'), assistantWithBookkeeping, toolWithBookkeeping];

@@ -39,7 +39,12 @@ export function Suggestions({ id, options, marked, onMark }: SuggestionsProps) {
     for (const element of [box, box.parentElement!, page]) observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  useLayoutEffect(() => { list.current?.scrollIntoView({ block: 'nearest' }); }, [room, isBelow, options]);
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    const { top, bottom } = element.getBoundingClientRect();
+    if (top < 0 || bottom > window.innerHeight) element.scrollIntoView({ block: 'nearest' });
+  }, [room, isBelow, options]);
   return (
     <div ref={list} className={styles.suggestions} data-below={isBelow || undefined} style={{ '--room': room === undefined ? undefined : `${room}px` } as React.CSSProperties}>
       <OptionList id={id} label={t('chat.box.suggestions')} options={options} marked={marked} onMark={onMark} />

@@ -1,6 +1,7 @@
 import type { Person } from './accounts';
 import type { BroughtIn } from './broughtChats';
 import type { ChatRunStatus, ConversationListItem } from './chatPage';
+import type { ChangedFileInTalk } from './earlierFiles';
 import type { RecoveryRecord } from './execution/events';
 import type { FlowInvocationSource } from './execution/invocation';
 
@@ -33,6 +34,8 @@ export interface VersionOf {
   replaces: string;
   message?: string;
   again?: true;
+  /** Files changed by the answer that is being asked again. */
+  answerAgainFiles?: ChangedFileInTalk[];
 }
 
 export interface ConversationSummary {

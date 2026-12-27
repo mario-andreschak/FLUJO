@@ -90,6 +90,39 @@ describe('the activity list', () => {
     expect(eventLine(answered, 'Travel laptop', es, 'es', label)).toBe(es('fleet.activity.answersAgain', { name: 'Travel laptop' }));
   });
 
+  it.each([
+    ['en', 'Copied Writer to Travel laptop. Files could not be copied to Travel laptop.'],
+    ['es', 'Se copió Writer a Travel laptop. No se pudo copiar Files a Travel laptop.'],
+    ['de', 'Writer wurde auf Travel laptop kopiert. Files konnte nicht auf Travel laptop kopiert werden.'],
+    ['fr', 'Writer a été copié vers Travel laptop. Files n’a pas pu être copié vers Travel laptop.'],
+    ['it', 'Writer è stato copiato su Travel laptop. Non è stato possibile copiare Files su Travel laptop.'],
+    ['pt', 'Writer foi copiado para Travel laptop. Não foi possível copiar Files para Travel laptop.'],
+    ['zh-CN', '已将 Writer 复制到 Travel laptop。无法将 Files 复制到 Travel laptop。'],
+  ] as const)('names every copied item, its direction and a failure in %s', (locale, expected) => {
+    const copied = event({
+      kind: 'copy', toMachineId: IDS.laptop, text: 'Copied 1 of 2 items to Travel laptop.',
+      copy: {
+        direction: 'to',
+        items: [
+          { item: { kind: 'flow', id: 'writer' }, name: 'Writer', ok: true },
+          { item: { kind: 'mcp-server', id: 'files' }, name: 'Files', ok: false },
+        ],
+      },
+    } as Partial<FleetEvent>);
+    const t: Translator = (key, values) => translate(locale, key, values);
+    expect(eventLine(copied, 'Travel laptop', t, locale, label)).toBe(expected);
+  });
+
+  it('names a copied setting as its page does, not by its key', () => {
+    const copied = event({
+      kind: 'copy', toMachineId: IDS.laptop, text: 'Copied 1 item to Travel laptop.',
+      copy: { direction: 'to', items: [{ item: { kind: 'setting', id: 'speech_settings' }, name: 'speech_settings', ok: true }] },
+    } as Partial<FleetEvent>);
+    const line = eventLine(copied, 'Travel laptop', es, 'es', label);
+    expect(line).toContain('Travel laptop');
+    expect(line).not.toContain('speech_settings');
+  });
+
   it('says what an agent deleted on another machine', () => {
     const deleted = event({ kind: 'change', toMachineId: IDS.laptop, changed: { kind: 'model', what: 'deleted', name: 'My GPT' }, text: 'Deleted the AI model "My GPT" on Travel laptop.' });
     expect(eventLine(deleted, 'Travel laptop', es, 'es', label)).toBe('Eliminado en Travel laptop: Modelo de IA «My GPT»');

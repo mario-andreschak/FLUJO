@@ -433,6 +433,10 @@ interface RelayState {
   refused: Set<string>;
 }
 
+/** The clock of this relay differs from the one here. The machine behind it may say the same of its own. */
+const isClockOf = (relay: FleetLinkRecord, error: unknown): error is FleetError =>
+  error instanceof FleetError && error.problem.code === 'CLOCK_SKEW' && error.problem.saidBy === relay.machineId;
+
 /**
  * Other linked machines that keep an open line here and pass the call on to the target (down the target's line
  * there, or to an address of it they checked): they are awake and need no address check. The one that passed the
@@ -445,10 +449,16 @@ async function throughLineRelays(attempt: Attempt, relayed: string, state: Relay
   const links = (await readAllLinks()).filter(link => !link.revokedAt && link.machineId !== target && holding.has(link.machineId)
     && hasOpenInbox(link.machineId, { encrypted: secret }));
   for (const relay of relayOrder(attempt, links)) {
-    const answer = await downOpenLine(attempt, relay.machineId, relayed, `through ${linkName(relay)}'s open line`);
-    if (answer instanceof Response) return { response: answer, route: 'relay', relayVia: relay.machineId };
-    state.refused.add(relay.machineId);
-    noteRelayRefusal(attempt, relay, relayRefusalOf(answer, target));
+    try {
+      const answer = await downOpenLine(attempt, relay.machineId, relayed, `through ${linkName(relay)}'s open line`);
+      if (answer instanceof Response) return { response: answer, route: 'relay', relayVia: relay.machineId };
+      state.refused.add(relay.machineId);
+      noteRelayRefusal(attempt, relay, relayRefusalOf(answer, target));
+    } catch (error) {
+      if (!isClockOf(relay, error)) throw error;
+      state.refused.add(relay.machineId);
+      noteLinkProblem(relay, error.problem);
+    }
   }
   return null;
 }
@@ -475,6 +485,11 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
           state.refused.add(relay.machineId);
           noteRelayRefusal(attempt, relay, relayRefusalOf(error.problem, link.machineId));
         } else noteAddressFailed(relay.machineId, address, error.message);
+        continue;
+      }
+      if (isClockOf(relay, error)) {
+        state.refused.add(relay.machineId);
+        noteLinkProblem(relay, error.problem);
         continue;
       }
       const code = error instanceof FleetError ? error.problem.code : undefined;

@@ -587,9 +587,11 @@ export interface ModelEndEvent extends ExecutionEventBase {
   discard?: boolean;
 }
 /** The tool as its app calls it, and the app. `name` is what the AI calls it. */
-interface ToolOfApp {
+export interface ToolOfApp {
   tool?: string;
   app?: string;
+  /** The name the list of apps shows for the app, when that is another one than its key. */
+  appShownAs?: string;
 }
 export interface ToolCallEvent extends ExecutionEventBase, ToolOfApp {
   type: 'tool:call';

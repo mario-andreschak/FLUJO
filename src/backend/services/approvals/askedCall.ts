@@ -3,6 +3,7 @@ import { decodeToolName, offeredToolName, type ToolNameMap } from '@/backend/exe
 import { CALL_TOOL_TOOL_NAME } from '@/backend/execution/flow/toolLoading/deferredTools';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
+import { shownNameOf } from '@/backend/services/fleet/shownServerName';
 import { isAskedFlujoTool } from '@/shared/flujoTools';
 import type { ApprovalLevel, AskedCall, PermissionScope } from '@/shared/types/approval';
 import { askedAutomation } from './askedAutomation';
@@ -43,12 +44,13 @@ export async function askedAboutAction(
   const definition = permissions.length > 0 ? await definitionNow?.() : undefined;
   const { ask, question, isChanged, isDemanded } = await needsApproval(level, action, here, permissions, atLeast, definition);
   if (!ask && !isStepRule) return undefined;
+  const shownAs = app && await shownNameOf(app);
+  const called = { tool, ...(app ? { app } : {}), ...(shownAs !== app ? { appShownAs: shownAs } : {}) };
   const own = action.kind === 'flujo' && isAskedFlujoTool(tool) ? { own: tool, about: await nameOfThing(tool, action.args), ...await askedAutomation(tool, action.args) } : {};
-  if (!ask || !question) return { tool, app, reason: 'step', ...own };
+  if (!ask || !question) return { ...called, reason: 'step', ...own };
   const { reason, about, lost, lasting } = question;
   const asked: AskedCall = {
-    tool,
-    ...(app ? { app } : {}),
+    ...called,
     reason: isDemanded && reason === 'every' ? 'computer' : isChanged && definition ? 'changed' : reason,
     ...(about ? { about } : {}),
     ...(lost ? { lost } : {}),

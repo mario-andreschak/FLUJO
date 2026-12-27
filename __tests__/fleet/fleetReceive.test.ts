@@ -63,6 +63,7 @@ import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { receiveCopiedLogin } from '@/backend/services/fleet/loginRoaming';
 import { receiveItems } from '@/backend/services/fleet/receive';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
 
 const PEER = 'm_abcdefghijklmnopqrstuvwxyz';
 const principal = (...scopes: FleetScope[]) => ({ peerId: PEER, scopes });
@@ -109,12 +110,16 @@ describe('receiveItems', () => {
   });
 
   it('stores keys through this machine\'s own model store with "logins"', async () => {
+    const before = recentFleetEvents(500).length;
     const result = await receiveItems(principal('manage', 'logins'), {
       withSecrets: true,
       items: [transfer('model', 'haiku', { id: 'haiku', name: 'claude-haiku', displayName: 'Haiku', ApiKey: 'sk-plain' }, { carriesSecrets: true })],
     });
     expect(result.results[0]).toMatchObject({ ok: true, name: 'Haiku' });
     expect(modelService.addModel).toHaveBeenCalledWith(expect.objectContaining({ id: 'haiku', ApiKey: 'sk-plain' }), { withDeletedMembers: true });
+    expect(recentFleetEvents(500).slice(before)).toEqual([expect.objectContaining({
+      copy: { direction: 'from', items: [{ item: { kind: 'model', id: 'haiku' }, name: 'Haiku', ok: true }] },
+    })]);
   });
 
   it('refuses a key that arrives with a copy made without secrets', async () => {
@@ -203,6 +208,16 @@ describe('receiveItems', () => {
       ['claude:sub', true, 'This is your own Cla'],
       ['antigravity', false, 'LOGIN_NOT_COPYABLE'],
       ['p1', false, 'INVALID_REQUEST'],
+    ]);
+  });
+
+  it('says at once what each part of a copy brought, also when no further part comes', async () => {
+    const before = recentFleetEvents(500).length;
+    await receiveItems(principal('manage'), { items: [transfer('model', 'haiku', { id: 'haiku', name: 'claude-haiku', displayName: 'Haiku' })] });
+    await receiveItems(principal('manage'), { items: [transfer('persona', 'writer', { memory: 'broken' })] });
+    expect(recentFleetEvents(500).slice(before).map(({ copy }) => copy?.items)).toEqual([
+      [{ item: { kind: 'model', id: 'haiku' }, name: 'Haiku', ok: true }],
+      [expect.objectContaining({ item: { kind: 'persona', id: 'writer' }, ok: false })],
     ]);
   });
 

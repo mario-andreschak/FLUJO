@@ -5,11 +5,11 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type OpenAI from 'openai';
 import { refusalText } from '@/shared/utils/refusalText';
-import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
+import type { AskedCall, HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { CutOffCall } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
-import { toolAndAppOf } from '@/shared/utils/stepLineOf';
+import { innerCall, toolAndAppOf, type StepFacts } from '@/shared/utils/stepLineOf';
 import type { NodeRef } from '@/shared/types/execution/events';
 import type { QuestionSpec } from '@/backend/services/questionRegistry';
 import { createLogger } from '@/utils/logger';
@@ -319,9 +319,22 @@ export function hasResult(state: SharedState, toolCallId: string): boolean {
   return state.messages.some((message) => message.role === 'tool' && message.tool_call_id === toolCallId);
 }
 
+/** The call as its app made it. An AI may get a different name for it. */
+export function factsOfHeldCall(
+  state: Pick<SharedState, 'toolNameMap'> | undefined,
+  { asks, function: { name, arguments: args } }: HeldToolCall,
+): StepFacts {
+  const known = state?.toolNameMap?.[name];
+  const called = known?.tool ?? name;
+  const named = toolAndAppOf({ toolName: called });
+  const { tool, app, appShownAs }: Pick<AskedCall, 'tool' | 'app' | 'appShownAs'> = asks ?? { tool: named.tool, app: known?.server ?? named.app };
+  const given = tool === called ? args : innerCall({ toolName: called, arguments: args }).arguments;
+  return { toolName: tool, app, appShownAs, arguments: given };
+}
+
 /** The tool as its app calls it. An AI gets a name of its own for it. */
-export const plainToolName = (state: Pick<SharedState, 'toolNameMap'> | undefined, { asks, function: { name } }: HeldToolCall): string =>
-  asks?.tool ?? state?.toolNameMap?.[name]?.tool ?? toolAndAppOf({ toolName: name }).tool;
+export const plainToolName = (state: Pick<SharedState, 'toolNameMap'> | undefined, call: HeldToolCall): string =>
+  factsOfHeldCall(state, call).toolName;
 
 /** The result of an open call. One that had answered "still running" has its result already, so the AI hears of this one in a message. */
 export function giveOpenCall(

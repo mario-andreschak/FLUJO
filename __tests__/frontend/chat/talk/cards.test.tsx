@@ -9,6 +9,8 @@ import { withoutWayBack } from '@/shared/utils/changedFilesInTalk';
 import { refusalText } from '@/shared/utils/refusalText';
 import type { SecondOpinion } from '@/frontend/chat/api';
 import { chatService } from '@/frontend/services/chat';
+import type { Translator } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -23,8 +25,23 @@ import { standInSetup, type StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
 import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
 import { answers, asks, calls, results, says } from './talkFixtures';
+import { toolRequestOf, toolWithApp } from '@/frontend/chat/talk/cards/request';
 
 const mayRun = { kind: 'approval', text: 'bash__run', actions: ['approve', 'reject'] } satisfies Partial<Matter>;
+
+describe('the words for a tool request', () => {
+  it('uses the Apps page name and says what creating a folder does', () => {
+    const t: Translator = (key, values) => translate('de', key, values);
+    const call = { tool: 'create_directory', app: 'filesystem', arguments: '{"path":"new"}' };
+    expect(toolWithApp(call, t)).toBe('Dateien · create_directory');
+    expect(toolWithApp({ tool: 'read_file', app: 'filesystem · Laptop' }, t)).toBe('Dateien · Laptop · read_file');
+    expect(toolWithApp({ ...call, tool: 'filesystem__create_directory', app: undefined }, t)).toBe('Dateien · create_directory');
+    const request = toolRequestOf(call, t);
+    expect(t(request.key, request.values)).toBe('Diesen Ordner erstellen?');
+    const unknown = toolRequestOf({ tool: 'unpack', app: 'filesystem · Laptop' }, t);
+    expect(unknown.values).toMatchObject({ app: 'Dateien · Laptop' });
+  });
+});
 
 describe('what waits for the person', () => {
   it('takes one choice, or own words instead of it', async () => {
@@ -125,7 +142,7 @@ describe('what waits for the person', () => {
     expect(within(card).getByText('Who answers: Writer')).toBeTruthy();
     expect(card.textContent).not.toMatch(/planned_execution|\* \*|\{|flujo ·/);
     await click('Show details');
-    expect(within(card).getByText(`flujo · ${call.tool}`)).toBeTruthy();
+    expect(within(card).getByText(`FLUJO itself · ${call.tool}`)).toBeTruthy();
     expect(card.querySelector('pre')?.textContent).toContain('0 9 * * 1');
     await click('Yes');
     expect(given()).toEqual({ action: 'approve' });
@@ -342,7 +359,7 @@ describe('what waits for the person', () => {
     await wait();
     const card = screen.getByRole('region', { name: /^A step of this agent should call a helper/ });
     expect(within(card).getByRole('link', { name: 'Open the agent' }).getAttribute('href')).toBe('/flows?flow=a1&mode=edit&step=s1');
-    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['What happened', 'Try again']);
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
     expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
 
@@ -354,7 +371,7 @@ describe('what waits for the person', () => {
     const card = screen.getByRole('region', { name: 'The AI did not accept your sign-in' });
     expect(within(card).getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe('/models?edit=m%201&repair=key');
     expect(within(card).queryByText(/401 bad key/)).toBeNull();
-    await click('What happened');
+    await click('Details');
     expect(within(card).getByText(/401 bad key/)).toBeTruthy();
     const writeText = jest.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -375,7 +392,7 @@ describe('what waits for the person', () => {
     });
     const card = screen.getByRole('region', { name: title });
     expect(within(card).getByText('The page has no table')).toBeTruthy();
-    await click('What happened');
+    await click('Details');
     expect(within(card).getByText(/Reading the page/)).toBeTruthy();
   });
 
@@ -385,7 +402,7 @@ describe('what waits for the person', () => {
       options: { error: { message: 'raw words', code: 'HOST_ACCESS_REQUIRED', errorClass: 'authorization' } },
     });
     const card = screen.getByRole('region', { name: /^Only someone who may use the computer FLUJO runs on can do this/ });
-    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['What happened', 'Try again']);
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
     expect(within(card).queryByRole('link')).toBeNull();
     expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
@@ -683,6 +700,22 @@ describe('what is finished', () => {
     expect(onShow).toHaveBeenCalledWith({ kind: 'files' });
   });
 
+  it('says that an earlier answer left its files changed, and takes them back without asking', async () => {
+    const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValue({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }] });
+    const { server } = await openTalk([
+      asks('1', 'Try this again', { answerAgainFiles: [{ path: 'a.ts', file: '/work/a.ts', status: 'M', call: 7 }] }),
+      answers('2', 'A new answer'),
+    ]);
+    expect(screen.getByText('The files changed by the earlier answer are still changed.')).toBeTruthy();
+    await click('Undo');
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [7]);
+    server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [7], by: 9 });
+    await wait();
+    expect(screen.getByText('The files changed by the earlier answer were taken back.')).toBeTruthy();
+    await click('Redo');
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [9]);
+  });
+
   it('takes everything back that a turn changed, and that back in turn', async () => {
     const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValue({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }, { path: '/work/b.ts', shown: 'b.ts', outcome: 'stays' }] });
     const { server } = await openTalk([asks('1'), answers('2', 'Done', { changedFiles: ['a.ts', 'b.ts'].map((path, call) => ({ path, file: `/work/${path}`, status: 'M', call })) })]);
@@ -744,7 +777,7 @@ describe('what is finished', () => {
     expect(screen.getByText(/^Another program has a\.docx open/)).toBeTruthy();
     back.mockRejectedValueOnce(new Error('offline'));
     await click('Undo: a.docx');
-    await click('What happened');
+    await click('Details');
     expect(screen.getByText(/offline/)).toBeTruthy();
   });
 
@@ -768,8 +801,14 @@ describe('what is finished', () => {
       { ...says('user', '4', ''), role: 'system', setupChange: { answerer: { name: 'Gemini' }, folder: null, apps: ['Mail', 'Files'] } } as FlujoChatMessage,
     ]);
     expect(screen.getByText('From here on: Gemini answers · no folder · apps: Mail and Files')).toBeTruthy();
-    await click('Older messages were summarized for the AI');
+    await click('What came before is a summary for the AI from here on. You still see everything.');
     expect(screen.getByText('The shop has two servers.')).toBeTruthy();
+  });
+
+  it('shows an automatic summary as one quiet line that does not open', async () => {
+    await openTalk([{ ...answers('1', COMPACTION_SUMMARY_MARKER), contextSummary: { boundaryId: 'before-1' } } as FlujoChatMessage]);
+    const line = screen.getByText('What came before is a summary for the AI from here on. You still see everything.');
+    expect(line.closest('button')).toBeNull();
   });
 
   const run = (facts: Partial<WorkflowRunView>): WorkflowRunView => ({
@@ -966,13 +1005,13 @@ describe('work that ended before it was done', () => {
     expect(card.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
-  it.each(['interrupted', 'retryable_failure'] as const)('leads to the meeting when it ended, and says its reason under "What happened", also when it was %s', async (classification) => {
+  it.each(['interrupted', 'retryable_failure'] as const)('leads to the meeting when it ended, and says its reason under "Details", also when it was %s', async (classification) => {
     await openTalk(undefined, on => on.changeRow('chat', {
       source: 'meeting', status: 'error', lastError: { message: 'The plan has no goal.' }, recovery: { classification } as ConversationListItem['recovery'],
     }));
     const card = within(screen.getByRole('region', { name: 'The meeting could not go on' }));
     expect(card.getByText(/In the meeting you see what happened/)).toBeTruthy();
-    await click('What happened', card);
+    await click('Details', card);
     expect(card.getByText(/The plan has no goal\./)).toBeTruthy();
   });
 
@@ -987,7 +1026,7 @@ describe('work that ended before it was done', () => {
     expect(card.queryByRole('link', { name: 'Open the AI' })).toBeNull();
     expect(card.getByText(/^Laptop is 1 hour ahead of this computer\. Let both computers/)).toBeTruthy();
     expect(card.queryByText(/caller's time/)).toBeNull();
-    await click('What happened', card);
+    await click('Details', card);
     expect(card.getByText(/The caller's time was 12:00/)).toBeTruthy();
   });
 
@@ -1015,7 +1054,7 @@ describe('an AI that does not answer', () => {
     const line = screen.getByText(/The AI does not answer\. Next try: /).textContent!;
     expect(line.startsWith(begin)).toBe(true);
     expect(line).not.toContain('when it is back');
-    await click('What happened');
+    await click('Details');
     expect(screen.getByText('Overloaded')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Show Laptop' })).toBeTruthy();
   });
@@ -1027,7 +1066,7 @@ describe('an AI that does not answer', () => {
     server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: { message: 'Unknown test: sequence' } });
     await wait();
     expect(screen.getByText(/The AI does not answer\. Next try: /)).toBeTruthy();
-    await click('What happened');
+    await click('Details');
     expect(screen.getByText('Unknown test: sequence')).toBeTruthy();
     await click('Use another AI');
     server.event('chat', { type: 'model:start' });
@@ -1173,12 +1212,12 @@ describe('work that goes on step by step', () => {
       });
     });
     await wait();
-    const card = screen.getByRole('region', { name: 'Next, “Claude” uses bash · run' });
+    const card = screen.getByRole('region', { name: 'Next, “Claude” uses Commands · run' });
     expect(card.querySelector('pre')?.textContent).toBe('npm test');
     expect(within(card).getByRole('button', { name: 'Go on' })).toBeTruthy();
     await click('Next step');
     expect(step).toHaveBeenCalledWith('chat');
-    await click('What happened', within(card));
+    await click('Details', within(card));
     expect(within(card).getByRole('alert').textContent).toContain('It broke');
     await click('Next step');
     act(() => { server.event('chat', { type: 'run:paused', reason: 'debug', held: { does: 'answered', step: 'Check them' } }); });

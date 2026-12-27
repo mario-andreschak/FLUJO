@@ -163,8 +163,14 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   /** Shown only: the files the steps of this message changed. */
   changedFiles?: ChangedFileInTalk[];
 
+  /** Display-only: files that the earlier answer changed before the person asked for another answer. */
+  answerAgainFiles?: ChangedFileInTalk[];
+
   /** Saved chats only: the chat still shows this message, but the AI is no longer given it. */
   outOfContext?: true;
+
+  /** The place where earlier messages first became a summary for the AI. */
+  contextSummary?: { boundaryId: string };
 
   /** Display-only destination metadata for MCP calls, keyed by tool-call id. */
   mcpToolCalls?: Record<string, {
@@ -350,6 +356,8 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     kind: 'message' | 'completion' | 'voice' | 'asked' | 'opinion';
     /** The names of those who were `asked`. */
     asked?: string[];
+    /** What the person sees when the AI needs more words than the talk does. */
+    shown?: string;
   };
 
   /**

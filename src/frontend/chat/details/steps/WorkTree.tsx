@@ -3,7 +3,8 @@
 import { CutText, QuietButton, Raw } from '@/frontend/components/ui';
 import { WhatStepDid } from '@/frontend/components/WhatStepDid/WhatStepDid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
+import { sayStep } from '@/frontend/utils/shippedApps';
+import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { isHeldBeforeStep, withNames } from '../../store';
 import { useChatStore } from '../../store/react';
 import { useCostWords } from '../Cost';

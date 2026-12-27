@@ -30,7 +30,7 @@ export function HeldCard({ chatId, onShow }: {
   return (
     <AskCard
       tone="plain"
-      title={isNamed ? t(`chat.card.held.${held.does}`, { step: step ?? '', tool: call ? toolWithApp(call) : '' }) : t('chat.talk.state.test')}
+      title={isNamed ? t(`chat.card.held.${held.does}`, { step: step ?? '', tool: call ? toolWithApp(call, t) : '' }) : t('chat.talk.state.test')}
       why={t('chat.card.pausedHelp')}
       problem={problem}
       buttons={(
@@ -43,7 +43,7 @@ export function HeldCard({ chatId, onShow }: {
         </>
       )}
     >
-      {call && <RequestView id={`held:${chatId}`} request={toolRequestOf(call)} />}
+      {call && <RequestView id={`held:${chatId}`} request={toolRequestOf(call, t)} />}
     </AskCard>
   );
 }

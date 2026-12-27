@@ -71,6 +71,12 @@ test('every page stands in the one frame, with one title and one main part, and 
 test('Start and a chat are as high as their window, above the landscape too', async ({ page }) => {
   await open(page, '/');
   await expect(page.locator('html[data-living-scene="home"]')).toBeAttached();
+  await expect(page.locator('[data-needs-room]')).toBeVisible();
+  expect(await page.locator('main').evaluate(main => {
+    const own = main.getBoundingClientRect();
+    const available = main.parentElement.getBoundingClientRect();
+    return [Math.round(own.left - available.left), Math.round(available.right - own.right)];
+  })).toEqual([0, 0]);
   const heights = () => page.evaluate(() => [document.documentElement.scrollHeight, innerHeight]);
   const [ofStart, ofWindow] = await heights();
   expect(ofStart).toBe(ofWindow);

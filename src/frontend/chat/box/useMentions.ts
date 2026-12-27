@@ -22,6 +22,8 @@ export interface Mentionable {
   id: string;
   name: string;
   note?: string;
+  /** Words that find it but are not shown. */
+  search?: string;
   /** What the message says instead of the name. */
   words: string;
   /** The app it is, or is part of. An AI that is asked to use it must have it. */
@@ -44,9 +46,10 @@ const keyOf = (path: string) => /^[a-z]:/i.test(path) ? path.toLowerCase() : pat
 function fileAt(folder: string | undefined, path: string, end = ''): Mentionable {
   const whole = plain(path);
   const root = folder && plain(folder).replace(/\/*$/, '/');
-  const shown = `${root && keyOf(whole).startsWith(keyOf(root)) ? whole.slice(root.length) : whole}${end}`;
-  const [name] = /[^/]*\/?$/.exec(shown)!;
-  return { kind: 'file', id: keyOf(whole), name, note: shown, words: `\`${shown}\`` };
+  const relative = `${root && keyOf(whole).startsWith(keyOf(root)) ? whole.slice(root.length) : whole}${end}`;
+  const [name] = /[^/]*\/?$/.exec(relative)!;
+  const shown = folder ? relative : name;
+  return { kind: 'file', id: keyOf(whole), name, ...(shown === name ? {} : { note: shown }), search: whole, words: `\`${shown}\`` };
 }
 
 /** What an app read from a file of this computer is that file. */
@@ -86,7 +89,9 @@ const knownIn = (chatId: string | undefined, folder: string | undefined): Look =
       const file = kind === 'resource' ? fileOfResource(id) : undefined;
       if (file !== undefined) return { ...fileAt(folder, file), app: { server: app } };
       return {
-        kind, id: `${app}:${id}`, name, note: [shownServerName(apps, app), about].filter(Boolean).join(' · '),
+        kind, id: `${app}:${id}`, name,
+        note: [shownServerName(apps, app), ...(kind === 'tool' ? [] : [about])].filter(Boolean).join(' · '),
+        ...(kind === 'tool' && about ? { search: about } : {}),
         words: wordsForAddress(name, withWorkspaceUrl(magicLinkPath({ kind: 'mcp-server', id: app, extra: { [kind]: id } }))),
         app: { server: app, ...(kind === 'tool' ? { tool: id } : {}) },
       };
@@ -137,7 +142,7 @@ function closest(typed: string, items: readonly Mentionable[]): Mentionable[] {
   const fitOf = fitTo(typed);
   const fits = items.flatMap(item => {
     const isFile = item.kind === 'file';
-    const fit = fitOf(isPath && isFile ? item.note! : item.name, item.note);
+    const fit = fitOf(isPath && isFile ? (item.search ?? item.note ?? item.name) : item.name, [item.note, item.search].filter(Boolean).join(' '));
     return fit === undefined ? [] : [{ item, fit, isFile, length: isFile ? item.name.length : 0 }];
   });
   return orderBy(fits, ['fit', 'isFile', 'length'], ['asc', 'desc', 'asc']).map(({ item }) => item);

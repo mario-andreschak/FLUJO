@@ -9,6 +9,7 @@ import { createChat } from '@/backend/execution/flow/chatSetup/createChat';
 import { chatsInList, rowMaker } from '@/backend/execution/flow/conversationList';
 import { loadConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { appendAsOne } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { saveBetweenRuns } from '@/backend/execution/flow/conversationChange';
 import { closeConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
@@ -122,6 +123,33 @@ it('counts the answers of a message that was asked again apart from its versions
   await chats.ask('pie-d', 'Bake bread');
   expect(await chatsWith(answersToMessage, 'pie-c', 'Bake a cake')).toEqual([]);
   expect(await chatsWith(versionsOfMessage, 'pie-d', 'Bake bread')).toEqual(['pie-b', 'pie-c', 'pie-d']);
+});
+
+it('carries the files of the earlier answer into the new answer when the same question is asked again', async () => {
+  await begin('answer-files', 'Change a file');
+  await appendAsOne((await loadConversationState('answer-files'))!, [{
+    type: 'files:changed', files: [{ path: 'a.ts', file: '/work/a.ts', status: 'M', call: 7 }],
+  }]);
+  const body = { messageId: await messageIn('answer-files', 'Change a file'), corrects: true, again: true, id: 'answer-files-b' };
+  expect((await FORK(makeLocalRequest({ body }), at('answer-files'))).status).toBe(201);
+  await chats.ask('answer-files-b', 'Change a file');
+
+  const repeated = (await loadConversationState('answer-files-b'))!.messages.find(message => message.content === 'Change a file')!;
+  const file = { path: 'a.ts', file: '/work/a.ts', status: 'M' };
+  expect(repeated.answerAgainFiles).toEqual([{ ...file, call: 7 }]);
+
+  const offered = async (chat: string) => (await chats.read(chat)).messages.find(({ content }) => content === 'Change a file')!;
+  const next = { messageId: await messageIn('answer-files-b', 'Change a file'), corrects: true, again: true, id: 'answer-files-c' };
+  expect((await FORK(makeLocalRequest({ body: next }), at('answer-files-b'))).status).toBe(201);
+  await chats.ask('answer-files-c', 'Change a file');
+  expect((await offered('answer-files-c')).answerAgainFiles).toEqual([{ ...file, call: 7 }]);
+
+  const branch = { messageId: (await chats.read('answer-files-b')).messages.at(-1)!.id, id: 'answer-files-branch' };
+  expect((await FORK(makeLocalRequest({ body: branch }), at('answer-files-b'))).status).toBe(201);
+  expect((await offered('answer-files-branch')).answerAgainFiles).toBeUndefined();
+
+  await appendAsOne((await loadConversationState('answer-files-b'))!, [{ type: 'files:back', files: ['/work/a.ts'], calls: [7], by: 9 }]);
+  expect((await offered('answer-files-b')).answerAgainFiles).toEqual([{ ...file, call: 7, back: 9 }]);
 });
 
 async function goBackBefore(chat: string, words: string) {

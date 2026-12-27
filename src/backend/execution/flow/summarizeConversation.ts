@@ -7,6 +7,7 @@ import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { QuestionPrompt } from '@/shared/types/execution/events';
 import { lineOf } from '@/shared/utils/lineOf';
+import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
@@ -15,7 +16,7 @@ import type { ChatProjectBinding } from '@/backend/services/projects/chatProject
 import type { SavedChat } from './chatSetup/setupOfChat';
 import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
-import { hasAllAnswers, pausedUntil, plainToolName, shownStatus } from './pendingInputs';
+import { factsOfHeldCall, hasAllAnswers, pausedUntil, shownStatus } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { KindInChats } from './grownChat';
 import { tellsMachine } from './shownMessages';
@@ -34,9 +35,13 @@ export function waitOfQuestions(questions: readonly QuestionPrompt[]): Pick<Chat
 }
 
 /** What stands in the list for a call that needs a yes. */
-export function waitOfCall(state: Parameters<typeof plainToolName>[0], call: HeldToolCall): Pick<ChatWait, 'waitingText' | 'waitingAbout'> {
+export function waitOfCall(state: Parameters<typeof factsOfHeldCall>[0], call: HeldToolCall): Pick<ChatWait, 'waitingText' | 'waitingAbout'> {
   const { helper, own } = call.asks ?? {};
-  return { waitingText: lineOf(plainToolName(state, call)), ...(helper || own ? { waitingAbout: { ...(helper ? { helper } : {}), ...(own ? { own } : {}) } } : {}) };
+  const facts = factsOfHeldCall(state, call);
+  return {
+    waitingText: lineOf(facts.toolName),
+    waitingAbout: { action: stepLineOf(facts), ...(helper ? { helper } : {}), ...(own ? { own } : {}) },
+  };
 }
 
 /** What went wrong, when the chat ended with an error and nobody stopped it. */

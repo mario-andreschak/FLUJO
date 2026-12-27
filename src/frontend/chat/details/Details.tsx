@@ -4,6 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ComponentType, typ
 import { useMediaQuery } from '@mui/material';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import { QuietButton } from '@/frontend/components/ui';
+import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { OnTop } from '@/frontend/hooks/useOnTop';
 import { lazyOptional } from '@/frontend/lazy';
@@ -161,6 +162,7 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
           <Apps chatId={chatId} />
         </div>
       )}
+      {isOpen && <div ref={offerToastPlace} />}
     </aside>
   );
 }
