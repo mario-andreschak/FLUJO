@@ -708,15 +708,17 @@ describe('a message written instead of an answer', () => {
 });
 
 describe('a disk that is full when the answer comes', () => {
-  it('does not lose the answer to a question', async () => {
+  it('keeps an answer open when it cannot be saved, so the same answer works again', async () => {
     script = { 'Ask main.': [[question('Which colour?')]] };
     void start('full-question', chatFlow('full-question', 'Ask main.'));
     const [open] = await matters();
     await restart();
     await flujo.loadConversationState('full-question');
     const makeRoom = fillDisk('full-question');
-    const given = await answer(open.id, pick('Red')).finally(makeRoom);
-    expect(given).toMatchObject({ input: { outcome: 'answered', answer: { value: [['Red']] } } });
+    await expect(answer(open.id, pick('Red')).finally(makeRoom)).rejects.toThrow();
+    expect((await matters()).map(({ id }) => id)).toEqual([open.id]);
+
+    expect(await answer(open.id, pick('Red'))).toMatchObject({ input: { outcome: 'answered', answer: { value: [['Red']] } } });
     expect(resultOf(await finished('full-question'), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);
   });
 

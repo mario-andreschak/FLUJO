@@ -186,10 +186,13 @@ async function save(state: SharedState): Promise<void> {
   await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
 }
 
-/** A save that fails is made up by the next one of that chat; the run that waits can be answered all the same. */
+/** Saves every chat before its question or answer is used. */
 export async function saveChats(states: SharedState[]): Promise<void> {
-  for (const saved of await Promise.allSettled(states.map(save))) {
-    if (saved.status === 'rejected') log.warn('Could not save a chat that waits for a person yet', { error: saved.reason });
+  const saved = await Promise.allSettled(states.map(save));
+  const failed = saved.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failed) {
+    log.warn('Could not save a chat that waits for a person', { error: failed.reason });
+    throw failed.reason;
   }
 }
 

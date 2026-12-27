@@ -134,13 +134,21 @@ async function keepPermission(state: SharedState, question: QuestionSpec, resolu
 
 /**
  * Gives the answer to the open call of a chat whose program is gone. An approved call runs now, once.
- * When its start cannot be saved it does not run, and the person is asked again. Every other save that
- * fails is made up by the next one of the chat. `onToolStart` gets the saved answer while the tool still runs.
+ * When its answer or its start cannot be saved it does not run, and the person is asked again.
+ * `onToolStart` gets the saved answer while the tool still runs.
  */
 async function answerParkedChat(
   state: SharedState, input: PendingInput, answer: PersonAnswer, onToolStart: (answer: PendingInputAnswer) => void,
 ): Promise<PendingInputAnswer> {
   const resolution = resolutionOf(state, input, answer, true);
+  const before = {
+    status: state.status,
+    messages: [...state.messages],
+    pendingToolCalls: state.pendingToolCalls,
+    allowedCalls: state.allowedCalls,
+    unattended: state.unattended,
+    subflowInvocations: state.subflowInvocations ? structuredClone(state.subflowInvocations) : undefined,
+  };
   if (input.kind === 'question' && answer.kind === 'question') await keepPermission(state, input.questions[0], answer.resolution);
   await keepForGood(state.conversationId!, answer);
   if (state.status === 'running') parkWaitingChat(state);
@@ -171,7 +179,13 @@ async function answerParkedChat(
     // Without its helper's chat the call of this chat runs again, with a new helper.
     if (!input.helper) answerOpenCall(state, input.toolCallId);
   }
-  await saveAnswered(changed);
+  try {
+    await saveAnswered(changed);
+  } catch (error) {
+    takeBack();
+    Object.assign(state, before);
+    throw error;
+  }
   await appendRawForState(state, messagesNotLogged(state))
     .catch((error) => log.warn('Could not write an answer into the chat log yet', { conversationId: state.conversationId, error }));
   return receipt;
@@ -256,7 +270,14 @@ export async function answerPendingInput(conversationId: string, inputId: string
       const complete = async () => {
         const settled = input && settlePendingInput(state!, inputId, resolutionOf(state!, input, answer, false));
         if (settled?.first !== false) await keepForGood(chat, answer);
-        if (settled) await saveChats(settled.changed);
+        if (settled) {
+          try {
+            await saveChats(settled.changed);
+          } catch (error) {
+            settled.takeBack();
+            throw error;
+          }
+        }
         return answerLive(chats, inputId, answer) || settled ? { answer: settled?.answer, repeat: settled?.first === false } : undefined;
       };
       const agrees = answer.kind === 'question' ? answer.resolution.action === 'answer' : answer.kind === 'form' && answer.result.action === 'accept';

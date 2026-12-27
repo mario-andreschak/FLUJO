@@ -275,7 +275,8 @@ Settle(p, c) ==
   /\ UNCHANGED <<up, inc, demand, cover, intent, aged, lease, stale, admission,
                  capture, faults, crashes, captures>>
 
-\* A failed save is reported; the chat or run saves again.
+\* A failed save is reported. A question is not shown and an answer is not
+\* consumed; the chat or run saves the pending work again.
 SaveAgain(p, c) ==
   /\ up[p] /\ fence[p][c] /\ phase[p][c] = "idle" /\ ~demand[p][c]
   /\ demand' = SetPC(demand, p, c, TRUE)
