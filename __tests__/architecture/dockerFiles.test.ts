@@ -59,7 +59,7 @@ describe('taking along what is in an older container', () => {
 
   it('deletes the packed file only after the new version has started', () => {
     const inOrder = commands.flat();
-    const deleted = inOrder.findIndex(line => /\brm /.test(line));
+    const deleted = inOrder.findIndex(line => / rm /.test(line));
     expect(inOrder[deleted]).toContain('from-old-container.tar');
     expect(deleted).toBeGreaterThan(inOrder.findIndex(line => line.startsWith('docker compose up')));
   });
