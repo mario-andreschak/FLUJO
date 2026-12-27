@@ -17,9 +17,10 @@ The starting choice depends on where the work begins:
   matters**. Later new chats start with what that person chose in their last own
   chat. Another person's choice does not change it. A person who used FLUJO
   before this choice existed keeps **Don’t ask** until they choose something else.
-- **From another program:** an existing chat keeps its saved choice. A program
-  may set an approval policy for the run. If it asks FLUJO to fail instead of
-  waiting, a tool that needs approval returns `approval_required` and does not run.
+- **From another program:** a new chat created by a program starts with **Don’t
+  ask** unless the program sets an approval policy. An existing chat keeps its saved
+  choice. If the program asks FLUJO to fail instead of waiting, a tool that needs
+  approval returns `approval_required` and does not run.
 - **From an automation:** the automation saves its own choice. A new automation
   starts with **Don’t ask** until the person changes **When it asks you**.
 

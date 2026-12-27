@@ -39,13 +39,15 @@ export function assertFillable(dataDir) {
 }
 
 export function seedRequest(options, now = new Date()) {
+  const fixture = options.fixture;
+  if (fixture && fixture !== 'documentation') throw new Error(`--fixture must be documentation, not "${fixture}".`);
   const size = options.size ?? 'little';
-  if (!SEED_SIZES.includes(size)) throw new Error(`--size must be ${SEED_SIZES.join(', ')}, not "${size}".`);
+  if (!fixture && !SEED_SIZES.includes(size)) throw new Error(`--size must be ${SEED_SIZES.join(', ')}, not "${size}".`);
   const seed = Number(options.seed ?? 1);
   if (!Number.isSafeInteger(seed)) throw new Error(`--seed must be a whole number, not "${options.seed}".`);
   const today = options.today ?? now.toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today) || Number.isNaN(Date.parse(today))) throw new Error(`--today must look like 2026-12-23, not "${today}".`);
-  return { size, seed, today };
+  return fixture ? { fixture, seed, today } : { size, seed, today };
 }
 
 /**

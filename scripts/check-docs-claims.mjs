@@ -7,7 +7,21 @@ import { pathToFileURL } from 'node:url';
 export const README = 'README.md';
 export const PROJECT_STATUS = 'docs/project-status.md';
 export const SECURITY = 'SECURITY.md';
-export const CLAIM_FILES = Object.freeze([README, PROJECT_STATUS, SECURITY]);
+export const MACHINE_SYNC_CLAIM_FILES = Object.freeze([
+  README,
+  PROJECT_STATUS,
+  'docs/start-here/compare.md',
+  'docs/features/fleet.md',
+  'src/frontend/i18n/catalogs/help.ts',
+]);
+export const PROGRAM_CHAT_APPROVAL_FILE = 'docs/features/tool-approval.md';
+export const CLAIM_FILES = Object.freeze([
+  README,
+  PROJECT_STATUS,
+  SECURITY,
+  ...MACHINE_SYNC_CLAIM_FILES.filter((file) => file !== README && file !== PROJECT_STATUS),
+  PROGRAM_CHAT_APPROVAL_FILE,
+]);
 export const DELETE_DOC_FILES = Object.freeze([
   'src/frontend/components/Docs/apiEndpoints.ts',
   'src/app/api/README.md',
@@ -128,6 +142,34 @@ export function checkDocsClaims(files) {
       }
     });
   }
+
+  for (const file of MACHINE_SYNC_CLAIM_FILES) {
+    const body = files[file];
+    if (typeof body !== 'string') continue;
+    const makesClaim = /(?:machines?|computers?|another FLUJO).{0,220}agents?|agents?.{0,120}(?:in step|synchron|machines?|computers?)/is.test(body);
+    if (!makesClaim) continue;
+    const hasException = file.endsWith('/help.ts')
+      ? [
+        /without memory/i, /sin memoria/i, /ohne Gedächtnis/i, /sans mémoire/i,
+        /senza memoria/i, /sem memória/i, /不带记忆/,
+      ].every((pattern) => pattern.test(body))
+      : /agents? (?:without memory|that do not keep memory)|agents? with memory.{0,180}(?:not kept|not copied|by hand|manually)/is.test(body);
+    if (!hasException) {
+      problems.push({
+        id: 'missing-agent-memory-sync-exception', file,
+        detail: `${file} must say that machines keep only agents without memory in step, while agents with memory are copied by hand and keep separate memories.`,
+      });
+    }
+  }
+
+  const approvalBody = files[PROGRAM_CHAT_APPROVAL_FILE];
+  if (typeof approvalBody === 'string'
+      && !/new chat created by a program.{0,160}(?:Don['’]t ask|do not ask).{0,160}unless the program sets an approval policy/is.test(approvalBody.replace(/[*_`]/g, '').replace(/\s+/g, ' '))) {
+    problems.push({
+      id: 'missing-program-chat-default', file: PROGRAM_CHAT_APPROVAL_FILE,
+      detail: `${PROGRAM_CHAT_APPROVAL_FILE} must say that a new chat created by a program starts with Don't ask unless the program sets an approval policy.`,
+    });
+  }
   return problems;
 }
 
@@ -197,6 +239,13 @@ const problem = (id, file, line, detail) => ({ id, file, line, detail });
 export function checkUserDocReferences(docs, sources) {
   const problems = [];
   for (const [file, body] of Object.entries(docs)) {
+    for (const match of body.matchAll(/\bnode\s+(?:\.\/)?bin\/flujo\.mjs\b/g)) {
+      const at = lineOf(body, match.index);
+      problems.push(problem(
+        'repository-local-command', file, at,
+        `${file}:${at} tells an installed user to run a source-checkout file. Use npx ${sources.packageName}@latest, the ${[...sources.packageBins][0]} command, or an npm script for a source checkout.`,
+      ));
+    }
     for (const match of body.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
       const target = match[1].trim().replace(/^<|>$/g, '');
       if (/^(?:https?:|mailto:)/i.test(target) || target.startsWith('#')) continue;
@@ -293,6 +342,20 @@ export function checkPublishedLabels(files, sources) {
       }
     });
   }
+
+  const firstAgent = files['githubpages/guides/first-agent/index.html'];
+  if (typeof firstAgent === 'string') {
+    const paste = firstAgent.search(/paste (?:the )?address/i);
+    const recognizedAction = firstAgent.indexOf('Add the app at this address');
+    const works = firstAgent.indexOf('Works');
+    const extraAdd = /<strong>Add<\/strong>/i.test(firstAgent);
+    if (paste < 0 || recognizedAction < paste || works < recognizedAction || extraAdd) {
+      problems.push(problem(
+        'wrong-app-address-journey', 'githubpages/guides/first-agent/index.html', 1,
+        'The first-agent guide must paste the address before choosing "Add the app at this address", then wait for "Works" without naming an extra Add button.',
+      ));
+    }
+  }
   return problems;
 }
 
@@ -352,7 +415,11 @@ export async function readReferenceSources(root = process.cwd()) {
     screen,
     new Set(catalogs.flatMap((catalog) => [...(catalogWords.get(catalog) ?? [])])),
   ]));
-  return { repositoryPaths, packageScripts, appRoutes, appWords, screenWords, screenNames: new Set(screenWords.keys()) };
+  const packageBins = new Set(typeof packageJson.bin === 'string' ? [packageJson.name] : Object.keys(packageJson.bin ?? {}));
+  return {
+    repositoryPaths, packageScripts, packageName: packageJson.name, packageBins,
+    appRoutes, appWords, screenWords, screenNames: new Set(screenWords.keys()),
+  };
 }
 
 async function readFiles(fileNames, root) {

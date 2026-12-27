@@ -30,6 +30,25 @@ test('every committed reassessment is judged again from its saved inputs, so non
   }
 });
 
+test('saved documentation diagnostics keep the question their schema actually checked', () => {
+  const legacy = judge(saved.inputs);
+  const legacyDocs = legacy.checks.find((check) => check.id === 'docs-current-behavior');
+  assert.match(legacyDocs.question, /unsupported shared use and experimental Meetings and Waves/);
+  assert.doesNotMatch(legacyDocs.question, /autonomous work/);
+
+  const currentInputs = withInputs((inputs) => {
+    inputs.schemaVersion = 2;
+    inputs.files.docsClaims = [];
+  });
+  const currentDocs = judge(currentInputs).checks.find((check) => check.id === 'docs-current-behavior');
+  assert.match(currentDocs.question, /autonomous work, approval waits, restart recovery and sign-in/);
+
+  currentInputs.files.docsClaims = saved.inputs.files.docsClaims;
+  const mismatched = judge(currentInputs).checks.find((check) => check.id === 'docs-current-behavior');
+  assert.equal(mismatched.status, 'not-checked');
+  assert.match(mismatched.evidence, /older contract/);
+});
+
 test('3.48.10 is judged at its own commit: evidence holds, but no row reaches A−', () => {
   const { verdicts, inputs } = saved;
   assert.equal(inputs.source.commit, inputs.evidence.commit, 'files were read at the release commit');

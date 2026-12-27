@@ -9,7 +9,7 @@ FLUJO gives you one place to talk with an AI, make the work reusable, let it sta
 | Agents | An agent can be a simple list or a map. Agents with memory keep their work, tasks and memories; you can pause or stop their goals. |
 | Automations | They start at a time you choose or when something happens. FLUJO must be running. Every run is a chat you can open. |
 | Work after a restart | Work that can safely continue goes on. If nobody can know whether an action already happened, FLUJO waits for you instead of doing it twice. |
-| Several computers | Linked FLUJO computers can run work for each other and keep selected AIs, apps, agents and settings in step. Keys move only after you agree. |
+| Several computers | Linked FLUJO computers can run work for each other and keep selected AIs, apps, agents without memory and settings in step. Agents with memory are copied by hand and keep separate memories. Keys move only after you agree. |
 | Several people | An administrator can turn on sign-in. People can have private workspaces or share a team workspace with owner, member or viewer access. |
 | Other programs | OpenAI-compatible, Anthropic-compatible and MCP addresses let other programs use FLUJO. The in-app reference covers the most-used addresses; the route list covers every source handler. |
 | World and voice | World is a screen for speaking with FLUJO. Speech, browser support and the AI you choose determine what it can do. |

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
 import {
-  PICTURES, answerPictureArguments, pictureArguments, runPictures, seededChatRoute,
+  PICTURES, answerPictureArguments, pictureArguments, pngDimensions, runPictures, seededChatRoute, verifyPictureFiles,
 } from './docs-pictures.mjs';
 
 test('the published picture run covers every rebuilt page once', () => {
@@ -19,50 +19,65 @@ test('every page picture uses one current route and the published screen folder'
     assert.deepEqual(args.slice(0, 2), ['shot', picture.route]);
     assert.equal(args[2], '--out');
     assert.equal(args[3], path.resolve(`githubpages/assets/screens/${picture.name}.png`));
-    assert.deepEqual(args.slice(4), ['--viewport', '1600x1000']);
+    assert.deepEqual(args.slice(4), [
+      '--viewport', '1600x1000', '--viewport-only', '--must-show', picture.shows, '--fail-on-problems',
+    ]);
   }
 });
 
-test('the completed chat picture opens Details on the seeded answered chat', () => {
-  const seedOutput = 'Chats worth opening: waiting /chat?conversation=one, biggestAnswer /chat?conversation=answered-27';
+test('the completed chat picture shows the seeded answer without opening a loading panel', () => {
+  const seedOutput = 'Chats worth opening: finishedChat /chat?conversation=answered-27';
   const route = seededChatRoute(seedOutput);
   assert.equal(route, '/chat?conversation=answered-27');
   assert.deepEqual(answerPictureArguments(route, 'githubpages/assets/screens'), [
-    'click',
+    'shot',
     '/chat?conversation=answered-27',
-    '--role',
-    'button',
-    '--name',
-    'Details',
-    '--then-shot',
+    '--out',
     path.resolve('githubpages/assets/screens/chat-answer.png'),
     '--viewport',
     '1600x1000',
+    '--viewport-only',
+    '--must-show',
+    'Done. I prepared a five-step launch checklist and checked every source link.',
+    '--fail-on-problems',
   ]);
-  assert.throws(() => seededChatRoute('Chats worth opening: waiting /chat?conversation=one'), /biggestAnswer/);
+  assert.throws(() => seededChatRoute('Chats worth opening: waiting /chat?conversation=one'), /finishedChat/);
 });
 
 test('the picture run captures the empty and answered chats and always stops its instance', () => {
   const calls = [];
+  let verified = [];
   const runDrive = (arguments_, options) => {
     calls.push({ arguments_, options });
     return arguments_[0] === 'seed'
-      ? 'Chats worth opening: biggestAnswer /chat?conversation=answered-27'
+      ? 'Chats worth opening: finishedChat /chat?conversation=answered-27'
       : '';
   };
 
-  runPictures({ runDrive, output: 'screens' });
+  runPictures({ runDrive, output: 'screens', verifyFiles: (files) => { verified = files; } });
 
   assert.deepEqual(calls[0].arguments_, ['launch', '--mode', 'start']);
   assert.deepEqual(calls[1].arguments_.slice(0, 2), ['shot', '/chat']);
   assert.deepEqual(calls[2], {
-    arguments_: ['seed', '--size', 'little', '--seed', '27', '--today', '2026-12-27'],
+    arguments_: ['seed', '--fixture', 'documentation', '--seed', '27', '--today', '2026-12-27'],
     options: { capture: true },
   });
-  assert.deepEqual(calls[3].arguments_.slice(0, 6), [
-    'click', '/chat?conversation=answered-27', '--role', 'button', '--name', 'Details',
+  assert.deepEqual(calls[3].arguments_.slice(0, 4), [
+    'shot', '/chat?conversation=answered-27', '--out', path.resolve('screens/chat-answer.png'),
   ]);
   assert.deepEqual(calls.at(-1).arguments_, ['stop']);
+  assert.equal(verified.length, PICTURES.length + 1);
+});
+
+test('published PNGs are checked for the requested viewport size', () => {
+  const png = Buffer.alloc(24);
+  png.writeUInt32BE(1600, 16);
+  png.writeUInt32BE(1000, 20);
+  assert.deepEqual(pngDimensions(png), { width: 1600, height: 1000 });
+  assert.throws(
+    () => verifyPictureFiles(['wrong.png'], { readFile: () => Buffer.alloc(24) }),
+    /wrong\.png must be 1600x1000/,
+  );
 });
 
 test('a partial launch failure is cleaned up without hiding the original failure', () => {

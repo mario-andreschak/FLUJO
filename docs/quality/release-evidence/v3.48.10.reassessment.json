@@ -392,7 +392,7 @@
       },
       {
         "id": "docs-current-behavior",
-        "question": "Do README and project status describe autonomous work, approval waits, restart recovery and sign-in for several people?",
+        "question": "Do README and project status disclose unsupported shared use and experimental Meetings and Waves?",
         "kind": "source-check",
         "status": "not-met",
         "evidence": "README.md does not say that shared or team use (several users on one FLUJO, #212) is not supported yet. Add one line that names the limit. docs/project-status.md never marks Meetings as experimental. Add it to the status table with \"Experimental\". docs/project-status.md never marks Waves as experimental. Add it to the status table with \"Experimental\".",

@@ -17,7 +17,7 @@ When nobody could sign in as FLUJO starts (no sign-in, damaged accounts, an owne
 file without a valid credential), it opens on its own computer only, whatever was
 chosen, and says so on every page. In a container FLUJO cannot tell its own
 computer from others: there it answers nobody until somebody can sign in, and the
-page names the command: `node bin/flujo.mjs users init <name>`.
+page names the command: `npx flujo-ai@latest users init <name>`.
 
 The [owner access source contract](../../docs/security/owner-access-v1.md) describes
 an opt-in native API bearer policy. It retains anonymous localhost behavior when

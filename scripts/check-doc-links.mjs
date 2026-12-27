@@ -31,33 +31,83 @@ function linksInMarkdown(text) {
   return found;
 }
 
-function localTarget(file, target) {
-  if (!target || target.startsWith('#') || target.startsWith('//')) return undefined;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('/')) return undefined;
-  const withoutFragment = target.split('#')[0].split('?')[0];
-  if (!withoutFragment || /[{}$]/.test(withoutFragment)) return undefined;
-  let decoded;
+function decode(value) {
   try {
-    decoded = decodeURIComponent(withoutFragment);
+    return decodeURIComponent(value);
   } catch {
-    decoded = withoutFragment;
+    return value;
   }
-  const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), decoded.replaceAll('\\', '/')));
-  return resolved.replace(/\/$/, '');
+}
+
+function localTarget(file, target) {
+  if (!target || target.startsWith('//')) return undefined;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('/')) return undefined;
+  const [address, rawFragment] = target.split('#', 2);
+  const withoutQuery = address.split('?')[0];
+  if (/[{}$]/.test(withoutQuery)) return undefined;
+  const decoded = decode(withoutQuery).replaceAll('\\', '/');
+  const resolved = decoded
+    ? path.posix.normalize(path.posix.join(path.posix.dirname(file), decoded)).replace(/\/$/, '')
+    : file;
+  return { resolved, fragment: rawFragment === undefined ? undefined : decode(rawFragment) };
+}
+
+function headingSlugs(markdown) {
+  const slugs = new Set();
+  const counts = new Map();
+  let fenced = false;
+  let fenceMarker = '';
+  for (const source of lines(markdown)) {
+    const fence = /^\s*([\`~]{3,})/.exec(source);
+    if (fence) {
+      if (!fenced) {
+        fenced = true;
+        fenceMarker = fence[1][0];
+      } else if (fence[1][0] === fenceMarker) {
+        fenced = false;
+      }
+      continue;
+    }
+    if (fenced) continue;
+    const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(source);
+    if (!heading) continue;
+    const base = heading[1]
+      .replace(/<[^>]*>/g, '')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/[`*_~]/g, '')
+      .toLocaleLowerCase('en')
+      .replace(/[^\p{L}\p{N}\s-]/gu, '')
+      .trim()
+      .replace(/\s+/g, '-');
+    const count = counts.get(base) ?? 0;
+    counts.set(base, count + 1);
+    slugs.add(count ? `${base}-${count}` : base);
+  }
+  return slugs;
 }
 
 export function checkLocalMarkdownLinks(files, repositoryPaths = new Set(Object.keys(files))) {
   const problems = [];
   for (const [file, body] of Object.entries(files)) {
     for (const link of linksInMarkdown(body)) {
-      const resolved = localTarget(file, link.target);
-      if (!resolved) continue;
+      const local = localTarget(file, link.target);
+      if (!local) continue;
+      const { resolved, fragment } = local;
       if (resolved === '..' || resolved.startsWith('../')) {
         problems.push({ file, line: link.line, target: link.target, detail: `${file}:${link.line} links outside the repository: ${link.target}` });
         continue;
       }
-      if (repositoryPaths.has(resolved) || repositoryPaths.has(`${resolved}/README.md`)) continue;
-      problems.push({ file, line: link.line, target: link.target, detail: `${file}:${link.line} links to ${link.target}, but that repository path does not exist.` });
+      const resolvedFile = repositoryPaths.has(resolved) ? resolved : `${resolved}/README.md`;
+      if (!repositoryPaths.has(resolvedFile)) {
+        problems.push({ file, line: link.line, target: link.target, detail: `${file}:${link.line} links to ${link.target}, but that repository path does not exist.` });
+        continue;
+      }
+      if (fragment && files[resolvedFile] && !headingSlugs(files[resolvedFile]).has(fragment)) {
+        problems.push({
+          file, line: link.line, target: link.target,
+          detail: `${file}:${link.line} links to ${link.target}, but ${resolvedFile} has no heading with that address.`,
+        });
+      }
     }
   }
   return problems;

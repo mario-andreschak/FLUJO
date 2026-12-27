@@ -37,6 +37,17 @@ test('fills neither a folder of somebody else nor one that was filled before', a
   assert.equal(readNote(dir).seeded.size, 'much');
 });
 
+test('the documentation fixture contains one clean completed chat and no work left running', async (t) => {
+  const dir = folder(t);
+  claimDataDir(dir);
+  const seeded = await fillDataDir(dir, {
+    fixture: 'documentation', seed: 27, today: '2026-12-27', standIns: 'http://127.0.0.1:9',
+  }, { ...process.env, FLUJO_DATA_DIR: dir }, () => {});
+  assert.deepEqual(Object.keys(seeded.chats), ['finishedChat']);
+  assert.deepEqual(seeded.working, []);
+  assert.equal(typeof seeded.chats.finishedChat, 'string');
+});
+
 test('never takes another program on the port of the stand-ins for them, not even FLUJO, which has a list of models too', async (t) => {
   const flujo = http.createServer((request, response) => { response.end(JSON.stringify({ object: 'list', data: [{ id: 'flow-FLUJO' }] })); });
   await new Promise((resolve) => { flujo.listen(0, '127.0.0.1', resolve); });
@@ -49,6 +60,10 @@ test('never takes another program on the port of the stand-ins for them, not eve
 test('reads the size, the number and the day, and says what is wrong with them', () => {
   assert.deepEqual(seedRequest({}, new Date('2026-12-24T23:59:00Z')), { size: 'little', seed: 1, today: '2026-12-24' });
   assert.deepEqual(seedRequest({ size: 'huge', seed: '42', today: '2026-02-01' }), { size: 'huge', seed: 42, today: '2026-02-01' });
+  assert.deepEqual(seedRequest({ fixture: 'documentation', seed: '27', today: '2026-12-27' }), {
+    fixture: 'documentation', seed: 27, today: '2026-12-27',
+  });
+  assert.throws(() => seedRequest({ fixture: 'sales-demo' }), /--fixture must be documentation/);
   assert.throws(() => seedRequest({ size: 'enormous' }), /--size must be little, much, huge/);
   assert.throws(() => seedRequest({ seed: 'x' }), /whole number/);
   assert.throws(() => seedRequest({ today: 'yesterday' }), /2026-12-23/);

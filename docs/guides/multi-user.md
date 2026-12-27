@@ -8,13 +8,13 @@ Open **Settings → People and signing in**. Choose a sign-in name and a passwor
 
 You become the first administrator. Existing workspaces become yours, and this browser stays signed in. This also protects a FLUJO that only one person uses.
 
-On the server, the same first setup is available with:
+On a server where FLUJO was installed globally, the same first setup is available with:
 
 ```sh
-node bin/flujo.mjs users init anna
+flujo users init anna
 ```
 
-In a Git checkout, use `npm run users -- init anna`. The command asks for the password and does not put it in the command line.
+Without a global installation, run `npx flujo-ai@latest users init anna`. In a source checkout, run `npm run users -- init anna`. The command asks for the password and does not put it in the command line.
 
 ## Let another computer open it
 
@@ -80,16 +80,16 @@ Open **Settings → People and signing in** and choose **Turn off sign-in for se
 
 Nothing is deleted. People, teams, and workspace ownership remain for the next time sign-in is turned on.
 
-Server commands are also available:
+Server commands are also available. These examples use the global command; replace `flujo` with `npx flujo-ai@latest` when it is not installed globally. In a source checkout, use `npm run users --` followed by the words after `users`.
 
 ```sh
-node bin/flujo.mjs users list
-node bin/flujo.mjs users add ben
-node bin/flujo.mjs users disable ben
-node bin/flujo.mjs users enable ben
-node bin/flujo.mjs users reset-password anna
-node bin/flujo.mjs users off
-node bin/flujo.mjs users on
+flujo users list
+flujo users add ben
+flujo users disable ben
+flujo users enable ben
+flujo users reset-password anna
+flujo users off
+flujo users on
 ```
 
 ## Boundary

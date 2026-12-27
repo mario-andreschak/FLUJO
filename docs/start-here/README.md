@@ -14,10 +14,10 @@ Install FLUJO, type what you need and read the reply. That is enough for the fir
 | --- | --- |
 | A way of working you can use again | [Make your first agent](../journeys/first-agent.md) |
 | An AI that can read files, search or use a service | [Connect an app](../features/mcp/overview.md) |
-| Work that starts by itself | [Add an automation](using-flujo.md#let-work-start-by-itself) |
+| Work that starts by itself | [Add an automation](using-flujo.md#schedule-work-after-a-manual-run-succeeds) |
 | Work or an AI on another computer | [Link a second computer](../features/fleet.md) |
-| A clear return after several days away | [See what finished and what needs you](using-flujo.md#come-back-after-several-days) |
+| A clear return after several days away | [See what finished and what needs you](using-flujo.md#let-it-work-overnight) |
 
-More: [what FLUJO can do](capabilities.md), [privacy and costs](privacy.md), [several people](../guides/multi-user.md), [newer versions](new-versions.md), [troubleshooting](using-flujo.md#when-something-does-not-work), and [developer addresses](developers.md).
+More: [what FLUJO can do](capabilities.md), [privacy and costs](privacy.md), [several people](../guides/multi-user.md), [newer versions](new-versions.md), [troubleshooting](using-flujo.md#when-something-goes-wrong), and [developer addresses](developers.md).
 
 The FLUJO server must be running for chats and automations to work. Questions wait for you. Work that can safely continue goes on after a restart; when nobody can know whether an action already happened, FLUJO asks you.

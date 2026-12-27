@@ -28,7 +28,7 @@ import { FIRST_RUN_COLUMNS, WEEKLY_COLUMNS, checkFirstRun, checkWeekly, readShee
 import { evaluateSecurityResponse } from './security-response-check.mjs';
 import { validatePersonaSoakArtifacts } from './validate-persona-soak-artifacts.mjs';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 const DAY_MS = 86_400_000;
 const SHA = /^[a-f0-9]{40}$/;
 
@@ -349,16 +349,25 @@ function judgeChecks(inputs) {
 
   // Docs
   const docs = files.docsClaims;
-  const claimProblems = docs.filter((problem) => /^(?:claim|feature|missing)-/.test(problem.id));
+  const claimProblems = docs.filter((problem) => /^(?:claim|feature)-|^missing-file$/.test(problem.id));
   const behaviorProblems = docs.filter((problem) => !/^(?:claim|feature)-/.test(problem.id));
+  const legacyBehaviorIds = new Set(['deferred-shared-team', 'experimental-meetings', 'experimental-waves']);
+  const docsContractMismatch = inputs.schemaVersion >= 2 && docs.some((problem) => legacyBehaviorIds.has(problem.id));
+  const docsQuestion = inputs.schemaVersion >= 2
+    ? 'Do README and project status describe autonomous work, approval waits, restart recovery and sign-in for several people?'
+    : 'Do README and project status disclose unsupported shared use and experimental Meetings and Waves?';
   add('docs-no-unsupported-claims', 'Do README, project status and SECURITY.md avoid claims the evidence does not back, and still list every audited feature?', 'source-check',
     claimProblems.length ? 'not-met' : 'met',
     (claimProblems.length ? claimProblems.map((problem) => problem.detail).join(' ') : 'No unsupported claim, and all audited features are still listed.') + sourceNote,
     'scripts/check-docs-claims.mjs');
-  add('docs-current-behavior', 'Do README and project status describe autonomous work, approval waits, restart recovery and sign-in for several people?', 'source-check',
-    behaviorProblems.length ? 'not-met' : 'met',
-    (behaviorProblems.length ? behaviorProblems.map((problem) => problem.detail).join(' ')
-      : 'Both pages describe work that starts by itself, waits for questions or approvals, recovers safely after a restart, and supports several people after sign-in is turned on.') + sourceNote,
+  add('docs-current-behavior', docsQuestion, 'source-check',
+    docsContractMismatch ? 'not-checked' : behaviorProblems.length ? 'not-met' : 'met',
+    (docsContractMismatch
+      ? 'The saved documentation diagnostics use an older contract. Gather the reassessment inputs again.'
+      : behaviorProblems.length ? behaviorProblems.map((problem) => problem.detail).join(' ')
+        : inputs.schemaVersion >= 2
+          ? 'Both pages describe work that starts by itself, waits for questions or approvals, recovers safely after a restart, and supports several people after sign-in is turned on.'
+          : 'Both pages disclose unsupported shared use and mark Meetings and Waves as experimental.') + sourceNote,
     'scripts/check-docs-claims.mjs');
   const published = evidence.publishedAt.slice(0, 10);
   add('status-page-current', 'Was the scorecard status page checked on or after the release date?', 'source-check',

@@ -84,7 +84,9 @@ test('delete documentation says no plan deletes now and a stale plan gets 409', 
 });
 
 const references = {
-  repositoryPaths: new Set(['scripts/docs-pictures.mjs', 'docs/start-here/install.md']),
+  repositoryPaths: new Set(['bin/flujo.mjs', 'scripts/docs-pictures.mjs', 'docs/start-here/install.md']),
+  packageName: 'flujo-ai',
+  packageBins: new Set(['flujo']),
   appRoutes: new Set(['/models', '/settings']),
   packageScripts: new Set(['docs:pictures']),
   appWords: new Set(['AI models', 'Add an AI', 'Settings']),
@@ -149,6 +151,53 @@ test('published Markdown and website instructions use exact words from the scree
   ]);
   assert.match(problems[0].detail, /Apps, but that screen says "Add an app"/);
   assert.match(problems[1].detail, /Apps, but that screen says "Add the app at this address"/);
+});
+
+test('an installed guide cannot tell people to use a source-checkout command', () => {
+  const problems = checkUserDocReferences({
+    'docs/start.md': 'Run `node bin/flujo.mjs users init anna`.',
+  }, references);
+  assert.deepEqual(ids(problems), ['docs/start.md:repository-local-command']);
+
+  assert.deepEqual(checkUserDocReferences({
+    'docs/start.md': [
+      'Run `npx flujo-ai@latest users init anna` without installing FLUJO.',
+      'After a global install, run `flujo users init anna`.',
+      'From a source checkout, run `npm run users -- init anna`.',
+    ].join('\n'),
+  }, references), []);
+});
+
+test('the app-address journey follows the states the Apps screen presents', () => {
+  const broken = checkPublishedLabels({
+    'githubpages/guides/first-agent/index.html': [
+      '<li>Choose <strong>Apps</strong> and <strong>Add an app</strong>.</li>',
+      '<li>Choose <strong>Add the app at this address</strong> and paste the address.</li>',
+      '<li>Choose <strong>Add</strong>, then wait for <strong>Works</strong>.</li>',
+    ].join(''),
+  }, references);
+  assert.deepEqual(ids(broken), ['githubpages/guides/first-agent/index.html:wrong-app-address-journey']);
+
+  assert.deepEqual(checkPublishedLabels({
+    'githubpages/guides/first-agent/index.html': [
+      '<li>Choose <strong>Apps</strong> and <strong>Add an app</strong>.</li>',
+      '<li>Paste the address.</li>',
+      '<li>After FLUJO recognizes it, choose <strong>Add the app at this address</strong>.</li>',
+      '<li>Wait for <strong>Works</strong>.</li>',
+    ].join(''),
+  }, references), []);
+});
+
+test('shared behavior claims name the machine-sync exception and the program-created-chat default', () => {
+  const files = {
+    ...good,
+    'src/frontend/i18n/catalogs/help.ts': 'Keep AIs, apps, agents and settings in step.',
+    'docs/features/tool-approval.md': 'An existing chat keeps its saved choice.',
+  };
+  assert.deepEqual(ids(checkDocsClaims(files)), [
+    'src/frontend/i18n/catalogs/help.ts:missing-agent-memory-sync-exception',
+    'docs/features/tool-approval.md:missing-program-chat-default',
+  ]);
 });
 
 test('a stale button or screen name fails', () => {

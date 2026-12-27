@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -7,14 +8,14 @@ const DRIVE = path.join(ROOT, 'scripts', 'flujo-drive.mjs');
 const OUTPUT = path.join(ROOT, 'githubpages', 'assets', 'screens');
 
 export const PICTURES = Object.freeze([
-  { name: 'chat', route: '/chat' },
-  { name: 'ai-models', route: '/models' },
-  { name: 'apps', route: '/mcp' },
-  { name: 'agents', route: '/flows' },
-  { name: 'machines', route: '/fleet' },
-  { name: 'automations', route: '/automation/triggers' },
-  { name: 'settings', route: '/settings' },
-  { name: 'usage', route: '/statistics' },
+  { name: 'chat', route: '/chat', shows: 'Message' },
+  { name: 'ai-models', route: '/models', shows: 'Writing AI' },
+  { name: 'apps', route: '/mcp', shows: 'Microsoft Learn' },
+  { name: 'agents', route: '/flows', shows: 'Website helper' },
+  { name: 'machines', route: '/fleet', shows: 'Machines' },
+  { name: 'automations', route: '/automation/triggers', shows: 'Monday website check' },
+  { name: 'settings', route: '/settings', shows: 'Settings' },
+  { name: 'usage', route: '/statistics', shows: 'Usage' },
 ]);
 
 export const pictureArguments = (picture, output = OUTPUT) => [
@@ -24,27 +25,50 @@ export const pictureArguments = (picture, output = OUTPUT) => [
   path.resolve(output, `${picture.name}.png`),
   '--viewport',
   '1600x1000',
+  '--viewport-only',
+  '--must-show',
+  picture.shows,
+  '--fail-on-problems',
 ];
 
 export const answerPictureArguments = (route, output = OUTPUT) => [
-  'click',
+  'shot',
   route,
-  '--role',
-  'button',
-  '--name',
-  'Details',
-  '--then-shot',
+  '--out',
   path.resolve(output, 'chat-answer.png'),
   '--viewport',
   '1600x1000',
+  '--viewport-only',
+  '--must-show',
+  'Done. I prepared a five-step launch checklist and checked every source link.',
+  '--fail-on-problems',
 ];
 
-export function seededChatRoute(output, name = 'biggestAnswer') {
+export function seededChatRoute(output, name = 'finishedChat') {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const route = new RegExp(`(?:^|[,\\s])${escaped}\\s+(\\/chat\\?conversation=[^,\\s]+)`, 'm').exec(output)?.[1];
   if (!route) throw new Error(`The seeded data did not name the ${name} chat.`);
   return route;
 }
+
+export function pngDimensions(file) {
+  const bytes = Buffer.isBuffer(file) ? file : Buffer.from(file);
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+export function verifyPictureFiles(files, { readFile = readFileSync, width = 1600, height = 1000 } = {}) {
+  for (const file of files) {
+    const dimensions = pngDimensions(readFile(file));
+    if (dimensions.width !== width || dimensions.height !== height) {
+      throw new Error(`${file} must be ${width}x${height}, but it is ${dimensions.width}x${dimensions.height}.`);
+    }
+  }
+}
+
+const pictureFiles = (output) => [
+  ...PICTURES.map(({ name }) => path.resolve(output, `${name}.png`)),
+  path.resolve(output, 'chat-answer.png'),
+];
 
 function drive(arguments_, { capture = false } = {}) {
   const result = spawnSync(process.execPath, [DRIVE, ...arguments_], {
@@ -62,14 +86,15 @@ function drive(arguments_, { capture = false } = {}) {
   return capture ? result.stdout : '';
 }
 
-export function runPictures({ runDrive = drive, output = OUTPUT } = {}) {
+export function runPictures({ runDrive = drive, output = OUTPUT, verifyFiles = verifyPictureFiles } = {}) {
   let failure;
   try {
     runDrive(['launch', '--mode', 'start']);
     runDrive(pictureArguments(PICTURES[0], output));
-    const seedOutput = runDrive(['seed', '--size', 'little', '--seed', '27', '--today', '2026-12-27'], { capture: true });
+    const seedOutput = runDrive(['seed', '--fixture', 'documentation', '--seed', '27', '--today', '2026-12-27'], { capture: true });
     runDrive(answerPictureArguments(seededChatRoute(seedOutput), output));
     for (const picture of PICTURES.slice(1)) runDrive(pictureArguments(picture, output));
+    verifyFiles(pictureFiles(output));
   } catch (error) {
     failure = error;
     throw error;

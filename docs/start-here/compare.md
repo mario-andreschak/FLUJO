@@ -33,7 +33,7 @@ Products and plans change. Follow each source before choosing for a paid or impo
 - The same agent can run in a chat, an automation, another program, or another linked FLUJO.
 - **Ask when it matters** is the first choice for a new person. Questions wait under **Needs you**.
 - Safe saved work can continue after a restart. Uncertain outside actions ask what happened.
-- **Machines** can link FLUJOs and copy or keep selected AI models, apps, agents, and settings in step.
+- **Machines** can link FLUJOs and keep selected AI models, apps, agents without memory, and settings in step. Agents with memory are copied by hand and keep separate memories.
 - An administrator can turn on sign-in for several people and share whole workspaces with teams.
 - **World** is another view of this FLUJO. It is not a public network of unrelated installations.
 

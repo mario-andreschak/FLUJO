@@ -51,7 +51,7 @@ Open **Automations** after a manual run works. Choose when an agent starts: at a
 
 ### Use another computer
 
-Open **Machines** on both computers and link them with an invitation. You can send work there, use what it has, copy selected AI models, apps, agents, and settings, or keep those selected things in step. Keys move only when you choose to copy them.
+Open **Machines** on both computers and link them with an invitation. You can send work there, use what it has, or keep selected AI models, apps, agents without memory, and settings in step. Agents with memory are copied by hand and keep separate memories. Keys move only when you choose to copy them.
 
 ![The Machines page](githubpages/assets/screens/machines.png)
 
