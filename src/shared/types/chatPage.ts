@@ -22,7 +22,7 @@ import type { AutomationTell } from './plannedExecution';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
 /** `note`: the agent is done and wants to remember something; the person keeps it or not. */
-export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision' | 'note';
+export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision' | 'note' | 'program';
 export type ChatRunStatus =
   | 'running'
   | 'awaiting_tool_approval'
@@ -199,6 +199,7 @@ export function versionsOfMessage(versions: readonly ChatVersion[], messageId: s
 
 export function chatStateOf(row: ConversationListItem): ChatState {
   if (row.deletedAt !== undefined) return 'done';
+  if (row.waitingFor === 'program') return 'paused';
   if (row.waitingFor === 'decision' && row.status !== 'awaiting_tool_approval' && (
     row.status === 'error'
     || row.recovery?.classification === 'permanent_failure'

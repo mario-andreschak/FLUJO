@@ -64,6 +64,9 @@ export function savedWaitOf(state: SavedChat): ChatWait {
       ...(asked.kind === 'approval' ? waitOfCall(state, asked.toolCall) : {}),
     };
   }
+  if (state.modelCaller === 'outside-app' && state.recovery?.classification === 'interrupted') {
+    return { waitingFor: 'program', waitingSince: state.updatedAt ?? 0 };
+  }
   const error = errorOf(state);
   if (error && isLedByPerson(state)) {
     return { waitingFor: 'decision', waitingSince: state.lastError?.occurredAt ?? state.updatedAt ?? 0, waitingText: lineOf(error.message) };
