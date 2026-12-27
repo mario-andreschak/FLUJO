@@ -16,3 +16,9 @@ export function serverGoneMessage(serverName: string): string {
   return `"${serverName}" no longer answers, so FLUJO stopped waiting for this tool call. The tool may `
     + 'already have done its work, so the outcome is unknown. Check the result before calling it again.';
 }
+
+/** What a model reads when the line to the server broke while the tool worked: the server is on another computer, or it ended. */
+export function lineBrokeMessage(serverName: string): string {
+  return `The connection to "${serverName}" broke while this tool call ran. The tool may `
+    + 'already have done its work, so the outcome is unknown. Check the result before calling it again.';
+}
