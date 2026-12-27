@@ -1,4 +1,4 @@
-import { Cron } from 'croner';
+import { Cron, type CronCallback, type CronOptions } from 'croner';
 import type { ScheduleTriggerConfig } from '@/shared/types/plannedExecution';
 
 export type Timetable = Pick<ScheduleTriggerConfig, 'cron' | 'timezone' | 'everyWeeks'>;
@@ -17,9 +17,25 @@ export function isInItsWeek({ timezone, everyWeeks }: Timetable, at: Date): bool
   return !everyWeeks || (weekOf(dayIn(at, timezone)) - weekOf(everyWeeks.from)) % everyWeeks.count === 0;
 }
 
+const LAST_OF_FIELD = [59, 59, 23, 31, 12, 7];
+
+/** "1-24/2" for hours starts at 1, 3 … 23. Croner refuses the 24, so the range ends at 23. */
+function withinFields(cron: string): string {
+  const fields = cron.trim().split(/\s+/);
+  const largest = fields.length === 5 ? LAST_OF_FIELD.slice(1) : LAST_OF_FIELD;
+  return fields.map((field, index) => field.replace(/\b(\d+)-(\d+)\/(\d+)/g, (range, from, to, step) => {
+    const lastStart = Number(from) + Math.floor((to - from) / step) * step;
+    return to > largest[index] && lastStart <= largest[index] ? `${from}-${largest[index]}/${step}` : range;
+  })).join(' ');
+}
+
+/** The clock of a timetable. Throws when the pattern or the time zone is none. */
+export const clockOf = ({ cron, timezone }: Pick<Timetable, 'cron' | 'timezone'>, options: CronOptions, onStart?: CronCallback): Cron =>
+  new Cron(withinFields(cron), { ...options, timezone }, onStart);
+
 /** Works out the starts of a timetable. Throws when the pattern or the time zone is none. */
 export function nextStart(timetable: Timetable): (after: Date) => Date | null {
-  const job = new Cron(timetable.cron.trim(), { timezone: timetable.timezone, paused: true });
+  const job = clockOf(timetable, { paused: true });
   return (after) => {
     let next = job.nextRun(after);
     while (next && !isInItsWeek(timetable, next)) next = job.nextRun(next);

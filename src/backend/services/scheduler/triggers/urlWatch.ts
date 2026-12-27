@@ -1,4 +1,3 @@
-import { Cron } from 'croner';
 import {
   AutomationReason,
   PlannedExecutionState,
@@ -6,6 +5,7 @@ import {
   UrlWatchTriggerConfig,
 } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
+import { clockOf } from '@/utils/shared/timetable';
 import { ArmedTrigger } from './types';
 import { commitPendingAfterOutcome, hashResult, MAX_PENDING_DELIVERY_FAILURES } from './pollEvaluators';
 
@@ -139,9 +139,9 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
     }
   };
 
-  const job = new Cron(
-    config.cron,
-    { timezone: config.timezone, unref: true },
+  const job = clockOf(
+    config,
+    { unref: true },
     () => void check()
   );
   // Baseline (or natural catch-up) right away, not only at the next cron tick.
