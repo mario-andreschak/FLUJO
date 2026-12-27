@@ -9,6 +9,16 @@ import {
 } from '@/backend/services/trash';
 
 const store = new Map<string, unknown>();
+const mockRuntimeLines = new Map<string, Promise<unknown>>();
+jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
+  withWorkspaceRuntimeLock: (name: string, task: (lock: { assertOwned(): Promise<void> }) => Promise<unknown>) => {
+    const before = mockRuntimeLines.get(name) ?? Promise.resolve();
+    const running = before.catch(() => undefined).then(() => task({ assertOwned: async () => undefined }));
+    mockRuntimeLines.set(name, running);
+    void running.finally(() => { if (mockRuntimeLines.get(name) === running) mockRuntimeLines.delete(name); });
+    return running;
+  },
+}));
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
 }));
@@ -23,6 +33,7 @@ const put = (itemId: string, now = Date.now(), parentId?: string) =>
 beforeEach(() => {
   store.clear();
   mockDispose.mockClear();
+  mockRuntimeLines.clear();
 });
 
 it('keeps one file per item and lists the newest first without its content', async () => {
@@ -45,6 +56,26 @@ it('hands an item and what was deleted with it back, once', async () => {
   expect(restore.mock.calls.map(([payload]: unknown[]) => payload)).toEqual([{ secret: 'child' }, { secret: 'parent' }]);
   expect((await listTrash()).map(entry => entry.itemId)).toEqual(['other']);
   expect(await restoreTrashItem(parent.id, restore)).toBeNull();
+});
+
+it('does not clear an expired item while it is being brought back', async () => {
+  const { id } = await put('old');
+  let restoreStarted!: () => void;
+  let finishRestore!: () => void;
+  const started = new Promise<void>(resolve => { restoreStarted = resolve; });
+  const held = new Promise<void>(resolve => { finishRestore = resolve; });
+  const restoring = restoreTrashItem(id, async () => {
+    restoreStarted();
+    await held;
+  });
+  await started;
+
+  const expiring = clearExpiredTrash({ now: Date.now() + TRASH_RETENTION_MS + 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  const disposedWhileRestoring = mockDispose.mock.calls.length;
+  finishRestore();
+  await Promise.all([restoring, expiring]);
+  expect(disposedWhileRestoring).toBe(0);
 });
 
 it('keeps an item whose restore failed', async () => {

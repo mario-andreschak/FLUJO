@@ -560,9 +560,7 @@ export async function inItemTurn<R>(
     tellStoredChange(key, undefined, saved);
     log.verbose(`Successfully saved item to: ${filePath}`);
   };
-  const { withWorkspaceRuntimeLock } = await import('@/backend/services/enduringAgents/runtimeLock');
-  const lockName = `stored-${createHash('sha256').update(key).digest('hex').slice(0, 40)}`;
-  return withWorkspaceRuntimeLock(lockName, () => withWorkspaceMutation(async () => {
+  return withStoredProcessLock(key, () => withWorkspaceMutation(async () => {
     try {
       // Keyed per workspace (#406): the same StorageKey in two workspaces is two different files.
       return await oneAfterTheOther(writeChains, workspaceCacheKey('item', key), () => task(save));
@@ -1224,6 +1222,17 @@ export async function deletePersonaCollectionShard(
 // unchained form of whatever it needs.
 export function runInWriteChain<T>(chainKey: string, task: () => Promise<T>): Promise<T> {
   return withWorkspaceMutation(() => oneAfterTheOther(writeChains, workspaceCacheKey('chain', chainKey), task));
+}
+
+export async function withStoredProcessLock<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const { withWorkspaceRuntimeLock } = await import('@/backend/services/enduringAgents/runtimeLock');
+  const lockName = `stored-${createHash('sha256').update(key).digest('hex').slice(0, 40)}`;
+  return withWorkspaceRuntimeLock(lockName, async lock => {
+    await lock.assertOwned();
+    const result = await task();
+    await lock.assertOwned();
+    return result;
+  });
 }
 
 export async function saveCollectionItem<T>(collection: string, id: string, value: T): Promise<void> {

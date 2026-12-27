@@ -61,6 +61,7 @@ jest.mock('@/utils/storage/backend', () => ({
     mockItems(collection).delete(id);
   }),
   runInWriteChain: (_key: string, task: () => Promise<unknown>) => task(),
+  withStoredProcessLock: (_key: string, task: () => Promise<unknown>) => task(),
 }));
 
 jest.mock('@/utils/logger', () => ({

@@ -7,8 +7,8 @@ import {
   deleteCollectionItem,
   listCollectionItems,
   loadCollectionItem,
-  runInWriteChain,
   saveCollectionItem,
+  withStoredProcessLock,
 } from '@/utils/storage/backend';
 
 const log = createLogger('backend/services/trash');
@@ -42,6 +42,10 @@ function metadata({ payload: _payload, ...entry }: StoredTrashItem): TrashEntry 
   return entry;
 }
 
+function inTrashTurn<T>(id: string, task: () => Promise<T>): Promise<T> {
+  return withStoredProcessLock(`trash/${id}`, task);
+}
+
 async function dispose(item: StoredTrashItem): Promise<void> {
   const { discardExpiredTrashPayload } = await import('./expiration');
   await discardExpiredTrashPayload(item);
@@ -61,7 +65,10 @@ export async function readTrashItems<T = unknown>(
 export async function clearExpiredTrash({ now = Date.now() }: TrashOptions = {}): Promise<void> {
   for (const item of await listCollectionItems<StoredTrashItem>(StorageKey.TRASH)) {
     if (item.expiresAt > now) continue;
-    await dispose(item).catch(error => log.warn(`Could not clear ${item.kind} ${item.itemId} out of the trash yet:`, error));
+    await inTrashTurn(item.id, async () => {
+      const current = await loadTrashItem(item.id);
+      if (current && current.expiresAt <= now) await dispose(current);
+    }).catch(error => log.warn(`Could not clear ${item.kind} ${item.itemId} out of the trash yet:`, error));
   }
 }
 
@@ -98,11 +105,14 @@ export async function loadTrashItem<T = unknown>(id: string): Promise<StoredTras
 }
 
 /** Deletes an entry and everything that was kept with it. */
-export async function deleteTrashItemForGood(id: string): Promise<boolean> {
-  const item = await loadTrashItem(id);
-  if (!item) return false;
-  for (const member of await withTrashMembers(item)) await dispose(member);
-  return true;
+export function deleteTrashItemForGood(id: string): Promise<boolean> {
+  if (!FILE_RECORD_ID_RULE.pattern.test(id)) return Promise.resolve(false);
+  return inTrashTurn(id, async () => {
+    const item = await loadTrashItem(id);
+    if (!item) return false;
+    for (const member of await withTrashMembers(item)) await dispose(member);
+    return true;
+  });
 }
 
 const KINDS_WITH_MEMBERS = new Set(['package', 'outside-agent']);
@@ -121,7 +131,8 @@ export function restoreTrashItem<T>(
   id: string,
   restore: (payload: T, entry: TrashEntry) => Promise<void>,
 ): Promise<TrashEntry | null> {
-  return runInWriteChain(`trash-restore/${id}`, async () => {
+  if (!FILE_RECORD_ID_RULE.pattern.test(id)) return Promise.resolve(null);
+  return inTrashTurn(id, async () => {
     const item = await loadTrashItem<T>(id);
     if (!item) return null;
     const failures: unknown[] = [];
