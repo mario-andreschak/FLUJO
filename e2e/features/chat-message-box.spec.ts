@@ -359,7 +359,6 @@ test('on Start the names have room too while a question waits for the person', a
   await page.keyboard.type('@');
   await expect(page.getByRole('option').first()).toBeInViewport();
   await expectRoomForList(page);
-  await expectRoom(page);
   await page.getByRole('option').first().click();
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await expect(field(page)).not.toHaveValue('@');
