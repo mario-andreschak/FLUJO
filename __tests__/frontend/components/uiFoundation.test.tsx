@@ -16,6 +16,7 @@ import {
   ListAndDetails,
   LongList,
   MainButton,
+  MoreMenu,
   PageHead,
   PageLayout,
   Question,
@@ -103,6 +104,23 @@ describe('DetailsHead', () => {
     expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass('MuiButton-outlined');
     const words = screen.getByText('Calendar').closest('div')?.parentElement?.textContent ?? '';
     expect(['Calendar', 'Ready', 'Open', 'Edit', 'More', 'Agents may use it'].map(word => words.indexOf(word))).toEqual([0, 8, 13, 17, 21, 25]);
+  });
+});
+
+describe('MoreMenu', () => {
+  it('keeps the shared actions in one order, however a page supplied them', () => {
+    renderUi(<MoreMenu label="More for Calendar" items={[
+      { key: 'delete', label: 'Delete', onSelect: jest.fn() },
+      { key: 'link', label: 'Copy link', onSelect: jest.fn() },
+      { key: 'share', label: 'Share', onSelect: jest.fn() },
+      { key: 'duplicate', label: 'Duplicate', onSelect: jest.fn() },
+      { key: 'folder', label: 'Folder', onSelect: jest.fn() },
+      { key: 'star', label: 'Star', onSelect: jest.fn() },
+    ]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More for Calendar' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Star', 'Folder', 'Duplicate', 'Share', 'Copy link', 'Delete',
+    ]);
   });
 });
 

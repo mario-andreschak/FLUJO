@@ -26,7 +26,7 @@ import { useAskFlujoAgents } from './useAskFlujoAgents';
 export interface ForSeveral {
   changeAi: (ids: string[]) => void;
   share: (ids: string[]) => void;
-  label: (ids: string[], change: { folder?: string | null; favorite?: boolean }) => void;
+  label: (items: AgentItem[], change: { folder?: string | null; favorite?: boolean }) => void;
   remove: (items: AgentItem[]) => void;
 }
 
@@ -45,14 +45,16 @@ const KINDS_IN_TRASH = ['flow', 'persona', 'persona-draft'];
 function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; folders: string[]; actions: ForSeveral; onDone: () => void }) {
   const { t } = useI18n();
   const [folderAt, setFolderAt] = useState<HTMLElement | null>(null);
-  const ids = items.filter(({ kind }) => kind === 'agent').map(({ id }) => id);
-  const areAllAgents = ids.length === items.length;
+  const agents = items.filter(({ kind }) => kind === 'agent');
+  const labeled = items.filter(({ kind }) => kind !== 'unfinished');
+  const ids = agents.map(({ id }) => id);
+  const areAllStarred = labeled.length > 0 && labeled.every(({ isStarred }) => isStarred);
   return (
     <>
       {ids.length > 0 && <QuietButton changes onClick={() => actions.changeAi(ids)}>{t('agents.changeAi')}</QuietButton>}
-      {areAllAgents && (
+      {labeled.length > 0 && (
         <>
-          <QuietButton changes onClick={() => actions.label(ids, { favorite: true })}>{t('ui.list.star')}</QuietButton>
+          <QuietButton changes onClick={() => actions.label(labeled, { favorite: !areAllStarred })}>{t(areAllStarred ? 'ui.list.unstar' : 'ui.list.star')}</QuietButton>
           <QuietButton changes onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
         </>
       )}
@@ -63,7 +65,7 @@ function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; fo
         open={folderAt !== null}
         folders={folders}
         onClose={() => setFolderAt(null)}
-        onAssign={folder => actions.label(ids, { folder: folder ?? null })}
+        onAssign={folder => actions.label(labeled, { folder: folder ?? null })}
       />
     </>
   );
@@ -140,7 +142,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
   const details = () => {
     if (goneId) return <GoneHere key={goneId} kind="agent" or="memory" id={goneId} onBack={readAgain} />;
     if (!open) return null;
-    if (open.kind === 'memory') return <MemoryDetails key={open.id} id={open.id} onDelete={() => actions.remove([open])} />;
+    if (open.kind === 'memory') return <MemoryDetails key={open.id} id={open.id} folders={folders} onDelete={() => actions.remove([open])} />;
     if (open.kind === 'unfinished') {
       return (
         <DetailsHead
@@ -165,8 +167,8 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
             item={open}
             folders={folders}
             actions={{
-              star: () => actions.label([open.id], { favorite: !open.isStarred }),
-              setFolder: folder => actions.label([open.id], { folder: folder ?? null }),
+              star: () => actions.label([open], { favorite: !open.isStarred }),
+              setFolder: folder => actions.label([open], { folder: folder ?? null }),
               duplicate: () => actions.duplicate(open.id),
               remove: () => actions.remove([open]),
             }}

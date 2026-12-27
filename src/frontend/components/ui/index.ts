@@ -34,7 +34,7 @@ export { default as Sheet, SheetFooter } from './Sheet';
 export { default as Question } from './Question';
 export { default as Fold } from './Fold';
 export { default as Picture } from './Picture';
-export { default as MoreMenu, useOffered } from './MoreMenu';
+export { default as MoreMenu, inMoreMenuOrder, useOffered } from './MoreMenu';
 export type { MoreMenuItem } from './MoreMenu';
 export { default as SearchField } from './SearchField';
 export { default as Found } from './Found';

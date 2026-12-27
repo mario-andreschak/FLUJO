@@ -201,6 +201,7 @@ it('finds apps by name and shows them by state when asked to', async () => {
   expect(screen.getByText('No app matches.')).toBeInTheDocument();
   type(screen.getByRole('searchbox', { name: 'Search' }), '');
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Show' }));
+  expect(screen.getAllByRole('option')[0]).toHaveAccessibleName('All');
   click(await screen.findByRole('option', { name: 'By state' }));
   await waitFor(() => expect(rowNames()).toEqual(['search', 'calendar', 'mail']));
   expect(screen.getByRole('heading', { level: 2, name: 'Needs you' })).toBeInTheDocument();
@@ -312,7 +313,7 @@ it('takes an app out of its folder', async () => {
   const { flujo } = renderPage(three(), { address: '/mcp?server=search' });
   await heading('search');
   click(screen.getByRole('button', { name: 'More for search' }));
-  choose('Put in a folder…');
+  choose('Folder');
   click(await screen.findByRole('menuitem', { name: 'Remove from folder' }));
   await waitFor(() => expect(flujo.apps[2].folder).toBe(''));
   expect(screen.queryByRole('heading', { level: 2, name: 'Work' })).not.toBeInTheDocument();
@@ -432,7 +433,7 @@ describe('adding', () => {
     renderPage(three(), { address: '/mcp?add=menu' });
     const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
     const opened = jest.spyOn(picker, 'click');
-    click(await screen.findByRole('button', { name: 'Choose a file' }));
+    click(await screen.findByRole('button', { name: /Choose a file/ }));
     expect(opened).toHaveBeenCalled();
     const text = JSON.stringify({ mcpServers: { chosen: { command: 'chosen' } } });
     fireEvent.change(picker, { target: { files: [Object.assign(new File([text], 'apps.json'), { text: async () => text })] } });
@@ -606,7 +607,7 @@ it('adds an app from GitHub at once and shows it, without waiting for its instal
   });
   type(await wantedField(), 'https://github.com/acme/notes');
   click(await screen.findByText('github.com/acme/notes'));
-  click(await screen.findByRole('button', { name: 'Download and set up' }));
+  click(await screen.findByRole('button', { name: 'Add' }));
   await waitFor(() => expect(window.location.search).toBe('?server=notes'));
   expect(await screen.findAllByText('Downloading')).toHaveLength(2);
 });

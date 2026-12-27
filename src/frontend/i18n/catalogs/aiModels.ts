@@ -34,7 +34,7 @@ export const aiModelsMessageRows = {
   'aiModels.nothingFound': [
     'Nothing found.', 'No se encontró nada.', 'Nichts gefunden.', 'Rien trouvé.', 'Nessun risultato.', 'Nada encontrado.', '没有找到。',
   ],
-  'aiModels.view.order': ['In my order', 'En mi orden', 'In meiner Reihenfolge', 'Dans mon ordre', 'Nel mio ordine', 'Na minha ordem', '按我的顺序'],
+  'aiModels.view.order': ['All', 'Todos', 'Alle', 'Tous', 'Tutti', 'Todos', '全部'],
   'aiModels.view.name': ['By name', 'Por nombre', 'Nach Name', 'Par nom', 'Per nome', 'Por nome', '按名称'],
   'aiModels.view.connection': [
     'By plan or key', 'Por plan o clave', 'Nach Tarif oder Schlüssel', 'Par abonnement ou clé', 'Per piano o chiave', 'Por plano ou chave', '按套餐或密钥',
@@ -293,11 +293,6 @@ export const aiModelsMessageRows = {
   'aiModels.do.test': ['Test it', 'Probar', 'Ausprobieren', 'Tester', 'Prova', 'Testar', '测试'],
   'aiModels.do.chat': ['Start a chat with it', 'Iniciar un chat con ella', 'Einen Chat mit ihr beginnen', 'Commencer un chat avec elle', 'Inizia una chat con lei', 'Iniciar um chat com ela', '用它开始聊天'],
   'aiModels.do.agent': ['Make an agent of it', 'Crear un agente con ella', 'Einen Agenten daraus machen', 'En faire un agent', 'Fanne un agente', 'Criar um agente com ela', '用它创建智能体'],
-  'aiModels.do.star': ['Add a star', 'Añadir estrella', 'Stern geben', 'Ajouter une étoile', 'Aggiungi stella', 'Adicionar estrela', '加星标'],
-  'aiModels.do.unstar': ['Remove the star', 'Quitar la estrella', 'Stern entfernen', 'Retirer l’étoile', 'Togli la stella', 'Remover a estrela', '取消星标'],
-  'aiModels.do.folder': ['Put in a folder…', 'Poner en una carpeta…', 'In einen Ordner legen…', 'Mettre dans un dossier…', 'Metti in una cartella…', 'Colocar em uma pasta…', '放入文件夹…'],
-  'aiModels.do.duplicate': ['Duplicate', 'Duplicar', 'Duplizieren', 'Dupliquer', 'Duplica', 'Duplicar', '复制一份'],
-  'aiModels.do.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],
   'aiModels.agentName': ['{name} agent', 'Agente {name}', '{name}-Agent', 'Agent {name}', 'Agente {name}', 'Agente {name}', '{name} 智能体'],
 
   'aiModels.notSaved': ['This could not be saved.', 'No se pudo guardar.', 'Das konnte nicht gespeichert werden.', 'Cela n’a pas pu être enregistré.', 'Non è stato possibile salvare.', 'Não foi possível salvar.', '无法保存。'],

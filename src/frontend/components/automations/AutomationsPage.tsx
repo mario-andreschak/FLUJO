@@ -145,7 +145,7 @@ export default function AutomationsPage() {
     if (entries.length === 0) {
       return (
         <Stack sx={{ alignItems: 'center' }}>
-          <EmptyState title={t('automations.page.empty')} action={add} />
+          <EmptyState title={t('automations.page.empty')} action={null} />
           <QuietButton onClick={() => setIsTrashOpen(true)}>{t('trash.recentlyDeleted')}</QuietButton>
         </Stack>
       );

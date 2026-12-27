@@ -61,6 +61,47 @@ it('offers a meeting with this agent, and turning it on when it is off', async (
   await waitFor(() => expect(update).toHaveBeenCalledWith('ada', { lifecycleState: 'idle' }));
 });
 
+it('gives an agent with memory the same ordered actions as every other agent', async () => {
+  serve();
+  await openAgent();
+  fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    'Start a meeting',
+    'Improve',
+    'Star',
+    'Folder',
+    'Duplicate without its memory',
+    'Save its setup as a file',
+    'Copy link',
+    'Delete agent',
+  ]);
+});
+
+it('duplicates the setup of an agent with memory, without copying its memory', async () => {
+  serve();
+  await openAgent();
+  jest.spyOn(personasService, 'getComposition').mockResolvedValueOnce({
+    coreFlowRef: 'main-flow',
+    appRefs: ['calendar'],
+    behaviors: [{ ref: 'booking', name: 'Book', binding: { mode: 'shared', sharedFlowRef: 'booking-flow' } }],
+    behaviorCards: [],
+  } as never);
+  const create = jest.spyOn(personasService, 'create').mockResolvedValue({ persona: { id: 'ada-copy' } } as never);
+  fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate without its memory' }));
+  await act(async () => { await Promise.resolve(); });
+
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({
+    name: 'Ada copy',
+    roleVersionId: 'support-v1',
+    coreFlowRef: 'main-flow',
+    appRefs: ['calendar'],
+    behaviorFlowRefs: ['booking-flow'],
+  }));
+  expect(create.mock.calls[0][0]).not.toHaveProperty('initialMemories');
+  expect(window.location.href).toContain('ada-copy');
+});
+
 it('deletes the agent without a question and brings it back from the same page', async () => {
   const server = serve();
   const gone = jest.spyOn(personasService, 'delete').mockImplementation(async () => {

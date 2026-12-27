@@ -408,6 +408,8 @@ export const PersonaSchema = z.object({
   roleVersionId: EnduringAgentIdSchema,
   lifecycleState: z.enum(PERSONA_LIFECYCLE_STATES),
   mission: z.string().trim().optional(),
+  favorite: z.boolean().optional(),
+  folder: z.string().trim().optional(),
   presentation: PersonaPresentationSchema.optional(),
   autonomyLevel: z.enum(PERSONA_AUTONOMY_LEVELS),
   interruptionPolicy: z.enum(PERSONA_INTERRUPTION_POLICIES),
@@ -535,6 +537,8 @@ export const UpdatePersonaInputSchema = z.object({
   name: WrittenText.optional(),
   roleVersionId: EnduringAgentIdSchema.optional(),
   mission: z.string().trim().nullable().optional(),
+  favorite: z.boolean().optional(),
+  folder: z.string().trim().nullable().optional(),
   presentation: z.object({
     avatarUrl: z.string().trim().nullable().optional(),
     language: z.string().trim().max(64).nullable().optional(),

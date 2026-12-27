@@ -12,10 +12,10 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { DetailsHead, MoreMenu, SecondButton, StatusLabel, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
-function Head({ onDelete }: { onDelete: () => void }) {
+function Head({ folders, onDelete }: { folders: string[]; onDelete: () => void }) {
   const { t } = useI18n();
   const { detail: { persona }, hrefTo } = useAgentPage();
-  const { status, main, more, sheet } = useAgentActions({ onDelete });
+  const { status, main, more, sheet } = useAgentActions({ onDelete, folders });
   return (
     <>
       <DetailsHead
@@ -33,7 +33,7 @@ function Head({ onDelete }: { onDelete: () => void }) {
 }
 
 /** An agent with memory: its goal, what it does now and what it may do on its own. The rest is on its page. */
-export default function MemoryDetails({ id, onDelete }: { id: string; onDelete: () => void }) {
+export default function MemoryDetails({ id, folders, onDelete }: { id: string; folders: string[]; onDelete: () => void }) {
   const { load, ...agent } = useAgent(id);
   const { problem, forgetProblem, undoItems, dismissUndo, act, offerUndo } = useAgentFeedback(agent.change);
   if (load.kind === 'loading') return <Spinner />;
@@ -41,7 +41,7 @@ export default function MemoryDetails({ id, onDelete }: { id: string; onDelete: 
   return (
     <AgentProvider detail={load.detail} {...agent} act={act} offerUndo={offerUndo}>
       <Stack component="section" aria-label={load.detail.persona.name} spacing={3} sx={{ minWidth: 0, pb: 4 }}>
-        <Head onDelete={onDelete} />
+        <Head folders={folders} onDelete={onDelete} />
         {problem && <ProblemNote problem={problem} onClose={forgetProblem} />}
         <Overview />
       </Stack>

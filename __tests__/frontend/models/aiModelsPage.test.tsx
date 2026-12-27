@@ -171,6 +171,7 @@ it('says that an AI without apps does not answer new chats, and does not offer i
 it('keeps the details beside the list open while a new name or place moves the row', async () => {
   const first = renderPage(three());
   openChoices(await screen.findByRole('combobox', { name: 'Show' }));
+  expect(screen.getAllByRole('option')[0]).toHaveAccessibleName('All');
   click(screen.getByRole('option', { name: 'By name' }));
   type(screen.getByRole('textbox', { name: 'Name' }), 'Zoe');
   expect(rowNames()).toEqual(['GPT', 'Qwen', 'Zoe']);
@@ -337,9 +338,9 @@ it('does one thing with several chosen ones', async () => {
   expect(boxes.map(box => (box as HTMLInputElement).checked)).toEqual([false, true, true]);
   const bar = screen.getByRole('toolbar', { name: 'For the chosen ones' });
   expect(within(bar).getByText('2 chosen')).toBeInTheDocument();
-  click(within(bar).getByRole('button', { name: 'Add a star' }));
+  click(within(bar).getByRole('button', { name: 'Star' }));
   await waitFor(() => expect(flujo.models.map(({ favorite }) => favorite)).toEqual([undefined, true, true]));
-  click(within(bar).getByRole('button', { name: 'Remove the star' }));
+  click(within(bar).getByRole('button', { name: 'Unstar' }));
   await waitFor(() => expect(flujo.models.map(({ favorite }) => favorite)).toEqual([undefined, undefined, undefined]));
   click(within(bar).getByRole('button', { name: 'Choose all' }));
   expect(within(bar).getByText('3 chosen')).toBeInTheDocument();
@@ -378,7 +379,7 @@ it('leads to the missing key and saves the connection only with its button', asy
   expect(key).toHaveFocus();
   type(key, 'typed');
   expect(flujo.models[0].ApiKey).toBe('');
-  click(within(details()).getByRole('button', { name: 'Save the connection' }));
+  click(within(details()).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(flujo.models[0].ApiKey).toBe('typed'));
   await waitFor(() => expect(screen.getByText('The connection is saved.')).toHaveFocus());
 });
@@ -402,12 +403,12 @@ it('adds an AI found on this computer with one click and opens it', async () => 
 it('adds any other service by address and key', async () => {
   const { addModel } = renderPage([model('GPT')], { address: '/models?add=manual' });
   const sheet = await screen.findByRole('dialog', { name: 'Add an AI' });
-  click(within(sheet).getByRole('button', { name: 'Connect' }));
+  click(within(sheet).getByRole('button', { name: 'Add' }));
   expect(within(sheet).getByText('Choose a model.')).toBeInTheDocument();
   expect(addModel).not.toHaveBeenCalled();
   type(within(sheet).getByRole('combobox', { name: 'Model at this service' }), 'some-model');
   type(within(sheet).getByLabelText('Key'), 'typed');
-  click(within(sheet).getByRole('button', { name: 'Connect' }));
+  click(within(sheet).getByRole('button', { name: 'Add' }));
   await waitFor(() => expect(addModel).toHaveBeenCalledWith(expect.objectContaining({ name: 'some-model', displayName: 'some-model', ApiKey: 'typed' })));
 });
 

@@ -120,6 +120,8 @@ describe('issue #415 phase 5 Persona administration', () => {
         autonomyLevel: 'learn_hints',
         interruptionPolicy: 'related_only',
         lifecycleState: 'sleeping',
+        favorite: true,
+        folder: 'Daily work',
         expectedUpdatedAt: before.updatedAt,
       });
 
@@ -130,6 +132,8 @@ describe('issue #415 phase 5 Persona administration', () => {
         autonomyLevel: 'learn_hints',
         interruptionPolicy: 'related_only',
         roleVersionId: nextRole.id,
+        favorite: true,
+        folder: 'Daily work',
       });
       expect(updated.presentation).toEqual({
         avatarUrl: 'https://example.test/jim.png',

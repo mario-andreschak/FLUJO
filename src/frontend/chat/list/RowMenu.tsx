@@ -1,19 +1,13 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState } from 'react';
 import {
   Divider,
-  ListItemIcon,
-  ListItemText,
   Menu,
   MenuItem,
   Typography,
   useMediaQuery,
   type MenuProps,
 } from '@mui/material';
-import ArchiveOutlined from '@mui/icons-material/ArchiveOutlined';
-import CheckRounded from '@mui/icons-material/CheckRounded';
-import LinkRounded from '@mui/icons-material/LinkRounded';
-import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
-import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { inMoreMenuOrder } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { isAutomationRow, type ConversationListItem } from '@/shared/types/chatPage';
@@ -46,7 +40,6 @@ export interface RowMenuProps {
 export interface MenuEntry {
   key: string;
   name: string;
-  icon: ReactNode;
   act: () => void;
   staysOpen?: boolean;
 }
@@ -64,22 +57,21 @@ export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }
   const can = actionsFor(rows);
 
   const all: Array<MenuEntry & { key: RowAction }> = [
-    { key: 'put-away', name: t('chat.card.putAway'), icon: <CheckRounded />, act: () => actions.putAway(ids) },
-    { key: 'retry', name: t('chat.talk.tryAgain'), icon: <ActionIcon.Retry />, act: () => actions.retry(ids) },
-    { key: 'restore', name: t('chat.list.restore'), icon: <ActionIcon.Reset />, act: () => actions.restore(ids) },
-    { key: 'rename', name: t('chat.list.rename'), icon: <ActionIcon.Edit />, act: () => onRename(ids[0]) },
-    { key: 'pin', name: t('chat.list.pin'), icon: <PushPinOutlined />, act: () => actions.pin(ids, true) },
-    { key: 'unpin', name: t('chat.list.unpin'), icon: <PushPinOutlined />, act: () => actions.pin(ids, false) },
-    { key: 'archive', name: t('chat.list.archive'), icon: <ArchiveOutlined />, act: () => void actions.archive(ids) },
-    { key: 'unarchive', name: t('chat.list.unarchive'), icon: <ActionIcon.Reopen />, act: () => actions.unarchive(ids) },
-    { key: 'stop', name: t('chat.list.stop'), icon: <ActionIcon.Stop />, act: () => actions.stop(ids[0]) },
-    { key: 'duplicate', name: t('chat.list.duplicate'), icon: <ActionIcon.Copy />, act: () => void actions.duplicate(ids[0]) },
+    { key: 'put-away', name: t('chat.card.putAway'), act: () => actions.putAway(ids) },
+    { key: 'retry', name: t('chat.talk.tryAgain'), act: () => actions.retry(ids) },
+    { key: 'restore', name: t('chat.list.restore'), act: () => actions.restore(ids) },
+    { key: 'rename', name: t('chat.list.rename'), act: () => onRename(ids[0]) },
+    { key: 'pin', name: t('ui.list.star'), act: () => actions.pin(ids, true) },
+    { key: 'unpin', name: t('ui.list.unstar'), act: () => actions.pin(ids, false) },
+    { key: 'archive', name: t('chat.list.archive'), act: () => void actions.archive(ids) },
+    { key: 'unarchive', name: t('chat.list.unarchive'), act: () => actions.unarchive(ids) },
+    { key: 'stop', name: t('chat.list.stop'), act: () => actions.stop(ids[0]) },
+    { key: 'duplicate', name: t('ui.list.duplicate'), act: () => void actions.duplicate(ids[0]) },
   ];
   const tells = single?.automation && isAutomationRow(single) && can.has('delete') && !can.has('restore') ? single.automation.tell : undefined;
   const link: MenuEntry | undefined = single && !can.has('restore') ? {
     key: 'link',
     name: t(copied ? 'chat.list.linkCopied' : 'chat.list.copyLink'),
-    icon: copied ? <CheckRounded /> : <LinkRounded />,
     act: () => void actions.copyLink(single.id).then(setCopied),
     staysOpen: true,
   } : undefined;
@@ -87,7 +79,7 @@ export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }
   const position: Partial<MenuProps> = place.anchor instanceof Element
     ? { anchorEl: place.anchor }
     : { anchorReference: 'anchorPosition', anchorPosition: place.anchor };
-  const item = ({ key, name, icon, act, staysOpen }: MenuEntry) => (
+  const item = ({ key, name, act, staysOpen }: MenuEntry) => (
     <MenuItem
       key={key}
       onClick={() => {
@@ -95,8 +87,7 @@ export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }
         act();
       }}
     >
-      <ListItemIcon>{icon}</ListItemIcon>
-      <ListItemText aria-live={staysOpen ? 'polite' : undefined}>{name}</ListItemText>
+      <span aria-live={staysOpen ? 'polite' : undefined}>{name}</span>
     </MenuItem>
   );
 
@@ -118,7 +109,7 @@ export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }
       )}
       {before.map(item)}
       {before.length > 0 && <Divider />}
-      {all.filter(({ key }) => can.has(key)).map(item)}
+      {inMoreMenuOrder(all.filter(({ key }) => can.has(key))).map(item)}
       {link && item(link)}
       {tells && <Divider />}
       {tells && (
@@ -137,13 +128,12 @@ export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }
             void actions.tell(ids[0], tell);
           }}
         >
-          <ListItemIcon>{tell === tells && <CheckRounded />}</ListItemIcon>
-          <ListItemText>{t(`automations.tell.${tell}`)}</ListItemText>
+          {t(`automations.tell.${tell}`)}
         </MenuItem>
       ))}
       {can.has('delete') && <Divider />}
       {can.has('delete') && item({
-        key: 'delete', name: t(can.has('restore') ? 'trash.deleteForGood' : 'chat.list.delete'), icon: <ActionIcon.Delete />, act: () => actions.delete(ids),
+        key: 'delete', name: t(can.has('restore') ? 'trash.deleteForGood' : 'chat.list.delete'), act: () => actions.delete(ids),
       })}
     </Menu>
   );
