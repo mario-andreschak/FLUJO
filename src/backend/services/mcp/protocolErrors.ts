@@ -37,7 +37,7 @@ const BROKEN_ON_THE_WAY = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET']);
 export function brokeDuringRequest(error: unknown): boolean {
   if (error instanceof SdkError) return error.code === SdkErrorCode.ConnectionClosed;
   // Servers use this code for errors of their own too; only the SDK says "Connection closed" with it.
-  if (error instanceof McpError) return error.code === ErrorCode.ConnectionClosed && error.message.endsWith('Connection closed');
+  if (error instanceof McpError || error instanceof ProtocolError) return error.code === ErrorCode.ConnectionClosed && error.message.endsWith('Connection closed');
   return error instanceof TypeError && error.cause instanceof Error && BROKEN_ON_THE_WAY.has(String((error.cause as NodeJS.ErrnoException).code));
 }
 

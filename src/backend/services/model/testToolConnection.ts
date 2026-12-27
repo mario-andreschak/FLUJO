@@ -44,6 +44,21 @@ class AppToolPathError extends Error {
   }
 }
 
+function argumentsOf(call: OpenAI.ChatCompletionMessageFunctionToolCall): Record<string, unknown> {
+  try {
+    return JSON.parse(call.function.arguments);
+  } catch (cause) {
+    throw new Error('The model called the FLUJO test tool, but what it filled in cannot be read.', { cause });
+  }
+}
+
+function checkedInput(args: Record<string, unknown>): z.infer<typeof inputSchema> {
+  const parsed = inputSchema.safeParse(args);
+  if (parsed.success) return parsed.data;
+  const fields = [...new Set(parsed.error.issues.map(issue => issue.path.join('.')))].filter(Boolean);
+  throw new Error(`The model called the FLUJO test tool, but filled it in wrongly${fields.length ? `: ${fields.join(', ')}` : ''}.`, { cause: parsed.error });
+}
+
 /** The diagnostic tool's arguments and receipt for one round trip. */
 function diagnosticTool() {
   const requestId = randomUUID();
@@ -52,7 +67,7 @@ function diagnosticTool() {
   const execute = (args: Record<string, unknown>): CallToolResult => {
     try {
       if (receipt) throw new Error('The diagnostic tool was called more than once.');
-      const parsed = inputSchema.parse(args);
+      const parsed = checkedInput(args);
       if (parsed.requestId !== requestId) throw new Error('The tool did not receive the requested requestId.');
       if (parsed.payload.values.length !== 2 || parsed.payload.values[0] !== 2 || parsed.payload.values[1] !== 3) {
         throw new Error('The tool did not receive the requested nested values [2, 3].');
@@ -100,7 +115,7 @@ async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: Compl
       throw new Error('The model returned an unknown tool or an invalid tool-call ID.');
     }
     stage = 'execution';
-    const output = tool.execute(JSON.parse(call.function.arguments));
+    const output = tool.execute(argumentsOf(call));
     stage = 'result';
     const answer = (await runCallerToolCompletion({ ...turn, input: { ...input, messages: [
       tool.prompt, first,
@@ -164,7 +179,7 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
         throw new Error('The model returned an unknown tool or an invalid tool-call ID.');
       }
       stage = 'arguments';
-      const output = await execute(JSON.parse(call.function.arguments));
+      const output = await execute(argumentsOf(call));
       stage = 'result';
       ({ completion } = await adapter.createCompletion({
         ...input,
