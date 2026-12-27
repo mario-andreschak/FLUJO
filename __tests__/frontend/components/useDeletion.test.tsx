@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import cloneDeep from 'lodash/cloneDeep';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { deletionsService } from '@/frontend/services/deletions';
 import { UndoToast } from '@/frontend/components/ui';
@@ -29,7 +29,10 @@ function List({ kind, read = () => names }: { kind: DeletableKind; read?: () => 
 const show = (kind: DeletableKind, read?: () => string[]) => render(<I18nProvider><List kind={kind} read={read} /></I18nProvider>);
 const left = () => screen.queryAllByRole('listitem').map(({ textContent }) => textContent).filter(text => names.includes(text!));
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 it.each(DELETABLE_KINDS)('asks before it deletes eleven of the kind "%s", and not before ten', async kind => {
   const server = standInDeletions({ take: () => undefined, putBack: () => undefined });
@@ -47,27 +50,30 @@ it.each(DELETABLE_KINDS)('asks before it deletes eleven of the kind "%s", and no
   expect(server.remove.mock.calls.map(([, things]) => things.map(thing => thing.kind))).toEqual([Array(10).fill(kind)]);
 });
 
-/** FLUJO behind a connection that can be gone. Each answer brings back `pace` things. */
+/** FLUJO behind a connection that can be gone. The first answer to Undo brings back `pace` things, the next one the rest after `goOn()`. */
 function connection({ pace = Infinity, running = [] as Deletion[] } = {}) {
   const works = new Map<string, Deletion>(running.map(work => [work.id, work]));
   const server = {
     here: names.filter(name => !running.some(({ things }) => things.some(({ id }) => id === name))),
-    isReached: true, refuses: false, pace, deletes: 0,
+    isReached: true, refuses: false, deletes: 0, goOn: () => {},
     read: () => names.filter(name => server.here.includes(name)),
   };
+  let rest: Promise<void> | undefined;
   const known = (id: string, things: readonly ThingToDelete[]): Deletion => {
     const work = works.get(id) ?? { id, things, done: 0, isDone: false, deleted: [], kept: [] };
     works.set(id, work);
     return work;
   };
-  const undo = (id: string) => {
+  const undo = async (id: string) => {
+    await rest;
     const work = known(id, []);
     work.isDone = true;
     work.undo ??= { done: 0, isDone: false, failed: [] };
-    const next = work.deleted.slice(work.undo.done, work.undo.done + server.pace);
+    const next = work.deleted.slice(work.undo.done, work.undo.done + (rest ? Infinity : pace));
     server.here.push(...next.map(({ trashId }) => trashId));
     work.undo.done += next.length;
     work.undo.isDone = work.undo.done === work.deleted.length;
+    rest ??= new Promise(resolve => { server.goOn = resolve; });
     return work;
   };
   const remove = ({ id, things }: Pick<Deletion, 'id' | 'things'>) => {
@@ -79,11 +85,10 @@ function connection({ pace = Infinity, running = [] as Deletion[] } = {}) {
   };
   const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
   globalThis.fetch = jest.fn(async (address, init) => {
-    await new Promise(resolve => { setTimeout(resolve, 20); });
     if (!server.isReached) throw new TypeError('Failed to fetch');
     if (server.refuses) return answer(423, { error: 'FLUJO is locked.' });
     const [, id] = /deletions\/([^/]+)\/undo/.exec(String(address)) ?? [];
-    return answer(200, cloneDeep(id ? undo(id) : init?.method === 'POST' ? remove(JSON.parse(String(init.body))) : running));
+    return answer(200, cloneDeep(id ? await undo(id) : init?.method === 'POST' ? remove(JSON.parse(String(init.body))) : running));
   }) as unknown as typeof fetch;
   return server;
 }
@@ -91,6 +96,7 @@ const inAMoment = { timeout: 4_000 };
 const undoButton = () => screen.getByRole('button', { name: /^Undo/ });
 
 it('keeps everything when Undo is pressed while the connection is gone, and says so until FLUJO has answered', async () => {
+  jest.useFakeTimers();
   const server = connection();
   show('agent', server.read);
   server.isReached = false;
@@ -102,7 +108,7 @@ it('keeps everything when Undo is pressed while the connection is gone, and says
   expect(undoButton()).toBeDisabled();
   server.isReached = true;
   await waitFor(() => expect(screen.queryByText('10 things deleted')).toBeNull(), inAMoment);
-  await new Promise(resolve => { setTimeout(resolve, 1_100); });
+  await act(() => jest.advanceTimersByTimeAsync(5_000));
   expect([server.here.length, left().length, server.deletes]).toEqual([12, 12, 0]);
 });
 
@@ -113,7 +119,7 @@ it('brings back what went when the connection is lost only for Undo', async () =
   await waitFor(() => expect(server.here).toHaveLength(2));
   server.isReached = false;
   fireEvent.click(undoButton());
-  await new Promise(resolve => { setTimeout(resolve, 100); });
+  await waitFor(() => expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/undo'), expect.anything()));
   expect(screen.getByText('0 of 10 are back')).toBeInTheDocument();
   server.isReached = true;
   await waitFor(() => expect(left()).toHaveLength(12), inAMoment);
@@ -128,6 +134,7 @@ it('says how far Undo is, and that it is done only when it is', async () => {
   fireEvent.click(undoButton());
   expect(await screen.findByText('4 of 10 are back')).toBeInTheDocument();
   expect(screen.queryByText('Brought back')).toBeNull();
+  server.goOn();
   expect(await screen.findByText('Brought back')).toBeInTheDocument();
   expect(left()).toHaveLength(12);
   expect(screen.queryByText('10 things deleted')).toBeNull();
@@ -139,6 +146,7 @@ it('shows a page that is opened anew that things are coming back', async () => {
   const server = connection({ pace: 4, running: [{ id: 'before', things, done: 10, isDone: true, deleted, kept: [], undo: { done: 0, isDone: false, failed: [] } }] });
   show('agent', server.read);
   expect(await screen.findByText('4 of 10 are back')).toBeInTheDocument();
+  server.goOn();
   await waitFor(() => expect(left()).toHaveLength(12));
 });
 
