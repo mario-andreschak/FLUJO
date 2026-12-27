@@ -177,6 +177,23 @@ describe('backups of any size', () => {
     expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
   }, 60_000);
 
+  it('tries a quota-limited disk again without waiting for the volume free count to change', async () => {
+    await addAndSave(newChat('talk'), [says('m-1')]);
+    const open = fs.open.bind(fs);
+    let quotaFailures = 1;
+    jest.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      if (quotaFailures > 0 && String(args[0]).endsWith('archive.zip')) {
+        quotaFailures -= 1;
+        throw Object.assign(new Error('quota full'), { code: 'EDQUOT' });
+      }
+      return open(...args);
+    });
+
+    const { id } = await start({ selections: ['chatHistory'] });
+    expect((await reached(id, 'disk-full')).missingBytes).toBeUndefined();
+    expect(await finished(id)).toMatchObject({ state: 'finished' });
+  }, 60_000);
+
   describe('on a small disk', () => {
     /** What is free is this much, less what the backup or the chats it brings back take. */
     let room: number;

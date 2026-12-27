@@ -20,7 +20,7 @@ import { isUploadId, uploadPath } from '@/backend/services/uploads';
 import { AGENTS_SELECTION, isAtWork, isOfAgents, type BackupJob } from '@/shared/types/backup';
 import { copyChangingFile } from '@/utils/copyChangingFile';
 import { createLogger } from '@/utils/logger';
-import { fileErrorCode, isDiskFull, isNotThere } from '@/utils/transientFileRetry';
+import { diskErrorCode, fileErrorCode, isDiskFull, isNotThere } from '@/utils/transientFileRetry';
 import { waitingLine } from '@/utils/waitingLine';
 import { BackupFileError } from './layout';
 import { lookIntoBackup } from './preview';
@@ -229,12 +229,13 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
         if (job.error === 'invalid') await fs.rm(filesOf(job.id).archive, { force: true });
         return save(job);
       }
-      await expectMoreThanFree(job);
+      const quotaIsFull = diskErrorCode(error) === 'EDQUOT';
+      if (!quotaIsFull) await expectMoreThanFree(job);
       do {
-        const missingBytes = await missingRoom(job);
+        const missingBytes = quotaIsFull ? undefined : await missingRoom(job);
         Object.assign(job, { state: 'disk-full', missingBytes });
         await pause(LOOK_AGAIN_MS, undefined, { signal });
-      } while (await missingRoom(job) > 0);
+      } while (!quotaIsFull && await missingRoom(job) > 0);
     }
   }
 }
