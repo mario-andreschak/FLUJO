@@ -10,7 +10,7 @@ Then grow the same work in this order:
 4. [Link a second computer](features/fleet.md) when work or an AI should run somewhere else.
 5. [Come back after several days](start-here/using-flujo.md#come-back-after-several-days) and see what finished, what changed and what needs you.
 
-![The Start page, where a new chat begins with one message box](../githubpages/assets/screens/start.png)
+![The Start page, where a new chat begins with one message box](../githubpages/assets/screens/chat.png)
 
 ## Find the right page
 

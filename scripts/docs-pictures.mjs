@@ -7,7 +7,6 @@ const DRIVE = path.join(ROOT, 'scripts', 'flujo-drive.mjs');
 const OUTPUT = path.join(ROOT, 'githubpages', 'assets', 'screens');
 
 export const PICTURES = Object.freeze([
-  { name: 'start', route: '/' },
   { name: 'chat', route: '/chat' },
   { name: 'ai-models', route: '/models' },
   { name: 'apps', route: '/mcp' },
@@ -40,9 +39,9 @@ function drive(arguments_) {
 export function main() {
   drive(['launch', '--mode', 'start']);
   try {
-    for (const picture of PICTURES.slice(0, 2)) drive(pictureArguments(picture));
+    for (const picture of PICTURES.slice(0, 1)) drive(pictureArguments(picture));
     drive(['seed', '--size', 'little', '--seed', '27', '--today', '2026-12-27']);
-    for (const picture of PICTURES.slice(2)) drive(pictureArguments(picture));
+    for (const picture of PICTURES.slice(1)) drive(pictureArguments(picture));
   } finally {
     drive(['stop']);
   }

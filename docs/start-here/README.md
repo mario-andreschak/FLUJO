@@ -6,7 +6,7 @@ Install FLUJO, type what you need and read the reply. That is enough for the fir
 2. **[Type your first message](../getting-started/README.md).** If no AI can answer yet, your message stays while you choose ChatGPT, Claude, Google, a key, a free service or an AI on this computer.
 3. **Read the answer and check it.** An answer on screen is the first success. A saved connection or a spinner is not.
 
-![A new chat on the Start page](../../githubpages/assets/screens/start.png)
+![A new chat on the Start page](../../githubpages/assets/screens/chat.png)
 
 ## What to do next
 

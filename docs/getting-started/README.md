@@ -14,7 +14,7 @@ npx flujo-ai@latest
 
 Open [localhost:4200](http://localhost:4200) and keep FLUJO running.
 
-![The real Start page after FLUJO opens](../../githubpages/assets/screens/start.png)
+![The real Start page after FLUJO opens](../../githubpages/assets/screens/chat.png)
 
 ## 2. Type the first message
 

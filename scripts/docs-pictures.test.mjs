@@ -5,7 +5,7 @@ import { PICTURES, pictureArguments } from './docs-pictures.mjs';
 
 test('the published picture run covers every rebuilt page once', () => {
   assert.deepEqual(PICTURES.map(({ name }) => name), [
-    'start', 'chat', 'ai-models', 'apps', 'agents', 'machines', 'automations', 'settings', 'usage',
+    'chat', 'ai-models', 'apps', 'agents', 'machines', 'automations', 'settings', 'usage',
   ]);
   assert.equal(new Set(PICTURES.map(({ route }) => route)).size, PICTURES.length);
   assert.equal(new Set(PICTURES.map(({ name }) => name)).size, PICTURES.length);
