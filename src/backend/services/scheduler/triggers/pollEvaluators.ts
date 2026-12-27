@@ -13,14 +13,6 @@ const MAX_NEW_ITEMS = 50;
 /** Cap the serialized result embedded into a fire's context. */
 const MAX_CONTEXT_CHARS = 8192;
 
-/**
- * Commit-after-success (issue #75): after this many consecutive fired-but-not
- * -completed deliveries of the SAME detected change, give up and advance the
- * baseline anyway (surfacing a trigger error) so a change that reliably breaks
- * the flow can't re-fire forever.
- */
-export const MAX_PENDING_DELIVERY_FAILURES = 3;
-
 export interface PollEvaluation {
   fire: boolean;
   /** Context for the run prompt when firing. */
@@ -38,8 +30,7 @@ export interface PollEvaluation {
    * Baseline advance to persist ONLY after a fired run COMPLETES successfully
    * (issue #75). Present only when `fire` is true and the change should be
    * retried until it's actually processed (on-change hash / new-items ids).
-   * The caller holds this pending and commits it on success — or, after
-   * MAX_PENDING_DELIVERY_FAILURES failures, commits it to stop a re-fire loop.
+   * The caller holds this pending and commits it only after success.
    */
   pendingState?: Partial<PlannedExecutionState>;
   /** Configuration-level problem (e.g. itemsPath doesn't resolve to a list). */
@@ -79,14 +70,9 @@ export function hashResult(value: unknown): string {
  * held pending, decide what to persist:
  *   - completed  → advance the baseline and clear the failure counter.
  *   - skipped    → overlap (the run was never attempted): change nothing, so
- *                  the next poll re-fires the still-unprocessed change. Does
- *                  NOT count toward the retry cap.
+ *                  the next poll re-fires the still-unprocessed change.
  *   - error/etc. → leave the baseline unadvanced and bump the failure counter
- *                  so the change is retried; after MAX_PENDING_DELIVERY_FAILURES
- *                  consecutive failures, advance the baseline anyway (dropping
- *                  the change) and surface a trigger error, so a change that
- *                  reliably breaks the flow can't re-fire forever.
- * Returns a human-readable trigger error when the retry cap is hit, else null.
+ *                  so the change is retried until it succeeds.
  */
 export async function commitPendingAfterOutcome(params: {
   status: RunRecordStatus;
@@ -95,26 +81,16 @@ export async function commitPendingAfterOutcome(params: {
   pendingState: Partial<PlannedExecutionState>;
   priorFailures: number;
   saveState: (patch: Partial<PlannedExecutionState>) => Promise<void>;
-}): Promise<{ giveUpError: string | null }> {
+}): Promise<void> {
   const { status, pendingState, priorFailures, saveState } = params;
   if (status === 'completed' || params.conditionRejected === true) {
     await saveState({ ...pendingState, ...(priorFailures > 0 ? { pendingFailures: 0 } : {}) });
-    return { giveUpError: null };
+    return;
   }
   if (status === 'skipped') {
-    // Overlap: nothing consumed, nothing failed. Retry on the next poll.
-    return { giveUpError: null };
+    return;
   }
-  // A genuine processing failure (error/crash): retry, but bounded.
-  const failures = priorFailures + 1;
-  if (failures >= MAX_PENDING_DELIVERY_FAILURES) {
-    await saveState({ ...pendingState, pendingFailures: 0 });
-    return {
-      giveUpError: `Detected a change but the flow failed to process it ${MAX_PENDING_DELIVERY_FAILURES}× — skipping it to avoid a loop`,
-    };
-  }
-  await saveState({ pendingFailures: failures });
-  return { giveUpError: null };
+  await saveState({ pendingFailures: priorFailures + 1 });
 }
 
 /** Resolve a dot path ('a.b.0.c'; '' = the value itself) into a value. */

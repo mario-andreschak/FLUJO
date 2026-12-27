@@ -409,28 +409,27 @@ describe('armMcpPoll', () => {
     trigger.dispose();
   });
 
-  it('gives up after 3 consecutive failed deliveries and drops the change (#75)', async () => {
+  it('keeps a change pending until a later delivery succeeds', async () => {
     const { deps, getState } = makeDeps();
     (deps.onFire as jest.Mock).mockResolvedValue({ status: 'error' });
     const trigger = armMcpPoll(config(), deps);
     await flush(); // prime on { v: 1 }
 
     (deps.callTool as jest.Mock).mockResolvedValue({ success: true, data: { v: 2 } });
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       jest.advanceTimersByTime(TICK_MS);
       await flush();
     }
-    expect(deps.onFire).toHaveBeenCalledTimes(3);
-    // On the 3rd failure the baseline is committed anyway to stop the loop.
-    expect(getState().lastHash).toBe(hashResult({ v: 2 }));
-    expect(getState().pendingFailures).toBe(0);
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('failed to process it 3'), { kind: 'gave-up', tries: 3 });
+    expect(deps.onFire).toHaveBeenCalledTimes(4);
+    expect(getState().lastHash).toBe(hashResult({ v: 1 }));
+    expect(getState().pendingFailures).toBe(4);
 
-    // The dropped change no longer re-fires.
-    const firedSoFar = (deps.onFire as jest.Mock).mock.calls.length;
+    (deps.onFire as jest.Mock).mockResolvedValue({ status: 'completed' });
     jest.advanceTimersByTime(TICK_MS);
     await flush();
-    expect(deps.onFire).toHaveBeenCalledTimes(firedSoFar);
+    expect(deps.onFire).toHaveBeenCalledTimes(5);
+    expect(getState().lastHash).toBe(hashResult({ v: 2 }));
+    expect(getState().pendingFailures).toBe(0);
     trigger.dispose();
   });
 
