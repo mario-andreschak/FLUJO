@@ -45,6 +45,7 @@ export interface OwnChange {
 
 const emptyState: ChatPageState = {
   rows: new Map(),
+  onTop: new Map(),
   list: { query: {}, order: [], needsYou: 0, working: 0, total: 0, more: false, loaded: false },
   chats: new Map(),
   doing: new Map(),
@@ -99,14 +100,22 @@ function withoutPlacedMessages(content: ChatContent): ChatContent {
   return outbox.length === content.outbox.length ? content : { ...content, outbox };
 }
 
-/** A page nobody sees gets no frames. Returns what takes the request back. */
-function nextFrame(callback: () => void): () => void {
-  if (globalThis.document?.visibilityState === 'visible') {
-    const frame = requestAnimationFrame(callback);
-    return () => cancelAnimationFrame(frame);
+/**
+ * Once for each picture, and right behind it: what a change costs and what the picture costs are never one long piece of work.
+ * A page nobody sees gets no pictures. Returns what takes the request back.
+ */
+function afterFrame(callback: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = () => { timer = setTimeout(callback); };
+  if (globalThis.document?.visibilityState !== 'visible') {
+    wait();
+    return () => clearTimeout(timer);
   }
-  const timer = setTimeout(callback);
-  return () => clearTimeout(timer);
+  const frame = requestAnimationFrame(wait);
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
 }
 
 /** Holds the server's copies and the person's own changes, and publishes what the two give together. */
@@ -142,6 +151,17 @@ export function createCore() {
       else shown.delete(id);
     }
     return same ? before : shown;
+  };
+
+  const shownOnTop = (before: ChatPageState, now: Rows): Rows => {
+    if (now === before.rows) return before.onTop;
+    const shown = new Map(before.onTop);
+    for (const id of changedRows) {
+      const row = now.get(id);
+      if (row && chatGroupOf(row) !== 'others') shown.set(id, row);
+      else shown.delete(id);
+    }
+    return shown;
   };
 
   const shownList = (before: ChatPageState, now: Rows) => {
@@ -212,6 +232,7 @@ export function createCore() {
       ...before,
       ...local,
       rows: now,
+      onTop: shownOnTop(before, now),
       list: shownList(before, now),
       chats: shownChats(before.chats),
       doing: shownDoing(before.doing),
@@ -231,7 +252,7 @@ export function createCore() {
 
   /** What the server says is shown with the next frame: many words, one repaint. */
   const publishSoon = () => {
-    cancelFrame ??= nextFrame(publish);
+    cancelFrame ??= afterFrame(publish);
   };
 
   const touch = (change: OwnChange) => {

@@ -68,10 +68,12 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
     }
     if (!context) return;
 
-    let width = 1;
-    let height = 1;
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let isSized = false;
     let pixelRatio = 1;
     let lastPaint = 0;
+    let lastScroll = performance.now();
     let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const finePointerQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
@@ -84,11 +86,12 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
       canvas.height = Math.max(1, Math.floor(height * pixelRatio));
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
-      context?.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      isSized = true;
     };
 
     const paint = (now: number) => {
       if (!context) return;
+      if (!isSized) resize();
       pointerRef.current.x = mix(pointerRef.current.x, pointerTargetRef.current.x, 0.055);
       pointerRef.current.y = mix(pointerRef.current.y, pointerTargetRef.current.y, 0.055);
 
@@ -111,7 +114,8 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
       // The idle scene is capped at 10 fps. Painting a full-window canvas at
       // display refresh speed while the user reads a chat wastes an entire
       // renderer core for imperceptible background motion.
-      if (now - lastPaint >= AMBIENT_FRAME_INTERVAL_MS) paint(now);
+      // Its first picture and all others wait while somebody scrolls: the page needs that time.
+      if (now - Math.max(lastPaint, lastScroll) >= AMBIENT_FRAME_INTERVAL_MS) paint(now);
       return true;
     });
 
@@ -123,8 +127,12 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
       if (!document.hidden) loop.start();
     };
 
+    const handleScroll = () => {
+      lastScroll = performance.now();
+    };
+
     const handleResize = () => {
-      resize();
+      isSized = false;
       requestDraw();
     };
 
@@ -152,9 +160,9 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
       requestDraw();
     };
 
-    resize();
     requestDrawRef.current = requestDraw;
     window.addEventListener('resize', handleResize, { passive: true });
+    document.addEventListener('scroll', handleScroll, { capture: true, passive: true });
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('blur', resetPointer);
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -165,6 +173,7 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
       requestDrawRef.current = null;
       loop.stop();
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('scroll', handleScroll, { capture: true });
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('blur', resetPointer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);

@@ -1,3 +1,4 @@
+import takeWhile from 'lodash/takeWhile';
 import without from 'lodash/without';
 import { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '@mui/material';
@@ -63,8 +64,8 @@ function chatAt(target: EventTarget): string | undefined {
 /** How many automations have an answer nobody has seen, also while their group is closed. */
 function NewAnswers() {
   const { tp } = useI18n();
-  const count = useChatStore(({ list, rows }) => list.order.filter(id => {
-    const row = rows.get(id)!;
+  const count = useChatStore(({ list, onTop }) => takeWhile(list.order, id => onTop.has(id)).filter(id => {
+    const row = onTop.get(id)!;
     return chatGroupOf(row) === 'automations' && isUnread(row);
   }).length);
   return count > 0 && <span className={styles.count}>· {tp('chat.list.newAnswers', count)}</span>;

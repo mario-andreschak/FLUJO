@@ -207,6 +207,8 @@ export function matterOfBox(box: string): string | undefined {
 /** What the page shows: the server's copies with the person's own changes on top. */
 export interface ChatPageState {
   rows: ReadonlyMap<string, ConversationListItem>;
+  /** Those of them that stand above the days: what needs the person, what works, what is pinned and the automations. */
+  onTop: ReadonlyMap<string, ConversationListItem>;
   list: ChatList;
   /** Missing while nobody searches, and until the first answer. */
   said?: SaidInChats;

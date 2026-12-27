@@ -26,6 +26,8 @@ export interface ListEntry {
   runs?: readonly string[];
   /** The row that shows the rest of its group: so many chats there are in all. */
   all?: number;
+  /** Chats with the same trouble are one row. */
+  trouble?: string;
 }
 
 export const chatsOf = ({ id, runs, all }: Pick<ListEntry, 'id' | 'runs' | 'all'>): readonly string[] =>
@@ -42,6 +44,7 @@ const pinned = plainGroup('pinned');
 const automations = plainGroup('automations');
 /** The groups that stand first however the list is grouped. */
 const standing: ReadonlySet<ListGroup> = new Set([needsYou, working, paused, workingAndPaused, pinned, automations]);
+const groupsOnTop = { 'needs-you': needsYou, working, pinned, automations };
 const said = plainGroup('said');
 const today = plainGroup('today');
 const yesterday = plainGroup('yesterday');
@@ -77,39 +80,57 @@ function namedGroups(kind: Exclude<GroupBy, 'day'>): (row: ConversationListItem)
   };
 }
 
+/**
+ * Finds the place of one chat after the other. A chat that changes is another object, so of thousands of chats only the changed
+ * ones are looked at again.
+ */
+export function createPlacing({ by, startOfToday, hasTwoLines }: {
+  by: GroupBy;
+  startOfToday: number;
+  hasTwoLines: (row: ConversationListItem) => boolean;
+}): (row: ConversationListItem) => ListEntry {
+  const otherGroup = by === 'day' ? dayGroups(startOfToday) : namedGroups(by);
+  const known = new WeakMap<ConversationListItem, ListEntry>();
+  return row => {
+    const before = known.get(row);
+    if (before) return before;
+    const group = chatGroupOf(row);
+    const entry = {
+      id: row.id, group: group === 'others' ? otherGroup(row) : groupsOnTop[group], twoLines: hasTwoLines(row), trouble: troubleOf(row),
+    };
+    known.set(row, entry);
+    return entry;
+  };
+}
+
 /** The chats in the order of the store, each with the group it stands in. Those that are found by what was said come last. */
-export function entriesOf({ order, foundIn, rows, by, startOfToday, hasTwoLines }: {
+export function entriesOf({ order, foundIn, rows, by, placeOf }: {
   order: readonly string[];
   foundIn: readonly string[];
   rows: Rows;
   by: GroupBy;
-  startOfToday: number;
-  hasTwoLines: (row: ConversationListItem) => boolean;
+  placeOf: ReturnType<typeof createPlacing>;
 }): ListEntry[] {
-  const otherGroup = by === 'day' ? dayGroups(startOfToday) : namedGroups(by);
-  const chats = order.map(id => rows.get(id)!);
-  const states = new Set(chats.filter(row => chatGroupOf(row) === 'working').map(chatStateOf));
-  const groupsOnTop = {
-    'needs-you': needsYou, working: states.size > 1 ? workingAndPaused : states.has('paused') ? paused : working, pinned, automations,
-  };
-  const entries = byTrouble(chats.map(row => {
-    const group = chatGroupOf(row);
-    return { id: row.id, group: group === 'others' ? otherGroup(row) : groupsOnTop[group], twoLines: hasTwoLines(row) };
-  }), rows);
+  const chats = order.map(id => placeOf(rows.get(id)!));
+  const states = new Set(chats.filter(({ group }) => group === working).map(({ id }) => chatStateOf(rows.get(id)!)));
+  const atWork = states.size > 1 ? workingAndPaused : states.has('paused') ? paused : working;
+  const entries = byTrouble(chats.map(entry => entry.group === working && atWork !== working ? { ...entry, group: atWork } : entry));
   return [
     ...(by === 'day' ? entries : together(entries)),
-    ...foundIn.map(id => ({ id, group: said, twoLines: hasTwoLines(rows.get(id)!) })),
+    ...foundIn.map(id => ({ ...placeOf(rows.get(id)!), group: said })),
   ];
 }
 
 /** What failed again and again in the same way is one row, where the newest of it stands. */
-function byTrouble(entries: ListEntry[], rows: Rows): ListEntry[] {
-  const nameOf = ({ id, group }: ListEntry) => {
-    const trouble = troubleOf(rows.get(id)!);
-    return trouble === undefined ? `chat ${id}` : `runs ${group.key} ${trouble}`;
-  };
-  return Object.entries(groupBy(entries, nameOf)).map(([id, [first, ...others]]) =>
-    others.length ? { ...first, id, twoLines: true, runs: [first, ...others].map(entry => entry.id) } : first);
+function byTrouble(entries: ListEntry[]): ListEntry[] {
+  const nameOf = ({ group, trouble }: ListEntry) => `runs ${group.key} ${trouble}`;
+  const runs = groupBy(entries.filter(({ trouble }) => trouble !== undefined), nameOf);
+  const others = new Set(Object.values(runs).flatMap(([, ...rest]) => rest));
+  const several = new Map(Object.entries(runs).flatMap(([id, same]) => same.length > 1 ? [[same[0], { id, same }] as const] : []));
+  return entries.filter(entry => !others.has(entry)).map(entry => {
+    const run = several.get(entry);
+    return run ? { ...entry, id: run.id, twoLines: true, runs: run.same.map(({ id }) => id) } : entry;
+  });
 }
 
 const ROWS_AT_MOST: Readonly<Record<string, number>> = { [needsYou.key]: 5, [working.key]: 3, [automations.key]: 5 };
@@ -147,8 +168,8 @@ function together(entries: ListEntry[]): ListEntry[] {
 export function isSameList(before: readonly ListEntry[], after: readonly ListEntry[]): boolean {
   return before === after || (before.length === after.length && before.every((entry, place) => {
     const other = after[place];
-    return entry.id === other.id && entry.group.key === other.group.key && entry.group.kind === other.group.kind
-      && entry.twoLines === other.twoLines && entry.all === other.all && isEqual(entry.runs, other.runs);
+    return entry === other || (entry.id === other.id && entry.group.key === other.group.key && entry.group.kind === other.group.kind
+      && entry.twoLines === other.twoLines && entry.all === other.all && isEqual(entry.runs, other.runs));
   }));
 }
 
@@ -158,6 +179,7 @@ export function isSameList(before: readonly ListEntry[], after: readonly ListEnt
  */
 export function heldEntries(shown: readonly ListEntry[], next: readonly ListEntry[]): readonly ListEntry[] {
   if (!shown.length) return next;
+  if (isSameList(shown, next)) return shown;
   const known = new Set(shown.map(entry => entry.id));
   const chats = new Set(shown.flatMap(chatsOf));
   const further = next.slice(next.findLastIndex(entry => known.has(entry.id)) + 1).filter(entry => !chatsOf(entry).some(id => chats.has(id)));

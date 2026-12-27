@@ -1,4 +1,4 @@
-import { entriesOf, foldedEntries, heldEntries, isSameList, type GroupBy, type GroupShows, type ListEntry } from '@/frontend/chat/list/listEntries';
+import { createPlacing, entriesOf, foldedEntries, heldEntries, isSameList, type GroupBy, type GroupShows, type ListEntry } from '@/frontend/chat/list/listEntries';
 import { layoutOf, rowsBetween, shiftOf } from '@/frontend/chat/list/listLayout';
 import { compareChats, type ChatHelper, type ConversationListItem } from '@/shared/types/chatPage';
 
@@ -11,7 +11,7 @@ const chat = (id: string, at: number, more: Partial<ConversationListItem> = {}):
 function groups(chats: ConversationListItem[], by: GroupBy = 'day') {
   const rows = new Map(chats.map(row => [row.id, row]));
   const order = [...chats].sort(compareChats).map(row => row.id);
-  const entries = entriesOf({ order, foundIn: [], rows, by, startOfToday: today, hasTwoLines: () => false });
+  const entries = entriesOf({ order, foundIn: [], rows, by, placeOf: createPlacing({ by, startOfToday: today, hasTwoLines: () => false }) });
   const found: Array<[string, string[]]> = [];
   for (const { id, group } of entries) {
     if (found.at(-1)?.[0] !== group.key) found.push([group.key, []]);
@@ -60,7 +60,7 @@ describe('the groups of the list', () => {
 
 const entriesFor = (chats: ConversationListItem[]) => entriesOf({
   order: [...chats].sort(compareChats).map(row => row.id), foundIn: [], rows: new Map(chats.map(row => [row.id, row])), by: 'day',
-  startOfToday: today, hasTwoLines: () => false,
+  placeOf: createPlacing({ by: 'day', startOfToday: today, hasTwoLines: () => false }),
 });
 const failure = (id: string, minutesAgo: number, more: Partial<ConversationListItem> = {}) =>
   chat(id, now - minutesAgo * 60_000, { status: 'error', finishedAt: now - minutesAgo * 60_000, ...more });
