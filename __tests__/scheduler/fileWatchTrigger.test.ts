@@ -175,6 +175,28 @@ describe('armFileWatch', () => {
     expect(fires).toHaveLength(0);
   });
 
+  it('starts watching when a missing folder appears later', async () => {
+    const missing = path.join(dir, 'mounted-later');
+    const fires: FileWatchFire[] = [];
+    const errors: string[] = [];
+    const trigger = armFileWatch(
+      { type: 'file-watch', path: missing, events: ['add'], debounceMs: 0 },
+      payload => { fires.push(payload); },
+      message => { errors.push(message); }
+    );
+    triggers.push(trigger);
+
+    expect(errors).toHaveLength(1);
+    await fs.mkdir(missing);
+    await waitUntil(() => mockWatchedRoots.length > 0);
+    await mockWatchedRoots.at(-1)!.ready;
+    const file = path.join(missing, 'arrived.txt');
+    await fs.writeFile(file, 'ready');
+    await waitUntil(() => fires.length > 0);
+
+    expect(fires[0].events).toEqual([{ event: 'add', path: file }]);
+  });
+
   it('ignores the initial file and detects consecutive saves to a watched file', async () => {
     const file = path.join(dir, 'report.txt');
     await fs.writeFile(file, 'initial');

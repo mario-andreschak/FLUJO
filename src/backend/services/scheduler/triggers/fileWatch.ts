@@ -15,6 +15,8 @@ export interface FileWatchFire {
 }
 
 const DEFAULT_DEBOUNCE_MS = 2000;
+const INITIAL_RETRY_MS = 1000;
+const MAX_RETRY_MS = 60_000;
 /** Keep each run prompt bounded while later chunks drain the same burst. */
 const MAX_BATCHED_EVENTS = 50;
 
@@ -58,7 +60,8 @@ export function globToRegExp(glob: string): RegExp {
 export function armFileWatch(
   config: FileWatchTriggerConfig,
   onFire: (payload: FileWatchFire) => void | Promise<void>,
-  onError: (message: string, reason?: AutomationReason) => void
+  onError: (message: string, reason?: AutomationReason) => void,
+  onReady: () => void = () => undefined
 ): ArmedTrigger {
   const debounceMs = config.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const wanted = new Set<FileWatchEvent>(config.events);
@@ -75,7 +78,32 @@ export function armFileWatch(
     const message = error instanceof Error ? error.message : String(error);
     log.warn(`Cannot watch "${config.path}": ${message}`);
     onError(`Cannot watch "${config.path}": ${message}`);
-    return { dispose: () => undefined };
+    let active: ArmedTrigger | undefined;
+    let disposed = false;
+    let retryMs = INITIAL_RETRY_MS;
+    let retryTimer: NodeJS.Timeout | undefined;
+    const tryAgain = () => {
+      retryTimer = setTimeout(() => {
+        if (disposed) return;
+        try {
+          realpathSync.native(config.path);
+        } catch {
+          retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
+          tryAgain();
+          return;
+        }
+        active = armFileWatch(config, onFire, onError, onReady);
+      }, retryMs);
+      retryTimer.unref?.();
+    };
+    tryAgain();
+    return {
+      dispose: () => {
+        disposed = true;
+        if (retryTimer) clearTimeout(retryTimer);
+        active?.dispose();
+      },
+    };
   }
 
   const pending: FileWatchFire[] = [];
@@ -143,6 +171,8 @@ export function armFileWatch(
     batch.events.push({ event, path: filePath });
     scheduleFlush();
   });
+
+  watcher.once('ready', onReady);
 
   watcher.on('error', (error) => {
     const message = error instanceof Error ? error.message : String(error);

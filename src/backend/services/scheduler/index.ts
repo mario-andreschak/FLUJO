@@ -962,7 +962,8 @@ export class SchedulerService {
               void this.fire(execution, payload).catch(error =>
                 log.error(`File-watch start failed for ${execution.id}:`, error));
             }),
-            bind((message, reason) => this.setStartProblem(execution.id, message, reason))
+            bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
+            bind(() => { this.startProblems.delete(execution.id); })
           )
         );
         break;
