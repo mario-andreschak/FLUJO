@@ -275,6 +275,17 @@ describe('the tools this chat offers', () => {
     expect(result.transcript![2]).toMatchObject({ content: 'It says LOCAL-7.', fleetRun: { conversationId: 'b-1' } });
   });
 
+  it('sends the words of its own tool as they are', async () => {
+    const words = 'first line\nsaid "yes"';
+    machineAnswers(
+      { chunks: callsBack({ id: 'call_flujo_words', name: 'local_tool', arguments: '{}' }), mark: { conversationId: 'b-1' } },
+      { chunks: [delta('Done.'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    const { result } = await run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => words } });
+    expect(sent(1).input).toEqual([{ type: 'function_call_output', call_id: 'call_flujo_words', output: words }]);
+    expect(result.transcript!.find(message => message.role === 'tool')).toMatchObject({ content: words });
+  });
+
   it('sends the whole turn again when the other machine no longer keeps the response', async () => {
     machineAnswers(
       { chunks: callsBack({ id: 'call_flujo_2', name: 'local_tool', arguments: '{}' }), mark: { conversationId: 'b-1' } },
@@ -621,10 +632,18 @@ describe('a run that did not simply finish there', () => {
     expect([0, 1, 2, 3].map(call => 'input' in sent(call))).toEqual([true, true, true, true]);
     expect(new Set([0, 1, 2, 3].map(numberOf)).size).toBe(1);
     expect(said).toEqual([
-      { kind: 'fleet_unreachable', state: 'waiting', app: 'Fly.io 1' },
+      { kind: 'fleet_unreachable', state: 'waiting', app: 'Fly.io 1', there: expect.objectContaining({ problem: 'PEER_UNREACHABLE' }) },
       { kind: 'fleet_unreachable', state: 'back', app: 'Fly.io 1' },
     ]);
     expect(result.completion.choices[0].message.content).toBe('Here.');
+  });
+
+  it('says once more why it waits when the machine is on again, but locked', async () => {
+    const locked = () => refusal(423, 'encryption_locked', 'Encryption is locked.');
+    machineAnswers(brokeOnTheWay(), notThere(), locked(), locked(), { chunks: [delta('Here.'), ended('completed'), '[DONE]'], mark: kept });
+    const said: unknown[] = [];
+    await run(fleetModel(), { onSessionEvent: ({ state, there }) => said.push([state, there?.code]) });
+    expect(said).toEqual([['waiting', 'fleet-problem'], ['waiting', 'locked'], ['back', undefined]]);
   });
 
   it('asks only for what became of a question that may have got there, and sends it again when that machine never got it', async () => {

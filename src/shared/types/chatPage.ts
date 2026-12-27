@@ -95,6 +95,8 @@ export interface ConversationListItem {
   activity?: ChatActivity;
   /** Its work goes on when this automation, which works alone, is done. */
   waitsForAutomation?: string;
+  /** Its work goes on when this computer answers again. */
+  waitsForMachine?: string;
   /** Its AI does not answer, and is asked again then. */
   retryAt?: number;
   finishedAt?: number;
@@ -617,7 +619,7 @@ export interface ChatRun {
   retryAt?: number;
   /** What came back instead of the answer, word for word. */
   aiSaid?: string;
-  /** Why the AI of another machine does not answer. */
+  /** Why another machine does not answer. */
   there?: FleetErrorText;
   /** What keeps the AI from going on with its answer. */
   waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'machine-soon' | 'app' | 'place' | 'memory' | 'automation' | 'test';

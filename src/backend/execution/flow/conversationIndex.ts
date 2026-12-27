@@ -17,6 +17,7 @@ import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from
 import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import { getChatProject } from '@/backend/services/projects/projectStore';
+import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import type { ChatActivity } from '@/shared/types/chatPage';
 import { CONVERSATION_SUMMARY_VERSION, type ConversationSummary } from '@/shared/types/conversationSummary';
 import { factsOf, stepLineOf } from '@/shared/utils/stepLineOf';
@@ -567,6 +568,9 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       if (text) does(text, news.toolCallId);
       break;
     }
+    case 'model:status':
+      if (news.kind === FLEET_UNREACHABLE_STATUS) changed(index, id);
+      break;
     case 'run:start':
       patch({ finishedAt: undefined, lastError: undefined, waitingFor: undefined, waitingSince: undefined, waitingText: undefined, waitingAbout: undefined, resumesAt: undefined });
       changed(index, id);

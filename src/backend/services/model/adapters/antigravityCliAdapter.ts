@@ -15,7 +15,7 @@ import { getRunResourceSettings } from '@/backend/services/runResources';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
-import { toolResultModelText } from '@/shared/toolResultModelText';
+import { savedToolResult, toolResultModelText } from '@/shared/toolResultModelText';
 import {
   resolveInvokedToolUiLink,
   toolCancellationReason,
@@ -402,7 +402,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               try {
                 const localResult = await awaitTool(() => localExec(args ?? {}, { signal: requestSignal ? AbortSignal.any([toolSignal, requestSignal]) : toolSignal, toolCallId: callId }));
                 failed = (localResult as CallToolResult | undefined)?.isError === true;
-                resultContent = JSON.stringify(localResult) ?? 'null';
+                resultContent = savedToolResult(localResult);
                 if (toolSignal.aborted) throw antigravityAbortError();
                 if (afterToolDispatch) await awaitTool(afterToolDispatch);
               } catch (err) {
