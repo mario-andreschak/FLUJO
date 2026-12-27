@@ -380,6 +380,9 @@ sees who made it and can take it back:
   they are stored, and the difference shows them masked.
 - The activity list gets one line when a machine first changes an item, not
   one per save. An agent's version history says which machine saved a version.
+- If FLUJO cannot check a shown change again, the old mark and list stay visible
+  but say they may be out of date. FLUJO keeps trying by itself until it can
+  show the current changes.
 - "Undo" on an item that work added moves it to the trash, also where it is
   used; on a deleted one it brings it back with its key.
 - A copy to an agent with memory also notes the apps it could use and every

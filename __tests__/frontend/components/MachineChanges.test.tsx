@@ -81,12 +81,13 @@ describe('the mark on a card', () => {
     await waitFor(() => expect(screen.queryByRole('button')).toBeNull());
   });
 
-  it('keeps what it shows when FLUJO does not answer', async () => {
+  it('marks old changes as possibly out of date when FLUJO does not answer', async () => {
     show(<MachineChangeMark kind="agent" itemId="a1" />);
     await screen.findByRole('button');
     (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('offline'));
     await act(() => refreshMachineChanges());
     expect(screen.getByRole('button')).toBeInTheDocument();
+    expect(screen.getByText('FLUJO could not check this change again. It may be out of date. FLUJO will try again by itself.')).toBeInTheDocument();
   });
 
   it('says why an undo failed and lets the person try again', async () => {
