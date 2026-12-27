@@ -89,6 +89,28 @@ afterEach(async () => {
 });
 
 describe('looking for a newer version', () => {
+  it('saves overlapping launcher choices without sharing a temporary file', async () => {
+    const target = path.join(root, 'versions', 'start.json');
+    const writeFile = fs.writeFile.bind(fs);
+    let writes = 0;
+    let release!: () => void;
+    const bothWriting = new Promise<void>(resolve => { release = resolve; });
+    jest.spyOn(fs, 'writeFile').mockImplementation(async (...args: Parameters<typeof fs.writeFile>) => {
+      await writeFile(...args);
+      if (!String(args[0]).startsWith(`${target}.`)) return;
+      writes += 1;
+      if (writes === 2) release();
+      await bothWriting;
+    });
+
+    const choices = [
+      { installed: 'one', use: { version: '1.0.0' } },
+      { installed: 'two', use: { version: '2.0.0' } },
+    ];
+    await Promise.all(choices.map(choice => writeChoice(root, choice)));
+    expect(choices).toContainEqual(await readChoice(root));
+  });
+
   it('finds the newest one with what is new in it and in the ones in between', async () => {
     await startAnew();
     expect(await flujo.versionNews()).toMatchObject({
