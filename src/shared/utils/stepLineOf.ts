@@ -47,7 +47,7 @@ const toolsOfKind: Record<Kind, string> = {
     + 'read_mcp_resource view view_file view_image view_file_outline view_code_item notebook_read open_file',
   write: 'write write_file write_to_file create_file write_resource',
   change: 'edit edit_file multi_edit notebook_edit replace replace_in_file replace_file_content '
-    + 'multi_replace_file_content str_replace str_replace_editor apply_patch patch file_change move_file rename_file',
+    + 'multi_replace_file_content str_replace str_replace_editor apply_patch patch file_change move move_file rename_file',
   delete: 'delete delete_file remove_file',
   run: 'bash shell powershell terminal exec exec_command run run_command run_shell_command command_execution '
     + 'local_shell local_shell_call unified_exec start',
