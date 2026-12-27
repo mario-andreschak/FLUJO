@@ -7,12 +7,11 @@ import { Tooltip, useMediaQuery } from '@mui/material';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import PriorityHighRounded from '@mui/icons-material/PriorityHighRounded';
 import { useMyRights } from '@/frontend/access/rights';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useOnTheWay } from '@/frontend/hooks/useOnTheWay';
 import { usePageAhead } from '@/frontend/hooks/usePagesAhead';
-import { isOnHomeScreen } from '@/frontend/phone/thisPhone';
 import { START } from '@/frontend/utils/chatAddresses';
 import { useFrame, WaitingBadge } from './AppFrame';
 import { isAt, morePlaces, places, type Place } from './places';
@@ -47,7 +46,7 @@ interface LooksOfPlaces {
   onIcons: boolean;
 }
 
-const PlaceLink = memo(function PlaceLink({ place: { icon: Icon, tour, name: key, path, isForOthers }, isHere, iconsOnly, onIcons }: LooksOfPlaces & {
+const PlaceLink = memo(function PlaceLink({ place: { icon: Icon, tour, name: key, path }, isHere, iconsOnly, onIcons }: LooksOfPlaces & {
   place: Place;
   isHere: boolean;
 }) {
@@ -55,7 +54,7 @@ const PlaceLink = memo(function PlaceLink({ place: { icon: Icon, tour, name: key
   const going = useGoing();
   const fetchAhead = usePageAhead();
   const name = t(key);
-  const isIcon = iconsOnly || isForOthers;
+  const isIcon = iconsOnly;
   return (
     <Tooltip title={isIcon ? name : ''} placement={iconsOnly ? 'right' : 'top'}>
       <Link
@@ -81,8 +80,7 @@ const pathnameOf = ({ pathname }: URL) => pathname;
 function PlaceLinks({ of, className, ...looks }: LooksOfPlaces & { of: Place[]; className: string }) {
   const pathname = useOnTheWay(usePathname(), pathnameOf);
   const rights = useMyRights();
-  const isThere = useBrowserValue(isOnHomeScreen, false);
-  const isShown = ({ needs, isForOthers }: Place) => (!needs || !rights || rights.includes(needs)) && !(isForOthers && isThere);
+  const isShown = ({ needs }: Place) => !needs || !rights || rights.includes(needs);
   return (
     <ul className={className}>
       {of.filter(isShown).map(place => <li key={place.path}><PlaceLink place={place} isHere={isAt(place, pathname)} {...looks} /></li>)}
@@ -105,7 +103,7 @@ export interface SidebarProps {
 
 /** What stands in the column at the left: where one is, the pages of FLUJO and the chats. */
 export default function Sidebar({ workspace, head, isSearching, children, below }: SidebarProps) {
-  const { t, tp } = useI18n();
+  const { t, formatNumber } = useI18n();
   const frame = useFrame();
   const going = useGoing();
   const fetchAhead = usePageAhead();
@@ -125,17 +123,15 @@ export default function Sidebar({ workspace, head, isSearching, children, below 
   const [foldName, FoldIcon, onFold] = frame?.column === 'away'
     ? [t('ui.close'), CloseRounded, frame.done] as const
     : [t(narrow ? 'frame.unfold' : 'frame.fold'), narrow ? ChevronRightRounded : ChevronLeftRounded, () => frame?.setNarrow(!narrow)] as const;
-  const foldLabel = waiting ? `${foldName}, ${tp('frame.needsYou', waiting)}` : foldName;
   const fold = frame && (
-    <Tooltip key="fold" title={foldLabel} placement="right">
+    <Tooltip key="fold" title={foldName} placement="right">
       <button
         type="button"
         className={styles.fold}
-        aria-label={foldLabel}
+        aria-label={foldName}
         onClick={onFold}
       >
         <FoldIcon aria-hidden />
-        <WaitingBadge count={waiting} />
       </button>
     </Tooltip>
   );
@@ -161,6 +157,19 @@ export default function Sidebar({ workspace, head, isSearching, children, below 
         <div className={styles.top}>{brand('F')}{fold}</div>
         <div className={styles.head}>{head(true)}</div>
         <nav aria-label={t('frame.places')}>{list}</nav>
+        {waiting > 0 && (
+          <Tooltip title={`${t('chat.list.group.needsYou')}, ${formatNumber(waiting)}`} placement="right">
+            <button
+              type="button"
+              className={`${styles.place} ${styles.needsYou}`}
+              aria-label={`${t('chat.list.group.needsYou')}, ${formatNumber(waiting)}`}
+              onClick={() => frame?.setNarrow(false)}
+            >
+              <PriorityHighRounded aria-hidden />
+              <WaitingBadge count={waiting} beside />
+            </button>
+          </Tooltip>
+        )}
         <nav className={styles.foot} aria-label={t('frame.morePlaces')}>
           <PlaceLinks of={morePlaces} className={styles.places} iconsOnly onIcons />
         </nav>

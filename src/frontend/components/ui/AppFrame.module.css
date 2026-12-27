@@ -101,6 +101,13 @@
   cursor: pointer;
 }
 
+.menuButton[data-has-count] {
+  display: flex;
+  gap: 6px;
+  width: auto;
+  padding: 0 10px;
+}
+
 .menuButton:focus-visible {
   outline-offset: -2px;
 }
@@ -125,4 +132,8 @@
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
+}
+
+.badge[data-beside] {
+  position: static;
 }
