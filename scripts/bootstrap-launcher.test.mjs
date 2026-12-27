@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer as createWebServer } from 'node:http';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,7 +128,7 @@ for (const [entry, args, environment] of [
 
 test('the page of another program that has the port is never opened', opensPages, async (t) => {
   const f = fixture(t);
-  const other = createServer((socket) => socket.end('HTTP/1.1 200 OK\r\n\r\n')).listen(Number(PORT), '127.0.0.1');
+  const other = createWebServer((_request, response) => response.end('another program')).listen(Number(PORT), '127.0.0.1');
   await once(other, 'listening');
   t.after(() => other.close());
   const programs = path.join(f.root, 'programs');
