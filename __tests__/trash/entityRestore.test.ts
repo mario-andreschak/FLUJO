@@ -56,8 +56,9 @@ it('brings all of a package back before anybody else changes that package', asyn
   const parent = await putInTrash({ kind: 'package', itemId: 'helpers', label: 'Helpers', payload: record });
   await putInTrash({ kind: 'flow', itemId: 'old-id', label: 'Digest', payload: { id: 'old-id', nodes: [] }, parentId: parent.id });
   const done: string[] = [];
+  const nextIsAsked = Promise.withResolvers<void>();
   mockRestoreFlow.mockImplementationOnce(async () => {
-    await new Promise(resolve => { setTimeout(resolve, 50); });
+    await nextIsAsked.promise;
     done.push('its agent is back');
     return 'old-id';
   });
@@ -65,7 +66,10 @@ it('brings all of a package back before anybody else changes that package', asyn
 
   const restoring = restoreDeletedEntity(parent.id);
   while (!mockTurns.has('helpers')) await new Promise(resolve => { setImmediate(resolve); });
-  await Promise.all([restoring, withPackageOperation('helpers', async () => { done.push('installed again'); })]);
+  const next = withPackageOperation('helpers', async () => { done.push('installed again'); });
+  await new Promise(resolve => { setImmediate(resolve); });
+  nextIsAsked.resolve();
+  await Promise.all([restoring, next]);
 
   expect(done).toEqual(['its agent is back', 'its record is back', 'installed again']);
   expect(mockRestorePackage).toHaveBeenCalledWith(record);
