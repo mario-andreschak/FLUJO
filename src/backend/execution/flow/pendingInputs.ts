@@ -186,14 +186,13 @@ async function save(state: SharedState): Promise<void> {
   await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
 }
 
-/** Saves every chat before its question or answer is used. */
+/** A chat the disk does not take is saved as soon as there is room; the run that waits can be answered all the same. */
 export async function saveChats(states: SharedState[]): Promise<void> {
-  const saved = await Promise.allSettled(states.map(save));
-  const failed = saved.find((result): result is PromiseRejectedResult => result.status === 'rejected');
-  if (failed) {
-    log.warn('Could not save a chat that waits for a person', { error: failed.reason });
-    throw failed.reason;
-  }
+  await Promise.all(states.map((state) => save(state).catch(async (error) => {
+    log.warn('Could not save a chat that waits for a person yet', { conversationId: state.conversationId, error });
+    const { saveChatLater } = await import('./saveChatLater');
+    saveChatLater(state.conversationId, error);
+  })));
 }
 
 /**
@@ -248,37 +247,14 @@ export async function keepHelperChat(state: SharedState): Promise<void> {
 export async function savePendingInput(state: SharedState | undefined, asked: AskedInput): Promise<void> {
   const askedIn = askingChatOf(state);
   if (!state || !askedIn) return;
-  const touched = [state, ...ancestorsOf(state)].map(chat => ({
-    chat,
-    pendingInputs: chat.pendingInputs,
-    helperCalls: chat.helperCalls,
-    ephemeral: chat.ephemeral,
-    updatedAt: chat.updatedAt,
-    appNamesAt: chat.appNamesAt,
-    recoveryUpdatedAt: chat.recovery?.updatedAt,
-  }));
-  try {
-    const { waiting, changed } = connectHelper(state);
-    const input = structuredClone({
-      ...asked, askedAt: Date.now(), askedBy: askerOf(state), ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
-    }) as PendingInput;
-    add(state, input);
-    let shown = input;
-    for (const parent of waiting) shown = addHelperInput(parent.state, shown, parent.helperId, parent.toolCallId);
-    await saveChats([...new Set([state, ...waiting.map((parent) => parent.state), ...changed])]);
-  } catch (error) {
-    for (const before of touched) {
-      before.chat.pendingInputs = before.pendingInputs;
-      before.chat.helperCalls = before.helperCalls;
-      before.chat.ephemeral = before.ephemeral;
-      before.chat.updatedAt = before.updatedAt;
-      before.chat.appNamesAt = before.appNamesAt;
-      if (before.chat.recovery && before.recoveryUpdatedAt !== undefined) {
-        before.chat.recovery.updatedAt = before.recoveryUpdatedAt;
-      }
-    }
-    throw error;
-  }
+  const { waiting, changed } = connectHelper(state);
+  const input = structuredClone({
+    ...asked, askedAt: Date.now(), askedBy: askerOf(state), ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
+  }) as PendingInput;
+  add(state, input);
+  let shown = input;
+  for (const parent of waiting) shown = addHelperInput(parent.state, shown, parent.helperId, parent.toolCallId);
+  await saveChats([...new Set([state, ...waiting.map((parent) => parent.state), ...changed])]);
 }
 
 /** This call was cut off while it ran, and nobody knows whether it happened. An earlier approval of the call is used up. */

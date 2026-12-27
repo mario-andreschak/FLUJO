@@ -1401,6 +1401,7 @@ export class PersonaFlowDispatcher {
     }));
     const control = this.pumps.get(personaId);
     if (control?.activeDispatchId === dispatchId) control.activeAbort?.abort();
+    await this.until(dispatchId, ({ state }) => state !== 'running');
   }
 
   private waitingForResume(

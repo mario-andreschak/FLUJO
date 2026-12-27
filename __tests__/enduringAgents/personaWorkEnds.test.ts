@@ -1,4 +1,4 @@
-import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
+import { deleteConversations, deletionsOver } from '@/backend/execution/flow/deleteConversations';
 import { deletedChatsMoved } from '@/backend/execution/flow/conversationTrash';
 import { runFlow, type FlowRunInput, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import {
@@ -56,12 +56,12 @@ async function chatOf(persona: Persona, id: string) {
   });
 }
 
-const fresh = (unavailable: Unavailable, task: (persona: Persona) => Promise<void>) => runWithWorkspace(
+const fresh = (unavailable: Unavailable | 'free', task: (persona: Persona) => Promise<void>) => runWithWorkspace(
   `persona-work-ends-${process.pid}-${++sequence}`,
   async () => {
     const { persona } = await createPersonaFromRole({ name: 'Ada', idempotencyKey: 'work-ends' });
     if (unavailable === 'turned off') await updatePersonaSettings(persona.id, { lifecycleState: 'disabled' });
-    else {
+    else if (unavailable === 'busy elsewhere') {
       await submit(persona, 'something else');
       await waitUntil(() => running.length === 1);
     }
@@ -118,29 +118,17 @@ describe.each<Unavailable>(['turned off', 'busy elsewhere'])('work that waits fo
   }));
 });
 
-it('deletes a chat while its running work still ignores being stopped', () => runWithWorkspace(
-  `persona-running-chat-${process.pid}-${++sequence}`,
-  async () => {
-    const { persona } = await createPersonaFromRole({ name: 'Ada', idempotencyKey: 'running-chat' });
-    await chatOf(persona, 'conversation_running');
-    await submit(persona, 'question', 'conversation_running');
-    await waitUntil(() => running.length === 1);
-    const deleting = deleteConversations(['conversation_running'], 'with-owner-rules', 'only-these');
-
-    try {
-      const ended = await Promise.race([
-        deleting.then(() => true),
-        new Promise<false>(resolve => setTimeout(() => resolve(false), 1_000)),
-      ]);
-      expect(ended).toBe(true);
-    } finally {
-      for (const finish of running.splice(0)) finish();
-      await deleting;
-      await quiescePersonaFlowDispatcher(persona.id);
-      await deletedChatsMoved();
-    }
-  },
-));
+it('deletes a chat whose work ignores being stopped, and "Undo" waits until that work is put aside', () => fresh('free', async (persona) => {
+  const id = 'conversation_running';
+  await chatOf(persona, id);
+  const { dispatch } = await submit(persona, 'question', id);
+  await waitUntil(() => running.length === 1);
+  expect((await deleteConversations([id], 'with-owner-rules', 'only-these')).deleted).toEqual(new Set([id]));
+  const undone = deletionsOver([id]).then(() => getPersonaFlowDispatch(dispatch.id));
+  for (const finish of running.splice(0)) finish();
+  expect(await undone).toMatchObject({ state: 'waiting', waitingReason: 'running' });
+  await deletedChatsMoved();
+}));
 
 it('looks through the waiting work once, however many chats are deleted', () => fresh('turned off', async (persona) => {
   const ids = ['conversation_one', 'conversation_two', 'conversation_three', 'conversation_four'];

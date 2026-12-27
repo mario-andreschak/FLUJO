@@ -175,9 +175,6 @@ async function askPerson(
   const saved = savePendingInput(state, {
     kind: 'form', id: elicitationId, toolCallId: call?.toolCallId, ...(call?.node ? { node: call.node } : {}), serverName, text: prompt.message,
     ...(prompt.mode === 'url' ? { mode: 'url', url: prompt.url } : { mode: 'form', requestedSchema: prompt.requestedSchema }),
-  }).catch((error) => {
-    withdrawConversationElicitation(conversationId, elicitationId);
-    throw error;
   });
   call?.signal?.addEventListener('abort', endWithCall, { once: true });
   if (call?.signal?.aborted) endWithCall();

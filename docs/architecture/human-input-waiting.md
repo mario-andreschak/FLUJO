@@ -44,16 +44,19 @@ reports its question to the owner.
   (`src/backend/execution/flow/pendingInputs.ts`). A chat that waits for a
   helper has the same matter with the helper's name on it.
 - **Asking.** The tool that asks saves the matter first and shows the card
-  after. If that save fails, the card is not shown.
+  after. If that save fails, the person is asked all the same and FLUJO saves the
+  chat again until the disk takes it.
 - **Answering.** Every way to answer (the card in the chat, the approval inbox,
   `/api/needs-you`, an outside app) goes through `answerPendingInput`
   (`src/backend/services/pendingInputs/answerPendingInput.ts`). While the program
   that asked lives, it gets the answer directly. Otherwise the answer is written
   into the history and the run goes on. The person gets the reply as soon as the
   answer is taken; an approved tool of such a chat works on after it.
-- **When the answer cannot be saved.** The answer stays open and is not handed
-  to the waiting run. The same answer works again after storage recovers. An
-  approved tool does not start before its answer and its start are saved.
+- **When the answer cannot be saved.** On a full disk an approved tool does not
+  start before its start is saved: the approval stays open and can be given
+  again. Every other answer counts, and FLUJO saves the chat again until the disk
+  takes it. A run that cannot start again with its answers ends with the reason, and
+  the same answer given again starts it once more.
 - **Only once.** The first answer counts. A second one gets the first one back.
   FLUJO runs an approved call of a parked chat once and gives its result to the
   AI. A call that was asked for from inside another tool (a code-mode program,

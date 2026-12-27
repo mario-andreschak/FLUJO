@@ -85,13 +85,12 @@ export async function waitForLiveToolDecision(
   const asking = options.background ? undefined : liveRunState(options.askedBy ?? { conversationId });
   if (signal?.aborted) throw signal.reason ?? new Error('The run stopped before approval.');
   programSignal?.throwIfAborted();
-  let withdraw!: (error: unknown) => void;
   const decided = new Promise<ToolDecision>((resolve, reject) => {
     const stopWaiting = () => {
       signal?.removeEventListener('abort', onAbort);
       programSignal?.removeEventListener('abort', onLetGo);
     };
-    withdraw = (error: unknown) => {
+    const withdraw = (error: unknown) => {
       if (!withdrawPendingApproval(conversationId, toolCall.id)) return;
       stopWaiting();
       announce(conversationId);
@@ -113,9 +112,6 @@ export async function waitForLiveToolDecision(
   });
   const saved = savePendingInput(asking, {
     kind: 'approval', id: toolCall.id, toolCallId, text: plainToolName(asking, toolCall), toolCall, ...(options.standsFor ? { standsFor: options.standsFor } : {}),
-  }).catch((error) => {
-    withdraw(error);
-    throw error;
   });
   const show = () => {
     announce(conversationId);

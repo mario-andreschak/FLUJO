@@ -40,6 +40,9 @@ changed, and after a restart it was refused as unknown.
 - An agent with memory gets a message only when its turn has come
   (`personaChatDelivery.ts`), and the entry goes out of its inbox again when
   the message is held, changed or taken back.
+- Stop and Delete answer after `STOPPING_HOLDS_ANSWER_MS`, also when the work
+  does not stop. Whoever needs its end waits for `deletionsOver`, as "Undo" does:
+  a chat that is back before its work was put aside would count it as failed.
 - Start work of an agent with memory with `outsideConversationExecutionLock`:
   the lock is handed on to what is started inside it, and would count as held
   after it is free.

@@ -9,7 +9,7 @@ import { loadConversationFile } from './conversationFiles';
 import { FlowExecutor } from './FlowExecutor';
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import { clearSteeringInbox } from './steeringInbox';
-import { endStandingPersonaRun, isUnderWay, stopConversationRun } from './stopConversationRun';
+import { endStandingPersonaRun, isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
 import { clearPendingApprovals } from './toolApprovalRegistry';
 import { cancelAllToolCalls } from './toolCancelRegistry';
 import type { SharedState } from './types';
@@ -87,7 +87,7 @@ export async function stopChat(conversationId: string, requestId: string): Promi
       ...work,
       conversationId,
       reason: 'Execution was cancelled by the user.',
-    }, { waitForCompletion: true, timeoutMs: 0 });
+    }, { waitForCompletion: true, timeoutMs: STOPPING_HOLDS_ANSWER_MS });
     const isWorking = () => isConversationExecutionLocked(conversationId);
     if (!isWorking()) {
       void cancelled.catch(error => log.warn(`Could not end the Activity of chat ${conversationId}.`, error));

@@ -10,7 +10,6 @@ import {
   registerPendingQuestion,
   QuestionSpec,
   declinePendingQuestion,
-  withdrawPendingQuestion,
   type QuestionResolution,
 } from '@/backend/services/questionRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
@@ -328,9 +327,6 @@ export async function askQuestions(
   const saved = savePendingInput(state, {
     kind: 'question', id: questionId, toolCallId: ctx.toolCallId ?? questionId, ...(node ? { node } : {}),
     text: questions.map((question) => question.prompt).join('\n'), questions,
-  }).catch((error) => {
-    withdrawPendingQuestion(conversationId, questionId);
-    throw error;
   });
   programSignal?.addEventListener('abort', letGo, { once: true });
   if (programSignal?.aborted) letGo();

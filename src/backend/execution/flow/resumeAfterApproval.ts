@@ -13,7 +13,7 @@ import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { approvalActionFor, decideHumanTask, type HumanTaskReceipt } from './humanTask';
 import type { HumanTaskDecision } from './types';
 import { commitToolCheckpoint } from './recoveryCheckpoint';
-import { isWaitingForPerson, saveChats } from './pendingInputs';
+import { isWaitingForPerson } from './pendingInputs';
 import { addLoadedDeferredTools } from './toolLoading/planStepTools';
 import { addLearnedTools } from './toolLoading/learnedTools';
 import type { StorageKey } from '@/shared/types/storage';
@@ -132,8 +132,8 @@ function interruptedApprovedResult(toolCallId: string): FlujoChatMessage {
  * (the run goes on once nothing else waits) and a `tool:before` checkpoint names
  * it. After a crash no version of FLUJO offers the call again; the resumed run
  * answers it with INTERRUPTED_APPROVED_TOOL_RESULT. Read-only tools have no
- * checkpoint, so their settled answer is saved directly before they run. A
- * failed save puts the call back on the card, and the tool does not start.
+ * checkpoint (they may run again) and nothing is saved for them here. A failed
+ * save puts the call back on the card, and the tool does not start.
  */
 async function claimApprovedCall(
   storageKey: StorageKey,
@@ -147,9 +147,7 @@ async function claimApprovedCall(
   sharedState.pendingToolCalls = waiting.length > 0 ? waiting : undefined;
   if (waiting.length === 0 && !sharedState.pendingInputs) sharedState.status = 'running';
   try {
-    if (!await commitToolCheckpoint(storageKey, sharedState, [toolCall], 'before')) {
-      await saveChats([sharedState]);
-    }
+    await commitToolCheckpoint(storageKey, sharedState, [toolCall], 'before');
   } catch (error) {
     Object.assign(sharedState, before);
     throw error;
@@ -179,7 +177,6 @@ export async function applyApprovalDecision(
   human?: HumanDecisionContext,
   onToolStart?: () => void,
   said?: string,
-  onDecisionSaved?: () => void,
 ): Promise<ApprovalDecisionOutcome> {
   const pending = sharedState.pendingToolCalls ?? [];
   const toolCallToProcess = pending.find(tc => tc.id === toolCallId);
@@ -208,10 +205,7 @@ export async function applyApprovalDecision(
     sharedState.pendingToolCalls = pending.filter(tc => tc.id !== toolCallId);
   } else if (action === 'approve' && approvedEffectIsUncertain(sharedState, toolCallId)) {
     log.warn(`Approved tool call ${toolCallId} was interrupted earlier; settling it without running it again`);
-    if (storageKey) {
-      await commitToolCheckpoint(storageKey, sharedState, [toolCallToProcess], 'unknown');
-      onDecisionSaved?.();
-    }
+    if (storageKey) await commitToolCheckpoint(storageKey, sharedState, [toolCallToProcess], 'unknown');
     const interrupted = interruptedApprovedResult(toolCallId);
     addToolResult(sharedState.messages, interrupted);
     appendedMessages.push(interrupted);
@@ -222,10 +216,7 @@ export async function applyApprovalDecision(
     // can never lead to running it a second time. It is saved in a form every
     // FLUJO version reads the same way, also one rolled back to: the call no
     // longer waits, and an unanswered call is settled as interrupted on resume.
-    if (storageKey) {
-      await claimApprovedCall(storageKey, sharedState, toolCallToProcess);
-      onDecisionSaved?.();
-    }
+    if (storageKey) await claimApprovedCall(storageKey, sharedState, toolCallToProcess);
     onToolStart?.();
     // Process *only* the approved tool call.
     let toolProcessingResult: Awaited<ReturnType<typeof ModelHandler.processToolCalls>>;

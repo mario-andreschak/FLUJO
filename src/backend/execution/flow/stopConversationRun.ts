@@ -34,6 +34,9 @@ const log = createLogger('backend/execution/flow/stopConversationRun');
 export const isUnderWay = ({ status }: Pick<SharedState, 'status'>): boolean =>
   status === 'running' || status === 'awaiting_tool_approval' || status === 'paused_debug';
 
+/** Work that does not stop holds back the answer to Stop and Delete only this long. It ends behind it. */
+export const STOPPING_HOLDS_ANSWER_MS = 1_000;
+
 const STOPPED_BY_PERSON = {
   failure: {
     category: 'user_cancelled',

@@ -300,7 +300,7 @@ describe('cancel route', () => {
     try {
       const res = await cancel();
       expect(res.status).toBe(202);
-      expect(cancelPersonaFlowDispatchMock).toHaveBeenCalledWith(expect.any(Object), { waitForCompletion: true, timeoutMs: 0 });
+      expect(cancelPersonaFlowDispatchMock).toHaveBeenCalledWith(expect.any(Object), { waitForCompletion: true, timeoutMs: expect.any(Number) });
     } finally {
       finishRun();
       await liveRun;
@@ -320,7 +320,7 @@ describe('cancel route', () => {
       behaviorRevisionId: 'revision_test',
       conversationId: CONV_ID,
       reason: 'Execution was cancelled by the user.',
-    }, { waitForCompletion: true, timeoutMs: 0 });
+    }, { waitForCompletion: true, timeoutMs: expect.any(Number) });
     expect(state).toMatchObject({ status: 'error', recovery: { classification: 'cancelled' } });
     expect(state.debugPendingToolCalls).toBeUndefined();
     expect(persistAtRestMock).toHaveBeenCalledTimes(1);

@@ -10,7 +10,6 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { isAllowed, questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
-import { saveChatLater } from '@/backend/execution/flow/saveChatLater';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
   ancestorsOf, answerOpenCall, approvalResult, cutOffResult, hasResult, parkWaitingChat, saveAnswered, saveChats, settlePendingInput,
@@ -135,21 +134,13 @@ async function keepPermission(state: SharedState, question: QuestionSpec, resolu
 
 /**
  * Gives the answer to the open call of a chat whose program is gone. An approved call runs now, once.
- * When its answer or its start cannot be saved it does not run, and the person is asked again.
- * `onToolStart` gets the saved answer while the tool still runs.
+ * When its start cannot be saved it does not run, and the person is asked again. Every other save that
+ * fails is made up by the next one of the chat. `onToolStart` gets the saved answer while the tool still runs.
  */
 async function answerParkedChat(
   state: SharedState, input: PendingInput, answer: PersonAnswer, onToolStart: (answer: PendingInputAnswer) => void,
 ): Promise<PendingInputAnswer> {
   const resolution = resolutionOf(state, input, answer, true);
-  const before = {
-    status: state.status,
-    messages: [...state.messages],
-    pendingToolCalls: state.pendingToolCalls,
-    allowedCalls: state.allowedCalls,
-    unattended: state.unattended,
-    subflowInvocations: state.subflowInvocations ? structuredClone(state.subflowInvocations) : undefined,
-  };
   if (input.kind === 'question' && answer.kind === 'question') await keepPermission(state, input.questions[0], answer.resolution);
   await keepForGood(state.conversationId!, answer);
   if (state.status === 'running') parkWaitingChat(state);
@@ -161,26 +152,16 @@ async function answerParkedChat(
   const isCutOff = input.kind === 'approval' && input.cutOff !== undefined;
   const action = receipt.action === 'happened' ? 'happened' : !approved ? 'reject' : isCutOff ? 'again' : 'approve';
   const call = ownCall && (approved ? runnableCall(state, ownCall) : isCutOff && state.staticHold?.toolCallId !== ownCall.id ? undefined : ownCall);
-  let decisionSaved = false;
   if (call) {
     state.pendingToolCalls = held.map((waiting) => waiting.id === call.id ? call : waiting);
     try {
-      await applyApprovalDecision(
-        state,
-        call.id,
-        action,
-        undefined,
-        () => onToolStart(receipt),
-        answer.kind === 'approval' ? answer.said : undefined,
-        () => { decisionSaved = true; },
-      );
+      await applyApprovalDecision(state, call.id, action, undefined, () => onToolStart(receipt), answer.kind === 'approval' ? answer.said : undefined);
     } catch (error) {
-      if (!decisionSaved) {
+      if (state.pendingToolCalls?.includes(call)) {
         takeBack();
-        Object.assign(state, before);
+        state.pendingToolCalls = held;
         throw error;
       }
-      saveChatLater(state.conversationId, error);
       log.warn('An approved tool ran, but its end could not be saved yet', { conversationId: state.conversationId, error });
     }
   } else {
@@ -190,17 +171,7 @@ async function answerParkedChat(
     // Without its helper's chat the call of this chat runs again, with a new helper.
     if (!input.helper) answerOpenCall(state, input.toolCallId);
   }
-  try {
-    await saveAnswered(changed);
-  } catch (error) {
-    if (!decisionSaved) {
-      takeBack();
-      Object.assign(state, before);
-      throw error;
-    }
-    saveChatLater(state.conversationId, error);
-    log.warn('An approved tool ran, but its latest state could not be saved yet', { conversationId: state.conversationId, error });
-  }
+  await saveAnswered(changed);
   await appendRawForState(state, messagesNotLogged(state))
     .catch((error) => log.warn('Could not write an answer into the chat log yet', { conversationId: state.conversationId, error }));
   return receipt;
@@ -285,14 +256,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
       const complete = async () => {
         const settled = input && settlePendingInput(state!, inputId, resolutionOf(state!, input, answer, false));
         if (settled?.first !== false) await keepForGood(chat, answer);
-        if (settled) {
-          try {
-            await saveChats(settled.changed);
-          } catch (error) {
-            settled.takeBack();
-            throw error;
-          }
-        }
+        if (settled) await saveChats(settled.changed);
         return answerLive(chats, inputId, answer) || settled ? { answer: settled?.answer, repeat: settled?.first === false } : undefined;
       };
       const agrees = answer.kind === 'question' ? answer.resolution.action === 'answer' : answer.kind === 'form' && answer.result.action === 'accept';

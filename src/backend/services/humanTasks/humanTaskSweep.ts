@@ -2,7 +2,7 @@ import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { loadConversationMetadataReadOnly, loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { listConversationIds } from '@/backend/execution/flow/conversationFiles';
+import { listConversationSummaries, openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { isHumanTaskOpen } from '@/backend/execution/flow/humanTask';
 import { isPastDeadline } from '@/utils/shared/humanStep';
 import { continueHumanTask } from './continueHumanTask';
@@ -29,7 +29,10 @@ export interface HumanTaskSweepReport {
 /** Rebuild list entries whose first index write failed after the conversation was saved. */
 async function recoverMissingEntries(entries: readonly HumanTaskIndexEntry[]): Promise<void> {
   const known = new Set(entries.map(({ requestId }) => requestId));
-  for (const conversationId of await listConversationIds()) {
+  await listConversationSummaries();
+  const chats = await openConversationIndex();
+  for (const conversationId of chats.ids()) {
+    if (chats.get(conversationId)?.status !== 'awaiting_tool_approval') continue;
     let state;
     try {
       state = await loadConversationMetadataReadOnly(conversationId, { throwOnReadError: true });

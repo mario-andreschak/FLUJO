@@ -297,7 +297,7 @@ async function restart(): Promise<void> {
 const question = (prompt: string) => ({ name: 'question', args: { questions: [{ prompt, options: ['Blue', 'Red'] }] } });
 interface Call { name: string; args?: unknown }
 /** What the model does turn by turn, by the prompt of the step that calls it: tool calls, or its answer in words, which can depend on what it was told. */
-let script: Record<string, Array<Call[] | string | ((told: string) => string)>>;
+let script: Record<string, Array<Call[] | string | ((told: string) => Call[] | string)>>;
 /** The requests the provider refuses, counted from one: with this status, these words and this Retry-After. */
 let refusals: Record<number, { status: number; message: string; code?: string; retryAfter?: number }>;
 /** The step whose requests get no answer, as when the AI thinks for long. */
@@ -435,22 +435,6 @@ function fillDisk(conversationId: string): () => void {
     jest.spyOn(fs, 'open').mockImplementation(async (file, flags, mode) => String(file).includes(conversationId) && !reads(flags) ? refuse() : open(file, flags, mode)),
   ];
   return () => spies.forEach((spy) => spy.mockRestore());
-}
-
-/** Lets a number of chat snapshots reach disk, then refuses the next one. */
-function failChatSaveAfter(conversationId: string, successfulWrites: number): {
-  failures: () => number;
-  restore: () => void;
-} {
-  const { rename } = fs;
-  let writes = 0;
-  let failures = 0;
-  const spy = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
-    if (!String(to).includes(conversationId) || writes++ < successfulWrites) return rename(from, to);
-    failures += 1;
-    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
-  });
-  return { failures: () => failures, restore: () => spy.mockRestore() };
 }
 /** The chat as it is on disk; a read that meets a write is tried again. */
 async function savedChat(conversationId: string): Promise<SharedState | undefined> {
@@ -724,18 +708,29 @@ describe('a message written instead of an answer', () => {
 });
 
 describe('a disk that is full when the answer comes', () => {
-  it('keeps an answer open when it cannot be saved, so the same answer works again', async () => {
+  it('does not lose the answer to a question', async () => {
     script = { 'Ask main.': [[question('Which colour?')]] };
     void start('full-question', chatFlow('full-question', 'Ask main.'));
     const [open] = await matters();
     await restart();
     await flujo.loadConversationState('full-question');
     const makeRoom = fillDisk('full-question');
-    await expect(answer(open.id, pick('Red')).finally(makeRoom)).rejects.toThrow();
-    expect((await matters()).map(({ id }) => id)).toEqual([open.id]);
-
-    expect(await answer(open.id, pick('Red'))).toMatchObject({ input: { outcome: 'answered', answer: { value: [['Red']] } } });
+    const given = await answer(open.id, pick('Red')).finally(makeRoom);
+    expect(given).toMatchObject({ input: { outcome: 'answered', answer: { value: [['Red']] } } });
     expect(resultOf(await finished('full-question'), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);
+  });
+
+  it('saves a question the disk did not take as soon as there is room, so that a restart does not lose it', async () => {
+    let makeRoom: (() => void) | undefined;
+    script = { 'Ask main.': [() => { makeRoom = fillDisk('full-asking'); return [question('Which colour?')]; }] };
+    void start('full-asking', chatFlow('full-asking', 'Ask main.'));
+    await waitUntil(() => flujo.getConversationStates().get('full-asking')?.pendingInputs?.length === 1, { waitingFor: 'the question to be asked' })
+      .finally(() => makeRoom?.());
+    await reaches('the question to be saved', async () => (await savedChat('full-asking'))?.pendingInputs?.length === 1);
+    await restart();
+    const [open] = await matters();
+    await answer(open.id, pick('Red'));
+    expect(resultOf(await finished('full-asking'), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);
   });
 
   it('asks again when the start of an approved tool cannot be saved, and then runs it once', async () => {
@@ -754,28 +749,20 @@ describe('a disk that is full when the answer comes', () => {
     expect(toolCalls('send_it')).toHaveLength(1);
   });
 
-  it('keeps an approval closed after its tool starts, also when its end cannot be saved', async () => {
-    const id = 'post-start-save-fails';
+  it('goes on with an approved tool that ran, also when its end cannot be saved', async () => {
     script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]] };
-    void start(id, chatFlow(id, 'Ask main.'), { requireApproval: true });
+    void start('full-after', chatFlow('full-after', 'Ask main.'), { requireApproval: true });
     const [open] = await matters();
     await restart();
-    let saveFailure: ReturnType<typeof failChatSaveAfter> | undefined;
+    let makeRoom: (() => void) | undefined;
     mockCallTool.mockImplementation(async (server: string) => {
-      if (server === 'srv') saveFailure = failChatSaveAfter(id, 0);
+      if (server === 'srv') makeRoom = fillDisk('full-after');
       return { success: true, data: { content: [{ type: 'text', text: 'sent' }] } };
     });
     expect(await answer(open.id, { action: 'approve' })).toMatchObject({ input: { outcome: 'answered' } });
-    try {
-      await waitUntil(() => (saveFailure?.failures() ?? 0) > 0, { waitingFor: 'the save after the tool started to fail', timeoutMs: 5_000 });
-      expect(await openMatters()).toEqual([]);
-      expect(await answer(open.id, { action: 'approve' })).toMatchObject({
-        input: { outcome: 'answered', repeat: true },
-      });
-    } finally {
-      saveFailure?.restore();
-    }
-    expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
+    await waitUntil(() => flujo.getConversationStates().get('full-after')!.messages.some(({ role }) => role === 'tool'), { waitingFor: 'the result of the tool' })
+      .finally(() => makeRoom?.());
+    expect(resultOf(await finished('full-after'), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
     expect(toolCalls('send_it')).toHaveLength(1);
   });
 });
