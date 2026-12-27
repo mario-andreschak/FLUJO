@@ -79,6 +79,7 @@ jest.mock('@/backend/services/fleet/links', () => ({
 import { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
 import { _setModelTurnArchiveDirForTests, archiveModelDispatch, readModelTurnSnapshotResponse } from '@/backend/execution/flow/modelTurnArchive';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
+import { flushStatisticsEvents } from '@/backend/services/statistics';
 import { formerRequest, withPlainMedia } from './fixtures/formerModelTurnArchive';
 
 const picture = `data:image/png;base64,${Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64').toString('base64')}`;
@@ -130,6 +131,7 @@ describe('requests of every adapter', () => {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
+    await flushStatisticsEvents();
     await fs.rm(mockRoot, { recursive: true, force: true });
   });
 

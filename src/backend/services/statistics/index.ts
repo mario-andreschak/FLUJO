@@ -12,7 +12,7 @@ import {
 } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
 import { loadItem, writeFileAtomic } from '@/utils/storage/backend';
-import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace, isWorkspaceGone, runWithWorkspace } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import { eventsOf, forgetPersonaInTotals, packFinishedDays } from './days';
 import {
@@ -102,6 +102,7 @@ function appendPreparedStatisticsEvent(
     );
     await add().catch(async (error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
+      if (isWorkspaceGone(workspace)) return;
       await fs.mkdir(directory, { recursive: true });
       await add();
     });
@@ -308,6 +309,10 @@ function workStatisticsRetry(
   state: StatisticsRetryState,
 ): Promise<void> {
   return runWithWorkspace(state.workspace, () => inTurn(directory, 'retry-spool', async () => {
+    if (isWorkspaceGone(state.workspace)) {
+      statisticsRetries.delete(directory);
+      return;
+    }
     if (state.memory.length > 0) {
       const count = state.memory.length;
       const file = retryFile(directory);
@@ -342,9 +347,12 @@ export function recordStatisticsEvent(event: StatisticsEvent): void {
     return;
   }
   const directory = statisticsDir();
-  const state = retryState(directory, getCurrentWorkspace());
-  state.memory.push(sanitized);
-  void workStatisticsRetry(directory, state);
+  const workspace = getCurrentWorkspace();
+  void appendPreparedStatisticsEvent(sanitized, directory, workspace).catch(() => {
+    const state = retryState(directory, workspace);
+    state.memory.push(sanitized);
+    void workStatisticsRetry(directory, state);
+  });
 }
 
 /** Load and retry durable usage records when a workspace starts. */
