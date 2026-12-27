@@ -85,7 +85,7 @@ export const MapAgentNode = memo(function MapAgentNode({ data }: NodeProps<Node<
       ))}
       <Stack
         spacing={1}
-        sx={{ maxHeight: 'inherit', p: 1.5, overflow: 'hidden', color: 'text.primary', bgcolor: 'background.paper', border: 1, borderColor: highlighted ? 'primary.main' : 'divider', borderRadius: 1.25, opacity: dimmed ? FAINT : 1 }}
+        sx={{ p: 1.5, color: 'text.primary', bgcolor: 'background.paper', border: 1, borderColor: highlighted ? 'primary.main' : 'divider', borderRadius: 1.25, opacity: dimmed ? FAINT : 1 }}
       >
         <div>
           <CutText sx={{ fontWeight: 600 }}>{name}</CutText>

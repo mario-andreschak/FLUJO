@@ -37,7 +37,7 @@ const SMALLEST_READABLE = 0.6;
 const EDGE = 24;
 
 function boundsOf({ nodes }: MapGraph, ids: readonly string[]): Rect {
-  const parts = nodes.filter(({ id }) => ids.includes(id)).map(({ position, style }) => ({ ...position, width: Number(style?.width), height: Number(style?.height ?? style?.maxHeight) }));
+  const parts = nodes.filter(({ id }) => ids.includes(id)).map(({ position, style, initialHeight }) => ({ ...position, width: Number(style?.width), height: Number(style?.height ?? initialHeight) }));
   const x = Math.min(...parts.map(part => part.x));
   const y = Math.min(...parts.map(part => part.y));
   return { x, y, width: Math.max(...parts.map(part => part.x + part.width)) - x, height: Math.max(...parts.map(part => part.y + part.height)) - y };

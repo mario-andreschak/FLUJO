@@ -218,7 +218,7 @@ describe('simple Automation Playground graph', () => {
       left: node.position.x,
       top: node.position.y,
       right: node.position.x + Number(node.style?.width ?? node.width ?? 0),
-      bottom: node.position.y + Number(node.style?.height ?? node.style?.maxHeight),
+      bottom: node.position.y + Number(node.style?.height ?? node.initialHeight),
     });
     const [firstRect, secondRect] = alphaFlows.map(rectOf);
     const overlaps = firstRect.left < secondRect.right
