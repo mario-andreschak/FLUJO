@@ -8,7 +8,7 @@ import {
 } from '@/frontend/chat/store';
 import { chatStateOf } from '@/shared/types/chatPage';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
-import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
+import { aWhile, giveRoom, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
 import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
@@ -205,46 +205,19 @@ describe('sending', () => {
     expect(page.own()).toEqual([['Hello', 'waiting']]);
   });
 
-  it('goes out although many other chats were opened since', async () => {
+  it('goes out although this window had to let go of its chat since', async () => {
+    giveRoom(0);
     const server = new StandInServer();
-    server.addChats(15);
+    server.addChats(2);
     const page = await openWindow(server, { chat: 'chat-0' });
     page.network.refuseNext('sendMessage', 503);
     page.store.send('chat-0', { text: 'Hello', when: 'now' });
-    for (let index = 1; index < 15; index += 1) {
-      page.store.openChat(`chat-${index}`);
-      await settle();
-    }
-    const reads = page.network.count('openChat');
-    page.store.openChat('chat-0');
+    page.store.openChat('chat-1');
     await settle();
-    expect(page.network.count('openChat')).toBe(reads + 1);
+    expect(page.content('chat-0')?.setup).toBeUndefined();
+    expect(page.own('chat-0')).toEqual([['Hello', 'sending']]);
     await settle(aWhile);
     expect(contents(server, 'chat-0')).toEqual(['Hello']);
-  });
-
-  it('keeps the displayed transcript while releasing old large ones within the machine budget', async () => {
-    Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: 0.25 });
-    try {
-      const server = new StandInServer();
-      const words = 'x'.repeat(2_000_000);
-      for (let index = 0; index < 8; index += 1) {
-        server.addChat({
-          id: `chat-${index}`,
-          messages: [{ id: `message-${index}`, role: 'assistant', content: words, timestamp: index }],
-        });
-      }
-      const page = await openWindow(server, { chat: 'chat-0' });
-      for (let index = 1; index < 8; index += 1) {
-        page.store.openChat(`chat-${index}`);
-        await settle();
-      }
-
-      expect(page.state().chats.size).toBeLessThan(8);
-      expect(page.state().chats.get('chat-7')?.pages[0].messages[0].content).toBe(words);
-    } finally {
-      Reflect.deleteProperty(navigator, 'deviceMemory');
-    }
   });
 
   it('still sends when this device cannot keep it, and says so', async () => {
@@ -891,8 +864,51 @@ describe('drafts', () => {
     expect([...device.unsent.values()].length).toBeLessThanOrEqual(2);
     await settle();
     expect(contents(server)).toEqual(['Okay', 'And']);
-    expect([...device.drafts.values()]).toEqual([]);
+    expect(device.drafts.size).toBe(0);
     expect(two.state().drafts.size).toBe(0);
+  });
+
+  describe('in two windows', () => {
+    async function twoWindows() {
+      const server = new StandInServer();
+      server.addChat({ id: 'a' });
+      const device = new StandInDevice();
+      const windows = [await openWindow(server, { device }), await openWindow(server, { device })];
+      const texts = () => [...windows.map(({ state }) => state().drafts.get('a')?.text), device.drafts.get('a')?.text];
+      return { server, one: windows[0].store, two: windows[1].store, texts };
+    }
+    const nowhere = [undefined, undefined, undefined];
+
+    it('stay in both when one of them sends what it knows while words are added in the other one', async () => {
+      const { server, one, two, texts } = await twoWindows();
+      one.changeDraft('a', { text: 'Hello' });
+      await settle();
+      two.changeDraft('a', { text: 'Hello, and one more thing' });
+      one.send('a', { text: 'Hello', when: 'now' });
+      await settle();
+      expect(contents(server)).toEqual(['Hello']);
+      expect(texts()).toEqual(Array(3).fill('Hello, and one more thing'));
+    });
+
+    it('are gone from both when they are emptied in the other one', async () => {
+      const { one, two, texts } = await twoWindows();
+      one.changeDraft('a', { text: 'Hello' });
+      await settle();
+      two.changeDraft('a', { text: '' });
+      await settle();
+      expect(texts()).toEqual(nowhere);
+    });
+
+    it('are gone from both when they are changed and sent at once in the other one', async () => {
+      const { server, one, two, texts } = await twoWindows();
+      one.changeDraft('a', { text: 'Hello' });
+      await settle();
+      two.changeDraft('a', { text: 'Hello there' });
+      two.send('a', { text: 'Hello there', when: 'now' });
+      await settle();
+      expect(contents(server)).toEqual(['Hello there']);
+      expect(texts()).toEqual(nowhere);
+    });
   });
 
   it('do not come back after a reload when the device could not note that they were sent', async () => {
@@ -971,7 +987,7 @@ describe('drafts', () => {
     it('are gone here too when they were sent there', async () => {
       const { store, read } = await openWhile(other => other.store.send('a', { text: 'Begun', when: 'now' }), { readsBefore: true });
       await read();
-      expect([...store.getState().drafts.values()]).toEqual([]);
+      expect(store.getState().drafts.size).toBe(0);
     });
   });
 

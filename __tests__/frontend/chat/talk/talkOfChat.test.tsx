@@ -81,25 +81,23 @@ const work = (steps: number) => [
 const newSince = () => screen.queryByText('New since your last visit');
 
 describe('the talk of a chat', () => {
-  it('keeps its place when a message is sent before the chat finishes loading', async () => {
-    const server = new StandInServer();
-    server.addChat({ id: 'a', messages: [asks('1'), answers('2')] });
-    const page = await openWindow(server, { chat: 'a', prepare: network => { network.held = []; } });
-    act(() => page.store.send('a', { text: 'Sent while loading', when: 'now' }));
+  it('stands at its end when a message is sent before the chat is there, wherever the person stopped reading', async () => {
+    const talk = Array.from({ length: 300 }, (_, at) => at % 2 ? answers(`${at}`, `Answer ${at}`) : asks(`${at}`));
+    const { page, goTo } = await openTalk([asks('1')], on => { on.addChat({ id: 'old', messages: talk }); });
+    page.store.setReadingPlace('old', { messageId: '20', offset: 0 });
+    page.network.held = [];
+    await goTo('old');
+    act(() => { page.store.send('old', { text: 'Sent before', when: 'now' }); });
     await act(() => settle());
-    render(
-      <I18nProvider>
-        <ChatStoreProvider create={() => page.store}><TalkOfChat chatId="a" openedAt={0} onAction={() => {}} /></ChatStoreProvider>
-      </I18nProvider>,
-    );
-    const scroller = screen.getByTestId('talk-scroller');
-    act(() => { scroller.scrollTop = 40; });
+    expect(screen.getByText('Sent before')).toBeTruthy();
 
     page.network.release();
     await act(() => settle(1000));
 
-    expect(screen.getByTestId('talk-scroller')).toBe(scroller);
-    expect(scroller.scrollTop).toBeGreaterThan(0);
+    const scroller = screen.getByTestId('talk-scroller');
+    expect(screen.getByText('Answer 299')).toBeTruthy();
+    expect(screen.getByText('Sent before')).toBeTruthy();
+    expect(scroller.scrollTop).toBe(scroller.scrollHeight - view);
   });
 
   it('shows the question and the answer of 10,000 steps at once and reads no page of the folded work', async () => {

@@ -22,8 +22,9 @@ export function AboutMeeting() {
     const bytes = await readDraftFile(id);
     if (!bytes) return;
     const words = await bytes.text();
-    const current = getState().drafts.get(NEW_CHAT)?.text ?? '';
-    changeDraft(NEW_CHAT, { text: [current, words].filter(Boolean).join('\n') });
+    const now = getState().drafts.get(NEW_CHAT);
+    if (!now?.files.some(file => file.id === id)) return;
+    changeDraft(NEW_CHAT, { text: [now.text, words].filter(Boolean).join('\n') });
     removeDraftFile(NEW_CHAT, id);
   };
   return (

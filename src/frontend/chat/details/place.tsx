@@ -90,6 +90,12 @@ function writeWindow(chatId: string, place: InThisWindow): void {
   }
 }
 
+/** The next time this chat is opened, its details begin with a whole part and not with something opened in it before. */
+export function leaveOpened(chatId: string): void {
+  const place = readWindow()[chatId];
+  if (place?.path.length) writeWindow(chatId, { ...place, path: [] });
+}
+
 function usePlace(chatId: string, startsAt: DetailsPart | undefined, opensAtFirst: boolean) {
   const hydrated = useHydrated();
   const first = useMemo(() => {

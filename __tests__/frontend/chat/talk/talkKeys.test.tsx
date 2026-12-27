@@ -61,11 +61,14 @@ it('goes from message to message with the arrow keys, and through what is in one
   expect(document.activeElement).toBe(messageWith('58'));
 });
 
-it('goes through the editor before it leaves the talk', async () => {
+it('goes through the editor before it leaves the talk, and leaves the editor with Escape from each part of it', async () => {
   const { field } = await openBetween([asks('mine', 'Original'), answers('answer', 'Answer')]);
-  fireEvent.click((await actionsOf('mine')).getByRole('button', { name: 'Edit' }));
-  await wait();
-  expect(document.activeElement).toBe(screen.getByLabelText('Change your message'));
+  const edit = async () => {
+    fireEvent.click((await actionsOf('mine')).getByRole('button', { name: 'Edit' }));
+    await wait();
+    expect(document.activeElement).toBe(screen.getByLabelText('Change your message'));
+  };
+  await edit();
 
   press('Tab');
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Send' }));
@@ -73,6 +76,14 @@ it('goes through the editor before it leaves the talk', async () => {
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
   press('Tab');
   expect(document.activeElement).toBe(field);
+
+  for (const part of [screen.getByRole('button', { name: 'Send' }), screen.getByLabelText('Change your message')]) {
+    act(() => part.focus());
+    press('Escape');
+    await wait();
+    expect(screen.queryByLabelText('Change your message')).toBeNull();
+    if (part.tagName === 'BUTTON') await edit();
+  }
 });
 
 it('leaves the arrow keys to the browser while there is more of a message to read', async () => {

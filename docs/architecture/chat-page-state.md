@@ -67,11 +67,14 @@ page. A browser allows only a few open connections to one server, so windows tha
 nobody looks at let go of theirs. One of them for each workspace keeps it (it
 holds a lock of the browser, `flujo-keeps-watch-over-chats`) and tells the news.
 When it closes, the browser hands the lock to the next one. Without HTTPS the windows
-agree on it among themselves (`utils/windowLock.ts`). Numbered copies and their paged
-display snapshots share a byte-accounted memory budget scaled from the browser's
-reported device or heap memory, with processor count as the fallback. The opened chat
-and chats shown beside it keep their transcripts. Old background snapshots leave from
-the least recently opened first and are read from the server when opened again.
+agree on it among themselves (`utils/windowLock.ts`).
+
+Chats that were opened before stay in memory, are shown at once when the person
+comes back, and catch up from their number. Together they may fill a part of the
+memory the browser gives the page (`roomForChats`), so a strong machine keeps
+hundreds of them and a small one a few long ones. When they fill more, the ones
+opened longest ago go first and are read again when somebody opens them. The opened
+chat and the chats shown beside it always stay.
 
 Every error of the stream, and silence for two pings, ends it. It is opened
 again with growing pauses, at once when the network or the person is back.
@@ -151,7 +154,8 @@ last (`seen`): the newest one up to the time of their mark (`seenAt`), or a late
 message of their own. In a branch or a version all that was copied counts as seen. The store
 remembers what was seen here since then (`setLastSeen`). A chat opens at the
 place where it was left, else at the first message after the last seen one, also
-when that is more than a page back. While a chat that was opened before is being
+when that is more than a page back. Whoever writes something before the chat is
+there comes to its end instead, where their message stands. While a chat that was opened before is being
 brought up to date it is `catchingUp`; this ends with the first `ping` that
 covers the numbers from `hello`.
 
@@ -351,10 +355,10 @@ and each would let go of what the other one shows.
 ## Drafts
 
 Every change of a box is written to IndexedDB at once, one write at a time, and
-has its own revision identity as well as its time. Of two windows the newest wins,
-but sending clears only the exact revision it sent, so words another window wrote
-stay in the box even when both changes have the same millisecond time. The bytes of
-a file are stored once and stay until no draft and no message on its
+compared by time inside the transaction, so of two windows the newest wins. Sending
+takes only the words it knows out of the box: it names the time of the draft it
+sent, and a newer one stays, on the device and in every window. The bytes of a file
+are stored once and stay until no draft and no message on its
 way has the file. Drafts, unsent messages, reading places and what somebody
 opened in a talk belong to one workspace and, with sign-in for several people, to one person. A slow device
 does not hold up the page: after a second the chat opens at its end.

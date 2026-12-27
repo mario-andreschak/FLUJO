@@ -147,16 +147,6 @@ export interface ChatDraft {
   /** What was typed or chosen in a card, the way the card needs it. */
   typed?: unknown;
   updatedAt: number;
-  /** The exact change, so two windows that write in the same millisecond remain distinct. Missing on drafts from older versions. */
-  revision?: string;
-}
-
-export type DraftIdentity = Pick<ChatDraft, 'updatedAt' | 'revision'>;
-
-/** Whether `draft` was written by the same page no later than `last`. Older versions had only their time. */
-export function isDraftRevisionIncluded(draft: DraftIdentity, last: DraftIdentity): boolean {
-  return draft.updatedAt <= last.updatedAt
-    && (draft.revision === undefined && last.revision === undefined || draft.revision === last.revision);
 }
 
 export function isEmptyDraft({ text, files, skills, setup, commands, typed }: ChatDraft): boolean {

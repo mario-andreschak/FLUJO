@@ -82,7 +82,8 @@ it('opens the helper and its requested Details part together on a phone', async 
   let unmount: () => void = () => undefined;
   window.history.replaceState(null, '', '/chat?conversation=parent');
   window.localStorage.clear();
-  window.sessionStorage.clear();
+  const placeOf = { path: [{ kind: 'file', id: 'old.md', title: 'old.md' }], apps: [] };
+  window.sessionStorage.setItem('flujo-chat-details-place', JSON.stringify({ helper: placeOf }));
   try {
     const server = new StandInServer();
     server.addChat({ id: 'parent' });
@@ -113,6 +114,7 @@ it('opens the helper and its requested Details part together on a phone', async 
       new URLSearchParams({ conversation: 'helper', details: 'files' }),
     ));
     expect(screen.getByRole<HTMLElement>('complementary', { name: 'Details' }).hidden).toBe(false);
+    expect(JSON.parse(window.sessionStorage.getItem('flujo-chat-details-place')!).helper.path).toEqual([]);
   } finally {
     unmount();
     restoreMedia();

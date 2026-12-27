@@ -10,7 +10,7 @@ import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import type { Changes } from './changes';
 import type { Chats } from './chats';
 import type { Core, OwnChange } from './core';
-import type { DeviceStorage, UnsentMessage } from './deviceStorage';
+import type { DeviceStorage, SentDraft, UnsentMessage } from './deviceStorage';
 import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { withWords } from './mentions';
@@ -131,10 +131,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     await forgotten(clientId);
   };
 
-  const save = async (message: UnsentMessage, draftOf?: ReturnType<Drafts['empty']>['revision']) => {
-    const preserved = await device.putUnsent(message, draftOf, uploads.bytes);
-    if (preserved) drafts.takeNews(preserved);
-  };
+  const save = (message: UnsentMessage, from?: SentDraft) => device.putUnsent(message, from, uploads.bytes);
 
   const show = (message: UnsentMessage, asked: boolean): Sending => {
     const { chat, clientId, text, files, when, to, into, createdAt, refused } = message;
@@ -248,11 +245,12 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       clientId: uuid(),
       chat,
       into: given.setup ? null : runOf(chat),
-      createdAt: emptied?.createdAt ?? Date.now(),
+      createdAt: emptied?.sentAt ?? Date.now(),
     };
     const sending = show(message, false);
+    chats.readsAtEnd(chat);
     core.publish();
-    void deliver(sending, save(message, emptied?.revision).catch((error: unknown) => {
+    void deliver(sending, save(message, emptied?.from).catch((error: unknown) => {
       if (box !== undefined) drafts.saveAgain(box);
       throw error;
     }));

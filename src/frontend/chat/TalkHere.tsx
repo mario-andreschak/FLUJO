@@ -4,13 +4,12 @@ import { useCallback, type Ref } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { fileName } from './details/files/changes';
-import { useDetails, type DetailsItem, type DetailsPart } from './details/place';
+import { leaveOpened, useDetails, type DetailsItem, type DetailsPart } from './details/place';
 import { messageOf } from './store';
 import { useChatActions } from './store/react';
 import type { ChatTalkHandle } from './talk/ChatTalk';
 import { ChatTalk } from './talk/lazily';
 import type { TalkTarget } from './talk/types';
-
 
 /** The talk of a chat, on the page or in the panel. What it shows in full opens in the panel. */
 export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, onMoved, onWriteOn }: {
@@ -32,8 +31,9 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
       else open({ part, item });
     };
     const showPart = (place: { part: DetailsPart; section?: 'people' }) => {
-      if (isInPanel) onOpen(chatId, undefined, place.part);
-      else open(place);
+      if (!isInPanel) return open(place);
+      leaveOpened(chatId);
+      onOpen(chatId, undefined, place.part);
     };
     const { workflows, teams } = getState().work.get(chatId) ?? {};
     switch (target.kind) {

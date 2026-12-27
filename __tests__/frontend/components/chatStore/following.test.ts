@@ -1,7 +1,7 @@
 import { chatStateOf, type ChatPageWord } from '@/shared/types/chatPage';
 import { chatsThatAsk } from '@/frontend/chat/goesOn';
 import { createChatStore, mattersOf } from '@/frontend/chat/store';
-import { aWhile, openWindow, settle } from '../../chat/chatWindow';
+import { aWhile, giveRoom, openWindow, settle } from '../../chat/chatWindow';
 import { StandInServer } from '../../chat/standInServer';
 import { standInLocks, windowsWithoutLocks } from '../../../helpers/windowLocks';
 
@@ -24,14 +24,42 @@ describe('a chat follows the server', () => {
       page.store.openChat(`chat-${index}`);
       await settle();
     }
-    page.network.held = [];
-
+    server.addMessage('chat-0', { id: 'new', content: 'Came meanwhile' });
     page.store.openChat('chat-0');
-
     expect(page.texts('chat-0')).toEqual(['Already read']);
     await settle();
-    expect(page.network.count('openChat')).toBe(13);
-    expect(page.texts('chat-0')).toEqual(['Already read']);
+    expect(page.texts('chat-0')).toEqual(['Already read', 'Came meanwhile']);
+    expect(page.network.count('openChat')).toBe(12);
+  });
+
+  it('lets go of the chats opened longest ago when they fill too much, also of one that grew while it was open or still works', async () => {
+    giveRoom(5_000);
+    const server = new StandInServer();
+    server.addChats(6);
+    const words = 'word '.repeat(200);
+    for (const chat of ['chat-0', 'chat-2', 'chat-3', 'chat-4', 'chat-5']) server.addMessage(chat, { id: `of-${chat}`, content: words });
+    server.startRun('chat-0');
+    const page = await openWindow(server, { chat: 'chat-0' });
+    const visit = async (chat: string) => {
+      page.store.openChat(chat);
+      await settle();
+    };
+    const kept = () => [...page.state().chats.keys()].sort();
+
+    await visit('chat-1');
+    server.addMessage('chat-1', { id: 'long', content: words.repeat(6) });
+    await settle();
+    expect(kept()).toEqual(['chat-0', 'chat-1']);
+    await visit('chat-2');
+    expect(kept()).toEqual(['chat-2']);
+
+    for (const chat of ['chat-3', 'chat-4', 'chat-5']) await visit(chat);
+    expect(kept()).toEqual(['chat-2', 'chat-3', 'chat-4', 'chat-5']);
+    await visit('chat-2');
+    server.addMessage('chat-2', { id: 'more', content: words.repeat(3) });
+    await settle();
+    await visit('chat-0');
+    expect(kept()).toEqual(['chat-0', 'chat-2']);
   });
 
   it('shows what the AI writes, its steps and the finished message', async () => {

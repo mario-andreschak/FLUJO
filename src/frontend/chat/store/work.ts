@@ -4,7 +4,7 @@ import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { isRefusal, problemOf, type Asking } from './asking';
 import type { Chats } from './chats';
 import type { Core } from './core';
-import type { ChatWork } from './state';
+import type { ChatProblem, ChatWork } from './state';
 
 export type WorkTopic = keyof ChatWork;
 
@@ -55,6 +55,7 @@ export function createChatWork({ api, asking, core, chats }: Options) {
   };
 
   const createReading = (chatId: string, topic: WorkTopic): Reading => {
+    const tell = (problem?: ChatProblem) => core.setProblem('work', nameOf(chatId, topic), problem);
     let isOver = false;
     let isReading = false;
     let hasMoved = false;
@@ -66,19 +67,15 @@ export function createChatWork({ api, asking, core, chats }: Options) {
       isReading = true;
       while (hasMoved && !isOver) {
         hasMoved = false;
-        const tellProblem = (error?: unknown, again?: () => void) => {
-          core.setProblem('work', nameOf(chatId, topic), error ? { ...problemOf(error), again } : undefined);
-          core.publish();
-        };
         const part = await asking.until(() => read[topic](chatId), {
           isFinal: error => isOver || isRefusal(error),
-          onTrouble: tellProblem,
+          onTrouble: error => tell(error ? problemOf(error) : undefined),
         }).catch(error => {
-          if (!isOver) tellProblem(error, () => void look());
+          if (!isOver) tell({ ...problemOf(error), again: () => void look() });
           return undefined;
         });
         if (part && !isOver) {
-          tellProblem();
+          tell();
           show(chatId, part);
         }
       }
@@ -92,6 +89,7 @@ export function createChatWork({ api, asking, core, chats }: Options) {
       look,
       stop() {
         isOver = true;
+        tell();
         forget();
       },
     };

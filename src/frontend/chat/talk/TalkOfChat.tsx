@@ -53,7 +53,7 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
     <ReadingColumn
       {...rest}
       {...actions}
-      key={chatId}
+      key={`${chatId} ${chat.setup ? 'loaded' : 'new'}`}
       chatId={chatId}
       pages={chat.pages}
       open={chat.open}
