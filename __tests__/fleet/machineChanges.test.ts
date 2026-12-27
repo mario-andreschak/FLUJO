@@ -48,8 +48,13 @@ import { actingAsPerson, runForLinkedMachine } from '@/backend/services/fleet/fl
 import { getLink } from '@/backend/services/fleet/links';
 import { describeMachineChange, keepMachineChange, undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
 import { listMachineChanges } from '@/backend/services/fleet/machineChanges';
+import { receiveOne, type Delivery } from '@/backend/services/fleet/receive';
+import type { FleetTransferItem } from '@/shared/types/fleet';
+import { StorageKey } from '@/shared/types/storage';
 import { MASKED_API_KEY } from '@/shared/types/constants';
+import { readTrashItems } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
+import { loadItem } from '@/utils/storage/backend';
 import { canonicalRealpath } from '@/utils/realpath';
 import { runWithWorkspace } from '@/utils/workspace';
 import { followWorkspaceChanges } from '@/utils/workspaceChanges';
@@ -160,30 +165,6 @@ describe('an agent', () => {
     release();
     await newer;
     expect(await undo).toBeNull();
-    expect(await promptOf('a1')).toBe('newer');
-    expect((await listMachineChanges())[0].revision).not.toBe(seen.revision);
-  }));
-
-  it('does not let Keep settle a newer note waiting in the change queue', inWorkspace(async () => {
-    await save(agent('a1', 'mine'));
-    await asStudio(() => save(agent('a1', 'theirs')));
-    const [seen] = await listMachineChanges();
-    let entered!: () => void;
-    let release!: () => void;
-    const noting = new Promise<void>(resolve => { entered = resolve; });
-    const held = new Promise<void>(resolve => { release = resolve; });
-    const readLink = jest.mocked(getLink).getMockImplementation()!;
-    jest.mocked(getLink).mockImplementationOnce(async (...args) => {
-      entered();
-      await held;
-      return readLink(...args);
-    });
-    const newer = asStudio(() => save(agent('a1', 'newer')));
-    await noting;
-    const keeping = keepMachineChange(seen.id, seen.revision);
-    release();
-    await newer;
-    expect(await keeping).toBe(false);
     expect(await promptOf('a1')).toBe('newer');
     expect((await listMachineChanges())[0].revision).not.toBe(seen.revision);
   }));
@@ -366,6 +347,111 @@ describe('an agent with memory', () => {
     expect(changes.filter(change => theirs.includes(change.itemId))).toEqual([]);
     await undoMachineChange(changes.find(change => change.kind === 'persona')!.id);
     expect(await getPersona(persona.id)).toBeNull();
+  }));
+});
+
+/** One item of each kind, as the person made it, and how it is changed and read. */
+interface Item { change: (value: string) => Promise<unknown>; read: () => Promise<string | undefined> }
+const A_MODEL = { id: 'gpt', name: 'gpt-6', displayName: 'mine', provider: 'openai', adapter: 'openai', baseUrl: 'https://api.openai.com/v1', ApiKey: 'sk-mine' } as Model;
+const addressOf = (value: string) => ({ name: 'search', transport: 'streamable', serverUrl: `https://${value}.example/mcp`, disabled: true, rootPath: '', env: {} }) as unknown as MCPServerConfig;
+const ofEachKind: Array<[string, () => Promise<Item>]> = [
+  ['an agent', async () => ({
+    change: value => save(agent('a1', value)),
+    read: async () => (await flowService.getFlow('a1')) ? await promptOf('a1') as string : undefined,
+  })],
+  ['an AI model', async () => ({
+    change: async value => {
+      const isHere = (await modelService.loadModels()).some(({ id }) => id === 'gpt');
+      await (isHere ? modelService.updateModel({ ...A_MODEL, displayName: value }) : modelService.addModel({ ...A_MODEL, displayName: value }));
+    },
+    read: async () => (await modelService.loadModels()).find(({ id }) => id === 'gpt')?.displayName,
+  })],
+  ['an app', async () => ({
+    change: value => mcpService.updateServerConfig('search', addressOf(value), { add: true }),
+    read: async () => {
+      const configs = await mcpService.loadServerConfigs();
+      const found = Array.isArray(configs) ? configs.find(({ name }) => name === 'search') as { serverUrl?: string } | undefined : undefined;
+      return found?.serverUrl && new URL(found.serverUrl).hostname.split('.')[0];
+    },
+  })],
+  ['a setting', async () => ({
+    change: value => receiveOne({ principal: { scopes: ['manage'] }, request: {}, from: 'Studio PC' } as unknown as Delivery, { item: { kind: 'setting', id: StorageKey.THEME }, name: 'theme', data: value } as FleetTransferItem),
+    read: async () => await loadItem<string | null>(StorageKey.THEME, null) ?? undefined,
+  })],
+];
+
+describe('a change that comes while the person decides', () => {
+  const whileNoting = async (save: () => Promise<unknown>) => {
+    let entered!: () => void;
+    let release!: () => void;
+    const noting = new Promise<void>(resolve => { entered = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const readLink = jest.mocked(getLink).getMockImplementation()!;
+    jest.mocked(getLink).mockImplementationOnce(async (...args) => {
+      entered();
+      await held;
+      return readLink(...args);
+    });
+    const saved = asStudio(save);
+    await noting;
+    return { release, saved };
+  };
+
+  it.each(ofEachKind)('of %s is neither taken back nor kept unseen', (_kind, make) => inWorkspace(async () => {
+    const item = await make();
+    await item.change('mine');
+    await asStudio(() => item.change('theirs'));
+    const [seen] = await listMachineChanges();
+    const { release, saved } = await whileNoting(() => item.change('newer'));
+    const undoing = undoMachineChange(seen.id, seen.revision);
+    const keeping = keepMachineChange(seen.id, seen.revision);
+    await waitUntil(async () => await item.read() === 'newer');
+    release();
+    await saved;
+
+    expect(await undoing).toBeNull();
+    expect(await keeping).toBe(false);
+    expect(await item.read()).toBe('newer');
+    const [newer] = await listMachineChanges();
+    expect(newer.revision).not.toBe(seen.revision);
+    expect(await undoMachineChange(newer.id, newer.revision)).toEqual([]);
+    expect(await item.read()).toBe('mine');
+    expect(await listMachineChanges()).toEqual([]);
+  })());
+
+  it.each(ofEachKind)('of %s their work made keeps it here', (_kind, make) => inWorkspace(async () => {
+    const item = await make();
+    await asStudio(() => item.change('theirs'));
+    const [seen] = await listMachineChanges();
+    const { release, saved } = await whileNoting(() => item.change('newer'));
+    const undoing = undoMachineChange(seen.id, seen.revision);
+    release();
+    await saved;
+
+    expect(await undoing).toBeNull();
+    expect(await item.read()).toBe('newer');
+    expect(await readTrashItems()).toEqual([]);
+    const [newer] = await listMachineChanges();
+    expect(await undoMachineChange(newer.id, newer.revision)).toEqual([]);
+    expect(await item.read()).toBeUndefined();
+  })());
+
+  it('of an agent with memory is not taken back unseen, whether their work changed or made it', inWorkspace(async () => {
+    const { persona } = await createPersonaFromRole({ name: 'Ada', idempotencyKey: 'ada' });
+    const { persona: made } = await asStudio(() => createPersonaFromRole({ name: 'Bob', idempotencyKey: 'bob' }));
+    await asStudio(() => updatePersonaSettings(persona.id, { name: 'Eve' }));
+    const seen = (await listMachineChanges()).filter(({ kind }) => kind === 'persona');
+    expect(seen).toHaveLength(2);
+    for (const { id, itemId, revision } of seen) {
+      const { release, saved } = await whileNoting(() => updatePersonaSettings(itemId, { name: 'Zoe' }));
+      const undoing = undoMachineChange(id, revision);
+      release();
+      await saved;
+      expect(await undoing).toBeNull();
+      expect(await getPersona(itemId)).toMatchObject({ name: 'Zoe' });
+    }
+    for (const { id, itemId, revision } of await listMachineChanges()) if (itemId !== made.id) expect(await undoMachineChange(id, revision)).toEqual([]);
+    expect(await getPersona(persona.id)).toMatchObject({ name: 'Ada' });
   }));
 });
 

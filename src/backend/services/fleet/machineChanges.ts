@@ -116,7 +116,7 @@ const readChange = (id: string) => loadCollectionItem<MachineChange | null>(COLL
 const inChangeQueue = <T>(task: () => Promise<T>) => runInWriteChain(`${COLLECTION}/all`, task);
 
 /** A setting is saved together with the note about it, one save after the other. */
-export const inSettingTurn = <T>(key: string, task: () => Promise<T>) => runInWriteChain(`${COLLECTION}/${recordId('setting', key)}`, task);
+export const inSettingTurn = <T>(key: string, task: () => Promise<T>) => runInWriteChain(`setting-with-its-note/${key}`, task);
 
 /**
  * Called after an item was saved or deleted. In a linked machine's work the change is kept for the person to look at;

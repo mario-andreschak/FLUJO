@@ -302,7 +302,7 @@ export async function undoMachineChange(id: string, revision?: string): Promise<
   const shown = revision ?? machineChangeRevision(change);
   if (machineChangeRevision(change) !== shown) return null;
   if (change.kind === 'files') return undoFiles(change);
-  let stopped: 'newer' | 'gone' | undefined;
+  let stopped = undefined as 'newer' | 'gone' | undefined;
   const stillSeen = async () => {
     const now = await getMachineChange(id);
     if (now && machineChangeRevision(now) === shown) return;
