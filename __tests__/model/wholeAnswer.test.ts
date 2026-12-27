@@ -35,6 +35,7 @@ describe.each([['openai', OpenAiAdapter], ['azure', AzureOpenAiAdapter]])('a str
 
   it.each([
     ['between two pieces', [chunk('Half an'), chunk(' answer')]],
+    ['and every piece had an empty finish reason', [chunk('Half an', ''), chunk(' answer', '')]],
     ['in the middle of a piece', [chunk('Half an'), chunk(' answer'), chunk(' that goes on').slice(0, 40)]],
   ])('is an error and not a finished answer when the connection closes %s', async (_when, parts) => {
     answer = parts;
