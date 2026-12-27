@@ -139,7 +139,7 @@ describe('armUrlWatch', () => {
     trigger.dispose();
   });
 
-  it('gives up after 3 consecutive failed deliveries and drops the change (#75)', async () => {
+  it('keeps a change pending until a later delivery succeeds', async () => {
     const { deps, fetchImpl, getState } = makeDeps();
     fetchImpl.mockResolvedValueOnce(htmlResponse('v1'));
     (deps.onFire as jest.Mock).mockResolvedValue({ status: 'error' });
@@ -148,14 +148,20 @@ describe('armUrlWatch', () => {
     const primedHash = getState().lastHash;
 
     fetchImpl.mockImplementation(async () => htmlResponse('v2'));
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 10; i++) {
       jest.advanceTimersByTime(1100);
       await flush();
     }
     expect(deps.onFire).toHaveBeenCalledTimes(3);
-    expect(getState().lastHash).not.toBe(primedHash); // committed anyway to stop the loop
+    expect(getState().lastHash).toBe(primedHash);
+    expect(deps.onError).toHaveBeenLastCalledWith(expect.stringContaining('failed 3 times'), { kind: 'keeps-failing', tries: 3 });
+
+    (deps.onFire as jest.Mock).mockResolvedValue({ status: 'completed' });
+    jest.advanceTimersByTime(5 * 60_000);
+    await flush();
+    expect(deps.onFire).toHaveBeenCalledTimes(4);
+    expect(getState().lastHash).not.toBe(primedHash);
     expect(getState().pendingFailures).toBe(0);
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('failed to process it 3'), { kind: 'gave-up', tries: 3 });
     trigger.dispose();
   });
 

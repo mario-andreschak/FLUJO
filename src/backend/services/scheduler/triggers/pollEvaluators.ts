@@ -8,20 +8,17 @@ import { AutomationReason, PlannedExecutionState, RunCause, RunRecordStatus } fr
  * are unit-testable.
  */
 
-/** Cap the remembered ids so an ever-growing feed can't grow state unboundedly. */
-const MAX_SEEN_IDS = 1000;
 /** Cap how many new items are handed to the flow in one fire. */
 const MAX_NEW_ITEMS = 50;
+/** An entry that left the feed stays known: it may move back into a "newest 20" view, or the feed was empty once. */
+const MIN_REMEMBERED_DEPARTED_IDS = 10_000;
+const DEPARTED_IDS_PER_ACTIVE_ID = 4;
+/** A change whose run keeps failing is tried at the next checks first, then with growing pauses: every run may cost money. */
+const TRIES_AT_EVERY_CHECK = 3;
+const FIRST_RETRY_PAUSE_MS = 5 * 60_000;
+const LONGEST_RETRY_PAUSE_MS = 6 * 60 * 60_000;
 /** Cap the serialized result embedded into a fire's context. */
 const MAX_CONTEXT_CHARS = 8192;
-
-/**
- * Commit-after-success (issue #75): after this many consecutive fired-but-not
- * -completed deliveries of the SAME detected change, give up and advance the
- * baseline anyway (surfacing a trigger error) so a change that reliably breaks
- * the flow can't re-fire forever.
- */
-export const MAX_PENDING_DELIVERY_FAILURES = 3;
 
 export interface PollEvaluation {
   fire: boolean;
@@ -40,8 +37,7 @@ export interface PollEvaluation {
    * Baseline advance to persist ONLY after a fired run COMPLETES successfully
    * (issue #75). Present only when `fire` is true and the change should be
    * retried until it's actually processed (on-change hash / new-items ids).
-   * The caller holds this pending and commits it on success — or, after
-   * MAX_PENDING_DELIVERY_FAILURES failures, commits it to stop a re-fire loop.
+   * The caller holds this pending and commits it only after success.
    */
   pendingState?: Partial<PlannedExecutionState>;
   /** Configuration-level problem (e.g. itemsPath doesn't resolve to a list). */
@@ -81,14 +77,10 @@ export function hashResult(value: unknown): string {
  * held pending, decide what to persist:
  *   - completed  → advance the baseline and clear the failure counter.
  *   - skipped    → overlap (the run was never attempted): change nothing, so
- *                  the next poll re-fires the still-unprocessed change. Does
- *                  NOT count toward the retry cap.
+ *                  the next poll re-fires the still-unprocessed change.
  *   - error/etc. → leave the baseline unadvanced and bump the failure counter
- *                  so the change is retried; after MAX_PENDING_DELIVERY_FAILURES
- *                  consecutive failures, advance the baseline anyway (dropping
- *                  the change) and surface a trigger error, so a change that
- *                  reliably breaks the flow can't re-fire forever.
- * Returns a human-readable trigger error when the retry cap is hit, else null.
+ *                  so the change is retried until it succeeds, after a while
+ *                  with growing pauses.
  */
 export async function commitPendingAfterOutcome(params: {
   status: RunRecordStatus;
@@ -97,26 +89,40 @@ export async function commitPendingAfterOutcome(params: {
   pendingState: Partial<PlannedExecutionState>;
   priorFailures: number;
   saveState: (patch: Partial<PlannedExecutionState>) => Promise<void>;
-}): Promise<{ giveUpError: string | null }> {
+}): Promise<void> {
   const { status, pendingState, priorFailures, saveState } = params;
   if (status === 'completed' || params.conditionRejected === true) {
-    await saveState({ ...pendingState, ...(priorFailures > 0 ? { pendingFailures: 0 } : {}) });
-    return { giveUpError: null };
+    const settled = { pendingFailures: 0, pendingChange: undefined, pendingRetryAt: undefined };
+    await saveState({ ...pendingState, ...(priorFailures > 0 ? settled : {}) });
+    return;
   }
   if (status === 'skipped') {
-    // Overlap: nothing consumed, nothing failed. Retry on the next poll.
-    return { giveUpError: null };
+    return;
   }
-  // A genuine processing failure (error/crash): retry, but bounded.
-  const failures = priorFailures + 1;
-  if (failures >= MAX_PENDING_DELIVERY_FAILURES) {
-    await saveState({ ...pendingState, pendingFailures: 0 });
-    return {
-      giveUpError: `Detected a change but the flow failed to process it ${MAX_PENDING_DELIVERY_FAILURES}× — skipping it to avoid a loop`,
-    };
-  }
-  await saveState({ pendingFailures: failures });
-  return { giveUpError: null };
+  const pendingFailures = priorFailures + 1;
+  await saveState({
+    pendingFailures,
+    pendingChange: hashResult(pendingState),
+    pendingRetryAt: new Date(Date.now() + retryPauseMs(pendingFailures)).toISOString(),
+  });
+}
+
+function retryPauseMs(failures: number): number {
+  if (failures < TRIES_AT_EVERY_CHECK) return 0;
+  return Math.min(FIRST_RETRY_PAUSE_MS * 2 ** (failures - TRIES_AT_EVERY_CHECK), LONGEST_RETRY_PAUSE_MS);
+}
+
+/** Says how often this change has failed while its next try still waits; null when it may run now. */
+export function waitForNextTry(
+  state: PlannedExecutionState,
+  pendingState: Partial<PlannedExecutionState>,
+): { message: string; reason: AutomationReason } | null {
+  const { pendingChange, pendingRetryAt, pendingFailures = 0 } = state;
+  if (!pendingRetryAt || Date.parse(pendingRetryAt) <= Date.now() || pendingChange !== hashResult(pendingState)) return null;
+  return {
+    message: `The run for this change failed ${pendingFailures} times. Next try at ${pendingRetryAt}`,
+    reason: { kind: 'keeps-failing', tries: pendingFailures },
+  };
 }
 
 /** Resolve a dot path ('a.b.0.c'; '' = the value itself) into a value. */
@@ -212,7 +218,7 @@ export function evaluateNewItems(
         merged.push(id);
       }
     }
-    return merged.slice(-MAX_SEEN_IDS);
+    return merged;
   };
 
   if (!seen) {
@@ -225,6 +231,12 @@ export function evaluateNewItems(
   if (fresh.length === 0) {
     return { fire: false, newState: {} };
   }
+  const activeIds = new Set(allIds);
+  const departedLimit = Math.max(MIN_REMEMBERED_DEPARTED_IDS, allIds.length * DEPARTED_IDS_PER_ACTIVE_ID);
+  const remembered = [
+    ...seen.filter(id => !activeIds.has(id)).slice(-departedLimit),
+    ...seen.filter(id => activeIds.has(id)),
+  ];
   // Deliver at most MAX_NEW_ITEMS per fire; the rest of the backlog stays unseen
   // and is drained by subsequent polls (issue #140 — no silent overflow drop).
   const delivered = fresh.slice(0, MAX_NEW_ITEMS);
@@ -241,6 +253,6 @@ export function evaluateNewItems(
     // Commit ONLY the delivered ids so overflow items (>50) stay unseen and the
     // next poll re-fires to drain them, 50 at a time (issue #140).
     newState: {},
-    pendingState: { seenIds: mergeSeenIds(seen, delivered.map(({ id }) => id)) },
+    pendingState: { seenIds: mergeSeenIds(remembered, delivered.map(({ id }) => id)) },
   };
 }

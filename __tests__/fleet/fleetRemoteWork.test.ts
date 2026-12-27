@@ -79,7 +79,8 @@ describe('teams on another machine', () => {
   });
 
   it('passes a new task on, and a message about a task with the task it is about (#1918)', () => {
-    expect(validateTeamChange({ action: 'add-task', name: 'ana', text: 'Fix the login page', model: 'dropped' })).toEqual({ action: 'add-task', name: 'ana', text: 'Fix the login page' });
+    expect(validateTeamChange({ action: 'add-task', name: 'ana', text: 'Fix the login page', operationId: '64c4f693-ef51-4f6a-90f0-34002ae801c1', model: 'dropped' }))
+      .toEqual({ action: 'add-task', name: 'ana', text: 'Fix the login page', operationId: '64c4f693-ef51-4f6a-90f0-34002ae801c1' });
     expect(validateTeamChange({ action: 'message', text: 'Too long', taskId: 'part-1' })).toEqual({ action: 'message', text: 'Too long', taskId: 'part-1' });
     for (const bad of [{ action: 'add-task', name: 'ana' }, { action: 'add-task', text: 'Fix it' }, { action: 'message', text: 'x', taskId: 5 }]) {
       expect(() => validateTeamChange(bad)).toThrow(FleetError);

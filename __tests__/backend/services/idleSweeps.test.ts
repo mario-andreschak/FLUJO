@@ -8,8 +8,11 @@ import path from 'node:path';
 
 jest.mock('flujo-factory/team', () => ({}), { virtual: true });
 jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
-const continueHumanTask = jest.fn(async () => ({ status: 'continued' }));
-jest.mock('@/backend/services/humanTasks/continueHumanTask', () => ({ continueHumanTask: (...args: unknown[]) => continueHumanTask(...args as []) }));
+type ContinueHumanTask = typeof import('@/backend/services/humanTasks/continueHumanTask')['continueHumanTask'];
+const continueHumanTask = jest.fn<ReturnType<ContinueHumanTask>, Parameters<ContinueHumanTask>>(async () => ({ status: 'continued' }));
+jest.mock('@/backend/services/humanTasks/continueHumanTask', () => ({
+  continueHumanTask: (...args: Parameters<ContinueHumanTask>) => continueHumanTask(...args),
+}));
 
 import { resumeInterruptedWorkflowRuns } from '@/backend/execution/flow/ultracode/workflowEngine';
 import { saveWorkflowRun, type WorkflowRunRecord } from '@/backend/execution/flow/ultracode/workflowRunLog';
@@ -21,7 +24,7 @@ import { createPersonaWorkItem } from '@/backend/services/enduringAgents/workIte
 import { meetingEngine } from '@/backend/execution/meeting';
 import { bringToRoom } from '@/backend/execution/meeting/room/meetingRoom';
 import { createMeeting, saveMeeting } from '@/backend/services/meetings/store';
-import { putHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
+import { getHumanTaskEntry, putHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { sweepHumanTasks } from '@/backend/services/humanTasks/humanTaskSweep';
 import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { expireMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
@@ -32,6 +35,8 @@ import { waitUntil } from '../../helpers/waitFor';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import { lookWhenSaved } from '@/utils/storage/lookWhenSaved';
 import { listKnownWorkspaceNames } from '@/utils/workspace';
+import { saveItem } from '@/utils/storage/backend';
+import { StorageKey } from '@/shared/types/storage';
 
 let root: string;
 const previousRoot = process.env.FLUJO_DATA_DIR;
@@ -113,4 +118,62 @@ it('still finds a step whose time is up', async () => {
   } as never);
   expect((await sweepHumanTasks()).continued).toBe(1);
   expect(continueHumanTask).toHaveBeenCalledWith('two', expect.objectContaining({ requestId: 'late' }));
+});
+
+it('rebuilds a missing Human step list entry from the saved chat', async () => {
+  await saveItem('conversations/missing-index' as StorageKey, {
+    conversationId: 'missing-index',
+    flowId: 'review',
+    status: 'awaiting_tool_approval',
+    messages: [],
+    pendingToolCalls: [{ id: 'held-call' }],
+    humanTask: {
+      requestId: 'missing-request',
+      toolCallId: 'held-call',
+      nodeId: 'review',
+      mode: 'approval',
+      title: 'Check it',
+      prompt: 'Ready?',
+      outputVariable: 'review',
+      onReject: 'stop',
+      onTimeout: 'stop',
+      digest: 'sha256:test',
+      createdAt: new Date(at).toISOString(),
+    },
+  } as never);
+
+  await sweepHumanTasks(new Date(), { full: true });
+
+  expect(await getHumanTaskEntry('missing-request')).toMatchObject({
+    conversationId: 'missing-index',
+    status: 'waiting',
+  });
+});
+
+it('starts later due steps while an earlier run is still working', async () => {
+  let release!: () => void;
+  continueHumanTask.mockImplementation(async (conversationId: string) => {
+    if (conversationId !== 'held') return { status: 'continued' };
+    return await new Promise<{ status: 'continued' }>((resolve) => {
+      release = () => resolve({ status: 'continued' });
+    });
+  });
+  await putHumanTaskEntry({
+    requestId: 'held', conversationId: 'held', nodeId: 'ask', title: 'Ask', mode: 'approval', status: 'waiting',
+    createdAt: new Date(at + 1).toISOString(), expiresAt: new Date(at).toISOString(),
+  } as never);
+  await putHumanTaskEntry({
+    requestId: 'next', conversationId: 'next', nodeId: 'ask', title: 'Ask', mode: 'approval', status: 'waiting',
+    createdAt: new Date(at + 2).toISOString(), expiresAt: new Date(at).toISOString(),
+  } as never);
+
+  const sweeping = sweepHumanTasks();
+  await waitUntil(() => continueHumanTask.mock.calls.some(([conversationId]) => conversationId === 'held'), { waitingFor: 'the first due Human step' });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(continueHumanTask).toHaveBeenCalledWith('next', expect.objectContaining({ requestId: 'next' }));
+  } finally {
+    release();
+    await sweeping;
+  }
 });
