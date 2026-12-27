@@ -346,7 +346,7 @@ it('says which agent added an app by itself, when and what for', async () => {
     app('prices', { installedByItself: { at: '2026-12-24T10:00:00.000Z', agent: 'Reporter', chat: 'chat-1', why: 'To look up prices.' } }),
     app('mine'),
   ], { address: '/mcp?app=prices' });
-  expect(await screen.findByText(/The agent “Reporter” added this app by itself on December 24, 2026/)).toBeInTheDocument();
+  expect(await screen.findByText(/The agent “Reporter” added this app by itself on Dec 24/)).toBeInTheDocument();
   expect(screen.getByText('Reason: To look up prices.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open the chat it worked in' })).toHaveAttribute('href', chatAddress('chat-1'));
 });

@@ -25,9 +25,9 @@ const EXPOSURE = '/api/network-exposure';
 /** The button that led here is gone, and the keyboard goes on from this place. */
 const focusOnce = (place: HTMLElement | null) => place?.focus();
 const VERSIONS: readonly ChangeTopic[] = ['versions'];
-const USUAL_WAY_IN: WayIn = { isOpen: true, addresses: [{ address: 'https://flujo.local', isSecure: true }] };
+const USUAL_WAY_IN: WayIn = { isOpen: false, addresses: [] };
 const USUAL_EXPOSURE: NetworkExposure = {
-  active: 'network', chosen: 'network', acceptsAllPages: false, isHeldBack: false, isSignInSetUp: true,
+  active: 'localhost', chosen: 'localhost', acceptsAllPages: false, isHeldBack: false, isSignInSetUp: true,
   isOnlyPerson: true, installMode: 'desktop', appViewPort: 4200, appViewAddressSet: false,
 };
 

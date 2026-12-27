@@ -27,6 +27,7 @@ export function StartNews({ isAsking, onAsk, onOpenChat }: {
 }) {
   const tickets = useOpenTickets();
   const goesOn = useChatStore(doesSomethingGoOn);
+  const hasChats = useChatStore(({ rows }) => rows.size > 0);
   const cards = useReading(goesOn ? 'cards' : null, WhatGoesOn.bring);
   const isReady = useChatStore(areChatsKnown) && isKnown(tickets) && (!goesOn || isKnown(cards));
   const [isShown, setIsShown] = useState(isReady);
@@ -39,7 +40,7 @@ export function StartNews({ isAsking, onAsk, onOpenChat }: {
         <SinceLastVisit />
         {goesOn && <WhatGoesOn onOpenChat={onOpenChat} />}
       </MainThingIsElsewhere>
-      <div className={styles.notices}><TicketsSection tickets={tickets} onAsk={onAsk} /></div>
+      <div className={styles.notices}><TicketsSection tickets={tickets} isKnownHere={hasChats} onAsk={onAsk} /></div>
       <NewAnswers onOpenChat={onOpenChat} />
       {!isAsking && <div className={styles.notices}><Notices /></div>}
     </>

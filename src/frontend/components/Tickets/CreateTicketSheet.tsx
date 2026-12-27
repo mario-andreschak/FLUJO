@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { Alert, Stack } from '@mui/material';
-import { Field, MainButton, Sheet } from '@/frontend/components/ui';
+import { Field, MainButton, Sheet, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { ticketService } from '@/frontend/services/ticket';
@@ -62,9 +62,9 @@ export function CreateTicketSheet({ open, onClose, onCreated }: {
           value={message}
           onChange={event => setMessage(event.target.value)}
         />
-        <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
+        <SheetFooter>
           <MainButton type="submit" disabled={!message.trim() || isSaving}>{t('common.create')}</MainButton>
-        </Stack>
+        </SheetFooter>
       </Stack>
     </Sheet>
   );

@@ -1,7 +1,10 @@
 "use client";
 
-import React, { createContext, useContext, useLayoutEffect, useRef } from 'react';
+import React, { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Box } from '@mui/material';
+import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import QuietButton from './QuietButton';
 
 /** For what only makes sense beside the details, such as the look of the open row. */
 export const SIDE_BY_SIDE = '@container (min-width: 640px)';
@@ -11,15 +14,20 @@ const BELOW_THE_TOP = 'calc(var(--page-top) + 12px)';
 const WITHIN_THE_WINDOW = 'calc(var(--page-height) - 44px)';
 const SCROLLS_BY_ITSELF = { position: 'sticky', top: BELOW_THE_TOP, maxHeight: WITHIN_THE_WINDOW, overflowY: 'auto', mx: -1.5, px: 1.5 };
 
-interface DetailsNavigation {
-  onBack: () => void;
+interface WayBack {
+  button: React.ReactNode;
+  /** Until the returned function is called, a head shows the button beside its name. */
+  take: () => () => void;
 }
 
-const DetailsNavigationContext = createContext<DetailsNavigation | undefined>(undefined);
+const WayBackContext = createContext<WayBack | undefined>(undefined);
 
-/** The way back from details when they stand in place of their list. */
-export function useDetailsNavigation() {
-  return useContext(DetailsNavigationContext);
+/** The button that leads back when details stand in place of their list, for a head that shows it beside its name. */
+export function useWayBack(isWanted: boolean): React.ReactNode {
+  const wayBack = useContext(WayBackContext);
+  const take = isWanted ? wayBack?.take : undefined;
+  useLayoutEffect(() => take?.(), [take]);
+  return isWanted && wayBack?.button;
 }
 
 export interface ListAndDetailsProps {
@@ -52,6 +60,15 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
   const seen = useRef<React.Key | null>(undefined);
   const scrollPlace = useRef(0);
   const shown = React.isValidElement(details) ? details.key : null;
+  const { t } = useI18n();
+  const [heads, setHeads] = useState(0);
+  const button = (
+    <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack} sx={{ flex: 'none', ml: -1, [SIDE_BY_SIDE]: { display: 'none' } }}>{t('ui.back')}</QuietButton>
+  );
+  const take = useCallback(() => {
+    setHeads(count => count + 1);
+    return () => setHeads(count => count - 1);
+  }, []);
 
   // An item opened by its address can be far down in a long list. The list then scrolls to it by itself, and the page stays where it is.
   useLayoutEffect(() => {
@@ -126,11 +143,12 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
             },
           }}
         >
-          <DetailsNavigationContext value={{ onBack }}>
-            <Box key={shown} sx={{ [SIDE_BY_SIDE]: SCROLLS_BY_ITSELF }}>
+          <WayBackContext value={{ button, take }}>
+            {heads === 0 && button}
+            <Box key={shown} sx={{ '& section > div:empty': { m: 0 }, [SIDE_BY_SIDE]: SCROLLS_BY_ITSELF }}>
               {details}
             </Box>
-          </DetailsNavigationContext>
+          </WayBackContext>
         </Box>
       </Box>
     </Box>

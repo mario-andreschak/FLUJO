@@ -101,7 +101,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
       {sharedValues.length > 0 && (
         <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
           <Typography>{t('apps.values.shared', { names: formatList(sharedValues) })}</Typography>
-          <QuietButton href="/settings?section=globalEnv">{t('settings.section.globalEnv')}</QuietButton>
+          <QuietButton href="/settings?section=globalEnv" sx={{ ml: -1.5 }}>{t('settings.section.globalEnv')}</QuietButton>
         </Stack>
       )}
       <AppSignIn
@@ -116,7 +116,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
       {state?.kind === 'broken' && <AppTrouble app={app} state={state} onRestart={act.onRestart} onSave={act.onSave} />}
       <InstallationNews name={app.name} installation={installation} onInstall={() => act.onInstall('install')} onChooseFile={act.onChooseFile} onEnd={act.onEndInstallation} />
       {(state?.kind === 'startUnknown' || state?.kind === 'noAddress') && (
-        <QuietButton changes onClick={() => setWantsForm(true)} sx={{ alignSelf: 'flex-start' }}>{t(state.kind === 'noAddress' ? 'apps.enterAddress' : 'apps.repository.myself')}</QuietButton>
+        <QuietButton changes onClick={() => setWantsForm(true)} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t(state.kind === 'noAddress' ? 'apps.enterAddress' : 'apps.repository.myself')}</QuietButton>
       )}
       {!goesOn && !installation?.needsInstall && <AppUpdate updating={updating} onUpdate={() => act.onInstall('update')} />}
       <AppAbilities app={app} state={state} status={status} tool={tool} onTool={act.onTool} />
@@ -126,7 +126,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
         <Stack spacing={2}>
           <AppSettings app={app} onRename={act.onRename} onSave={act.onSave} />
           {source?.type === 'mcpb' && !installation?.needsFile && <Typography variant="body2" color="textSecondary">{t('apps.bundle.source', { version: source.version })}</Typography>}
-          {USES_THE_COMPUTER.has(app.name) && <QuietButton onClick={act.onComputer} sx={{ alignSelf: 'flex-start' }}>{t('apps.computer')}</QuietButton>}
+          {USES_THE_COMPUTER.has(app.name) && <QuietButton onClick={act.onComputer} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('apps.computer')}</QuietButton>}
         </Stack>
       </Section>
       <div>
@@ -142,7 +142,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
       </div>
       {hasManyPeople && (
         <>
-          <QuietButton onClick={() => setIsHistoryOpen(true)} sx={{ alignSelf: 'flex-start' }}>{t('common.whoChangedWhat')}</QuietButton>
+          <QuietButton onClick={() => setIsHistoryOpen(true)} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('common.whoChangedWhat')}</QuietButton>
           <ChangeHistoryDialog open={isHistoryOpen} kind="mcp-server" itemId={app.name} onClose={() => setIsHistoryOpen(false)} onRestored={act.onRestored} />
         </>
       )}

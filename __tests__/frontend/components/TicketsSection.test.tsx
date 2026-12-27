@@ -28,7 +28,7 @@ jest.mock('@/frontend/services/ticket', () => ({
 }));
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string, { count }: { count?: number } = {}) => count === undefined ? key : `${key} ${count}`, formatDate: String }),
+  useI18n: () => ({ t: (key: string, { count }: { count?: number } = {}) => count === undefined ? key : `${key} ${count}`, formatDayAndTime: String }),
 }));
 
 jest.mock('@/frontend/components/ui/RichText', () => ({
@@ -51,7 +51,7 @@ import { TicketsSection, useOpenTickets } from '@/frontend/components/Tickets/Ti
 import { installChangeStream } from '../../helpers/changeStream';
 
 const onAsk = jest.fn();
-const Tickets = () => <TicketsSection tickets={useOpenTickets()} onAsk={onAsk} />;
+const Tickets = ({ isKnownHere = true }: { isKnownHere?: boolean }) => <TicketsSection tickets={useOpenTickets()} isKnownHere={isKnownHere} onAsk={onAsk} />;
 const ticket = (overrides: Record<string, unknown> = {}) => ({
   id: 'ticket-1',
   message: 'Please review the deploy',
@@ -110,11 +110,23 @@ describe('TicketsSection', () => {
 
     render(<Tickets />);
     fireEvent.click(await screen.findByRole('button', { name: 'tickets.action.create' }));
-    fireEvent.change(screen.getByLabelText('tickets.form.title'), { target: { value: 'Pay the plumber' } });
+    fireEvent.change(await screen.findByLabelText('tickets.form.title'), { target: { value: 'Pay the plumber' } });
     fireEvent.change(screen.getByLabelText('tickets.form.message'), { target: { value: 'On Friday' } });
     fireEvent.click(screen.getByRole('button', { name: 'common.create' }));
 
     await waitFor(() => expect(createTicket).toHaveBeenCalledWith({ title: 'Pay the plumber', message: 'On Friday', source: 'person' }));
+  });
+
+  it('has nothing to say on the first visit, and no heading over nothing later', async () => {
+    listTickets.mockResolvedValue({ items: [], total: 0, hasMore: false });
+    const { container, rerender } = render(<Tickets isKnownHere={false} />);
+    await waitFor(() => expect(listTrash).toHaveBeenCalled());
+    await act(async () => {});
+    expect(container).toBeEmptyDOMElement();
+    rerender(<Tickets />);
+    expect(screen.getByRole('button', { name: 'tickets.action.create' })).toBeInTheDocument();
+    expect(screen.queryByText('tickets.section.title')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /seeAll/ })).not.toBeInTheDocument();
   });
 
   it.each([

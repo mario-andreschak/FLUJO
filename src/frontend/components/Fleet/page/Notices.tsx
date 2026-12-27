@@ -14,12 +14,12 @@ import type { FleetOverviewState } from '../useFleetOverview';
 import type { MachinesInfoState } from '../useMachinesInfo';
 import { clock } from './machineWords';
 
-/**
- * How the keys other machines are reached with are protected, when that is weaker than a key store or does not
- * answer just now. Everything goes on working, so this never stands in the way.
- */
 const BASIC_KEYS_SEEN = 'flujo-ui:fleet:basic-keys-seen';
 
+/**
+ * How the keys other machines are reached with are protected, when that is weaker than a key store or does not
+ * answer just now. Everything goes on working, so this never stands in the way, and the ordinary case is said once.
+ */
 function KeysNotice({ secrets, isLinked, onRetry }: { secrets?: FleetSecretsView; isLinked: boolean; onRetry: () => void }) {
   const { t } = useI18n();
   const [wasSeen] = useState(() => readWorkspaceUiPreference(BASIC_KEYS_SEEN, false));

@@ -171,6 +171,20 @@ describe('ListAndDetails', () => {
   });
 });
 
+describe('ListAndDetails whose details have no head of their own', () => {
+  it('still shows one way back', () => {
+    const onBack = jest.fn();
+    const page = (details: React.ReactNode) => <ListAndDetails list="List" details={details} detailsOpen onBack={onBack} />;
+    const { rerender } = renderUi(page(<div key="step">A step</div>));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    rerender(<ThemeProvider theme={createAppTheme('light')}>{page(<DetailsHead key="agent" id="agent" name="An agent" />)}</ThemeProvider>);
+    expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1);
+    rerender(<ThemeProvider theme={createAppTheme('light')}>{page(<div key="step">A step</div>)}</ThemeProvider>);
+    expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1);
+  });
+});
+
 describe('ListAndDetails when the open row goes away', () => {
   it('gives the focus to the row that is shown now, never to the whole list', () => {
     const page = (names: string[], open?: string) => (

@@ -28,7 +28,7 @@ export default function PageLayout({ children, width, tour, head: customHead, ..
         ...WIDE_PAGE,
         minWidth: 0,
         '@media (max-width: 639.95px)': {
-          '&:has([data-details-open="true"]) > header': { display: 'none' },
+          '&:has([data-details-open="true"]) :is(& > header, [data-tabs])': { display: 'none' },
           '&:has([data-details-open="true"]) > [data-page-content]': { mt: 0 },
         },
       }}

@@ -56,6 +56,10 @@
   container: goes-on / inline-size;
 }
 
+.notices + .goesOn {
+  margin-top: 28px;
+}
+
 .goesOn > a {
   align-self: flex-start;
 }
@@ -156,5 +160,19 @@
 
   .examples button {
     min-height: 44px;
+  }
+}
+
+/* Words are read on solid ground, never on the landscape. */
+@media (min-width: 768px) and (min-height: 600px) {
+  :global(:root.living-world-active) .below > :is(section, div, a):not(:empty, .examples) {
+    margin-top: 14px;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: var(--page);
+  }
+
+  :global(:root.living-world-active) .examples button {
+    background: var(--page);
   }
 }

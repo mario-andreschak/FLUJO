@@ -84,7 +84,7 @@ export default function AbilityList({ title, items, action, openId, onOpen }: {
           />
         ))}
       </Box>
-      {!isAll && <QuietButton size="small" onClick={() => setShowsAll(true)}>{t('ui.showAll', { count: items.length })}</QuietButton>}
+      {!isAll && <QuietButton size="small" sx={{ ml: -1.25 }} onClick={() => setShowsAll(true)}>{t('ui.showAll', { count: items.length })}</QuietButton>}
     </section>
   );
 }

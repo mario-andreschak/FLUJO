@@ -9,7 +9,7 @@ export const machinesMessageRows = {
   'machines.page.tab.map': ['Map', 'Mapa', 'Karte', 'Carte', 'Mappa', 'Mapa', '地图'],
   'machines.showOne': ['Show {machine}', 'Ver {machine}', '{machine} zeigen', 'Afficher {machine}', 'Mostra {machine}', 'Ver {machine}', '查看 {machine}'],
   'machines.connectAgain': ['Connect again', 'Conectar de nuevo', 'Wieder verbinden', 'Reconnecter', 'Ricollega', 'Conectar de novo', '重新连接'],
-  'machines.show.all': ['Everything', 'Todo', 'Alles', 'Tout', 'Tutto', 'Tudo', '全部'],
+  'machines.show.all': ['All', 'Todas', 'Alle', 'Toutes', 'Tutte', 'Todas', '全部'],
   'machines.show.machines': ['Only machines', 'Solo máquinas', 'Nur Rechner', 'Machines seulement', 'Solo macchine', 'Só máquinas', '仅机器'],
   'machines.show.teams': ['Only teams', 'Solo equipos de IA', 'Nur Teams', 'Équipes seulement', 'Solo team', 'Só equipes', '仅团队'],
   'machines.show.outside': ['Only agents of other programs', 'Solo agentes de otros programas', 'Nur Agenten anderer Programme', 'Agents d’autres programmes seulement', 'Solo agenti di altri programmi', 'Só agentes de outros programas', '仅其他程序的智能体'],

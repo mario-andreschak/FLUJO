@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, type ReactNode } from 'react';
-import { Stack, Typography } from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
 import { relativeTime } from '@/frontend/components/Fleet/fleetText';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import { Loaded } from '@/frontend/components/shared/Loaded';
@@ -68,7 +68,7 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
       {row.needsAi && (
         <Stack sx={{ alignItems: 'flex-start' }}>
           <StatusLabel state="needs-you" label={t('agents.needsAi')} />
-          <QuietButton changes onClick={onEdit}>{t('agentEdit.model.choose')}</QuietButton>
+          <QuietButton changes onClick={onEdit} sx={{ ml: -1.5 }}>{t('agentEdit.model.choose')}</QuietButton>
         </Stack>
       )}
       {row.missingApps.map(app => <GoneLine key={app.id} gone={app} goesOn={t('gone.goesOn.agentWithout')} onChoose={onEdit} />)}
@@ -80,7 +80,11 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
               <LongList items={placesOf(used)} itemKey={({ key }) => key} first={5}>
                 {({ name, href, as }) => <ItemRow href={href} primary={name} secondary={t(`agents.use.${as}`)} />}
               </LongList>
-              {hasOutsidePrograms && <ItemRow href={agentPageAddress(row.id, { tab: 'share' })} primary={t('agents.usedBy.programs')} secondary={t('agents.use.program')} />}
+              {hasOutsidePrograms && (
+                <Box sx={{ mx: -1 }}>
+                  <ItemRow href={agentPageAddress(row.id, { tab: 'share' })} primary={t('agents.usedBy.programs')} secondary={t('agents.use.program')} />
+                </Box>
+              )}
             </Section>
             {chats.length > 0 && (
               <Section title={t('agents.lastChats')}>

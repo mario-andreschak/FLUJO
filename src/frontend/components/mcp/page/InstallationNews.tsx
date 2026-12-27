@@ -54,7 +54,7 @@ export default function InstallationNews({ name, installation, onInstall, onChoo
   );
   return (
     <Stack component="section" aria-label={t('apps.install')} spacing={1}>
-      {goesOn && installation.step !== 'start' && <QuietButton onClick={onEnd} sx={{ alignSelf: 'flex-start' }}>{t('apps.tool.stop')}</QuietButton>}
+      {goesOn && installation.step !== 'start' && <QuietButton onClick={onEnd} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('apps.tool.stop')}</QuietButton>}
       {!goesOn && (
         <Failed reason={state !== 'failed' ? undefined : missingFolder || isGone ? '' : error ?? ''} onClose={needsInstall ? undefined : onEnd}>
           {missingFolder ? t('apps.install.noFolder', { folder: missingFolder })

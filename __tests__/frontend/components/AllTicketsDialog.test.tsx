@@ -27,7 +27,7 @@ jest.mock('@/frontend/services/ticket', () => ({
 }));
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string) => key, tp: (key: string) => key, locale: mockLocale, formatDate: String }),
+  useI18n: () => ({ t: (key: string) => key, tp: (key: string) => key, locale: mockLocale, formatDayAndTime: String }),
 }));
 let mockLocale = 'en';
 

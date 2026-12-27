@@ -21,7 +21,7 @@ export default function TabbedContent<Key extends string>({ label, tabs, selecte
   const isPhone = useMediaQuery(useTheme().breakpoints.down('sm'), { noSsr: true });
   return (
     <>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pb: 1, borderBottom: 1, borderColor: 'divider' }}>
+      <Box data-tabs sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pb: 1, borderBottom: 1, borderColor: 'divider' }}>
         {isPhone ? (
           <Field
             select

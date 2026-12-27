@@ -1,20 +1,16 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
   Box,
   Button,
-  IconButton,
-  Menu,
-  MenuItem,
   Snackbar,
   Stack,
   Typography,
 } from '@mui/material';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
-import { CutText, Reason, Sheet, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import { CutText, MoreMenu, Reason, Sheet, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { trashService } from '@/frontend/services/trash';
@@ -192,22 +188,11 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
 /** "Recently deleted" behind a button of its own, for pages without a menu. */
 export function RecentlyDeletedMenu(deleted: Deleted) {
   const { t } = useI18n();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <IconButton
-        aria-label={t('trash.more')}
-        aria-haspopup="menu"
-        onClick={(event) => setAnchor(event.currentTarget)}
-        sx={{ width: 44, height: 44 }}
-      >
-        <MoreVertIcon />
-      </IconButton>
-      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
-        <MenuItem onClick={() => { setAnchor(null); setOpen(true); }}>{t('trash.recentlyDeleted')}</MenuItem>
-      </Menu>
+      <MoreMenu label={t('trash.more')} items={[{ key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setOpen(true) }]} />
       <RecentlyDeletedDialog {...deleted} open={open} onClose={() => setOpen(false)} />
     </>
   );

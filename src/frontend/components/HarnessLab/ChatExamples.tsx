@@ -46,7 +46,7 @@ export default function ChatExamples({ workspace, target, cases, disabled, onCha
 
   return (
     <Stack spacing={1}>
-      {!found && <QuietButton disabled={disabled} loading={loading} startIcon={<ForumOutlined />} onClick={() => void load()} sx={{ alignSelf: 'flex-start' }}>{t('harness.fromChats')}</QuietButton>}
+      {!found && <QuietButton disabled={disabled} loading={loading} startIcon={<ForumOutlined />} onClick={() => void load()} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('harness.fromChats')}</QuietButton>}
       {problem && <ProblemNote problem={problem} />}
       {found && (
         <Box component="fieldset" sx={{ border: 1, borderColor: 'divider', borderRadius: 1.25, px: 2, py: 1, m: 0, minWidth: 0 }}>
