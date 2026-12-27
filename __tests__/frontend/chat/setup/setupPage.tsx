@@ -14,7 +14,7 @@ configure({ asyncUtilTimeout: 30_000 });
 jest.setTimeout(60_000);
 
 /** A part of the page that sets up chats, with a server that keeps the agreement and an installation that is made up. */
-export async function showPart(part: ReactNode, { server = new StandInServer(), device = new StandInDevice(), isNew = false, needsAgent = false, last, services = {} }: {
+export async function showPart(part: ReactNode, { server = new StandInServer(), device = new StandInDevice(), isNew = false, needsAgent = false, last, services = {}, prepare }: {
   server?: StandInServer;
   device?: StandInDevice;
   isNew?: boolean;
@@ -22,11 +22,13 @@ export async function showPart(part: ReactNode, { server = new StandInServer(), 
   /** What this person chose last. */
   last?: Partial<NewChat>;
   services?: Partial<SetupServices>;
+  prepare?: (network: StandInNetwork) => void;
 } = {}) {
   installChangeStream();
   const parts = { ...standInServices({ isNew }), ...services };
   const installation: SetupServices = { newChat: newChatOf(parts, { last, needsAgent }), ...parts };
   const network = new StandInNetwork(server);
+  prepare?.(network);
   let store!: ChatStore;
   const createStore = () => (store = createChatStore(network.api(), device.storage()));
   const view = render(

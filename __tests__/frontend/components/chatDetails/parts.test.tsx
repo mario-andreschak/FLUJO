@@ -581,7 +581,7 @@ describe('Steps', () => {
     expect(await screen.findByText('300 tokens')).toBeVisible();
     await click(screen.getByText('Read start.png'));
     await click(screen.getAllByText('What the tool got and answered')[0]);
-    expect(screen.getByLabelText('Answer of the tool').textContent).toBe('a picture');
+    expect(screen.getByLabelText('Answer of the tool', { selector: 'pre' }).textContent).toBe('a picture');
     await press('Read this chat');
     expect(await screen.findByText('Talk of helper')).toBeVisible();
     expect(chat.page.store.getState().openedChat).toBe('a');

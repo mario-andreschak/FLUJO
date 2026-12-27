@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ROUTE_CAPABILITIES, SIGNED_OUT_ROUTES, WORKSPACE_ADMIN_ROUTES, WORKSPACE_ADMIN_STEPS,
+  OWN_THINGS_ROUTES, ROUTE_CAPABILITIES, SIGNED_OUT_ROUTES, WORKSPACE_ADMIN_ROUTES, WORKSPACE_ADMIN_STEPS,
   routeCapabilityFor, routePatternFor, type RoutePattern,
 } from '@/backend/services/accounts/routeCapabilities';
 import { decideRouteAccess } from '@/backend/services/accounts/access';
@@ -108,6 +108,7 @@ describe('route capability map', () => {
   it('keeps the special lists consistent with the kinds', () => {
     for (const pattern of SIGNED_OUT_ROUTES) expect([pattern, kindOf(pattern)]).toEqual([pattern, 'account']);
     for (const pattern of WORKSPACE_ADMIN_ROUTES) expect([pattern, kindOf(pattern)]).toEqual([pattern, 'workspace']);
+    for (const pattern of OWN_THINGS_ROUTES) expect([pattern, kindOf(pattern)]).toEqual([pattern, 'workspace']);
     for (const { route } of WORKSPACE_ADMIN_STEPS) expect(mapped).toContain(route);
   });
 
@@ -115,6 +116,7 @@ describe('route capability map', () => {
     expect(routeCapabilityFor('/api/flow/f1', 'GET')).toMatchObject({ pattern: '/api/flow/[id]', kind: 'workspace', workspaceAction: 'read' });
     expect(routeCapabilityFor('/api/flow/f1', 'DELETE')).toMatchObject({ workspaceAction: 'edit' });
     expect(routeCapabilityFor('/api/backup', 'POST')).toMatchObject({ kind: 'workspace', workspaceAction: 'admin' });
+    expect(routeCapabilityFor('/v1/chat/conversations/marks', 'PATCH')).toMatchObject({ kind: 'workspace', workspaceAction: 'read' });
     expect(routeCapabilityFor('/api/credential-migration', 'GET')).toMatchObject({ workspaceAction: 'read' });
     expect(routeCapabilityFor('/api/credential-migration', 'POST')).toMatchObject({ workspaceAction: 'admin' });
     expect(routeCapabilityFor('/api/owner/session', 'POST')).toMatchObject({ kind: 'account', signedOutAllowed: true });

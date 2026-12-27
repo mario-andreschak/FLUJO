@@ -36,3 +36,23 @@ export function Media({ part }: { part: ModelMediaPart }) {
     </figure>
   );
 }
+
+/** What a person sent along: small pictures side by side, and the files in a row below them. */
+export function SentMedia({ parts }: { parts: readonly ModelMediaPart[] }) {
+  const { t } = useI18n();
+  const pictures = parts.flatMap((part) => {
+    const url = part.type === 'image' && mediaDataUrl(part);
+    return url ? [{ url, name: part.name ?? t('chat.talk.picture') }] : [];
+  });
+  const files = parts.filter(part => part.type !== 'image' || !mediaDataUrl(part));
+  return (
+    <>
+      {pictures.length > 0 && (
+        <div className={styles.sent}>
+          {pictures.map(({ url, name }, index) => <Picture key={index} src={url} name={name} className={styles.tile} />)}
+        </div>
+      )}
+      {files.length > 0 && <div className={styles.sent}>{files.map((part, index) => <Media key={index} part={part} />)}</div>}
+    </>
+  );
+}

@@ -164,7 +164,7 @@ function needsWorkOfItsOwn({ skills, appContexts, linkedMachine, sentBy }: Waiti
   return Boolean(skills?.length) || appContexts !== undefined || isForSomebodyElse({ startedBy: sentBy, linkedMachine }, state);
 }
 
-const partOfMeeting = ({ clientId, text, files, to }: WaitingMessage) => ({ id: clientId, content: text, files, to: to?.id });
+const partOfMeeting = ({ clientId, text, files, to, writtenBy }: WaitingMessage) => ({ id: clientId, content: text, files, to: to?.id, writtenBy });
 
 /** The same in a meeting: everybody who takes part hears it at once. One that ends just now goes on with it instead. */
 async function sayInMeeting(chat: string, state: SharedState, outbox: Outbox): Promise<void> {

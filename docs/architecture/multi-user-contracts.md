@@ -197,6 +197,8 @@ Kinds of route (`ROUTE_CAPABILITIES`, 249 routes after #575; the test counts the
 - A path that matches no listed route counts as `admin`.
 - `WORKSPACE_ADMIN_ROUTES` (backup, restore, credential transfer and
   migration) need the workspace `admin` action for every change.
+- `OWN_THINGS_ROUTES` keep only something of the person who asks, such as which
+  chats they have read. Whoever may look at the workspace may change that too.
 - `WORKSPACE_ADMIN_STEPS` lists the admin steps a route only sees in its body
   or query (setting the workspace password, `includeSecrets=true`, settings that
   change folder, model or network access, renaming or deleting a workspace). Those handlers ask for `admin` themselves

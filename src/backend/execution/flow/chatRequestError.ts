@@ -9,6 +9,14 @@ export class ChatRequestError extends RefusedError {
   }
 }
 
+/** The chat a link leads to lies in another workspace, which this person may open. */
+export class ChatInOtherWorkspaceError extends ChatRequestError {
+  constructor(readonly workspace: string) {
+    super(404, 'This chat is in another workspace.');
+    this.name = 'ChatInOtherWorkspaceError';
+  }
+}
+
 /** Two FLUJO with the same data folder never work on the same chat. */
 export class ChatWorksElsewhereError extends ChatRequestError {
   constructor() {
@@ -21,7 +29,10 @@ export async function answerChatRequest(work: () => Promise<Response>): Promise<
   try {
     return await work();
   } catch (error) {
-    if (error instanceof ChatRequestError) return Response.json(refusalOf(error), { status: error.status });
+    if (error instanceof ChatRequestError) {
+      const more = error instanceof ChatInOtherWorkspaceError ? { workspace: error.workspace } : {};
+      return Response.json({ ...refusalOf(error), ...more }, { status: error.status });
+    }
     if (isDiskFull(error)) {
       return Response.json({ error: 'The disk of the computer FLUJO runs on is full. Nothing was saved.' }, { status: 507 });
     }

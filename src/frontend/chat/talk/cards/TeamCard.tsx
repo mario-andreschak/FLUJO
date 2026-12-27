@@ -38,7 +38,7 @@ export function TeamCard({ id, chatId, teamId, onShow }: {
       <ul className={styles.list}>
         {team.members.map(({ name, state, lastError }) => (
           <li key={name} className={styles.row}>
-            <div dir="auto">{state === 'failed' && lastError ? <Reason says={name}>{lastError}</Reason> : name}</div>
+            <div dir="auto">{state === 'failed' && lastError ? <Reason says={name} fold={t('chat.page.errorDetails')}>{lastError}</Reason> : name}</div>
             <span className={styles.side}>{t(`ultrateam.member.${memberState(team, { state })}`)}</span>
           </li>
         ))}

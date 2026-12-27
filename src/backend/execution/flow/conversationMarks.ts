@@ -33,6 +33,8 @@ const known = host.__flujoConversationMarks ??= new Map();
 const marksDir = () => path.join(getWorkspaceDataDir(), 'db', 'conversation-marks');
 const fileOf = (person: string) => path.join(marksDir(), `${crypto.createHash('sha256').update(person).digest('hex')}.json`);
 const BEFORE_SIGN_IN = 'workspace-owner';
+/** Whose marks these are, where people sign in. */
+export const signedInPerson = ({ person }: PersonMarks): string | undefined => person === BEFORE_SIGN_IN ? undefined : person;
 /** What comes in the very moment in which the marks begin is new. */
 const justBefore = () => Date.now() - 1;
 const currentPerson = () => currentAccountPrincipal()?.userId ?? BEFORE_SIGN_IN;

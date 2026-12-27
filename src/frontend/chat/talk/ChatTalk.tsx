@@ -7,11 +7,11 @@ import { magicLinkUrl } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isFromPerson } from '@/shared/utils/talkTurns';
 import { isShortcut } from '@/frontend/utils/keyboard';
-import { messageOf, NEW_CHAT, problemOf, type ChatPageState, type ChatProblem } from '../store';
+import { messageOf, NEW_CHAT, problemOf, withNames, type ChatPageState, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { SlotCard } from './cards/SlotCard';
 import { useEndCards } from './cards/useEndCards';
-import { textOf } from './messageContent';
+import { filesOf, textOf } from './messageContent';
 import { AskSheet } from './places/AskSheet';
 import { BranchSheet } from './places/BranchSheet';
 import { FindPanel } from './places/FindPanel';
@@ -24,6 +24,7 @@ import { TalkNotice } from './TalkNotice';
 import { TalkOfChat } from './TalkOfChat';
 import { messageElement } from './talkScroll';
 import type { MessageAction, TalkHandle, TalkSlot, TalkStep, TalkTarget } from './types';
+import { useDoing } from './useDoing';
 import { useHelperTalks } from './useHelperTalks';
 import styles from './ChatTalk.module.css';
 
@@ -71,12 +72,14 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
   const element = useRef<HTMLDivElement>(null);
   const openedAt = useOpenedAt(chatId);
   const [words, setWords] = useState<string>();
-  const [opened, setOpened] = useState<{ as: 'edit' | 'go-back' | 'branch' | 'compare'; message: FlujoChatMessage }>();
+  const [opened, setOpened] = useState<{ as: 'edit' | 'go-back' | 'branch' | 'compare' | 'again-with'; message: FlujoChatMessage }>();
   const [copied, setCopied] = useState<string>();
   const [problem, setProblem] = useState<ChatProblem>();
   const end = useEndCards(chatId, onShow);
   const { helpers, onReadHelper } = useHelperTalks();
   const { messageId: readAloud, read, stop } = useReadAloud();
+  const again = useDoing();
+  const [askedAgain, setAskedAgain] = useState<string>();
   const isFinding = words !== undefined;
 
   useTimeout(() => setCopied(undefined), copied === undefined ? null : SAYS_COPIED, copied);
@@ -119,6 +122,20 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
     returnsTo.current = undefined;
   }, [isFinding, opened]);
 
+  const goToBranch = useCallback((branch: string) => {
+    setOpened(undefined);
+    onOpenChat(branch);
+  }, [onOpenChat]);
+  const sendAgain = useCallback((message: FlujoChatMessage, options: Parameters<typeof store.sendCorrected>[3]) => (
+    store.sendCorrected(chatId, message.id, { ...withNames(textOf(message)), files: filesOf(message) }, { ...options, again: true })
+  ), [store, chatId]);
+  const { isBusy: isAskingAgain, run: runAgain } = again;
+  const askAgain = useCallback((message: FlujoChatMessage) => {
+    if (isAskingAgain) return;
+    setAskedAgain(message.id);
+    void runAgain(waiting => sendAgain(message, waiting), goToBranch);
+  }, [isAskingAgain, runAgain, sendAgain, goToBranch]);
+
   const act = useCallback((action: MessageAction, messageId: string) => {
     const message = messageOf(store.getState(), chatId, messageId);
     if (!message) {
@@ -135,9 +152,11 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
     switch (action) {
       case 'copy': void copy(textOf(message)); break;
       case 'copy-link': void copy(magicLinkUrl({ kind: 'message', id: messageId, extra: { conversation: chatId } })); break;
+      case 'again': askAgain(message); break;
       case 'edit':
       case 'go-back':
       case 'compare':
+      case 'again-with':
       case 'branch': setOpened({ as: action, message }); break;
       case 'leave-out':
       case 'take-in': void store.leaveOut(chatId, messageId, action === 'leave-out'); break;
@@ -147,7 +166,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
         void Promise.resolve(onShow({ kind: 'request', messageId })).catch(error => setProblem(problemOf(error)));
         break;
     }
-  }, [store, chatId, onMoved, onWriteOn, onShow, read, stop]);
+  }, [store, chatId, onMoved, onWriteOn, onShow, read, stop, askAgain]);
 
   const renderSlot = useCallback((slot: TalkSlot) => (
     <SlotCard slot={slot} chatId={chatId} openedAt={openedAt} onShow={onShow} />
@@ -160,10 +179,6 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
     returnsTo.current = openedAbout;
     setOpened(undefined);
   }, [openedAbout]);
-  const goToBranch = useCallback((branch: string) => {
-    setOpened(undefined);
-    onOpenChat(branch);
-  }, [onOpenChat]);
   const editor = useMemo(() => opened?.as === 'edit' ? {
     messageId: opened.message.id,
     element: <MessageEditor chatId={chatId} message={opened.message} onDone={goToBranch} onClose={close} />,
@@ -190,9 +205,11 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
         <TalkOfChat
           ref={talk}
           chatId={chatId}
+          openedAt={openedAt}
           editor={editor}
           readAloud={readAloud}
           copied={copied}
+          askingAgain={isAskingAgain ? askedAgain : undefined}
           helpers={helpers}
           renderSlot={renderSlot}
           renderStep={renderStep}
@@ -202,7 +219,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
           end={end}
         />
       </div>
-      <TalkNotice chatId={chatId} problem={problem} onClose={() => setProblem(undefined)} />
+      <TalkNotice chatId={chatId} problem={problem ?? again.problem} onClose={() => { setProblem(undefined); again.forget(); }} />
       {opened?.as === 'go-back' && (
         <GoBackSheet
           chatId={chatId}
@@ -214,7 +231,10 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
       )}
       {opened?.as === 'compare' && <AskSheet chatId={chatId} messageId={opened.message.id} onClose={close} />}
       {opened?.as === 'branch' && (
-        <BranchSheet chatId={chatId} messageId={opened.message.id} onClose={close} onDone={goToBranch} />
+        <BranchSheet as="branch" chatId={chatId} start={options => store.branchChat(chatId, opened.message.id, options)} onClose={close} onDone={goToBranch} />
+      )}
+      {opened?.as === 'again-with' && (
+        <BranchSheet as="again" chatId={chatId} start={options => sendAgain(opened.message, options)} onClose={close} onDone={goToBranch} />
       )}
     </div>
   );

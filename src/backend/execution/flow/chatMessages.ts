@@ -5,6 +5,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isTimeZone } from '@/utils/shared/timeZone';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
 import { currentStarter } from '@/backend/services/accounts/context';
+import { personOf } from '@/backend/services/accounts/person';
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import { personAtWork } from '@/backend/services/approvals/permissions';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
@@ -98,7 +99,11 @@ const textOf = ({ content, written }: FlujoChatMessage): string => written ?? (i
 
 function deliveredEntry(sent: SendMessage, message: FlujoChatMessage): OutboxEntry {
   const { clientId, text, files, when } = sent;
-  return { clientId, text: text || textOf(message), ...(files ? { files } : {}), when, state: 'delivered', acceptedAt: message.timestamp ?? 0 };
+  const { writtenBy } = message;
+  return {
+    clientId, text: text || textOf(message), ...(files ? { files } : {}), when, state: 'delivered', acceptedAt: message.timestamp ?? 0,
+    ...(writtenBy ? { writtenBy } : {}),
+  };
 }
 
 /** What waits is looked at before the talk: a message on its way into the talk is then found in one of the two. */
@@ -112,10 +117,12 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   const inTalk = existing && shownMessage(existing, clientId);
   if (inTalk) return { at: await positionsOf(chat), entry: deliveredEntry(sent, inTalk) };
   const linkedMachine = linkedMachineMark();
+  const writtenBy = from ? undefined : await personOf(sentBy);
   const message: WaitingMessage = {
     clientId, text, when, state: 'waiting', acceptedAt: Date.now(),
     ...(skills ? { skills } : {}), ...(appContexts ? { appContexts } : {}), ...(timeZone ? { timeZone } : {}), ...(to ? { to } : {}),
     ...(sentBy ? { sentBy } : {}), ...(linkedMachine ? { linkedMachine } : {}), ...(from ? { from } : {}),
+    ...(writtenBy ? { writtenBy } : {}),
   };
   if (outbox.takenBack.includes(clientId)) return { at: await positionsOf(chat), entry: entryOf({ ...message, files }) };
 
@@ -131,7 +138,7 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
     const isTheirs = !from && !linkedMachine && !sent.isTrial && !sent.setup?.isTry && !calledFromOutside();
     try {
       await noteWhoWasHere();
-      await createChat(chat, sent.setup!, text, isTheirs ? personAtWork() : undefined);
+      await createChat(chat, sent.setup!, text, { author: writtenBy, begunBy: isTheirs ? personAtWork() : undefined });
       if (isTheirs) await rememberNewChat(sent.setup!).catch(error => log.warn('The next new chat begins without the choices of this one', error));
     } catch (error) {
       await changeOutbox(chat, outbox, { messages: withoutIt });

@@ -1,3 +1,4 @@
+import { nameOfOther } from '@/frontend/access/people';
 import type { I18nContextValue } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatStore } from './store';
@@ -19,7 +20,7 @@ function written(message: FlujoChatMessage, words: Words): string[] {
   const files = mediaOf(message).flatMap(({ name }) => name ? [`- ${name}`] : []);
   const said = [textOf(message).trim(), files.join('\n')].filter(Boolean);
   if (!said.length && message.agentMessage?.kind !== 'asked') return [];
-  const speaker = speakerOf(message, words) ?? t(message.role === 'user' ? 'chat.messages.you' : 'chat.messages.agent');
+  const speaker = speakerOf(message, words) ?? nameOfOther(message.writtenBy) ?? t(message.role === 'user' ? 'chat.messages.you' : 'chat.messages.agent');
   const when = formatDate(message.timestamp, { dateStyle: 'medium', timeStyle: 'short' });
   return [`## ${speaker} · ${when}`, ...said];
 }

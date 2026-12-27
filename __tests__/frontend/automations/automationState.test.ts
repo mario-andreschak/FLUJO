@@ -1,7 +1,7 @@
 import { automationState, runState } from '@/frontend/components/automations/page/automationState';
 import { agentPlace } from '@/frontend/components/AgentWithMemory/agentPlace';
 import { rightAfter } from '@/shared/types/plannedExecution';
-import { endedWords } from '@/frontend/utils/waitingWords';
+import { endedWords, sayEnded } from '@/frontend/utils/waitingWords';
 import type { EndReason } from '@/shared/types/chatPage';
 import { entry, minutesAgo, names, NOW, run, wordsIn } from './automations';
 
@@ -33,10 +33,10 @@ describe('what the list says about an automation', () => {
     { message: 'x', errorClass: 'context_limit' },
     { message: 'x' },
   ] as EndReason[])('says about a failure what the chat says: %j', error => {
-    const { title, help, isHelpToTryAgain } = endedWords({ lastError: error, source: 'automation' }, english)!;
+    const ended = endedWords({ lastError: error, source: 'automation' }, english)!;
     const shown = stateOf('a', {}, { lastRun: run('1', { status: 'error', reason: { kind: 'ended', error } }) });
-    expect(shown.detail).toBe([title, help].filter(Boolean).join(' · '));
-    expect(shown.canTryAgain ?? false).toBe(isHelpToTryAgain);
+    expect(shown.detail).toBe([sayEnded(ended), ended.help].filter(Boolean).join(' · '));
+    expect(shown.canTryAgain ?? false).toBe(ended.isHelpToTryAgain);
   });
 
   it('offers another AI where the automation has its AI', () => {

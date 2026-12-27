@@ -45,6 +45,7 @@ import {
   normalizeSingleParticipantInput,
   saveMeeting,
 } from '@/backend/services/meetings/store';
+import type { Person } from '@/shared/types/accounts';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FileReference } from '@/shared/types/chatPage';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -154,6 +155,7 @@ export interface PersonsMessage {
   id?: string;
   /** The one participant who is to answer. Everybody reads it. */
   to?: string;
+  writtenBy?: Person;
 }
 
 /** What a person can bring into a meeting at any time. */
@@ -2049,6 +2051,7 @@ export class MeetingEngine {
         ...(message.files?.length ? { files: message.files } : {}),
         ...(message.id ? { messageId: message.id } : {}),
         ...(takesPart(message.to) ? { to: message.to } : {}),
+        ...(message.writtenBy ? { writtenBy: message.writtenBy } : {}),
         eventId: `${meeting.id}:intervention:${message.id ?? randomUUID()}`,
       });
     }

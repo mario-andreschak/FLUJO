@@ -552,6 +552,25 @@ test('a chat in the column opens on the page of the chats, and Back returns', as
   await expect(page).toHaveURL(/\/docs$/);
 });
 
+test('whoever chooses another workspace while a chat is open arrives there and stays', async ({ page, request }) => {
+  const workspaces = `${environment.baseURL}/api/workspaces`;
+  expect((await request.post(workspaces, { data: { name: 'garden' } })).status()).toBeLessThan(300);
+  try {
+    await page.goto(`${environment.baseURL}/chat?conversation=chat-0`);
+    await openColumn(page);
+    await page.getByRole('button', { name: /^Current workspace/ }).click();
+    await page.getByRole('dialog', { name: 'Workspaces' }).getByText('garden', { exact: true }).click();
+    await expect(page).toHaveURL(/\/chat\?workspace=garden$/);
+    await openColumn(page);
+    await expect(page.getByRole('button', { name: 'Current workspace: garden' })).toBeVisible();
+    await page.reload();
+    await openColumn(page);
+    await expect(page.getByRole('button', { name: 'Current workspace: garden' })).toBeVisible();
+  } finally {
+    await request.delete(workspaces, { data: { name: 'garden' } });
+  }
+});
+
 for (const [locale, colorScheme] of [['de', 'light'], ['fr', 'dark'], ['es', 'light'], ['it', 'dark'], ['pt', 'light'], ['zh', 'dark']]) {
   test(`the names of the pages fit on every page (${locale}, ${colorScheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });

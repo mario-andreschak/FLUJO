@@ -123,6 +123,9 @@ export type MessageAction =
   | 'copy'
   | 'edit'
   | 'go-back'
+  /** Of an own message: it gets another answer. */
+  | 'again'
+  | 'again-with'
   | 'branch'
   | 'leave-out'
   | 'take-in'
@@ -172,6 +175,8 @@ export interface ReadingColumnProps {
   matters?: readonly Matter[];
   /** Where the person was last time. Counts as it is when the column appears. */
   seen?: SeenMessage;
+  /** How far the talk was when the person came. */
+  openedAt?: number;
   /** What happened since then may still be on its way. */
   isCatchingUp?: boolean;
   /** Where the talk stood when the person left it. Nothing means at the end. */
@@ -190,6 +195,8 @@ export interface ReadingColumnProps {
   readAloud?: string;
   /** The message that was copied just now. */
   copied?: string;
+  /** The own message that is being answered again. */
+  askingAgain?: string;
   /** The past of this chat cannot be changed or branched: its agent remembers it. */
   onlyForward?: boolean;
   /** The messages the person corrected in this chat, in all its versions. */

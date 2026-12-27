@@ -13,7 +13,9 @@ export function Trouble({ problem, onAgain }: { problem: ChatProblem | undefined
   if (!problem) return null;
   return (
     <div className={styles.trouble} role="alert">
-      <Reason says={t(problem.key as TranslationKey, problem.values)}>{heldBackInWords(problem.detail) ?? problem.detail ?? ''}</Reason>
+      <Reason says={t(problem.key as TranslationKey, problem.values)} fold={t('chat.page.errorDetails')}>
+        {heldBackInWords(problem.detail) ?? problem.detail ?? ''}
+      </Reason>
       {onAgain && <QuietButton className={styles.again} onClick={onAgain}>{t('chat.talk.tryAgain')}</QuietButton>}
     </div>
   );

@@ -7,15 +7,18 @@ import { useChatActions, useChatStore } from '@/frontend/chat/store/react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import type { TranslationKey } from '@/frontend/i18n';
-import { endedWords, nameOfRow, waitingWords } from '@/frontend/utils/waitingWords';
+import { endedWords, nameOfRow, sayEnded, waitingWords } from '@/frontend/utils/waitingWords';
 import { isAutomationRow, troubleOf } from '@/shared/types/chatPage';
 import { holdLock } from '@/frontend/utils/windowLock';
 import type { ChatNews } from '@/shared/chat/chatNews';
 import { createChatNews } from './chatNews';
 import { useNotificationPreferences } from './preferences';
 
-const whyOf = ({ state, row }: ChatNews, i18n: ReturnType<typeof useI18n>): string | undefined =>
-  state === 'needs-you' ? waitingWords(row, i18n) : state === 'failed' ? endedWords(row, i18n)?.title : undefined;
+function whyOf({ state, row }: ChatNews, i18n: ReturnType<typeof useI18n>): string | undefined {
+  if (state === 'needs-you') return waitingWords(row, i18n);
+  const ended = state === 'failed' ? endedWords(row, i18n) : undefined;
+  return ended && sayEnded(ended);
+}
 
 const IN_FRONT = 'flujo-in-front';
 const onScreen = (chat: string) => `${IN_FRONT}:${chat}`;

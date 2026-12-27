@@ -61,9 +61,9 @@ test('what waits for the person can be read and answered in full where a new cha
   });
   await openAt('/', stand);
   const failed = within(await screen.findByRole('region', { name: 'The AI did not accept your sign-in' }));
-  fireEvent.click(failed.getByRole('button', { name: 'Details' }));
+  fireEvent.click(failed.getByRole('button', { name: 'What happened' }));
   expect(failed.getByText(/401 bad key/)).toBeVisible();
-  fireEvent.click(failed.getByRole('button', { name: 'Details' }));
+  fireEvent.click(failed.getByRole('button', { name: 'What happened' }));
   expect(failed.queryByText(/401 bad key/)).toBeNull();
   expect(document.querySelectorAll('.MuiButton-contained')).toHaveLength(0);
   const putAway = failed.getByRole('button', { name: 'Put away' });

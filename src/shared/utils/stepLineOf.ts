@@ -104,7 +104,7 @@ export function toolAndAppOf({ toolName, app }: StepFacts): { tool: string; app?
   return { tool: parts.at(-1)!, app: app ?? parts.at(-2) };
 }
 
-type Arguments = ReadonlyMap<string, string>;
+export type Arguments = ReadonlyMap<string, string>;
 
 function wordsOf(value: unknown): string | undefined {
   if (typeof value === 'string') return value.trim() || undefined;
@@ -113,7 +113,7 @@ function wordsOf(value: unknown): string | undefined {
 }
 
 /** The texts among the arguments, also when the end of the JSON is missing. */
-function argumentsOf(json: string | undefined): Arguments {
+export function argumentsOf(json: string | undefined): Arguments {
   const found = new Map<string, string>();
   if (!json) return found;
   if (!json.trimStart().startsWith('{')) return found.set('input', json);
@@ -132,7 +132,7 @@ function argumentsOf(json: string | undefined): Arguments {
   return found;
 }
 
-function first(given: Arguments, ...names: string[]): string | undefined {
+export function first(given: Arguments, ...names: string[]): string | undefined {
   return names.map(name => given.get(name)).find(value => value !== undefined);
 }
 
@@ -174,18 +174,27 @@ interface Words {
 const short: Words = { path: shortPath, command: shortCommand, address: shortAddress };
 const whole: Words = { path: wholePath, command: command => command, address: address => address };
 
-function plain(name: string): string {
+/** The name of a tool or of what it gets, as words. */
+export function plain(name: string): string {
   return snake(name).replaceAll('_', ' ').trim();
 }
 
 const forwarders = new Set(['call_mcp_tool', 'call_tool']);
 
-function forwarded(facts: StepFacts, given: Arguments): StepFacts | undefined {
+/** The fields of an object by names all programs share: `newText`, `new_text` and `NewText` are one. */
+export function fieldsOf(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).map(([name, field]) => [snake(name), field]));
+}
+
+function forwarded(facts: StepFacts): StepFacts | undefined {
+  if (!forwarders.has(snake(toolAndAppOf(facts).tool))) return undefined;
+  const given = argumentsOf(facts.arguments);
   const toolName = first(given, 'tool', 'tool_name', 'name');
-  if (!toolName) return undefined;
+  if (!toolName || forwarders.has(snake(toolName))) return undefined;
   let inner: string | undefined;
   try {
-    const { args, arguments: named, input } = JSON.parse(facts.arguments!) as Record<string, unknown>;
+    const { args, arguments: named, input } = fieldsOf(JSON.parse(facts.arguments!));
     const handed = args ?? named ?? input;
     inner = typeof handed === 'string' ? handed : JSON.stringify(handed);
   } catch {
@@ -193,6 +202,9 @@ function forwarded(facts: StepFacts, given: Arguments): StepFacts | undefined {
   }
   return { ...facts, toolName, arguments: inner, app: first(given, 'server', 'server_name'), appShownAs: undefined };
 }
+
+/** The call itself, where the AI made it through a tool that passes calls on. */
+export const innerCall = (facts: StepFacts): StepFacts => forwarded(facts) ?? facts;
 
 function withTarget(
   target: string | undefined,
@@ -203,15 +215,12 @@ function withTarget(
   return target ? { key: named, values: { [value]: target } } : { key: unnamed };
 }
 
-function sentenceOf(facts: StepFacts, folder: string | undefined, words: Words): StepSentence {
+function sentenceOf(outer: StepFacts, folder: string | undefined, words: Words): StepSentence {
+  const facts = innerCall(outer);
   const { tool, app } = toolAndAppOf(facts);
   const name = snake(tool);
   const given = argumentsOf(facts.arguments);
 
-  if (forwarders.has(name)) {
-    const inner = forwarded(facts, given);
-    if (inner && !forwarders.has(snake(inner.toolName))) return sentenceOf(inner, folder, words);
-  }
   if (name.startsWith(HANDOFF_TOOL_PREFIX)) {
     return withTarget(
       facts.goesTo ?? ownStepName(plain(name.slice(HANDOFF_TOOL_PREFIX.length))), 'chat.step.wentOn', 'chat.step.wentOnNext', 'step',
