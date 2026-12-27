@@ -1,6 +1,9 @@
 import { linkTargetsIn, targetsNamedIn, type LinkTargets } from './linkTargets';
 
-/** Long blocks come in pieces that do not change any more, except the last one. */
+/**
+ * Code, lists and tables come in pieces that do not change any more, except the last one. They are of that kind from
+ * their first lines on: a block that changes its kind while it is being written is read and drawn anew as a whole.
+ */
 export type TextBlock =
   | { kind: 'markdown'; text: string }
   | { kind: 'code'; language: string; pieces: string[] }
@@ -23,7 +26,8 @@ const TABLE_HEAD_END = /^ {0,3}\|(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?\s*$/;
 const FOR_ALL = /^ {0,3}(?:\[[^\]]+\]:|<(?:script|pre|style|textarea|!|\?))/i;
 /** A fence right behind it, without an empty line, may be a part of the HTML. */
 const HTML = /^ {0,3}<\/?[a-z]/i;
-const LINES_OF_A_PIECE = 40;
+/** The last piece is read again with every word that comes. */
+const LINES_OF_A_PIECE = 20;
 
 function endOf(fence: string, indent: string): RegExp {
   return new RegExp(`^${indent}${fence[0]}{${fence.length},}\\s*$`);
@@ -41,7 +45,7 @@ function piecesOf(lines: string[], canCutBefore: (line: string) => boolean = () 
 
 function tableOf(lines: string[]): TextBlock | undefined {
   const [head, headEnd, ...rows] = lines.slice(0, lines.findLastIndex(line => line !== '') + 1);
-  if (!TABLE_HEAD_END.test(headEnd) || ![head, ...rows].every(line => TABLE_ROW.test(line))) return undefined;
+  if (!rows.length || !TABLE_HEAD_END.test(headEnd) || ![head, ...rows].every(line => TABLE_ROW.test(line))) return undefined;
   return { kind: 'table', pieces: piecesOf(rows).map(piece => [head, headEnd, ...piece].join('\n')) };
 }
 
@@ -50,6 +54,7 @@ function listOf(lines: string[]): TextBlock | undefined {
   const [, indent, bullet, number, sign] = /^( {0,3})(?:([-+*])|(\d{1,9})([.)]))\s/.exec(lines[0]) ?? [];
   if (indent === undefined) return undefined;
   const item = new RegExp(`^${indent}${bullet ? `\\${bullet}` : `\\d{1,9}\\${sign}`}(?:\\s|$)`);
+  const outside = new RegExp(`^ {0,${indent.length}}`);
   const isNumberBegun = !bullet && /^ {0,3}\d{1,9}$/.test(lines.at(-1)!);
   let textBegins = 0;
   for (const line of isNumberBegun ? lines.slice(0, -1) : lines) {
@@ -60,13 +65,12 @@ function listOf(lines: string[]): TextBlock | undefined {
   return {
     kind: 'list',
     ...(bullet ? {} : { start: Number(number) }),
-    pieces: piecesOf(lines, line => item.test(line)).map(piece => piece.join('\n')),
+    pieces: piecesOf(lines, line => item.test(line)).map(piece => piece.map(line => line.replace(outside, '')).join('\n')),
   };
 }
 
 function blockOf(lines: string[]): TextBlock {
-  const long = lines.length > LINES_OF_A_PIECE ? tableOf(lines) ?? listOf(lines) : undefined;
-  return long ?? { kind: 'markdown', text: lines.join('\n') };
+  return tableOf(lines) ?? listOf(lines) ?? { kind: 'markdown', text: lines.join('\n') };
 }
 
 function withTargets(block: TextBlock, targets: LinkTargets): TextBlock {

@@ -15,9 +15,10 @@ const PERSONAL = new Set<ConversationListItem['source']>([undefined, null, 'chat
 
 /** What there is to tell about this chat as long as the person has not seen it. A note the agent wants to keep is no news. */
 export function newsOf(row: ConversationListItem): ChatNews | undefined {
-  const state = chatStateOf(row);
   const at = row.waitingFor === 'note' ? row.finishedAt ?? 0 : chatNewsAt(row);
-  if (!isInChatList(row, {}) || state === 'working' || state === 'paused' || at <= (row.seenAt ?? 0)) return undefined;
+  if (at <= (row.seenAt ?? 0)) return undefined;
+  const state = chatStateOf(row);
+  if (!isInChatList(row, {}) || state === 'working' || state === 'paused') return undefined;
   if (state === 'done' && !row.automation && !PERSONAL.has(row.source)) return undefined;
   const isAutomation = isAutomationRow(row);
   return {

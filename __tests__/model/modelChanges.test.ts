@@ -2,6 +2,7 @@
  * PATCH /api/model/{id}: the page changes one field at a time on the model as it
  * is saved now, and the order of the list decides who answers new chats.
  */
+import { modelService } from '@/backend/services/model';
 import { StorageKey } from '@/shared/types/storage';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
@@ -70,6 +71,16 @@ it('changes the key of all that have the same one, wherever it is kept, and of n
   await saveItem(StorageKey.MODELS, [await claude('chosen', token), await claude('same', again), ...others]);
   expect((await patch('chosen', { ApiKey: '', forSameKey: true })).status).toBe(200);
   expect(await stored()).toEqual([await claude('chosen', ''), await claude('same', ''), ...others]);
+
+  await saveItem(StorageKey.MODELS, [await claude('chosen', token), await claude('same', again), await claude('third', again)]);
+  const change = modelService.changeModel.bind(modelService);
+  jest.spyOn(modelService, 'changeModel').mockImplementation(async (id, changes) => {
+    if (id === 'same') throw new Error('The disk is full.');
+    return change(id, changes);
+  });
+  const answer = await patch('chosen', { ApiKey: '', forSameKey: true });
+  expect([answer.status, (await answer.json()).keptOldKey]).toMatchObject([200, { code: 'old-token-kept', values: { names: ['same'] } }]);
+  expect((await stored()).map(({ ApiKey }) => ApiKey)).toEqual(['', again, '']);
 }));
 
 it('moves an AI, and the FLUJO agent goes on with the one at the top', isolated(async () => {
