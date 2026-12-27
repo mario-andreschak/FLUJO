@@ -61,7 +61,9 @@ restart:
   same workspace needs a run slot and none is free. A waiting run of another
   workspace is stopped only when every run slot of FLUJO is taken.
 - When the app stops the run, someone presses Stop in FLUJO's chat, or FLUJO
-  restarts, the wait ends.
+  restarts, the wait ends. An app that hangs up before its answer is there, streamed
+  or not, stops the run too: an SDK that asks again after its time is over does not
+  leave the first run working next to the second.
 - When FLUJO is busy and turns the app's result away ("try again"), the result is
   not used yet: the app's retry still goes on with the same turn.
 
