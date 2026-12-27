@@ -104,7 +104,7 @@ import {
   isOAuthAuthenticationError,
   isTransientStreamError,
 } from "@/utils/mcp/utils";
-import { hasSignInPage } from "./signInPage";
+import { hasSignInPage, rememberSignInPage } from "./signInPage";
 import {
   createNewClient,
   createTransport,
@@ -1062,36 +1062,7 @@ export class MCPService {
           `OAuth authentication error detected for server ${config.name}: ${errorMessage}`,
         );
 
-        if (config.transport === "streamable" && oauthCapable) {
-          const streamableConfig = config as MCPStreamableConfig;
-          if (
-            !streamableConfig.oauthScopes ||
-            streamableConfig.oauthScopes.length === 0
-          ) {
-            log.info(
-              `Dynamically enabling OAuth for server ${config.name} after capability confirmation`,
-            );
-
-            try {
-              await withServerConfigTurn(async (turn) => {
-                const configs = await this.loadServerConfigs();
-                if (!Array.isArray(configs)) return;
-                const configIndex = configs.findIndex((c) => c.name === config.name);
-                const stored = configs[configIndex];
-                if (stored?.transport !== "streamable" || stored.oauthScopes?.length) return;
-                configs[configIndex] = { ...stored, oauthScopes: ["read"] };
-                await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
-                log.info(`Updated config for ${config.name} to enable OAuth`);
-              });
-            } catch (updateError) {
-          if (updateError instanceof BundledFlujoWorkloadError) throw updateError;
-              log.warn(
-                `Failed to update config for ${config.name} to enable OAuth:`,
-                updateError,
-              );
-            }
-          }
-        }
+        if (oauthCapable) await rememberSignInPage(config, () => this.loadServerConfigs());
 
         return {
           success: false,
