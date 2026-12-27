@@ -216,7 +216,7 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'input', type: 'string | InputItem[]', required: true, description: 'Text, or messages, function_call, function_call_output, custom_tool_call and custom_tool_call_output items, and the call and output items of shell, local_shell, apply_patch and computer. Reasoning items are skipped.' },
           { name: 'instructions', type: 'string', description: 'System prompt placed first.' },
           { name: 'tools', type: 'Tool[]', description: 'function, custom and namespace tools, also when they arrive as additional_tools or tool_search_output input items. The model\'s calls come back as function_call / custom_tool_call items for the client to run. A flow runs its own tools and hands out only the calls of the tools the client offered. The tools OpenAI defines and the client runs (shell with a local environment, local_shell, apply_patch, computer, computer_use_preview) go to every model too, and their calls come back as shell_call, local_shell_call, apply_patch_call and computer_call items. Hosted tools such as web_search are left out: the response header x-flujo-ignored-tools names them, and a model asked directly (not through a flow) is told.' },
-          { name: 'tool_choice', type: 'string | object', description: '"auto" lets the model decide and "none" offers no tools. A demand for a tool FLUJO leaves out is refused by name. Other choices are refused because FLUJO cannot enforce them.', descriptionKey: 'docs.endpoint.responses.toolChoice' },
+          { name: 'tool_choice', type: 'string | object', description: '"auto" lets the model decide and "none" offers no tools. When a call is demanded, FLUJO tells a model asked directly that it must call the tool; an agent decides by itself. allowed_tools offers only the tools it names. A tool FLUJO leaves out is refused by name.', descriptionKey: 'docs.endpoint.responses.toolChoice' },
           { name: 'previous_response_id', type: 'string', description: 'Continues a response that ended with function_call items: send only their function_call_output items in input. FLUJO keeps such a response until its calls are answered or cancelled; anything else is refused with 400 previous_response_not_found, so send the whole conversation in input.' },
           { name: 'stream', type: 'boolean', description: 'Stream response.* events as SSE.' },
           { name: 'temperature, max_output_tokens', type: 'number', description: 'Passed to every AI answer in the request. Reaching max_output_tokens ends the response as incomplete with reason max_output_tokens.', descriptionKey: 'docs.endpoint.responses.limits' },
@@ -224,7 +224,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         notes: [
           'Responses are not stored. Only a response that waits for the client\'s tool results is kept, for previous_response_id and POST /v1/responses/{id}/cancel.',
           'A direct model or policy answer streams as the provider writes when that provider supports streaming. Otherwise it arrives in one piece. An agent streams as its AI writes.',
-          'Unsupported request settings are refused by name. The conversation setting says to send the conversation items in input.',
+          'Settings that change nothing in FLUJO do not stop a request: the response header x-flujo-ignored-settings names them. Only conversation, prompt and background are refused, with a sentence that says what to send instead.',
         ],
         noteKeys: [
           'docs.endpoint.responses.storage',
@@ -253,13 +253,13 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'messages', type: 'Message[]', required: true, description: 'user, assistant and system messages with text, image, document, tool_use, tool_result and tool_reference blocks. Thinking blocks are skipped. Blocks of a kind FLUJO does not know are left out: the response header x-flujo-ignored-blocks names them.' },
           { name: 'system', type: 'string | TextBlock[]', description: 'System prompt placed first.' },
           { name: 'tools', type: 'Tool[]', description: 'Client tools with an input_schema. The tools Anthropic defines and the client runs (bash, text_editor, memory, computer, computer_toolset, browser_toolset) go to every model too. The model\'s calls come back as tool_use blocks for the client to run, with toolset_name for a toolset. A flow runs its own tools and hands out only the calls of the tools the client offered. Tools Anthropic runs itself, such as web_search, are left out: the response header x-flujo-ignored-tools names them, and a model asked directly (not through a flow) is told.' },
-          { name: 'tool_choice', type: 'object', description: '{ type: "auto" } lets the model decide and { type: "none" } offers no tools. A demand for a tool FLUJO leaves out is refused by name. Other choices are refused because FLUJO cannot enforce them.', descriptionKey: 'docs.endpoint.messages.toolChoice' },
+          { name: 'tool_choice', type: 'object', description: '{ type: "auto" } lets the model decide and { type: "none" } offers no tools. With "any" or "tool", FLUJO tells a model asked directly that it must call the tool; an agent decides by itself. A tool FLUJO leaves out is refused by name.', descriptionKey: 'docs.endpoint.messages.toolChoice' },
           { name: 'stream', type: 'boolean', description: 'Stream message_start, content_block_*, message_delta and message_stop events as SSE.' },
           { name: 'max_tokens, temperature', type: 'number', description: 'Passed to every AI answer in the request. Reaching max_tokens ends the message with stop_reason max_tokens.', descriptionKey: 'docs.endpoint.messages.limits' },
         ],
         notes: [
           'POST /v1/messages/count_tokens takes the same body and answers { input_tokens } with an estimate.',
-          'Unsupported request settings, including thinking, top_p, stop_sequences, top_k and cache_control, are refused by name. Errors use the Anthropic shape { type: "error", error: { type, message } }.',
+          'The answer ends at the first of the stop_sequences. Settings that change nothing in FLUJO, such as thinking and top_p, do not stop a request: the response header x-flujo-ignored-settings names them. Errors use the Anthropic shape { type: "error", error: { type, message } }.',
         ],
         noteKeys: ['docs.endpoint.messages.countTokens', 'docs.endpoint.messages.settings'],
         response: 'A Message object, or an SSE stream of message_start, content_block_start, content_block_delta, content_block_stop, message_delta and message_stop events when stream=true.',

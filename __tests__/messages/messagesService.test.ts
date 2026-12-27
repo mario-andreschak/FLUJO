@@ -151,14 +151,26 @@ describe('POST /v1/messages/count_tokens', () => {
   });
 });
 
-describe('message threads', () => {
-  it('rejects creating a server-side thread before calling a model', async () => {
-    const response = await post({ model: 'model-Test', max_tokens: 10, thread: { type: 'create' }, messages: [{ role: 'user', content: 'Hi' }] });
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ type: 'error', error: {
-      type: 'not_found_error', message: expect.stringContaining('whole conversation'), details: { error_code: 'thread_not_found' },
-    } });
-    expect(generateChatCompletion).not.toHaveBeenCalled();
+describe('the message threads of the Anthropic SDK', () => {
+  const asked: Array<Record<string, unknown>> = [];
+  const client = new Anthropic({
+    apiKey: 'placeholder', baseURL: 'http://localhost', maxRetries: 0,
+    fetch: async (_url, init) => { asked.push(JSON.parse(String(init?.body))); return post(asked.at(-1)); },
+  });
+  beforeEach(() => { asked.length = 0; });
+
+  it('reach the model with the whole conversation in every turn', async () => {
+    generateChatCompletion.mockResolvedValueOnce(completion({ content: 'Hello Ada.' })).mockResolvedValueOnce(completion({ content: 'Ada.' }));
+    const thread = client.beta.messages.thread({ model: 'model-Test', max_tokens: 100, system: 'Be kind' });
+    await thread.send({ role: 'user', content: 'I am Ada.' });
+    const { content } = await thread.send({ role: 'user', content: 'Who am I?' });
+    expect(content).toMatchObject([{ type: 'text', text: 'Ada.' }]);
+    expect(asked.some(({ thread: sent }) => (sent as { type?: string } | undefined)?.type === 'continue')).toBe(true);
+    expect(generateChatCompletion).toHaveBeenCalledTimes(2);
+    expect(generateChatCompletion.mock.calls[1][0].messages).toEqual([
+      { role: 'system', content: 'Be kind' }, { role: 'user', content: 'I am Ada.' },
+      { role: 'assistant', content: 'Hello Ada.' }, { role: 'user', content: 'Who am I?' },
+    ]);
   });
 
   it('answers a continued thread with the code by which an SDK knows what to do', async () => {

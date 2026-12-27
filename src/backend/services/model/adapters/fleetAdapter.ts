@@ -294,7 +294,7 @@ class FleetTalk {
   }
 
   private question(rest: Json): Json {
-    return { ...this.base, ...(this.tools.length ? { tools: this.tools } : {}), ...rest };
+    return { ...this.base, ...(this.tools.length ? { tools: this.tools, parallel_tool_calls: true } : {}), ...rest };
   }
 
   private async ask(body: Json | undefined, asked?: Pick<LinkedAsk, 'id' | 'isKept'>): Promise<FleetResponseOutcome> {

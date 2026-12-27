@@ -20,9 +20,7 @@ export interface TranslatedResponsesRequest {
     messages: ChatMessage[];
     stream: boolean;
     temperature?: number;
-    top_p?: number;
     max_tokens?: number;
-    user?: string;
     tools?: ChatFunctionTool[];
   };
   bindings: ToolBindings;
@@ -34,6 +32,8 @@ export interface TranslatedResponsesRequest {
   exposesClientTools: boolean;
   /** The request's tools the model was not offered, by name. */
   ignoredTools: string[];
+  /** The settings that change nothing here, by name. */
+  ignoredSettings: string[];
   /** The person's answers to the approvals a Fleet run here asked for (`mcp_approval_response` items, #1954). */
   approvalResponses: ApprovalResponse[];
 }
@@ -49,10 +49,12 @@ const SKIPPED_HISTORY_ITEMS = new Set([
   'mcp_call', 'mcp_list_tools', 'mcp_approval_request',
 ]);
 const EMPTY_OBJECT_SCHEMA = { type: 'object', properties: {} };
-const SUPPORTED_PARAMETERS = new Set([
+const SETTINGS: ReadonlySet<string> = new Set([
   'input', 'instructions', 'max_output_tokens', 'metadata', 'model', 'previous_response_id',
   'stream', 'temperature', 'text', 'tool_choice', 'tools',
 ]);
+const TEXT_SETTINGS: ReadonlySet<string> = new Set(['format']);
+const PLAIN_TEXT = { type: 'text' };
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -74,19 +76,19 @@ function invalid(param: string, message: string): ResponsesRequestError {
   return new ResponsesRequestError('invalid_request', message, param);
 }
 
-function refuseUnsupportedParameters(body: JsonObject): void {
-  if (body.conversation !== undefined) {
-    throw new ResponsesRequestError('unsupported_parameter',
-      'FLUJO does not support the conversation parameter. Send the conversation items in input.', 'conversation');
-  }
-  const unsupported = Object.keys(body).find(param => !SUPPORTED_PARAMETERS.has(param));
-  if (unsupported) {
-    throw new ResponsesRequestError('unsupported_parameter',
-      `FLUJO does not support the ${unsupported} parameter.`, unsupported);
-  }
+/** Without these the answer would be to another request than the app sent, so it hears why. */
+function refuseWhatOnlyOpenAiKeeps(body: JsonObject): void {
+  const [param, message] = isPresent(body.conversation)
+    ? ['conversation', 'FLUJO does not support the conversation parameter. Send the conversation items in input.']
+    : isPresent(body.prompt)
+      ? ['prompt', 'FLUJO does not have the prompts saved at OpenAI. Send the text in instructions and input.']
+      : body.background === true
+        ? ['background', 'FLUJO does not answer in the background. Leave out background, and use stream for long answers.']
+        : [];
+  if (param && message) throw new ResponsesRequestError('unsupported_parameter', message, param);
 }
 
-function validateSupportedParameterValues(body: JsonObject): void {
+function refuseUnreadableSettings(body: JsonObject): void {
   if (body.max_output_tokens !== undefined && body.max_output_tokens !== null
       && positiveInteger(body.max_output_tokens) === undefined) {
     throw invalid('max_output_tokens', 'max_output_tokens must be a positive integer.');
@@ -104,15 +106,12 @@ function validateSupportedParameterValues(body: JsonObject): void {
   }
 }
 
-function validateTextConfig(value: unknown): void {
-  if (value === undefined || value === null) return;
-  const format = isObject(value) && isObject(value.format) ? value.format : undefined;
-  const keys = isObject(value) ? Object.keys(value) : [];
-  if (!format || format.type !== 'text' || keys.some(key => key !== 'format')
-      || Object.keys(format).some(key => key !== 'type')) {
-    throw new ResponsesRequestError('unsupported_parameter',
-      'FLUJO supports only plain text in the text parameter.', 'text');
-  }
+function jsonFormatOf(value: unknown): JsonObject | undefined {
+  return isObject(value) && isObject(value.format) && value.format.type !== 'text' ? value.format : undefined;
+}
+
+function isPresent(value: unknown): boolean {
+  return value !== undefined && value !== null;
 }
 
 function partsOf(content: unknown, param: string): unknown[] {
@@ -395,30 +394,50 @@ function refuseDemandedLeftOutTool(toolChoice: unknown, { tools, leftOut }: Tool
   if (demanded.length > 0) throw new ResponsesRequestError('unsupported_tool_type', demandedToolMessage(leftOutToolLabels(demanded)), 'tool_choice');
 }
 
-function echoOf(body: JsonObject, instructions: string | undefined): ResponseEcho {
-  const reasoning = isObject(body.reasoning) ? body.reasoning : {};
+function offeredTool(choice: JsonObject, tools: ChatFunctionTool[], bindings: ToolBindings): ChatFunctionTool | undefined {
+  const kind = providerToolKind(choice);
+  const name = text(choice.name) ?? (kind ? providerToolName(kind) : undefined);
+  if (!name) return undefined;
+  const chatName = bindings.chatNameFor({ kind, name, namespace: text(choice.namespace) });
+  return tools.find(tool => tool.function.name === chatName);
+}
+
+/** The tools a request lets the model use, and the words for a model that must call one. */
+function chosenTools(choice: unknown, tools: ChatFunctionTool[], bindings: ToolBindings): { tools: ChatFunctionTool[]; calls: string[] } {
+  if (!isPresent(choice) || choice === 'auto' || choice === 'none') return { tools, calls: [] };
+  if (choice === 'required') return { tools, calls: tools.length > 0 ? [mustCallTool()] : [] };
+  if (isObject(choice) && choice.type === 'allowed_tools' && Array.isArray(choice.tools)) {
+    const allowed = choice.tools.map(tool => (isObject(tool) ? offeredTool(tool, tools, bindings) : undefined));
+    const kept = tools.filter(tool => allowed.includes(tool));
+    return { tools: kept, calls: choice.mode === 'required' && kept.length > 0 ? [mustCallTool()] : [] };
+  }
+  const demanded = isObject(choice) ? offeredTool(choice, tools, bindings) : undefined;
+  if (!demanded) throw invalid('tool_choice', 'tool_choice names a tool the request does not offer.');
+  return { tools, calls: [mustCallTool(demanded.function.name)] };
+}
+
+function echoOf(body: JsonObject, instructions: string | undefined, format: JsonObject): ResponseEcho {
   const metadata: Record<string, string> = {};
   if (isObject(body.metadata)) {
     for (const [key, value] of Object.entries(body.metadata)) if (typeof value === 'string') metadata[key] = value;
   }
   return {
     instructions: instructions ?? null,
-    parallelToolCalls: body.parallel_tool_calls !== false,
+    parallelToolCalls: true,
     toolChoice: body.tool_choice ?? 'auto',
     temperature: finiteNumber(body.temperature) ?? null,
-    topP: finiteNumber(body.top_p) ?? null,
+    topP: null,
     maxOutputTokens: positiveInteger(body.max_output_tokens) ?? null,
     metadata,
-    reasoning: { effort: text(reasoning.effort) ?? null, summary: text(reasoning.summary) ?? null },
-    text: isObject(body.text) ? body.text : { format: { type: 'text' } },
+    reasoning: { effort: null, summary: null },
+    text: { format },
     user: null,
   };
 }
 
 export function translateResponsesRequest(body: JsonObject): TranslatedResponsesRequest {
-  refuseUnsupportedParameters(body);
-  validateSupportedParameterValues(body);
-  validateTextConfig(body.text);
+  refuseWhatOnlyOpenAiKeeps(body);
+  refuseUnreadableSettings(body);
   const model = text(body.model)?.trim();
   if (!model) throw invalid('model', 'model is required. Use flow-<name>, model-<name> or policy/<name>, as listed by GET /v1/models.');
   const instructions = text(body.instructions);
@@ -448,11 +467,9 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
   }
   if (messages.length === 0 && approvalResponses.length === 0) throw invalid('input', 'input produced no messages.');
   refuseDemandedLeftOutTool(body.tool_choice, converted);
-  if (body.tool_choice !== undefined && body.tool_choice !== null
-      && body.tool_choice !== 'auto' && body.tool_choice !== 'none') {
-    throw new ResponsesRequestError('unsupported_parameter',
-      'FLUJO supports only auto and none in the tool_choice parameter.', 'tool_choice');
-  }
+  const { tools, calls } = chosenTools(body.tool_choice, converted.tools, bindings);
+  const isDirect = runsOneModel(model);
+  const format = jsonFormatOf(body.text);
   const ignoredTools = leftOutToolLabels(converted.leftOut);
 
   const temperature = finiteNumber(body.temperature);
@@ -460,16 +477,25 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
   return {
     chat: {
       model,
-      messages: withLeftOutToolsNote(messages, ignoredTools),
+      messages: withLeftOutToolsNote(
+        isDirect ? withWordsForModel(messages, [...calls, ...(format ? [mustAnswerInJson(isObject(format.schema) ? format.schema : undefined)] : [])]) : messages,
+        ignoredTools,
+      ),
       stream: body.stream === true,
       ...(temperature !== undefined ? { temperature } : {}),
       ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
-      ...(converted.tools.length > 0 ? { tools: converted.tools } : {}),
+      ...(tools.length > 0 ? { tools } : {}),
     },
     bindings,
-    echo: echoOf(body, instructions),
-    exposesClientTools: model.startsWith('model-') || model.startsWith('policy/') || converted.tools.length > 0,
+    echo: echoOf(body, instructions, isDirect && format ? format : PLAIN_TEXT),
+    exposesClientTools: isDirect || converted.tools.length > 0,
     ignoredTools,
+    ignoredSettings: [
+      ...settingsWithoutEffect(body, SETTINGS),
+      ...settingsWithoutEffect(body.text, TEXT_SETTINGS, 'text.'),
+      ...(format && !isDirect ? ['text.format'] : []),
+      ...(calls.length > 0 && !isDirect ? ['tool_choice'] : []),
+    ],
     approvalResponses,
   };
 }

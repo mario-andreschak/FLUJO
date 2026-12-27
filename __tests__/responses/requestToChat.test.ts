@@ -29,17 +29,16 @@ describe('translateResponsesRequest', () => {
     expect(echo).toMatchObject({ instructions: 'Be brief.', temperature: 0.2, maxOutputTokens: 50 });
   });
 
-  it.each([
-    ['access_programs', {}], ['background', true], ['background_options', {}], ['context_management', []],
-    ['image', {}], ['include', ['reasoning.encrypted_content']], ['max_tool_calls', 3], ['moderation', {}],
-    ['parallel_tool_calls', false], ['prompt', { id: 'pmpt_1' }], ['prompt_cache_key', 'cache'],
-    ['prompt_cache_options', {}], ['prompt_cache_retention', '24h'], ['reasoning', { effort: 'high' }],
-    ['safety_identifier', 'safe'], ['service_tier', 'priority'], ['store', false], ['stream_options', { include_usage: true }],
-    ['top_logprobs', 2], ['top_p', 0.9], ['truncation', 'auto'], ['user', 'user-1'], ['unknown_option', true],
-  ])('refuses the unsupported %s parameter by name', (param, value) => {
-    const error = failure({ model: 'model-Test', input: 'Hi', [param]: value });
-    expect(error).toMatchObject({ code: 'unsupported_parameter', param });
-    expect(error.message).toContain(param);
+  it('answers what Codex sends and names the settings that change nothing here', () => {
+    const { chat, echo, ignoredSettings } = translateResponsesRequest({
+      model: 'model-Test', instructions: 'Be brief.', input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Hi' }] }],
+      tools: [weather], tool_choice: 'auto', parallel_tool_calls: false, reasoning: { effort: 'high', summary: 'auto' }, store: false, stream: true,
+      include: ['reasoning.encrypted_content'], service_tier: 'priority', prompt_cache_key: 'chat-1', text: { verbosity: 'low' }, top_p: null,
+      client_metadata: { installation: 'x' },
+    });
+    expect(chat).toMatchObject({ messages: [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }], stream: true, tools: [{ type: 'function' }] });
+    expect(ignoredSettings).toEqual(['parallel_tool_calls', 'reasoning', 'store', 'include', 'service_tier', 'prompt_cache_key', 'client_metadata', 'text.verbosity']);
+    expect(echo).toMatchObject({ parallelToolCalls: true, reasoning: { effort: null, summary: null }, text: { format: { type: 'text' } } });
   });
 
   it.each([
@@ -56,11 +55,34 @@ describe('translateResponsesRequest', () => {
     expect(error.message).toBe('FLUJO does not support the conversation parameter. Send the conversation items in input.');
   });
 
-  it('refuses response shaping and tool choices it cannot enforce', () => {
-    expect(failure({ model: 'model-Test', input: 'Hi', text: { format: { type: 'json_schema' } } }))
-      .toMatchObject({ code: 'unsupported_parameter', param: 'text' });
-    expect(failure({ model: 'model-Test', input: 'Hi', tools: [weather], tool_choice: 'required' }))
-      .toMatchObject({ code: 'unsupported_parameter', param: 'tool_choice' });
+  it.each([['prompt', { id: 'pmpt_1' }], ['background', true]])('refuses %s, which would make it another request', (param, value) => {
+    expect(failure({ model: 'model-Test', input: 'Hi', [param]: value })).toMatchObject({ code: 'unsupported_parameter', param });
+    expect(translateResponsesRequest({ model: 'model-Test', input: 'Hi', [param]: null }).ignoredSettings).toEqual([]);
+  });
+
+  it('asks a model for the JSON the app wants, and says when an agent is not asked', () => {
+    const format = { type: 'json_schema', name: 'city', strict: true, schema: { type: 'object', properties: { city: { type: 'string' } } } };
+    const direct = translateResponsesRequest({ model: 'model-Test', instructions: 'Be brief.', input: 'Hi', text: { format } });
+    expect(direct.chat.messages[0]).toEqual({ role: 'system', content: expect.stringMatching(/^Be brief\.[^]*JSON only[^]*"city":\{"type":"string"\}/) });
+    expect(direct.echo.text).toEqual({ format });
+    expect(direct.ignoredSettings).toEqual([]);
+    const agent = translateResponsesRequest({ model: 'flow-Test', input: 'Hi', text: { format } });
+    expect(agent.chat.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+    expect(agent.echo.text).toEqual({ format: { type: 'text' } });
+    expect(agent.ignoredSettings).toEqual(['text.format']);
+  });
+
+  it('tells a model which tool it must call, and offers only the allowed ones', () => {
+    const news = { type: 'function', name: 'get_news', parameters: {} };
+    const demand = (tool_choice: unknown, model = 'model-Test') => translateResponsesRequest({ model, input: 'Hi', tools: [weather, news], tool_choice });
+    expect(demand('required').chat.messages[0]).toEqual({ role: 'system', content: expect.stringContaining('one of your tools') });
+    expect(demand({ type: 'function', name: 'get_news' }).chat.messages[0]).toEqual({ role: 'system', content: expect.stringContaining('get_news') });
+    const allowed = demand({ type: 'allowed_tools', mode: 'auto', tools: [{ type: 'function', name: 'get_news' }] }).chat;
+    expect(allowed.tools?.map(tool => tool.function.name)).toEqual(['get_news']);
+    expect(allowed.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+    expect(demand('required', 'flow-Test')).toMatchObject({ chat: { messages: [{ role: 'user', content: 'Hi' }] }, ignoredSettings: ['tool_choice'] });
+    expect(failure({ model: 'model-Test', input: 'Hi', tools: [weather], tool_choice: { type: 'function', name: 'gone' } }))
+      .toMatchObject({ code: 'invalid_request', param: 'tool_choice' });
   });
 
   it('exposes client tools for direct model and policy ids, and for a flow only when the caller offers tools', () => {
@@ -416,11 +438,10 @@ describe('tools only OpenAI can run (#1980)', () => {
       expect(error).toMatchObject({ code: 'unsupported_tool_type', param: 'tool_choice' });
       expect(error.message).toContain('web_search');
     }
-    expect(translateResponsesRequest(demand('auto')).ignoredTools).toEqual(['web_search']);
     const allowed = [{ type: 'web_search' }, { type: 'function', name: 'get_weather' }];
-    for (const choice of ['required', { type: 'function', name: 'get_weather' },
+    for (const choice of ['auto', 'required', { type: 'function', name: 'get_weather' },
       { type: 'allowed_tools', mode: 'required', tools: allowed }, { type: 'allowed_tools', mode: 'auto', tools: [{ type: 'web_search' }] }]) {
-      expect(failure(demand(choice))).toMatchObject({ code: 'unsupported_parameter', param: 'tool_choice' });
+      expect(translateResponsesRequest(demand(choice)).ignoredTools).toEqual(['web_search']);
     }
   });
 });
