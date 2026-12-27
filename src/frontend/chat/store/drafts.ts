@@ -84,8 +84,10 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
   };
 
   /** Both are wanted: nothing the person wrote is overwritten. */
-  const putInFront = (chat: string, { words, files = [], skills = [], setup, typed }: WrittenBefore) => {
+  const putInFront = (chat: string, written: WrittenBefore): WrittenBefore => {
+    const { words, files = [], skills = [], setup, typed } = written;
     const draft = drafts.get(chat);
+    const knownSkills = new Set(draft?.skills?.map(skill => skill.key));
     change(chat, {
       ...withNames(joinTexts(words, wordsOf(draft))),
       files: [...files, ...draft?.files ?? []],
@@ -94,17 +96,20 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       typed: draft?.typed ?? typed,
     });
     for (const file of files) uploads.bring(file).catch(() => undefined);
+    return { ...written, skills: skills.filter(skill => !knownSkills.has(skill.key)) };
   };
 
-  /** This text and these files belong somewhere else after all. What the person changed since then stays. */
-  const takeFromFront = (chat: string, { words, files = [] }: WrittenBefore) => {
+  /** This text, these files and these skills belong somewhere else after all. What the person changed since then stays. */
+  const takeFromFront = (chat: string, { words, files = [], skills = [] }: WrittenBefore) => {
     const draft = drafts.get(chat);
     const { text } = withNames(words);
     if (!draft || (text && !`${draft.text}${gap}`.startsWith(`${text}${gap}`))) return;
     const taken = new Set(files.map(file => file.id));
+    const takenSkills = new Set(skills.map(skill => skill.key));
     change(chat, {
       text: text ? draft.text.slice(text.length + gap.length) : draft.text,
       files: draft.files.filter(file => !taken.has(file.id)),
+      skills: draft.skills?.filter(skill => !takenSkills.has(skill.key)),
     });
   };
 

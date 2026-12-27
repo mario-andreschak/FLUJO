@@ -708,6 +708,24 @@ describe('a message that waits until the agent is finished', () => {
     expect(page.texts()).toEqual(['One']);
   });
 
+  it('takes a waiting message skill back out of the box when its edit loses a race', async () => {
+    const { server, page } = await chatWithRun();
+    const messageSkill = { key: 'plans', name: 'Write plans' };
+    const nextSkill = { key: 'offers', name: 'Write offers' };
+    page.network.loseNextAnswer('sendMessage');
+    page.store.send('a', { text: 'One', when: 'after', skills: [messageSkill] });
+    page.store.changeDraft('a', { text: 'My next text', skills: [nextSkill] });
+    await settle();
+    const [{ clientId }] = page.content()!.outbox;
+    server.finishRun('a');
+
+    void page.store.editMessage('a', clientId);
+    expect(page.state().drafts.get('a')?.skills).toEqual([messageSkill, nextSkill]);
+    await settle();
+
+    expect(page.state().drafts.get('a')?.skills).toEqual([nextSkill]);
+  });
+
   it('says that a change was not saved when the server had another reason', async () => {
     const { page } = await chatWithRun();
     page.store.send('a', { text: 'One', when: 'after' });

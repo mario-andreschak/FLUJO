@@ -340,11 +340,11 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       drafts.putInFront(box, { words: '', setup });
     }
     const written = back && { ...back, words: isOfCommand ? '' : back.words };
-    if (written) drafts.putInFront(box, written);
+    const putBack = written && drafts.putInFront(box, written);
     const taking = takeOut(chatId, clientId);
     if (isNeverMade) onMove?.(box);
     const { isOut, isChatThere } = await taking;
-    if (!isOut && written) drafts.takeFromFront(box, written);
+    if (!isOut && putBack) drafts.takeFromFront(box, putBack);
     if (!isNeverMade || !isChatThere) return isOut;
     drafts.move(box, chatId);
     core.publish();
