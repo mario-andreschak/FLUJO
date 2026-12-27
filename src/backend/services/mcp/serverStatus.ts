@@ -3,7 +3,8 @@ import { BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { MCPServerConfig, MCPStreamableConfig, MCPServiceResponse, MCPStdioOAuthStatus } from "@/shared/types/mcp";
-import { hasOAuthIssuer } from "./oauth";
+import { hasOAuthIssuer, matchesOAuthState } from "./oauth";
+import { getCurrentWorkspace } from "@/utils/workspace";
 import { readOAuthTokens } from './oauthCredentialStorage';
 import { serverSupportsExternalAuthorization } from "./externalAuthorization";
 import { peekRuntime } from "./lifecycleCoordinator";
@@ -43,6 +44,10 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
     waitsFor,
   };
 }
+
+/** A tool asked for a sign-in nobody finished yet. */
+const isSignInOpen = (config: MCPServerConfig): boolean => config.transport === 'streamable'
+  && Boolean(config.oauthState && matchesOAuthState(config, config.oauthState, getCurrentWorkspace()));
 
 async function statusOf(host: ServerStatusHost, serverName: string, config: MCPServerConfig | null): Promise<AppStatus> {
   if (!config) {
@@ -173,6 +178,7 @@ async function statusOf(host: ServerStatusHost, serverName: string, config: MCPS
       status: "connected",
       stderrOutput: stderrOutput || undefined,
       ...(stdioOAuth ? { stdioOAuth } : {}),
+      ...(isSignInOpen(config) ? { asksForMoreRights: true as const } : {}),
     };
   } else {
     // The backend may still be bringing this server up - either an attempt is

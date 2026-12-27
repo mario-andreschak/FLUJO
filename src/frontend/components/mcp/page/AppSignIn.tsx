@@ -9,9 +9,10 @@ import PlainText from './PlainText';
 import { useAppSignIn } from './useAppSignIn';
 
 /** Signing in to an app and out again. Nothing for one that needs none. */
-export default function AppSignIn({ app, state, authorization, ...rest }: {
+export default function AppSignIn({ app, state, authorization, asksForMoreRights = false, ...rest }: {
   app: AppConfig;
   state?: AppState;
+  asksForMoreRights?: boolean;
 } & Omit<Parameters<typeof useAppSignIn>[0], 'name'>) {
   const { t } = useI18n();
   const { wanted, isBusy, failed, page, signIn, confirmPage, declinePage, signOut } = useAppSignIn({ name: app.name, authorization, ...rest });
@@ -27,7 +28,9 @@ export default function AppSignIn({ app, state, authorization, ...rest }: {
           {authorization?.blockingAuthorization?.message ?? t(isAgain ? 'apps.signIn.ended' : 'apps.signIn.needed')}
         </Typography>
       )}
-      {!isNeeded && wanted && <Typography color="textSecondary">{wanted.message ?? t('apps.signIn.canDoMore', { account: wanted.label })}</Typography>}
+      {!isNeeded && (wanted || asksForMoreRights) && (
+        <Typography color="textSecondary">{wanted?.message ?? t('apps.signIn.canDoMore', { account: wanted?.label ?? nameOfApp(app) })}</Typography>
+      )}
       {page ? (
         <Stack spacing={1.5} role="group" aria-label={t('apps.signIn')}>
           <Typography>{page.message ?? t('apps.signIn.wantsPage', { name: nameOfApp(app) })}</Typography>
@@ -39,8 +42,8 @@ export default function AppSignIn({ app, state, authorization, ...rest }: {
             <QuietButton onClick={declinePage}>{t('common.cancel')}</QuietButton>
           </Stack>
         </Stack>
-      ) : (isNeeded || wanted) && (
-        <MainButton loading={isBusy} onClick={signIn}>{t(isAgain ? 'apps.signIn.again' : 'apps.signIn')}</MainButton>
+      ) : (isNeeded || wanted || asksForMoreRights) && (
+        <MainButton loading={isBusy} onClick={signIn}>{t(isAgain || asksForMoreRights ? 'apps.signIn.again' : 'apps.signIn')}</MainButton>
       )}
       <Failed reason={failed}>{t('apps.signIn.failed')}</Failed>
       {isSignedIn && !page && <QuietButton changes loading={isBusy && !isNeeded} onClick={signOut}>{t('apps.signOut')}</QuietButton>}

@@ -21,6 +21,8 @@ export interface AppStatus {
   waitsFor?: string[];
   stderrOutput?: string;
   stdioOAuth?: MCPStdioOAuthStatus;
+  /** It works, but a tool asked for one more right, which signing in again gives. */
+  asksForMoreRights?: true;
   /** The tools counted when the app last ran. */
   toolCount?: number;
   /** FLUJO is asking the running app for its tools; the next look has the number. */
