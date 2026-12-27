@@ -33,12 +33,12 @@ import {
   getMemoryItem,
   getPersona,
   getPersonaDeletionTombstone,
+  getPersonaSetup,
   getRoleDefinition,
   getRoleVersion,
   listBehaviorBindings,
   listMemoryItems,
   listPersonaAppGrants,
-  listPersonaBundle,
   listRoleVersions,
   saveMemoryItems,
   saveRoleDefinition,
@@ -271,7 +271,7 @@ export async function storePersonaCopy(sentId: string, sent: PersonaCopy, memory
         ? { mode: 'persona_copy', personaFlowRef: binding.personaFlowRef }
         : binding
     );
-    const bundle = await listPersonaBundle(personaId);
+    const bundle = await getPersonaSetup(personaId);
     if (!bundle) throw new PersonaDomainNotFoundError('Persona', personaId);
     const behaviors = [];
     for (const behavior of copy.behaviors) {

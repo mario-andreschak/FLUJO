@@ -147,13 +147,14 @@ export class FolderIndex<Entry> {
   private async readIndex(): Promise<boolean> {
     try {
       const text = await retryTransientFileOperation(() => fs.readFile(this.options.indexFile, 'utf8'), { label: 'index-read' });
-      const [head, ...lines] = text.split('\n');
-      const isCurrent = (JSON.parse(head.slice(1)) as { version?: unknown }).version === this.options.version;
+      const lineFrom = (start: number) => ({ start, end: text.indexOf('\n', start) });
+      let line = lineFrom(0);
+      const isCurrent = (JSON.parse(text.slice(1, line.end)) as { version?: unknown }).version === this.options.version;
       const { take } = this.options;
       if (!isCurrent && !take) return false;
-      for (const line of lines.slice(0, -1)) {
+      while ((line = lineFrom(line.end + 1)).end > 0) {
         await shortTurn();
-        const [id, entry, file] = JSON.parse(line.slice(1)) as [string, Entry | null, FileMark | null];
+        const [id, entry, file] = JSON.parse(text.slice(line.start + 1, line.end)) as [string, Entry | null, FileMark | null];
         const known = isCurrent && file ? file : undefined;
         if (take) take(id, entry ?? undefined, known);
         else if (!this.entries.has(id) && !this.files.has(id)) this.put(id, entry ?? undefined, known);

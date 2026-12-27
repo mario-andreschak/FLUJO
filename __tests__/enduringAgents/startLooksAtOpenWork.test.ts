@@ -19,6 +19,7 @@ import { listPersonaRuntimeBundle } from '@/backend/services/enduringAgents/acti
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { invalidatePersonaRecordCache } from '@/backend/services/enduringAgents/personaRecordCache';
 import { dispatchesWhere } from '@/backend/services/enduringAgents/dispatchIndex';
+import { readPersonaComposition } from '@/backend/services/enduringAgents/personaComposition';
 import { saveCollectionItem } from '@/utils/storage/backend';
 import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
@@ -121,6 +122,16 @@ it('opens no memory and no finished work to check the behaviors and goals of a P
     expect(await recordsOpenedBy(() => reconcilePersonaRoleBehaviors())).toEqual([]);
     expect(await recordsOpenedBy(() => startPersonaGoalRuntime())).toEqual([]);
     stopPersonaGoalRuntime();
+  });
+});
+
+it('opens no memory and no finished work to show what a Persona is made of', async () => {
+  await inFreshWorkspace(async () => {
+    await createPersonaFromRole({ id: 'persona_done', name: 'Ada' });
+    await finish('persona_done');
+    expect(await recordsOpenedBy(async () => {
+      expect(await readPersonaComposition('persona_done')).toMatchObject({ name: 'Ada' });
+    })).toEqual([]);
   });
 });
 

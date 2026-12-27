@@ -798,7 +798,7 @@ async function listDispatchRecords(
     const collection = ENDURING_AGENT_COLLECTIONS.flowDispatches;
     const isWanted = await concerns();
     const entries = leaveOutUnreadable
-      ? readCollectionItems<unknown>(collection, (await listCollectionItemIds(collection)).filter(isWanted))
+      ? readCollectionItems<unknown>(collection, await listCollectionItemIds(collection, isWanted))
       : await listCollectionItemEntriesStrict<unknown>(collection, isWanted);
     const records: PersonaFlowDispatchRecord[] = [];
     for await (const { id, item } of entries) {
