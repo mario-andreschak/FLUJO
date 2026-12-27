@@ -236,8 +236,8 @@ user does, and needs its page Machines to open with basic protection.
 1. Machine B creates an invite: `POST /api/fleet/invites` returns a one-time
    `code` (128 random bits, base32), an `inviteLink`
    (`flujo-fleet:1:<base64url(json{address?, machineId, code})>`), and the
-   four-word fingerprint. Invites live 15 minutes, are single use, and at most
-   10 are open at a time (older ones are dropped, never refused). The answer
+   four-word fingerprint. Invites live 15 minutes and are single use. Every
+   unexpired invitation stays open. The answer
    also names the `address` the invite carries (the one asked for, else the
    first address on B's card); it has none when B cannot be reached yet.
 2. Machine A pastes the link: `POST /api/fleet/links {invite}`. A calls B's
