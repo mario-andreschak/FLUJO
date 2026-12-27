@@ -1,4 +1,5 @@
 // Deleting a workspace, bringing it back, and removing it for good (docs/architecture/workspace-trash.md).
+import { setTimeout as pause } from 'node:timers/promises';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { pauseConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
@@ -135,7 +136,18 @@ export function deleteWorkspaceForGood(workspace: string): Promise<boolean> {
   });
 }
 
+/** An app that never answers can hold up a start. Then the folder goes with the hourly look. */
+const START_ENDS_WITHIN_MS = 30_000;
+
+async function startsEnded(workspace: string): Promise<void> {
+  const { workspaceStartsEnded } = await import('@/backend/init');
+  const waited = new AbortController();
+  await Promise.race([workspaceStartsEnded(workspace), pause(START_ENDS_WITHIN_MS, undefined, { signal: waited.signal }).catch(() => undefined)]);
+  waited.abort();
+}
+
 async function remove(workspace: string): Promise<void> {
+  await quietly('Waiting for the start of a deleted workspace', () => startsEnded(workspace));
   await quietly(`Removing the folder of the deleted workspace "${workspace}" (it is tried again every hour)`, async () => {
     await runWithWorkspace(workspace, () => withoutEarlierFiles(() => removeWorkspace(workspace)));
     await quietly('Removing the copies of its key file', () => forgetKeyFileCopies(workspace));
