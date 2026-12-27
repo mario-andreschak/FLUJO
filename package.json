@@ -103,6 +103,7 @@
     "check:docs-claims": "node scripts/check-docs-claims.mjs",
     "check:page-words": "node scripts/check-page-words.mjs",
     "drive": "node scripts/flujo-drive.mjs",
+    "docs:pictures": "node scripts/docs-pictures.mjs",
     "journey:first-use": "node scripts/first-journey/run.mjs",
     "check:tool-result-limit": "node scripts/tool-result-limit-check.mjs",
     "journey:front-door": "node scripts/front-door/run.mjs",
