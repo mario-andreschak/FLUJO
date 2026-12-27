@@ -31,6 +31,7 @@ import {
   resetWorkspaceMigrationProgress,
 } from './migrationProgress';
 import { canonicalRealpath } from '@/utils/realpath';
+import { newFolder } from '@/utils/newFolder';
 
 const log = createLogger('backend/services/workspace/migration');
 const MARKER_FILE = '.workspace-layout.json';
@@ -241,7 +242,7 @@ async function lockOwner(): Promise<{ pid: number } & Partial<RuntimeProcessIden
 async function acquireLock(): Promise<() => Promise<void>> {
   await fs.mkdir(getWorkspacesDir(), { recursive: true });
   const self = await getRuntimeProcessIdentity();
-  const prepared = await fs.mkdtemp(`${lockPath()}.`);
+  const prepared = await newFolder(`${lockPath()}.`);
   let published = false;
   try {
     await fs.writeFile(path.join(prepared, 'pid'), `${self.pid}\n${JSON.stringify(self)}`, 'utf8');
