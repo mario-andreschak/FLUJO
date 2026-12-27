@@ -85,7 +85,7 @@ describe('who may use an app that reaches the whole computer', () => {
   }
 
   const configured = async (...configs: MCPServerConfig[]) => {
-    for (const config of configs) await here(() => service.updateServerConfig(config.name, { ...config, disabled: true }));
+    for (const config of configs) await here(() => service.updateServerConfig(config.name, { ...config, disabled: true }, { add: true }));
     for (const config of configs) await here(() => service.updateServerConfig(config.name, { disabled: false }));
   };
 

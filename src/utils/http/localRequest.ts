@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentActor } from '../../backend/services/accounts/context';
 import { containerCallers, isCallerNoted, isPassedOnFromThisComputer } from './callers';
-import { NAMELESS_WEBSITE } from '@/shared/types/websites';
+import { NAMELESS_WEBSITE } from '../../shared/types/websites';
 import { getExposureMode, type ExposureMode } from './exposureMode';
 
 /**

@@ -51,7 +51,7 @@ describe('where a shared value may go', () => {
   const as = <T>(person: Person, task: () => T) => runWithWorkspace('sales-ws', () => runWithAccountPrincipal(persons[person], task));
   const saveValue = (key: string, value: string, isSecret = true) =>
     POST(new NextRequest('http://localhost/api/env', { method: 'POST', headers: { host: 'localhost' }, body: JSON.stringify({ action: 'set', key, value, metadata: { isSecret } }) }));
-  const save = (config: MCPServerConfig) => service.updateServerConfig(config.name, config);
+  const save = (config: MCPServerConfig) => service.updateServerConfig(config.name, config, { add: true });
   const savedConfig = async (name: string) => (await service.loadServerConfigs() as MCPServerConfig[]).find(app => app.name === name)!;
   const headerSent = async (name: string) => ((await resolveConfigHeaders(await savedConfig(name))) as MCPStreamableConfig).headers?.Authorization;
   const waiting = async (): Promise<WaitingValue[]> => (await (await GET()).json()).waiting;

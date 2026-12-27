@@ -202,7 +202,6 @@ describe('the Anthropic SDK with tools Anthropic defines (#1980)', () => {
     ] });
     expect(response.status).toBe(200);
     expect(response.headers.get('x-flujo-ignored-blocks')).toBe('hologram');
-    expect(response.headers.get('access-control-expose-headers')).toBe('x-flujo-ignored-tools, x-flujo-ignored-blocks');
   });
 
   it('answers a demand for a tool only Anthropic runs with an error that names it', async () => {

@@ -178,7 +178,7 @@ describe('a turned-off owner\'s automatic runs', () => {
       ...current!, users: current!.users.map(user => user.id === ids.ben ? { ...user, hostAccess } : user),
     }));
     try {
-      const refusal = { reason: { kind: 'folder-not-allowed' }, error: expect.stringContaining('may not look at that folder') };
+      const refusal = { code: 'watched-folder-not-allowed', error: expect.stringContaining('may not look at that folder') };
       await expect(runWithAccountPrincipal(session(ids.anna), () => scheduler.create(watch(outside)))).resolves.toMatchObject(refusal);
       const [own] = await ownFolders();
       const { execution: inWorkspace } = await runWithAccountPrincipal(session(ids.anna), () => scheduler.create(watch(own)));

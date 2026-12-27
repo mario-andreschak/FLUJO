@@ -48,7 +48,7 @@ export const valuesMessageRows = {
   'values.place.yes': ['Yes, it may go there', 'Sí, puede ir allí', 'Ja, er darf dorthin', 'Oui, elle peut y aller', 'Sì, può andarci', 'Sim, pode ir para lá', '同意发送'],
   'values.place.no': ['No', 'No', 'Nein', 'Non', 'No', 'Não', '不同意'],
   'values.place.yesAfterAll': ['Let it go there after all', 'Permitirlo de todos modos', 'Doch erlauben', 'L’autoriser finalement', 'Consentilo comunque', 'Permitir mesmo assim', '改为同意'],
-  'values.place.failed': ['Your answer was not saved. Try again.', 'Tu respuesta no se guardó. Inténtalo de nuevo.', 'Deine Antwort wurde nicht gespeichert. Versuche es noch einmal.', 'Votre réponse n’a pas été enregistrée. Réessayez.', 'La tua risposta non è stata salvata. Riprova.', 'Sua resposta não foi salva. Tente de novo.', '你的回答没有保存。请重试。'],
+  'values.place.failed': ['Your answer was not saved.', 'Tu respuesta no se guardó.', 'Deine Antwort wurde nicht gespeichert.', 'Votre réponse n’a pas été enregistrée.', 'La tua risposta non è stata salvata.', 'Sua resposta não foi salva.', '你的回答没有保存。'],
   'pathField.choose': ['Choose…', 'Elegir…', 'Auswählen…', 'Choisir…', 'Scegli…', 'Escolher…', '选择…'],
   'pathField.close': ['Close the choice', 'Cerrar la selección', 'Auswahl schließen', 'Fermer le choix', 'Chiudi la scelta', 'Fechar a escolha', '关闭选择'],
 } as const satisfies Record<string, MessageRow>;

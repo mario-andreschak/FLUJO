@@ -156,9 +156,11 @@ function whichWorkspaceResponse(names: readonly string[]): Response {
 /** Decide one request. See {@link AccountGate}. */
 export async function gateAccountRequest(request: Request, now = Date.now()): Promise<AccountGate> {
   if (isWorkerMode()) return { kind: 'off' };
+  const forEverybody = await loadAccountsState();
+  if (forEverybody.mode === 'off') return { kind: 'off' };
   const sign = request.headers.get(RUN_SIGN_HEADER);
   const signed = sign === null ? undefined : signedRequest(sign);
-  const state = await (signed ? loadAccountsForWork() : loadAccountsState());
+  const state = signed ? await loadAccountsForWork() : forEverybody;
   if (state.mode === 'off') return { kind: 'off' };
   let pathname = '/';
   try { pathname = new URL(request.url).pathname; } catch { /* relative test URL */ }

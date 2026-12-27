@@ -193,7 +193,8 @@ describe('the first person of the list is taken off', () => {
   const withoutTheFirst = (current: AccountsFile | null): AccountsFile => {
     const [, second, ...others] = current!.users;
     const { 'admin-ws': _gone, ...workspaces } = current!.workspaces;
-    return { ...current!, users: [{ ...second, role: 'admin' }, ...others], workspaces };
+    const apiTokens = current!.apiTokens.filter(token => token.userId !== ids.admin);
+    return { ...current!, users: [{ ...second, role: 'admin' }, ...others], workspaces, apiTokens };
   };
 
   it('and sign-in goes on with the next one', async () => {
@@ -221,10 +222,10 @@ describe('the first person of the list is taken off', () => {
 describe('the disk is full', () => {
   const full = () => Object.assign(new Error('no space left'), { code: 'ENOSPC' });
   function fillDiskFor(part: string) {
-    const open = fs.open.bind(fs);
-    return jest.spyOn(fs, 'open').mockImplementation(async (file, ...rest) => {
+    const write = fs.writeFile.bind(fs);
+    return jest.spyOn(fs, 'writeFile').mockImplementation(async (file, ...rest) => {
       if (String(file).includes(part)) throw full();
-      return open(file, ...rest);
+      return write(file, ...rest);
     });
   }
 

@@ -184,18 +184,18 @@ export const appsMessageRows = {
   'apps.people.isOpen': ['Everybody here can use it', 'Todos aquí pueden usarla', 'Alle hier können sie benutzen', 'Tout le monde ici peut l’utiliser', 'Tutti qui possono usarla', 'Todos aqui podem usá-lo', '这里的每个人都可以使用'],
   'apps.people.open': ['Let everybody here use it', 'Permitir que todos aquí la usen', 'Alle hier dürfen sie benutzen', 'Laisser tout le monde ici l’utiliser', 'Consenti a tutti qui di usarla', 'Permitir que todos aqui o usem', '允许这里的每个人使用'],
   'apps.people.openMeans': [
-    'They can then read all files on this computer, also those of other people.', 'Entonces podrán leer todos los archivos de este equipo, también los de otras personas.', 'Sie können dann alle Dateien auf diesem Rechner lesen, auch die von anderen Personen.',
-    'Ils pourront alors lire tous les fichiers de cet ordinateur, y compris ceux d’autres personnes.', 'Potranno quindi leggere tutti i file di questo computer, anche quelli di altre persone.', 'Eles poderão então ler todos os arquivos deste computador, também os de outras pessoas.', '之后他们可以读取这台计算机上的所有文件，包括其他人的文件。',
+    'They can then read all files on this computer, also those of other people.', 'Entonces podrán leer todos los archivos de este ordenador, también los de otras personas.', 'Sie können dann alle Dateien auf diesem Computer lesen, auch die von anderen Personen.',
+    'Ils pourront alors lire tous les fichiers de cet ordinateur, y compris ceux d’autres personnes.', 'Potranno quindi leggere tutti i file di questo computer, anche quelli di altre persone.', 'Eles poderão então ler todos os arquivos deste computador, também os de outras pessoas.', '之后他们可以读取这台电脑上的所有文件，包括其他人的文件。',
   ],
   'apps.people.openElsewhereMeans': [
     'They can then read all files on the computer it runs on, also those of other people.', 'Entonces podrán leer todos los archivos del equipo en el que funciona, también los de otras personas.', 'Sie können dann alle Dateien auf dem Rechner lesen, auf dem sie läuft, auch die von anderen Personen.',
-    'Ils pourront alors lire tous les fichiers de l’ordinateur sur lequel elle fonctionne, y compris ceux d’autres personnes.', 'Potranno quindi leggere tutti i file del computer su cui funziona, anche quelli di altre persone.', 'Eles poderão então ler todos os arquivos do computador em que ele funciona, também os de outras pessoas.', '之后他们可以读取它所运行的计算机上的所有文件，包括其他人的文件。',
+    'Ils pourront alors lire tous les fichiers de l’ordinateur sur lequel elle fonctionne, y compris ceux d’autres personnes.', 'Potranno quindi leggere tutti i file del computer su cui funziona, anche quelli di altre persone.', 'Eles poderão então ler todos os arquivos do computador em que ele funciona, também os de outras pessoas.', '之后他们可以读取它所运行的电脑上的所有文件，包括其他人的文件。',
   ],
   'apps.people.asked': [
     '{person} wanted to use “{app}” here. If you let everybody here use it, they can read all files on the computer it runs on, also those of other people.', '{person} quiso usar «{app}» aquí. Si permites que todos aquí la usen, podrán leer todos los archivos del equipo en el que funciona, también los de otras personas.',
     '{person} wollte hier „{app}“ benutzen. Wenn alle hier sie benutzen dürfen, können sie alle Dateien auf dem Rechner lesen, auf dem sie läuft, auch die von anderen Personen.', '{person} a voulu utiliser « {app} » ici. Si vous laissez tout le monde ici l’utiliser, chacun pourra lire tous les fichiers de l’ordinateur sur lequel elle fonctionne, y compris ceux d’autres personnes.',
     '{person} voleva usare «{app}» qui. Se consenti a tutti qui di usarla, potranno leggere tutti i file del computer su cui funziona, anche quelli di altre persone.', '{person} quis usar “{app}” aqui. Se você permitir que todos aqui o usem, eles poderão ler todos os arquivos do computador em que ele funciona, também os de outras pessoas.',
-    '{person} 想在这里使用“{app}”。如果允许这里的每个人使用，他们就可以读取它所运行的计算机上的所有文件，包括其他人的文件。',
+    '{person} 想在这里使用“{app}”。如果允许这里的每个人使用，他们就可以读取它所运行的电脑上的所有文件，包括其他人的文件。',
   ],
   'apps.people.notNow': ['Not now', 'Ahora no', 'Jetzt nicht', 'Pas maintenant', 'Non ora', 'Agora não', '暂不'],
 

@@ -39,6 +39,7 @@ describe('who counts as the person this FLUJO belongs to', () => {
       'app/api/encryption/system-key/route.ts',
       'app/api/snapshot/_auth.ts',
       'backend/services/accounts/outsideCaller.ts',
+      'backend/services/accounts/requestAccess.ts',
     ]);
   });
 });

@@ -15,13 +15,14 @@ jest.mock('@/utils/storage/backend', () => ({
   loadItem: (...args: unknown[]) => loadItemMock(...(args as [])),
   saveItem: (...args: unknown[]) => saveItemMock(...(args as [])),
   clearItem: (...args: unknown[]) => clearItemMock(...(args as [])),
+  inItemTurn: (_key: string, change: (save: typeof saveItemMock) => unknown) => change(saveItemMock),
 }));
 
 import { DELETE, GET, POST } from '@/app/api/storage/route';
 import { StorageKey } from '@/shared/types/storage';
 
 /** What FLUJO's own page keeps through this route. Everything else has a route of its own that knows what it holds. */
-const PAGE_KEYS: string[] = ['theme', 'living_world_enabled', 'speech_settings', 'current_conversation_id', 'last_picked_flow_id'];
+const PAGE_KEYS: string[] = ['theme', 'living_world_enabled', 'speech_settings'];
 
 function request(method: string, key: string): NextRequest {
   const url = `http://localhost:4200/api/storage?key=${encodeURIComponent(key)}`;

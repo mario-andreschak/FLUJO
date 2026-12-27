@@ -40,7 +40,7 @@ describe('a shared value that waits for a yes', () => {
     answer = { ok: false, status: 503, json: async () => ({ error: 'locked' }) } as Response;
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Yes, it may go there' }));
-    expect(await screen.findByText('Your answer was not saved. Try again.')).toBeInTheDocument();
+    expect(await screen.findByText(/Your answer was not saved/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Yes, it may go there' })).toBeInTheDocument();
   });
 

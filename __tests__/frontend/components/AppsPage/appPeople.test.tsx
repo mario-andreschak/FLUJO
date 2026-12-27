@@ -36,6 +36,7 @@ describe('who may use an app', () => {
     openPage({ use: 'nothing' });
     jest.spyOn(mcpService, 'listServerPrompts').mockResolvedValue({ prompts: [], error: needsRightText('bash') });
     expect(await screen.findByText(/This app reaches every file on the computer it runs on/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'What it can do, one by one' }));
     expect(await screen.findByText('Finds things')).toBeInTheDocument();
     expect(screen.queryByText(/Go on without it/)).toBeNull();
   });
