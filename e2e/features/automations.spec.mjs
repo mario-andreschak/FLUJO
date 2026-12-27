@@ -127,7 +127,7 @@ test('a sheet that is closed too early brings everything back', async ({ page })
 
 test('on the map every box is as high as what it says, and the buttons lie over none', async ({ page }) => {
   const automations = `${environment.baseURL}/api/planned-executions`;
-  const { flowId } = (await (await page.request.get(automations)).json()).executions[0];
+  const { execution: { flowId } } = (await (await page.request.get(automations)).json()).executions[0];
   const answer = await page.request.post(automations, {
     data: { id: 'follows', name: 'Follows', enabled: true, prompt: '', flowId, trigger: { type: 'flow-event', source: { executionId: 'news' }, on: ['completed'] } },
   });
