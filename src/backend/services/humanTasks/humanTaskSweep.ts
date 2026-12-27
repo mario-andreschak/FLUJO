@@ -1,7 +1,8 @@
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
-import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationMetadataReadOnly, loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { listConversationIds } from '@/backend/execution/flow/conversationFiles';
 import { isHumanTaskOpen } from '@/backend/execution/flow/humanTask';
 import { isPastDeadline } from '@/utils/shared/humanStep';
 import { continueHumanTask } from './continueHumanTask';
@@ -9,6 +10,7 @@ import {
   finishedLongAgo,
   listRememberedHumanTaskEntries,
   pruneHumanTaskEntries,
+  recordWaitingHumanTask,
   syncHumanTaskEntry,
   updateHumanTaskEntry,
   type HumanTaskIndexEntry,
@@ -22,6 +24,24 @@ export interface HumanTaskSweepReport {
   continued: number;
   repaired: number;
   busy: number;
+}
+
+/** Rebuild list entries whose first index write failed after the conversation was saved. */
+async function recoverMissingEntries(entries: readonly HumanTaskIndexEntry[]): Promise<void> {
+  const known = new Set(entries.map(({ requestId }) => requestId));
+  for (const conversationId of await listConversationIds()) {
+    let state;
+    try {
+      state = await loadConversationMetadataReadOnly(conversationId, { throwOnReadError: true });
+    } catch (error) {
+      log.warn('Could not check a chat for a missing Human step list entry', { conversationId, error });
+      continue;
+    }
+    const requestId = state?.humanTask?.requestId;
+    if (!requestId || known.has(requestId)) continue;
+    await recordWaitingHumanTask(state, conversationId, state.pendingToolCalls?.map(({ id }) => id) ?? []);
+    known.add(requestId);
+  }
 }
 
 /** Put a list entry right when its conversation no longer waits for that step. */
@@ -55,7 +75,11 @@ export async function sweepHumanTasks(
 ): Promise<HumanTaskSweepReport> {
   const report: HumanTaskSweepReport = { continued: 0, repaired: 0, busy: 0 };
   const workspace = getCurrentWorkspace();
-  const entries = await listRememberedHumanTaskEntries();
+  let entries = await listRememberedHumanTaskEntries();
+  if (options.full === true) {
+    await recoverMissingEntries(entries);
+    entries = await listRememberedHumanTaskEntries();
+  }
   const due = entries.filter((entry) => entry.status === 'decided'
     || (entry.status === 'waiting' && (options.full === true || isPastDeadline(entry, now))));
   const outdated = entries.some((entry) => finishedLongAgo(entry, now.getTime()));
