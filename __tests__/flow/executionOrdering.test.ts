@@ -80,6 +80,7 @@ import { loadConversationFile } from '@/backend/execution/flow/conversationFiles
 import { saveItem } from '@/utils/storage/backend';
 import { mcpService } from '@/backend/services/mcp';
 import { replaceServerConfigs } from '@/backend/services/mcp/config';
+import { letGoOfEarlierFiles } from '../helpers/earlierFilesAtRest';
 import { installTrustedHostProfile } from '../mcp/fixtures/trustedHostProfile';
 import { trustedHostMcpApprovalAsync } from '@/backend/services/security/trustedHostMcp';
 import { fingerprintTrustedHostExecutable, fingerprintTrustedHostSource } from '../mcp/fixtures/trustedHostFingerprint';
@@ -298,6 +299,7 @@ afterEach(async () => {
     expect(child.exitCode).toBe(0);
     expect(child.signalCode).toBeNull();
   }
+  await letGoOfEarlierFiles();
   toolProfile?.restore();
   toolProfile = undefined;
 });

@@ -172,8 +172,10 @@ class Round {
 
   constructor(private readonly chats: string[]) {}
 
-  private fail(why: string, { seen, refused, output }: Flujo): never {
-    throw new Error([why, ...this.story, `refused ${[...refused]}`, talkOf(seen), output().slice(-6_000)].join('\n'));
+  private fail(why: string, ...flujos: Flujo[]): never {
+    throw new Error([why, ...this.story, ...flujos.flatMap(({ child, seen, refused, output }) => [
+      `FLUJO ${child.pid} refused ${[...refused]}`, talkOf(seen), output().slice(-6_000),
+    ])].join('\n'));
   }
 
   /** The person looks where it should have happened and says what they see. Where that FLUJO says that another one works on it, they answer there. */
@@ -229,7 +231,7 @@ class Round {
       for (const flujo of flujos) if (flujo.failed || flujo.child.exitCode !== null) this.fail(`FLUJO ended by itself: ${flujo.failed}`, flujo);
       if (isAfterATool && end === Infinity && await done() > before) end = Date.now() + Math.random() * 120;
       if (Date.now() >= end || flujos.every((flujo) => this.isDone(flujo))) return true;
-      if (Date.now() > stuckAt) this.fail('Nothing goes on any more', flujos[0]);
+      if (Date.now() > stuckAt) this.fail('Nothing goes on any more', ...flujos);
       if (atOnce === 1) this.look(flujos[0]);
       await this.answer(flujos);
       return false;

@@ -179,8 +179,10 @@ export function dropAnsweredInputs(state: SharedState): SharedState[] {
   return stale;
 }
 
+/** Another FLUJO with the same data sees by the time of the run that its copy of the chat is outdated. */
 async function save(state: SharedState): Promise<void> {
   state.updatedAt = Date.now();
+  if (state.recovery) state.recovery.updatedAt = state.updatedAt;
   await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
 }
 
