@@ -258,6 +258,17 @@ function handlesOf(height: number): NodeHandle[] {
   ]);
 }
 
+/** The same map with the lines at the edges of the cards as high as they were drawn. */
+export function withHeights(graph: MapGraph, heights: ReadonlyMap<string, number>): MapGraph {
+  return {
+    ...graph,
+    nodes: graph.nodes.map(node => {
+      const height = heights.get(node.id);
+      return height && node.handles ? { ...node, initialHeight: height, handles: handlesOf(height) } : node;
+    }),
+  };
+}
+
 /** Whether a straight line between two agents would run behind another one. */
 function hidesBehind(agents: Node[], { position: from }: Node, { position: to }: Node): boolean {
   if (from.y !== to.y && from.x !== to.x) return false;

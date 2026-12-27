@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 import {
   buildStepsMap,
+  withHeights,
   buildSimpleMap,
   type MapPackageData,
   type MapAgentData,
@@ -192,6 +193,15 @@ describe('simple Automation Playground graph', () => {
       expect([node.initialWidth, node.initialHeight]).toEqual([expect.any(Number), expect.any(Number)]);
       expect(node.handles).toBeDefined();
     }
+  });
+
+  test('puts the lines at the edges a card really has', () => {
+    const planned = buildSimpleMap(automationMap([entry('one'), entry('two')]), undefined);
+    const { nodes } = withHeights(planned, new Map([['simple-flow:one', 300]]));
+    const card = (id: string) => nodes.find(node => node.id === id)!;
+    expect(card('simple-flow:one').handles).toContainEqual(expect.objectContaining({ id: 'relation-out-bottom', y: 300 }));
+    expect(card('simple-flow:one').handles).toContainEqual(expect.objectContaining({ id: 'relation-in-left', y: 150 }));
+    expect(card('simple-flow:two')).toBe(planned.nodes.find(node => node.id === 'simple-flow:two'));
   });
 
   test('groups workspace, single-package, and multi-package Flows into stable non-overlapping grids', () => {
