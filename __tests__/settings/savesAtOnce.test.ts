@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
 import type { ShownValues, ValuesChangedMeanwhile } from '@/shared/types/storage/globalValues';
-import type { Settings } from '@/shared/types/storage';
+import { StorageKey, type Settings } from '@/shared/types/storage';
 
 jest.mock('@/utils/encryption/secure', () => ({
   ...jest.requireActual('@/utils/encryption/secure'),
@@ -124,5 +124,37 @@ describe('settings', () => {
     await save(start, { ...start, ...chosen });
     await save(start, start);
     expect(await saved()).toEqual({ ...start, ...chosen });
+  });
+
+  it('keeps settings changed at the same time by two FLUJO processes', async () => {
+    const host = globalThis as typeof globalThis & { __flujoWriteChainsV1?: Map<string, Promise<unknown>> };
+    const separateBackend = async () => {
+      delete host.__flujoWriteChainsV1;
+      let backend!: typeof import('@/utils/storage/backend');
+      await jest.isolateModulesAsync(async () => { backend = await import('@/utils/storage/backend'); });
+      return backend;
+    };
+    const first = await separateBackend();
+    const second = await separateBackend();
+    await first.saveItem(StorageKey.SPEECH_SETTINGS, start);
+
+    let reads = 0;
+    let release!: () => void;
+    let timer: NodeJS.Timeout;
+    const sameStartingPoint = new Promise<void>(resolve => {
+      release = resolve;
+      timer = setTimeout(resolve, 100);
+    });
+    const change = (backend: typeof first, name: string) => backend.inItemTurn(StorageKey.SPEECH_SETTINGS, async saveNow => {
+      const current = await backend.loadItem<Settings>(StorageKey.SPEECH_SETTINGS, start);
+      reads += 1;
+      if (reads === 2) release();
+      await sameStartingPoint;
+      await saveNow({ ...current, [name]: true });
+    });
+
+    await Promise.all([change(first, 'fromFirst'), change(second, 'fromSecond')]);
+    clearTimeout(timer!);
+    expect(await first.loadItem(StorageKey.SPEECH_SETTINGS, start)).toEqual({ ...start, fromFirst: true, fromSecond: true });
   });
 });

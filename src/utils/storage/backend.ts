@@ -560,7 +560,9 @@ export async function inItemTurn<R>(
     tellStoredChange(key, undefined, saved);
     log.verbose(`Successfully saved item to: ${filePath}`);
   };
-  return withWorkspaceMutation(async () => {
+  const { withWorkspaceRuntimeLock } = await import('@/backend/services/enduringAgents/runtimeLock');
+  const lockName = `stored-${createHash('sha256').update(key).digest('hex').slice(0, 40)}`;
+  return withWorkspaceRuntimeLock(lockName, () => withWorkspaceMutation(async () => {
     try {
       // Keyed per workspace (#406): the same StorageKey in two workspaces is two different files.
       return await oneAfterTheOther(writeChains, workspaceCacheKey('item', key), () => task(save));
@@ -568,7 +570,7 @@ export async function inItemTurn<R>(
       log.error(`Error saving item with key "${key}" to ${filePath}:`, error);
       throw error;
     }
-  });
+  }));
 }
 
 /** Authoritative ordinary-backup read: absent files are empty; interrupted or corrupt files fail. */
