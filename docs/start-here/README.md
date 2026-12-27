@@ -1,31 +1,23 @@
-# Start with something useful
+# Start with one useful answer
 
-FLUJO runs on your computer. Connect an AI, give it the tools it needs, and turn a question into useful work you can inspect and reuse.
+Install FLUJO, type what you need and read the reply. That is enough for the first day. You can add structure after you know the answer is useful.
 
-Start with a Website Builder you can reuse for different projects. Our example gives it a coffee-workshop brief, opens the page it builds, and improves the draft in the same conversation.
+1. **[Install and open FLUJO](install.md).**
+2. **[Type your first message](../getting-started/README.md).** If no AI can answer yet, your message stays while you choose ChatGPT, Claude, Google, a key, a free service or an AI on this computer.
+3. **Read the answer and check it.** An answer on screen is the first success. A saved connection or a spinner is not.
 
-1. **[Install and open FLUJO](install.md).** Choose the setup that fits your computer.
-2. **[Create your Website Builder](../journeys/website-builder.md).** Test an AI connection, install file and terminal tools from GitHub, and save a reusable agent.
-3. **[Build, review and improve the site](../journeys/website-builder.md#4-give-it-a-website-brief).** Give the agent a brief in chat, then check its local preview and phone-width layout.
+![A new chat on the Start page](../../githubpages/assets/screens/start.png)
 
-Want a smaller first step? [Get one successful AI-only reply](../getting-started/README.md) before adding a tool.
+## What to do next
 
-More examples: [a coffee-reading helper](../journeys/first-agent.md) turns a public guide into a checklist; [Maya](../journeys/persona.md), an experimental Persona, carries workshop planning through three compressed demonstration sessions.
-
-## Choose your next step
-
-| You want to… | Open… |
+| What you get | Guide |
 | --- | --- |
-| See what FLUJO can do | [Useful capabilities and their limits](capabilities.md) |
-| Decide whether it fits your work | [Compare working styles](compare.md) |
-| Connect a model or fix a failed run | [Everyday use](using-flujo.md) |
-| Understand data, provider charges and settings | [Privacy and costs](privacy.md) |
-| Get a newer version, or go back to the one before | [Newer versions of FLUJO](new-versions.md) |
-| Use FLUJO on your phone and get messages there | [FLUJO on your phone](../features/phone.md) |
-| Run in Docker or on another machine | [Docker](docker.md) · [Network access](network.md) |
-| Work behind a company proxy | [Proxies and certificates](proxy.md) |
-| Build on FLUJO or contribute | [Developer and project links](developers.md) |
+| A way of working you can use again | [Make your first agent](../journeys/first-agent.md) |
+| An AI that can read files, search or use a service | [Connect an app](../features/mcp/overview.md) |
+| Work that starts by itself | [Add an automation](using-flujo.md#let-work-start-by-itself) |
+| Work or an AI on another computer | [Link a second computer](../features/fleet.md) |
+| A clear return after several days away | [See what finished and what needs you](using-flujo.md#come-back-after-several-days) |
 
-The software is MIT licensed. Model providers and connected services have their own accounts, charges and data policies. Personas are experimental; scheduled work needs a running FLUJO server and may need your attention.
+More: [what FLUJO can do](capabilities.md), [privacy and costs](privacy.md), [several people](../guides/multi-user.md), [newer versions](new-versions.md), [troubleshooting](using-flujo.md#when-something-does-not-work), and [developer addresses](developers.md).
 
-[Website](https://flujo.com.co/) · [Guided walkthrough](https://flujo.com.co/film/) · [Documentation index](../README.md)
+The FLUJO server must be running for chats and automations to work. Questions wait for you. Work that can safely continue goes on after a restart; when nobody can know whether an action already happened, FLUJO asks you.

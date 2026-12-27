@@ -1,24 +1,28 @@
-# Flujo Documentation
+# FLUJO guides
 
-Start with [installation](./start-here/install.md), then [create a reusable Website Builder](./journeys/website-builder.md) and give it a real site brief in chat. For a smaller first step, try [one successful AI-only conversation](./getting-started/README.md). The guides below explain supported workflows and the limits of experimental features.
+Start with the smallest useful result: [install FLUJO, type one message and get a reply](getting-started/README.md). You do not need to make an agent first.
 
-## Documentation Structure
+Then grow the same work in this order:
 
-The documentation is organized into the following sections:
+1. [Make an agent](journeys/first-agent.md) when you want to use a good way of working again.
+2. [Connect an app](features/mcp/overview.md) when the AI needs to read, write, search or call another service.
+3. [Add an automation](start-here/using-flujo.md#let-work-start-by-itself) when the work should start at a time or after an event.
+4. [Link a second computer](features/fleet.md) when work or an AI should run somewhere else.
+5. [Come back after several days](start-here/using-flujo.md#come-back-after-several-days) and see what finished, what changed and what needs you.
 
-- **[Getting Started](./getting-started/README.md)**: Quick start guides and installation instructions
-- **[Start here](./start-here/README.md)**: Website Builder, additional examples, setup choices and everyday help
-- **[Features](./features/README.md)**: Detailed documentation for Flujo's features
-- **[Static node guide](./features/flows/static-node.md)**: Authoring deterministic conversation injection and synthetic tool exchanges
-- **[Architecture](./architecture/README.md)**: Technical architecture and design documentation, including [Static node re-entry semantics](./architecture/static-node-reentry-semantics.md)
-- **[Contributing](./contributing/README.md)**: Guidelines for contributing to Flujo
-- **[API Reference](./api-reference/README.md)**: API documentation for developers
-- **[Project status](./project-status.md)**: Capability maturity, release channels, and acceptance evidence
+![The Start page, where a new chat begins with one message box](../githubpages/assets/screens/start.png)
 
-## About Flujo
+## Find the right page
 
-Flujo is an AI-powered workflow automation platform that helps you create, manage, and execute complex workflows with ease. It provides a visual interface for designing workflows and integrates with various AI models and external services through the Model Context Protocol (MCP).
+- [Install and update](start-here/install.md)
+- [Everyday use and recovery](start-here/using-flujo.md)
+- [Privacy and costs](start-here/privacy.md)
+- [Several people on one FLUJO](guides/multi-user.md)
+- [Use FLUJO from another program](start-here/developers.md)
+- [What works today](project-status.md)
+- [Troubleshooting](start-here/using-flujo.md#when-something-does-not-work)
+- [Developer reference](api-reference/README.md)
+- [Engineering, operations and release evidence](engineering/README.md)
+- [Contributing](contributing/README.md)
 
-## Contributing to Documentation
-
-We welcome contributions to the Flujo documentation. Please see the [Documentation Guidelines](./contributing/documentation-guidelines.md) for more information on how to contribute.
+FLUJO is a local-first AI workspace. Cloud AIs and connected apps receive what you send them. The software is MIT licensed; providers and services have their own accounts, charges and data rules.

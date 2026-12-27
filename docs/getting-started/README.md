@@ -1,71 +1,43 @@
-# Your first successful conversation
+# Your first reply
 
-FLUJO runs on your computer and connects AI models to agents and optional tools. Start with one model and one plain conversation. Add apps, workflows, and scheduled work after that succeeds.
+You get one useful answer. Install FLUJO, type a message and you are done. You do not need an agent, an app or a terminal sign-in first.
 
-## Install and open FLUJO
+## 1. Install and open FLUJO
 
-Use Node.js **22.23.4+ within 22.x, or 24.22.1+ within 24.x** for npm/source installations, matching the [canonical runtime guard](../operations/windows-native-runtime-profile.md). Cloud providers require credentials or a supported subscription login; local inference requires a running Ollama instance and a downloaded model.
+The [desktop app](../start-here/desktop.md) gives you its own window. The [Windows setup](../start-here/windows.md), [npm package](../start-here/npm.md), [Linux or macOS setup](../start-here/unix.md), [Docker](../start-here/docker.md) and [source copy](../start-here/source.md) open FLUJO in a browser.
 
-| Installation | What you receive | By hand to a newer version |
-| --- | --- | --- |
-| `npx flujo-ai@latest` | Latest published npm release | Run the updated package; retain the FLUJO data directory |
-| Windows release installer | Bootstrapper from the selected GitHub release; check its release notes and channel | Use an installer for the intended release |
-| Shell installer or source checkout | Development branch by default; may contain unreleased changes | Review changes and use a clean, fast-forward update |
-| Docker Compose from a checkout | That checkout's source, compiled locally | `git pull --ff-only` then `docker compose up --build` |
-
-FLUJO says when there is a newer version and, except in Docker, [renews itself with one click](../start-here/new-versions.md).
-
-For a published package, run:
+For the published npm package:
 
 ```sh
 npx flujo-ai@latest
 ```
 
-Open [FLUJO on localhost](http://localhost:4200). Keep the terminal/server running. If the port is already in use, return to the existing instance instead of launching another copy. See the [main installation instructions](../../README.md#-getting-started) for source builds, Docker, corporate proxies, certificates, and uninstall behavior.
+Open [localhost:4200](http://localhost:4200) and keep FLUJO running.
 
-Use **Workspaces → Create workspace** for separate projects. Workspace separation is organization within a single-user installation, not multi-user authorization.
+![The real Start page after FLUJO opens](../../githubpages/assets/screens/start.png)
 
-## Connect and test one AI
+## 2. Type the first message
 
-1. Write your first message and send it. **Who should answer?** opens below it with the ways to connect an AI, and the message goes out by itself as soon as one is connected. The same ways are under **AI models → Add an AI**; **Another provider or address** takes any other service.
-2. Choose **ChatGPT** and sign in on OpenAI's page, **I don’t pay for an AI**, **Claude** with the sign-in of Claude Code, **With a key**, or **An AI that runs here**. The last one leads you to Ollama and offers to load an AI that fits your computer.
-3. A saved connection is not proof that its credentials or quota work.
-4. Open the AI's **⋯** menu and choose **Test it**. Read the error if it fails. A cloud-model test may use quota or incur the provider's normal charge.
-5. If a key is incorrect, open **Sign-in and technical details**, replace the key, choose **Save the connection**, and test again. Check endpoint/model access and available allowance before proceeding.
+Write something small that you can judge, such as:
 
-The [model connection guide](../features/models/connecting.md) covers credentials and runtime setup. Never paste an API key into a chat message or public issue.
+> Give me three questions to ask before I plan a family trip.
 
-## Create an agent and get an answer
+Press **Send**. If this FLUJO has no AI yet, **Who should answer?** opens without losing your message.
 
-1. Open **Agents → New agent** and choose **Start with an empty agent**.
-2. In **What should it do?**, enter `Answer the user's question clearly.`
-3. Under **AI model**, check that the model you tested is chosen.
-4. Choose **Untitled agent** at the top and enter the name `My first assistant`. Everything saves by itself.
-5. Choose **Try it**. A chat with the agent opens beside its steps. To talk to it again later, use **Chat** in the list of agents, or **Chats → New**.
-6. Send `Reply with one sentence explaining what you can help me with.`
+- **ChatGPT** opens OpenAI's sign-in page. No terminal command is needed.
+- **Claude** uses a Claude plan already signed in on this computer, or leads you through its sign-in.
+- **Google Antigravity** uses Google's sign-in through its official program.
+- **With a key** connects a provider key.
+- **I don’t pay for an AI** and **An AI that runs here** show choices that need no paid plan.
 
-Success means an actual assistant reply appears and the run completes. A saved agent, empty message, spinner, or error does not count. The longer tutorial is optional: open **Help → Tour → Start Stage 1** when you are ready to add web tools. Paused tutorials can be resumed there; a saved active tutorial resumes after a reload.
+FLUJO sends the saved message as soon as the connection is ready.
 
-## Recover from a failed first run
+## 3. Read the answer
 
-| Symptom | Next step |
-| --- | --- |
-| No model / missing model binding | Open the agent, choose its AI step and choose an existing one under **AI model** |
-| Authentication or permission error | Edit and test the connection; verify key/login and model access |
-| Quota or rate limit error | Check provider allowance; retry when available |
-| Ollama unreachable | Start Ollama on the computer FLUJO runs on. For FLUJO in Docker see [Docker](../start-here/docker.md#an-ai-that-runs-on-this-computer) |
-| CLI/runtime missing | Follow the server OS installation guidance; restart the runtime if PATH changed |
-| App/tool failure | Return to an AI-only agent, then try the tool on the page **Apps** |
-| Workspace initializing | Allow migration to finish; retain data and inspect errors rather than deleting it |
+Success is an answer you can read, not merely a saved AI. Check that it answers the question you asked. Open **Details** when you want to see the steps, apps, files or requests behind it.
 
-## Add a tool after chat works
+![A chat with its answer and Details beside it](../../githubpages/assets/screens/chat.png)
 
-Open **Apps → Add an app**. Say what you need or paste an address, a GitHub link or a command, review what it starts and which keys it needs, and try a harmless tool. Add only tools the agent needs. Enable tool approvals for actions you want to review. Local shell/filesystem tools run with the FLUJO process's permissions; they are not a security sandbox.
+If it does not answer, open **AI models**, use the AI's menu and choose **Test it**. A sign-in, allowance, address or local AI can need attention. Your message remains in the chat.
 
-Data is stored locally, but cloud models and remote tools receive the content needed for your requests. Choose a password for your workspace and what FLUJO may send in **Settings**. Keep **Who can open FLUJO** on **This computer only** unless you deliberately configure authentication and network controls.
-
-## Hand a big job to a team
-
-For a job with several parts, type `/ultrateam` and the job in a chat. The agent sets up a team: a lead who splits the job, builders who each do a part, and one reviewer who checks every part and the whole. A card above the message box shows the team at work, and the final answer comes back into the chat. See [Ultrateam](../features/ultrateam.md).
-
-Next: [run and debug an agent](../features/flows/running-flows.md), [connect apps](../features/mcp/overview.md), or [check feature maturity](../project-status.md).
+Next: [make an agent](../journeys/first-agent.md), [connect an app](../features/mcp/overview.md), or learn [everyday use and recovery](../start-here/using-flujo.md).
