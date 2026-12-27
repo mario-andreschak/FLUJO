@@ -120,6 +120,17 @@ test('preserves the browser installer exit code and emits a retryable structured
   assert.doesNotMatch(diagnostic, /npm run install/);
 });
 
+test('waits for another installer as long as that one needs', () => {
+  const ends = [
+    { status: 1, stdout: 'Failed to install browsers\nError: \n║ An active lockfile is found at: ║' },
+    { status: 0, stdout: '' },
+  ];
+  const result = runBrowserInstall({ env: {}, spawn: () => ends.shift(), stderr: { write: () => {} } });
+
+  assert.equal(result.ok, true);
+  assert.equal(ends.length, 0);
+});
+
 test('dependency installation can defer only managed Chromium provisioning', () => {
   const result = runBrowserInstall({
     env: { FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: '1' },

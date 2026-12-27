@@ -1,6 +1,9 @@
 # A migration lock is taken without replacing a lock whose owner is still being published
 
-The final lock directory is created exclusively. A missing owner is work in progress until the directory is old enough to reclaim, and reclaim removes only the same empty directory.
+The lock folder is made by one FLUJO alone, which writes its name into it at once. A
+folder without a name is one of a FLUJO that is just starting, until it is older than
+any start needs for that. Then it was left by one that ended in between, also when a
+cut or empty file lies in it, and the next start takes it away.
 
 Enforced by:
 - `__tests__/backend/marksOfEndedProcesses.test.ts`

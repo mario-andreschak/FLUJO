@@ -67,6 +67,32 @@ it('does not clear an expired item while it is being brought back', async () => 
   expect(disposedWhileRestoring).toBe(0);
 });
 
+it('brings a package back whole in the moment in which its time ends', async () => {
+  const now = Date.now();
+  const parent = await put('parent', now - TRASH_RETENTION_MS + 60_000);
+  await put('child', now - TRASH_RETENTION_MS - 1, parent.id);
+  await clearExpiredTrash();
+  expect(mockDispose).not.toHaveBeenCalled();
+  const restored: string[] = [];
+  const clearing: Promise<void>[] = [];
+  await restoreTrashItem(parent.id, async ({ secret }: { secret: string }) => {
+    clearing.push(clearExpiredTrash({ now: now + 120_000 }));
+    await new Promise(resolve => setImmediate(resolve));
+    restored.push(secret);
+  });
+  await Promise.all(clearing);
+  expect(restored).toEqual(['child', 'parent']);
+  expect(mockDispose).not.toHaveBeenCalled();
+});
+
+it('clears a package with everything in it', async () => {
+  const parent = await put('parent');
+  await put('child', Date.now(), parent.id);
+  await clearExpiredTrash({ now: Date.now() + TRASH_RETENTION_MS + 1 });
+  expect(mockDispose).toHaveBeenCalledTimes(2);
+  expect(store.size).toBe(0);
+});
+
 it('keeps an item whose restore failed', async () => {
   const { id } = await put('one');
   await expect(restoreTrashItem(id, async () => { throw new Error('disk'); })).rejects.toThrow('disk');

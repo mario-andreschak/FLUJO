@@ -240,23 +240,13 @@ async function lockOwner(): Promise<{ pid: number } & Partial<RuntimeProcessIden
   try { return { ...JSON.parse(text.slice(text.indexOf('\n'))) as RuntimeProcessIdentity, pid }; } catch { return { pid }; }
 }
 
-async function reclaimUnpublishedLock(): Promise<boolean> {
-  const before = await lstatOptional(lockPath());
-  if (!before || Date.now() - before.mtimeMs < LOCK_WAIT_MS || await lockOwner()) return false;
-  const after = await lstatOptional(lockPath());
-  if (
-    !after
-    || after.dev !== before.dev
-    || after.ino !== before.ino
-    || Date.now() - after.mtimeMs < LOCK_WAIT_MS
-  ) return false;
-  try {
-    await fs.rmdir(lockPath());
-    return true;
-  } catch (error) {
-    if (['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
-    throw error;
-  }
+/** Whoever makes the folder writes its name into it at once. One without a readable name after this long was left in between. */
+async function takeAwayNamelessLock(): Promise<boolean> {
+  const lock = await lstatOptional(lockPath());
+  if (!lock || Math.abs(Date.now() - lock.mtimeMs) < LOCK_WAIT_MS || await lockOwner()) return false;
+  if ((await lstatOptional(lockPath()))?.mtimeMs !== lock.mtimeMs) return false;
+  await fs.rm(lockPath(), { recursive: true, force: true });
+  return true;
 }
 
 async function acquireLock(): Promise<() => Promise<void>> {
@@ -273,7 +263,7 @@ async function acquireLock(): Promise<() => Promise<void>> {
         await fs.rm(lockPath(), { recursive: true, force: true });
         continue;
       }
-      if (!owner && await reclaimUnpublishedLock()) continue;
+      if (!owner && await takeAwayNamelessLock()) continue;
       if (Date.now() >= deadline) {
         throw new WorkspaceMigrationLockedError('Another FLUJO process is moving the workspace folders.');
       }

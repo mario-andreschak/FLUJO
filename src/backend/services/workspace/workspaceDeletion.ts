@@ -43,8 +43,8 @@ async function quietly(what: string, task: () => unknown): Promise<void> {
   }
 }
 
-/** Work that does not stop ends by itself behind an "Undo" or a deletion for good, which wait no longer than this. */
-const CHATS_COME_TO_REST_MS = 30_000;
+/** What never ends, such as the start of an app that does not answer, holds up neither an "Undo" nor a deletion for good. */
+const endedOrLate = (work: Promise<unknown>) => Promise.race([work, sleep(30_000, undefined, { ref: false })]);
 
 /** Every page that is open in this workspace looks again, and learns whether the workspace is there. */
 const tellItsPages = () => CHANGE_TOPICS.forEach(topic => tellChange(topic));
@@ -75,7 +75,7 @@ async function layToRest(workspace: string): Promise<void> {
   await quietly('Stopping the chats of a deleted workspace', async () => {
     const chats = await openConversationIndex();
     await deleteConversations([...chats.ids()].filter(hasRunHere), 'with-owner-rules', 'helpers-too');
-    await Promise.race([deletedChatsMoved(), sleep(CHATS_COME_TO_REST_MS, undefined, { ref: false })]);
+    await endedOrLate(deletedChatsMoved());
   });
   await Promise.all([
     quietly('Stopping the backups of a deleted workspace', stopBackups),
@@ -142,6 +142,10 @@ export function deleteWorkspaceForGood(workspace: string): Promise<boolean> {
 }
 
 async function remove(workspace: string): Promise<void> {
+  await quietly('Waiting for the start of a deleted workspace', async () => {
+    const { workspaceStartsEnded } = await import('@/backend/init');
+    await endedOrLate(workspaceStartsEnded(workspace));
+  });
   await quietly(`Removing the folder of the deleted workspace "${workspace}" (it is tried again every hour)`, async () => {
     await runWithWorkspace(workspace, () => withoutEarlierFiles(() => removeWorkspace(workspace)));
     await quietly('Removing the copies of its key file', () => forgetKeyFileCopies(workspace));

@@ -141,6 +141,35 @@ it('can be deleted for good, and a new one of the same name begins empty', async
   await expect(fs.access(folder('userdata', 'note.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('goes for good only when nothing starts in it any more, so nothing of it is left', async () => {
+  const { getSchedulerService } = flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler');
+  const order: string[] = [];
+  let goOn = () => {};
+  const held = new Promise<void>(resolve => { goOn = resolve; });
+  await remove();
+  await atRest();
+  const start = jest.spyOn(workspaces().runWithWorkspace(side, getSchedulerService), 'start').mockImplementation(async () => {
+    await held;
+    await fs.mkdir(folder('db', 'written-late'), { recursive: true });
+    order.push('the start has ended');
+  });
+  await bringBack();
+  await waitUntil(() => start.mock.calls.length > 0, { waitingFor: 'the workspace to start again' });
+  await remove();
+  const { rm } = fs;
+  const removing = jest.spyOn(fs, 'rm').mockImplementation((target, options) => {
+    if (path.basename(path.dirname(String(target))) === side) order.push('its folder goes');
+    return rm(target, options);
+  });
+  const removed = removeForGood();
+  await waitUntil(async () => (await listed()).length === 0, { waitingFor: 'the workspace to leave the list' });
+  goOn();
+  expect(await removed).toEqual({ status: 200, body: { ok: true } });
+  removing.mockRestore();
+  expect([...new Set(order)]).toEqual(['the start has ended', 'its folder goes']);
+  await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 it('goes by itself once its time is over, and not before', async () => {
   await remove();
   const [{ expiresAt }] = await listed();
@@ -262,6 +291,26 @@ it('goes for good at once although a chat in it never comes to rest', async () =
   letGo.resolve();
   pauses.mockRestore();
   moving.mockRestore();
+});
+
+it('does not come back with something that waited for room on the disk when it was deleted for good', async () => {
+  const { allWaitingSaves, saveUntilStored } = flujo.part<typeof import('@/utils/durableSave')>('utils/durableSave');
+  let isFull = true;
+  const late = folder('db', 'late', 'words.json');
+  const saved = workspaces().runWithWorkspace(side, () => saveUntilStored(async () => {
+    if (isFull) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+    await fs.mkdir(path.dirname(late), { recursive: true });
+    await fs.writeFile(late, 'late');
+  }, { kind: 'chat', id: 'late' }));
+  const ended = expect(saved).rejects.toThrow('removed for good');
+  const waits = () => allWaitingSaves().some(({ id }) => id === 'late');
+  await waitUntil(waits, { waitingFor: 'the disk to be full' });
+  await remove();
+  expect((await removeForGood()).status).toBe(200);
+  isFull = false;
+  await ended;
+  expect(waits()).toBe(false);
+  await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 it('starts none of its automations until it is back', async () => {

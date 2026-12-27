@@ -46,10 +46,12 @@ function inTrashTurn<T>(id: string, task: () => Promise<T>): Promise<T> {
   return runInWriteChain(`trash-turn/${id}`, task);
 }
 
-async function dispose(item: StoredTrashItem): Promise<void> {
+async function disposeWithMembers(item: StoredTrashItem): Promise<void> {
   const { discardExpiredTrashPayload } = await import('./expiration');
-  await discardExpiredTrashPayload(item);
-  await deleteCollectionItem(StorageKey.TRASH, item.id);
+  for (const member of await withTrashMembers(item)) {
+    await discardExpiredTrashPayload(member);
+    await deleteCollectionItem(StorageKey.TRASH, member.id);
+  }
 }
 
 /** Everything that can still be brought back, newest first. For whatever runs while a deleted thing comes back or goes for good. */
@@ -61,13 +63,15 @@ export async function readTrashItems<T = unknown>(
     .sort((left, right) => right.deletedAt - left.deletedAt);
 }
 
-/** Deletes what has been in the trash for its whole time. */
+/** Deletes what has been in the trash for its whole time. Members of an entry go with it. */
 export async function clearExpiredTrash({ now = Date.now() }: TrashOptions = {}): Promise<void> {
-  for (const item of await listCollectionItems<StoredTrashItem>(StorageKey.TRASH)) {
-    if (item.expiresAt > now) continue;
+  const items = await listCollectionItems<StoredTrashItem>(StorageKey.TRASH);
+  const ids = new Set(items.map(({ id }) => id));
+  for (const item of items) {
+    if (item.expiresAt > now || (item.parentId && ids.has(item.parentId))) continue;
     await inTrashTurn(item.id, async () => {
       const current = await loadTrashItem(item.id);
-      if (current && current.expiresAt <= now) await dispose(current);
+      if (current && current.expiresAt <= now) await disposeWithMembers(current);
     }).catch(error => log.warn(`Could not clear ${item.kind} ${item.itemId} out of the trash yet:`, error));
   }
 }
@@ -112,17 +116,20 @@ export function deleteTrashItemForGood(id: string): Promise<boolean> {
   return inTrashTurn(id, async () => {
     const item = await loadTrashItem(id);
     if (!item) return false;
-    for (const member of await withTrashMembers(item)) await dispose(member);
+    await disposeWithMembers(item);
     return true;
   });
 }
 
 const KINDS_WITH_MEMBERS = new Set(['package', 'outside-agent']);
 
-/** Everything that was deleted with an entry, for example the agents of a package, and then the entry itself. */
+/**
+ * Everything that was deleted with an entry, for example the agents of a package, and then the entry itself. Members
+ * were deleted a moment before it, so their time is over a moment earlier: they still count for as long as it does.
+ */
 export async function withTrashMembers<T>(item: StoredTrashItem<T>): Promise<StoredTrashItem<T>[]> {
   if (!KINDS_WITH_MEMBERS.has(item.kind)) return [item];
-  return [...(await readTrashItems<T>()).filter(({ parentId }) => parentId === item.id), item];
+  return [...(await readTrashItems<T>({ now: 0 })).filter(({ parentId }) => parentId === item.id), item];
 }
 
 /**

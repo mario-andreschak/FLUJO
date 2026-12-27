@@ -38,7 +38,7 @@ const CODES_OF: Partial<Record<TranslationKey, readonly string[]>> = {
   'validation.bothWays': ['human-line-both-ways'],
   'validation.sameAfterAnswers': ['human-continue-without-route'],
   'validation.personUnfinished': [
-    'human-missing-prompt', 'human-invalid-timeout', 'human-invalid-review', 'human-missing-fields', 'human-too-many-fields', 'human-invalid-field',
+    'human-missing-prompt', 'human-invalid-timeout', 'human-invalid-review', 'human-missing-fields', 'human-invalid-field',
   ],
   'validation.fixedEmpty': ['static-no-entries'],
   'validation.fixedUnfinished': ['static-human-gate-text', 'static-toolcall-missing-name', 'static-toolcall-invalid-json', 'static-real-toolcall-missing-server', 'model-decision-invalid'],

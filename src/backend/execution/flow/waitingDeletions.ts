@@ -70,11 +70,10 @@ export async function isWaitingForTrash(id: string): Promise<boolean> {
   return false;
 }
 
-const write = (deletedAt: number, deletion: WaitingDeletion) => runInWriteChain(`conversation-trash/${deletedAt}`, async () => {
+const write = (file: string, deletion: WaitingDeletion) => runInWriteChain(file, async () => {
   const ids = [...deletion.waiting];
-  const file = fileOf(deletedAt);
   if (ids.length) {
-    await fs.mkdir(conversationTrashDir(), { recursive: true });
+    await fs.mkdir(path.dirname(file), { recursive: true });
     await writeFileAtomic(file, JSON.stringify({ ids, by: deletion.by }));
   } else await retryTransientFileOperation(() => fs.rm(file, { force: true }), { label: 'chat-deletion-done' });
   deletion.saved = new Set(ids);
@@ -82,8 +81,9 @@ const write = (deletedAt: number, deletion: WaitingDeletion) => runInWriteChain(
 
 /** A disk that takes no file keeps no chat from being deleted or brought back at once. The file follows when there is room. */
 async function save(deletedAt: number, deletion: WaitingDeletion): Promise<void> {
-  await write(deletedAt, deletion).catch(error => {
-    deletion.storing ??= saveUntilStored(() => write(deletedAt, deletion), { kind: 'chat', id: String(deletedAt), afterFailure: error })
+  const file = fileOf(deletedAt);
+  await write(file, deletion).catch(error => {
+    deletion.storing ??= saveUntilStored(() => write(file, deletion), { kind: 'chat', id: String(deletedAt), afterFailure: error })
       .catch(refused => log.warn('Could not save which chats were deleted.', refused))
       .finally(() => { deletion.storing = undefined; });
   });

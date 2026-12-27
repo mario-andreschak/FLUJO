@@ -81,11 +81,17 @@ it('keeps the same workspace migration lock directory while its owner mark is st
   expect(sameDirectory).toBe(true);
 });
 
-it('reclaims an empty workspace migration lock after its publisher ended', async () => {
+it.each([
+  ['before it wrote its name', undefined, -60_000],
+  ['while it wrote its name', '', -60_000],
+  ['with the power, so its name is only zeros', '\0\0\0\0', -60_000],
+  ['before the clock was set back', undefined, 3_600_000],
+])('opens the workspace folders although a start ended %s', async (_when, name, age) => {
   const lock = path.join(getWorkspacesDir(), '.workspace-layout.lock');
   await fs.mkdir(lock, { recursive: true });
-  const longAgo = new Date(Date.now() - 60_000);
-  await fs.utimes(lock, longAgo, longAgo);
+  if (name !== undefined) await fs.writeFile(path.join(lock, 'pid'), name);
+  const then = new Date(Date.now() + age);
+  await fs.utimes(lock, then, then);
 
   _resetWorkspaceMigrationState();
   await migrateWorkspaceLayout();

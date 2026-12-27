@@ -1,5 +1,5 @@
 /** Long work gives others a turn, however much of it runs at once. */
-import { inShortTurns, inTurn, shortTurn } from '@/utils/shortTurn';
+import { inShortTurns, inTurn, shortTurn, sortInShortTurns } from '@/utils/shortTurn';
 
 /** Only the work itself makes this clock go on. On a real one, other programs on a busy computer count as long work. */
 let clock = 0;
@@ -31,6 +31,16 @@ it('goes through a long list in short turns', async () => {
   const list = Array.from({ length: 5_000 }, (_, index) => index);
   const pause = await longestPause(() => inShortTurns(list, (item, index) => { busy(0.02); seen.push(item + index); }));
   expect(seen).toEqual(list.map(index => index * 2));
+  expect(pause).toBeLessThan(20);
+});
+
+it('sorts a long list in short turns', async () => {
+  const list = Array.from({ length: 5_000 }, (_item, index) => (index * 7919) % 5_000);
+  let sorted: number[] = [];
+  const pause = await longestPause(async () => {
+    sorted = await sortInShortTurns(list, (left, right) => { busy(0.002); return left - right; });
+  });
+  expect(sorted).toEqual(Array.from({ length: 5_000 }, (_item, index) => index));
   expect(pause).toBeLessThan(20);
 });
 
