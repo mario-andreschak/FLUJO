@@ -50,16 +50,18 @@ describe('handleStatelessMcpRequest', () => {
       working.resolve(signal);
       return new Promise(() => undefined);
     });
-    const response = await handleStatelessMcpRequest(server, new Request('http://localhost/mcp-flows', {
+    const { body, headers } = await handleStatelessMcpRequest(server, new Request('http://localhost/mcp-flows', {
       method: 'POST',
       headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'slow' } }),
     }));
     const signal = await working.promise;
+    const reader = body!.getReader();
 
-    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    expect(headers.get('content-type')).toContain('text/event-stream');
+    expect((await reader.read()).value).toHaveProperty('length');
     expect(signal.aborted).toBe(false);
-    await response.body?.cancel();
+    await reader.cancel();
     expect(signal.aborted).toBe(true);
   });
 
