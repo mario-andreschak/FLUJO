@@ -32,18 +32,9 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 const writeRunResource = jest.fn();
 jest.mock('@/backend/services/runResources', () => ({ writeRunResource: (...args: unknown[]) => writeRunResource(...args) }));
 jest.mock('node:fs/promises', () => ({ ...jest.requireActual<object>('node:fs/promises'), mkdir: jest.fn(async () => undefined) }));
-const runs = { ended: jest.fn(), recorded: jest.fn() };
+const runs = { ended: jest.fn() };
 jest.mock('@/backend/services/ultrateam/testPrograms', () => ({
   programsOfRunner: async () => [], endLeftPrograms: async () => undefined, endRunner: async (runner: number) => { runs.ended(runner); },
-}));
-jest.mock('@/backend/services/ultrateam/testRuns', () => ({
-  runnerOf: async () => undefined,
-  recordFailedTest: (_database: string, candidateId: string, _gate: unknown, given: Record<string, unknown>) => {
-    runs.recorded(candidateId, given);
-    const task = jest.requireActual<typeof import('./fakeFactoryTeam')>('./fakeFactoryTeam').board.tasks.find((one) => (one.candidate as { id: string }).id === candidateId)!;
-    task.status = 'revision_required';
-    return { ...given, diagnosticsRef: 'sha256:none' };
-  },
 }));
 const chat = {
   requireApproval: false, apps: [{ name: 'shell', tools: ['run'] }] as Array<{ name: string; tools: string[] }>,
@@ -893,6 +884,16 @@ describe('the Ultrateam runner (#1706)', () => {
       await until(() => board.tasks[0].status === 'accepted', 1_000);
       expect(calls('start')).toHaveLength(2);
       expect(runs.ended).not.toHaveBeenCalled();
+    });
+
+    it('go on when FLUJO cannot find out which program runs them, and are not started a second time beside it', async () => {
+      await start('team-t30');
+      board.during.set('testRun', async () => { throw new Error('The board could not be read.'); });
+      board.verify = (raw) => ((raw as Run).action === 'start' ? { runId: (raw as Run).runId, status: 'running' } : finishes({ ...(raw as Run), candidateId: 'part-1-v1' }));
+      board.tasks = [inVerification()];
+      accepted();
+      await until(() => board.tasks[0].status === 'accepted', 1_000);
+      expect(calls('start')).toHaveLength(1);
     });
 
     it('without a time limit hold up only their own task', async () => {

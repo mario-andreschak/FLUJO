@@ -151,6 +151,10 @@ describe('the list', () => {
     await press('Choose all');
     await press('Switch off');
     await waitFor(() => expect(flujo.entries.filter(({ execution }) => execution.enabled)).toHaveLength(0));
+    expect(screen.getByText('3 automations are switched off.')).toBeInTheDocument();
+    await press('Switch on');
+    await waitFor(() => expect(flujo.entries.filter(({ execution }) => execution.enabled)).toHaveLength(3));
+    expect(screen.queryByText('3 automations are switched off.')).toBeNull();
   });
 
   it('gives back to each of several what it had before, also while the change is still under way', async () => {
@@ -426,6 +430,17 @@ describe('one automation', () => {
       await press('Pause');
       await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: new Date('2027-01-04T08:00').toISOString() }));
     });
+  });
+
+  it('takes the message back when an automation that was switched off is switched on again', async () => {
+    const { flujo } = renderPage([mail()], { address: '/automation/triggers?automation=mail' });
+    const isOn = () => screen.getByRole('switch', { name: 'Switched on' });
+    click(await screen.findByRole('switch', { name: 'Switched on' }));
+    expect(await screen.findByText('“Morning mail” is switched off.')).toBeInTheDocument();
+    await waitFor(() => expect(isOn()).not.toBeChecked());
+    click(isOn());
+    await waitFor(() => expect(flujo.entries[0].execution.enabled).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument());
   });
 
   it('names a run that goes on when its automation is switched off or deleted, and stops it', async () => {

@@ -43,8 +43,9 @@ export default function AutomationsPage() {
   const address = useAutomationAddress();
   const { entries, paused, goesOnAt, at, timezone, failure, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const { agents, names } = useAutomationNames(entries, timezone);
-  const several = useChangeSeveral(entries, change);
   const rest = useRest(entries, change);
+  const changeOrSwitchOn: typeof change = (ids, changes) => changes.enabled ? rest.switchOn(ids) : change(ids, changes);
+  const several = useChangeSeveral(entries, changeOrSwitchOn);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
   const [newId, setNewId] = useState(() => uuid());
@@ -136,7 +137,7 @@ export default function AutomationsPage() {
         at={at}
         names={names}
         address={address}
-        onChange={(ids, changes) => void (changes.enabled === false ? rest.switchOff(ids) : change(ids, changes))}
+        onChange={(ids, changes) => void (changes.enabled === false ? rest.switchOff(ids) : changeOrSwitchOn(ids, changes))}
         onChangeSeveral={(ids, wanted) => 'enabled' in wanted && !wanted.enabled ? void rest.switchOff(ids) : several.changeSeveral(ids, wanted)}
         onPause={rest.pause}
         onDelete={remove}
