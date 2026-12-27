@@ -596,6 +596,26 @@ describe('a meeting that goes on after it was stopped', () => {
     expect(await roomOf(chat)).toMatchObject({ status: 'error', lastError: { code: 'rests' } });
   });
 
+  it('goes on also when the person wants that in the moment it ends', async () => {
+    const chat = newChat();
+    const bringAnswers = meetingEngine.bringAnswersToChat.bind(meetingEngine);
+    let again: Promise<unknown> | undefined;
+    jest.spyOn(meetingEngine, 'bringAnswersToChat').mockImplementation(async (id) => {
+      if (!again && !meetingEngine.isRunning(id)) {
+        again = meetingEngine.resume(id);
+        await waitUntil(async () => Boolean((await getMeeting(id))?.personaReservationIntent));
+        for (let looks = 0; looks < 10; looks += 1) await getMeeting(id);
+      }
+      await bringAnswers(id);
+    });
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await waitUntil(() => turns.length === 4);
+    await again;
+    await isOver(chat);
+    expect(await roomOf(chat)).toMatchObject({ status: 'completed' });
+    expect(await voicesOf(chat)).toEqual(['Ada: Ada 1', 'Ben: Ben 1', 'Ada: Ada 2', 'Ben: Ben 2']);
+  });
+
   it('finishes the same round when it is stopped and goes on twice', async () => {
     const chat = await stopped(['Ada', 'Ben'], ({ name }) => name === 'Ben', 1, 2);
     holdBack(() => true);
