@@ -584,18 +584,31 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
     await retryConversationPublication(() => writeFileAtomic(filePath, conversationJsonChunks([value], false), assertCurrent));
     return;
   }
-  await inItemTurn(key, save => save(value), assertCurrent);
+  await itemTurn(key, save => save(value), assertCurrent);
 }
 
+type ItemTurn<R> = (save: (value: unknown) => Promise<void>) => Promise<R>;
+
 /**
- * Reads, changes and saves one file as one turn: whoever saves the same file meanwhile waits, so nobody's change is
- * lost. Inside, save only with `save`; `saveItem` for the same file would wait for this turn and never come back.
+ * Reads, changes and saves one file as one turn: whoever changes the same file meanwhile, also in another FLUJO with the
+ * same folder, waits, so nobody's change is lost. Inside, save only with `save`; `saveItem` for the same file would
+ * wait for this turn and never come back.
  */
-export async function inItemTurn<R>(
-  key: StorageKey,
-  task: (save: (value: unknown) => Promise<void>) => Promise<R>,
-  assertCurrent?: () => Promise<void>,
-): Promise<R> {
+export function inItemTurn<R>(key: StorageKey, task: ItemTurn<R>, assertCurrent?: () => Promise<void>): Promise<R> {
+  return itemTurn(key, save => inTurnOfEveryFlujo(key, () => task(save)), assertCurrent);
+}
+
+/** A disk without room for the mark of a turn, or another FLUJO that never gives its turn back, keeps nobody from saving. */
+async function inTurnOfEveryFlujo<R>(key: StorageKey, task: () => Promise<R>): Promise<R> {
+  const { withWorkspaceRuntimeLock } = await import('@/backend/services/enduringAgents/runtimeLock');
+  let running: Promise<R> | undefined;
+  await withWorkspaceRuntimeLock(`stored-${key}`, () => running = task()).catch(error => {
+    if (!running) log.warn(`Could not wait for another FLUJO that may change "${key}"; going on without it.`, error);
+  });
+  return running ?? task();
+}
+
+async function itemTurn<R>(key: StorageKey, task: ItemTurn<R>, assertCurrent?: () => Promise<void>): Promise<R> {
   const filePath = getFilePath(key);
   await assertCredentialStoreReady(filePath);
   const save = async (value: unknown) => {

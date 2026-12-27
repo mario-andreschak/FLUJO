@@ -10,7 +10,7 @@ import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import type { Changes } from './changes';
 import type { Chats } from './chats';
 import type { Core, OwnChange } from './core';
-import type { DeviceStorage, UnsentMessage } from './deviceStorage';
+import type { DeviceStorage, SentDraft, UnsentMessage } from './deviceStorage';
 import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { withWords } from './mentions';
@@ -131,7 +131,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     await forgotten(clientId);
   };
 
-  const save = (message: UnsentMessage, draftOf?: string) => device.putUnsent(message, draftOf, uploads.bytes);
+  const save = (message: UnsentMessage, from?: SentDraft) => device.putUnsent(message, from, uploads.bytes);
 
   const show = (message: UnsentMessage, asked: boolean): Sending => {
     const { chat, clientId, text, files, when, to, into, createdAt, refused } = message;
@@ -234,6 +234,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
   /** `box`: where the message was written. It is empty then. */
   const send = (chat: string, given: MessageToSend & { setup?: ChatSetup }, box?: string) => {
     const { text, mentions, skills, ...rest } = given;
+    const emptied = box === undefined ? undefined : drafts.empty(box);
     const contexts = appContexts.get(chat);
     appContexts.delete(chat);
     const message: UnsentMessage = {
@@ -244,11 +245,12 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       clientId: uuid(),
       chat,
       into: given.setup ? null : runOf(chat),
-      createdAt: box === undefined ? Date.now() : drafts.empty(box),
+      createdAt: emptied?.sentAt ?? Date.now(),
     };
     const sending = show(message, false);
+    chats.readsAtEnd(chat);
     core.publish();
-    void deliver(sending, save(message, box).catch((error: unknown) => {
+    void deliver(sending, save(message, emptied?.from).catch((error: unknown) => {
       if (box !== undefined) drafts.saveAgain(box);
       throw error;
     }));
@@ -336,11 +338,11 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       drafts.putInFront(box, { words: '', setup });
     }
     const written = back && { ...back, words: isOfCommand ? '' : back.words };
-    if (written) drafts.putInFront(box, written);
+    const putBack = written && drafts.putInFront(box, written);
     const taking = takeOut(chatId, clientId);
     if (isNeverMade) onMove?.(box);
     const { isOut, isChatThere } = await taking;
-    if (!isOut && written) drafts.takeFromFront(box, written);
+    if (!isOut && putBack) drafts.takeFromFront(box, putBack);
     if (!isNeverMade || !isChatThere) return isOut;
     drafts.move(box, chatId);
     core.publish();

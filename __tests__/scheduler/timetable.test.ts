@@ -1,6 +1,6 @@
 import { startsBetween } from '@/backend/services/scheduler/triggers/schedule';
 import type { ScheduleTriggerConfig } from '@/shared/types/plannedExecution';
-import { nextStarts } from '@/utils/shared/timetable';
+import { clockOf, nextStarts } from '@/utils/shared/timetable';
 
 const NEW_YEAR = new Date('2027-01-01T00:00:00Z');
 const starts = (cron: string, more: Partial<ScheduleTriggerConfig> = {}, count = 3) =>
@@ -16,6 +16,19 @@ it.each([
   ['once a year', '0 9 24 12 *', {}, ['2027-12-24T08:00', '2028-12-24T08:00', '2029-12-24T08:00']],
 ])('works out when something starts %s', (_name, cron, more, expected) => {
   expect(starts(cron, more)).toEqual(expected);
+});
+
+it.each([
+  ['0 1-24/2 * * *', '0 1-23/2 * * *'],
+  ['5-60/20 9 * * *', '5-59/20 9 * * *'],
+  ['1-60/20 0 9 * * *', '1-59/20 0 9 * * *'],
+  ['0 9 1-32/2 * 0-8/3', '0 9 1-31/2 * 0-7/3'],
+])('keeps the starts of %s, whose range ends after the last hour, minute, second or day', (saved, same) => {
+  expect(starts(saved, {}, 20)).toEqual(starts(same, {}, 20));
+});
+
+it.each(['0 0-24/2 * * *', '0 1-24 * * *', '0 25-30/2 * * *', '0 1-23/0 * * *'])('has no starts for %s, which was never a pattern', (cron) => {
+  expect(() => clockOf({ cron }, { paused: true })).toThrow();
 });
 
 it('counts a week from Monday to Sunday in the zone of the timetable, also over the change of the clocks', () => {

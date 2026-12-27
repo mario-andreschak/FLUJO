@@ -70,6 +70,42 @@ describe('records the storage refuses', () => {
     expect(files.size).toBe(0);
   });
 
+  it('does not bring a record back when an older save fails after it was deleted', async () => {
+    let failOlder!: () => void;
+    save.mockImplementationOnce(async () => new Promise<void>((_resolve, reject) => {
+      failOlder = () => reject(diskFull());
+    }));
+    const older = goals.save('deleted', { id: 'deleted', status: 'running' });
+    await waitUntil(() => failOlder !== undefined);
+    await goals.delete('deleted');
+    failOlder();
+    await older;
+    expect(await goals.load('deleted')).toBeNull();
+    expect(waitingSaves()).toEqual([]);
+  });
+
+  it('does not replace a newer state when an older save fails later', async () => {
+    let failOlder!: () => void;
+    save.mockImplementationOnce(async () => new Promise<void>((_resolve, reject) => {
+      failOlder = () => reject(diskFull());
+    }));
+    const older = goals.save('newer', { id: 'newer', status: 'running' });
+    await waitUntil(() => failOlder !== undefined);
+    expect(await goals.save('newer', { id: 'newer', status: 'paused' })).toBe(true);
+    failOlder();
+    await older;
+    expect(await goals.load('newer')).toEqual({ id: 'newer', status: 'paused' });
+    expect(waitingSaves()).toEqual([]);
+  });
+
+  it('does not write an older state over a newer one when the older save is tried again', async () => {
+    save.mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EBUSY' }));
+    const older = goals.save('again', { id: 'again', status: 'running' });
+    expect(await goals.save('again', { id: 'again', status: 'paused' })).toBe(true);
+    await older;
+    expect(await goals.load('again')).toEqual({ id: 'again', status: 'paused' });
+  });
+
   it('passes on what trying again cannot fix', async () => {
     refusal = new TypeError('Converting circular structure to JSON');
     await expect(goals.save('c', { id: 'c', status: 'running' })).rejects.toBe(refusal);

@@ -143,12 +143,35 @@ async function reportDamagedFile(chat: string, file: string): Promise<void> {
   if (!filed.success) throw new Error(filed.error);
 }
 
+async function repairOutboxFolder(folder: string): Promise<void> {
+  await withWorkspaceRuntimeLock(`${COLLECTION}-folder`, async () => {
+    let found: Awaited<ReturnType<typeof fs.lstat>>;
+    try {
+      found = await fs.lstat(folder);
+    } catch (error) {
+      if (fileErrorCode(error) !== 'ENOENT') throw error;
+      await fs.mkdir(folder, { recursive: true });
+      return;
+    }
+    if (found.isDirectory()) return;
+    const setAside = `${folder}.corrupted.${Date.now()}.${process.pid}.bak`;
+    await replaceFileWithRetry(folder, setAside, { label: 'chat-outbox-folder-set-aside' });
+    await fs.mkdir(folder, { recursive: true });
+    log.error('A file stood where waiting messages are kept. It was moved aside and the folder was rebuilt.', { setAside });
+  });
+}
+
 export async function chatsWithOutbox(): Promise<string[]> {
+  const folder = path.join(getWorkspaceDbDir(), COLLECTION);
   try {
-    const files = await fs.readdir(path.join(getWorkspaceDbDir(), COLLECTION));
+    const files = await fs.readdir(folder);
     return files.filter(file => file.endsWith('.json')).map(file => file.slice(0, -'.json'.length));
   } catch (error) {
-    if (fileErrorCode(error) === 'ENOENT') return [];
-    throw error;
+    const code = fileErrorCode(error);
+    if (code === 'ENOENT') return [];
+    if (code !== 'ENOTDIR') throw error;
+    await repairOutboxFolder(folder);
+    const files = await fs.readdir(folder);
+    return files.filter(file => file.endsWith('.json')).map(file => file.slice(0, -'.json'.length));
   }
 }

@@ -236,7 +236,7 @@ export function reasonOf(reason: AutomationReason, { t, tp, locale }: Pick<Words
     }
     case 'condition-limit':
     case 'chain-limit': return { text: tp(`automations.reason.${reason.kind}`, reason.limit), fix: change };
-    case 'gave-up': return { text: tp('automations.reason.gave-up', reason.tries) };
+    case 'keeps-failing': return { text: tp('automations.reason.keeps-failing', reason.tries) };
     case 'website-status': return { text: t('automations.reason.website-status', { status: reason.status }), fix: change };
     case 'folder-not-allowed': return { text: t('automations.reason.folder-not-allowed'), fix: change };
     case 'website-silent': return { text: t('automations.reason.website-silent'), fix: change };

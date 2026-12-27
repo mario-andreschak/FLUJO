@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { constants, promises as fs, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -37,9 +38,9 @@ export async function readJson(file) {
 /** Another program can hold the file for a moment on Windows. @param {string} file @param {unknown} value */
 export async function writeJson(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const written = `${file}.${process.pid}`;
+  const written = `${file}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    await fs.writeFile(written, JSON.stringify(value, null, 2));
+    await fs.writeFile(written, JSON.stringify(value, null, 2), { flag: 'wx' });
     for (let wait = 10; ; wait *= 2) {
       try { return await fs.rename(written, file); }
       catch (error) {

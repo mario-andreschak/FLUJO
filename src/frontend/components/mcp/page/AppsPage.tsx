@@ -41,6 +41,7 @@ import SaveNotices from './SaveNotices';
 import { useAddingApps } from './useAddingApps';
 import { useAppAddress } from './useAppAddress';
 import { useAppDeletion } from './useAppDeletion';
+import { useAppValueDrafts } from './useAppValueDrafts';
 import { useAppLine } from './useAppLine';
 import { useApps } from './useApps';
 import { useWaitingBundles } from './useWaitingBundles';
@@ -62,7 +63,8 @@ export default function AppsPage() {
   const lineOf = useAppLine();
   const [focusName, setFocusName] = useState<string>();
   const onFocused = useCallback(() => setFocusName(undefined), []);
-  const deletion = useAppDeletion({ nameOnceSaved: store.nameOnceSaved, save: store.flush, reload: load, onBack: ([first]) => setFocusName(first) });
+  const drafts = useAppValueDrafts();
+  const deletion = useAppDeletion({ nameOnceSaved: store.nameOnceSaved, save: store.flush, reload: load, onDelete: items => items.forEach(({ name }) => drafts.forget(name)), onBack: ([first]) => setFocusName(first) });
   const { leaving } = deletion;
   const apps = useMemo(() => known.filter(({ name }) => !leaving.has(name)), [known, leaving]);
   const [addedName, setAddedName] = useState<string>();
@@ -284,6 +286,7 @@ export default function AppsPage() {
                 onRename={name => { setAddedName(undefined); return saveTogether(opened.name, { name }); }}
                 onRestart={() => void restart(opened.name)}
                 onInstall={kind => void install(opened.name, kind)}
+                onWaitNoLonger={kind => void store.waitNoLonger(opened.name, kind)}
                 onChooseFile={() => picker.current?.click()}
                 onEndInstallation={() => void store.endInstallation(opened.name)}
                 onOpenToAll={isOpen => void answerForPeople(opened.name, isOpen ? 'open' : 'close')}

@@ -47,6 +47,52 @@ it('hands an item and what was deleted with it back, once', async () => {
   expect(await restoreTrashItem(parent.id, restore)).toBeNull();
 });
 
+it('does not clear an expired item while it is being brought back', async () => {
+  const { id } = await put('old');
+  let restoreStarted!: () => void;
+  let finishRestore!: () => void;
+  const started = new Promise<void>(resolve => { restoreStarted = resolve; });
+  const held = new Promise<void>(resolve => { finishRestore = resolve; });
+  const restoring = restoreTrashItem(id, async () => {
+    restoreStarted();
+    await held;
+  });
+  await started;
+
+  const expiring = clearExpiredTrash({ now: Date.now() + TRASH_RETENTION_MS + 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  const disposedWhileRestoring = mockDispose.mock.calls.length;
+  finishRestore();
+  await Promise.all([restoring, expiring]);
+  expect(disposedWhileRestoring).toBe(0);
+});
+
+it('brings a package back whole in the moment in which its time ends', async () => {
+  const now = Date.now();
+  const parent = await put('parent', now - TRASH_RETENTION_MS + 60_000);
+  await put('child', now - TRASH_RETENTION_MS - 1, parent.id);
+  await clearExpiredTrash();
+  expect(mockDispose).not.toHaveBeenCalled();
+  const restored: string[] = [];
+  const clearing: Promise<void>[] = [];
+  await restoreTrashItem(parent.id, async ({ secret }: { secret: string }) => {
+    clearing.push(clearExpiredTrash({ now: now + 120_000 }));
+    await new Promise(resolve => setImmediate(resolve));
+    restored.push(secret);
+  });
+  await Promise.all(clearing);
+  expect(restored).toEqual(['child', 'parent']);
+  expect(mockDispose).not.toHaveBeenCalled();
+});
+
+it('clears a package with everything in it', async () => {
+  const parent = await put('parent');
+  await put('child', Date.now(), parent.id);
+  await clearExpiredTrash({ now: Date.now() + TRASH_RETENTION_MS + 1 });
+  expect(mockDispose).toHaveBeenCalledTimes(2);
+  expect(store.size).toBe(0);
+});
+
 it('keeps an item whose restore failed', async () => {
   const { id } = await put('one');
   await expect(restoreTrashItem(id, async () => { throw new Error('disk'); })).rejects.toThrow('disk');

@@ -235,7 +235,7 @@ jobs:
         run: node scripts/release-notes.mjs new-for-people.md
 
       - name: Attach installer to version release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           body_path: new-for-people.md
           make_latest: ${{ steps.latest.outputs.make_latest }}

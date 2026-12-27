@@ -61,8 +61,9 @@ export type ServerConfigUpdateHost = {
  * `add`: add the server when none has this name.
  * `createOnly`: the same, but refuse a name already in use (409) instead of changing that server.
  * `addBeside`: always add a server; when its name is in use, it gets a free `name-2`, and what the person called it stays as `givenName`.
+ * `beforeChange`: called when it is this save's turn; when it throws, nothing is saved.
  */
-export type UpdateServerConfigOptions = { readonly add?: boolean; readonly createOnly?: boolean; readonly addBeside?: boolean };
+export type UpdateServerConfigOptions = { readonly add?: boolean; readonly createOnly?: boolean; readonly addBeside?: boolean; readonly beforeChange?: () => Promise<void> };
 
 /** What a page adds to an app while showing it. None of it belongs to the saved config. */
 const SHOWN_ONLY = ['shownName', 'status', 'error', 'stderrOutput', 'stdioOAuth', 'tools', 'path'];
@@ -109,7 +110,10 @@ export async function updateServerConfig(
 
   await leaveNameToAnotherApp(updates.name ?? serverName);
 
-  const saved = await withServerConfigTurn(turn => saveUpdate(host, serverName, updates, options, turn));
+  const saved = await withServerConfigTurn(async (turn) => {
+    await options.beforeChange?.();
+    return saveUpdate(host, serverName, updates, options, turn);
+  });
   if (!('updatedConfig' in saved)) return saved;
   serverName = saved.config.name;
   const { config, updatedConfig, isRename, effectiveRootsChanged, startsAgainWithNewName } = saved;
@@ -436,10 +440,11 @@ export async function handleConnectionStateChange(
  * deleteServerConfig is this raw removal; people delete through
  * deleteMcpServerAndMoveUses (serverDeletion.ts).
  */
-export async function removeServerConfig(host: ServerConfigUpdateHost, serverName: string): Promise<MCPServiceResponse> {
+export async function removeServerConfig(host: ServerConfigUpdateHost, serverName: string, beforeChange?: () => Promise<void>): Promise<MCPServiceResponse> {
   log.debug(`deleteServerConfig: Entering method for server ${serverName}`);
 
   const removal = await withServerConfigTurn(async (turn) => {
+    await beforeChange?.();
     const configsResult = await host.loadServerConfigs();
     if (!Array.isArray(configsResult)) {
       log.warn(`deleteServerConfig: Failed to load configs:`, configsResult.error);

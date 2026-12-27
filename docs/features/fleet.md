@@ -236,8 +236,8 @@ user does, and needs its page Machines to open with basic protection.
 1. Machine B creates an invite: `POST /api/fleet/invites` returns a one-time
    `code` (128 random bits, base32), an `inviteLink`
    (`flujo-fleet:1:<base64url(json{address?, machineId, code})>`), and the
-   four-word fingerprint. Invites live 15 minutes, are single use, and at most
-   10 are open at a time (older ones are dropped, never refused). The answer
+   four-word fingerprint. Invites live 15 minutes and are single use. Every
+   unexpired invitation stays open. The answer
    also names the `address` the invite carries (the one asked for, else the
    first address on B's card); it has none when B cannot be reached yet.
 2. Machine A pastes the link: `POST /api/fleet/links {invite}`. A calls B's
@@ -369,15 +369,22 @@ and settings too. FLUJO notes each change (`machineChanges.ts`), so the person
 sees who made it and can take it back:
 
 - The note keeps the item as it was before the first change the person has
-  not looked at yet, and every machine that changed it since. It ends when
-  the person changes the item, presses "Keep it" or "Undo", or when the item is
-  back to how it was. Running a changed item later is the person's own work;
+  not looked at yet, and every machine that changed it since. Each view carries
+  its revision. If it changes again before "Keep it" or "Undo", no action is
+  taken and the difference updates first. Otherwise the note ends when the
+  person changes the item, chooses an action, or when the item is back to how
+  it was. Running a changed item later is the person's own work;
   nothing is refused or held back.
 - Notes lie beside the items (`db/machine-changes/` of the workspace), so
   copies, exports and packages never carry them. Keys inside a note stay as
   they are stored, and the difference shows them masked.
 - The activity list gets one line when a machine first changes an item, not
   one per save. An agent's version history says which machine saved a version.
+- Saving a machine change tells open pages to read these marks and the Fleet
+  overview again, so a new change appears without returning to the page. If
+  FLUJO cannot check a shown change again, the old mark and list stay visible
+  but say they may be out of date. FLUJO keeps trying by itself until it can
+  show the current changes.
 - "Undo" on an item that work added moves it to the trash, also where it is
   used; on a deleted one it brings it back with its key.
 - A copy to an agent with memory also notes the apps it could use and every
@@ -411,7 +418,7 @@ sees who made it and can take it back:
 |---|---|---|
 | `GET /api/fleet/changes` | | `{ changes: MachineChangeView[] }`, newest first |
 | `GET /api/fleet/changes/[changeId]` | | `MachineChangeDetail`: the values that differ, or the file difference, and `canUndo` |
-| `POST /api/fleet/changes/[changeId]` | `{ action: 'undo' \| 'keep' }` | `{ ok: true }` |
+| `POST /api/fleet/changes/[changeId]` | `{ action: 'undo' \| 'keep', revision }` | `{ filesLeft, changed? }` |
 
 ### Introductions (#1945)
 
@@ -1771,8 +1778,9 @@ like every other owner write.
   `FleetRpcRequest.background`) marks status reads such as the overview's
   describe call. They neither wake a sleeping machine nor count as use, so a
   machine that sleeps when idle is not kept awake by the page Machines.
-- Reads (`GET`, `HEAD`) are tried again twice (after 0.3 s and 1 s) when the
-  call never reached the other machine; changes are never sent twice. A
+- Reads (`GET`, `HEAD`) try another working route when a direct route times out
+  or its gateway stops waiting, and are tried again twice (after 0.3 s and 1 s)
+  when the call never reached the other machine; changes are never sent twice. A
   change that may have arrived fails with `PEER_UNREACHABLE` saying it was
   not sent again.
 - The route order is direct (checked and new addresses), then the reverse
@@ -2420,7 +2428,9 @@ on any machine); the page calls the team and FACTORY routes above directly.
   right to open that machine the part says how to allow it. "n older ones" at the
   end of the chats or meetings opens the page there that has them all. When the
   person comes back after opening something, the list is read again (`?wake=0`);
-  while the machine sleeps, it stays as it was.
+  while the machine sleeps, it stays as it was. If a new read fails, the last
+  list stays but says when it was last checked and that it may be out of date;
+  FLUJO keeps trying by itself.
 - Copying asks first when keys, passwords or sign-ins would travel and names
   each one; "Copy without them" leaves sign-ins here. Each item answers on its
   own. Antigravity sign-ins never travel: the picker offers "Open … to sign

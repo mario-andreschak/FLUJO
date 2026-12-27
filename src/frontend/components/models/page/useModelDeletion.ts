@@ -3,7 +3,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import { nameOfModel } from './modelOrder';
 
-export function useModelDeletion(page: Pick<Parameters<typeof useDeletion<Model>>[0], 'save' | 'reload' | 'onBack'>) {
+export function useModelDeletion(page: Pick<Parameters<typeof useDeletion<Model>>[0], 'save' | 'reload' | 'onDelete' | 'onBack'>) {
   const { t, tp } = useI18n();
   return useDeletion<Model>({
     ...page, idOf: ({ id }) => id, nameOf: nameOfModel, kinds: ['ai'], kindOf: () => 'ai',

@@ -59,6 +59,28 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
     for (const taskId of ['fix-it', 'fix-it-2', 'task', 'task-2', 'ubersetze-das-menu']) expect(await get(taskId)).toMatchObject({ assignee: 'ana' });
   });
 
+  it('adds a retried operation only once when its first answer was lost', async () => {
+    const input = { name: 'ana', text: 'Fix it', operationId: '64c4f693-ef51-4f6a-90f0-34002ae801c1' };
+
+    await addUltrateamTask('team-1', input);
+    await addUltrateamTask('team-1', input);
+
+    const { tasks = [] } = await team.supervisor().call('factory_workflow', { action: 'list' });
+    expect(tasks.map(({ taskId }: { taskId: string }) => taskId)).toEqual(['fix-it', 'goal']);
+    expect((await mail('boss')).filter(({ text }) => text.includes('The person added a task'))).toHaveLength(1);
+  });
+
+  it('reserves different task ids for concurrent requests with the same text', async () => {
+    await Promise.all([
+      addUltrateamTask('team-1', { name: 'ana', text: 'Fix it', operationId: '64c4f693-ef51-4f6a-90f0-34002ae801c1' }),
+      addUltrateamTask('team-1', { name: 'ana', text: 'Fix it', operationId: '7937230f-a8d9-43dc-8be8-148a7df67bc0' }),
+    ]);
+
+    const { tasks = [] } = await team.supervisor().call('factory_workflow', { action: 'list' });
+    expect(tasks.map(({ taskId }: { taskId: string }) => taskId)).toEqual(['fix-it', 'fix-it-2', 'goal']);
+    expect(Object.values(record.taskAddOperations ?? {}).map(({ taskId }) => taskId).sort()).toEqual(['fix-it', 'fix-it-2']);
+  });
+
   it('join a paused team, which stays paused', async () => {
     record.status = 'paused';
     await team.supervisor().call('factory_pause');

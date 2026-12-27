@@ -8,6 +8,8 @@ export interface AppInstallation {
   /** `waiting`: as many others are at work as the computer allows. `stopped`: a person stopped it. */
   state: 'waiting' | 'running' | 'finished' | 'failed' | 'stopped';
   step?: InstallationStep;
+  /** It waits for calls of the app that still run, until a person does not want to wait. */
+  isInUse?: boolean;
   /** Why it did not work, in the words of the program that failed. */
   error?: string;
   /** There is no repository at the address any more, or not everybody may read it. */

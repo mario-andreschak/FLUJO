@@ -17,8 +17,11 @@ function placeNames(uses: ReadonlyArray<{ place: object }> = []): string[] {
   }))];
 }
 
-/** Moves an agent, app or AI model to the trash here. What uses it still names it, and works again once it is back. */
-export async function deleteItem(kind: FleetRemoveKind, id: string): Promise<ItemDeletion> {
+/**
+ * Moves an agent, app or AI model to the trash here. What uses it still names it, and works again once it is back.
+ * `beforeChange` is called when it is this deletion's turn among the saves; when it throws, nothing is deleted.
+ */
+export async function deleteItem(kind: FleetRemoveKind, id: string, beforeChange?: () => Promise<void>): Promise<ItemDeletion> {
   if (kind === 'model') {
     const { getSchedulerService } = await import('@/backend/services/scheduler');
     const [flows, models, personas, automations] = await Promise.all([
@@ -26,10 +29,10 @@ export async function deleteItem(kind: FleetRemoveKind, id: string): Promise<Ite
     ]);
     if (!models.some(model => model.id === id)) return { deleted: true, usedBy: [] };
     const usedBy = [...new Set((modelUsage(flows, models, personas, automations)[id] ?? []).map(use => use.name))];
-    const result = await modelService.deleteModel(id);
+    const result = await modelService.deleteModel(id, undefined, beforeChange);
     return result.success ? { deleted: true, usedBy } : { deleted: false, refusal: refusalOf(result) };
   }
   const usage = await (kind === 'flow' ? findFlowUsage : findMcpServerUsage)(id);
-  const outcome = await (kind === 'flow' ? deleteFlowAndMoveUses : deleteMcpServerAndMoveUses)(id, null, null);
+  const outcome = await (kind === 'flow' ? deleteFlowAndMoveUses : deleteMcpServerAndMoveUses)(id, null, null, undefined, beforeChange);
   return outcome.status === 'refused' ? { deleted: false, refusal: refusalOf(outcome) } : { deleted: true, usedBy: placeNames(usage?.uses) };
 }

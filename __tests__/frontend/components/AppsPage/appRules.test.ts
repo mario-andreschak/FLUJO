@@ -23,6 +23,7 @@ describe('how an app is doing', () => {
   it('says what an installation does first, also for an app that is off', () => {
     const during = (installation: object) => stateOf(app('mail', { disabled: true }), { status: 'disconnected', installation: { id: '1', kind: 'update', ...installation } as never }, false);
     expect(during({ state: 'waiting', step: 'download' })).toEqual({ kind: 'installing', step: undefined });
+    expect(during({ state: 'waiting', step: 'download', isInUse: true })).toEqual({ kind: 'installing', step: undefined, isInUse: true });
     expect(during({ state: 'running', step: 'build' })).toEqual({ kind: 'installing', step: 'build' });
     expect(during({ state: 'failed', needsInstall: true })).toEqual({ kind: 'notInstalled', isUpdate: true, hasFailed: true });
     expect(during({ state: 'failed' })).toEqual({ kind: 'off' });

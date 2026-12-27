@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Box, FormHelperText, Stack } from '@mui/material';
 import { Field, Fold, MoreMenu, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { HUMAN_FIELD_TYPES, MAX_HUMAN_FIELDS, humanStepIssues, type HumanField, type HumanFieldType } from '@/utils/shared/humanStep';
+import { HUMAN_FIELD_TYPES, humanStepIssues, type HumanField, type HumanFieldType } from '@/utils/shared/humanStep';
 import { withoutEmpty } from '../editor';
 import { moved } from '../stepEdits';
 import { CheckedField, Choice, Group, Toggle } from './parts';
@@ -99,7 +99,7 @@ export default function PersonQuestions({ questions, onChange, onRemove }: {
           );
         })}
       </Stack>
-      {questions.length < MAX_HUMAN_FIELDS && <QuietButton changes onClick={add} sx={{ alignSelf: 'flex-start' }}>{t('flows.human.addField')}</QuietButton>}
+      <QuietButton changes onClick={add} sx={{ alignSelf: 'flex-start' }}>{t('flows.human.addField')}</QuietButton>
       {!questions.length && <FormHelperText error>{t('flows.human.issue.noFields')}</FormHelperText>}
     </Group>
   );

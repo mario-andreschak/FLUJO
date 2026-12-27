@@ -35,6 +35,21 @@ it('omits a deleted secret row so the backend can remove it', async () => {
   await waitFor(() => expect(onSave).toHaveBeenCalledWith({ COUNT: initialEnv.COUNT }, { removed: ['GITHUB_TOKEN'], renames: {} }));
 });
 
+it('lets go of what was typed when an earlier version takes its place', () => {
+  const onDraft = jest.fn();
+  const editor = (count: string) => (
+    <EnvEditor serverName="github-test" initialEnv={{ COUNT: { value: count, metadata: { isSecret: false } } }} onDraft={onDraft} onSave={jest.fn()} />
+  );
+  const { rerender } = render(editor('0'));
+  fireEvent.change(screen.getByDisplayValue('0'), { target: { value: '1' } });
+  expect(onDraft).toHaveBeenLastCalledWith([expect.objectContaining({ value: '1' })]);
+  rerender(editor('0'));
+  expect(screen.getByDisplayValue('1')).toBeInTheDocument();
+  rerender(editor('7'));
+  expect(screen.getByDisplayValue('7')).toBeInTheDocument();
+  expect(onDraft).toHaveBeenLastCalledWith(undefined);
+});
+
 describe('global variables (#1509)', () => {
   const stored = {
     FOO: { value: '1', metadata: { isSecret: false } },

@@ -23,7 +23,9 @@ if (play === 'deaf') {
   console.log(`started tool ${tool.pid}`);
 }
 
-const server = http.createServer((_request, response) => response.end('FLUJO'));
+const startedAt = Date.now();
+const starts = () => play === 'never answers' || (play === 'answers late' && Date.now() - startedAt < 1_000);
+const server = http.createServer((_request, response) => { if (starts()) response.statusCode = 503; response.end('FLUJO'); });
 server.listen(0, '127.0.0.1', () => void say({ type: 'flujo:starting', url: `http://127.0.0.1:${server.address().port}` }));
 if (play !== 'deaf') {
   const stop = () => { appendFileSync(process.env.STARTS, 's'); process.exit(0); };

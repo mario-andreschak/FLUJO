@@ -80,6 +80,24 @@ it('shows them for a link to all meetings, which then is the address of a new ch
   expect(window.location.pathname + window.location.search).toBe('/');
 });
 
+it('shows working chats for the link from Start', async () => {
+  window.history.replaceState(null, '', '/?list=working');
+  await openPage(serverWith(
+    { id: 'Done' },
+    { id: 'At work', status: 'running' },
+  ));
+  expect(shownNames()).toEqual(['At work']);
+});
+
+it('shows automation answers for the link from Start', async () => {
+  window.history.replaceState(null, '', '/?list=answers');
+  await openPage(serverWith(
+    { id: 'Done' },
+    { id: 'Mail', source: 'schedule', plannedExecutionId: 'mail', automation: { tell: 'always', newest: 'Mail', answer: 'Sent' } },
+  ));
+  expect(shownNames()).toEqual(['Mail']);
+});
+
 it('opens the list for such a link where it is put away', async () => {
   closeBrowser();
   openBrowser({ wide: false });

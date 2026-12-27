@@ -1,4 +1,5 @@
 import { AsyncResource } from 'node:async_hooks';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import { forgetPermissionsOf } from '@/backend/services/approvals/permissions';
 import type { ProblemCode } from '@/shared/problemCodes';
@@ -17,7 +18,8 @@ import { clearFlowCache } from './flowEngineRegistry';
 import { keepForUndo } from './interruptedRun';
 import { openPersonaWork, type OpenPersonaWork } from './openPersonaWork';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
-import { isUnderWay, stopConversationRun } from './stopConversationRun';
+import { isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
+import { listUltrateams } from '@/backend/services/ultrateam/teamStore';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/deleteConversations');
@@ -51,6 +53,15 @@ async function endPersonaWork(chats: ReadonlySet<string>): Promise<void> {
   )));
 }
 
+async function endTeamWork(chats: ReadonlySet<string>): Promise<void> {
+  const teamChats = new Set((await listUltrateams(({ open, conversationId }) => open && chats.has(conversationId)))
+    .map(({ conversationId }) => conversationId));
+  if (teamChats.size === 0) return;
+  const { holdTeamsOfDeletedChat } = await import('@/backend/services/ultrateam');
+  await Promise.all([...teamChats].map(id => holdTeamsOfDeletedChat(id)
+    .catch(error => log.warn(`Could not pause a team of deleted chat ${id}; the team sweep tries again.`, error))));
+}
+
 /** Each chat is saved as it stands, and never again after that, so that "Undo" finds what it had written and asked. */
 async function keepWhatWorks(ids: readonly string[]): Promise<Map<string, SharedState>> {
   const atWork = new Map<string, SharedState>();
@@ -79,7 +90,7 @@ async function stopWork(ids: readonly string[], atWork: ReadonlyMap<string, Shar
   }));
 }
 
-/** Waits until the deletions of these chats that have begun are over, so that "Undo" finds the chats in the trash. */
+/** Waits until the deletions of these chats that have begun are over, so that "Undo" finds the chats in the trash and their work put aside. */
 export async function deletionsOver(ids: readonly string[]): Promise<void> {
   await Promise.allSettled(ids.map(id => deletions.get(workspaceCacheKey(id))));
 }
@@ -106,17 +117,20 @@ function deleteWhatIsReadLater(
 /**
  * Deletes chats, with their helpers and their other versions as far as `reach` says: at once for whoever looks, however
  * many they are. Then all of them are stopped, and the files of each move to the trash as soon as its run has let go of
- * it. A helper that stays stands on its own afterwards, as one of a Persona always does.
+ * it. A helper that stays stands on its own afterwards, as one of a Persona always does. Work that does not stop is waited
+ * for only briefly; `deletionsOver` waits for all of it.
  */
 export async function deleteConversations(...order: Parameters<typeof deleteNow>): Promise<ConversationDeletion> {
   const keys = order[0].map(id => workspaceCacheKey(id));
-  const deletion = deleteNow(...order);
-  for (const key of keys) deletions.set(key, deletion);
-  try {
-    return await deletion;
-  } finally {
-    for (const key of keys) if (deletions.get(key) === deletion) deletions.delete(key);
-  }
+  const begun = deleteNow(...order);
+  const over = begun.then(({ stopped }) => stopped);
+  for (const key of keys) deletions.set(key, over);
+  void over.catch(error => log.warn('The work in deleted chats did not end cleanly.', error)).then(() => {
+    for (const key of keys) if (deletions.get(key) === over) deletions.delete(key);
+  });
+  const { deletion } = await begun;
+  await Promise.race([over, sleep(STOPPING_HOLDS_ANSWER_MS, undefined, { ref: false })]);
+  return deletion;
 }
 
 async function deleteNow(
@@ -124,7 +138,7 @@ async function deleteNow(
   personaChats: PersonaChats,
   reach: Reach,
   deletedAt = Date.now(),
-): Promise<ConversationDeletion> {
+): Promise<{ deletion: ConversationDeletion; stopped?: Promise<unknown> }> {
   const result: ConversationDeletion = { deleted: new Set(), kept: new Map() };
   const chats = await openConversationIndex(ids[0]);
   const asked = new Set(reach === 'versions-and-helpers' ? withVersions(chats, ids) : ids);
@@ -152,7 +166,7 @@ async function deleteNow(
       result.deleted.add(id);
     }
   }
-  if (!family.length) return result;
+  if (!family.length) return { deletion: result };
 
   const atWork = await keepWhatWorks(family);
   const atRest = Promise.withResolvers<void>();
@@ -165,14 +179,15 @@ async function deleteNow(
       result.kept.set(id, { reason: 'The chat could not be deleted.', error });
       await undoFailedDeletion(id).catch(problem => log.warn(`Chat ${id} could not go on after it was not deleted.`, problem));
     }
-    return result;
+    return { deletion: result };
   }
   const gone = new Set(family);
-  await Promise.all([
+  const stopped = Promise.all([
     stopWork(family, atWork),
     endPersonaWork(gone),
+    endTeamWork(gone),
     forgetWaitingResponsesOf(gone),
     forgetPermissionsOf(gone).catch(error => log.warn('What was allowed for deleted chats could not be taken back.', error)),
   ]).finally(atRest.resolve);
-  return result;
+  return { deletion: result, stopped };
 }

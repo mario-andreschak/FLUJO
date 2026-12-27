@@ -36,7 +36,7 @@ import {
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { forgetMachineChanges } from '@/backend/services/fleet/machineChanges';
 import { flowService } from '@/backend/services/flow';
-import { deleteTrashItemForGood, listTrash } from '@/backend/services/trash';
+import { deleteTrashItemForGood, readTrashItems } from '@/backend/services/trash';
 
 import {
   deletePersonaRuntimeRecoveryReceipt,
@@ -364,9 +364,12 @@ async function buildPreview(personaId: string): Promise<PersonaDeletionPreview> 
   };
 }
 
-export async function previewPersonaDeletion(personaId: string): Promise<PersonaDeletionPreview> {
+export async function previewPersonaDeletion(personaId: string, beforePreview?: () => Promise<void>): Promise<PersonaDeletionPreview> {
   EnduringAgentIdSchema.parse(personaId);
-  return withPersonaRuntimeLock(personaId, async () => buildPreview(personaId));
+  return withPersonaRuntimeLock(personaId, async () => {
+    await beforePreview?.();
+    return buildPreview(personaId);
+  });
 }
 
 async function erasePersonaOwnedState(personaId: string): Promise<void> {
@@ -479,8 +482,8 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
     ...workItems.map(({ id }) => forgetVersions('persona-task', id)),
     deleteCollectionItem(StorageKey.MEMORY_EMBEDDINGS, personaId),
   ]);
-  for (const task of await listTrash({ kind: 'persona-task', ownerId: personaId })) {
-    await deleteTrashItemForGood(task.id);
+  for (const task of await readTrashItems({ kind: 'persona-task' })) {
+    if (task.ownerId === personaId) await deleteTrashItemForGood(task.id);
   }
 
   // Sweep each Persona shard through the same dirty-generation protocol. This

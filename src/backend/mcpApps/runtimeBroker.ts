@@ -44,8 +44,6 @@ const MAX_REGISTRATION_BODY_BYTES = 32 * 1024;
 const MAX_ROUTES = 12;
 const MAX_ROUTE_PATH_LENGTH = 1024;
 const MAX_RESOURCE_URI_LENGTH = 4096;
-const MAX_CAPABILITIES = 256;
-const MAX_REGISTRATIONS = 256;
 const PROOF_MESSAGE_PREFIX = 'flujo-mcp-app-runtime-proof-v1:';
 
 const ALLOWED_HTTP_METHODS = new Set([
@@ -157,11 +155,6 @@ function purgeExpiredCapabilities(now = Date.now()): void {
   const runtimeState = state();
   for (const [hash, capability] of runtimeState.capabilities) {
     if (capability.expiresAt <= now) runtimeState.capabilities.delete(hash);
-  }
-  while (runtimeState.capabilities.size > MAX_CAPABILITIES) {
-    const oldest = runtimeState.capabilities.keys().next().value as string | undefined;
-    if (!oldest) break;
-    runtimeState.capabilities.delete(oldest);
   }
 }
 
@@ -494,11 +487,6 @@ async function registerRuntime(
   // process tree after this point; none of those descendants should inherit a
   // bearer that can replace the already-approved route manifest.
   runtimeState.capabilities.delete(tokenHash(token));
-  while (runtimeState.registrations.size > MAX_REGISTRATIONS) {
-    const oldest = runtimeState.registrations.keys().next().value as string | undefined;
-    if (!oldest) break;
-    runtimeState.registrations.delete(oldest);
-  }
 
   json(res, 201, {
     version: 1,

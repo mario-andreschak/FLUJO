@@ -137,6 +137,10 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
   startInstallation = (name: string, kind: AppInstallation['kind']): Promise<InstallationRefusal | undefined> =>
     this.aboutInstallation(name, now => this.service.startInstallation(now, kind));
 
+  /** Goes on with it at once. Calls of the app that still run are interrupted. */
+  waitNoLonger = (name: string, kind: AppInstallation['kind']): Promise<InstallationRefusal | undefined> =>
+    this.aboutInstallation(name, now => this.service.startInstallation(now, kind, true));
+
   /** Stops it, or puts away what it says. */
   endInstallation = (name: string): Promise<InstallationRefusal | undefined> =>
     this.aboutInstallation(name, now => this.service.endInstallation(now));

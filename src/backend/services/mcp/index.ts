@@ -16,7 +16,7 @@ import { subscribeModernResource, retireModernSubscriptions } from './modernSubs
 import { completeRequiredUrlElicitations, requiredUrlElicitationsOf } from './elicitation';
 import { ownToolCallInFlight, withToolCallInFlight } from './toolCallsInFlight';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
-import { getHarnessExecution, harnessResourceSnapshot, withHarnessOutsideWork } from '@/backend/services/harness/executionScope';
+import { getHarnessExecution, harnessResourceSnapshot } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { awayFailure } from './appsThere';
 import { executionApprovalFailure } from './executionApproval';
@@ -1635,9 +1635,9 @@ export class MCPService {
     // call is demand, so while it runs neither the idle sweep nor LRU eviction may
     // close the server underneath it. Acquiring also connects a cold server on
     // demand, which is what makes lazy pooling transparent here.
-    const acquire = () => withHarnessOutsideWork(() => this.acquireServerLease(
+    const acquire = () => this.acquireServerLease(
       serverName, executionExtensionContext, { tool: toolName, chatFolders: async () => carried },
-    ));
+    );
     const { lease, refusal, ownFiles, error: leaseError } = protectedDispatch ? await acquire() : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
     if (refusal) return { ...refusal, toolName };
     const handedOver = { ...carried, ...ownFiles };
@@ -1741,10 +1741,10 @@ export class MCPService {
       await assertBundledFlujoWorkloadEffectCurrent();
       const result = await withToolCallInFlight(serverName, { timeout, signal, toolName }, async (limit, callSignal) => {
         for (let round = 0; ; round += 1) {
-          const outcome = await withHarnessOutsideWork(() => callToolFunction(
+          const outcome = await callToolFunction(
             client, serverName, toolName, effectiveArgs, limit, onProgress, callSignal, source, callerNodeId, ownerScope,
             executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, handedOver,
-          ));
+          );
           // URLElicitationRequiredError (-32042): the server needs the person to
           // open a link first. Ask in the calling run, then try the call again.
           const links = round < MAX_URL_ELICITATION_ROUNDS && !protectedDispatch ? requiredUrlElicitationsOf(outcome.protocolError) : undefined;
@@ -2076,8 +2076,8 @@ export class MCPService {
     return serverConfigUpdate.updateServerConfig(this.configUpdateHost(), serverName, updates, options);
   }
 
-  async deleteServerConfig(serverName: string): Promise<MCPServiceResponse> {
-    return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName);
+  async deleteServerConfig(serverName: string, beforeChange?: () => Promise<void>): Promise<MCPServiceResponse> {
+    return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName, beforeChange);
   }
 
   restoreServerConfig(deleted: MCPServerConfig): Promise<string> {

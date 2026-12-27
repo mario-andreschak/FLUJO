@@ -115,6 +115,7 @@ import { propertyOf } from '@/shared/utils/records';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { putInTrash } from '@/backend/services/trash';
 import { deletedSummary } from '@/backend/services/trash/deletedSummary';
+import { withPackageOperation } from './packageOperations';
 
 const log = createLogger('backend/services/packages/installPackage');
 
@@ -566,7 +567,26 @@ export function buildInstallSteps(
 // Orchestrator
 // ---------------------------------------------------------------------------
 
-export async function installPackage(input: InstallPackageInput): Promise<InstallSummary> {
+/** Another file with the same name may have got it while this one waited. Then this one takes the next. */
+async function installFilePackage(input: InstallPackageInput, manifest: FlujoPackage): Promise<InstallSummary> {
+  const nameNow = async () => (await withNameOfItsOwn(manifest)).name;
+  let name = await nameNow();
+  for (;;) {
+    const summary = await withPackageOperation(name, async () => {
+      const free = await nameNow();
+      if (free === name) return installPackageInTurn(input, name);
+      name = free;
+      return undefined;
+    });
+    if (summary) return summary;
+  }
+}
+
+export function installPackage(input: InstallPackageInput): Promise<InstallSummary> {
+  return installPackageInTurn(input);
+}
+
+async function installPackageInTurn(input: InstallPackageInput, operationName?: string): Promise<InstallSummary> {
   const empty = (): InstallSummary => ({
     ok: false,
     dryRun: input.consentGranted !== true,
@@ -609,7 +629,9 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
     return s;
   }
   const reviewDigest = packageReviewDigest(read.package);
-  const named = input.source === 'file' ? await withNameOfItsOwn(read.package) : read.package;
+  const named = input.source === 'file'
+    ? operationName ? { ...read.package, name: operationName } : await withNameOfItsOwn(read.package)
+    : read.package;
   const manifest = await withAppNamesHere(named);
 
   const secrets = input.secrets ?? {};
@@ -648,6 +670,11 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
       errors: [],
       missingGlobals: [],
     };
+  }
+
+  if (!operationName) {
+    if (input.source === 'file') return installFilePackage(input, read.package);
+    return withPackageOperation(manifest.name, () => installPackageInTurn(input, manifest.name));
   }
 
   // The registry is fetched again for the install. A package that changed after
@@ -999,9 +1026,16 @@ export async function inspectPackageUninstall(
  * package back. What is used outside the package is removed too, as when it is
  * deleted by hand (#1389); `options.plan` can move those places first.
  */
-export async function uninstallPackage(
+export function uninstallPackage(
   packageName: string,
   options: UninstallPackageOptions = {},
+): Promise<UninstallSummary> {
+  return withPackageOperation(packageName, () => uninstallPackageInTurn(packageName, options));
+}
+
+async function uninstallPackageInTurn(
+  packageName: string,
+  options: UninstallPackageOptions,
 ): Promise<UninstallSummary> {
   const summary: UninstallSummary = {
     packageName,

@@ -464,6 +464,28 @@ Describe 'Windows installer entry-point contracts' {
     }
 }
 
+Describe 'Windows uninstaller folder removal' {
+    BeforeEach {
+        $script:Folder = Join-Path $TestDrive ([guid]::NewGuid())
+        New-Item -ItemType Directory -Path (Join-Path $script:Folder 'app') -Force | Out-Null
+        $script:Held = Join-Path $script:Folder 'app\held.txt'
+        Set-Content -LiteralPath $script:Held -Value 'x'
+    }
+
+    It 'says nothing once the folder is gone, or was never there' {
+        Remove-FolderUntilGone -Path $script:Folder | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $script:Folder | Should -BeFalse
+        Remove-FolderUntilGone -Path $script:Folder | Should -BeNullOrEmpty
+    }
+
+    It 'says why the folder is still there while a program holds a file in it' {
+        $file = [IO.File]::Open($script:Held, 'Open', 'Read', 'None')
+        try { Remove-FolderUntilGone -Path $script:Folder -Tries 2 | Should -Not -BeNullOrEmpty } finally { $file.Dispose() }
+        Test-Path -LiteralPath $script:Folder | Should -BeTrue
+        Remove-FolderUntilGone -Path $script:Folder | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Windows uninstaller prerequisite decisions' {
     It 'defaults to removing FLUJO-installed prerequisites and keeping preexisting ones' {
         $manifest = [PSCustomObject]@{

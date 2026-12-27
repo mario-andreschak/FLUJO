@@ -103,12 +103,51 @@ describe('evaluateNewItems', () => {
     expect(again.fire).toBe(false);
   });
 
-  it('caps the seen-set at 1000 ids', () => {
+  it('keeps a stable feed larger than 1000 items quiet after priming', () => {
     const many = feed(Array.from({ length: 1200 }, (_, i) => i));
     const primed = evaluateNewItems(many, 'items', 'id', {});
-    expect(primed.newState.seenIds).toHaveLength(1000);
-    // The newest ids survive the cap.
-    expect(primed.newState.seenIds![999]).toBe('1199');
+    expect(primed.newState.seenIds).toHaveLength(1200);
+
+    const state: PlannedExecutionState = { seenIds: primed.newState.seenIds };
+    for (let poll = 0; poll < 25; poll += 1) {
+      expect(evaluateNewItems(many, 'items', 'id', state).fire).toBe(false);
+    }
+  });
+
+  it('does not take an old entry for new when it moves back into a "newest entries" view', () => {
+    const newest = (last: number) => feed(Array.from({ length: 20 }, (_, index) => last - index));
+    const primed = evaluateNewItems(newest(20), 'items', 'id', {});
+    const added = evaluateNewItems(newest(21), 'items', 'id', { seenIds: primed.newState.seenIds });
+    expect((added.context as { newItems: Array<{ id: number }> }).newItems.map(({ id }) => id)).toEqual([21]);
+
+    expect(evaluateNewItems(newest(20), 'items', 'id', { seenIds: added.pendingState?.seenIds }).fire).toBe(false);
+  });
+
+  it('knows its entries again after a feed answered with an empty list', () => {
+    const state: PlannedExecutionState = {
+      seenIds: evaluateNewItems(feed([1, 2, 3]), 'items', 'id', {}).newState.seenIds,
+    };
+    const empty = evaluateNewItems(feed([]), 'items', 'id', state);
+    expect(empty.fire).toBe(false);
+
+    expect(evaluateNewItems(feed([1, 2, 3]), 'items', 'id', { ...state, ...empty.newState }).fire).toBe(false);
+  });
+
+  it('keeps every active id and a bounded history of a feed that changes all the time', () => {
+    const size = 1_200;
+    let state: PlannedExecutionState = {
+      seenIds: evaluateNewItems(feed(Array.from({ length: size }, (_, index) => index)), 'items', 'id', {})
+        .newState.seenIds,
+    };
+
+    for (let generation = 1; generation <= 300; generation += 1) {
+      const current = Array.from({ length: size }, (_, index) => generation * 50 + index);
+      const result = evaluateNewItems(feed(current), 'items', 'id', state);
+      expect(result.fire).toBe(true);
+      state = { seenIds: result.pendingState?.seenIds };
+      expect(evaluateNewItems(feed(current), 'items', 'id', state).fire).toBe(false);
+    }
+    expect(state.seenIds).toHaveLength(10_000 + size);
   });
 
   it('delivers all fresh items and commits them all when ≤ 50 (no overflow)', () => {
@@ -406,28 +445,56 @@ describe('armMcpPoll', () => {
     trigger.dispose();
   });
 
-  it('gives up after 3 consecutive failed deliveries and drops the change (#75)', async () => {
+  it('keeps a change pending until a later delivery succeeds', async () => {
     const { deps, getState } = makeDeps();
     (deps.onFire as jest.Mock).mockResolvedValue({ status: 'error' });
     const trigger = armMcpPoll(config(), deps);
     await flush(); // prime on { v: 1 }
 
     (deps.callTool as jest.Mock).mockResolvedValue({ success: true, data: { v: 2 } });
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 10; i++) {
       jest.advanceTimersByTime(TICK_MS);
       await flush();
     }
     expect(deps.onFire).toHaveBeenCalledTimes(3);
-    // On the 3rd failure the baseline is committed anyway to stop the loop.
+    expect(getState().lastHash).toBe(hashResult({ v: 1 }));
+    expect(deps.onError).toHaveBeenLastCalledWith(expect.stringContaining('failed 3 times'), { kind: 'keeps-failing', tries: 3 });
+
+    jest.advanceTimersByTime(5 * 60_000);
+    await flush();
+    expect(deps.onFire).toHaveBeenCalledTimes(4);
+    jest.advanceTimersByTime(9 * 60_000);
+    await flush();
+    expect(deps.onFire).toHaveBeenCalledTimes(4);
+
+    (deps.onFire as jest.Mock).mockResolvedValue({ status: 'completed' });
+    jest.advanceTimersByTime(2 * 60_000);
+    await flush();
+    expect(deps.onFire).toHaveBeenCalledTimes(5);
     expect(getState().lastHash).toBe(hashResult({ v: 2 }));
     expect(getState().pendingFailures).toBe(0);
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('failed to process it 3'), { kind: 'gave-up', tries: 3 });
+    expect(getState().pendingRetryAt).toBeUndefined();
+    trigger.dispose();
+  });
 
-    // The dropped change no longer re-fires.
-    const firedSoFar = (deps.onFire as jest.Mock).mock.calls.length;
+  it('tries another change at once while an earlier one waits', async () => {
+    const { deps, getState } = makeDeps();
+    (deps.onFire as jest.Mock).mockResolvedValue({ status: 'error' });
+    const trigger = armMcpPoll(config(), deps);
+    await flush();
+    (deps.callTool as jest.Mock).mockResolvedValue({ success: true, data: { v: 2 } });
+    for (let i = 0; i < 5; i++) {
+      jest.advanceTimersByTime(TICK_MS);
+      await flush();
+    }
+    expect(deps.onFire).toHaveBeenCalledTimes(3);
+
+    (deps.onFire as jest.Mock).mockResolvedValue({ status: 'completed' });
+    (deps.callTool as jest.Mock).mockResolvedValue({ success: true, data: { v: 3 } });
     jest.advanceTimersByTime(TICK_MS);
     await flush();
-    expect(deps.onFire).toHaveBeenCalledTimes(firedSoFar);
+    expect(deps.onFire).toHaveBeenCalledTimes(4);
+    expect(getState().lastHash).toBe(hashResult({ v: 3 }));
     trigger.dispose();
   });
 

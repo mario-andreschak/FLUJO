@@ -740,13 +740,13 @@ function deliveredUpTo(
 async function contextTokensOf(participant: MeetingParticipant): Promise<number | undefined> {
   const flow = participant.flowId ? await flowService.getFlow(participant.flowId).catch(withoutUnreadable) : null;
   const modelIds = new Set([participant.modelId, ...(flow?.nodes ?? []).map((node) => node.data?.properties?.boundModel)]);
-  const known = (await modelService.loadModels()).flatMap((model) => (modelIds.has(model.id) && model.contextWindow ? [model.contextWindow] : []));
+  const known = (await modelService.loadModels().catch(() => [])).flatMap((model) => (modelIds.has(model.id) && model.contextWindow ? [model.contextWindow] : []));
   return known.length ? Math.min(...known) : undefined;
 }
 
 async function nameOfChatPartner({ hostFlowId, hostModelId }: { hostFlowId?: string; hostModelId?: string }): Promise<string> {
   if (hostFlowId) return (await flowService.getFlow(hostFlowId).catch(withoutUnreadable))?.name || 'Chat';
-  const model = (await modelService.loadModels()).find(({ id }) => id === hostModelId);
+  const model = (await modelService.loadModels().catch(() => [])).find(({ id }) => id === hostModelId);
   return model?.displayName || model?.name || 'Chat';
 }
 
@@ -1396,7 +1396,8 @@ async function canFinishRound(meeting: MeetingRecord, events: readonly MeetingEv
   if (meeting.mode === 'consult') return true;
   const answered = answersOf(round, events);
   const waiting = meeting.participants.filter((seat) => round.eligibleParticipantIds.includes(seat.id) && !answered.has(seat.id));
-  return (await Promise.all(waiting.map((seat) => goesOnByItself(meeting, seat, round)))).some(Boolean);
+  return waiting.length === 0
+    || (await Promise.all(waiting.map((seat) => goesOnByItself(meeting, seat, round)))).some(Boolean);
 }
 
 type TerminalMeetingEvent = Extract<

@@ -8,8 +8,8 @@ const log = createLogger('backend/services/scheduler/triggers/flowEvent');
 
 /** Default event-chain depth cap when the config doesn't set one. */
 export const DEFAULT_MAX_CHAIN_DEPTH = 100;
-/** Cap the upstream output scanned by `outputMatch` to bound regex work (ReDoS). */
-const MAX_MATCH_CHARS = 16_384;
+/** Cap the upstream output scanned by regular expressions to bound ReDoS work. */
+const MAX_REGEX_MATCH_CHARS = 16_384;
 /** Cap the upstream output/payload carried into the fired run's context/prompt. */
 const MAX_CONTEXT_CHARS = 8_192;
 
@@ -111,11 +111,11 @@ export function armFlowEvent(config: FlowEventTriggerConfig, deps: FlowEventDeps
     if (outputMatchBroken) {
       return false; // fail-closed: an uncompilable filter matches nothing
     }
-    const haystack = (text ?? '').slice(0, MAX_MATCH_CHARS);
+    const haystack = text ?? '';
     if (config.outputMatch.contains && !haystack.includes(config.outputMatch.contains)) {
       return false;
     }
-    if (outputRegex && !outputRegex.test(haystack)) {
+    if (outputRegex && !outputRegex.test(haystack.slice(0, MAX_REGEX_MATCH_CHARS))) {
       return false;
     }
     return true;

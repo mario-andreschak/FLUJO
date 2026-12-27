@@ -1,4 +1,5 @@
 // Deleting a workspace, bringing it back, and removing it for good (docs/architecture/workspace-trash.md).
+import { setTimeout as sleep } from 'node:timers/promises';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { pauseConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
@@ -42,6 +43,9 @@ async function quietly(what: string, task: () => unknown): Promise<void> {
   }
 }
 
+/** What never ends, such as the start of an app that does not answer, holds up neither an "Undo" nor a deletion for good. */
+const endedOrLate = (work: Promise<unknown>) => Promise.race([work, sleep(30_000, undefined, { ref: false })]);
+
 /** Every page that is open in this workspace looks again, and learns whether the workspace is there. */
 const tellItsPages = () => CHANGE_TOPICS.forEach(topic => tellChange(topic));
 
@@ -71,7 +75,7 @@ async function layToRest(workspace: string): Promise<void> {
   await quietly('Stopping the chats of a deleted workspace', async () => {
     const chats = await openConversationIndex();
     await deleteConversations([...chats.ids()].filter(hasRunHere), 'with-owner-rules', 'helpers-too');
-    await deletedChatsMoved();
+    await endedOrLate(deletedChatsMoved());
   });
   await Promise.all([
     quietly('Stopping the backups of a deleted workspace', stopBackups),
@@ -85,13 +89,15 @@ async function layToRest(workspace: string): Promise<void> {
 }
 
 /** Deletes a workspace at once. What works in it stops meanwhile, and its folder stays until its time is over. `by` is the person who does it. */
-export async function deleteWorkspace(workspace: string, by?: string): Promise<void> {
-  await markDeleted(workspace, by);
+export function deleteWorkspace(workspace: string, by?: string): Promise<void> {
+  const marked = markDeleted(workspace, by);
   void oneAfterTheOther(line, workspace, () => quietly('Laying a deleted workspace to rest', async () => {
+    await marked;
     // An "Undo" that was waiting in the line has taken the mark away.
     await markDeleted(workspace, by);
     if (!wake.has(workspace)) await runWithWorkspace(workspace, () => layToRest(workspace));
   }));
+  return marked;
 }
 
 async function bringBack(workspace: string, chatsDeletedFrom: number, chatsDeletedUntil?: number): Promise<void> {
@@ -136,6 +142,10 @@ export function deleteWorkspaceForGood(workspace: string): Promise<boolean> {
 }
 
 async function remove(workspace: string): Promise<void> {
+  await quietly('Waiting for the start of a deleted workspace', async () => {
+    const { workspaceStartsEnded } = await import('@/backend/init');
+    await endedOrLate(workspaceStartsEnded(workspace));
+  });
   await quietly(`Removing the folder of the deleted workspace "${workspace}" (it is tried again every hour)`, async () => {
     await runWithWorkspace(workspace, () => withoutEarlierFiles(() => removeWorkspace(workspace)));
     await quietly('Removing the copies of its key file', () => forgetKeyFileCopies(workspace));

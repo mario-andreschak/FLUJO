@@ -5,7 +5,7 @@ import type { MachineChangeKind, MachineChangeView } from '@/shared/types/fleet'
 import { mayNow } from '@/frontend/access/rights';
 import { FLEET_API } from '@/frontend/components/Fleet/api';
 import { useLatest } from '@/frontend/hooks/useLatest';
-import { onReturn } from '@/frontend/hooks/useOnReturn';
+import { keepUpToDate } from '@/frontend/services/changes';
 import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 
 /** What linked machines' work changed in this workspace (#1926), read once for every mark a page shows. */
@@ -15,42 +15,57 @@ const UNDONE_EVENT = 'flujo:machine-change-undone';
 /** The person's own save settles a change, so the marks are read again after one. */
 const READ_AGAIN_ON = ['flujo:models-changed', 'flujo:mcp-server-config-changed'] as const;
 
-let changes = NONE;
+interface MachineChangesState {
+  changes: readonly MachineChangeView[];
+  stale: boolean;
+}
+
+const EMPTY_STATE: MachineChangesState = { changes: NONE, stale: false };
+let state = EMPTY_STATE;
 let latestRead = 0;
 let stopWatching: (() => void) | null = null;
+let checkAgain: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
-function publish(next: readonly MachineChangeView[]): void {
-  if (next.length === 0 && changes.length === 0) return;
-  changes = next;
+function publish(changes: readonly MachineChangeView[], stale: boolean): void {
+  if (changes === state.changes && stale === state.stale) return;
+  if (changes.length === 0 && state.changes.length === 0 && stale === state.stale) return;
+  state = { changes, stale };
   listeners.forEach(listener => listener());
 }
 
-/** Reads the changes again, for who may see the machines. When that fails, the ones already shown stay. */
-export async function refreshMachineChanges(): Promise<void> {
-  if (!mayNow('installation')) return;
+/** Reads the changes again, for who may see the machines. When that fails, the ones already shown stay and are marked old. */
+async function refreshMachineChanges(): Promise<boolean> {
+  if (!mayNow('installation')) return true;
   const read = ++latestRead;
   try {
     const response = await fetch(FLEET_API.changes, { cache: 'no-store' });
     const body = await response.json() as { changes?: unknown };
-    if (read === latestRead && response.ok && Array.isArray(body.changes)) publish(body.changes as MachineChangeView[]);
+    if (read !== latestRead) return true;
+    if (!response.ok || !Array.isArray(body.changes)) {
+      publish(state.changes, true);
+      return false;
+    }
+    publish(body.changes as MachineChangeView[], false);
+    return true;
   } catch {
-    // The next return or page reads them again.
+    if (read === latestRead) publish(state.changes, true);
+    return false;
   }
 }
 
 function watch(): () => void {
-  const read = () => { void refreshMachineChanges(); };
-  READ_AGAIN_ON.forEach(name => window.addEventListener(name, read));
-  const stopReturns = onReturn(read);
-  const stopWorkspace = onWorkspaceChanged(() => { publish(NONE); read(); });
-  read();
+  const stopCurrent = keepUpToDate(() => ['fleet'], refreshMachineChanges, 500);
+  checkAgain = stopCurrent.checkAgain;
+  READ_AGAIN_ON.forEach(name => window.addEventListener(name, stopCurrent.checkAgain));
+  const stopWorkspace = onWorkspaceChanged(() => { publish(NONE, false); });
   return () => {
-    READ_AGAIN_ON.forEach(name => window.removeEventListener(name, read));
-    stopReturns();
+    READ_AGAIN_ON.forEach(name => window.removeEventListener(name, stopCurrent.checkAgain));
+    checkAgain = null;
+    stopCurrent();
     stopWorkspace();
     latestRead += 1;
-    changes = NONE;
+    state = EMPTY_STATE;
   };
 }
 
@@ -65,8 +80,16 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+export function useMachineChangesState(): MachineChangesState {
+  return useSyncExternalStore(subscribe, () => state, () => EMPTY_STATE);
+}
+
 export function useMachineChanges(): readonly MachineChangeView[] {
-  return useSyncExternalStore(subscribe, () => changes, () => NONE);
+  return useMachineChangesState().changes;
+}
+
+export function checkMachineChangesAgain(): void {
+  checkAgain?.();
 }
 
 export function machineChangeUndone(kind: MachineChangeKind): void {

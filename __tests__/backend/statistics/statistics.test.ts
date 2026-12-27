@@ -8,8 +8,10 @@ import {
   createStatisticsEvent,
   credentialFingerprint,
   flushStatisticsEvents,
+  pendingStatisticsEventCount,
   readStatisticsEvents,
   recordStatisticsEvent,
+  replayStatisticsEvents,
 } from '@/backend/services/statistics';
 import {
   sanitizeStatisticsEvent,
@@ -19,6 +21,7 @@ import {
 import { describeStatisticsRun, forgetStatisticsRun } from '@/backend/services/statistics/runContext';
 import { StorageKey } from '@/shared/types/storage';
 import { saveItem } from '@/utils/storage/backend';
+import { runWithWorkspace } from '@/utils/workspace';
 import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 
 describe('metadata-only statistics store', () => {
@@ -365,17 +368,61 @@ describe('metadata-only statistics store', () => {
     await expect(readStatisticsEvents('2026-07-30')).resolves.toEqual([first, second]);
   });
 
-  it('keeps append failures best-effort and isolated from callers', async () => {
-    const blockedPath = path.join(tempDir, 'not-a-directory');
-    await fs.writeFile(blockedPath, 'occupied', 'utf8');
-    _setStatisticsDirForTests(blockedPath);
+  it('writes a record that can be saved once, without reading the day or a detour', async () => {
+    await appendStatisticsEvent(runStarted('earlier'));
+    const writes = jest.spyOn(fs, 'appendFile');
+    const reads = [jest.spyOn(fs, 'readFile'), jest.spyOn(fs, 'open'), jest.spyOn(fs, 'unlink')];
+    try {
+      for (const run of ['one', 'two', 'three']) recordStatisticsEvent(runStarted(run));
+      await flushStatisticsEvents();
+      expect(writes.mock.calls.map(([file]) => path.basename(String(file)))).toEqual(Array(3).fill('2026-07-30.jsonl'));
+      for (const read of reads) expect(read).not.toHaveBeenCalled();
+    } finally {
+      for (const spy of [writes, ...reads]) spy.mockRestore();
+    }
+    expect((await readStatisticsEvents('2026-07-30')).map(({ runId }) => runId)).toEqual(['earlier', 'one', 'two', 'three']);
+  });
 
-    expect(() => recordStatisticsEvent(runStarted('best-effort'))).not.toThrow();
-    await expect(flushStatisticsEvents()).resolves.toBeUndefined();
+  it('drops a late record of a workspace that is gone for good, and its folder stays gone', async () => {
+    const gone = (globalThis as unknown as { __flujo_gone_workspaces: Set<string> }).__flujo_gone_workspaces;
+    await fs.rm(tempDir, { recursive: true });
+    gone.add('side');
+    try {
+      runWithWorkspace('side', () => recordStatisticsEvent(runStarted('late')));
+      await flushStatisticsEvents();
+      await expect(fs.stat(tempDir)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(fs.stat(`${tempDir}.pending.jsonl`)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      gone.delete('side');
+    }
+  });
 
-    _setStatisticsDirForTests(tempDir);
-    await expect(appendStatisticsEvent(runStarted('after-failure'))).resolves.toBeUndefined();
-    await expect(readStatisticsEvents('2026-07-30')).resolves.toHaveLength(1);
+  it('spools append failures durably and replays them after a restart', async () => {
+    const append = fs.appendFile.bind(fs);
+    let recordsUnavailable = true;
+    const appendSpy = jest.spyOn(fs, 'appendFile').mockImplementation(async (...args) => {
+      if (recordsUnavailable && String(args[0]).endsWith('2026-07-30.jsonl')) {
+        throw Object.assign(new Error('storage unavailable'), { code: 'EIO' });
+      }
+      return append(...args);
+    });
+
+    try {
+      expect(() => recordStatisticsEvent(runStarted('best-effort'))).not.toThrow();
+      await expect(flushStatisticsEvents()).resolves.toBeUndefined();
+      await expect(pendingStatisticsEventCount()).resolves.toBe(1);
+      await expect(fs.readFile(`${tempDir}.pending.jsonl`, 'utf8')).resolves.toContain('best-effort');
+
+      _setStatisticsDirForTests(tempDir);
+      recordsUnavailable = false;
+      await replayStatisticsEvents();
+
+      await expect(pendingStatisticsEventCount()).resolves.toBe(0);
+      await expect(readStatisticsEvents('2026-07-30')).resolves.toMatchObject([{ runId: 'best-effort' }]);
+      await expect(fs.stat(`${tempDir}.pending.jsonl`)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      appendSpy.mockRestore();
+    }
   });
 
   it('creates stable installation-local credential groups without storing credentials', async () => {

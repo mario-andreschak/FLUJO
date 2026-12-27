@@ -41,15 +41,18 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
     cancel();
     onClose();
   };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (isPartOfWord(event)) return;
-    if (event.key === 'Escape') close();
-    else if (!isSendKey(event)) return;
-    else if (!event.repeat) send();
+  const sendWithKey = (event: KeyboardEvent) => {
+    if (isPartOfWord(event) || !isSendKey(event)) return;
+    if (!event.repeat) send();
+    event.preventDefault();
+  };
+  const leaveWithKey = (event: KeyboardEvent) => {
+    if (isPartOfWord(event) || event.key !== 'Escape') return;
+    close();
     event.preventDefault();
   };
   return (
-    <div ref={bringIntoView} className={styles.editor}>
+    <div ref={bringIntoView} className={styles.editor} data-card tabIndex={-1} onKeyDown={leaveWithKey}>
       <Field
         autoFocus
         multiline
@@ -58,7 +61,7 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
         help={t(startsNewChat ? 'chat.edit.helpNew' : 'chat.edit.help')}
         value={text}
         onChange={event => keep(event.target.value)}
-        onKeyDown={onKeyDown}
+        onKeyDown={sendWithKey}
       />
       <Trouble problem={problem} />
       <ButtonRow>

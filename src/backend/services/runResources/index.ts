@@ -23,6 +23,7 @@ import { copyChangingFile } from '@/utils/copyChangingFile';
 import { readPayloadProjection } from './readPayloadProjection';
 import { copyPayloadSnapshot, fingerprintPayloadSnapshot } from './copyPayloadSnapshot';
 import { prepareJsonPayload } from './jsonPayload';
+import { forgetHeldTexts, heldEntriesOf, heldTextOf, holdText, partOfText } from './heldTexts';
 import { waitingLine } from '@/utils/waitingLine';
 import { clearRunResourceIndexCache, invalidateRunResourceIndex, loadRunResourceIndex, publishRunResourceIndex } from './indexCache';
 export { getRunResourceIndexPressure } from './indexCache';
@@ -40,7 +41,8 @@ export { getRunResourceIndexPressure } from './indexCache';
  * (auto-capture) import THIS module, and pulling their imports in here would
  * join the internalTools import cycle.
  *
- * There is no limit per resource or chat: only a full disk keeps a payload out.
+ * There is no limit per resource or chat: only a full disk keeps a payload out,
+ * and a text that asks for it (`holdUntilStored`) waits for room in memory.
  * Writes never throw at callers that must not fail a run: writeRunResource
  * returns a `{ skipped }` marker then, and capture call sites treat any thrown
  * error as "keep the inline content".
@@ -246,6 +248,8 @@ export type WriteRunResourceInput = {
   producedBy: RunResourceProducer;
   origin?: { server: string; uri: string };
   archive?: VisualArchiveResourceMetadata;
+  /** A text the storage cannot take is kept in memory, can be read at once, and is stored as soon as that works. */
+  holdUntilStored?: boolean;
 };
 
 export type WriteRunResourceResult = RunResourceEntry | { skipped: 'disk-full' };
@@ -301,6 +305,7 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
   // without encoding the text again.
   if (input.data && 'text' in input.data) {
     const text = input.data.text;
+    if (input.holdUntilStored) return storeOrHoldText(input, text);
     return storePreparedRunResource(input, {
       size: Buffer.byteLength(text, 'utf8'), encoding: 'utf8',
       fingerprint: input.idempotencyKey ? async () => createHash('sha256').update(text).digest('hex') : undefined,
@@ -350,11 +355,49 @@ async function writeNewFile(filename: string, payload: Buffer): Promise<void> {
   }
 }
 
+async function storeOrHoldText(input: WriteRunResourceInput, text: string): Promise<RunResourceEntry> {
+  const { conversationId, mimeType, kind, producedBy, origin } = input;
+  const id = randomUUID();
+  const size = Buffer.byteLength(text, 'utf8');
+  const store = () => storeRunResource(input, {
+    id, size, encoding: 'utf8',
+    persist: async filename => {
+      const bytes = Buffer.from(text, 'utf8');
+      await fs.rm(filename, { force: true });
+      await writeNewFile(filename, bytes);
+      return createHash('sha256').update(bytes).digest('hex');
+    },
+  });
+  try {
+    return await store();
+  } catch (error) {
+    log.warn('A run resource waits in memory until it can be stored', { conversationId, size, error });
+    const entry: RunResourceEntry = {
+      id, uri: buildRunResourceUri(conversationId, id), conversationId, mimeType, size, kind, encoding: 'utf8',
+      createdAt: Date.now(), producedBy, origin, readBy: [], verifications: [],
+    };
+    holdText(entry, text, store, error);
+    return structuredClone(entry);
+  }
+}
+
+type PreparedPayload = {
+  id?: string; size: number; encoding: 'utf8' | 'base64'; fingerprint?: string | (() => Promise<string>);
+  persist?: (filename: string) => Promise<string | undefined>;
+};
+
+async function storePreparedRunResource(input: WriteRunResourceInput, payload: PreparedPayload): Promise<WriteRunResourceResult> {
+  try {
+    return await storeRunResource(input, payload);
+  } catch (error) {
+    if (!isDiskFull(error)) throw error;
+    log.warn('The disk is full: a run resource is not stored', { conversationId: input.conversationId, name: input.name, kind: input.kind, size: payload.size });
+    return { skipped: 'disk-full' };
+  }
+}
+
 /** The same overwrite transaction serves ordinary writes and streamed copies. */
-async function storePreparedRunResource(
-  input: WriteRunResourceInput,
-  payload: { id?: string; size: number; encoding: 'utf8' | 'base64'; fingerprint?: string | (() => Promise<string>); persist?: (filename: string) => Promise<string | undefined> },
-): Promise<WriteRunResourceResult> {
+async function storeRunResource(input: WriteRunResourceInput, payload: PreparedPayload): Promise<RunResourceEntry> {
   const { size, encoding } = payload;
   let contentFingerprint: string | undefined;
   const fingerprintEffect = async () => {
@@ -449,14 +492,7 @@ async function storePreparedRunResource(
     log.debug(`Stored run resource ${entry.uri}`, { kind: entry.kind, size, name: entry.name });
     return { next, result: entry };
   });
-  let result: RunResourceEntry;
-  try {
-    result = await store();
-  } catch (error) {
-    if (!isDiskFull(error)) throw error;
-    log.warn('The disk is full: a run resource is not stored', { conversationId: input.conversationId, name: input.name, kind: input.kind, size });
-    return { skipped: 'disk-full' };
-  }
+  const result = await store();
 
   if (replacedToUnlink) {
     // Best-effort: the replaced payload is already unreferenced by the index.
@@ -476,7 +512,7 @@ async function storePreparedRunResource(
 
 export async function listRunResources(conversationId: string): Promise<RunResourceEntry[]> {
   assertSafeId(conversationId, 'conversationId');
-  return structuredClone(await loadIndex(conversationId));
+  return structuredClone([...await loadIndex(conversationId), ...heldEntriesOf(conversationId)]);
 }
 
 /**
@@ -524,6 +560,11 @@ export async function readRunResource(
 ): Promise<{ entry: RunResourceEntry; contents: MCPReadResourceResult } | null> {
   const parsed = parseRunResourceUri(uri);
   if (!parsed) return null;
+  const held = heldTextOf(parsed.conversationId, parsed.id);
+  if (held) {
+    const { uri, mimeType = 'text/plain' } = held.entry;
+    return { entry: structuredClone(held.entry), contents: { contents: [{ uri, mimeType, text: held.text }] } };
+  }
   const entries = await loadIndex(parsed.conversationId);
   const snapshot = entries.find(e => e.id === parsed.id);
   if (!snapshot) return null;
@@ -591,6 +632,12 @@ export async function readRunResourceRange(
 } | null> {
   const parsed = parseRunResourceUri(uri);
   if (!parsed) return null;
+  const held = heldTextOf(parsed.conversationId, parsed.id);
+  if (held) {
+    const from = Math.max(0, Math.floor(start));
+    const data = Buffer.from(held.text, 'utf8').subarray(from, Math.max(from, Math.floor(endInclusive)) + 1);
+    return { entry: structuredClone(held.entry), data, start: from, end: from + data.length - 1, total: held.entry.size };
+  }
   const entries = await loadIndex(parsed.conversationId);
   const snapshot = entries.find((candidate) => candidate.id === parsed.id);
   if (!snapshot || snapshot.kind === 'link') return null;
@@ -755,8 +802,8 @@ export async function readRunResourceBounded(
 } | null> {
   const parsed = parseRunResourceUri(uri);
   if (!parsed) return null;
-  const entries = await loadIndex(parsed.conversationId);
-  const entry = entries.find((candidate) => candidate.id === parsed.id);
+  const held = heldTextOf(parsed.conversationId, parsed.id);
+  const entry = held?.entry ?? (await loadIndex(parsed.conversationId)).find((candidate) => candidate.id === parsed.id);
   if (!entry) return null;
   const requestedMax = typeof options.maxChars === 'number' && !Number.isNaN(options.maxChars)
     ? options.maxChars : 50_000;
@@ -769,7 +816,9 @@ export async function readRunResourceBounded(
   if (entry.kind === 'link' && expectedSha256) throw new Error('A resource link has no immutable payload to verify.');
   let projection: Awaited<ReturnType<typeof readPayloadProjection>>;
   try {
-    if (entry.kind === 'link') {
+    if (held) {
+      projection = partOfText(held.text, { maxChars, startChar, hash: Boolean(expectedSha256) });
+    } else if (entry.kind === 'link') {
       const text = `Run resource link → ${entry.origin ? `${entry.origin.server}: ${entry.origin.uri}` : 'unknown origin'}`;
       projection = { text: text.slice(startChar, startChar + maxChars), truncated: text.length > startChar + maxChars };
     } else {
@@ -860,9 +909,10 @@ export async function restoreRunResourceEntries(conversationId: string, restored
   });
 }
 
-/** Runs a change of the whole folder of a conversation behind every write of its resources. */
+/** Runs a change of the whole folder of a conversation behind every write of its resources. What still waits for room is given up, or it would make a second folder. */
 export function withRunResourcesOf(conversationId: string, task: () => Promise<void>): Promise<void> {
   assertSafeId(conversationId, 'conversationId');
+  forgetHeldTexts(conversationId);
   invalidateRunResourceIndex(cacheKey(conversationId));
   return runInWriteChain(chainKey(conversationId), async () => {
     try { await task(); }

@@ -20,7 +20,7 @@ import { isUploadId, uploadPath } from '@/backend/services/uploads';
 import { AGENTS_SELECTION, isAtWork, isOfAgents, type BackupJob } from '@/shared/types/backup';
 import { copyChangingFile } from '@/utils/copyChangingFile';
 import { createLogger } from '@/utils/logger';
-import { fileErrorCode, isDiskFull, isNotThere } from '@/utils/transientFileRetry';
+import { diskErrorCode, fileErrorCode, isDiskFull, isNotThere } from '@/utils/transientFileRetry';
 import { waitingLine } from '@/utils/waitingLine';
 import { BackupFileError } from './layout';
 import { lookIntoBackup } from './preview';
@@ -38,6 +38,8 @@ import { writeBackup } from './writeBackup';
 const log = createLogger('backend/services/backups');
 const SAVE_EVERY_MS = 1_000;
 const LOOK_AGAIN_MS = 5_000;
+/** Nobody can see how much a quota leaves, so the job itself tries again. */
+const LONGEST_QUOTA_PAUSE_MS = 60_000;
 
 export type BackupSource = { uploadId: string; fileName: string } | { backupId: string };
 interface StoredJob extends BackupJob, LastingJob {
@@ -214,6 +216,7 @@ function reasonOf(error: unknown, { kind }: StoredJob): BackupJob['error'] {
 
 async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
   job.state = 'waiting';
+  let quotaPauseMs = LOOK_AGAIN_MS;
   for (;;) {
     try {
       return await line.run(async () => {
@@ -229,10 +232,15 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
         if (job.error === 'invalid') await fs.rm(filesOf(job.id).archive, { force: true });
         return save(job);
       }
+      if (diskErrorCode(error) === 'EDQUOT') {
+        Object.assign(job, { state: 'disk-full', missingBytes: undefined });
+        await pause(quotaPauseMs, undefined, { signal });
+        quotaPauseMs = Math.min(2 * quotaPauseMs, LONGEST_QUOTA_PAUSE_MS);
+        continue;
+      }
       await expectMoreThanFree(job);
       do {
-        const missingBytes = await missingRoom(job);
-        Object.assign(job, { state: 'disk-full', missingBytes });
+        Object.assign(job, { state: 'disk-full', missingBytes: await missingRoom(job) });
         await pause(LOOK_AGAIN_MS, undefined, { signal });
       } while (await missingRoom(job) > 0);
     }
@@ -275,7 +283,7 @@ export async function retryBackup(id: string, confirmed = false): Promise<Backup
   await jobs.ended(id);
   const person = await whoAsks();
   if (!jobs.working(id)) {
-    await jobs.start(Object.assign(job, { bytesDone: 0, restore: undefined, confirmed }, person));
+    await jobs.start(Object.assign(job, { bytesDone: 0, restore: undefined, confirmed: job.confirmed || confirmed }, person));
   }
   return shown(jobs.working(id) ?? job);
 }

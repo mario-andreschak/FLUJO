@@ -5,6 +5,7 @@
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv';
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types';
 import { compileFlowSpec, flowToSpec, type FlowSpec } from '@/utils/shared/flowSpecCompiler';
+import { FLOWSPEC_DOC } from '@/utils/shared/flowSpecDoc';
 import { validateFlow } from '@/utils/shared/flowValidation';
 import { getConnectionError, validTargetTypesFor } from '@/utils/shared/connectionRules';
 import { compileSimpleFlowSpec, lowerSimpleFlowSpec, SIMPLE_FLOW_SPEC_SCHEMA } from '@/utils/shared/simpleFlowSpec';
@@ -193,6 +194,16 @@ describe('Human step in a guided simple flow', () => {
     expect(validate(simple({ label: 'Review' }))).toBe(false);
     expect(validate(simple({ human: { mode: 'edit', prompt: 'Check', onReject: 'continue' } }))).toBe(false);
     expect(validate(simple({ task: 'Check the email' }))).toBe(true);
+  });
+
+  it('keeps more than 20 questions in authored and AI-built agents', () => {
+    const fields = Array.from({ length: 21 }, (_item, index) => ({ name: `answer${index}`, type: 'text' as const }));
+    const authored = specWith({ mode: 'input', prompt: 'Fill these in.', fields });
+    const guided = simple({ human: { mode: 'input', prompt: 'Fill these in.', fields } });
+    expect(compileFlowSpec(authored).errorCount).toBe(0);
+    expect(validate(guided)).toBe(true);
+    expect(compileSimpleFlowSpec(guided as never, context).errorCount).toBe(0);
+    expect(FLOWSPEC_DOC).toContain('one or more questions');
   });
 
   it('lowers a Human step to a human node in the straight line', () => {

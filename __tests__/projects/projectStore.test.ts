@@ -71,6 +71,13 @@ describe('workspace projects', () => {
     await expect(inWorkspace(() => addProject(path.join(dataRoot, 'missing')))).rejects.toMatchObject({ code: 'WORKSPACE_INVALID_ROOTS' });
   });
 
+  it('keeps more than 64 project folders', async () => {
+    const projects = Array.from({ length: 65 }, (_item, index) => path.join(dataRoot, 'many', String(index)));
+    await Promise.all(projects.map(project => fs.mkdir(project, { recursive: true })));
+    await updateWorkspaceRoots('side', projects);
+    expect((await readWorkspaceMetadata('side')).roots).toEqual(projects);
+  });
+
   it('gives a chat no folder that nobody chose, and keeps the one an older FLUJO wrote down', async () => {
     await inWorkspace(() => addProject(one));
     await inWorkspace(() => addProject(two));

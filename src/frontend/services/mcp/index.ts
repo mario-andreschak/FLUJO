@@ -700,9 +700,9 @@ class MCPService {
     return askInstallation('/api/mcp/installations', 'POST', { repositoryUrl });
   }
 
-  /** Lets FLUJO update an app, or install and build it again. */
-  async startInstallation(serverName: string, kind: AppInstallation['kind']): Promise<InstallationRefusal | undefined> {
-    const answer = await askInstallation(installationOf(serverName), 'POST', { kind });
+  /** Lets FLUJO update an app, or install and build it again. With `doesNotWait` calls that still run are interrupted. */
+  async startInstallation(serverName: string, kind: AppInstallation['kind'], doesNotWait?: boolean): Promise<InstallationRefusal | undefined> {
+    const answer = await askInstallation(installationOf(serverName), 'POST', { kind, doesNotWait });
     return 'error' in answer ? answer : undefined;
   }
 

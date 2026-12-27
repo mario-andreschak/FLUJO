@@ -935,7 +935,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect(mockRunFlow.mock.calls[0][0].prompt).toContain('"now"');
   });
 
-  it('serializes stable Persona Flow input for retries of one trusted delivery', async () => {
+  it('returns the stable Persona result without resubmitting a completed trusted delivery', async () => {
     const { execution } = await scheduler.create(scheduleInput({ personaId: PERSONA_ID }));
     const payload: TriggerFirePayload = {
       kind: 'webhook',
@@ -967,10 +967,8 @@ describe('SchedulerService Persona dispatch adapter', () => {
       unsubscribe();
     }
 
-    expect(mockSubmitPersonaFlowDispatch).toHaveBeenCalledTimes(2);
-    const [firstInput, secondInput] = mockSubmitPersonaFlowDispatch.mock.calls.map((call) => call[0]);
-    expect(secondInput.idempotencyKey).toBe(firstInput.idempotencyKey);
-    expect(secondInput.flowInput).toEqual(firstInput.flowInput);
+    expect(mockSubmitPersonaFlowDispatch).toHaveBeenCalledTimes(1);
+    const [firstInput] = mockSubmitPersonaFlowDispatch.mock.calls.map((call) => call[0]);
     expect(firstInput.flowInput.conversationId).toMatch(/^conversation-[a-f0-9]{48}$/);
     expect(firstInput.flowInput.prompt).not.toContain('"now"');
     expect(second!).toEqual(first!);

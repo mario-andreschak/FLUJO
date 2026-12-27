@@ -9,6 +9,7 @@ import {
   MCP_APP_RUNTIME_PROOF_CHALLENGE_HEADER,
   MCP_APP_RUNTIME_PROOF_HEADER,
   MCP_APP_RUNTIME_PROOF_PATH,
+  MCP_APP_RUNTIME_REGISTER_PATH,
   MCP_APP_RUNTIME_REGISTER_TOKEN_ENV,
   MCP_APP_RUNTIME_REGISTER_URL_ENV,
   resetMcpAppRuntimeBrokerForTests,
@@ -349,6 +350,58 @@ describe('MCP App sidecar runtime broker', () => {
     expect((await request({
       host: '127.0.0.1', port: brokerPort, path: `/ide/${IDE_TOKEN}/`, headers: { host },
     })).status).toBe(404);
+  });
+
+  it('keeps the route of every live App sidecar', async () => {
+    let currentToken = '';
+    const target = http.createServer((req, res) => {
+      if (req.url === MCP_APP_RUNTIME_PROOF_PATH) {
+        const challenge = req.headers[MCP_APP_RUNTIME_PROOF_CHALLENGE_HEADER];
+        res.setHeader(MCP_APP_RUNTIME_PROOF_HEADER, createHmac('sha256', currentToken)
+          .update(`${PROOF_PREFIX}${String(challenge)}`, 'utf8')
+          .digest('base64url'));
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+      res.end(req.url);
+    });
+    servers.push(target);
+    const targetPort = await listen(target);
+    const broker = http.createServer((req, res) => {
+      const handled = handleMcpAppRuntimeHttpRequest(req, res, {
+        originKey: appKeyFromHost(req.headers.host),
+        publicUrlForOriginKey: key => `https://${key}.sandbox.example.test/sandbox.html`,
+      });
+      if (!handled) {
+        res.statusCode = 404;
+        res.end('Not found');
+      }
+    });
+    servers.push(broker);
+    const brokerPort = await listen(broker);
+
+    const originKeys: string[] = [];
+    for (let index = 0; index < 257; index += 1) {
+      currentToken = issueMcpAppRuntimeBrokerEnvironment(`sidecar-${index}`)
+        .env[MCP_APP_RUNTIME_REGISTER_TOKEN_ENV];
+      const registration = await request({
+        host: '127.0.0.1', port: brokerPort, path: MCP_APP_RUNTIME_REGISTER_PATH, method: 'POST',
+        headers: { authorization: `Bearer ${currentToken}` },
+      }, {
+        version: 1,
+        resourceUri: `ui://sidecar-${index}/app`,
+        targetOrigin: `http://127.0.0.1:${targetPort}`,
+        routes: [{ path: `/sidecar-${index}`, match: 'exact', httpMethods: ['GET'] }],
+      });
+      expect(registration.status).toBe(201);
+      originKeys.push((JSON.parse(registration.body) as { originKey: string }).originKey);
+    }
+
+    expect(getMcpAppRuntimeBrokerSnapshot().registrations).toHaveLength(257);
+    expect(await request({
+      host: '127.0.0.1', port: brokerPort, path: '/sidecar-0', headers: { host: `${originKeys[0]}.localhost` },
+    })).toMatchObject({ status: 200, body: '/sidecar-0' });
   });
 
   describe('for a phone on the home network', () => {
