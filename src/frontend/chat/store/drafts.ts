@@ -172,12 +172,12 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     },
     /** The text goes out as a message, and the device keeps it there from now on. */
     empty(chat: string) {
-      const draft = drafts.get(chat)!;
+      const draft = drafts.get(chat);
       const createdAt = later(chat);
-      const revision = { chat, updatedAt: draft.updatedAt };
-      const { commands } = draft;
+      const revision = draft ? { chat, updatedAt: draft.updatedAt } : undefined;
+      const commands = draft?.commands;
       unsaved.delete(chat);
-      keep({ chat, text: '', files: [], commands, updatedAt: revision.updatedAt });
+      keep({ chat, text: '', files: [], commands, updatedAt: revision?.updatedAt ?? createdAt });
       if (hasLeft) leaveUnwritten();
       if (commands?.length) change(chat, {});
       return { createdAt, revision };
