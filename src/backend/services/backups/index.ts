@@ -274,7 +274,7 @@ export async function retryBackup(id: string, confirmed = false): Promise<Backup
   if (isAtWork(job) || !mayStart || job.undone) return shown(job);
   await jobs.ended(id);
   if (!jobs.working(id)) {
-    Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed });
+    Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed: job.confirmed || confirmed });
     await jobs.start(job);
   }
   return shown(jobs.working(id) ?? job);

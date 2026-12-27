@@ -465,7 +465,10 @@ describe('backups of any size', () => {
     damaged[inTwo] ^= 1;
     await fs.writeFile(archiveOf(made.id), damaged);
 
-    const { id } = await finished((await start({ selections: ['chatHistory'], from: { backupId: made.id } })).id);
+    const restoring = await start({ selections: ['chatHistory'], from: { backupId: made.id }, look: true });
+    expect(await reached(restoring.id, 'review')).toMatchObject({ state: 'review' });
+    await RETRY(request(`/api/backups/${restoring.id}`, 'POST', { confirmed: true }), params(restoring.id));
+    const { id } = await finished(restoring.id);
     expect((await REMOVE(request(`/api/backups/${made.id}`, 'DELETE'), params(made.id))).status).toBe(204);
     const [restored] = await list();
     expect(restored).toMatchObject({ id, restore: { status: 'partial' }, leftOut: [{ name: 'Two weeks in Rome', reason: 'unreadable' }] });
@@ -475,7 +478,9 @@ describe('backups of any size', () => {
     damaged[inTwo] ^= 1;
     await fs.writeFile(archiveOf(id), damaged);
     await RETRY(request(`/api/backups/${id}`, 'POST'), params(id));
-    expect(await finished(id)).toMatchObject({ restore: { status: 'complete', selectionResults: { chatHistory: { restored: 2, failed: 0 } } } });
+    expect(await reached(id, 'review', 'finished')).toMatchObject({
+      state: 'finished', restore: { status: 'complete', selectionResults: { chatHistory: { restored: 2, failed: 0 } } },
+    });
     await restartFlujo('one');
     expect((await loadConversationState('one'))!.messages.map(({ id: message }) => message)).toEqual(['m-1', 'later']);
   });
