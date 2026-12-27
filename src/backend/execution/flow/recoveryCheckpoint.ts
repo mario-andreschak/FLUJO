@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import type OpenAI from 'openai';
 import type { StorageKey } from '@/shared/types/storage';
 import type {
@@ -143,19 +143,6 @@ export function initializeRecovery(state: SharedState, runId: string): RecoveryR
   return record;
 }
 
-export function fingerprintRecoveryInput(state: SharedState, nodeId?: string): string {
-  const messages = (state.messages ?? []).slice(-8).map((message) => ({
-    id: message.id,
-    role: message.role,
-    content: message.content,
-    toolCalls: (message as { tool_calls?: unknown }).tool_calls,
-    toolCallId: (message as { tool_call_id?: string }).tool_call_id,
-  }));
-  return createHash('sha256')
-    .update(JSON.stringify({ flowId: state.flowId, nodeId, messages }))
-    .digest('hex');
-}
-
 /**
  * When a recovery record reaches disk.
  *
@@ -230,17 +217,16 @@ interface CheckpointInput {
   remembers?: StepMemory;
 }
 
-function newCheckpoint(state: SharedState, recovery: RecoveryRecord, input: CheckpointInput): RecoveryCheckpointRef {
+function newCheckpoint({ parentRunId }: SharedState, recovery: RecoveryRecord, input: CheckpointInput): RecoveryCheckpointRef {
   return {
     id: randomUUID(),
     phase: input.phase,
     nodeId: input.nodeId,
     turnEntryNodeId: input.turnEntryNodeId ?? recovery.lastSafeCheckpoint?.turnEntryNodeId ?? input.nodeId,
     attempt: recovery.attempt,
-    inputFingerprint: fingerprintRecoveryInput(state, input.nodeId),
     safe: input.safe,
     effectStatus: input.effectStatus ?? 'none',
-    parentRunId: state.parentRunId,
+    parentRunId,
     lane: recovery.lane,
     tools: input.tools,
     ...(input.action ? { action: input.action } : {}),

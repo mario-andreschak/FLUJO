@@ -2,7 +2,8 @@
 import { createRunPassGuard } from '@/backend/execution/flow/runPassGuard';
 import { LoggedMessages } from '@/backend/execution/flow/shownMessages';
 import { finalizeModelInputMaterialization, prepareModelInputMaterialization } from '@/backend/execution/flow/materializeModelInput';
-import { freezeFinishedMessage, sameAtStart } from '@/backend/execution/flow/conversationMessages';
+import { freezeFinishedMessage } from '@/backend/execution/flow/conversationMessages';
+import { sameAtStart } from '@/backend/execution/flow/grownChat';
 import { stampWorkingFolder } from '@/backend/execution/flow/messageClock';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -50,8 +51,8 @@ it('gives the model finished messages as they are, and an unfinished one as it w
   const finished = freezeFinishedMessage(message('done'));
   const open = message('open');
   const base = prepareModelInputMaterialization({ canonicalMessages: [finished, open], systemMessage: message('system', { role: 'system' }) });
-  const { wireMessages, folded } = finalizeModelInputMaterialization({ ...base, systemContent: null });
+  const { folded } = finalizeModelInputMaterialization({ ...base, systemContent: null });
   Object.assign(open, { content: 'changed later' });
   expect(folded.find(({ id }) => id === 'done')).toBe(finished);
-  expect(wireMessages.find(({ id }) => id === 'open')?.content).toBe('text of open');
+  expect(folded.find(({ id }) => id === 'open')?.content).toBe('text of open');
 });

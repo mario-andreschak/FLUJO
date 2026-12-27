@@ -3,6 +3,7 @@ import {
   DEFAULT_BEHAVIOR_AUTO_ROLLBACK_COOLDOWN_MS,
   activeAutoRollbackCooldownsByRevision,
   admitBehaviorMaintenanceRun,
+  admitMissedBehaviorMaintenanceRuns,
   diagnoseBehaviorMaintenanceRun,
   executeBehaviorMaintenanceRun,
   reconcileBehaviorMaintenanceRuns,
@@ -167,6 +168,23 @@ describe('Behavior maintenance lifecycle', () => {
       expect(left?.id).toBe(right?.id);
       expect(left?.state).toBe('queued');
       expect(await listBehaviorMaintenanceRuns(setup.persona.id)).toHaveLength(1);
+    });
+  });
+
+  it('admits once at a start what ended right before FLUJO did, and nothing for older work', async () => {
+    await inFreshWorkspace(async () => {
+      const setup = await setupPersona();
+      const now = Date.now(), personaId = setup.persona.id, behaviorRevisionId = setup.revision.id;
+      await persistActivity(activity({ id: 'activity_long_ago', personaId, behaviorRevisionId, now: now - 30 * 24 * 60 * 60_000 }));
+      await admitMissedBehaviorMaintenanceRuns(now);
+      expect(await listBehaviorMaintenanceRuns(personaId)).toEqual([]);
+
+      await persistActivity(activity({ id: 'activity_before', personaId, behaviorRevisionId, now: now - 2_000 }));
+      await persistActivity(activity({ id: 'activity_last', personaId, behaviorRevisionId, now: now - 1_000 }));
+      await admitMissedBehaviorMaintenanceRuns(now);
+      await admitMissedBehaviorMaintenanceRuns(now);
+      const runs = await listBehaviorMaintenanceRuns(personaId);
+      expect(runs.map(({ sourceActivityIds, state }) => [sourceActivityIds, state])).toEqual([[['activity_last', 'activity_before'], 'queued']]);
     });
   });
 

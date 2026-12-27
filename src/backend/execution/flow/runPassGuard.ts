@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SharedState } from './types';
+import { NewMessages } from './conversationMessages';
 import { countStepNotice, limitLandingMessages, logLandingMessages } from './flujoControlMessage';
 import { GRACEFUL_CAP_SUMMARY_INSTRUCTION } from './handlers/gracefulCap';
 import { isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
@@ -62,7 +63,7 @@ function unhurriedPasses(state: SharedState): number {
  * chat it finds is not read.
  */
 export function createRunPassGuard(state: () => SharedState) {
-  const knownMessages = new Set<string>();
+  let newMessages: NewMessages | undefined;
   const rounds = new Set<string>();
   let passes: Array<{ step: string; content: string }> = [];
   let action: string | undefined;
@@ -82,8 +83,8 @@ export function createRunPassGuard(state: () => SharedState) {
         return landingPasses > LANDING_PASSES ? 'stop' : 'continue';
       }
       const current = state();
-      const added = current.messages.filter((message) => !knownMessages.has(message.id));
-      for (const message of added) knownMessages.add(message.id);
+      const added = (newMessages ??= new NewMessages(current.messages)).in(current.messages);
+      for (const message of added) newMessages.note(message.id);
       if (added.some(didToolWork)) {
         passes = [];
         rounds.clear();
@@ -104,11 +105,7 @@ export function createRunPassGuard(state: () => SharedState) {
 }
 
 function lastAssistant(state: SharedState): FlujoChatMessage | undefined {
-  for (let index = state.messages.length - 1; index >= 0; index--) {
-    const message = state.messages[index];
-    if (message.role === 'assistant') return message;
-  }
-  return undefined;
+  return state.messages.findLast((message) => message.role === 'assistant');
 }
 
 /**

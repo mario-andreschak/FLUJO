@@ -6,7 +6,7 @@ import * as v8 from 'node:v8';
 import { _setConversationLogDirForTests, readConversationLog, withConversationLogEvents, recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog';
 import { nextTurn } from '../helpers/waitFor';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { getConversationLogReadAdmission, withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { getConversationLogReadAdmission, hasRoomToReadAhead, withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 let directory: string; let previous: string;
 beforeEach(() => { jest.mocked(v8.getHeapStatistics).mockImplementation(jest.requireActual('node:v8').getHeapStatistics); });
 beforeAll(async () => { directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-canonical-admission-')); previous = _setConversationLogDirForTests(directory); });
@@ -38,6 +38,12 @@ it('reads a history also when little memory is left, one at a time', async () =>
   expect(secondDone).toBe(false);
   release();
   expect(await Promise.all([first, second])).toEqual([[entry(1)], [entry(1)]]);
+});
+it('reads nothing ahead of time that would take the memory a run has to find', () => {
+  const MiB = 1024 * 1024;
+  jest.spyOn(v8, 'getHeapStatistics').mockReturnValue({ ...v8.getHeapStatistics(), heap_size_limit: 4096 * MiB, used_heap_size: 3000 * MiB });
+  expect(hasRoomToReadAhead(30 * MiB)).toBe(true);
+  expect(hasRoomToReadAhead(40 * MiB)).toBe(false);
 });
 it('makes later histories wait for a place through asynchronous projection, in order, and refuses none', async () => {
   const ids = Array.from({ length: 200 }, (_, i) => `parallel${i}`);

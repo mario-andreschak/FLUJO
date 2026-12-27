@@ -2,7 +2,7 @@ import { createLogger } from '@/utils/logger';
 import type { RunResourceSettings } from '@/shared/types/runResources';
 import { resolveToolResultBound, type StepToolResultLimit, type ToolResultBound } from '@/shared/toolResultLimit';
 import { writeRunResource } from './index';
-import { measureText, measureToolResult } from './toolResultBound';
+import { countLines, measureText, measureToolResult } from './toolResultBound';
 
 /**
  * Tool-boundary result bound (issue #251, settings in #1226).
@@ -68,7 +68,7 @@ export interface BoundToolResultOutcome {
 
 /** Take at most `maxBytes` UTF-8 bytes from the START of `s`. */
 function takeHeadBytes(s: string, maxBytes: number): string {
-  const buf = Buffer.from(s, 'utf8');
+  const buf = Buffer.from(s.slice(0, maxBytes + 1), 'utf8');
   if (buf.byteLength <= maxBytes) return s;
   // A byte slice may split a multibyte char at the tail; toString then emits a
   // U+FFFD replacement char there — strip it so the preview stays clean.
@@ -77,9 +77,27 @@ function takeHeadBytes(s: string, maxBytes: number): string {
 
 /** Take at most `maxBytes` UTF-8 bytes from the END of `s`. */
 function takeTailBytes(s: string, maxBytes: number): string {
-  const buf = Buffer.from(s, 'utf8');
+  const buf = Buffer.from(s.slice(-maxBytes - 1), 'utf8');
   if (buf.byteLength <= maxBytes) return s;
   return buf.subarray(buf.byteLength - maxBytes).toString('utf8').replace(/^\ufffd+/, '');
+}
+
+function firstLines(text: string, count: number): string {
+  let end = -1;
+  for (let line = 0; line < count; line++) {
+    end = text.indexOf('\n', end + 1);
+    if (end < 0) return text;
+  }
+  return text.slice(0, end);
+}
+
+function lastLines(text: string, count: number): string {
+  let start = text.length;
+  for (let line = 0; line < count; line++) {
+    start = start > 0 ? text.lastIndexOf('\n', start - 1) : -1;
+    if (start < 0) return text;
+  }
+  return text.slice(start + 1);
 }
 
 /**
@@ -95,16 +113,13 @@ function buildPreview(
   uri: string | undefined
 ): string {
   const { maxLines, maxBytes } = bound;
-  const lines = content.split('\n');
-  const totalLines = lines.length;
-  const halfLines = maxLines > 0 ? Math.max(1, Math.floor(maxLines / 2)) : totalLines;
-  const headLineStr = lines.slice(0, halfLines).join('\n');
-  const tailLineStr = lines.slice(-halfLines).join('\n');
+  const totalLines = countLines(content);
+  const halfLines = maxLines > 0 ? Math.max(1, Math.floor(maxLines / 2)) : Infinity;
 
   const byteBudget = maxBytes > 0 ? maxBytes : totalBytes;
   const halfBytes = Math.max(1, Math.floor(byteBudget / 2));
-  const head = takeHeadBytes(headLineStr, halfBytes);
-  const tail = takeTailBytes(tailLineStr, halfBytes);
+  const head = takeHeadBytes(firstLines(content, halfLines), halfBytes);
+  const tail = takeTailBytes(lastLines(content, halfLines), halfBytes);
 
   // Say why when the user's own limit did not decide: the setting is off (or
   // a custom limit is larger than the model can take) and the result would not

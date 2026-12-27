@@ -31,7 +31,8 @@ the state file, however long the chat is. A save that fails removes the files it
 wrote, so a full disk does not get fuller with every attempt.
 
 Going back in a chat adds one unit to its log (`appendAsOne`): after a crash the chat
-holds all of it or none. A copy gets its log first and its state file last, so it is
+holds all of it or none. It looks for the chosen message from the end of the log
+(`loggedBackwards`), so it costs what came after that message, not what the chat holds. A copy gets its log first and its state file last, so it is
 there as a whole or not at all, and it never waits for a run in the first chat.
 
 A chat whose log does not hold all of its messages yet is saved in one piece, with
@@ -52,7 +53,9 @@ A page is read from the message files it lies in. The list of files says how man
 messages each holds, and holds two bytes of every id, which is enough to find the
 file with a given message.
 
-A running chat keeps all of its messages in memory. `openMessage` is the text that
+A chat somebody opened stays in memory for a while, so the next message goes out at
+once. One that was only read can be given back at any time. A running chat keeps all
+of its messages in memory, about 100 MB for 100,000 ordinary messages. `openMessage` is the text that
 is being written; it is part of answers but never saved.
 
 ## Older FLUJO versions

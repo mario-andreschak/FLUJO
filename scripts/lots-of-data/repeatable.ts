@@ -29,6 +29,14 @@ export class Dice {
   bytes(length: number): Buffer { return Buffer.from(Array.from({ length }, () => this.below(256))); }
 }
 
+/** One dice gives another id each time. Many dice do not: there are not enough of them for a very long chat. */
+export function idFrom(dice: Dice): ReturnType<typeof nodeCrypto.randomUUID> {
+  const bytes = dice.bytes(16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  return bytes.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-') as ReturnType<typeof nodeCrypto.randomUUID>;
+}
+
 interface Moment {
   at: number;
   start: number;
@@ -62,12 +70,7 @@ export function takeOverClockAndIds(): void {
     get: (target, name, receiver) => (name === 'now' ? now : Reflect.get(target, name, receiver) as unknown),
   });
   const { randomUUID, randomBytes } = nodeCrypto;
-  const idOf = (moment: Moment) => {
-    const bytes = diceOfThisPlace(moment).bytes(16);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    return bytes.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-') as ReturnType<typeof randomUUID>;
-  };
+  const idOf = (moment: Moment) => idFrom(diceOfThisPlace(moment));
   nodeCrypto.randomUUID = (options) => {
     const moment = moments.getStore();
     return moment ? idOf(moment) : randomUUID(options);

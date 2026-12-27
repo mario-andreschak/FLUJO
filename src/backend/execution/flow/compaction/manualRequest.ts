@@ -1,5 +1,6 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ManualCompactionPreview } from '@/shared/types/contextCompaction';
+import { inShortTurns } from '@/utils/shortTurn';
 import { toApiMessages } from '../buildNodeContext';
 import { resolveContextBudget } from '../context/budget';
 import type { ContextCheckpoint, ContextCheckpoints } from '../context/checkpoint';
@@ -50,17 +51,20 @@ function newestCheckpoint(messages: readonly FlujoChatMessage[], checkpoints: Co
 }
 
 /** What "/compact" folds at the next model call, worked out from the saved chat. */
-export function previewManualCompaction(
+export async function previewManualCompaction(
   messages: readonly FlujoChatMessage[],
   checkpoints: ContextCheckpoints | undefined,
   contextWindow?: number,
-): ManualCompactionPreview {
+): Promise<ManualCompactionPreview> {
   const budget = resolveContextBudget({ id: 'compact-preview', contextWindow }, undefined, undefined);
-  const plan = planForcedFold(messages, newestCheckpoint(messages, checkpoints), budget);
+  const plan = await planForcedFold(messages, newestCheckpoint(messages, checkpoints), budget);
   const visible = (list: readonly FlujoChatMessage[]) => list.filter(message => message.role !== 'system' && message.role !== 'developer').length;
   const window = budget.limits.find(limit => limit.name === 'model-window')!;
+  const frame = window.measure([]);
+  let tokens = frame;
+  await inShortTurns(messages, message => { tokens += window.measure(toApiMessages([message])) - frame; });
   return {
-    estimatedTokens: Math.round(window.measure(toApiMessages([...messages]))),
+    estimatedTokens: Math.round(tokens),
     summarizedMessages: visible(plan.folded),
     keptRecentMessages: visible(plan.kept),
     standingInstructions: plan.rules,

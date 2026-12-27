@@ -45,6 +45,8 @@ headroom after current heap use and reservations. The RSS check includes native
 and external allocations already reflected in `process.memoryUsage().rss`.
 Reservations deliberately overlap materialized input and can conservatively
 refuse work before physical memory is exhausted. They do not reserve OS memory.
+Used heap includes what nothing needs any more until V8 clears it away, so a run
+that finds too little memory has that done at once (`clearUnusedMemory`).
 
 `FLOW_RUN_BUSY` returns HTTP 429; `FLOW_RUN_MEMORY` returns HTTP 503. Both give a
 five-second `Retry-After` hint. `FLOW_RUN_INPUT_INVALID` returns HTTP 400 for an

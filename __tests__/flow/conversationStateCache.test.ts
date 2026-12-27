@@ -7,6 +7,7 @@ import {
   getConversationCacheDiagnostics,
   markTerminal,
   noteRead,
+  noteLoaded,
   noteWrite,
 } from '@/backend/execution/flow/conversationStateCache';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -64,6 +65,17 @@ describe('conversation cache retained-payload accounting', () => {
     }
     _resetConversationCacheForTests();
     jest.restoreAllMocks();
+  });
+
+  it('gives a chat back that was only read, but not once something in it has changed', () => {
+    const [read, changed] = [state('read'), state('changed')];
+    for (const value of [read, changed]) {
+      FlowExecutor.conversationStates.set(value.conversationId!, value);
+      noteLoaded(value.conversationId!, value);
+    }
+    changed.title = 'another title';
+    enforceBounds(1);
+    expect([...FlowExecutor.conversationStates.keys()]).toEqual(['changed']);
   });
 
   it('counts media, tool arguments, subflow outputs and debug wire snapshots without serializing them', () => {
@@ -311,7 +323,7 @@ describe('conversation cache retained-payload accounting', () => {
       // tool starts. A stale legacy terminal status cannot settle that effect.
       const checkpoint: RecoveryCheckpointRef = {
         id: 'pending-write', phase: 'tool:before', attempt: recovery.attempt,
-        inputFingerprint: 'a'.repeat(64), safe: false, effectStatus: 'pending',
+        safe: false, effectStatus: 'pending',
         tools: [{ toolCallId: 'write-call', name: 'write', readOnly: false, idempotent: false }],
         createdAt: Date.now(),
       };

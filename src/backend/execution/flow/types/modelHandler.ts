@@ -27,6 +27,8 @@ export interface ModelCallInput {
   /** The guidance level of `prompt`, recorded on each model attempt (#1701). */
   guidanceLevel?: import('@/shared/types/model/guidanceChoice').GuidanceLevel;
   messages: FlujoChatMessage[]; // Use FlujoChatMessage
+  /** Given when `messages` and `wireMessages` may be only a part of the chat: what stands for the rest, and where it is. */
+  history?: import('../context/wireContext').StepHistory;
   /**
    * Optional scoped view to send to the provider instead of `messages`. Lets a
    * node (ProcessNode's latest-message / isolated inputMode) narrow what the

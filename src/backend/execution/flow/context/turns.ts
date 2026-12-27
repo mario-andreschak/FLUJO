@@ -47,30 +47,44 @@ export function clip(text: string, max: number, where: string): string {
   return `${flat.slice(0, keep)}… [${(flat.length - keep).toLocaleString('en-US')} more characters in ${where}]`;
 }
 
-function oneLine(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
+/** Each stretch of white space becomes one space. A single space is left alone: a very long text has millions. */
+export function oneLine(text: string): string {
+  return text.replace(/ \s+|[^\S ]\s*/g, ' ').trim();
 }
 
-/** One completed turn, without any AI: what was asked, what was answered, what ran. */
-export function turnEntry(turn: readonly FlujoChatMessage[], ordinal: number): string {
-  const request = turn.find(isTurnStart);
-  const replies = turn.filter(message => message.role === 'assistant' && !toolCalls(message).length && messageText(message).trim());
-  const final = replies.at(-1);
-  const calls = new Map<string, number>();
-  let failed = 0;
-  for (const message of turn) {
+/** What a turn did: its last words, the tools it called and how many of them failed. */
+export interface TurnTally {
+  reply?: string;
+  /** In the order in which each tool was first called. */
+  calls: Array<[tool: string, times: number]>;
+  failed: number;
+}
+
+/** Counts on from what an earlier part of the same turn did. */
+export function tallyOf(messages: readonly FlujoChatMessage[], before?: TurnTally): TurnTally {
+  const calls = new Map(before?.calls);
+  let failed = before?.failed ?? 0;
+  let final: FlujoChatMessage | undefined;
+  for (const message of messages) {
+    if (message.role === 'assistant' && !toolCalls(message).length && messageText(message).trim()) final = message;
     for (const call of toolCalls(message)) calls.set(call.function.name, (calls.get(call.function.name) ?? 0) + 1);
     if (message.role === 'tool' && /^\s*(?:error|failed|\{"error")/i.test(messageText(message).slice(0, 64))) failed++;
   }
+  const reply = final ? clip(oneLine(messageText(final)), 1_200, 'the archive') : before?.reply;
+  return { ...(reply ? { reply } : {}), calls: [...calls], failed };
+}
+
+/** One completed turn, without any AI: what was asked, what was answered, what ran. */
+export function turnEntry(request: FlujoChatMessage | undefined, { reply, calls, failed }: TurnTally, ordinal: number): string {
   const at = request?.timestamp ? new Date(request.timestamp).toISOString().slice(0, 16).replace('T', ' ') : '';
-  const tools = [...calls.entries()].sort((left, right) => right[1] - left[1]).slice(0, 6)
+  const tools = [...calls].sort((left, right) => right[1] - left[1]).slice(0, 6)
     .map(([name, count]) => `${name} ×${count}`).join(', ');
-  const total = [...calls.values()].reduce((sum, count) => sum + count, 0);
+  const total = calls.reduce((sum, [, count]) => sum + count, 0);
   return [
     `Turn ${ordinal}${at ? ` (${at})` : ''}${request ? ` [${request.id}]` : ''}:`,
     request ? ` asked: "${clip(oneLine(messageText(request)), 600, 'the archive')}"` : '',
-    final ? ` → answered: "${clip(oneLine(messageText(final)), 1_200, 'the archive')}"` : ' → no final reply',
-    total ? ` (${total} tool call${total === 1 ? '' : 's'}: ${tools}${calls.size > 6 ? ', …' : ''}${failed ? `; ${failed} failed` : ''})` : '',
+    reply ? ` → answered: "${reply}"` : ' → no final reply',
+    total ? ` (${total} tool call${total === 1 ? '' : 's'}: ${tools}${calls.length > 6 ? ', …' : ''}${failed ? `; ${failed} failed` : ''})` : '',
   ].join('');
 }
 
@@ -99,13 +113,18 @@ export function standingRule(id: string, text: string): StandingRule {
   return { id, text, ...(prohibitsOrPermits(text) ? { prohibitsOrPermits: true as const } : {}) };
 }
 
+/** A message of the person that says how to work from now on. */
+export function setsLastingRule(message: FlujoChatMessage): boolean {
+  return isTurnStart(message) && Boolean(classifyStandingInstruction(message));
+}
+
 /** User messages that set lasting rules, newest last, each rule once. */
 export function ruleCandidates(messages: readonly FlujoChatMessage[]): StandingRule[] {
   const seen = new Set<string>();
   const rules: StandingRule[] = [];
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
-    if (!isTurnStart(message) || !classifyStandingInstruction(message)) continue;
+    if (!setsLastingRule(message)) continue;
     const text = clip(oneLine(messageText(message)), 4_000, 'the archive');
     const key = ruleKey(text);
     if (!key || seen.has(key)) continue;

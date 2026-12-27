@@ -158,12 +158,11 @@ describe('runFlow handoff capture — queued Subflow jobs', () => {
       const result = await runFlow({ flowId: 'flow-1', conversationId: 'callback-child', prompt: 'work',
         mode: 'conversation', parentRunId: 'callback-parent', depth: 1,
         lane: { invocationId: 'visit', laneId: 'lane', conversationId: 'callback-child', parentNodeId: START, laneIndex: 0, laneCount: 1 } });
-      await new Promise<void>(resolve => setImmediate(resolve));
       expect(result).toMatchObject({ status: 'completed', outputText: 'completed child output' });
-      expect(lane).toMatchObject({ id: 'lane', conversationId: 'callback-child', status: 'completed', attempt: 1,
-        outputText: 'completed child output' });
       await waitUntil(() => jest.mocked(saveItem).mock.calls.some(([key]) => String(key) === 'conversations/callback-parent'),
         { waitingFor: 'the parent to be saved' });
+      expect(lane).toMatchObject({ id: 'lane', conversationId: 'callback-child', status: 'completed', attempt: 1,
+        outputText: 'completed child output' });
       jest.mocked(saveItem).mockClear();
       await reportSubflowRunOutcome(result, runFlowWithContext);
       expect(lane.attempt).toBe(1);

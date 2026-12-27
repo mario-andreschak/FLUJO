@@ -53,21 +53,32 @@ export function imageTokens(url: string, detail?: string): number {
   return 8192;
 }
 
+type WireModel = Pick<Model, 'provider' | 'adapter' | 'name'>;
+
+/** Estimates requests that have the same tools. The tools are read once. */
+export function wireInputEstimator(tools: OpenAI.ChatCompletionFunctionTool[] | undefined, model: WireModel | undefined) {
+  const countsBytes = (model?.provider === 'openrouter' || model?.adapter === 'openrouter-agent') && model?.name.startsWith('anthropic/');
+  const sizeOf = (value: unknown) => countsBytes ? Buffer.byteLength(JSON.stringify(value), 'utf8') : JSON.stringify(value).length;
+  const frame = sizeOf({ messages: [], tools: tools ?? [] }) - sizeOf([]);
+  return (messages: readonly OpenAI.ChatCompletionMessageParam[]): number => {
+    let visual = 0;
+    const projection = messages.map(message => {
+      if (!Array.isArray(message.content)) return message;
+      return { ...message, content: message.content.map(part => {
+        if (part.type !== 'image_url') return part;
+        visual += imageTokens(part.image_url.url, part.image_url.detail);
+        return { ...part, image_url: { ...part.image_url, url: '[native image]' } };
+      }) };
+    });
+    const size = frame + sizeOf(projection);
+    return visual + (countsBytes ? size : Math.ceil(size / 4));
+  };
+}
+
 export function estimateWireInputTokens(
   messages: readonly OpenAI.ChatCompletionMessageParam[],
   tools?: OpenAI.ChatCompletionFunctionTool[],
-  model?: Pick<Model, 'provider' | 'adapter' | 'name'>,
+  model?: WireModel,
 ): number {
-  let visual = 0;
-  const projection = messages.map(message => {
-    if (!Array.isArray(message.content)) return message;
-    return { ...message, content: message.content.map(part => {
-      if (part.type !== 'image_url') return part;
-      visual += imageTokens(part.image_url.url, part.image_url.detail);
-      return { ...part, image_url: { ...part.image_url, url: '[native image]' } };
-    }) };
-  });
-  const json = JSON.stringify({ messages: projection, tools: tools ?? [] });
-  return visual + ((model?.provider === 'openrouter' || model?.adapter === 'openrouter-agent') && model?.name.startsWith('anthropic/')
-    ? Buffer.byteLength(json, 'utf8') : Math.ceil(json.length / 4));
+  return wireInputEstimator(tools, model)(messages);
 }

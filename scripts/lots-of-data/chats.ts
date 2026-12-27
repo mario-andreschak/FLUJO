@@ -13,14 +13,12 @@ import type { RecoveryClassification, RecoveryRecord } from '@/shared/types/exec
 import type { Flow } from '@/shared/types/flow';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import type { StorageKey } from '@/shared/types/storage';
-import { Dice, atMoment } from './repeatable';
+import { Dice, atMoment, idFrom as uuid } from './repeatable';
 import type { Size } from './sizes';
 import { answerOf, longAnswerOf, nameOf, sentencesOf } from './words';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-
-const uuid = (dice: Dice) => atMoment(0, dice, () => crypto.randomUUID());
 
 function chunkOf(type: string, data: Buffer): Buffer {
   const body = Buffer.concat([Buffer.from(type), data]);
