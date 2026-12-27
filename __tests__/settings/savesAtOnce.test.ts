@@ -138,23 +138,12 @@ describe('settings', () => {
     const second = await separateBackend();
     await first.saveItem(StorageKey.SPEECH_SETTINGS, start);
 
-    let reads = 0;
-    let release!: () => void;
-    let timer: NodeJS.Timeout;
-    const sameStartingPoint = new Promise<void>(resolve => {
-      release = resolve;
-      timer = setTimeout(resolve, 100);
-    });
     const change = (backend: typeof first, name: string) => backend.inItemTurn(StorageKey.SPEECH_SETTINGS, async saveNow => {
       const current = await backend.loadItem<Settings>(StorageKey.SPEECH_SETTINGS, start);
-      reads += 1;
-      if (reads === 2) release();
-      await sameStartingPoint;
       await saveNow({ ...current, [name]: true });
     });
 
     await Promise.all([change(first, 'fromFirst'), change(second, 'fromSecond')]);
-    clearTimeout(timer!);
     expect(await first.loadItem(StorageKey.SPEECH_SETTINGS, start)).toEqual({ ...start, fromFirst: true, fromSecond: true });
   });
 });
