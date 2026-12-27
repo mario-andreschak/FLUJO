@@ -167,7 +167,7 @@
     "@xyflow/react": "^13.0.3",
     "axios": "^1.22.0",
     "chokidar": "^6.0.0",
-    "croner": "^11.0.1",
+    "croner": "^11.2.0",
     "cross-spawn": "^7.0.6",
     "flujo-factory": "https://github.com/flujo-app/FACTORY/releases/download/v0.21.0/flujo-factory-0.21.0.tgz",
     "jszip": "3.10.2",
