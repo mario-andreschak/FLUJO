@@ -35,9 +35,11 @@ const log = createLogger('backend/execution/meeting/room/meetingRoom');
 
 declare global {
   var __flujoMeetingRooms: Map<string, Promise<unknown>> | undefined;
+  var __flujoMeetingRoomWork: Map<string, Promise<unknown>> | undefined;
 }
 
 const lanes = globalThis.__flujoMeetingRooms ??= new Map();
+const works = globalThis.__flujoMeetingRoomWork ??= new Map();
 
 /** One change of a room after the other. While a meeting works its room is held, and nothing here waits for that. */
 const inLane = <Value>(meetingId: string, work: () => Promise<Value>): Promise<Value> =>
@@ -200,14 +202,23 @@ async function runInRoom(meeting: MeetingRecord, work: Promise<unknown>, stop: (
 
 /**
  * Shows in the room that its meeting works until `work` is over. Stop in the chat, or deleting it, calls `stop`.
- * Returns once the room says so.
+ * Returns once the room says so. Work that comes while the work before it still ends waits for that outside of the lane:
+ * the end is written down in the lane too.
  */
 export async function workInRoom(meetingId: string, work: Promise<unknown>, stop: () => void): Promise<void> {
   const meeting = await getMeeting(meetingId);
   if (!meeting || await hasNoRoom(meeting)) return;
-  await inLane(meetingId, () => new Promise<void>((begun, failed) => {
-    withConversationExecutionLock(meetingId, () => runInRoom(meeting, work, stop, begun)).catch(failed);
-  }));
+  await new Promise<void>((begun, failed) => {
+    oneAfterTheOther(works, workspaceCacheKey('meeting-room-work', meetingId), async () => {
+      let over: Promise<void> | undefined;
+      await inLane(meetingId, () => new Promise<void>((shown, notShown) => {
+        over = withConversationExecutionLock(meetingId, () => runInRoom(meeting, work, stop, shown));
+        over.catch(notShown);
+      }));
+      begun();
+      await over;
+    }).catch(failed);
+  });
 }
 
 const SAID_EVERY_MS = 1_000;
