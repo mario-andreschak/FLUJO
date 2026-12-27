@@ -116,9 +116,15 @@ export function fleetReachability(link: FleetLinkRecord): { route: FleetRoute; l
   };
 }
 
-/** This machine just heard from `link` outside `fleetFetch` (an inbox opened here, or this machine's inbox there). */
+/**
+ * This machine just heard from `link` outside `fleetFetch` (an inbox opened here, or this machine's inbox there).
+ * A machine that is reached directly stays so when it also opens an inbox here: calls to it still go directly.
+ */
 export function noteLinkSeen(link: FleetLinkRecord, route: FleetRoute): void {
-  noteReached(link, route, {});
+  const known = shared().reach.get(link.machineId);
+  const staysDirect = route === 'reverse' && known?.route === 'direct' && !known.problem;
+  if (staysDirect) noteReached(link, 'direct', { address: known.address });
+  else noteReached(link, route, {});
 }
 
 function noteReached(link: FleetLinkRecord, route: FleetRoute, details: { address?: string; relayVia?: string }, asked?: string): void {

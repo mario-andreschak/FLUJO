@@ -106,7 +106,8 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
       if (onlyAsksAfterIt && error instanceof FleetModelError && (isUnknown || (error.status === 400 && error.text.code === 'refused'))) {
         if (isKept) throw unfinishedRun('run-gone', machine);
         const hadNoTools = lastHeard !== undefined && !question.isAgent && !lastHeard.mark?.conversationId;
-        if (!isUnknown && !hadNoTools) throw unfinishedRun('cut-off', machine);
+        const neverArrived = isUnknown && !lastHeard;
+        if (!neverArrived && !hadNoTools) throw unfinishedRun('cut-off', machine);
         if (!body) throw error;
         mayHaveArrived = false;
         if (lastHeard) {

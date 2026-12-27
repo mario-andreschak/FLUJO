@@ -18,7 +18,7 @@ import {
   getTestConnectionTimeoutMs,
   isRunnerStdioConfig,
 } from "@/utils/mcp/testConnectionTimeout";
-import { probeOAuthSupport } from "@/utils/mcp/oauthProbe";
+import { hasSignInPage } from "./signInPage";
 import {
   createNewClient,
   createTransport,
@@ -276,7 +276,7 @@ async function testConnectionAttempt(
 
     // When a remote server rejects the probe for auth, find out WHETHER it speaks OAuth
     // (RFC 9728) so the UI can offer to authenticate instead of only hinting at a static
-    // Authorization header. Best-effort: probeOAuthSupport never throws.
+    // Authorization header. Best-effort: hasSignInPage never throws.
     let oauthCapable: boolean | undefined;
     if (
       requiresAuthentication &&
@@ -285,7 +285,7 @@ async function testConnectionAttempt(
       const serverUrl = (config as MCPStreamableConfig | MCPSSEConfig)
         .serverUrl;
       if (serverUrl) {
-        oauthCapable = (await probeOAuthSupport(serverUrl)).oauthCapable;
+        oauthCapable = await hasSignInPage(serverUrl);
       }
     }
 

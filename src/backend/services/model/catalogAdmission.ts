@@ -11,7 +11,7 @@ import { harnessModelUsable } from '@/shared/harnessModelPolicy';
 import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
 import { loadItem } from '@/utils/storage/backend';
 import { isAway } from './awayModels';
-import { withCurrentFleetModels, withStoredModelIds } from './storedModels';
+import { withCurrentFleetModels, withKeysWhereNoneIsNeeded, withStoredModelIds } from './storedModels';
 
 /**
  * The model one step of a run works with, from its preparation to its answer.
@@ -90,7 +90,7 @@ async function askedModel(id: string, models: readonly Model[]): Promise<Model |
 export async function admitCatalogModel(modelId: string, run?: ModelRun): Promise<ModelCatalogAdmission> {
   const saved = await loadItem<Model[]>(StorageKey.MODELS, []);
   if (!Array.isArray(saved)) throw new ExecutionExtensionError('execution_model_catalog_invalid');
-  const catalog = withCurrentFleetModels(withStoredModelIds(saved).models).models;
+  const catalog = withKeysWhereNoneIsNeeded(withCurrentFleetModels(withStoredModelIds(saved).models).models);
   const test = getHarnessExecution();
   const models = test ? catalog.filter(model => model.id === modelId || harnessModelUsable(model, catalog)) : catalog;
   const stored = run ? await answeringModel(modelId, models, run) : models.find(model => model.id === modelId);

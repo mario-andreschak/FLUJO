@@ -108,6 +108,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
         app={app}
         state={state}
         authorization={status?.stdioOAuth}
+        asksForMoreRights={status?.asksForMoreRights}
         onLook={act.onLook}
         onRestart={act.onRestart}
         onNeedsClient={() => setNeedsClient(true)}

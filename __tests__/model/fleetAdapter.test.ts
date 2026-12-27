@@ -667,9 +667,12 @@ describe('a run that did not simply finish there', () => {
     expect(patientFetch).toHaveBeenCalledTimes(2);
   });
 
-  it('never takes half an answer of an older machine for a whole one, nor asks it again when it may have used tools', async () => {
+  it.each([
+    ['cannot tell what became of it', () => refusal(400, 'invalid_value', 'input is required')],
+    ['was updated meanwhile and does not know it any more', () => refusal(404, FLEET_ASK_NOT_KNOWN)],
+  ])('never takes half an answer of an older machine for a whole one, nor asks it again when it may have used tools and %s', async (_title, answer) => {
     breaksAfter('First we', { conversationId: 'b-7' });
-    machineAnswers(refusal(400, 'invalid_value', 'input is required'));
+    machineAnswers(answer());
     expect((await failureOf(run(fleetModel())))!.text).toEqual({ code: 'cut-off', machineId: ONE, machineName: 'Fly.io 1' });
     expect(patientFetch).toHaveBeenCalledTimes(2);
   });

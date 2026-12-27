@@ -104,7 +104,8 @@ import {
   isOAuthAuthenticationError,
   isTransientStreamError,
 } from "@/utils/mcp/utils";
-import { probeOAuthSupport } from "@/utils/mcp/oauthProbe";
+import { hasSignInPage, rememberSignInPage } from "./signInPage";
+import { signInEnded } from "./missingSignIn";
 import {
   createNewClient,
   createTransport,
@@ -836,45 +837,7 @@ export class MCPService {
           });
       });
 
-      transport.onerror = bindToCurrentWorkspace((error: Error) => {
-        // The Streamable HTTP transport keeps a long-lived SSE stream open for server->client
-        // notifications; servers/proxies recycle that idle stream (e.g. Cloudflare in front of
-        // Asana), which surfaces here as "SSE stream disconnected: TypeError: terminated". The
-        // SDK reconnects the stream on its own and tool calls keep working, so this is noise —
-        // NOT a fatal error. Log it quietly and leave the client in place. Tearing it down here
-        // (as the fatal path below does) would fight the SDK's own reconnection and orphan the
-        // transport, whose stale reconnection loop would then keep firing this handler.
-        if (isTransientStreamError(error)) {
-          log.debug(
-            `connectServer: transient SSE stream disconnect for ${config.name} (self-healing, ignored): ${error instanceof Error ? error.message : String(error)}`,
-          );
-          return;
-        }
-
-        // Same stale/deregistered guard as onclose: errors surfacing from a replaced
-        // or intentionally-closed transport must not tear down the CURRENT connection
-        // or schedule a reconnect against it.
-        if (this.activeTransports.get(config.name) !== transport) {
-          log.debug(
-            `connectServer: ignoring error event from a stale/deregistered transport for ${config.name}`,
-          );
-          return;
-        }
-
-        // A stdio server that prints an ordinary log line on stdout is still connected:
-        // the transport drops that line and keeps reading. Reconnecting would only start
-        // another process that prints the same line.
-        if (config.transport === "stdio" && isUnparsableStdioLine(error)) {
-          log.warn(`connectServer: ${config.name} wrote a line on stdout that is not an MCP message; ignoring it`);
-          this.appendStderrLog(config.name, `Ignored a stdout line that is not an MCP message: ${error.message}`);
-          return;
-        }
-
-        if (mcpProtocolError(error)) {
-          log.debug(`connectServer: ${config.name} declined one request: ${error.message}`);
-          return;
-        }
-
+      const connectionFailed = (error: Error) => {
         logTransportError(config.name, error);
 
         // Store more detailed error information. Walk the full cause chain so a generic
@@ -914,6 +877,60 @@ export class MCPService {
               error,
             );
           });
+      };
+
+      transport.onerror = bindToCurrentWorkspace((error: Error) => {
+        // The Streamable HTTP transport keeps a long-lived SSE stream open for server->client
+        // notifications; servers/proxies recycle that idle stream (e.g. Cloudflare in front of
+        // Asana), which surfaces here as "SSE stream disconnected: TypeError: terminated". The
+        // SDK reconnects the stream on its own and tool calls keep working, so this is noise —
+        // NOT a fatal error. Log it quietly and leave the client in place. Tearing it down here
+        // (as the fatal path below does) would fight the SDK's own reconnection and orphan the
+        // transport, whose stale reconnection loop would then keep firing this handler.
+        if (isTransientStreamError(error)) {
+          log.debug(
+            `connectServer: transient SSE stream disconnect for ${config.name} (self-healing, ignored): ${error instanceof Error ? error.message : String(error)}`,
+          );
+          return;
+        }
+
+        // Same stale/deregistered guard as onclose: errors surfacing from a replaced
+        // or intentionally-closed transport must not tear down the CURRENT connection
+        // or schedule a reconnect against it.
+        if (this.activeTransports.get(config.name) !== transport) {
+          log.debug(
+            `connectServer: ignoring error event from a stale/deregistered transport for ${config.name}`,
+          );
+          return;
+        }
+
+        // A stdio server that prints an ordinary log line on stdout is still connected:
+        // the transport drops that line and keeps reading. Reconnecting would only start
+        // another process that prints the same line.
+        if (config.transport === "stdio" && isUnparsableStdioLine(error)) {
+          log.warn(`connectServer: ${config.name} wrote a line on stdout that is not an MCP message; ignoring it`);
+          this.appendStderrLog(config.name, `Ignored a stdout line that is not an MCP message: ${error.message}`);
+          return;
+        }
+
+        if (mcpProtocolError(error)) {
+          log.debug(`connectServer: ${config.name} declined one request: ${error.message}`);
+          return;
+        }
+
+        // The request that needed the sign-in tells its caller so. A sign-in that is
+        // only one right short stays, and so does the connection for everything else.
+        if (isOAuthAuthenticationError(error)) {
+          void this.getServerConfig(config.name).catch(() => null).then((current) => {
+            if (this.activeTransports.get(config.name) !== transport) return;
+            if (current && 'oauthTokens' in current && current.oauthTokens) return;
+            signInEnded(client);
+            connectionFailed(error);
+          });
+          return;
+        }
+
+        connectionFailed(error);
       });
 
       // Handshake. Both handlers above are inert until the transport is registered as
@@ -1051,45 +1068,18 @@ export class MCPService {
         const serverUrl = (config as MCPStreamableConfig | MCPSSEConfig)
           .serverUrl;
         if (serverUrl) {
-          oauthCapable = (await probeOAuthSupport(serverUrl)).oauthCapable;
+          oauthCapable = await hasSignInPage(serverUrl);
         }
       }
+
+      if (requiresAuthentication) this.lastConnectionError.set(config.name, errorMessage);
 
       if (oauthProviderError || oauthCapable) {
         log.info(
           `OAuth authentication error detected for server ${config.name}: ${errorMessage}`,
         );
 
-        if (config.transport === "streamable" && oauthCapable) {
-          const streamableConfig = config as MCPStreamableConfig;
-          if (
-            !streamableConfig.oauthScopes ||
-            streamableConfig.oauthScopes.length === 0
-          ) {
-            log.info(
-              `Dynamically enabling OAuth for server ${config.name} after capability confirmation`,
-            );
-
-            try {
-              await withServerConfigTurn(async (turn) => {
-                const configs = await this.loadServerConfigs();
-                if (!Array.isArray(configs)) return;
-                const configIndex = configs.findIndex((c) => c.name === config.name);
-                const stored = configs[configIndex];
-                if (stored?.transport !== "streamable" || stored.oauthScopes?.length) return;
-                configs[configIndex] = { ...stored, oauthScopes: ["read"] };
-                await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
-                log.info(`Updated config for ${config.name} to enable OAuth`);
-              });
-            } catch (updateError) {
-          if (updateError instanceof BundledFlujoWorkloadError) throw updateError;
-              log.warn(
-                `Failed to update config for ${config.name} to enable OAuth:`,
-                updateError,
-              );
-            }
-          }
-        }
+        if (oauthCapable) await rememberSignInPage(config, () => this.loadServerConfigs());
 
         return {
           success: false,
