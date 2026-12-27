@@ -1,12 +1,24 @@
 import type { ChatUsage as ResponsesChatUsage } from '../openaiResponses/wire';
 
 export class MessagesRequestError extends Error {
-  readonly status = 400;
-  readonly type = 'invalid_request_error';
+  readonly status: number = 400;
+  /** Anthropic's own code for the reason, by which its SDKs decide how to go on. */
+  readonly errorCode?: string;
 
   constructor(message: string, readonly param: string | null = null) {
     super(message);
     this.name = 'MessagesRequestError';
+  }
+}
+
+/** The app sent only its new messages. Its SDK answers this error by sending the whole conversation. */
+export class ThreadNotKeptError extends MessagesRequestError {
+  readonly status = 404;
+  readonly errorCode = 'thread_not_found';
+
+  constructor() {
+    super('thread: FLUJO keeps no message threads. Send the whole conversation in messages, with system and tools, in every request.', 'thread');
+    this.name = 'ThreadNotKeptError';
   }
 }
 
@@ -52,7 +64,7 @@ export interface MessageObject {
 
 export interface MessagesErrorBody {
   type: 'error';
-  error: { type: string; message: string };
+  error: { type: string; message: string; details?: { error_code: string } };
 }
 
 export function newMessageId(prefix: 'msg' | 'toolu'): string {
@@ -73,8 +85,8 @@ export function anthropicErrorType(status: number): string {
   }
 }
 
-export function errorBody(status: number, message: string): MessagesErrorBody {
-  return { type: 'error', error: { type: anthropicErrorType(status), message } };
+export function errorBody(status: number, message: string, errorCode?: string): MessagesErrorBody {
+  return { type: 'error', error: { type: anthropicErrorType(status), message, ...(errorCode ? { details: { error_code: errorCode } } : {}) } };
 }
 
 function finiteCount(value: unknown): number {
