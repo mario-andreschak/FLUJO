@@ -69,21 +69,27 @@ function Block({ block }: { block: Exclude<TextBlock, { kind: 'code' }> }) {
   );
 }
 
-/** One of many stands there as plain text until somebody comes near it. */
+/**
+ * One of many stands there as plain text until somebody comes near it. The browser may leave out what is not seen, but
+ * counts a guessed height for a moment when that begins. So the one that is being written keeps its real height until
+ * it is far away: a talk that is shorter for a moment would look as if the person had scrolled up.
+ */
 const Section = memo(function Section({ text, lines, isInCode, wholeCode, targets, isOneOfMany, isLast }: TextSection & {
   isOneOfMany: boolean;
   isLast: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [isDrawn, setDrawn] = useState(isLast || !knowsWhatIsNear());
-  useEffect(() => isDrawn ? undefined : whenNear(box.current!, isNear => {
+  const [mayBeLeftOut, setMayBeLeftOut] = useState(!isLast);
+  useEffect(() => isDrawn && mayBeLeftOut ? undefined : whenNear(box.current!, isNear => {
     if (isNear) startTransition(() => setDrawn(true));
-  }), [isDrawn]);
+    else setMayBeLeftOut(true);
+  }), [isDrawn, mayBeLeftOut]);
   const blocks = useMemo(() => isDrawn ? blocksOf(text, targets) : [], [isDrawn, text, targets]);
   return (
     <div
       ref={box}
-      className={[styles.section, isOneOfMany ? styles.oneOfMany : '', isDrawn ? '' : styles.asWritten].join(' ')}
+      className={[styles.section, isOneOfMany && mayBeLeftOut ? styles.oneOfMany : '', isDrawn ? '' : styles.asWritten].join(' ')}
       style={isOneOfMany ? { containIntrinsicBlockSize: `auto ${lines}lh` } : undefined}
       dir={isDrawn ? undefined : 'auto'}
     >
