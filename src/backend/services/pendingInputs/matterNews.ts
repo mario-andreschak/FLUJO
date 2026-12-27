@@ -1,6 +1,6 @@
 import { followAccounts } from '@/backend/services/accounts/store';
-import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
-import { openChats, rowMaker } from '@/backend/execution/flow/conversationList';
+import { openConversationIndex, watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { helpersBelow, openChats, rowMaker } from '@/backend/execution/flow/conversationList';
 import { loadConversationMarks, markOf, newestMarks, type PersonMarks } from '@/backend/execution/flow/conversationMarks';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { isMachineId } from '@/backend/services/fleet/identity';
@@ -268,6 +268,22 @@ async function openNews(): Promise<MatterNews> {
   return news;
 }
 
+/**
+ * The same for who opens one chat. After a start that chat is looked at by itself, with its helpers, and nobody waits for
+ * the questions of all the others: they follow with later numbers. Once all were looked at, theirs is the newer look.
+ */
+async function openNewsOf(chat: string): Promise<MatterNews> {
+  const news = currentNews();
+  if (news.loaded) return openNews();
+  void openNews().catch(error => log.warn('Could not look at what waits for a person. The next one who asks looks again.', error));
+  const chats = await openConversationIndex(chat);
+  for (const id of [chat, ...helpersBelow(chats, [chat])]) {
+    const open = await openMattersOf(id, shownAppNames);
+    if (!news.loaded) take(news, id, open);
+  }
+  return news;
+}
+
 /** With up to when this person has seen that a chat could not finish, here or on its machine. */
 const seenIn = (marks: PersonMarks) => (matter: Matter): Matter => {
   const chat = chatOfEnd(matter.id);
@@ -342,9 +358,9 @@ export interface MatterView {
   watch(listener: (word: MatterWord) => void): () => void;
 }
 
-/** The open matters as they are told. Read what belongs together in one go. */
-export async function followMatters(viewer: MatterViewer): Promise<MatterView> {
-  const news = await openNews();
+/** The open matters as they are told. Read what belongs together in one go. `chat`: only what is open there is needed. */
+export async function followMatters(viewer: MatterViewer, chat?: string): Promise<MatterView> {
+  const news = await (chat === undefined ? openNews() : openNewsOf(chat));
   const isSeen = seenBy(news, viewer);
   const marks = await loadConversationMarks();
   const seenOf = (word: MatterWord): MatterWord => ({

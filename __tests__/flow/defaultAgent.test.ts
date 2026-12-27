@@ -94,7 +94,7 @@ describe('default FLUJO Agent', () => {
     expect(saveFlowMock).not.toHaveBeenCalled();
 
     getFlowMock.mockResolvedValueOnce(null);
-    const seeded = await ensureDefaultFlujoAgent();
+    const seeded = (await ensureDefaultFlujoAgent())!;
     expect(seeded.id).toBe(DEFAULT_FLUJO_AGENT_ID);
     expect(saveFlowMock).toHaveBeenCalledTimes(1);
   });
@@ -112,7 +112,7 @@ describe('default FLUJO Agent', () => {
     }
     getFlowMock.mockResolvedValueOnce(legacy);
 
-    const upgraded = await ensureDefaultFlujoAgent();
+    const upgraded = (await ensureDefaultFlujoAgent())!;
 
     expect(upgraded.nodes.find((node) => node.type === 'process')?.data.properties)
       .toMatchObject({
@@ -198,7 +198,7 @@ describe('default FLUJO Agent', () => {
 
     it('gives an install with exactly the shipped version 2 lists shell_info and the fleet tools, keeping everything else', async () => {
       getFlowMock.mockResolvedValueOnce(shipped(2));
-      const upgraded = await ensureDefaultFlujoAgent();
+      const upgraded = (await ensureDefaultFlujoAgent())!;
       expect(toolsOf(upgraded, 'bash')).toContain('shell_info');
       expect(toolsOf(upgraded, 'flujo')).toEqual(expect.arrayContaining(fleetTools));
       expect(upgraded.nodes.find((node) => node.type === 'process')?.data.properties).toMatchObject({ defaultAgentVersion: DEFAULT_FLUJO_AGENT_VERSION, promptTemplate: 'Mine' });
@@ -210,7 +210,7 @@ describe('default FLUJO Agent', () => {
       const bash = edited.nodes.find((node) => node.data.properties?.boundServer === 'bash')!;
       bash.data.properties = { ...bash.data.properties, enabledTools: ['run', 'status'] };
       getFlowMock.mockResolvedValueOnce(edited);
-      const upgraded = await ensureDefaultFlujoAgent();
+      const upgraded = (await ensureDefaultFlujoAgent())!;
       expect(toolsOf(upgraded, 'bash')).toEqual(['run', 'status']);
       expect(toolsOf(upgraded, 'flujo')).toEqual(expect.arrayContaining(fleetTools));
     });
@@ -228,7 +228,7 @@ describe('default FLUJO Agent', () => {
 
     it.each([3, 4, 5] as const)('gives an install with exactly the shipped version %i FLUJO tools the ones it lacks, keeping everything else', async (version) => {
       getFlowMock.mockResolvedValueOnce(shipped(version));
-      const upgraded = await ensureDefaultFlujoAgent();
+      const upgraded = (await ensureDefaultFlujoAgent())!;
       expect(toolsOf(upgraded, 'flujo')).toHaveLength(DEFAULT_FLUJO_AGENT_TOOLS.flujo.length);
       expect(toolsOf(upgraded, 'flujo')).toEqual(expect.arrayContaining([...DEFAULT_FLUJO_AGENT_TOOLS.flujo]));
       expect(toolsOf(upgraded, 'bash')).toEqual([...DEFAULT_FLUJO_AGENT_TOOLS.bash]);

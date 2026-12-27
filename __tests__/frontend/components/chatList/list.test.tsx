@@ -585,6 +585,22 @@ describe('the search in what was said', () => {
     expect(shownNames()).toEqual(['Old']);
   });
 
+  it('says that the list is still being made, shows each chat as it comes, and says so no more when all are there', async () => {
+    const server = serverWith();
+    server.isReading = true;
+    await openPage(server);
+    expect(screen.getByText('Loading chats')).toBeInTheDocument();
+    await act(async () => { server.addChat({ id: 'Newest', title: 'Newest', updatedAt: 20 }); });
+    await pass(200);
+    expect(shownNames()).toEqual(['Newest']);
+    expect(screen.getByText(/Older chats are still being read/)).toBeInTheDocument();
+    server.isReading = false;
+    await act(async () => { server.addChat({ id: 'Older', title: 'Older', updatedAt: 10 }); });
+    await pass(200);
+    expect(shownNames()).toEqual(['Newest', 'Older']);
+    expect(screen.queryByText(/still being read/)).not.toBeInTheDocument();
+  });
+
   it('says that older chats are still being read, looks again by itself, and never says too early that nothing fits', async () => {
     const server = serverWith({ id: 'Holiday' });
     server.indexed = 0.5;

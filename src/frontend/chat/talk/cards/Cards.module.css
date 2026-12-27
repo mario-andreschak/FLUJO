@@ -378,7 +378,7 @@ svg.chevron {
 }
 
 .files > :where(:not(:first-child, :empty)),
-.files > .list > li + li {
+.changed + .changed {
   border-top: 1px solid var(--line);
 }
 

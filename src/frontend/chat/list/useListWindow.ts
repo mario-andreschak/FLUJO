@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { shiftOf, type ListLayout, type PlacedRow } from './listLayout';
 
 /** Rows are drawn so far before they come into view, and new ones are added in steps of this size. */
-const AHEAD = 400;
+const AHEAD = 800;
 const STEP = 200;
 
 interface View {
@@ -47,6 +47,7 @@ function sameRows({ shown, view: { from, to } }: Seen, layout: ListLayout): numb
 export function useListWindow(scroller: HTMLElement | null, { name, isWhole, layout }: ShownList) {
   const [list, setList] = useState<HTMLElement | null>(null);
   const [drawn, setDrawn] = useState({ from: 0, to: 2 * AHEAD });
+  const onScreen = useRef(drawn);
   const last = useRef<Seen>(undefined);
   const whole = useRef<Seen>(undefined);
 
@@ -55,6 +56,8 @@ export function useListWindow(scroller: HTMLElement | null, { name, isWhole, lay
     if (last.current) last.current = { ...last.current, view };
     return view;
   }, []);
+
+  useLayoutEffect(() => { onScreen.current = drawn; }, [drawn]);
 
   useLayoutEffect(() => {
     if (!scroller || !list) return;
@@ -72,11 +75,14 @@ export function useListWindow(scroller: HTMLElement | null, { name, isWhole, lay
 
   useLayoutEffect(() => {
     if (!scroller || !list) return undefined;
-    // Drawn in the same picture as the scrolling: a jump to a far place never shows an empty list.
+    // Mostly the rows are there already, and those further on are drawn right after this picture. A jump to a far place
+    // draws them in the same picture, so that nobody sees an empty list.
     const draw = () => {
       const { from, to } = look(scroller, list);
       const next = { from: Math.floor((from - AHEAD) / STEP) * STEP, to: Math.ceil((to + AHEAD) / STEP) * STEP };
-      flushSync(() => setDrawn(now => isEqual(now, next) ? now : next));
+      const drawNext = () => setDrawn(now => isEqual(now, next) ? now : next);
+      if (Math.max(from, 0) >= onScreen.current.from && to <= onScreen.current.to) drawNext();
+      else flushSync(drawNext);
     };
     scroller.addEventListener('scroll', draw, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(draw);

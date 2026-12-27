@@ -4,11 +4,20 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { GET, POST } from '@/app/api/deletions/route';
 import { POST as UNDO } from '@/app/api/deletions/[id]/undo/route';
+import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
+import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
+import { deletionSoon } from '@/backend/services/trash/deletions';
 import { deleteTrashItemForGood } from '@/backend/services/trash';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import type { ThingToDelete } from '@/shared/types/deletion';
+import { flowApiName } from '@/shared/types/flow/apiName';
 import { useTemporaryDataDir } from '../accounts/helpers';
+
+jest.mock('@/backend/services/enduringAgents/runtimeLock', () => {
+  const actual = jest.requireActual('@/backend/services/enduringAgents/runtimeLock');
+  return { ...actual, withWorkspaceRuntimeLock: jest.fn(actual.withWorkspaceRuntimeLock) };
+});
 
 const request = (method: string, body?: unknown) => new NextRequest('http://localhost/api/deletions', {
   method, headers: { host: 'localhost', 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -58,4 +67,23 @@ it('names the reason why something could not come back', async () => {
 it('says so when it is not told what to delete', async () => {
   for (const body of [{}, { id: 'a' }, { things: [] }, { id: '../x', things: [] }]) expect((await remove(body)).status).toBe(400);
   expect((await UNDO(request('POST', {}), { params: Promise.resolve({ id: '../x' }) })).status).toBe(400);
+});
+
+it('deletes many agents in few turns of their lock, and each comes back once under a name of its own for programs', async () => {
+  const ids = Array.from({ length: 100 }, (_, index) => `agent-${index}`);
+  for (const id of ids) expect(await flowService.saveFlow({ id, name: 'Helper', nodes: [], edges: [] })).toMatchObject({ success: true });
+  const known = async () => new Map((await flowService.loadFlows()).map((flow) => [flow.id, flowApiName(flow)]));
+  const turns = jest.mocked(withWorkspaceRuntimeLock).mockClear();
+
+  const { json } = await remove({ id: 'many', things: ids.map((id) => ({ kind: 'agent', id, name: 'Helper' })) });
+  expect(json.kept).toEqual([]);
+  for (;;) if ((await deletionSoon('many')).isDone) break;
+  expect((await known()).size).toBe(0);
+  expect(turns.mock.calls.length).toBeLessThan(10);
+
+  await flowService.saveFlow({ id: 'newer', name: 'Helper', nodes: [], edges: [] });
+  await undo('many');
+  for (;;) if ((await deletionSoon('many')).undo!.isDone) break;
+  const after = await known();
+  expect([after.size, new Set(after.values()).size]).toEqual([101, 101]);
 });
