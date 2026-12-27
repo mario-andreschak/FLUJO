@@ -27,7 +27,7 @@ import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { deleteItem } from './deleteItem';
 import { FleetError, sentenceOf } from './errors';
 import {
-  contentOf, filesOfMachines, forgetMachineChanges, getMachineChange, keepOnlyFiles, machineChangeView, settingContent, type MachineChange, type PersonaParts,
+  contentOf, filesOfMachines, forgetMachineChanges, getMachineChange, machineChangeView, settingContent, settleFiles, type MachineChange, type PersonaParts,
 } from './machineChanges';
 
 /** Showing and taking back what the work of linked machines changed here (#1926). */
@@ -267,14 +267,11 @@ async function undoFiles(change: MachineChange): Promise<string[]> {
     throw refused(`The files in "${change.name}"`, refusal('machine-change-files-gone', 'Their state before the change is no longer stored.'));
   }
   const left = files.filter(({ outcome }) => outcome === 'held').map(({ path: file }) => file);
-  await settle(change, left);
+  await settleFiles(change, left);
   return left.map(file => path.relative(change.itemId, file));
 }
 
-async function settle(change: MachineChange, filesLeft: string[] = []): Promise<void> {
-  if (filesLeft.length > 0) await keepOnlyFiles(change.id, filesLeft);
-  else await forgetMachineChanges(change.kind, [change.itemId]);
-}
+const settle = (change: MachineChange) => forgetMachineChanges(change.kind, [change.itemId]);
 
 const TRASH_KINDS: Partial<Record<MachineChange['kind'], FleetRemoveKind>> = { agent: 'flow', model: 'model', app: 'mcp-server' };
 

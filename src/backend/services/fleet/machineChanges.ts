@@ -203,11 +203,18 @@ export async function itemChangedBy(kind: MachineChangeKind, itemId: string): Pr
   return change?.by.at(-1) ?? null;
 }
 
-/** The other files of a change are settled. */
-export async function keepOnlyFiles(id: string, left: string[]): Promise<void> {
+/**
+ * The person settled the files of `seen`, all but `left`. What the other machine did meanwhile was noted in the same
+ * change and nobody has seen it, so the change goes on with it.
+ */
+export async function settleFiles(seen: MachineChange, left: string[]): Promise<void> {
   await inChangeQueue(async () => {
-    const change = await readChange(id);
-    if (change) await saveCollectionItem<MachineChange>(COLLECTION, id, { ...change, left });
+    const change = await readChange(seen.id);
+    if (!change) return;
+    const isNotedAnew = change.by.at(-1)!.at !== seen.by.at(-1)!.at;
+    const open = isNotedAnew ? (await askEarlierFiles('list', { selection: await filesOfMachines(change) })).files : left;
+    if (open.length === 0) await deleteCollectionItem(COLLECTION, change.id);
+    else if (!isNotedAnew) await saveCollectionItem<MachineChange>(COLLECTION, change.id, { ...change, left });
   });
 }
 

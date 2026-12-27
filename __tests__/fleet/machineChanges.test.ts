@@ -12,6 +12,19 @@ jest.mock('@/backend/services/mcp/isolation', () => ({
   ...jest.requireActual('@/backend/services/mcp/isolation'),
   assertMcpIsolationDispatch: jest.fn(async () => undefined),
 }));
+/** What happens between the way back of files and the moment their change is settled. */
+let mockOnceFilesAreBack: () => Promise<void> = async () => undefined;
+jest.mock('@/backend/services/earlierFiles/changedFiles', () => {
+  const real = jest.requireActual('@/backend/services/earlierFiles/changedFiles');
+  return {
+    ...real,
+    bringBackFiles: async (...asked: unknown[]) => {
+      const back = await real.bringBackFiles(...asked);
+      await mockOnceFilesAreBack();
+      return back;
+    },
+  };
+});
 
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -382,6 +395,23 @@ describe('files in a project folder', () => {
     expect(await read('untouched.txt')).toBe('by the person\n');
   }));
 
+  it('that this work writes while the person takes the others back are a change of their own', inProject(async () => {
+    await asStudio(() => call(() => write('first.txt', 'theirs\n')));
+    const [change] = await listMachineChanges();
+    mockOnceFilesAreBack = () => asStudio(() => call(() => write('later.txt', 'theirs\n')));
+    try {
+      expect(await undoMachineChange(change.id)).toEqual([]);
+    } finally {
+      mockOnceFilesAreBack = async () => undefined;
+    }
+    expect([await read('first.txt'), await read('later.txt')]).toEqual([null, 'theirs\n']);
+    const [later] = await listMachineChanges();
+    expect(await filesOf(later.id)).toEqual(['later.txt']);
+    await undoMachineChange(later.id);
+    expect(await read('later.txt')).toBeNull();
+    expect(await listMachineChanges()).toEqual([]);
+  }));
+
   it('leave no note when that work puts them back itself', inProject(async () => {
     await write('page.txt', 'mine\n');
     await asStudio(() => call(async () => { await write('page.txt', 'theirs\n'); await write('b.txt', 'theirs\n'); }));
@@ -416,9 +446,13 @@ describe('files in a project folder', () => {
     /** The clock of a disk runs in steps, so a change right behind an answer still counts as made by the call. */
     // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the time between the answer and the change is what decides whose change it is; no work is waited for
     const aMomentLater = () => new Promise(resolve => { setTimeout(resolve, 200); });
-    const laterInThreeSeconds = "setTimeout(()=>fs.writeFileSync('later.txt','b'),3000)";
+    /** Beside the folder, so it is no change in it. */
+    const sign = () => `${folder}.go-on`;
+    /** Writes `later.txt` and ends once the test says so: how long everything before takes is up to the computer. */
+    const laterWhenTold = () => `const wait=setInterval(()=>{if(fs.existsSync('../${path.basename(sign())}')){clearInterval(wait);fs.writeFileSync('later.txt','b')}},20)`;
+    const goOn = () => fs.writeFile(sign(), '');
     /** Writes `first.txt` before the call answers. */
-    const startProgram = async (then = laterInThreeSeconds) => {
+    const startProgram = async (then = laterWhenTold()) => {
       getConversationStates().set('theirs', { ...newChat('theirs'), status: 'running' });
       await asStudio(() => calls('start', { command: `node -e "const fs=require('fs');fs.writeFileSync('first.txt','a');${then}"`, cwd: folder, detached: true }, async () => await read('first.txt') === 'a'));
       await waitUntil(async () => (await listMachineChanges()).length > 0);
@@ -432,6 +466,7 @@ describe('files in a project folder', () => {
       getConversationStates().delete('theirs');
       jest.restoreAllMocks();
       await _resetBashSessionsForTests();
+      await fs.rm(sign(), { force: true });
     });
 
     itWithRealShell('are noted while it works, and what may also be the person\'s work stays when the change is taken back', inProject(async () => {
@@ -439,7 +474,13 @@ describe('files in a project folder', () => {
       const [change] = await listMachineChanges();
       expect(change).toMatchObject({ kind: 'files', itemId: folder, goesOn: true });
       expect(await filesOf(change.id)).toEqual(['first.txt']);
-      await waitUntil(async () => !(await listMachineChanges())[0].goesOn);
+      await aMomentLater();
+      await goOn();
+      const noted = change.by[0].at;
+      await waitUntil(async () => {
+        const [now] = await listMachineChanges();
+        return !now.goesOn && now.by[0].at !== noted;
+      });
       expect((await describeMachineChange(change.id)).files!.map(({ shown, isUnsure }) => [shown, isUnsure]).sort()).toEqual([['first.txt', false], ['later.txt', true]]);
       await undoMachineChange(change.id);
       expect([await read('first.txt'), await read('later.txt')]).toEqual([null, 'b']);
@@ -464,6 +505,7 @@ describe('files in a project folder', () => {
       await startProgram();
       await undoMachineChange((await listMachineChanges())[0].id);
       expect(await read('first.txt')).toBeNull();
+      await goOn();
       await waitUntil(async () => (await listMachineChanges()).length > 0);
       const [change] = await listMachineChanges();
       expect(await filesOf(change.id)).toEqual(['later.txt']);
