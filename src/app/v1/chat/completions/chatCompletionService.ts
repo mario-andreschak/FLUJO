@@ -48,7 +48,7 @@ import type { ExternalChatTurn } from './externalChatContinuity';
 import { fleetAgentMark, fleetAgentStatus, fleetAgentStep, fleetApprovalCalls, type FleetAgentRun } from '@/app/v1/agentRuns/fleetRun';
 import { holdTurnTrace, traceSpan } from '@/backend/execution/flow/turnTrace';
 import { holdRunStop, stopWaitingRun } from '@/app/v1/agentRuns/runStops';
-import { answerAtCallerTools, chatUsageOf, offerToRun, textStreamedBefore, waitingRunFor } from '@/app/v1/agentRuns/callerToolRuns';
+import { answerAtCallerTools, chatUsageOf, latestCallOf, offerToRun, textStreamedBefore, waitingRunFor } from '@/app/v1/agentRuns/callerToolRuns';
 import { approvalsOf, endsWithAnswer, standOf, turnOf } from '@/app/v1/agentRuns/askedRuns';
 import { callsWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
 import { asksWhetherItHappened } from '@/backend/execution/flow/pendingInputs';
@@ -261,7 +261,7 @@ async function processChatCompletionInternal(
     content: result.outputText,
     tool_calls: options.callerTools ? undefined : result.toolCalls,
   };
-  const latestModelUsage = result.messages.findLast(({ role, usage }) => role === 'assistant' && usage)?.usage;
+  const latestModelUsage = latestCallOf(result.messages)?.usage;
   const media = latestAssistantMedia(result.messages);
   if (media) responseMessage.media = media;
 
@@ -1209,6 +1209,8 @@ export function createStreamingResponse(
                 send(baseChunk({ content: NO_ANSWER_TEXT, flujo_no_answer: true }, null));
               }
               if (status === 'completed') {
+                const lastCall = latestCallOf(endedTurn ?? currentState?.messages ?? []);
+                if (lastCall) latestUsage = chatUsageOf(lastCall);
                 void externalTurn?.remember(streamedText, conversationId, currentState?.messages.at(-1)?.id);
               }
               if (fleet) {
