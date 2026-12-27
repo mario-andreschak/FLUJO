@@ -1,6 +1,6 @@
 // What the desktop app tells the FLUJO it starts: where its data is, and which programs it can find.
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const MARK = '__FLUJO_PATH__';
@@ -48,17 +48,46 @@ export function serverEnvironment({ base = process.env, nodeDirectory, shellPath
 
 const CHOSEN_BY_HAND = ['FLUJO_DATA_DIR', 'FLUJO_DEFAULT_DATA_DIR', 'FLUJO_BOOTSTRAP_DIR'];
 
+/** A setup of FLUJO noted where it installed FLUJO, and that note cannot be read. */
+export class UnreadableNoteError extends Error {
+  constructor(file, cause) {
+    super(`${file} cannot be read: ${cause.message}`, { cause });
+    this.file = file;
+  }
+}
+
+/** Where the setups note the folder they installed FLUJO into, and the folder they offer for it. */
+function setupPlaces({ LOCALAPPDATA: local, HOME: home }, platform) {
+  if (platform === 'win32') return local && { note: path.join(local, 'FLUJO-cli', 'install-manifest.json'), offered: path.join(local, 'FLUJO') };
+  return home && { note: path.join(home, '.local', 'share', 'flujo-cli', 'install-manifest.json'), offered: path.join(home, 'FLUJO') };
+}
+
 /**
- * The FLUJO that flujo-setup.exe installed on this PC, or null. The app uses its data folder, so someone who already
- * has FLUJO finds their chats and keys in the app. Everyone else gets ~/.flujo, as with npx.
+ * The FLUJO that flujo-setup.exe or scripts/install.sh installed on this computer, or null. The app uses its data folder, so
+ * someone who already has FLUJO finds their chats and keys in the app. Everyone else gets ~/.flujo, as with npx, and so does
+ * who already has data there on a Mac or Linux.
+ *
+ * @param {{ known?: string | null, environment?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, read?: typeof readFile, isThere?: (folder: string) => Promise<boolean> }} [options]
+ * `known`: the folder the person chose when the note could not be read
  */
-export async function installedFlujo({ environment = process.env, platform = process.platform, read = readFile } = {}) {
-  if (platform !== 'win32' || !environment.LOCALAPPDATA || CHOSEN_BY_HAND.some((name) => environment[name])) return null;
+export async function installedFlujo({ known, environment = process.env, platform = process.platform, read = readFile, isThere = (folder) => stat(folder).then(() => true, () => false) } = {}) {
+  const places = setupPlaces(environment, platform);
+  if (!places || CHOSEN_BY_HAND.some((name) => environment[name])) return null;
+  if (platform !== 'win32' && await isThere(path.join(environment.HOME, '.flujo', 'workspaces'))) return null;
   const json = async (file) => JSON.parse((await read(file, 'utf8')).replace(/^\uFEFF/, ''));
-  let directory;
-  try { ({ installDir: directory } = await json(path.join(environment.LOCALAPPDATA, 'FLUJO-cli', 'install-manifest.json'))); }
-  catch { return null; }
-  if (typeof directory !== 'string' || !path.isAbsolute(directory)) return null;
+  try {
+    const { installDir } = await json(places.note);
+    if (typeof installDir !== 'string' || !path.isAbsolute(installDir)) throw new Error('it names no folder');
+    return await flujoIn(installDir, json);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    const found = (known && await flujoIn(known, json)) || await flujoIn(places.offered, json);
+    if (!found) throw new UnreadableNoteError(places.note, error);
+    return found;
+  }
+}
+
+async function flujoIn(directory, json) {
   const { use: chosen } = await json(path.join(directory, 'versions', 'start.json')).catch(() => ({}));
   for (const manifest of [path.join(directory, 'app', 'node_modules', 'flujo-ai', 'package.json'), path.join(directory, 'package.json')]) {
     try {

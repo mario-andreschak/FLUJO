@@ -50,9 +50,14 @@ waits the same way, and so does a newer setup that you start by hand while FLUJO
 
 ## Your data
 
-The app works with the same data as your other FLUJO installs. If you used `flujo-setup.exe` before, it opens the chats,
-agents and keys from that folder. Otherwise they are in `~/.flujo`, as with `npx flujo-ai`. If FLUJO is already running
-with that data, the app shows the running one instead of starting a second.
+The app works with the same data as your other FLUJO installs. If you used `flujo-setup.exe` or the
+Linux/macOS script before, it opens the chats, agents and keys from that folder. Otherwise they are in `~/.flujo`, as with
+`npx flujo-ai`. On Linux and macOS, data that is already in `~/.flujo` comes first; you can choose another place under
+**Settings**, "Folder for your data". If the app cannot tell where FLUJO was installed, it asks you for the
+folder.
+
+If FLUJO is already running with that data, the app shows the running one instead of starting a second. If a start takes
+longer than usual, the app says so and lets you wait, try again or look at the log.
 
 Removing the app keeps your data.
 

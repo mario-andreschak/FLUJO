@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHOICES, mayClose, tellWhoAsked, waitUntilGone } from './closing.mjs';
-import { installedFlujo, isNewer, loginShellPath, serverEnvironment } from './environment.mjs';
+import { UnreadableNoteError, installedFlujo, isNewer, loginShellPath, serverEnvironment } from './environment.mjs';
 import { isFleetView, isFlujo, mayUse, navigationFor, windowFor } from './links.mjs';
 import { loadingPage } from './loading-page.mjs';
 import { applicationMenu, contextMenu, trayMenu } from './menus.mjs';
@@ -254,9 +254,30 @@ function protectSession() {
   pages.setPermissionCheckHandler((_contents, permission, origin) => mayUse(permission, origin, appUrl()));
 }
 
+/** Never opens an empty FLUJO in silence while the person's own is on this computer. `undefined` when the person quits. */
+async function findInstalled() {
+  for (;;) {
+    try { return await installedFlujo({ known: preferences.get('installedIn') }); } catch (error) {
+      if (!(error instanceof UnreadableNoteError)) throw error;
+      note(error.message);
+      const { response } = await dialog.showMessageBox({
+        type: 'warning', title: 'FLUJO', message: t('unreadableNote'), detail: t('unreadableNoteDetail', { file: error.file }),
+        buttons: [t('chooseFolder'), t('tryAgain'), t('openWithout'), t('quit')], defaultId: 0, cancelId: 3, noLink: true,
+      });
+      if (response === 3) return undefined;
+      if (response === 2) return null;
+      if (response === 0) {
+        const { filePaths: [folder] } = await dialog.showOpenDialog({ title: t('chooseFolder'), properties: ['openDirectory', 'showHiddenFiles'] });
+        if (folder) await preferences.set('installedIn', folder);
+      }
+    }
+  }
+}
+
 async function startServer() {
   const { version } = JSON.parse(readFileSync(path.join(flujoPackage, 'package.json'), 'utf8'));
-  const [installed, shellPath] = await Promise.all([installedFlujo(), loginShellPath()]);
+  const [installed, shellPath] = await Promise.all([findInstalled(), loginShellPath()]);
+  if (installed === undefined) { app.quit(); return false; }
   const environment = serverEnvironment({ nodeDirectory, shellPath, data: installed?.data });
   server = new FlujoServer({
     node, launcher: path.join(flujoPackage, 'bin', 'flujo.mjs'), logFile: serverLog, environment,
