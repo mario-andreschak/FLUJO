@@ -12,10 +12,31 @@ import { PAGE_SIZE } from './pageSize';
 import { createNumberedCopy, type NumberedCopy } from './numberedCopy';
 import type { ReadingPlace } from './state';
 
-/** Numbered copies that stay live: ten, and more where the browser says it has the room. Display snapshots stay until the window closes. */
+const BYTES_IN_GIGABYTE = 1024 ** 3;
+const BYTES_PER_CORE = 256 * 1024 ** 2;
+
+function memoryOfMachine(): number {
+  const device = (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory;
+  if (device && Number.isFinite(device)) return device * BYTES_IN_GIGABYTE;
+  const heap = (globalThis.performance as Performance & { memory?: { jsHeapSizeLimit?: number } } | undefined)?.memory?.jsHeapSizeLimit;
+  if (heap && Number.isFinite(heap)) return heap;
+  return Math.max(1, globalThis.navigator?.hardwareConcurrency ?? 1) * BYTES_PER_CORE;
+}
+
+const snapshotBudget = () => memoryOfMachine() / 32;
+
 function chatsInMemory(): number {
   const gigabytes = (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 0;
   return Math.max(10, gigabytes * 5);
+}
+
+function bytesOf(value: unknown, seen = new Set<object>()): number {
+  if (typeof value === 'string') return value.length * 2;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return 8;
+  if (!value || typeof value !== 'object' || seen.has(value)) return 0;
+  seen.add(value);
+  if (Array.isArray(value)) return 24 + value.reduce((sum, item) => sum + bytesOf(item, seen), 0);
+  return 32 + Object.entries(value).reduce((sum, [key, item]) => sum + key.length * 2 + bytesOf(item, seen), 0);
 }
 
 interface Options {
@@ -44,6 +65,10 @@ export type ChatListener = (word?: ChatWord) => void;
 export function createChats({ api, asking, core, list, matters, onMoved, onFollow, firstMessage, isMessageOnItsWay, deviceIsRead }: Options) {
   const { server } = core;
   const copies = new Map<string, NumberedCopy<ChatWord>>();
+  const snapshots = new Map<string, true>();
+  const snapshotSizes = new WeakMap<object, number>();
+  const retainedSizes = new Map<string, number>();
+  let retainedBytes = 0;
   const places = new Map<string, ReadingPlace>();
   const lastSeen = new Map<string, SeenMessage>();
   /** The person came to the opened chat together with their message: this is no later visit. */
@@ -52,12 +77,37 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
   const listeners = new Map<string, Set<ChatListener>>();
   const forgetCopy = (chatId: string) => copies.delete(chatId);
   const forget = (chatId: string) => {
+    snapshots.delete(chatId);
+    retainedBytes -= retainedSizes.get(chatId) ?? 0;
+    retainedSizes.delete(chatId);
     forgetCopy(chatId);
     server.setContent(chatId, undefined);
+  };
+  const sizeOf = (content: object) => {
+    const known = snapshotSizes.get(content);
+    if (known !== undefined) return known;
+    const size = bytesOf(content);
+    snapshotSizes.set(content, size);
+    return size;
+  };
+  const rememberSnapshot = (chatId: string) => {
+    const content = server.content(chatId);
+    if (!content) return;
+    const size = sizeOf(content);
+    retainedBytes += size - (retainedSizes.get(chatId) ?? 0);
+    retainedSizes.set(chatId, size);
+    snapshots.delete(chatId);
+    snapshots.set(chatId, true);
   };
   const forgetOldest = () => {
     for (const id of [...copies.keys()].slice(0, -chatsInMemory())) {
       if (id !== core.openedChat() && !listeners.has(id)) forgetCopy(id);
+    }
+    for (const [id] of snapshots) {
+      if (retainedBytes <= snapshotBudget()) break;
+      const content = server.content(id);
+      if (!content || id === core.openedChat() || listeners.has(id) || content.outbox.length || content.run || content.stopping) continue;
+      forget(id);
     }
   };
   const tell = (chatId: string, word?: ChatWord) => {
@@ -126,6 +176,8 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
       install(snapshot) {
         if (copies.get(chatId) === copy) {
           server.setContent(chatId, contentOf(snapshot, server.content(chatId)));
+          rememberSnapshot(chatId);
+          forgetOldest();
           list.offerRow(snapshot.row, snapshot.at.list);
           matters.offer(chatId, snapshot.matters, snapshot.at.matters);
           core.setProblem('chat', chatId, undefined);
@@ -187,6 +239,8 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
         const joined = join(content.pages, query, answer);
         const newerCame = query.before === undefined && answer.seq < (content.unplacedSeq ?? 0);
         server.setContent(chatId, { ...content, pages: newerCame ? leaveEndOpen(joined) : joined });
+        rememberSnapshot(chatId);
+        forgetOldest();
         core.setProblem('messages', chatId, undefined);
         return;
       }
@@ -234,6 +288,7 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
         copies.delete(chatId);
         copies.set(chatId, known);
       }
+      if (server.content(chatId)) rememberSnapshot(chatId);
       void follow(chatId);
       forgetOldest();
       core.publish();

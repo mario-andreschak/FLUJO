@@ -67,10 +67,11 @@ page. A browser allows only a few open connections to one server, so windows tha
 nobody looks at let go of theirs. One of them for each workspace keeps it (it
 holds a lock of the browser, `flujo-keeps-watch-over-chats`) and tells the news.
 When it closes, the browser hands the lock to the next one. Without HTTPS the windows
-agree on it among themselves (`utils/windowLock.ts`). Numbered copies of chats that
-were opened before stay live (ten, more on machines with much memory). Their paged
-display snapshots stay for the life of the window, so the words remain on screen when
-the person comes back while a new copy catches up from the server.
+agree on it among themselves (`utils/windowLock.ts`). Numbered copies and their paged
+display snapshots share a byte-accounted memory budget scaled from the browser's
+reported device or heap memory, with processor count as the fallback. The opened chat
+and chats shown beside it keep their transcripts. Old background snapshots leave from
+the least recently opened first and are read from the server when opened again.
 
 Every error of the stream, and silence for two pings, ends it. It is opened
 again with growing pauses, at once when the network or the person is back.

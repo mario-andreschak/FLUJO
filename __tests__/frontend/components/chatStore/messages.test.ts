@@ -223,6 +223,30 @@ describe('sending', () => {
     expect(contents(server, 'chat-0')).toEqual(['Hello']);
   });
 
+  it('keeps the displayed transcript while releasing old large ones within the machine budget', async () => {
+    Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: 0.25 });
+    try {
+      const server = new StandInServer();
+      const words = 'x'.repeat(2_000_000);
+      for (let index = 0; index < 8; index += 1) {
+        server.addChat({
+          id: `chat-${index}`,
+          messages: [{ id: `message-${index}`, role: 'assistant', content: words, timestamp: index }],
+        });
+      }
+      const page = await openWindow(server, { chat: 'chat-0' });
+      for (let index = 1; index < 8; index += 1) {
+        page.store.openChat(`chat-${index}`);
+        await settle();
+      }
+
+      expect(page.state().chats.size).toBeLessThan(8);
+      expect(page.state().chats.get('chat-7')?.pages[0].messages[0].content).toBe(words);
+    } finally {
+      Reflect.deleteProperty(navigator, 'deviceMemory');
+    }
+  });
+
   it('still sends when this device cannot keep it, and says so', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });
