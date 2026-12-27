@@ -192,6 +192,14 @@
   padding: 8px 24px;
 }
 
+/* On a phone at 200 % a notice would leave no room for the talk. */
+@media (max-height: 500px) {
+  .notice:not(:empty) {
+    max-height: 25dvh;
+    overflow-y: auto;
+  }
+}
+
 /* Only a phone has something here: the button that opens the chats. */
 .headOfStart {
   display: none;
