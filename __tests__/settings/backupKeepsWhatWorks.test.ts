@@ -11,6 +11,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { modelService } from '@/backend/services/model';
 import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
 import { decryptApiKey, encryptApiKey } from '@/backend/services/model/encryption';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 import { putInTrash } from '@/backend/services/trash';
 import { ORDINARY_BACKUP_SELECTIONS } from '@/backend/services/workspace/backupExport';
 import type { RestoreResponse } from '@/shared/types/backup';
@@ -181,7 +182,7 @@ it('asks an AI on the own computer or network again without a key, and no AI of 
   const keyOf = (id: string) => runWithWorkspace(EMPTY, async () => {
     const { model } = await admitCatalogModel(id);
     expect((await modelService.getModel(id))?.ApiKey).toBe(model.ApiKey);
-    return modelService.resolveAndDecryptApiKey(model.ApiKey);
+    return modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
   });
   expect(await keyOf('home')).toBeTruthy();
   expect(await keyOf('router')).toBeNull();
