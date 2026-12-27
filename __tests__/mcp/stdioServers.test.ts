@@ -11,7 +11,8 @@ import { itWithRealShell, requireRealShellResult } from '../helpers/childProcess
 import { bundledMcpEntry } from '../helpers/bundledMcpEntry';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(30_000);
+// On Windows the longer limit of all tests stays: starting a browser for the first time takes long there.
+if (process.platform !== 'win32') jest.setTimeout(30_000);
 
 function cleanEnv(extra: Record<string, string>): Record<string, string> {
   return {

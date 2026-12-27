@@ -38,6 +38,6 @@ export function useStepActions(): (step: FlowNode) => MoreMenuItem[] {
       open(copy?.id);
     } },
     ...(canBeAgent(agent, step.id) ? [{ key: 'agent', label: t('agentEdit.makeAgent'), onSelect: () => void makeAgent(step) }] : []),
-    { key: 'remove', label: t('agentEdit.remove'), onSelect: () => changeWithUndo(current => removeSteps(current, [step.id]), stepName(step, t, apps), t('agentEdit.removed')) },
+    { key: 'remove', label: t('agentEdit.remove'), onSelect: () => changeWithUndo(current => removeSteps(current, [step.id]), stepName(step, t, apps)) },
   ];
 }

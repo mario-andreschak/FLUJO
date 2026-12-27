@@ -6,6 +6,7 @@ import { json } from '@/app/api/mcp/_helpers';
 import { assertBundledFlujoWorkloadAction, BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
 import type { FlujoTool } from '@/shared/flujoTools';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { assertLocalRequest } from '@/utils/http/localRequest';
 
 const log = createLogger('backend/services/mcp/flujoControlApi');
 
@@ -128,6 +129,7 @@ export async function handleFlujoToolRequest(
       'host',
       typeof body.run === 'string' ? body.run : undefined,
       request.signal,
+      assertLocalRequest(request, { strictLoopback: true }) === null,
     );
     await assertBundledFlujoWorkloadAction(typeof body.name === 'string' ? body.name : '', request.method, request.nextUrl.pathname, body.args ?? {});
     return json(result, 200);

@@ -103,7 +103,7 @@ import type { Model } from '@/shared/types/model';
 import { keyDestinationNames } from '@/shared/types/model/keyDestination';
 import type { ModelAdapter, ModelProvider } from '@/shared/types/model/provider';
 import type { Flow } from '@/shared/types/flow';
-import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
+import { isBoundToAgentWithMemory, isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import type { MCPServerConfig, MCPStreamableConfig, EnvVarValue, MCPHeaderValue } from '@/shared/types/mcp';
 import { remapFlowModelBindings } from '@/utils/shared/flowModelReplacement';
 import { stepUsesApp } from '@/utils/shared/whereUsed';
@@ -279,12 +279,7 @@ function manifestContainsPersonaTarget(value: unknown): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const executions = (value as { plannedExecutions?: unknown }).plannedExecutions;
   if (!Array.isArray(executions)) return false;
-  return executions.some((execution) => (
-    Boolean(execution)
-    && typeof execution === 'object'
-    && !Array.isArray(execution)
-    && isPersonaControlledPlannedExecution(execution)
-  ));
+  return executions.some(isBoundToAgentWithMemory);
 }
 
 async function hasProtectedExecutionCollision(

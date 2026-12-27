@@ -12,7 +12,7 @@ import type { LocalAiCapability, LocalAiLoading, LocalAiOffer } from '@/shared/t
 import { answererOfAi, type Answerer } from './answerers';
 import type { SetupComputer } from './connecting';
 import { Failed } from './Failed';
-import { LocalRows } from './LocalRows';
+import { LocalRows, PassedOnRows } from './LocalRows';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
 import { useLooking } from './useLooking';
@@ -143,7 +143,7 @@ function OnThisComputer({ local, computer, onOpenFree, onLookAgain, onConnected 
 }) {
   const { t, formatList } = useI18n();
   const gigabytes = useGigabytes();
-  const { ollamaReachable, isOllamaHere, installedModels, wholeContext, offers, freeDiskBytes, loading } = local;
+  const { ollamaReachable, isOllamaHere, installedModels, wholeContext, passedOn, offers, freeDiskBytes, loading } = local;
   const underWay = loading[0]?.model;
   /** It stays until it is connected, also when Ollama has it before that. */
   const [chosen, setChosen] = useState<string | undefined>(underWay);
@@ -185,7 +185,7 @@ function OnThisComputer({ local, computer, onOpenFree, onLookAgain, onConnected 
     );
   }
   if (!isOllamaHere) {
-    return <Typography>{t(ollamaReachable ? 'chat.connect.noLocalFits' : 'chat.connect.localNotRunning', { address: local.ollamaUrl })}</Typography>;
+    return !passedOn.length && <Typography>{t(ollamaReachable ? 'chat.connect.noLocalFits' : 'chat.connect.localNotRunning', { address: local.ollamaUrl })}</Typography>;
   }
   if (!offers.length) {
     return (
@@ -214,6 +214,20 @@ function OnThisComputer({ local, computer, onOpenFree, onLookAgain, onConnected 
   );
 }
 
+/** What Ollama offers without running it, apart from the AIs whose chats stay where Ollama is. */
+function OnTheInternet({ passedOn, onConnected }: Pick<LocalAiCapability, 'passedOn'> & { onConnected: OnConnected }) {
+  const { t } = useI18n();
+  return passedOn.length > 0 && (
+    <section className={styles.chooser} aria-label={t('chat.connect.passedOn')}>
+      <Typography component="h3" variant="body2" color="textSecondary">{t('chat.connect.passedOn')}</Typography>
+      <ul className={styles.ways}><PassedOnRows passedOn={passedOn} onConnected={onConnected} /></ul>
+    </section>
+  );
+}
+
+const isOnlyPassedOn = ({ passedOn, wholeContext, isOllamaHere, offers }: LocalAiCapability) =>
+  passedOn.length > 0 && !wholeContext.length && !(isOllamaHere && offers.length);
+
 /** From nothing to an AI that answers on this computer: the program for it, one that fits, and then the AI itself. */
 export function LocalAis({ onOpenFree, onConnected }: {
   /** Opens the way that costs nothing and needs no strong computer. */
@@ -223,44 +237,53 @@ export function LocalAis({ onOpenFree, onConnected }: {
   const { t } = useI18n();
   const { localAis, computer: readComputer } = useSetupServices();
   const loaded = useReading('local', localAis);
-  const { value: computer } = useReading('computer', readComputer);
+  const { value: computer, readAgain: readComputerAgain } = useReading('computer', readComputer);
+  const local = loaded.value;
+  const address = local?.ollamaUrl ?? computer?.ollamaElsewhere;
   const [looks, setLooks] = useState(0);
   const lookAgain = async () => {
-    await loaded.readAgain();
+    await Promise.all([loaded.readAgain(), readComputerAgain()]);
     setLooks(times => times + 1);
   };
-  useLooking(loaded.value !== undefined && !loaded.value.wholeContext.length, async signal => {
+  useLooking(local !== undefined && !local.wholeContext.length, async signal => {
     const next = await localAis();
     if (!signal.aborted) loaded.show(next);
     return false;
   });
   return (
     <div className={styles.chooser}>
-      <Loaded from={loaded} failed={t('chat.connect.localNotLoaded')}>
+      {!local && loaded.failure === undefined && address ? (
+        <Typography role="status" color="textSecondary">{t('chat.connect.lookingAt', { address })}</Typography>
+      ) : <Loaded from={loaded} failed={t('chat.connect.localNotLoaded')}>
         {local => (
           <>
-            <Typography color="textSecondary">
-              {t(local.isOllamaHere ? 'chat.connect.localHelp' : 'chat.connect.localHelpAt', { address: local.ollamaUrl })}
-            </Typography>
+            {!isOnlyPassedOn(local) && (
+              <Typography color="textSecondary">
+                {t(local.isOllamaHere ? 'chat.connect.localHelp' : 'chat.connect.localHelpAt', { address: local.ollamaUrl })}
+              </Typography>
+            )}
             <OnThisComputer key={looks} {...{ local, computer, onOpenFree, onConnected }} onLookAgain={lookAgain} />
+            <OnTheInternet passedOn={local.passedOn} onConnected={onConnected} />
             <QuietButton className={styles.flush} onClick={lookAgain}>
               {t(loaded.isReadingAgain ? 'common.loading' : 'chat.connect.lookAgain')}
             </QuietButton>
-            <Fold
-              title={t('chat.connect.local.elsewhere')}
-              defaultOpen={!local.wholeContext.length && (!local.isOllamaHere || Boolean(computer?.isContainer && !local.ollamaReachable))}
-            >
-              <ServerAddressField
-                name="FLUJO_OLLAMA_URL"
-                label={t('models.wizard.ollamaAddress')}
-                help={t('models.wizard.ollamaAddressHelp')}
-                placeholder={computer?.isContainer ? local.ollamaUrl : 'http://localhost:11434'}
-                onSaved={lookAgain}
-              />
-            </Fold>
           </>
         )}
-      </Loaded>
+      </Loaded>}
+      {address !== undefined && (
+        <Fold
+          title={t('chat.connect.local.elsewhere')}
+          defaultOpen={!local || (!local.wholeContext.length && (!local.isOllamaHere || Boolean(computer?.isContainer && !local.ollamaReachable)))}
+        >
+          <ServerAddressField
+            name="FLUJO_OLLAMA_URL"
+            label={t('models.wizard.ollamaAddress')}
+            help={t('models.wizard.ollamaAddressHelp')}
+            placeholder={computer?.isContainer ? address : 'http://localhost:11434'}
+            onSaved={lookAgain}
+          />
+        </Fold>
+      )}
     </div>
   );
 }

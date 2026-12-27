@@ -104,7 +104,7 @@ function TheMap({ shown }: { shown?: string }) {
   };
   const remove = (nodeIds: readonly string[], edgeIds: readonly string[]) => {
     const gone = nodeIds.length ? agent.nodes.filter(({ id }) => nodeIds.includes(id)) : agent.edges.filter(({ id }) => edgeIds.includes(id));
-    changeWithUndo(current => removeFromMap(current, nodeIds, edgeIds), formatList(gone.map(nameOf)), t('agentEdit.removed'));
+    changeWithUndo(current => removeFromMap(current, nodeIds, edgeIds), formatList(gone.map(nameOf)));
   };
   const paste = () => {
     const { agent: next, ids } = pasteSteps(agent);

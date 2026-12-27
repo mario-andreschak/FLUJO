@@ -328,11 +328,11 @@ async function handleVoice(request: Request, action: string, findAiButton: NameO
       const value = result ? { message: 'Speak the supplied reply. Give only the answer, without an introduction. Do not claim more than it states.', avatar: body.avatar, locale: body.locale } : validateNativeTurn(body);
       const models = await abortable(modelService.loadModels(), owned.signal); await check();
       const selected = await abortable(readAvatarWorkModel(models), owned.signal); await check();
-      const discovery = !result && !selected?.ready ? await abortable(discoverAvatarConnections(models), owned.signal) : null; await checkResult();
+      const discovery = !result && !selected ? await abortable(discoverAvatarConnections(models), owned.signal) : null; await checkResult();
       const setupFacts = JSON.stringify({ findAIButton: await findAiButton(value.locale),
-        checkedAt: Date.now(), workAI: selected?.ready ? { label: selected.label, model: models.find(model => model.id === selected.modelId)?.name, verified: true } : null,
+        checkedAt: Date.now(), workAI: selected ? { label: selected.label, model: models.find(model => model.id === selected.modelId)?.name } : null,
         ...(discovery ? { options: discovery.candidates.filter(candidate => candidate.kind !== 'saved-model').map(candidate => ({ label: candidate.label, runtime: candidate.runtime, login: candidate.authentication, nextAction: candidate.nextAction })) } : {}),
-        instruction: result ? 'Give the answer alone, in the fewest natural words, or speak a text to listen to in full. Omit every introduction.' : selected?.ready ? 'Work is handled by the selected Flujo AI. Do not recommend models or repeat setup confirmation.' : 'Use the visible Find my AI button. No work AI is connected yet. Do not recommend a particular model.' });
+        instruction: result ? 'Give the answer alone, in the fewest natural words, or speak a text to listen to in full. Omit every introduction.' : selected ? 'Work is handled by the selected Flujo AI. Do not recommend models or repeat setup confirmation.' : 'Use the visible Find my AI button. No work AI is connected yet. Do not recommend a particular model.' });
       const started = session.ledger.begin(value, owner, owned);
       let streamController!: TransformStreamDefaultController<Uint8Array>;
       const stream = new TransformStream<Uint8Array, Uint8Array>({ start(controller) { streamController = controller; } }), writer = stream.writable.getWriter(), encoder = new TextEncoder();
@@ -349,7 +349,7 @@ async function handleVoice(request: Request, action: string, findAiButton: NameO
         catch (error) { owned.abort(); throw error; }
       };
       streaming = true;
-      void streamNativeTurn(value, config, scopedFetch, owned.signal, emit, { turnId: started.turn.id, history: result || selected?.ready ? [] : started.history, backendResult: result, setupFacts,
+      void streamNativeTurn(value, config, scopedFetch, owned.signal, emit, { turnId: started.turn.id, history: result || selected ? [] : started.history, backendResult: result, setupFacts,
         onQualifiedResult: async (qualified: unknown) => { await checkResult(); currentSession.ledger.qualify(started.turn, qualified); } }).then(async outcome => {
         await checkResult(); currentSession.ledger.finish(started.turn, outcome); await writer.close().catch(() => {});
       }).catch(async error => {

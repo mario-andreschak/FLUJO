@@ -54,14 +54,12 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
   const { select } = useWorkspaces();
   const hasNews = view.isWhole && (people.count > 0 || people.joined !== undefined);
   const choosing = useChoosing(shown.ids, shown.known);
-  const goTo: ListPlace['onOpen'] = (chatId, message) => {
-    if (chatId === undefined) {
-      focus.letGo();
-      frame?.done();
-    }
+  const onMove: ListPlace['onOpen'] = (chatId, message) => {
+    if (frame?.column === 'away') frame.stayFor(new URL(place.addressOf(chatId), window.location.href).pathname);
+    else if (chatId === undefined) focus.letGo();
     place.onOpen(chatId, message);
   };
-  const { actions, question } = useListActions({ ...place, onOpen: goTo }, ids => {
+  const { actions, question } = useListActions({ ...place, onMove }, ids => {
     pointer.letGo();
     if (ids.some(id => choosing.chosen.has(id))) choosing.end();
   });

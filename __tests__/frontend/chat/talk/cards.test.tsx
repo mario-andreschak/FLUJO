@@ -341,6 +341,7 @@ describe('what waits for the person', () => {
     await wait();
     const card = screen.getByRole('region', { name: /^A step of this agent should call a helper/ });
     expect(within(card).getByRole('link', { name: 'Open the agent' }).getAttribute('href')).toBe('/flows?flow=a1&mode=edit&step=s1');
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
     expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
 
@@ -1154,6 +1155,21 @@ describe('work that goes on step by step', () => {
     act(() => { server.event('chat', { type: 'run:start', flowId: 'flow-1' }); });
     await wait();
     expect(screen.queryByRole('button', { name: 'Next step' })).toBeNull();
+  });
+
+  it('asks nothing any more once the work is over, also while the list still says that it is held', async () => {
+    const { server } = await openTalk([asks('1')]);
+    act(() => {
+      server.startRun('chat');
+      server.event('chat', { type: 'run:paused', reason: 'debug', held: { does: 'answered', step: 'Check them' } });
+      server.changeRow('chat', { status: 'paused_debug' });
+    });
+    await wait();
+    expect(screen.getByRole('button', { name: 'Go on' })).toBeTruthy();
+    act(() => { server.event('chat', { type: 'run:done', status: 'completed' }); });
+    await wait();
+    expect(server.row('chat').status).toBe('paused_debug');
+    expect(screen.queryByRole('button', { name: 'Go on' })).toBeNull();
   });
 });
 

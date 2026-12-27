@@ -42,7 +42,7 @@ export default function CheckAgent({ onClose }: { onClose: () => void }) {
               onSelect={show}
               repair={repair ? (
                 <QuietButton changes onClick={() => {
-                  changeWithUndo(current => repair.repair(current, step.id), name!, t(repair.says));
+                  changeWithUndo(current => repair.repair(current, step.id), name!, repair.says && t(repair.says));
                   onClose();
                 }}>{t(repair.label)}</QuietButton>
               ) : show && <QuietButton onClick={show}>{t('agentBuild.check.open')}</QuietButton>}

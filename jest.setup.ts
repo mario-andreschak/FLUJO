@@ -14,6 +14,7 @@ import { expect as jestExpect } from '@jest/globals';
 import { setWorkspaceLayoutPreparation } from '@/backend/services/workspace/layoutReadiness';
 import { deriveEachKeyOnce } from './__tests__/helpers/derivedKeys';
 import { writesDoNotWaitForTheDisk } from './__tests__/helpers/diskWaits';
+import { letGoOfEarlierFiles } from './__tests__/helpers/earlierFilesAtRest';
 
 // Backend modules imported by jsdom tests also use the platform UTF-8 codecs.
 if (typeof globalThis.TextEncoder === 'undefined') Object.defineProperty(globalThis, 'TextEncoder', { value: TextEncoder, configurable: true, writable: true });
@@ -89,6 +90,7 @@ afterAll(async () => {
   await flushStatisticsEvents();
 
   setWorkspaceLayoutPreparation(undefined);
+  await letGoOfEarlierFiles();
   // A process a test left behind can hold this folder for a moment. It lives in
   // the run's private temp root, which the global teardown removes again.
   if (!enduranceDataRoot) {

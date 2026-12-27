@@ -46,6 +46,7 @@ export const MODEL_FIELDS = {
   ApiKey: 'scrub',
   /** The base URL keeps no user name, password or secret query value. */
   baseUrl: 'scrub',
+  passedOnTo: 'copy',
   azureApiVersion: 'copy',
   provider: 'copy',
   adapter: 'copy',

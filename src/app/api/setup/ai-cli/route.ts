@@ -5,7 +5,7 @@ import { NextRequest } from 'next/server';
 import { createNdjsonStreamResponse } from '@/backend/utils/ndjsonStream';
 import { createLogger } from '@/utils/logger';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
-import { getInstallMode } from '@/utils/paths';
+import { getInstallMode, isOnThisComputer, ollamaAddresses } from '@/utils/paths';
 import { AI_CLI_PACKAGES, buildWingetArgs, type AiCliTool } from './winget';
 import { programAccess } from '@/backend/services/model/programAccess';
 import { inspectClaudeSetup } from '@/backend/services/model/adapters/claudeSetup';
@@ -28,6 +28,7 @@ async function GET_handler(_request: NextRequest) {
     codex: await inspectBundledCodexSetup(),
     claude: await inspectClaudeSetup(),
     access: await programAccess(),
+    ollamaElsewhere: ollamaAddresses().find((address) => !isOnThisComputer(address)),
   });
 }
 

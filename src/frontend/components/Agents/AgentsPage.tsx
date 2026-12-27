@@ -1,6 +1,6 @@
 'use client';
 
-import { Activity, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
+import { Activity, useEffect, useEffectEvent, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import uniqWith from 'lodash/uniqWith';
 import { useRouter } from 'next/navigation';
@@ -17,7 +17,7 @@ import { packageInFile, type PackageToInstall } from '@/frontend/components/Pack
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
-import { QuietButton, UndoToast } from '@/frontend/components/ui';
+import { QuietButton, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
@@ -34,9 +34,7 @@ import { useAgentsAddress } from './useAgentsAddress';
 import { useAgents, useAgentsWithMemory, useAis, useApps, type FoundWithMemory } from './useAgentsData';
 import { reasonOf, ToldError } from '@/frontend/utils/request';
 
-interface Undo {
-  id: string;
-  message: ReactNode;
+interface Undo extends Pick<UndoToastItem, 'id' | 'message' | 'more'> {
   run: () => unknown;
 }
 
@@ -83,7 +81,7 @@ export default function AgentsPage() {
     failedText: t('trash.deleteFailed'),
     reload: readAgain,
   });
-  const offerUndo = (message: ReactNode, run: Undo['run']) => setUndos(shown => [...shown, { id: uuidv4(), message, run }]);
+  const offerUndo = ({ message, more }: Pick<Undo, 'message' | 'more'>, run: Undo['run']) => setUndos(shown => [...shown, { id: uuidv4(), message, more, run }]);
   const dismiss = (id: string) => { setUndos(shown => shown.filter(undo => undo.id !== id)); deletion.dismiss(id); };
   const attempt = async (action: () => unknown, sentence: string) => {
     setFailed(undefined);
@@ -112,7 +110,7 @@ export default function AgentsPage() {
     const answers = await Promise.all(ids.map(id => flowService.setFlowLabels(id, change)));
     if (ids.length > 1) {
       const before = list.agents?.filter(({ id }) => ids.includes(id)) ?? [];
-      offerUndo(tp('agents.changedSeveral', ids.length), () => Promise.all(before.map(({ id, favorite = false, folder = null }) =>
+      offerUndo({ message: tp('agents.changedSeveral', ids.length) }, () => Promise.all(before.map(({ id, favorite = false, folder = null }) =>
         flowService.setFlowLabels(id, change.folder === undefined ? { favorite } : { folder }))));
     }
     const refused = answers.find(answer => !answer.success);
@@ -120,7 +118,7 @@ export default function AgentsPage() {
   }, t('agents.notChanged'));
   const aiChanged = (changed: ChangedAgent[]) => {
     void readAgain();
-    if (changed.length) offerUndo(tp('agents.changeAi.done', changed.length), () => takeBackAis(changed));
+    if (changed.length) offerUndo({ message: tp('agents.changeAi.done', changed.length) }, () => takeBackAis(changed));
   };
 
   const connected = () => void ais.readAgain().then(() => { void found.readAgain(); setConnecting(false); });
@@ -222,7 +220,7 @@ export default function AgentsPage() {
       {trash && <RecentlyDeletedDialog open kind={trash.kind} onClose={() => setTrash(undefined)} onRestored={async () => { trash.onRestored(); await readAgain(); }} />}
       {deletion.question}
       <UndoToast
-        items={[...deletion.toasts, ...undos.map(({ id, message, run }) => ({ id, message, onUndo: () => { dismiss(id); void attempt(run, t('trash.restoreFailed')); } }))]}
+        items={[...deletion.toasts, ...undos.map(({ id, message, more, run }) => ({ id, message, more, onUndo: () => { dismiss(id); void attempt(run, t('trash.restoreFailed')); } }))]}
         onDismiss={dismiss}
       />
     </>

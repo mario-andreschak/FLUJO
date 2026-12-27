@@ -48,7 +48,7 @@ it('deletes a task at once and brings it back from the trash', async () => {
   const restore = jest.spyOn(trashService, 'restore').mockResolvedValue(undefined);
   await openAgent('?area=tasks');
   await more('Task one', 'Delete');
-  expect(await screen.findByText('“Task one” was deleted')).toBeInTheDocument();
+  expect(await screen.findByText('“Task one” deleted')).toBeInTheDocument();
   await undo();
   await waitFor(() => expect(restore).toHaveBeenCalledWith('trash-task'));
 });

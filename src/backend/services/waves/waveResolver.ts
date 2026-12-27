@@ -263,6 +263,10 @@ export function resolveWaves(input: ResolveWavesInput): WavesResponse {
       if (producer) {
         producers.push({ fromExecutionId: producer.execution.id, toExecutionId: exec.id, via: 'completion', on });
       }
+    } else if (source.personaId) {
+      for (const producer of entries.filter(({ execution }) => execution.personaId === source.personaId)) {
+        producers.push({ fromExecutionId: producer.execution.id, toExecutionId: exec.id, via: 'completion', on });
+      }
     } else if (source.flowId) {
       for (const producer of entriesByFlowId.get(source.flowId) ?? []) {
         producers.push({ fromExecutionId: producer.execution.id, toExecutionId: exec.id, via: 'completion', on });

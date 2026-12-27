@@ -3,6 +3,8 @@ import mapValues from 'lodash/mapValues';
 import {
   PERSONA_NOTE_GROUPS, type MemoryItem, type PersonaNoteGroup, type PersonaNotes,
 } from '@/shared/types/enduringAgent';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { chatsOfNote } from '@/shared/utils/chatsOfNote';
 import { wordSearch } from '@/utils/shared/wordSearch';
 
 import { getMemoryIndex } from './indexing';
@@ -49,7 +51,8 @@ async function openNote({ id, status }: NoteFacts, reader: NoteReader): Promise<
     before.forEach((earlier) => seen.add(earlier));
     before = (await reader.some(before)).flatMap(({ supersedes }) => supersedes ?? []).filter((earlier) => !seen.has(earlier));
   }
-  return { note, earlier: earlierTexts(note, reader.known) };
+  const chats = await openConversationIndex();
+  return { note, chat: chatsOfNote(note).find((id) => chats.get(id)), earlier: earlierTexts(note, reader.known) };
 }
 
 type Groups = ReturnType<typeof noteGroups<NoteFacts>>;

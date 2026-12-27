@@ -566,6 +566,25 @@ describe('a question of a chat', () => {
       expect(resultOf(await finished('answered-from-here'), 'Askmain_0_0')).toEqual([expect.stringContaining('"Which colour?" = "Red"')]);
     });
 
+    it.each(['before the answer', 'while the answer waits'])('takes a yes to a call the chat holds, also when it was saved there %s', async (when) => {
+      const id = `held-${when.split(' ')[0]}`;
+      script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]] };
+      void start(id, chatFlow(id, 'Ask main.'), { requireApproval: true });
+      const [open] = await matters();
+      await restart();
+      await flujo.loadConversationState(id);
+      const isWaiting = when !== 'before the answer';
+      await theirRunIs(id, isWaiting ? 'running' : 'paused');
+      const told = answer(open.id, { action: 'approve' });
+      if (isWaiting) {
+        while (!await isAtRest()) await nextTurn();
+        await theirRunIs(id, 'paused');
+      }
+      expect(await told).toMatchObject({ input: { outcome: 'answered', answer: { action: 'approve' } } });
+      expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
+      expect(toolCalls('send_it')).toHaveLength(1);
+    });
+
     it('says where to answer when that run does not come to its rest, and keeps the question', async () => {
       const open = await asksThere('answer-it-there');
       process.env.FLUJO_CHAT_ADMISSION_WAIT_MS = '50';

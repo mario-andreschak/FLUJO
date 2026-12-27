@@ -126,7 +126,7 @@ export function missingInStart(trigger: TriggerConfig): MissingInStart | undefin
     case 'flow-event': {
       const { source, on } = trigger;
       if (source.topic !== undefined) return source.topic.trim() ? undefined : 'signal';
-      if (![source.executionId, source.flowId, source.flowName].some(id => id?.trim())) return 'otherAgent';
+      if (![source.executionId, source.flowId, source.flowName, source.personaId].some(id => id?.trim())) return 'otherAgent';
       return on?.length ? undefined : 'ends';
     }
   }

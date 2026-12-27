@@ -6,12 +6,13 @@ import { useMay } from '@/frontend/access/rights';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import type { LocalAiCapability } from '@/shared/types/model/localAis';
 import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import type { Answerer } from './answerers';
 import { signInsOn, useConnectionTitle, type Connection } from './connections';
 import type { ConnectPlace } from './ConnectSheet';
 import { canBeUsed, FoundHere, programs } from './FoundHere';
-import { LocalRows } from './LocalRows';
+import { LocalRows, PassedOnRows } from './LocalRows';
 import { useSetupServices } from './services';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
@@ -27,11 +28,13 @@ const claudeToInstall: Way = { at: 'claude', about: 'chat.connect.claudeNeedsPro
 const signIns: readonly ConnectPlace[] = ['chatgpt', 'claude'];
 
 /** The main ways to a first AI, for a computer where none can be used yet. */
-function MainWays({ mine, hasClaude, hasLocal, signedOut, onConnect }: {
+function MainWays({ mine, hasClaude, hasLocal, hasMain, signedOut, onConnect }: {
   mine: readonly ConnectPlace[];
   hasClaude: boolean;
-  /** One that runs on this computer stands above, ready. */
+  /** Ollama stands above, with an AI that is ready or with the address where it should be. */
   hasLocal: boolean;
+  /** The main button stands above. */
+  hasMain: boolean;
   /** Their program is on this computer, without a sign-in. */
   signedOut: readonly ConnectPlace[];
   onConnect: (at: ConnectPlace) => void;
@@ -50,7 +53,7 @@ function MainWays({ mine, hasClaude, hasLocal, signedOut, onConnect }: {
     <>
       {open.map(({ at, about, action }, index) => {
         const name = at === 'keys' ? t('chat.connect.withKey') : titleOf(at);
-        const Button = index === 0 && !hasLocal ? MainButton : QuietButton;
+        const Button = index === 0 && !hasMain ? MainButton : QuietButton;
         return (
           <li key={at}>
             <span>
@@ -63,6 +66,26 @@ function MainWays({ mine, hasClaude, hasLocal, signedOut, onConnect }: {
       })}
       <li><QuietButton className={styles.flush} onClick={() => onConnect('menu')}>{t('chat.connect.allWays')}</QuietButton></li>
     </>
+  );
+}
+
+/** Ollama on another computer, which can take long to answer or is off. The other ways do not wait for it. */
+function OllamaElsewhere({ address, local, onSetUp }: {
+  address: string;
+  local: Reading<LocalAiCapability>;
+  onSetUp: () => void;
+}) {
+  const { t } = useI18n();
+  const isAsked = !local.value && local.failure === undefined;
+  const about = isAsked ? 'chat.connect.lookingAt' : local.value?.ollamaReachable ? 'chat.connect.noLocalFits' : 'chat.connect.noAnswerAt';
+  return (
+    <li>
+      <span>
+        <strong>Ollama</strong>
+        <span role="status" className={styles.value}>{t(about, { address })}</span>
+      </span>
+      <QuietButton className={styles.wayButton} aria-label={`Ollama: ${t('chat.connect.setUp')}`} onClick={onSetUp}>{t('chat.connect.setUp')}</QuietButton>
+    </li>
   );
 }
 
@@ -85,8 +108,12 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
   const local = useReading(mayUseComputer ? 'local' : null, services.localAis);
   /** The newest is the one the person got last. The others are behind "All ways". */
   const ready = local.value?.wholeContext.slice(0, 1) ?? [];
-  const isKnown = mine !== undefined && (!mayUseComputer || local.value !== undefined || local.failure !== undefined);
+  const passedOn = ready.length ? [] : local.value?.passedOn.slice(0, 1) ?? [];
+  const elsewhere = computer.value?.ollamaElsewhere;
+  const hasLocal = ready.length + passedOn.length > 0;
+  const isKnown = mine !== undefined && (!mayUseComputer || elsewhere !== undefined || local.value !== undefined || local.failure !== undefined);
   const isNothingReady = found.value ? !found.value.some(canBeUsed) : found.failure !== undefined;
+  const first = { isMain: isNothingReady, action: isSending ? 'chat.connect.useAndSend' : 'chat.connect.use', onConnected: onUse } as const;
   const isTheirs = ({ next }: DetectedSubscription) => next === 'not-allowed';
   const signedOut = (found.value ?? []).filter(one => !isTheirs(one)).map(({ provider }) => programs[provider].connection);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -104,12 +131,12 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
             <LocalRows
               names={ready}
               about={local.value && t(local.value.isOllamaHere ? 'chat.connect.localReady' : 'chat.connect.localReadyAt', { address: local.value.ollamaUrl })}
-              isMain={isNothingReady}
-              action={isSending ? 'chat.connect.useAndSend' : 'chat.connect.use'}
-              onConnected={onUse}
+              {...first}
             />
+            <PassedOnRows passedOn={passedOn} {...first} />
+            {elsewhere !== undefined && !hasLocal && <OllamaElsewhere address={elsewhere} local={local} onSetUp={() => onConnect('local')} />}
             {isNothingReady ? (
-              <MainWays {...{ mine, signedOut, onConnect }} hasClaude={computer.value?.hasClaude !== false} hasLocal={ready.length > 0} />
+              <MainWays {...{ mine, signedOut, onConnect }} hasClaude={computer.value?.hasClaude !== false} hasLocal={ready.length > 0 || elsewhere !== undefined} hasMain={hasLocal} />
             ) : (
               <li>
                 <span>

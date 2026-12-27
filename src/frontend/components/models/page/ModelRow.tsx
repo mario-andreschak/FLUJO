@@ -14,7 +14,7 @@ import type { Connection } from '@/shared/types/model/connection';
 import ModelStateText from './ModelStateText';
 import { isBroken, type ModelState } from './modelState';
 
-const ICONS = { order: AltRouteRounded, agent: ComputerRounded, machine: ComputerRounded, here: ComputerRounded, ownServer: ComputerRounded, plan: AutoAwesomeOutlined, key: AutoAwesomeOutlined };
+const ICONS = { order: AltRouteRounded, agent: ComputerRounded, machine: ComputerRounded, here: ComputerRounded, ownServer: ComputerRounded, cloud: AutoAwesomeOutlined, plan: AutoAwesomeOutlined, key: AutoAwesomeOutlined };
 
 export type Side = 'above' | 'below';
 

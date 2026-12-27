@@ -1,6 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import type { ComponentProps } from 'react';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ChatPage } from '@/frontend/chat/ChatPage';
 import { AppFrame } from '@/frontend/components/ui';
 import type { SetupComputer } from '@/frontend/chat/setup/connecting';
@@ -13,6 +13,7 @@ import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { ticketService } from '@/frontend/services/ticket';
 import type { ChatSetup, NewChat } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
+import type { LocalAiCapability } from '@/shared/types/model/localAis';
 import { completeWindow } from '../../components/chatBox/boxWindow';
 import { heldAnswer, showPart, tryAgainNow } from './setupPage';
 import { localAisNow, thisComputer } from './standInServices';
@@ -264,6 +265,21 @@ test('an AI that is ready on this computer comes first, with one click', async (
   await waitFor(() => expect(server.gotText('Hello')).toBe(true));
 });
 
+test('an AI that Ollama only passes on is offered with where the chat goes, and one that runs here stays on offer', async () => {
+  await start({ isNew: true, services: {
+    subscriptions: async () => [],
+    localAis: async () => localAisNow({ passedOn: [{ name: 'gemma4:cloud', host: 'ollama.com' }] }),
+  } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  expect(await ways.findByText('Answers on the internet: what you write goes to ollama.com. It uses your Ollama account.')).toBeTruthy();
+  expect(ways.queryByText(/^Ready on this computer\./)).toBeNull();
+  expect(ways.getByRole('button', { name: 'gemma4:cloud: Use and send' }).className).toContain('MuiButton-contained');
+  expect(ways.getByRole('button', { name: 'ChatGPT: Sign in' }).className).not.toContain('MuiButton-contained');
+  expect(ways.getByRole('button', { name: /^An AI that runs here/ })).toBeTruthy();
+});
+
 test('an AI of another computer is not called one of this computer', async () => {
   await start({ isNew: true, services: {
     subscriptions: async () => [],
@@ -274,6 +290,38 @@ test('an AI of another computer is not called one of this computer', async () =>
   const ways = within(await question());
   expect(await ways.findByText('Ready in Ollama at http://192.168.1.20:11434. Costs nothing.')).toBeTruthy();
   expect(ways.queryByText(/this computer/)).toBeNull();
+});
+
+test('an Ollama on a computer that is off holds up nothing and is named with its address', async () => {
+  const ollamaUrl = 'http://192.168.1.20:11434';
+  const off = heldAnswer<LocalAiCapability>();
+  await start({ isNew: true, services: {
+    subscriptions: async () => [],
+    computer: async () => ({ ...thisComputer, ollamaElsewhere: ollamaUrl }),
+    localAis: () => off.answer,
+  } });
+  write('Hello');
+  send();
+  const ways = within(await question());
+  expect(await ways.findByRole('button', { name: 'ChatGPT: Sign in' })).toBeTruthy();
+  expect(ways.getByText(`Looking for Ollama at ${ollamaUrl}…`)).toBeTruthy();
+  const order = () => ways.getAllByRole('button').map(({ textContent }) => textContent);
+  const before = order();
+  await off.give(localAisNow({ ollamaReachable: false, isOllamaHere: false, ollamaUrl }));
+  expect(await ways.findByText(`Ollama does not answer at ${ollamaUrl}.`)).toBeTruthy();
+  expect(order()).toEqual(before);
+  expect(ways.queryByRole('button', { name: /^An AI that runs here/ })).toBeNull();
+  fireEvent.click(ways.getByRole('button', { name: 'Ollama: Set up' }));
+  expect(await screen.findByText(/^Ollama does not answer at .* Start it there, or change the address below\.$/)).toBeTruthy();
+});
+
+test('the World is linked as soon as it has an AI to work with', async () => {
+  await start({ isNew: true });
+  await screen.findByRole('group', { name: /./ });
+  expect(screen.queryByRole('link', { name: 'Open the world' })).toBeNull();
+  cleanup();
+  await start();
+  expect((await screen.findByRole('link', { name: 'Open the world' })).getAttribute('href')).toBe('/world');
 });
 
 test('Claude without its program says so before the click', async () => {

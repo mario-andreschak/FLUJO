@@ -6,7 +6,7 @@
 import type { Model } from '../model/model';
 import type { Flow } from '../flow/flow';
 import {
-  isPersonaControlledPlannedExecution,
+  isBoundToAgentWithMemory,
   type PlannedExecution,
 } from '../plannedExecution/plannedExecution';
 import { appsNamedInAgent } from '@/utils/shared/appNamesInAgent';
@@ -118,7 +118,7 @@ function clone<T>(value: T): T {
 
 /** Strip the webhook token (and any per-instance secret state) from a planned execution. */
 function packPlannedExecution(pe: PlannedExecution): PackagedPlannedExecution {
-  if (isPersonaControlledPlannedExecution(pe)) {
+  if (isBoundToAgentWithMemory(pe)) {
     throw new Error('Persona-targeted planned executions cannot be packaged.');
   }
   const copy = clone(settingsAt(pe, AUTOMATION_IN_FILE, 'inside'));

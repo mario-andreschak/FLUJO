@@ -21,6 +21,7 @@ import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { modelService } from '@/frontend/services/model';
+import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { rowAfter } from '@/frontend/utils/rowAfter';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
@@ -54,6 +55,7 @@ const NO_AGENTS: Flow[] = [];
 const SETUP_OF_PLAN = { claude: 'claude-subscription', chatgpt: 'codex-subscription', google: 'antigravity-cli' } as const;
 
 const loadWithMemory = () => personasService.list();
+const loadAutomations = async () => (await plannedExecutionsService.list()).executions.map(({ execution }) => execution);
 const loadFlows = () => flowService.loadFlows({ refresh: true });
 
 /** The AIs chats and agents use: the list on the left, the open one on the right. */
@@ -68,6 +70,7 @@ export default function AiModelsPage() {
   const found = useReading('found', subscriptions);
   const flows = useReading('flows', loadFlows);
   const withMemory = useReading('withMemory', loadWithMemory);
+  const automations = useReading('automations', loadAutomations);
   const [tested, setTested] = useState<Record<string, TestOutcome>>({});
   const [focusId, setFocusId] = useState<string>();
   const onFocused = useCallback(() => setFocusId(undefined), []);
@@ -120,7 +123,10 @@ export default function AiModelsPage() {
       sizeOf: ({ contextWindow }) => contextWindow ? t('aiModels.size', { count: formatNumber(contextWindow, { notation: 'compact' }) }) : t('aiModels.sizeUnknown'),
     });
   }, [models, search, view, t, formatNumber]);
-  const usage = useMemo(() => flows.value && modelUsage(flows.value, models, withMemory.value), [flows.value, models, withMemory.value]);
+  const usage = useMemo(
+    () => flows.value && modelUsage(flows.value, models, withMemory.value, automations.value),
+    [flows.value, models, withMemory.value, automations.value],
+  );
   const folders = useMemo(() => collectFolders([...models], folderOf), [models]);
 
   const wanted = models.find(({ id }) => id === address.openId);

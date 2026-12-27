@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { FormControlLabel, Radio, RadioGroup, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
+import type { Persona } from '@/shared/types/enduringAgent';
 import type { AgentToChoose } from '@/shared/utils/agentsToChoose';
 import { catchesUp, type TriggerConfig, type TriggerType } from '@/shared/types/plannedExecution';
 import AddressStart from '../start/AddressStart';
@@ -20,13 +21,14 @@ interface WhenPartProps {
   onChange: (trigger: TriggerConfig) => void;
   /** Missing until they are read. */
   flows?: readonly AgentToChoose<Flow>[];
+  withMemory?: readonly Persona[];
   automationId: string;
   isSaved: boolean;
   /** That of FLUJO's computer. A start that names no time zone follows it. */
   timezone?: string;
 }
 
-function StartSettings({ trigger: saved, onChange, flows, automationId, isSaved, timezone }: WhenPartProps) {
+function StartSettings({ trigger: saved, onChange, flows, withMemory, automationId, isSaved, timezone }: WhenPartProps) {
   const trigger = 'cron' in saved ? { ...saved, timezone: saved.timezone ?? timezone } : saved;
   switch (trigger.type) {
     case 'schedule': return (
@@ -42,7 +44,7 @@ function StartSettings({ trigger: saved, onChange, flows, automationId, isSaved,
     case 'mcp-poll': return <AppChangeStart config={trigger} onChange={onChange} />;
     case 'mcp-event': return <AppEventStart config={trigger} onChange={onChange} />;
     case 'url-watch': return <WebsiteStart config={trigger} onChange={onChange} />;
-    case 'flow-event': return <AgentStart config={trigger} onChange={onChange} flows={flows} currentExecutionId={automationId} />;
+    case 'flow-event': return <AgentStart config={trigger} onChange={onChange} flows={flows} withMemory={withMemory} currentExecutionId={automationId} />;
   }
 }
 

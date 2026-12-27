@@ -9,13 +9,14 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useKeyNames } from '@/frontend/hooks/useKeyNames';
 import { goesOnWorking, isUndoKey } from '@/frontend/utils/keyboard';
+import CutText from './CutText';
 import QuietButton from './QuietButton';
 import { useToastPlace } from './toastPlace';
 import { newestOffer, useOffers, useUndoPile, type UndoOffer, type UndoToastProps } from './undoPile';
 
 const UNDO_TIME_MS = 10_000;
 
-function Toast({ offer: { id, message, isUnderWay = false, isComingBack = false, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
+function Toast({ offer: { id, message, more, isUnderWay = false, isComingBack = false, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
   const { t } = useI18n();
   const { nameOf } = useKeyNames();
   const toast = useRef<HTMLDivElement>(null);
@@ -76,7 +77,10 @@ function Toast({ offer: { id, message, isUnderWay = false, isComingBack = false,
         boxShadow: 'var(--overlay-shadow)',
       }}
     >
-      <Typography component="div" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>{message}</Typography>
+      <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
+        <CutText lines={4} sx={{ fontWeight: 'fontWeightMedium' }}>{message}</CutText>
+        {more && <Typography component="div">{more}</Typography>}
+      </Box>
       <QuietButton disabled={isComingBack} onClick={() => goBackAnd(onUndo)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
       <Typography component="kbd" variant="body2" color="textSecondary" sx={{ flexShrink: 0, fontFamily: 'inherit', '@media (pointer: coarse)': { display: 'none' } }}>
         {nameOf('Ctrl+Z')}

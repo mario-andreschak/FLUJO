@@ -12,6 +12,8 @@ import {
   type Reason,
   type Words,
 } from '@/frontend/utils/automationText';
+import type { TranslationKey } from '@/frontend/i18n';
+import type { GoneKind, GoneThing } from '@/shared/types/gone';
 import { waitsWords } from '@/frontend/utils/workWords';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
@@ -101,6 +103,15 @@ function nextText({ execution, status }: PlannedExecutionListEntry, now: number,
   );
 }
 
+const AGENT_MISSING = { reason: 'automations.reason.agentDeleted', fix: 'automations.fix.agent' } as const;
+const AWAITED_MISSING = { ...AGENT_MISSING, reason: 'automations.reason.awaitedDeleted' } as const;
+const MISSING_WORDS: Partial<Record<GoneKind, { reason: TranslationKey; fix: TranslationKey }>> = {
+  app: { reason: 'automations.reason.appDeleted', fix: 'automations.fix.otherApp' },
+  ai: { reason: 'automations.reason.aiDeleted', fix: 'automations.fix.otherAi' },
+};
+
+const isWorkerOf = ({ flowId, personaId }: PlannedExecution, { id }: GoneThing) => id === (personaId ?? flowId);
+
 /** What the list says about an automation: what it does now, and how it went last time. */
 export function automationState(entry: PlannedExecutionListEntry, now: number, words: Words, names: AutomationNames): Shown {
   const { execution, status, lastRun, now: runs = [], missing, mayNotRun, appProblem } = entry;
@@ -135,12 +146,10 @@ export function automationState(entry: PlannedExecutionListEntry, now: number, w
     return { state: 'working', text: t('automations.state.working'), detail: joined(since, waits && waitsWords(waits, words)?.replace(/[.。]$/, ''), waiting) };
   }
   if (status.waitsForExclusive) return { text: waitsForOther(status, words), ...below };
-  if (missing) return {
-    state: 'failed',
-    text: t(missing.kind === 'app' ? 'automations.reason.appDeleted' : 'automations.reason.agentDeleted'),
-    detail: waiting,
-    fix: { label: t(missing.kind === 'app' ? 'automations.fix.otherApp' : 'automations.fix.agent') },
-  };
+  if (missing && !missing.goesOnWith) {
+    const { reason, fix } = MISSING_WORDS[missing.kind] ?? (isWorkerOf(execution, missing) ? AGENT_MISSING : AWAITED_MISSING);
+    return { state: 'failed', text: t(reason), detail: waiting, fix: { label: t(fix) } };
+  }
   const needs = appProblem && reasonOf(appProblem, words, names);
   if (!execution.enabled) return { text: t('automations.state.off'), detail: joined(needs?.text, waiting), ...(last && !waiting ? { last } : {}), fix: needs?.fix };
   if (mayNotRun) {

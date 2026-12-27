@@ -6,12 +6,12 @@ import { separateLines, setAfterAnswer } from '../steps/wayEdits';
 
 interface Repair {
   label: TranslationKey;
-  /** What the person reads when it is done, with Undo. */
-  says: TranslationKey;
+  /** What the person reads when it is done, with Undo. Without it the step was removed. */
+  says?: TranslationKey;
   repair: (agent: Flow, id: string) => Flow;
 }
 
-const REMOVE: Repair = { label: 'agentEdit.remove', says: 'agentEdit.removed', repair: (agent, id) => removeSteps(agent, [id]) };
+const REMOVE: Repair = { label: 'agentEdit.remove', repair: (agent, id) => removeSteps(agent, [id]) };
 
 const REPAIRS: Record<string, Repair> = {
   'human-line-both-ways': { label: 'agentBuild.both.repair', says: 'agentBuild.both.repaired', repair: separateLines },

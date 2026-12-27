@@ -5,8 +5,10 @@ import path from 'path';
 const loadModels = jest.fn();
 const loadFlows = jest.fn();
 const listLinks = jest.fn();
+const listPersonas = jest.fn();
 jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: () => loadModels() } }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: () => loadFlows() } }));
+jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: () => listPersonas() }));
 jest.mock('@/backend/services/fleet/links', () => ({
   listLinks: () => listLinks(),
   linkName: (link: { localName: string }) => link.localName,
@@ -39,6 +41,7 @@ describe('the numbers of the Usage page', () => {
     _clearStatisticsAggregateCacheForTests();
     loadModels.mockResolvedValue([]);
     loadFlows.mockResolvedValue([]);
+    listPersonas.mockResolvedValue([]);
     listLinks.mockResolvedValue([{ machineId: MACHINE, localName: 'Office PC' }]);
   });
 
@@ -114,6 +117,19 @@ describe('the numbers of the Usage page', () => {
     const { rankings } = await all('modelId=ai-1&modelId=gone&sort=tokens');
     expect(rankings.models.map(({ name, billing }) => [name, billing])).toEqual([['Claude (Claude Subscription)', 'subscription'], ['Claude', undefined]]);
     expect(rankings.nodes.map(({ name }) => name)).toEqual(['Process · New agent (Bakery)', 'Process · New agent (Workshop) +1']);
+  });
+
+  it('counts what the inner parts of an agent with memory did for that agent, also when somebody asks for it', async () => {
+    const part = (id: string, name: string, kind: string) => ({ ...agent(id, name, [[`step-${id}`, 'Answer']]), personaOwnership: { personaId: 'rosa', kind } });
+    loadFlows.mockResolvedValue([part('rosa-core', 'Rosa_Core', 'core'), part('rosa-mail', 'Rosa_Mail', 'behavior'), agent('flow-1', 'Writer')]);
+    listPersonas.mockResolvedValue([{ id: 'rosa', name: 'Rosa' }]);
+    const run = (runId: string, id: string, name: string) => createStatisticsEvent({
+      type: 'run.finished', runId, timestamp: NOON, source: 'api', flow: { id, name }, outcome: 'completed', durationMs: 5,
+    } as never);
+    await record(run('run-1', 'rosa-core', 'Rosa_Core'), run('run-2', 'rosa-mail', 'Rosa_Mail'), run('run-3', 'flow-1', 'Writer'));
+    expect((await ask('by=flows')).rows.map(({ id, name, runs }) => [id, name, runs])).toEqual(expect.arrayContaining([['rosa', 'Rosa', 2], ['flow-1', 'Writer', 1]]));
+    const { summary, filters, rankings } = await all('flowId=rosa');
+    expect([summary.runs, filters, rankings.flows.map(({ name }) => name)]).toEqual([2, { flowIds: ['rosa'] }, ['Rosa']]);
   });
 
   it('names the machines, and still answers when names cannot be read', async () => {

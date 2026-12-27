@@ -42,7 +42,7 @@ interface ModelTemplate {
   name: string;
   displayName: string;
   /** What it is good for. */
-  goodFor?: 'everyday' | 'difficult' | 'strongest' | 'small' | 'free' | 'chooses' | 'here' | 'azure' | 'google';
+  goodFor?: 'everyday' | 'difficult' | 'strongest' | 'small' | 'free' | 'chooses' | 'azure' | 'google';
   /** What the service says about it. */
   description?: string;
   provider: NonNullable<Model['provider']>;
@@ -278,7 +278,6 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
         {
           name: input.ollamaModel?.trim() || 'llama3.2:3b',
           displayName: input.ollamaModel?.trim() || 'Llama 3.2',
-          goodFor: 'here',
           provider: 'ollama',
           adapter: 'openai',
           baseUrl: `${(input.ollamaUrl || 'http://localhost:11434').replace(/\/+$/, '')}/v1`,

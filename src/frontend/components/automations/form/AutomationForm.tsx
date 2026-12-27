@@ -92,6 +92,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
         trigger={draft.trigger}
         onChange={(trigger: TriggerConfig) => change({ trigger })}
         flows={agents.flows}
+        withMemory={agents.withMemory}
         automationId={work.id}
         isSaved={work.isSaved}
         timezone={timezone}
