@@ -100,7 +100,7 @@ export interface UltrateamRecord {
   result?: string;
   error?: string;
   /** Why the team is paused: by the person, or because the chat was stopped. */
-  pausedBy?: 'person' | 'chat-stopped';
+  pausedBy?: 'person' | 'chat-stopped' | 'chat-deleted';
   /** When it last went on after a pause; tells a team resumed after a Stop from one that Stop missed. */
   resumedAt?: number;
   /** Messages to the chat that could not be delivered yet; the sweep tries again. */
@@ -207,6 +207,10 @@ export async function keepUltrateamGoal(teamId: string, goal: string): Promise<v
 export async function createUltrateamRecord(record: UltrateamRecord): Promise<void> {
   await teams.save(record.teamId, record);
   announceTeamChange(record);
+}
+
+export async function deleteUltrateamRecord(teamId: string): Promise<void> {
+  await teams.delete(teamId);
 }
 
 /** The list of chats shows how far the team is. */

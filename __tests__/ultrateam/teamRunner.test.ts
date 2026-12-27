@@ -12,6 +12,10 @@ jest.mock('@/backend/services/ultrateam/remoteMembers', () => ({ runRemoteTurn: 
 const deliverTeamMessageToChat = jest.fn(async () => undefined);
 jest.mock('@/backend/services/ultrateam/chatDelivery', () => ({ deliverTeamMessageToChat: (...args: unknown[]) => deliverTeamMessageToChat(...(args as [])), flushTeamOutbox: jest.fn() }));
 const records = new Map<string, UltrateamRecord>();
+const deletedChats = new Set<string>();
+jest.mock('@/backend/execution/flow/conversationTrash', () => ({
+  deletedConversations: async () => new Map([...deletedChats].map(id => [id, {}])),
+}));
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   ULTRATEAM_GOAL_TASK: 'goal',
   tellChatOfTeam: jest.fn(),
@@ -21,6 +25,7 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   loadUltrateam: async (id: string) => records.get(id) ?? null,
   listUltrateams: async () => [...records.values()],
   createUltrateamRecord: async (record: UltrateamRecord) => { records.set(record.teamId, record); },
+  deleteUltrateamRecord: async (id: string) => { records.delete(id); },
   mutateUltrateam: async (id: string, change: (record: UltrateamRecord) => UltrateamRecord | undefined) => {
     const current = records.get(id);
     if (!current) return null;
@@ -33,7 +38,8 @@ const writeRunResource = jest.fn();
 const folderOfChat = jest.fn(async (..._args: unknown[]): Promise<{ name: string; path: string } | undefined> => undefined);
 jest.mock('@/backend/services/projects/chatFolder', () => ({ folderOfChat: (...args: unknown[]) => folderOfChat(...args) }));
 jest.mock('@/backend/services/runResources', () => ({ writeRunResource: (...args: unknown[]) => writeRunResource(...args) }));
-jest.mock('node:fs/promises', () => ({ ...jest.requireActual<object>('node:fs/promises'), mkdir: jest.fn(async () => undefined) }));
+const removeTeamDirectory = jest.fn(async (..._args: unknown[]) => undefined);
+jest.mock('node:fs/promises', () => ({ ...jest.requireActual<object>('node:fs/promises'), mkdir: jest.fn(async () => undefined), rm: (...args: unknown[]) => removeTeamDirectory(...args) }));
 const runs = { ended: jest.fn() };
 jest.mock('@/backend/services/ultrateam/testPrograms', () => ({
   programsOfRunner: async () => [], endLeftPrograms: async () => undefined, endRunner: async (runner: number) => { runs.ended(runner); },
@@ -54,8 +60,8 @@ jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: as
 ] } }));
 
 import {
-  FAILED_REST_MAX_MS, FAILED_REST_MS, busyUltrateamMembers, holdTeamsOfChat, isAnyTeamAtWork, restAfter, callMemberBoardTool, ensureUltrateamRunning, runningTurnMachine, startUltrateam, stopMemberLoop,
-  isUltrateamLive, pauseUltrateam, resumeUltrateam, stopUltrateam, ultrateamFleetSummary, ultrateamToolSetName,
+  FAILED_REST_MAX_MS, FAILED_REST_MS, busyUltrateamMembers, deleteUltrateamsOfChat, holdTeamsOfChat, holdTeamsOfDeletedChat, isAnyTeamAtWork, restAfter, callMemberBoardTool, ensureUltrateamRunning, runningTurnMachine, startUltrateam, stopMemberLoop,
+  isUltrateamLive, pauseUltrateam, resumeTeamsOfRestoredChat, resumeUltrateam, stopUltrateam, sweepUltrateams, ultrateamFleetSummary, ultrateamToolSetName,
 } from '@/backend/services/ultrateam/teamRunner';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { latestTeamMessages, viewUltrateam } from '@/backend/services/ultrateam/teamView';
@@ -90,7 +96,7 @@ function until(done: () => boolean, advanceMs = 0): Promise<void> {
 }
 
 describe('the Ultrateam runner (#1706)', () => {
-  beforeEach(() => { board.reset(); records.clear(); startHelper.mockReset(); runRemoteTurn.mockReset(); deliverTeamMessageToChat.mockClear(); });
+  beforeEach(() => { board.reset(); records.clear(); deletedChats.clear(); startHelper.mockReset(); runRemoteTurn.mockReset(); deliverTeamMessageToChat.mockClear(); removeTeamDirectory.mockClear(); });
 
   it('runs each member as a helper in one conversation, woken by the board, with its board tools under its own name', async () => {
     records.set('team-a', record('team-a'));
@@ -350,6 +356,35 @@ describe('the Ultrateam runner (#1706)', () => {
     await holdTeamsOfChat('chat-1');
     expect(records.get('team-hold')).toMatchObject({ status: 'paused', pausedBy: 'chat-stopped' });
     await stopUltrateam('team-hold');
+  });
+
+  it('pauses a deleted chat team until the chat is restored, then lets it go on', async () => {
+    records.set('team-deleted', record('team-deleted'));
+    await holdTeamsOfDeletedChat('chat-1');
+    expect(records.get('team-deleted')).toMatchObject({ status: 'paused', pausedBy: 'chat-deleted' });
+
+    await resumeTeamsOfRestoredChat('chat-1');
+    expect(records.get('team-deleted')).toMatchObject({ status: 'working', pausedBy: undefined });
+    await stopUltrateam('team-deleted');
+  });
+
+  it('heals a team left working when its chat deletion was interrupted', async () => {
+    records.set('team-deleted-restart', record('team-deleted-restart'));
+    deletedChats.add('chat-1');
+
+    await sweepUltrateams();
+
+    expect(records.get('team-deleted-restart')).toMatchObject({ status: 'paused', pausedBy: 'chat-deleted' });
+    expect(isUltrateamLive('team-deleted-restart')).toBe(false);
+  });
+
+  it('removes a team with its chat when the chat leaves the trash for good', async () => {
+    records.set('team-forgotten', { ...record('team-forgotten'), status: 'paused', pausedBy: 'chat-deleted' });
+
+    await deleteUltrateamsOfChat('chat-1');
+
+    expect(records.has('team-forgotten')).toBe(false);
+    expect(removeTeamDirectory).toHaveBeenCalledWith('/data/ultrateam/team-forgotten', { recursive: true, force: true });
   });
 
   it('keeps the working mark of a member\'s new loop when the old loop\'s turn ends late (#1894)', async () => {

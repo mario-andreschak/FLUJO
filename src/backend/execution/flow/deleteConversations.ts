@@ -47,6 +47,12 @@ async function endPersonaWork(chats: ReadonlySet<string>): Promise<void> {
   )));
 }
 
+async function endTeamWork(chats: ReadonlySet<string>): Promise<void> {
+  const { holdTeamsOfDeletedChat } = await import('@/backend/services/ultrateam');
+  await Promise.all([...chats].map(id => holdTeamsOfDeletedChat(id)
+    .catch(error => log.warn(`Could not pause a team of deleted chat ${id}; the team sweep tries again.`, error))));
+}
+
 /** Each chat is saved as it stands, and never again after that, so that "Undo" finds what it had written and asked. */
 async function keepWhatWorks(ids: readonly string[]): Promise<Map<string, SharedState>> {
   const atWork = new Map<string, SharedState>();
@@ -146,6 +152,7 @@ async function deleteNow(
   await Promise.all([
     stopWork(family, atWork),
     endPersonaWork(gone),
+    endTeamWork(gone),
     forgetWaitingResponsesOf(gone),
     forgetPermissionsOf(gone).catch(error => log.warn('What was allowed for deleted chats could not be taken back.', error)),
   ]).finally(atRest.resolve);

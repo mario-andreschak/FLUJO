@@ -154,7 +154,7 @@ export interface UltrateamView {
   status: UltrateamViewStatus;
   /** Where it works, `null` for no folder. An older machine does not say it. */
   folder?: { path: string; name: string; branch?: string } | null;
-  pausedBy?: 'person' | 'chat-stopped';
+  pausedBy?: 'person' | 'chat-stopped' | 'chat-deleted';
   createdAt: number;
   finishedAt?: number;
   result?: string;

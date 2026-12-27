@@ -142,7 +142,9 @@ you can look at each change and take it back. Questions a member sends
 to you arrive in the chat the same way; the agent answers them for the team.
 
 If you press **Stop** in the chat, the team pauses instead of spending more; press
-**Go on** at its card, or ask the chat to go on with the team. A team keeps going after FLUJO restarts.
+**Go on** at its card, or ask the chat to go on with the team. Deleting the chat also pauses its
+team. Bring the chat back within 30 days and the team goes on where it was. If the chat is removed
+for good, its team and board are removed with it. A team keeps going after FLUJO restarts.
 
 ## A team for a meeting
 
