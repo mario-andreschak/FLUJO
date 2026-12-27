@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
+import path from 'path';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import { StorageKey } from '@/shared/types/storage';
 import {
@@ -44,6 +45,10 @@ const keyPromises = new Map<string, Promise<Buffer>>();
 
 export function _setStatisticsDirForTests(dir: string | undefined): string {
   keyPromises.clear();
+  for (const state of statisticsRetries.values()) {
+    if (state.timer) clearTimeout(state.timer);
+  }
+  statisticsRetries.clear();
   return overrideStatisticsDir(dir);
 }
 
@@ -70,22 +75,21 @@ async function machineOfApp(app: string): Promise<string | undefined> {
   return machineOfAppRelayUrl(apps?.[app]?.serverUrl) ?? undefined;
 }
 
-export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
+function preparedStatisticsEvent(event: StatisticsEvent): StatisticsEvent | undefined {
   const run = knownStatisticsRun(event.runId);
-  const sanitized = sanitizeStatisticsEvent(run ? {
+  return sanitizeStatisticsEvent(run ? {
     ...event,
     run: { ...run.context, ...event.run },
     personaAttribution: event.personaAttribution ?? run.personaAttribution,
   } : event);
-  if (!sanitized) {
-    return Promise.reject(new TypeError('Invalid or unsupported statistics event'));
-  }
+}
+
+function appendPreparedStatisticsEvent(
+  sanitized: StatisticsEvent,
+  directory: string,
+  workspace: string,
+): Promise<void> {
   const day = utcDay(sanitized.timestamp);
-  // Resolve the destination before yielding. FLUJO_DATA_DIR is process-global
-  // and test/runtime teardown can restore it while this append is waiting on a
-  // previous write. A queued event must never migrate to that later root.
-  const directory = statisticsDir();
-  const workspace = getCurrentWorkspace();
   const machine = sanitized.type === 'tool.invocation' && sanitized.provider && !sanitized.machineId
     ? machineOfApp(sanitized.provider.id)
     : undefined;
@@ -105,6 +109,14 @@ export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
     if (sanitized.type !== 'model.attempt' || !sanitized.usage?.reportedCostUsd) return;
     void import('./monthAmount').then(({ lookAtMonthAmount }) => runWithWorkspace(workspace, lookAtMonthAmount));
   });
+}
+
+export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
+  const sanitized = preparedStatisticsEvent(event);
+  if (!sanitized) {
+    return Promise.reject(new TypeError('Invalid or unsupported statistics event'));
+  }
+  return appendPreparedStatisticsEvent(sanitized, statisticsDir(), getCurrentWorkspace());
 }
 
 const SAFE_PERSONA_ATTRIBUTION_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -193,14 +205,164 @@ export async function anonymizeStatisticsPersonaAttribution(personaId: string): 
   return counts.reduce((total, count) => total + count, 0);
 }
 
-/** Enqueue an event without allowing storage failure to alter execution. */
-export function recordStatisticsEvent(event: StatisticsEvent): void {
-  void appendStatisticsEvent(event).catch(() => {
-    log.warn('Statistics event append failed', { type: event.type });
+interface StatisticsRetryState {
+  workspace: string;
+  memory: StatisticsEvent[];
+  failures: number;
+  timer?: NodeJS.Timeout;
+}
+
+const statisticsRetries = new Map<string, StatisticsRetryState>();
+const STATISTICS_RETRY_DELAYS_MS = [1_000, 5_000, 15_000, 60_000];
+
+function retryFile(directory: string): string {
+  return `${directory}.pending.jsonl`;
+}
+
+async function retryLines(directory: string): Promise<string[]> {
+  const body = await fs.readFile(retryFile(directory), 'utf8').catch(absentAs(''));
+  return body.split('\n').filter(line => line.length > 0);
+}
+
+async function replaceRetryLines(directory: string, lines: string[]): Promise<void> {
+  const file = retryFile(directory);
+  if (lines.length === 0) {
+    await fs.unlink(file).catch(absentAs(undefined));
+    return;
+  }
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await writeFileAtomic(file, `${lines.join('\n')}\n`);
+}
+
+async function knownEventIds(directory: string, day: string): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for await (const event of eventsOf(directory, day)) ids.add(event.eventId);
+  return ids;
+}
+
+async function drainStatisticsRetry(
+  directory: string,
+  workspace: string,
+): Promise<{ pending: number; failure?: unknown }> {
+  const lines = await retryLines(directory);
+  const entries = lines.map(line => {
+    try {
+      return { line, event: sanitizeStatisticsEvent(JSON.parse(line) as unknown) };
+    } catch {
+      return { line, event: undefined };
+    }
+  });
+  const idsByDay = new Map<string, Promise<Set<string>>>();
+  const remaining: string[] = [];
+  let failure: unknown;
+  for (const { line, event } of entries) {
+    if (!event) {
+      remaining.push(line);
+      continue;
+    }
+    const day = utcDay(event.timestamp);
+    let ids = idsByDay.get(day);
+    if (!ids) {
+      ids = knownEventIds(directory, day);
+      idsByDay.set(day, ids);
+    }
+    try {
+      const known = await ids;
+      if (!known.has(event.eventId)) {
+        await appendPreparedStatisticsEvent(event, directory, workspace);
+        known.add(event.eventId);
+      }
+    } catch (error) {
+      failure ??= error;
+      remaining.push(line);
+    }
+  }
+  await replaceRetryLines(directory, remaining);
+  return { pending: remaining.length, ...(failure ? { failure } : {}) };
+}
+
+function retryState(directory: string, workspace: string): StatisticsRetryState {
+  let state = statisticsRetries.get(directory);
+  if (!state) {
+    state = { workspace, memory: [], failures: 0 };
+    statisticsRetries.set(directory, state);
+  }
+  return state;
+}
+
+function scheduleStatisticsRetry(directory: string, state: StatisticsRetryState): void {
+  if (state.timer) return;
+  const delay = STATISTICS_RETRY_DELAYS_MS[
+    Math.min(state.failures, STATISTICS_RETRY_DELAYS_MS.length - 1)
+  ];
+  state.failures += 1;
+  state.timer = setTimeout(() => {
+    state.timer = undefined;
+    void workStatisticsRetry(directory, state);
+  }, delay);
+  state.timer.unref?.();
+}
+
+function workStatisticsRetry(
+  directory: string,
+  state: StatisticsRetryState,
+): Promise<void> {
+  return runWithWorkspace(state.workspace, () => inTurn(directory, 'retry-spool', async () => {
+    if (state.memory.length > 0) {
+      const count = state.memory.length;
+      const file = retryFile(directory);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.appendFile(file, `${state.memory.slice(0, count).map(event => JSON.stringify(event)).join('\n')}\n`, 'utf8');
+      state.memory.splice(0, count);
+    }
+    const result = await drainStatisticsRetry(directory, state.workspace);
+    if (result.pending > 0) {
+      if (state.failures === 0) {
+        log.warn('Statistics event append failed; durable records will be retried', result.failure);
+      }
+      scheduleStatisticsRetry(directory, state);
+    } else {
+      state.failures = 0;
+      if (state.timer) clearTimeout(state.timer);
+      state.timer = undefined;
+    }
+  })).catch(error => {
+    if (state.failures === 0) {
+      log.warn('Statistics retry records could not be saved yet', error);
+    }
+    scheduleStatisticsRetry(directory, state);
   });
 }
 
-export const flushStatisticsEvents = allTurnsTaken;
+/** Enqueue an event without allowing storage failure to alter execution. */
+export function recordStatisticsEvent(event: StatisticsEvent): void {
+  const sanitized = preparedStatisticsEvent(event);
+  if (!sanitized) {
+    log.warn('Invalid or unsupported statistics event was not recorded');
+    return;
+  }
+  const directory = statisticsDir();
+  const state = retryState(directory, getCurrentWorkspace());
+  state.memory.push(sanitized);
+  void workStatisticsRetry(directory, state);
+}
+
+/** Load and retry durable usage records when a workspace starts. */
+export function replayStatisticsEvents(): Promise<void> {
+  const directory = statisticsDir();
+  return workStatisticsRetry(directory, retryState(directory, getCurrentWorkspace()));
+}
+
+/** Records still waiting make totals visibly incomplete until storage recovers. */
+export async function pendingStatisticsEventCount(): Promise<number> {
+  const directory = statisticsDir();
+  return inTurn(directory, 'retry-spool', async () =>
+    (statisticsRetries.get(directory)?.memory.length ?? 0) + (await retryLines(directory)).length);
+}
+
+export async function flushStatisticsEvents(): Promise<void> {
+  await allTurnsTaken();
+}
 
 export async function readStatisticsEvents(day: string): Promise<StatisticsEvent[]> {
   const events: StatisticsEvent[] = [];

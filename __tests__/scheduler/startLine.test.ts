@@ -25,11 +25,24 @@ jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
     task({ assertOwned: async () => undefined }),
 }));
 const mockTicks: Array<(occurrence: Date) => Promise<void>> = [];
+const mockFileFires: Array<(payload: {
+  events: Array<{ event: 'add' | 'change' | 'unlink'; path: string }>;
+  observedAt: string;
+}) => Promise<void>> = [];
 jest.mock('@/backend/services/scheduler/triggers/schedule', () => ({
   ...jest.requireActual('@/backend/services/scheduler/triggers/schedule'),
   armSchedule: jest.fn((_trigger: unknown, tick: (occurrence: Date) => Promise<void>) => {
     mockTicks.push(tick);
     return { dispose: jest.fn(), nextRun: () => null };
+  }),
+}));
+jest.mock('@/backend/services/scheduler/triggers/fileWatch', () => ({
+  armFileWatch: jest.fn((_trigger: unknown, onFire: (payload: {
+    events: Array<{ event: 'add' | 'change' | 'unlink'; path: string }>;
+    observedAt: string;
+  }) => Promise<void>) => {
+    mockFileFires.push(onFire);
+    return { dispose: jest.fn() };
   }),
 }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { isServerDisabled: jest.fn(async () => false) } }));
@@ -80,6 +93,7 @@ beforeEach(() => {
   store.clear();
   mockRuns.length = 0;
   mockTicks.length = 0;
+  mockFileFires.length = 0;
   mockSteer.mockReset();
   mockChatAtRest = undefined;
   global.__flujo_scheduler = scheduler = new SchedulerService();
@@ -97,6 +111,46 @@ describe('a start that waits', () => {
     expect(startFiles()).toEqual([]);
   });
 
+  it('runs each durable file batch in order after storage recovers', async () => {
+    const execution = await create({
+      trigger: { type: 'file-watch', path: 'C:\\watched', events: ['add'] },
+      overlapStrategy: 'skip',
+    });
+    const fire = mockFileFires.at(-1)!;
+    const events = Array.from({ length: 51 }, (_, index) => ({
+      event: 'add' as const,
+      path: `C:\\watched\\${index}.txt`,
+    }));
+    jest.mocked(saveCollectionItem).mockRejectedValueOnce(new Error('disk full'));
+
+    await fire({ events: events.slice(0, 50), observedAt: '2026-12-27T12:00:00.000Z' });
+    await fire({ events: events.slice(50), observedAt: '2026-12-27T12:00:00.001Z' });
+    await waitUntil(() => scheduler.getStatus(execution).lastTriggerError !== undefined);
+    expect(Object.keys((store.get('scheduler-file-watch-intents') as {
+      pending: Record<string, unknown>;
+    }).pending)).toHaveLength(2);
+    expect(mockRuns).toHaveLength(0);
+
+    await Promise.resolve();
+    const replayed = scheduler.reconcileDurableFileWatchIntents(true);
+    await waitUntil(() => mockRuns.length === 1);
+    expect(mockRuns[0].prompt.match(/"event": "add"/g)).toHaveLength(50);
+    expect(Object.keys((store.get('scheduler-file-watch-intents') as {
+      pending: Record<string, unknown>;
+    }).pending)).toHaveLength(2);
+
+    mockRuns[0].finish();
+    await waitUntil(() => mockRuns.length === 2);
+    expect(mockRuns[1].prompt.match(/"event": "add"/g)).toHaveLength(1);
+    mockRuns[1].finish();
+    await replayed;
+
+    expect(history(execution.id)).toHaveLength(2);
+    expect((store.get('scheduler-file-watch-intents') as {
+      pending: Record<string, unknown>;
+    }).pending).toEqual({});
+  });
+
   it('runs after a restart with the settings saved then', async () => {
     const execution = await create();
     await scheduler.setPaused(true);
@@ -109,6 +163,28 @@ describe('a start that waits', () => {
     await scheduler.setPaused(false);
     await waitUntil(() => mockRuns.length === 1);
     expect(mockRuns[0].prompt).toContain('Sort it by date');
+  });
+
+  it('reuses a completed webhook delivery before and after restart', async () => {
+    const execution = await create();
+    const payload: TriggerFirePayload = {
+      ...webhook('provider delivery'),
+      deliveryId: 'webhook-provider-delivery',
+    };
+    const first = await scheduler.queueFire(execution, payload, 'delivery-provider');
+    await waitUntil(() => mockRuns.length === 1);
+    mockRuns[0].finish();
+    const record = await first.completion;
+
+    const retry = await scheduler.queueFire(execution, payload, 'delivery-provider');
+    expect(await retry.completion).toEqual(record);
+    expect(mockRuns).toHaveLength(1);
+
+    await restart();
+    const afterRestart = await scheduler.queueFire(execution, payload, 'delivery-provider');
+    expect(await afterRestart.completion).toEqual(record);
+    expect(mockRuns).toHaveLength(1);
+    expect(history(execution.id)).toHaveLength(1);
   });
 
   it('keeps its place while the automation is switched off', async () => {
