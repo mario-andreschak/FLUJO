@@ -45,7 +45,7 @@ const pieceOfList: Components = {
 };
 
 const ShowsPictures = createContext(true);
-const pictureInWords: NonNullable<Components['img']> = ({ alt, src }) => alt || src;
+const pictureInWords: NonNullable<Components['img']> = ({ alt, src }) => alt || String(src ?? '');
 
 const Markdown = memo(function Markdown({ text, as = components }: { text: string; as?: Components }) {
   const showsPictures = useContext(ShowsPictures);

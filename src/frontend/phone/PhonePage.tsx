@@ -31,6 +31,8 @@ const USUAL_EXPOSURE: NetworkExposure = {
   isOnlyPerson: true, installMode: 'desktop', appViewPort: 4200, appViewAddressSet: false,
 };
 
+const USUAL_ONCE_OPEN: NetworkExposure = { ...USUAL_EXPOSURE, active: 'network', chosen: 'network' };
+
 /** Lets the devices at home in. The rules are those of Settings: first a sign-in, then a new start. */
 function OpenForHome({ exposure }: { exposure: Reading<NetworkExposure> }) {
   const { t } = useI18n();
@@ -146,7 +148,7 @@ export default function PhonePage() {
             <Stack spacing={2}>
               {chosen ? <Scan addresses={addresses} chosen={chosen} choose={setAddress} /> : <Typography sx={{ maxWidth: 720 }}>{t('phone.address.none')}</Typography>}
               {mayChange && (
-                <WhenRead from={exposure} usually={{ ...USUAL_EXPOSURE, active: 'network', chosen: 'network' }}>
+                <WhenRead from={exposure} usually={USUAL_ONCE_OPEN}>
                   {(now) => <CloseForOthers exposure={now} readAgain={exposure.readAgain} />}
                 </WhenRead>
               )}

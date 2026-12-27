@@ -86,8 +86,10 @@ it('Used by is the same section of rows everywhere and says nothing when there a
   const { rerender } = render(<UsedByList title="Used by" refs={[{ kind: 'flow', id: 'one', name: 'Mail agent' }]} />);
   expect(screen.getByRole('heading', { level: 2, name: 'Used by' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Mail agent' })).toHaveAttribute('href');
-  rerender(<UsedByList title="Used by" unused="Nothing else uses it" refs={[]} />);
-  expect(screen.queryByText('Nothing else uses it')).not.toBeInTheDocument();
+  rerender(<UsedByList title="Used by" refs={[]} />);
+  expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+  rerender(<UsedByList title="Used by 2 agents" refs={[{ kind: 'flow', id: '', name: 'Mail agent' }]} />);
+  expect(screen.getByRole('heading', { level: 2, name: 'Used by 2 agents' })).toBeInTheDocument();
 });
 
 it('Section is a named part an address can lead to', () => {

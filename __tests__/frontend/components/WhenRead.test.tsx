@@ -47,6 +47,7 @@ it('leaves no empty room behind when the answer needs less than its place did', 
   const size = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ height: 300 } as DOMRect);
   const { container, rerender } = render(show(undefined));
   rerender(show('Ana'));
-  expect(container.innerHTML).toBe(render(show('Ana')).container.innerHTML);
+  const htmlOf = (place: Element) => place.innerHTML.replace(/_r_\w+_/g, 'id');
+  expect(htmlOf(container)).toBe(htmlOf(render(show('Ana')).container));
   size.mockRestore();
 });

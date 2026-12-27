@@ -207,7 +207,7 @@ describe('the way to the phone', () => {
     await show();
     expect(screen.getByText(words)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    knownWorkspaces.set([]);
+    act(() => knownWorkspaces.set([]));
   });
 
   const waitsForStart = (canStartAgain: boolean) => ({

@@ -78,14 +78,14 @@ describe('a pasted invitation', () => {
     fireEvent.click(await within(sheet).findByRole('button', { name: t('ui.tryAgain') }, { timeout: 5_000 }));
     expect(await within(sheet).findByRole('group', { name: WORDS }, { timeout: 5_000 })).toHaveTextContent(/cedar.*lantern/);
     expect(writes('/api/fleet/links/preview')).toHaveLength(2);
-    expect(within(sheet).getByRole('button', { name: t('common.add') })).toBeEnabled();
+    expect(within(sheet).getByRole('button', { name: t('fleet.link.wordsMatch') })).toBeEnabled();
   });
 
   it('shows the four words first, then connects and opens the machine', async () => {
     const sheet = await showAdd('paste');
     paste(sheet, `  ${FIXTURE_INVITE_LINK}\n`);
     expect(await within(sheet).findByRole('group', { name: WORDS })).toHaveTextContent(/cedar.*lantern/);
-    fireEvent.click(within(sheet).getByRole('button', { name: t('common.add') }));
+    fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.link.wordsMatch') }));
     expect(await screen.findByText(t('machines.linked', { name: 'Office desktop' }))).toBeInTheDocument();
     expect(await details('Office desktop')).toBeInTheDocument();
     expect(writes('/api/fleet/links')[0].body).toEqual({ invite: FIXTURE_INVITE_LINK });

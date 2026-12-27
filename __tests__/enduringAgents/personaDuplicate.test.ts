@@ -43,7 +43,7 @@ it('makes a second agent with its own copy of every part, and without what the f
   await grantPersonaAppAccess(id, { mcpServerName: 'notes', enabledTools: ['read'] });
   await updatePersonaSettings(id, { favorite: true, folder: 'Office' });
   const before = await getPersona(id);
-  const parts = await readPersonaComposition(id);
+  const parts = (await readPersonaComposition(id))!;
 
   const copy = await duplicatePersona(id, { name: 'Ada copy' });
 
@@ -52,7 +52,7 @@ it('makes a second agent with its own copy of every part, and without what the f
     favorite: true, folder: 'Office', lifecycleState: 'idle', provisioningState: 'ready', coreMemoryItemIds: [],
   });
   expect(copy.id).not.toBe(id);
-  const copied = await readPersonaComposition(copy.id);
+  const copied = (await readPersonaComposition(copy.id))!;
   expect(copied.behaviors.map(({ name }) => name)).toEqual(parts.behaviors.map(({ name }) => name));
   expect(copied.behaviors.map(({ name }) => name)).toContain('Research');
   expect(await whatItDoes(copied)).toEqual(await whatItDoes(parts));

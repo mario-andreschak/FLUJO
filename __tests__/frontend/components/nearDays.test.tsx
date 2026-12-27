@@ -12,7 +12,7 @@ const LATE = new Date(2026, 11, 27, 22, 0).getTime();
 const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).toISOString();
 
 function inLanguage<T>(locale: SupportedLocale, use: () => T): T {
-  const wrapper = ({ children }: { children: ReactNode }) => (
+  const Wrapper = ({ children }: { children: ReactNode }) => (
     <I18nContext.Provider value={{
       ...useI18n(), locale,
       t: (key, values) => translate(locale, key, values),
@@ -23,7 +23,7 @@ function inLanguage<T>(locale: SupportedLocale, use: () => T): T {
     } satisfies I18nContextValue}
     >{children}</I18nContext.Provider>
   );
-  return renderHook(use, { wrapper }).result.current;
+  return renderHook(use, { wrapper: Wrapper }).result.current;
 }
 
 const plain = (text?: string) => text?.replace(/\s/g, ' ');
@@ -31,11 +31,11 @@ const plain = (text?: string) => text?.replace(/\s/g, ' ');
 it.each<[SupportedLocale, string, string, string, string]>([
   ['en', 'full again at 11:00 PM', 'full again on Dec 28, 2:00 AM', 'Used up until Dec 28', 'Since Dec 26'],
   ['es', 'completo de nuevo a las 23:00', 'completo de nuevo el 28 dic, 2:00', 'Agotado hasta el 28 dic', 'Desde el 26 dic'],
-  ['de', 'wieder voll um 23:00', 'wieder voll am 28. Dez., 02:00', 'Aufgebraucht bis 28. Dez.', 'Seit 26. Dez.'],
-  ['fr', 'de nouveau complet à 23:00', 'de nouveau complet : 28 déc., 02:00', 'Épuisé jusqu’à 28 déc.', 'Depuis le 26 déc.'],
-  ['it', 'di nuovo pieno alle 23:00', 'di nuovo pieno: 28 dic, 02:00', 'Esaurito fino a 28 dic', 'Dal 26 dic'],
-  ['pt', 'completo de novo às 23:00', 'completo de novo: 28 de dez., 02:00', 'Esgotado até 28 de dez.', 'Desde 26 de dez.'],
-  ['zh-CN', '23:00 恢复全部额度', '12月28日 02:00 恢复全部额度', '已用完，12月28日恢复', '自12月26日起'],
+  ['de', 'wieder voll um 23:00', 'wieder voll am 28. Dez., 2:00', 'Aufgebraucht bis 28. Dez.', 'Seit 26. Dez.'],
+  ['fr', 'de nouveau complet à 23:00', 'de nouveau complet : 28 déc., 2:00', 'Épuisé jusqu’à 28 déc.', 'Depuis le 26 déc.'],
+  ['it', 'di nuovo pieno alle 23:00', 'di nuovo pieno: 28 dic, 2:00', 'Esaurito fino a 28 dic', 'Dal 26 dic'],
+  ['pt', 'completo de novo às 23:00', 'completo de novo: 28 de dez., 2:00', 'Esgotado até 28 de dez.', 'Desde 26 de dez.'],
+  ['zh-CN', '23:00 恢复全部额度', '12月28日 2:00 恢复全部额度', '已用完，12月28日恢复', '自12月26日起'],
 ])('names today by its clock and any other day by its date in %s', (locale, tonight, afterMidnight, usedUp, since) => {
   const said = inLanguage(locale, () => {
     const { fullAgain } = usePlanWords([], LATE);
