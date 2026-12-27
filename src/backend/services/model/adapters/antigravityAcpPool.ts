@@ -118,6 +118,7 @@ interface PoolState {
   readonly stopping: Set<string>;
   /** Undefined until the note of the last FLUJO was read. */
   needsSignIn: boolean | undefined;
+  signInNoted: Promise<void>;
   frontGeneration: number;
   readonly admission: CapacityWaitQueue;
   /** The parked session being closed to make room; the next one is closed only after memory is measured again. */
@@ -130,7 +131,7 @@ const runtime = globalThis as typeof globalThis & { __flujoAntigravityPool?: Poo
 function createPoolState(): PoolState {
   return {
     fronts: new Map(), sessions: new Map(), gates: new Map(), catalogs: new Map(), generations: new Map(),
-    stopping: new Set(), needsSignIn: undefined, frontGeneration: 0, admission: new CapacityWaitQueue(),
+    stopping: new Set(), needsSignIn: undefined, signInNoted: Promise.resolve(), frontGeneration: 0, admission: new CapacityWaitQueue(),
   };
 }
 const state: PoolState = runtime.__flujoAntigravityPool ??= createPoolState();
@@ -205,20 +206,22 @@ function openingDone(front: Front): void {
 }
 
 /** The account lost its Google sign-in: no more tries until the person acts, and no model list shown as signed in. */
-function signInLost(profile: AntigravityProfile): void {
+async function signInLost(profile: AntigravityProfile): Promise<void> {
   state.catalogs.delete(profile.id);
   if (profile.mode !== 'account' || state.needsSignIn) return;
-  noteSignIn(profile, true);
   state.generations.set(profile.id, antigravitySignInGeneration(profile.id) + 1);
+  await noteSignIn(profile, true);
 }
 
 /** Kept beside the profile, so that nothing nobody asked for tries a missing sign-in again after a restart. */
 const missingSignInNote = (profile: AntigravityProfile) => path.join(profile.root, 'sign-in-missing');
 
-function noteSignIn(profile: AntigravityProfile, isMissing: boolean): void {
+/** The last word counts, so these are saved one after the other. */
+function noteSignIn(profile: AntigravityProfile, isMissing: boolean): Promise<void> {
   state.needsSignIn = isMissing;
   const note = missingSignInNote(profile);
-  void (isMissing ? fs.writeFile(note, '') : fs.rm(note, { force: true }))
+  return state.signInNoted = state.signInNoted
+    .then(() => isMissing ? fs.writeFile(note, '') : fs.rm(note, { force: true }))
     .catch(() => log.warn('Whether the Google sign-in of Antigravity is missing could not be saved; after a restart FLUJO goes by what was saved before.'));
 }
 
@@ -233,7 +236,7 @@ async function isSignInKnownMissing(profile: AntigravityProfile): Promise<boolea
 /** agy answered "Authentication required" after it had authenticated: the next turn starts and authenticates a new one. */
 function authenticationLost(front: Front): void {
   log.info('The Antigravity CLI is no longer authenticated; FLUJO starts it again for the next run.', { profile: front.profile.id });
-  signInLost(front.profile);
+  void signInLost(front.profile);
   void stopFront(front, 'authentication-lost');
 }
 
@@ -278,10 +281,10 @@ function startFront(profile: AntigravityProfile, apiKey: string): Front {
       await connection.authenticate();
     } catch (error) {
       await connection.stop();
-      if (isAntigravityProblem(error) && error.code === 'sign_in_required') signInLost(profile);
+      if (isAntigravityProblem(error) && error.code === 'sign_in_required') await signInLost(profile);
       throw error;
     }
-    if (profile.mode === 'account') noteSignIn(profile, false);
+    if (profile.mode === 'account') await noteSignIn(profile, false);
     scheduleFrontIdle(front);
     return connection;
   })();
@@ -801,7 +804,7 @@ export function antigravitySignInGeneration(profileId: string): number {
 export function markAntigravitySignInRequired(profile: AntigravityProfile): void {
   const front = state.fronts.get(profile.id);
   if (front) authenticationLost(front);
-  else signInLost(profile);
+  else void signInLost(profile);
 }
 
 // ---------------------------------------------------------------------------
@@ -861,7 +864,7 @@ export async function resetAntigravityProfile(profileId: AntigravityProfile['id'
   }
   state.catalogs.delete(profile.id);
   if (!reason) return;
-  if (profile.mode === 'account') noteSignIn(profile, reason === 'signed-out');
+  if (profile.mode === 'account') await noteSignIn(profile, reason === 'signed-out');
   state.generations.set(profile.id, antigravitySignInGeneration(profile.id) + 1);
   reopenAntigravityProfile(profile.id);
 }
