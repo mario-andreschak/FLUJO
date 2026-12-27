@@ -52,6 +52,7 @@ export interface LeftDrafts {
 
 /** What another window of this device changed. A draft without text and files is one that is gone. */
 export type DeviceNews = { draft: ChatDraft } | { sent: string };
+export type DraftRevision = Pick<ChatDraft, 'chat' | 'updatedAt'>;
 
 /** What must survive a reload but is not on the server: drafts, messages on their way, reading places, what is open. */
 export interface DeviceStorage {
@@ -63,8 +64,8 @@ export interface DeviceStorage {
   /** Once, after `readAll`: what other pages left. */
   takeLeftDrafts(isForThisPage?: (left: LeftDrafts) => boolean): LeftDrafts[];
   readFile(fileId: string): Promise<Blob | undefined>;
-  /** In one step, so that a reload finds the text either in the box or on its way: `draftOf` names the box. */
-  putUnsent(message: UnsentMessage, draftOf?: string, files?: ReadonlyMap<string, Blob>): Promise<void>;
+  /** In one step, so that a reload finds the text either in the box or on its way. Only the draft that became the message is cleared. */
+  putUnsent(message: UnsentMessage, draftOf?: DraftRevision, files?: ReadonlyMap<string, Blob>): Promise<ChatDraft | undefined>;
   dropUnsent(clientId: string): Promise<void>;
   /** Without a place the person reads at the end. */
   putPlace(chat: string, place: ReadingPlace | undefined): Promise<void>;
@@ -102,6 +103,15 @@ async function dropDraft(transaction: IDBTransaction, chat: string, upTo: number
   if (!saved || saved.updatedAt > upTo) return;
   drafts.delete(chat);
   await dropFiles(transaction, saved.files);
+}
+
+async function dropSentDraft(transaction: IDBTransaction, sent: DraftRevision): Promise<ChatDraft | undefined> {
+  const drafts = transaction.objectStore('drafts');
+  const saved = await resultOf<ChatDraft | undefined>(drafts.get(sent.chat));
+  if (!saved || saved.updatedAt !== sent.updatedAt) return saved;
+  drafts.delete(sent.chat);
+  await dropFiles(transaction, saved.files);
+  return undefined;
 }
 
 export function createDeviceStorage(named: string | (() => Promise<string>) = () => databaseOfThisPerson('flujo-chat-page')): DeviceStorage {
@@ -211,16 +221,19 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
     readFile: fileId => transact(['files'], 'readonly', transaction =>
       resultOf<Blob | undefined>(transaction.objectStore('files').get(fileId))),
     async putUnsent(message, draftOf, files) {
-      await transact(['drafts', 'files', 'unsent'], 'readwrite', async transaction => {
+      const preserved = await transact(['drafts', 'files', 'unsent'], 'readwrite', async transaction => {
         transaction.objectStore('unsent').put(message);
         const bytes = transaction.objectStore('files');
         for (const { id } of message.files ?? []) {
           const blob = files?.get(id);
           if (blob && await resultOf(bytes.getKey(id)) === undefined) bytes.put(blob, id);
         }
-        if (draftOf !== undefined) await dropDraft(transaction, draftOf, message.createdAt);
+        return draftOf === undefined ? undefined : dropSentDraft(transaction, draftOf);
       });
-      if (draftOf !== undefined) tell({ draft: { chat: draftOf, text: '', files: [], updatedAt: message.createdAt } });
+      if (draftOf !== undefined) tell({
+        draft: preserved ?? { chat: draftOf.chat, text: '', files: [], updatedAt: draftOf.updatedAt },
+      });
+      return preserved;
     },
     async dropUnsent(clientId) {
       await transact(['drafts', 'files', 'unsent'], 'readwrite', async transaction => {
@@ -290,7 +303,10 @@ function withNewChatIn(box: string, device: DeviceStorage): DeviceStorage {
     leaveDrafts: left => device.leaveDrafts(left && { ...left, drafts: left.drafts.map(kept) }),
     takeLeftDrafts: () => device.takeLeftDrafts(({ drafts }) => drafts.every(({ chat }) => chat !== NEW_CHAT))
       .map(left => ({ ...left, drafts: left.drafts.flatMap(shown) })),
-    putUnsent: (message, draftOf, files) => device.putUnsent(message, draftOf && keptAs(draftOf), files),
+    async putUnsent(message, draftOf, files) {
+      const preserved = await device.putUnsent(message, draftOf && { ...draftOf, chat: keptAs(draftOf.chat) }, files);
+      return preserved && shown(preserved)[0];
+    },
     listen: onNews => device.listen(news => {
       if ('draft' in news) for (const draft of shown(news.draft)) onNews({ draft });
       else onNews(news);

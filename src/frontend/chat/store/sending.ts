@@ -131,7 +131,10 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     await forgotten(clientId);
   };
 
-  const save = (message: UnsentMessage, draftOf?: string) => device.putUnsent(message, draftOf, uploads.bytes);
+  const save = async (message: UnsentMessage, draftOf?: ReturnType<Drafts['empty']>['revision']) => {
+    const preserved = await device.putUnsent(message, draftOf, uploads.bytes);
+    if (preserved) drafts.takeNews(preserved);
+  };
 
   const show = (message: UnsentMessage, asked: boolean): Sending => {
     const { chat, clientId, text, files, when, to, into, createdAt, refused } = message;
@@ -234,6 +237,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
   /** `box`: where the message was written. It is empty then. */
   const send = (chat: string, given: MessageToSend & { setup?: ChatSetup }, box?: string) => {
     const { text, mentions, skills, ...rest } = given;
+    const emptied = box === undefined ? undefined : drafts.empty(box);
     const contexts = appContexts.get(chat);
     appContexts.delete(chat);
     const message: UnsentMessage = {
@@ -244,11 +248,11 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       clientId: uuid(),
       chat,
       into: given.setup ? null : runOf(chat),
-      createdAt: box === undefined ? Date.now() : drafts.empty(box),
+      createdAt: emptied?.createdAt ?? Date.now(),
     };
     const sending = show(message, false);
     core.publish();
-    void deliver(sending, save(message, box).catch((error: unknown) => {
+    void deliver(sending, save(message, emptied?.revision).catch((error: unknown) => {
       if (box !== undefined) drafts.saveAgain(box);
       throw error;
     }));

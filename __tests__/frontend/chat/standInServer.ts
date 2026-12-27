@@ -1345,9 +1345,16 @@ export class StandInDevice {
           const blob = files?.get(id);
           if (blob && !this.files.has(id)) this.files.set(id, blob);
         }
-        if (draftOf === undefined) return;
-        dropDraft(draftOf, message.createdAt);
-        tell({ draft: { chat: draftOf, text: '', files: [], updatedAt: message.createdAt } });
+        if (draftOf === undefined) return undefined;
+        const saved = this.drafts.get(draftOf.chat);
+        if (!saved || saved.updatedAt !== draftOf.updatedAt) {
+          if (saved) tell({ draft: saved });
+          return saved;
+        }
+        this.drafts.delete(draftOf.chat);
+        dropFiles(saved.files);
+        tell({ draft: { chat: draftOf.chat, text: '', files: [], updatedAt: draftOf.updatedAt } });
+        return undefined;
       }),
       dropUnsent: clientId => later(() => {
         dropUnsent(clientId);

@@ -170,15 +170,17 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     forgetTyped(isOver: (box: string) => boolean) {
       for (const [box, { typed }] of drafts) if (typed !== undefined && isOver(box)) change(box, { typed: undefined });
     },
-    /** The text goes out as a message, and the device keeps it there from now on. Returns the time of the message. */
-    empty(chat: string): number {
-      const at = later(chat);
-      const commands = drafts.get(chat)?.commands;
+    /** The text goes out as a message, and the device keeps it there from now on. */
+    empty(chat: string) {
+      const draft = drafts.get(chat)!;
+      const createdAt = later(chat);
+      const revision = { chat, updatedAt: draft.updatedAt };
+      const { commands } = draft;
       unsaved.delete(chat);
-      keep({ chat, text: '', files: [], commands, updatedAt: at });
+      keep({ chat, text: '', files: [], commands, updatedAt: revision.updatedAt });
       if (hasLeft) leaveUnwritten();
       if (commands?.length) change(chat, {});
-      return at;
+      return { createdAt, revision };
     },
     /**
      * What was in the boxes last time, or what another window wrote into them meanwhile. Something typed here before
@@ -203,10 +205,13 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       }
       for (const chat of unsaved) void save(chat);
     },
-    /** Another window changed a draft: the newest one counts. */
+    /** Another window changed a draft: the newest one counts, or the exact draft sent in that window is cleared. */
     takeNews(draft: ChatDraft) {
       if (!savedOnesAreRead) heardBeforeReading.push(draft);
-      else if (isNewerThan(draft, drafts.get(draft.chat))) keep(draft);
+      else {
+        const current = drafts.get(draft.chat);
+        if (isNewerThan(draft, current) || (isEmptyDraft(draft) && draft.updatedAt === current?.updatedAt)) keep(draft);
+      }
     },
     /**
      * The page may go away: what is not on the device yet is written without waiting for a write under way. A write that
