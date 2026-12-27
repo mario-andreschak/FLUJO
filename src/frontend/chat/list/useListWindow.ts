@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { shiftOf, type ListLayout, type PlacedRow } from './listLayout';
 
 /** Rows are drawn so far before they come into view, and new ones are added in steps of this size. */
-const AHEAD = 400;
+const AHEAD = 800;
 const STEP = 200;
 
 interface View {

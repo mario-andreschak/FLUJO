@@ -1,13 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tooltip, type TooltipProps } from '@mui/material';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
 
 const HAND_RESTS_MS = 500;
-
-interface Hint {
-  row: Element;
-  texts: string[];
-}
 
 interface CutTextHintProps {
   /** Selectors: one row, and the texts in it that can be cut. A text with `data-whole` says something shorter than that. */
@@ -16,13 +11,9 @@ interface CutTextHintProps {
   placement: TooltipProps['placement'];
 }
 
-function hintIn(row: Element | null, text: string): Hint | undefined {
-  if (!row) return undefined;
-  const texts = [...row.querySelectorAll<HTMLElement>(text)]
-    .flatMap(({ dataset, scrollWidth, clientWidth, textContent }) =>
-      dataset.whole ?? (scrollWidth > clientWidth ? textContent : undefined) ?? []);
-  return texts.length ? { row, texts } : undefined;
-}
+const cutTextsIn = (row: Element, text: string): string[] => [...row.querySelectorAll<HTMLElement>(text)]
+  .flatMap(({ dataset, scrollWidth, clientWidth, textContent }) =>
+    dataset.whole ?? (scrollWidth > clientWidth ? textContent : undefined) ?? []);
 
 /**
  * The full words of a row that is too narrow for them, or says them shorter, while the pointer rests on it or it has the focus. One hint
@@ -30,24 +21,23 @@ function hintIn(row: Element | null, text: string): Hint | undefined {
  */
 export default function CutTextHint({ row, text, placement }: CutTextHintProps) {
   const here = useRef<HTMLSpanElement>(null);
-  const [pointed, setPointed] = useState<Hint>();
-  const [focused, setFocused] = useState<Hint>();
+  const [pointed, setPointed] = useState<Element | null>(null);
+  const [focused, setFocused] = useState<Element | null>(null);
   const rested = useDebouncedValue(pointed, HAND_RESTS_MS);
-  const hint = pointed && rested === pointed ? pointed : focused;
+  const hinted = pointed && rested === pointed ? pointed : focused;
+  /** Measured only now: rows that scroll by under the pointer would each cost the page a layout. */
+  const texts = useMemo(() => hinted ? cutTextsIn(hinted, text) : [], [hinted, text]);
 
   useEffect(() => {
     const list = here.current!.parentElement!;
     const rowAt = ({ target }: Event) => (target as Element).closest(row);
     const point = (event: PointerEvent) => {
-      if (event.pointerType === 'touch') return;
-      const pointedRow = rowAt(event);
-      setPointed(now => pointedRow && now?.row === pointedRow ? now : hintIn(pointedRow, text));
+      if (event.pointerType !== 'touch') setPointed(rowAt(event));
     };
-    const focus = (event: FocusEvent) =>
-      setFocused((event.target as Element).matches(':focus-visible') ? hintIn(rowAt(event), text) : undefined);
+    const focus = (event: FocusEvent) => setFocused((event.target as Element).matches(':focus-visible') ? rowAt(event) : null);
     const clear = () => {
-      setPointed(undefined);
-      setFocused(undefined);
+      setPointed(null);
+      setFocused(null);
     };
     list.addEventListener('pointerover', point);
     list.addEventListener('pointerleave', clear);
@@ -61,15 +51,15 @@ export default function CutTextHint({ row, text, placement }: CutTextHintProps) 
       list.removeEventListener('focusin', focus);
       list.removeEventListener('focusout', clear);
     };
-  }, [row, text]);
+  }, [row]);
 
   return (
     <Tooltip
-      open={hint !== undefined && hint.row.isConnected}
-      title={hint?.texts.map((text, index) => <div key={index}>{text}</div>)}
+      open={texts.length > 0 && hinted!.isConnected}
+      title={texts.map((text, index) => <div key={index}>{text}</div>)}
       placement={placement}
       disableInteractive
-      slotProps={{ popper: { anchorEl: hint?.row } }}
+      slotProps={{ popper: { anchorEl: hinted } }}
     >
       <span ref={here} aria-hidden />
     </Tooltip>
