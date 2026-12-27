@@ -1,6 +1,6 @@
 // Which tool calls a step requires a person for, and the live decision a sub-flow asks for instead of pausing.
 import type OpenAI from 'openai';
-import { refusalText } from '@/backend/services/approvals/refusalText';
+import { refusalText } from '@/shared/utils/refusalText';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';

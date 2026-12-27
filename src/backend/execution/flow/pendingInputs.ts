@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type OpenAI from 'openai';
-import { refusalText } from '@/backend/services/approvals/refusalText';
+import { refusalText } from '@/shared/utils/refusalText';
 import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { CutOffCall } from '@/shared/types/chatPage';

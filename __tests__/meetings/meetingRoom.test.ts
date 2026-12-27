@@ -53,6 +53,7 @@ import { conversationStateFile } from '@/backend/execution/flow/conversationFile
 import { copyConversation } from '@/backend/execution/flow/copyConversation';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { isInModelContext, shownMessages } from '@/backend/execution/flow/shownMessages';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
@@ -63,6 +64,8 @@ import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
 import { answerMatter } from '@/backend/services/pendingInputs/openMatters';
 import { goOnAfterRestart } from '@/backend/services/pendingInputs/goOnAfterRestart';
+import { StorageKey } from '@/shared/types/storage';
+import { saveItem } from '@/utils/storage/backend';
 import { getWorkspaceDbDir } from '@/utils/workspace';
 import { goneProcess } from '../helpers/goneProcess';
 import { afterPowerLoss } from '../helpers/powerLoss';
@@ -524,16 +527,43 @@ describe('a meeting that goes on after it was stopped', () => {
     expect(names()).toEqual(['Ben', 'Ada', 'Ben', 'Ada', 'Ben']);
   });
 
-  it('asks only whoever has not answered yet after a restart of FLUJO', async () => {
+  /** The power goes while Ben thinks about his first answer and Ada has given hers. */
+  async function powerLossInRound(maxRounds: number) {
     const chat = newChat();
     holdBack(({ name }) => name === 'Ben');
-    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds } })) });
     await waitUntil(async () => (await linesOf(chat)).includes('Ada: Ada 1'));
     const restarted = await afterPowerLoss(chat, `${dataDir}-later`);
-    await restarted.healMeetings();
-    expect(await getMeeting(chat)).toMatchObject({ status: 'error', errorCode: 'round-cut-off' });
     turns = [];
     answer = ({ name }) => ({ text: `${name} is back` });
+    return { chat, restarted };
+  }
+
+  it('goes on by itself after a restart of FLUJO, holds the rounds that are left and asks nobody twice', async () => {
+    const { chat, restarted } = await powerLossInRound(2);
+    await restarted.healMeetings();
+    expect(await restarted.runToCompletion(chat)).toMatchObject({ status: 'completed', roundNumber: 2 });
+    expect(names()).toEqual(['Ben', 'Ada', 'Ben']);
+  });
+
+  it.each([
+    ['work is not to go on after a restart', async () => saveItem(StorageKey.SPEECH_SETTINGS, { goOnAfterRestart: false })],
+    ['whoever has not answered yet may have changed something', async (chat: string) => {
+      const { conversationId } = (await seatOf(chat, 'ben'))!;
+      const call = { id: 'call-1', type: 'function', function: { name: 'write_file', arguments: '{}' } };
+      await persistConversationState(`conversations/${conversationId}` as StorageKey, {
+        conversationId, title: 'Ben', flowId: 'flow-Ben', status: 'running', createdAt: 1, updatedAt: 1,
+        meetingParticipant: { protocolVersion: 1, meetingId: chat, participantId: 'ben', participantName: 'Ben', role: 'participant' },
+        trackingInfo: { executionId: 'e', startTime: 1, nodeExecutionTracker: [] },
+        messages: [{ id: 'began', role: 'assistant', content: null, tool_calls: [call], timestamp: 1 }] as FlujoChatMessage[],
+      });
+    }],
+  ])('waits for the person after a restart when %s, and then asks only whoever has not answered yet', async (_why, happened) => {
+    const { chat, restarted } = await powerLossInRound(1);
+    await happened(chat);
+    await restarted.healMeetings();
+    expect(await getMeeting(chat)).toMatchObject({ status: 'error', errorCode: 'round-cut-off' });
+    expect(names()).toEqual([]);
     await restarted.resume(chat);
     expect(await restarted.runToCompletion(chat)).toMatchObject({ status: 'completed', roundNumber: 1 });
     expect(names()).toEqual(['Ben']);
@@ -596,7 +626,7 @@ describe('a meeting that goes on after it was stopped', () => {
       const restarted = await justRestarted(chat);
       await restarted.hear(chat, { message: { id: 'later', content: 'And a short one?' } });
       expect(await restarted.runToCompletion(chat)).toMatchObject({ status: 'completed' });
-      expect(names().sort()).toEqual(['Ada', 'Ben']);
+      expect(names().sort()).toEqual(['Ada', 'Ben', 'Ben']);
     });
   });
 

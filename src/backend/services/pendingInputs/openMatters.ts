@@ -21,6 +21,7 @@ import { listAllPendingQuestions, listPendingQuestions } from '@/backend/service
 import { isBeginningAgain } from '@/shared/chatRun';
 import { matterOfEnd, noteOfMatter, type Matter, type MatterAnswer, type MatterOptions } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import { innerCall } from '@/shared/utils/stepLineOf';
 import { createLogger } from '@/utils/logger';
 import { answerEndedChat } from './endedChat';
 import { answerMissing, isAboutMissing } from './missingThings';
@@ -88,8 +89,10 @@ function detailsOf(input: AskedInput, state: WaitingChat | undefined, appNames: 
   if (input.kind === 'approval') {
     const { function: { name, arguments: args }, asks } = input.toolCall;
     const known = state?.toolNameMap?.[name];
-    const { tool, app } = asks ?? { tool: known?.tool ?? name, app: known?.server };
-    const request = { tool, app: app && (appNames.get(app) ?? app), arguments: args };
+    const called = known?.tool ?? name;
+    const { tool, app } = asks ?? { tool: called, app: known?.server };
+    const given = tool === called ? args : innerCall({ toolName: called, arguments: args }).arguments;
+    const request = { tool, app: app && (appNames.get(app) ?? app), arguments: given };
     if (input.cutOff) return {
       kind: 'decision', text, options: { ...request, ...input.cutOff } satisfies MatterOptions['decision'], actions: ['happened', 'again', 'stop'],
     };
