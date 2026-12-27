@@ -172,16 +172,31 @@ class A2AChat {
   }
 
   private async send(call: A2ACall, memory: Partial<A2AChatMemory>, options: A2ACallOptions): Promise<A2AInvokeResult> {
+    let accepted: Partial<A2AChatMemory> | undefined;
+    let pointerSaveFailed = false;
     try {
       return await this.keep(await this.invoke(call, {
         ...this.options,
         ...options,
         onTask: async (task) => {
           await options.onTask?.(task);
-          if (!options.signal?.aborted) await this.remember({ ...memory, running: { ...chatStart(this.chat.turns), ...task } });
+          if (!options.signal?.aborted) {
+            accepted = { ...memory, running: { ...chatStart(this.chat.turns), ...task } };
+            try {
+              await this.remember(accepted);
+            } catch (error) {
+              pointerSaveFailed = true;
+              throw error;
+            }
+          }
         },
       }));
     } catch (error) {
+      if (pointerSaveFailed && accepted?.running) {
+        await this.remember(accepted);
+        const result = await this.goOn(accepted.running, accepted);
+        if (result) return result;
+      }
       await this.finished(memory);
       throw error;
     }

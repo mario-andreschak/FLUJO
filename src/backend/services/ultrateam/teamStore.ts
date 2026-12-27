@@ -100,15 +100,19 @@ export interface UltrateamRecord {
   result?: string;
   error?: string;
   /** Why the team is paused: by the person, or because the chat was stopped. */
-  pausedBy?: 'person' | 'chat-stopped';
+  pausedBy?: 'person' | 'chat-stopped' | 'chat-deleted';
   /** When it last went on after a pause; tells a team resumed after a Stop from one that Stop missed. */
   resumedAt?: number;
+  /** The saved team is working again, but its board still needs the matching resume call. */
+  resumePending?: boolean;
   /** Messages to the chat that could not be delivered yet; the sweep tries again. */
   outbox?: TeamChatMessage[];
   /** The mark of the linked machine whose call started the team (#1894): its members' turns run as that machine's work. */
   startedByMachine?: string;
   /** What the person said to the tests of the team, by hand-in and test, and how often each was asked. */
   testAnswers?: Record<string, { answer?: TestAnswer; asked: number }>;
+  /** The board task reserved for each Add task request, so a lost answer can be retried without adding the work twice. */
+  taskAddOperations?: Record<string, { taskId: string; name: string; problem: string }>;
   /** Who from outside the team made a change of a task (taskChanges.ts), by task and change. */
   taskChangeMakers?: Record<string, UltrateamChangeMaker>;
   /** What the Fleet map shows of an ended team, so its board is never opened for that again. */
@@ -207,6 +211,10 @@ export async function keepUltrateamGoal(teamId: string, goal: string): Promise<v
 export async function createUltrateamRecord(record: UltrateamRecord): Promise<void> {
   await teams.save(record.teamId, record);
   announceTeamChange(record);
+}
+
+export async function deleteUltrateamRecord(teamId: string): Promise<void> {
+  await teams.delete(teamId);
 }
 
 /** The list of chats shows how far the team is. */

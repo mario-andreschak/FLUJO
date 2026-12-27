@@ -36,8 +36,10 @@ export interface ResponsesSessionState {
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
-// A checkpoint contains provider output, never arbitrary input instructions or
-// item references. Keep this exhaustive for the installed SDK's output union.
+// A checkpoint contains provider output, never arbitrary input instructions, item references
+// or configuration updates. An update would change the tools of the next request, so after
+// such an answer the next request sends the normal chat history.
+// Keep this exhaustive for the installed SDK's output union.
 const outputTypes = {
   message: true, reasoning: true, compaction: true,
   function_call: true, function_call_output: true,
@@ -48,7 +50,9 @@ const outputTypes = {
   shell_call: true, shell_call_output: true, apply_patch_call: true, apply_patch_call_output: true,
   mcp_call: true, mcp_list_tools: true, mcp_approval_request: true, mcp_approval_response: true,
   custom_tool_call: true, custom_tool_call_output: true,
-} satisfies Record<OpenAI.Responses.ResponseOutputItem['type'], true>;
+  reasoning_deadline: true, current_time_reminder: true, clock_call: true, clock_call_output: true,
+  video_metadata_call: true, video_metadata_call_output: true, video_read_call: true, video_read_call_output: true,
+} satisfies Record<Exclude<OpenAI.Responses.ResponseOutputItem['type'], 'configuration_update'>, true>;
 
 /** Normalize a disposable replay copy; stored output and opaque bytes stay exact.
  * The SDK removes output-only provenance/parsed fields and skips known items
