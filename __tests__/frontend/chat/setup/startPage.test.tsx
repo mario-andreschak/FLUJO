@@ -1049,7 +1049,7 @@ test('what failed and what works stays under the hand when more of it comes, and
   expect(before.slice(0, 4)).toEqual(['One', 'What happened', 'Try again', 'Put away']);
   fireEvent.pointerMove(place);
   act(() => { fail('Two'); work('Work 4'); });
-  await waitFor(() => expect(goesOn.queryByText(/more.*at work/)).toBeNull());
+  await waitFor(() => expect(goesOn.getByText('2 more are at work')).toBeTruthy());
   expect(buttons()).toEqual(before);
   fireEvent.pointerLeave(place);
   await waitFor(() => expect(goesOn.getByRole('region', { name: '2 chats could not finish' })).toBeTruthy());
@@ -1063,7 +1063,7 @@ test('what failed and what works stays under the hand when more of it comes, and
   expect(named()).toHaveLength(two.length + 1);
 });
 
-test('leaves working-chat totals to the chat column when Start has no room', async () => {
+test('says how many chats are at work when there is no room for one of them', async () => {
   const server = failedChats('Failed');
   for (const title of ['One', 'Two', 'Three']) {
     server.addChat({ id: title, title });
@@ -1072,7 +1072,7 @@ test('leaves working-chat totals to the chat column when Start has no room', asy
   server.addChat({ id: 'Works', title: 'Works' });
   server.startRun('Works');
   await start({ server });
-  expect((await region()).queryByText(/chat is at work/)).toBeNull();
+  expect((await region()).getByText('1 chat is at work')).toBeTruthy();
 });
 
 test('what goes on is the same as in the list, whatever the list shows now, and an archived chat waits quietly', async () => {
