@@ -132,8 +132,13 @@ export async function answerAtCallerTools(input: {
   fleet?: FleetAgentRun;
   /** Hears where the answer stopped when it hands calls out. */
   onAnswerEnd?: (nextSeq: number) => void;
+  /** Ends when the app hangs up before its answer: nobody waits for the run any more, so it stops. */
+  callerSignal?: AbortSignal;
 }): Promise<Response> {
-  const { conversationId, model, fromSeq, fleet } = input;
+  const { conversationId, model, fromSeq, fleet, callerSignal } = input;
+  const stopRun = () => { void stopWaitingRun(conversationId); };
+  callerSignal?.addEventListener('abort', stopRun, { once: true });
+  if (callerSignal?.aborted) stopRun();
   const run = input.run ?? finishing.get(conversationId);
   const next = nextHandOut(conversationId, fromSeq);
   try {
@@ -149,6 +154,7 @@ export async function answerAtCallerTools(input: {
     if (run) return await run;
     return NextResponse.json({ error: { message: 'The run ended.', type: 'api_error', code: 'run_ended' } }, { status: 409 });
   } finally {
+    callerSignal?.removeEventListener('abort', stopRun);
     next.stop();
   }
 }
