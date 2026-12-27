@@ -16,8 +16,12 @@ interface HeldRecord {
   stored: Promise<void>;
 }
 
-const host = globalThis as typeof globalThis & { __flujoHeldRecords?: Map<string, Map<string, HeldRecord>> };
+const host = globalThis as typeof globalThis & {
+  __flujoHeldRecords?: Map<string, Map<string, HeldRecord>>;
+  __flujoHeldRecordChanges?: Map<string, number>;
+};
 const collections = host.__flujoHeldRecords ??= new Map();
+const changes = host.__flujoHeldRecordChanges ??= new Map();
 
 /**
  * A collection whose newest records count at once, also while the storage refuses them. A record that cannot be
@@ -32,6 +36,17 @@ export class HeldCollection<T extends object> {
     let held = collections.get(key);
     if (!held) collections.set(key, held = new Map());
     return held;
+  }
+
+  private change(id: string): number {
+    const key = workspaceCacheKey('held-record-change', this.collection, id);
+    const change = (changes.get(key) ?? 0) + 1;
+    changes.set(key, change);
+    return change;
+  }
+
+  private isNewest(id: string, change: number): boolean {
+    return changes.get(workspaceCacheKey('held-record-change', this.collection, id)) === change;
   }
 
   async load(id: string): Promise<T | null> {
@@ -72,13 +87,16 @@ export class HeldCollection<T extends object> {
 
   /** True when the record is stored, false when it is held until the storage takes it. */
   async save(id: string, value: T): Promise<boolean> {
+    const change = this.change(id);
     const held = this.held();
     if (!held.has(id)) {
       try {
         await retryTransientFileOperation(() => saveCollectionItem(this.collection, id, value), { label: `${this.kind}-save` });
-        if (!held.has(id)) return true;
+        if (!this.isNewest(id, change) || held.has(id)) return false;
+        return true;
       } catch (error) {
         if (!isStorageError(error)) throw error;
+        if (!this.isNewest(id, change)) return false;
         if (!held.has(id)) {
           const record: HeldRecord = { id, value, stop: new AbortController(), stored: Promise.resolve() };
           held.set(id, record);
@@ -86,6 +104,7 @@ export class HeldCollection<T extends object> {
         }
       }
     }
+    if (!this.isNewest(id, change)) return false;
     held.get(id)!.value = structuredClone(value);
     tellStoredChange(this.collection, id, value);
     return false;
@@ -97,6 +116,7 @@ export class HeldCollection<T extends object> {
   }
 
   async delete(id: string): Promise<void> {
+    this.change(id);
     const held = this.held();
     held.get(id)?.stop.abort();
     held.delete(id);
