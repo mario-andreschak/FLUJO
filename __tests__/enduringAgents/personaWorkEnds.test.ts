@@ -1,4 +1,5 @@
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
+import { deletedChatsMoved } from '@/backend/execution/flow/conversationTrash';
 import { runFlow, type FlowRunInput, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import {
   assignPersonaWorkItem,
@@ -116,6 +117,30 @@ describe.each<Unavailable>(['turned off', 'busy elsewhere'])('work that waits fo
     expect(waiting).toHaveLength(1);
   }));
 });
+
+it('deletes a chat while its running work still ignores being stopped', () => runWithWorkspace(
+  `persona-running-chat-${process.pid}-${++sequence}`,
+  async () => {
+    const { persona } = await createPersonaFromRole({ name: 'Ada', idempotencyKey: 'running-chat' });
+    await chatOf(persona, 'conversation_running');
+    await submit(persona, 'question', 'conversation_running');
+    await waitUntil(() => running.length === 1);
+    const deleting = deleteConversations(['conversation_running'], 'with-owner-rules', 'only-these');
+
+    try {
+      const ended = await Promise.race([
+        deleting.then(() => true),
+        new Promise<false>(resolve => setTimeout(() => resolve(false), 1_000)),
+      ]);
+      expect(ended).toBe(true);
+    } finally {
+      for (const finish of running.splice(0)) finish();
+      await deleting;
+      await quiescePersonaFlowDispatcher(persona.id);
+      await deletedChatsMoved();
+    }
+  },
+));
 
 it('looks through the waiting work once, however many chats are deleted', () => fresh('turned off', async (persona) => {
   const ids = ['conversation_one', 'conversation_two', 'conversation_three', 'conversation_four'];

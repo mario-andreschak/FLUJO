@@ -29,6 +29,9 @@ changed, and after a restart it was refused as unknown.
   tries, and its copy is made once however often the file is read.
 - Stop never says it worked while a question stays open. Where nobody works any
   more it closes the chat itself (`endStandingPersonaRun`).
+- Stop returns after the cancellation of an agent with memory is saved. Deleting
+  its chat records the deletion and lets file movement wait for the running work;
+  neither request waits for work that ignores being stopped.
 - Do not hold the right of an agent with memory to work (`commitWhileCurrent`)
   around something that saves its chat: the save takes it too and waits forever.
 - An answer is given to the chat as it is when its turn comes (`findMatter` inside
@@ -42,7 +45,9 @@ changed, and after a restart it was refused as unknown.
   after it is free.
 
 Enforced by:
+- `__tests__/chat/cancelRoute.test.ts`
 - `__tests__/chat/sendingIsSafe.test.ts`
+- `__tests__/enduringAgents/personaWorkEnds.test.ts`
 - `__tests__/chat/sendingToMemoryAgent.test.ts`
 - `__tests__/chat/memoryAgentSwitchedOff.test.ts`
 - `__tests__/chat/memoryAgentWorksElsewhere.test.ts`
