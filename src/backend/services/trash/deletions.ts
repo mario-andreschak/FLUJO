@@ -1,9 +1,11 @@
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
+import takeWhile from 'lodash/takeWhile';
 import { refusalOf, type Refusal } from '@/shared/refusal';
 import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
 import { StorageKey } from '@/shared/types/storage';
 import type { DeletedAnswer } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
+import { sharedFreshCheck } from '@/utils/sharedFreshCheck';
 import { deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { TRASH_RETENTION_MS } from './index';
@@ -11,15 +13,23 @@ import { TRASH_RETENTION_MS } from './index';
 const log = createLogger('backend/services/trash/deletions');
 
 const ANSWER_AFTER_MS = 1000;
+/** So many agents go in one turn, and whoever wants to save an agent gets the next one. */
+const AGENTS_IN_ONE_TURN = 64;
 
-/** Written down after each thing while the next one goes, so a FLUJO that starts anew goes on and Undo still knows all that went. */
+/** Written down while the next ones go, so a FLUJO that starts anew goes on and Undo still knows all that went. */
 interface Saved extends Deletion {
   startedAt: number;
+  /** The keys of all steps that are through, of the deletion and of its undo. */
+  through: string[];
+  /** Which of `deleted` are agents. */
+  agents: string[];
   /** Who deletes, in a FLUJO with several people. */
   by?: string;
 }
 
 interface Work extends Saved {
+  /** FLUJO started anew meanwhile. What went last may be through without being written down. */
+  isResumed: boolean;
   ended: Promise<void>;
 }
 
@@ -34,6 +44,8 @@ export interface Hands {
   remove: (thing: ThingToDelete) => Promise<ThingOutcome>;
   /** Answers why it is still in the trash. */
   restore: (trashId: string) => Promise<Refusal | undefined>;
+  /** Lets agents lie down or come back side by side in one turn. */
+  agentsTogether: (work: () => Promise<unknown>) => Promise<unknown>;
 }
 
 declare global {
@@ -52,52 +64,81 @@ const isOver = ({ isDone, undo }: Deletion) => isDone && undo?.isDone !== false;
 const shown = ({ id, things, done, isDone, deleted, kept, undo }: Deletion): Deletion => ({ id, things, done, isDone, deleted, kept, undo });
 
 /** A disk that takes no file never stops the work. */
-async function save({ startedAt, by, ...on }: Work): Promise<void> {
-  const saved: Saved = { ...shown(on), startedAt, by };
+async function save({ startedAt, by, through, agents, ...on }: Work): Promise<void> {
+  const saved: Saved = structuredClone({ ...shown(on), startedAt, by, through, agents });
   await (on.undo?.isDone ? deleteCollectionItem(StorageKey.DELETIONS, on.id) : saveCollectionItem(StorageKey.DELETIONS, on.id, saved))
     .catch((error: unknown) => log.warn('Could not write down how far a deletion is.', error));
 }
 
-async function deleteThem(on: Work, remove: Hands['remove']): Promise<void> {
-  let saved: Promise<void> | undefined;
-  for (const thing of on.things.slice(on.done)) {
-    if (on.undo) break;
-    const { deleted, reason } = await remove(thing).catch((error: unknown): ThingOutcome => ({ reason: refusalOf(error) }));
-    if (deleted) on.deleted.push(deleted);
-    if (reason) on.kept.push({ id: thing.id, reason });
-    on.done += 1;
-    on.isDone = on.done === on.things.length;
-    await saved;
-    saved = save(on);
-  }
-  on.isDone = true;
-  await saved;
+interface Step {
+  key: string;
+  isAgent: boolean;
+  go: () => Promise<void>;
 }
 
-/** The last one first, so each finds its place. */
-async function bringThemBack(on: Work, undo: NonNullable<Deletion['undo']>, restore: Hands['restore']): Promise<void> {
-  on.isDone = true;
-  let saved: Promise<void> | undefined;
-  for (const { trashId } of on.deleted.toReversed().slice(undo.done)) {
-    const reason = await restore(trashId).catch(refusalOf);
-    if (reason) {
-      log.warn(`Could not bring back ${trashId}`, reason);
-      undo.failed.push(reason);
-    }
-    undo.done += 1;
-    await saved;
-    saved = save(on);
+/** Agents lie side by side, so many of them go at once. Everything else goes one after the other, so each finds its place. */
+async function goThrough(on: Work, progress: { done: number }, steps: readonly Step[], { agentsTogether }: Hands, isEnough = () => false): Promise<void> {
+  const written = sharedFreshCheck(() => save(on));
+  let left = steps;
+  let saved: Promise<unknown> | undefined;
+  while (left.length && !isEnough()) {
+    const now = takeWhile(left, ({ isAgent }) => isAgent).slice(0, AGENTS_IN_ONE_TURN);
+    const goAll = () => Promise.all((now.length ? now : left.slice(0, 1)).map(async ({ key, go }) => {
+      if (isEnough() || on.through.includes(key)) return;
+      await go();
+      on.through.push(key);
+      progress.done += 1;
+      await saved;
+      saved = written();
+    }));
+    if (now.length > 1) await agentsTogether(goAll).catch((error: unknown) => log.warn('These agents go each in a turn of their own.', error));
+    await goAll();
+    left = left.slice(now.length || 1);
   }
-  undo.isDone = true;
-  await saved;
+  await written();
+}
+
+async function deleteThem(on: Work, hands: Hands): Promise<void> {
+  await goThrough(on, on, on.things.map((thing): Step => ({
+    key: `${thing.kind}:${thing.id}`,
+    isAgent: thing.kind === 'agent',
+    async go() {
+      const { deleted, reason } = await hands.remove(thing).catch((error: unknown): ThingOutcome => ({ reason: refusalOf(error) }));
+      if (deleted) on.deleted.push(deleted);
+      if (deleted && thing.kind === 'agent') on.agents.push(deleted.trashId);
+      if (reason) on.kept.push({ id: thing.id, reason });
+    },
+  })), hands, () => on.undo !== undefined);
+  on.isDone = true;
   await save(on);
 }
 
-function goOn(on: Work, { remove, restore }: Hands): void {
-  on.ended = on.ended.then(() => on.undo ? bringThemBack(on, on.undo, restore) : deleteThem(on, remove));
+/** The last one first, so each finds its place. */
+async function bringThemBack(on: Work, undo: NonNullable<Deletion['undo']>, hands: Hands): Promise<void> {
+  on.isDone = true;
+  await goThrough(on, undo, on.deleted.toReversed().map(({ trashId }): Step => ({
+    key: trashId,
+    isAgent: on.agents.includes(trashId),
+    async go() {
+      const reason = await hands.restore(trashId).catch(refusalOf);
+      if (reason && !(on.isResumed && reason.code === 'trash-gone')) {
+        log.warn(`Could not bring back ${trashId}`, reason);
+        undo.failed.push(reason);
+      }
+    },
+  })), hands);
+  undo.isDone = true;
+  await save(on);
+}
+
+function goOn(on: Work, hands: Hands): void {
+  on.ended = on.ended.then(() => on.undo ? bringThemBack(on, on.undo, hands) : deleteThem(on, hands));
 }
 
 const notBackYet = (): Deletion['undo'] => ({ done: 0, isDone: false, failed: [] });
+
+/** An older FLUJO did not write down which steps are through, so all of them are gone through and counted again. */
+const fromTheStart = ({ undo }: Saved): Partial<Saved> => ({ done: 0, kept: [], undo: undo && notBackYet() });
 
 async function forgetOldOnes(): Promise<void> {
   const works = worksHere();
@@ -114,7 +155,8 @@ async function open(id: string, things: readonly ThingToDelete[], hands: Hands, 
   const opened = known ?? loadCollectionItem<Saved | undefined>(StorageKey.DELETIONS, id, undefined)
     .catch((error: unknown) => void log.warn('Could not read how far a deletion was.', error))
     .then((saved): Work => ({
-      id, things, done: 0, isDone: false, deleted: [], kept: [], startedAt: Date.now(), by: currentAccountPrincipal()?.userId, ...saved, ended: Promise.resolve(),
+      id, things, done: 0, isDone: false, deleted: [], kept: [], through: [], agents: [], startedAt: Date.now(), by: currentAccountPrincipal()?.userId,
+      ...saved, ...(saved && !saved.through ? fromTheStart(saved) : {}), isResumed: Boolean(saved), ended: Promise.resolve(),
     }));
   works.set(id, opened);
   const on = await opened;

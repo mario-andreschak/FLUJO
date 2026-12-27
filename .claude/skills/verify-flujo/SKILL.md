@@ -72,6 +72,10 @@ check: it starts the person's own agy, which can update it and use their Google
 sign-in. To run a Gemini API key model on a real agy, set `FLUJO_STANDIN_AGY` to
 a checked copy of agy (see docs/features/models/antigravity-runtime.md).
 
+A throwaway FLUJO has a home folder of its own, so it finds nobody's sign-in to
+ChatGPT or Claude and cannot use up anybody's plan. Never pass `--my-sign-ins` in
+a check: only the person at the computer may let it use their own.
+
 ## Doctor
 
 ```

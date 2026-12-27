@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
+import { CutTextHint } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { waitsWords } from '@/frontend/utils/workWords';
 import { useBatchedCallback } from '@/frontend/hooks/timing';
@@ -267,6 +268,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
             {isWaiting ? t('chat.talk.state.waiting') : news ? tp('chat.talk.newMessages', news) : null}
           </button>
         )}
+        <CutTextHint row={`.${styles.step}`} text={`.${styles.sentence}`} placement="bottom-start" />
         <Announcer
           written={written}
           open={live ? open : undefined}

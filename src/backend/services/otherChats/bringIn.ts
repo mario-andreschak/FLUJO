@@ -17,7 +17,7 @@ import {
   conversationFileStats, loadConversationFileMetadata, removeMessageFiles, savedConversationMessages, saveConversationOfFiles, saveMessageFiles,
   type ConversationMetadata,
 } from '@/backend/execution/flow/conversationFiles';
-import { openConversationIndex, refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
+import { openWholeConversationIndex, refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { appendAsOne, deleteConversationLog } from '@/backend/execution/flow/conversationLog';
 import { persistConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
@@ -69,7 +69,7 @@ export interface Copies {
  * further ids somebody has.
  */
 export async function copiesLookup(taken?: ReadonlySet<string>): Promise<(source: ChatSource, above?: Above) => Copies> {
-  const [chats, deleted] = await Promise.all([openConversationIndex(), deletedConversations()]);
+  const [chats, deleted] = await Promise.all([openWholeConversationIndex(), deletedConversations()]);
   return (source, above) => {
     let last: ConversationSummary | undefined;
     for (let time = 1; ; time += 1) {

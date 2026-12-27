@@ -138,6 +138,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/flow/[id]/versions': 'workspace',
   '/api/flow/[id]/versions/[versionId]': 'workspace',
   '/api/flow/assist': 'workspace',
+  '/api/flow/built-in': 'workspace',
   '/api/flow/compile': 'workspace',
   '/api/flow/generate': 'workspace',
   '/api/flow/generate/visual': 'workspace',

@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
+import { reasonOf } from '@/frontend/utils/request';
 import { answererOfAi } from './answerers';
 import type { SetupComputer } from './connecting';
 import { useSetupServices } from './services';
@@ -29,13 +30,17 @@ type ClaudeHere = Pick<SetupComputer, 'hasClaude' | 'claudeLogin' | 'canInstall'
  * Looks whether Claude Code is signed in, which stays unknown until the first answer. Goes on by itself when somebody
  * signs in meanwhile. A sign-in that was there before is only found: the person may have come for another one.
  */
-function useNoticedSignIn(onConnected: SignInProps['onConnected']): boolean | undefined {
+function useNoticedSignIn(onConnected: SignInProps['onConnected']): { isFound?: boolean; failed?: string } {
   const { isSignedIn, connectSubscription } = useSetupServices();
   const [isFound, setIsFound] = useState<boolean>();
+  const [failed, setFailed] = useState<string>();
   const wasMissing = useRef(false);
   useLooking(true, async signal => {
     const found = await isSignedIn('claude-subscription').catch(() => undefined);
-    const ai = found && wasMissing.current ? await connectSubscription('claude-subscription').catch(() => undefined) : undefined;
+    const ai = found && wasMissing.current ? await connectSubscription('claude-subscription').catch((error: unknown) => {
+      wasMissing.current = false;
+      setFailed(reasonOf(error));
+    }) : undefined;
     if (signal.aborted) return true;
     if (ai) {
       onConnected(answererOfAi(ai));
@@ -45,7 +50,7 @@ function useNoticedSignIn(onConnected: SignInProps['onConnected']): boolean | un
     setIsFound(before => found ?? before ?? false);
     return false;
   });
-  return isFound;
+  return { isFound, failed };
 }
 
 function Install({ isMain, onInstalled }: { isMain: boolean; onInstalled: () => void }) {
@@ -114,13 +119,14 @@ function CountsForAll() {
 
 function SignInHere({ isAgain, isMain, onConnected, ...claudeHere }: SignInProps & ClaudeHere & { isMain: boolean }) {
   const { t } = useI18n();
-  const isFound = useNoticedSignIn(onConnected);
+  const { isFound, failed } = useNoticedSignIn(onConnected);
   const isUsable = isFound && !isAgain;
   const { hasClaude } = claudeHere;
   return (
     <>
       <Typography>{t(hasClaude ? 'chat.connect.claudeHere' : 'chat.connect.claudeMissing')}</Typography>
       <CountsForAll />
+      <ConnectFailed reason={failed} />
       {isFound === undefined && !isAgain ? <Typography role="status" color="textSecondary">{t('chat.connect.looking')}</Typography>
         : isUsable ? (
           <>

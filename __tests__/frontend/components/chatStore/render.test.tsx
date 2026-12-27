@@ -49,6 +49,52 @@ function setUp(server: StandInServer) {
 }
 
 describe('parts of the page', () => {
+  it('nobody goes through all chats because one part asks for them', async () => {
+    const server = new StandInServer();
+    for (let index = 0; index < 50; index += 1) server.addChat({ id: `chat-${index}` });
+    const { create } = setUp(server);
+    let looks = 0;
+    let shown: ReadonlyMap<string, unknown> | undefined;
+    function All() {
+      const rows = useChatStore(state => {
+        const entries = state.rows.entries.bind(state.rows);
+        Object.assign(state.rows, { entries: () => { looks += 1; return entries(); } });
+        return state.rows;
+      });
+      useEffect(() => { shown = rows; }, [rows]);
+      return null;
+    }
+    render(<ChatStoreProvider create={create}><All /></ChatStoreProvider>);
+    await act(() => settle());
+    await act(async () => {
+      server.changeRow('chat-7', { title: 'Renamed' });
+      await settle();
+    });
+    expect(shown!.get('chat-7')).toMatchObject({ title: 'Renamed' });
+    expect(looks).toBe(0);
+  });
+
+  it('what stands above the days is told by itself, and stays the same when another chat changes', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'pinned', pinned: true });
+    server.addChat({ id: 'quiet' });
+    const { create } = setUp(server);
+    const seen: string[][] = [];
+    function OnTop() {
+      const onTop = useChatStore(state => state.onTop);
+      useEffect(() => { seen.push([...onTop.keys()]); }, [onTop]);
+      return null;
+    }
+    render(<ChatStoreProvider create={create}><OnTop /></ChatStoreProvider>);
+    await act(() => settle());
+    expect(seen.at(-1)).toEqual(['pinned']);
+    const change = (id: string, more: object) => act(async () => { server.changeRow(id, more); await settle(); });
+    await change('quiet', { waitingFor: 'question' });
+    expect(seen.at(-1)!.sort()).toEqual(['pinned', 'quiet']);
+    await change('quiet', { waitingFor: undefined });
+    expect(seen.at(-1)).toEqual(['pinned']);
+  });
+
   it('a new word paints only the message it belongs to', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a', messages: talk(2) });

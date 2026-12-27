@@ -117,6 +117,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/fleet/this` | GET, PATCH | [source](../../src/app/api/fleet/this/route.ts) | |
 | `/api/flow` | GET, POST | [source](../../src/app/api/flow/route.ts) | |
 | `/api/flow/assist` | POST | [source](../../src/app/api/flow/assist/route.ts) | |
+| `/api/flow/built-in` | GET, POST | [source](../../src/app/api/flow/built-in/route.ts) | |
 | `/api/flow/compile` | POST | [source](../../src/app/api/flow/compile/route.ts) | |
 | `/api/flow/generate` | POST | [source](../../src/app/api/flow/generate/route.ts) | |
 | `/api/flow/generate/visual` | POST | [source](../../src/app/api/flow/generate/visual/route.ts) | |

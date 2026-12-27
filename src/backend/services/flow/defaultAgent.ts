@@ -14,6 +14,8 @@ import type { Model } from '@/shared/types/model';
 import { compileFlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { answersNewChats, newChatAiOfAgent } from '@/shared/types/model/newChats';
+import { StorageKey } from '@/shared/types/storage';
+import { loadItem } from '@/utils/storage/backend';
 import { flowService } from './index';
 
 export { DEFAULT_FLUJO_AGENT_ID };
@@ -323,8 +325,31 @@ function upgradeDefaultAgent(flow: Flow): Flow | null {
   return changed ? current : null;
 }
 
-/** Seed the shipped Agent when missing and apply narrow bundled-version repairs. */
-export async function ensureDefaultFlujoAgent(): Promise<Flow> {
+async function makeDefaultFlujoAgent(): Promise<Flow> {
+  const bundled = buildDefaultFlujoAgent();
+  const saved = await flowService.saveFlow(bundled);
+  if (!saved.success) {
+    throw new Error(saved.error ?? 'Failed to seed the default FLUJO Agent');
+  }
+  return bundled;
+}
+
+/** Whoever deleted the shipped Agent gets it back as it was, or a new one when the trash let go of it. */
+export async function bringBackDefaultFlujoAgent(): Promise<void> {
+  if (await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID)) return;
+  const [{ listTrash }, { restoreDeletedEntity }] = await Promise.all([
+    import('@/backend/services/trash'), import('@/backend/services/trash/entityRestore'),
+  ]);
+  const deleted = (await listTrash({ kind: 'flow' })).find(({ itemId }) => itemId === DEFAULT_FLUJO_AGENT_ID);
+  if (!deleted || !await restoreDeletedEntity(deleted.id)) await makeDefaultFlujoAgent();
+  await adoptSavedModelForDefaultAgent();
+}
+
+/**
+ * Seed the shipped Agent when missing, unless the person deleted it, and apply narrow bundled-version repairs.
+ * Returns `null` when it stays deleted.
+ */
+export async function ensureDefaultFlujoAgent(): Promise<Flow | null> {
   const existing = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID);
   if (existing) {
     const upgraded = upgradeDefaultAgent(existing);
@@ -336,10 +361,5 @@ export async function ensureDefaultFlujoAgent(): Promise<Flow> {
     return upgraded;
   }
 
-  const bundled = buildDefaultFlujoAgent();
-  const saved = await flowService.saveFlow(bundled);
-  if (!saved.success) {
-    throw new Error(saved.error ?? 'Failed to seed the default FLUJO Agent');
-  }
-  return bundled;
+  return await loadItem(StorageKey.BUILT_IN_AGENT_DELETED, false) ? null : makeDefaultFlujoAgent();
 }
