@@ -6,7 +6,7 @@ import { trashService } from '@/frontend/services/trash';
 import { fleetActionLimitMs, type FleetMachineView } from '@/shared/types/fleet';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, choose, closeToast, details, fixture, hold, mock, noRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, answerOnce, choose, closeToast, details, fixture, hold, mock, noRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const NEWER_VERSION = '9.0.0';
 type Options = NonNullable<Parameters<typeof showPage>[0]>;
@@ -361,6 +361,19 @@ describe('what it has', () => {
     expect(within(has).getByRole('button', { name: `${t('machines.has.meetings')} (2)` })).toBeInTheDocument();
     const reads = mock.calls.filter((call) => call.path === '/api/fleet/machines/' + IDS.laptop + '/resources').map((call) => call.search);
     expect(new Set(reads)).toEqual(new Set(['?wake=0']));
+  });
+
+  it('keeps an old list but says when the machine could not be checked again', async () => {
+    await showMachine(IDS.laptop);
+    const has = await openKind('machines.has.models', 3);
+    await within(has).findByText('Claude Opus');
+    answerOnce(`GET ${FLEET_API.machineResources(IDS.laptop, { wake: false })}`, {
+      status: 503,
+      body: { problem: { code: 'PEER_UNREACHABLE', message: 'Travel laptop did not answer.', at: new Date().toISOString() } },
+    });
+    fireEvent.focus(window);
+    expect(await within(has).findByText(/This list may be out of date\. Last checked .+\. FLUJO will try again by itself\./)).toBeInTheDocument();
+    expect(within(has).getByText('Claude Opus')).toBeInTheDocument();
   });
 
   it.each([['machines.has.chats', 'chats', 2, '/chat'], ['machines.has.meetings', 'meetings', 1, '/meetings']] as const)('counts all of %s and leads to the older ones there', async (title, kind, recent, path) => {

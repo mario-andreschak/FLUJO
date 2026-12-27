@@ -2425,7 +2425,9 @@ on any machine); the page calls the team and FACTORY routes above directly.
   right to open that machine the part says how to allow it. "n older ones" at the
   end of the chats or meetings opens the page there that has them all. When the
   person comes back after opening something, the list is read again (`?wake=0`);
-  while the machine sleeps, it stays as it was.
+  while the machine sleeps, it stays as it was. If a new read fails, the last
+  list stays but says when it was last checked and that it may be out of date;
+  FLUJO keeps trying by itself.
 - Copying asks first when keys, passwords or sign-ins would travel and names
   each one; "Copy without them" leaves sign-ins here. Each item answers on its
   own. Antigravity sign-ins never travel: the picker offers "Open … to sign
