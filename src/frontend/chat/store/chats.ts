@@ -95,12 +95,33 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
       : snapshot;
   };
 
+  const isInList = (chatId: string) => {
+    const row = server.row(chatId);
+    return row !== undefined && row.deletedAt === undefined;
+  };
+
+  let looksAgain: NumberedCopy<ChatWord> | undefined;
+  /** The server had said no to this chat, and now it stands in the list. */
+  const lookAgainFor = (chatId: string) => {
+    const copy = copies.get(chatId);
+    if (!copy || looksAgain === copy) return;
+    looksAgain = copy;
+    void copy.settled().then(() => {
+      looksAgain = undefined;
+      if (isInList(chatId)) isThere(chatId);
+    });
+  };
+
   const copyOf = (chatId: string): NumberedCopy<ChatWord> => {
     const known = copies.get(chatId);
     if (known) return known;
+    let wasInListWhenAsked = false;
     const copy = createNumberedCopy<ChatWord, ChatSnapshot>({
       asking,
-      request: () => readChat(chatId),
+      request() {
+        wasInListWhenAsked = isInList(chatId);
+        return readChat(chatId);
+      },
       install(snapshot) {
         if (copies.get(chatId) === copy) {
           server.setContent(chatId, contentOf(snapshot, server.content(chatId)));
@@ -116,7 +137,10 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
         tell(chatId, word);
       },
       onMoved,
-      onFailed: error => isNotThere(chatId, error),
+      onFailed(error) {
+        if (!wasInListWhenAsked && isInList(chatId)) lookAgainFor(chatId);
+        else isNotThere(chatId, error);
+      },
       onTrouble: error => core.setProblem('chat', chatId, error
         ? { key: 'chat.page.chatNotLoadedYet', detail: detailOf(error) }
         : undefined),
@@ -190,17 +214,6 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     if (copy?.position() !== undefined) return;
     copy?.reset();
     void follow(chatId);
-  };
-  let looksAgain: ReturnType<typeof copies.get>;
-  /** The server had said no to the opened chat, and now it stands in the list. */
-  const lookAgainFor = (chatId: string) => {
-    const copy = copies.get(chatId);
-    if (!copy || looksAgain === copy) return;
-    looksAgain = copy;
-    void copy.settled().then(() => {
-      looksAgain = undefined;
-      if (server.row(chatId) && server.row(chatId)!.deletedAt === undefined) isThere(chatId);
-    });
   };
 
   return {
