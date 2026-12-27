@@ -14,6 +14,11 @@ const log = createLogger('backend/services/ollama');
  * compose sidecar, or on the host. The base URL comes from {@link findOllama}.
  */
 
+/** An Ollama that is there says at once what it has. One that takes the question and says nothing counts as not there. */
+const LISTS_WITHIN_MS = 10_000;
+/** What it says about one model comes from the disk, which may have to wake up first. */
+const DESCRIBES_WITHIN_MS = 60_000;
+
 /** A model already present on the Ollama server (subset of the /api/tags shape). */
 export interface OllamaTag {
   name: string;
@@ -37,7 +42,7 @@ export interface OllamaPullProgress {
  */
 export async function isReachable(url: string): Promise<boolean> {
   try {
-    const res = await fetch(`${url}/api/tags`);
+    const res = await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(LISTS_WITHIN_MS) });
     return res.ok;
   } catch (err) {
     log.debug(`Ollama not reachable: ${err instanceof Error ? err.message : String(err)}`);
@@ -56,7 +61,7 @@ export async function findOllama(): Promise<string> {
 /** List the models already pulled on the Ollama server. Empty array on any error. */
 export async function listTags(url: string): Promise<OllamaTag[]> {
   try {
-    const res = await fetch(`${url}/api/tags`);
+    const res = await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(LISTS_WITHIN_MS) });
     if (!res.ok) return [];
     const body = (await res.json()) as { models?: OllamaTag[] };
     return Array.isArray(body.models) ? body.models : [];
@@ -100,6 +105,7 @@ async function describe(url: string, model: string): Promise<ModelInfo> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model }),
+    signal: AbortSignal.timeout(DESCRIBES_WITHIN_MS),
   });
   if (!res.ok) throw new Error(`Ollama could not describe "${model}" (HTTP ${res.status})`);
   const { model_info, remote_host } = (await res.json()) as { model_info?: Record<string, unknown>; remote_host?: string };

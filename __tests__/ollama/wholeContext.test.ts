@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { fetchModelsFromProvider } from '@/backend/services/model/provider';
-import { listAis, WHOLE_CONTEXT, withWholeContext, type RoomForAis } from '@/backend/services/ollama';
+import { isReachable, listAis, WHOLE_CONTEXT, withWholeContext, type RoomForAis } from '@/backend/services/ollama';
 
 /** As Ollama 0.40 answers: what it only passes on names the address behind it, here with and without "cloud" in the name. */
 const cloud = 'https://ollama.com:443';
@@ -32,6 +32,17 @@ beforeEach(() => {
 });
 
 afterEach(() => { global.fetch = realFetch; });
+
+test('an address that takes the question and never answers counts as not there', async () => {
+  jest.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new DOMException('', 'TimeoutError')));
+  global.fetch = jest.fn((_input: unknown, { signal }: RequestInit = {}) => new Promise((_resolve, reject) => {
+    if (signal?.aborted) reject(signal.reason);
+  })) as unknown as typeof fetch;
+  expect(await isReachable(address)).toBe(false);
+  expect(await listAis(address)).toEqual({ installedModels: [], wholeContext: [], passedOn: [] });
+  await expect(withWholeContext(address, 'big')).rejects.toThrow();
+  jest.restoreAllMocks();
+});
 
 test('only models that hold the whole context are offered, each one once', async () => {
   expect((await listAis(address)).wholeContext).toEqual(['big:latest']);
