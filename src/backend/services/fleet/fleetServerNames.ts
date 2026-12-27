@@ -37,6 +37,11 @@ export function hasAutomaticServerName(config: NamedServer, link: NamedLink): bo
   return [link.localName, link.card.name].some(machine => machine && config.name === serverKey(relay.server, '-on-', machine));
 }
 
+export interface ShownServerName {
+  shownAs: string;
+  baseName?: string;
+}
+
 export function shownServerNames(configs: readonly NamedServer[], links: readonly NamedLink[]): Map<string, string> {
   const entries = configs.map(config => {
     const link = links.find(candidate => hasAutomaticServerName(config, candidate));
@@ -54,4 +59,17 @@ export function shownServerNames(configs: readonly NamedServer[], links: readonl
     if (alike.length === 0) return new Map(entries.map(entry => [entry.key, entry.names[0]]));
     for (const entry of alike) entry.names.shift();
   }
+}
+
+/** The listed name and the original app identity, kept apart so each can be translated correctly. */
+export function shownServerDetails(configs: readonly NamedServer[], links: readonly NamedLink[]): Map<string, ShownServerName> {
+  const names = shownServerNames(configs, links);
+  return new Map(configs.map(config => {
+    const relay = serverRelayOf(config.serverUrl);
+    const linked = relay && links.some(link => hasAutomaticServerName(config, link));
+    return [config.name, {
+      shownAs: names.get(config.name) ?? config.name,
+      ...(linked && relay ? { baseName: relay.server } : {}),
+    }];
+  }));
 }

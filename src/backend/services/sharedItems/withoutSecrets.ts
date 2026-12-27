@@ -23,6 +23,7 @@ type McpFieldName =
 export const MCP_FIELDS = {
   name: 'copy',
   shownName: 'drop',
+  baseName: 'drop',
   givenName: 'drop',
   formerNames: 'drop',
   nameSince: 'drop',

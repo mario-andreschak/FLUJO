@@ -178,6 +178,8 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     toolName: string;
     /** The name the app was listed by then, when that is another one than its key. */
     shownAs?: string;
+    /** Its name before a linked machine's detail was added. */
+    baseName?: string;
     /** The linked machine a Fleet model ran this tool on (#1954): its tool server is not one of this FLUJO's. */
     machine?: string;
   }>;

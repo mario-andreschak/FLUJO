@@ -34,6 +34,7 @@ describe('the words for a tool request', () => {
     const t: Translator = (key, values) => translate('de', key, values);
     const call = { tool: 'create_directory', app: 'filesystem', arguments: '{"path":"new"}' };
     expect(toolWithApp(call, t)).toBe('Dateien · create_directory');
+    expect(toolWithApp({ tool: 'read_file', app: 'filesystem · Laptop', baseName: 'filesystem' }, t)).toBe('Dateien · Laptop · read_file');
     expect(toolWithApp({ ...call, tool: 'filesystem__create_directory', app: undefined }, t)).toBe('Dateien · create_directory');
     const request = toolRequestOf(call, t);
     expect(t(request.key, request.values)).toBe('Diesen Ordner erstellen?');

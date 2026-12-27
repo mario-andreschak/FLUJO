@@ -36,8 +36,8 @@ export function StepResult({ step, chatId }: { step: TalkStep; chatId: string })
   const { t, formatNumber } = useI18n();
   const { stopStep } = useChatActions();
   const [isRawOpen, toggleRaw] = useUnfold([`raw:${step.id}`]);
-  const { result, app, appShownAs = app, machine } = step;
-  const shownApp = appShownAs && appNameInWords(appShownAs, t);
+  const { result, app, appShownAs = app, appBaseName, machine } = step;
+  const shownApp = appShownAs && appNameInWords(appShownAs, t, appBaseName);
   const text = result ? textOf(result) : '';
   const answer = result?.toolFailed && ownTextIn(text)
     ? { content: undefined, note: ownWords(text, t) }

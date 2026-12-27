@@ -45,7 +45,7 @@ function Step({ step, ...rest }: TreeProps & { step: WorkStep }) {
   const folder = useChatStore(state => state.chats.get(rest.openedChatId)?.setup?.folder?.path);
   const shownApp = step.appShownAs ?? step.app;
   const sentence = stepLineOf({
-    ...step, helperName: step.helpers[0]?.name, appShownAs: shownApp && appNameInWords(shownApp, t),
+    ...step, helperName: step.helpers[0]?.name, appShownAs: shownApp && appNameInWords(shownApp, t, step.appBaseName),
   }, folder);
   return (
     <li>

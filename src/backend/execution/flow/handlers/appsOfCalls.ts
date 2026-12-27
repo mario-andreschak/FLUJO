@@ -1,6 +1,6 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { decodeToolName } from './toolNamespace';
-import { shownAppNames } from '@/backend/services/fleet/shownServerName';
+import { shownApps } from '@/backend/services/fleet/shownServerName';
 import type { ModelCallInput } from '../types/modelHandler';
 
 /** The message with the app each of its tool calls goes to, by its key and by the name the lists show for it. */
@@ -11,12 +11,17 @@ export async function withAppsOfCalls<Message extends FlujoChatMessage>(message:
     return target ? [{ id: call.id, ...target }] : [];
   });
   if (!targets.length) return message;
-  const names = await shownAppNames();
+  const names = await shownApps();
   return {
     ...message,
     mcpToolCalls: Object.fromEntries(targets.map(({ id, server, tool }) => {
-      const shownAs = names.get(server) ?? server;
-      return [id, { serverName: server, toolName: tool, ...(shownAs !== server ? { shownAs } : {}) }];
+      const { shownAs = server, baseName } = names.get(server) ?? {};
+      return [id, {
+        serverName: server,
+        toolName: tool,
+        ...(shownAs !== server ? { shownAs } : {}),
+        ...(baseName ? { baseName } : {}),
+      }];
     })),
   };
 }

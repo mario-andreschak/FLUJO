@@ -67,10 +67,10 @@ describe('a step of the talk', () => {
   });
 
   it('says the app of another machine by the name it is listed with', async () => {
-    const call = { mcpToolCalls: { c: { serverName: 'notes-laptop', toolName: 'note', shownAs: 'notes · Laptop' } } };
-    await openTalk([asks('1'), { ...calls('2', 'c', 'notes-laptop_note'), ...call }, results('3', 'c'), answers('4')]);
+    const call = { mcpToolCalls: { c: { serverName: 'filesystem-laptop', toolName: 'note', shownAs: 'filesystem · Laptop', baseName: 'filesystem' } } };
+    await openTalk([asks('1'), { ...calls('2', 'c', 'filesystem-laptop_note'), ...call }, results('3', 'c'), answers('4')]);
     await click(/1 action/);
-    expect(screen.getByText('Used note in notes · Laptop')).toBeTruthy();
+    expect(screen.getByText('Used note in Files · Laptop')).toBeTruthy();
   });
 
   it('uses the Apps page name for a built-in app', async () => {

@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
 import { listLinks } from '@/backend/services/fleet/links';
-import { shownServerNames } from '@/backend/services/fleet/fleetServerNames';
+import { shownServerDetails } from '@/backend/services/fleet/fleetServerNames';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
@@ -36,10 +36,14 @@ async function GET_handler(_request: Request) {
     if (!Array.isArray(configs)) {
       return json(refusalOf(configs, 'Failed to load server configs'), 500);
     }
-    const shownNames = shownServerNames(configs, links);
+    const shownNames = shownServerDetails(configs, links);
     return json(configs.map(config => {
-      const shownName = shownNames.get(config.name);
-      return { ...redactServerConfig(config), shownName: shownName === config.name ? undefined : shownName };
+      const { shownAs = config.name, baseName } = shownNames.get(config.name) ?? {};
+      return {
+        ...redactServerConfig(config),
+        shownName: shownAs === config.name ? undefined : shownAs,
+        baseName,
+      };
     }), 200);
   } catch (error) {
     log.error('Error handling GET request', error);

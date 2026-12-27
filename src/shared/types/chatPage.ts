@@ -585,6 +585,7 @@ export interface StepLine {
   /** The app of the tool, when the run knows it. */
   app?: string;
   appShownAs?: string;
+  appBaseName?: string;
   arguments?: string;
   startedAt: number;
   endedAt?: number;
@@ -798,7 +799,7 @@ export interface CutOffCall {
 export interface MatterOptions {
   question: QuestionPrompt[];
   /** `app`: where the tool belongs, when its name does not say it. `arguments`: JSON as the AI wrote it. `asks`: why it asks, and what "always" would allow. */
-  approval: { tool: string; app?: string; arguments?: string; asks?: AskedCall };
+  approval: { tool: string; app?: string; baseName?: string; arguments?: string; asks?: AskedCall };
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
   /** `goesBack`: what the person writes about the work goes back to the AI that did it. `goesOnAfterNo`: a no does not end the agent. */

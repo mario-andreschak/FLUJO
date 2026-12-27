@@ -8,13 +8,16 @@ const PACKAGE = /^@(?:mario\.andreschak|flujo-ai)\/mcp-(flujo|filesystem|bash|br
 export interface NamedApp {
   name: string;
   shownName?: string;
+  baseName?: string;
   source?: MCPServerConfig['source'];
 }
 type ShippedApp = 'flujo' | 'filesystem' | 'bash' | 'browser';
 const SHIPPED_APPS: ReadonlySet<string> = new Set<ShippedApp>(['flujo', 'filesystem', 'bash', 'browser']);
 
-export function appNameInWords(name: string, t: Translator): string {
-  return SHIPPED_APPS.has(name) ? t(`apps.shipped.${name as ShippedApp}`) : name;
+export function appNameInWords(name: string, t: Translator, baseName = name): string {
+  if (!SHIPPED_APPS.has(baseName)) return name;
+  const translated = t(`apps.shipped.${baseName as ShippedApp}`);
+  return name === baseName ? translated : name.startsWith(`${baseName} · `) ? `${translated}${name.slice(baseName.length)}` : name;
 }
 
 /** Which of the apps that come with FLUJO this is. */
@@ -25,8 +28,13 @@ export function shippedAppOf({ source }: Pick<NamedApp, 'source'>): ShippedApp |
 
 /** An app that came with FLUJO has a name in the language of the page until a person gives it another one. */
 export function namedInWords<App extends NamedApp>(app: App): App {
+  const locale = resolveLocale(document.documentElement.dataset.locale) ?? DEFAULT_LOCALE;
+  const t: Translator = (key, values) => translate(locale, key, values);
+  if (app.baseName) {
+    const shownName = appNameInWords(app.shownName ?? app.name, t, app.baseName);
+    return shownName === (app.shownName ?? app.name) ? app : { ...app, shownName };
+  }
   const shipped = shippedAppOf(app);
   if (!shipped || app.name !== shipped || app.shownName) return app;
-  const locale = resolveLocale(document.documentElement.dataset.locale) ?? DEFAULT_LOCALE;
   return { ...app, shownName: translate(locale, `apps.shipped.${shipped}`) };
 }

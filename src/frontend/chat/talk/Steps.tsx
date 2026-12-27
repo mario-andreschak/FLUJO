@@ -72,7 +72,7 @@ const StepRow = memo(function StepRow({ step, onStay }: StepRowProps) {
   const isOpen = canOpen && unfolded.has(id);
   const shownApp = step.appShownAs ?? step.app;
   const sentence = stepLineOf({
-    ...step, helperName: step.helpers[0]?.name, appShownAs: shownApp && appNameInWords(shownApp, t),
+    ...step, helperName: step.helpers[0]?.name, appShownAs: shownApp && appNameInWords(shownApp, t, step.appBaseName),
   }, folder);
   const line = (
     <>
