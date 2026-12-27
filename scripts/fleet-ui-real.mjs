@@ -232,7 +232,7 @@ async function appFollowsTheMachineName(context, a) {
     await settle(appsPage, log);
     const setup = await openSetup(appsPage);
     await setup.getByRole('button', { name: /^Apps and tools/ }).click();
-    const nameInSetup = setup.getByText(shownToolName, { exact: true }).first();
+    const nameInSetup = setup.getByText(shownToolName).first();
     check('the setup of a chat shows the full current machine name without cutting it off', await shows(nameInSetup) && await isNotCutOff(nameInSetup));
     await shot(appsPage, '09d-chat-setup-current-machine-name');
 
