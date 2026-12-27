@@ -17,7 +17,7 @@ import { SEND_KEYS } from '@/shared/types/fleet';
 import { HUMAN_STEP_MESSAGE_RESULT, HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
-import type { StandInServer } from '../standInServer';
+import { standInSetup, type StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
 import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
 import { answers, asks, calls, results, says } from './talkFixtures';
@@ -332,6 +332,16 @@ describe('what waits for the person', () => {
     await withMatter({ kind: 'decision', text: 'Failed', actions: ['retry'], options: { error, ai: { id: 'm 1', name: 'My AI' } } });
     const card = screen.getByRole('region', { name });
     expect(within(card).getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe('/models?edit=m%201');
+  });
+
+  it('leads to the step of the agent that has to be changed', async () => {
+    const error = { message: 'Subflow node has no flow selected.', code: 'step-without-agent', nodeId: 's1' };
+    const { server } = await openTalk(undefined, standIn => { standIn.changeSetup('chat', { ...standInSetup, answerer: { kind: 'agent', id: 'a1', name: 'Kim' } }); });
+    server.ask('chat', 'matter', { kind: 'decision', text: 'Failed', actions: ['retry'], options: { error } });
+    await wait();
+    const card = screen.getByRole('region', { name: /^A step of this agent should call a helper/ });
+    expect(within(card).getByRole('link', { name: 'Open the agent' }).getAttribute('href')).toBe('/flows?flow=a1&step=s1');
+    expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
 
   it('says what an error means and what the person can do', async () => {

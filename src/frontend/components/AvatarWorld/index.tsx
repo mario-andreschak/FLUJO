@@ -178,6 +178,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
   const lastReply = work.messages.filter(message => message.role === 'assistant').at(-1);
   const spoken = voice.connected && voiceMessages.at(-1)?.role === 'assistant' ? voiceMessages.at(-1)?.text : '';
   const caption = spoken || lastReply?.text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[#*`]/g, '').trim();
+  const problem = work.error || voice.error || pocket.error || error;
   return <div className={styles.world} data-avatar={avatar} data-phase={phase} data-evolved={ready} data-conversation={Boolean(work.messages.length)} data-exploring={exploring} data-details={details}>
     <WorldScene snapshot={snapshot} phase={phase} level={voice.audioLevel} exploring={exploring} />
     <div className={styles.grain} aria-hidden="true" />
@@ -215,7 +216,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
       {message.actions?.map(action => <div className={styles.proposal} key={action.id}><p>{action.label || action.evidence || action.type}</p><button onClick={async () => { const result = await panel.apply(message.scopeId || '', action); setActionResults(current => ({ ...current, [action.id]: result.message })); }}>{t('world.apply')}</button>{actionResults[action.id] && <small>{actionResults[action.id]}</small>}</div>)}
     </article>)}{voice.connected && voiceMessages.at(-1)?.role === 'assistant' && voiceMessages.at(-1)?.text && <article className={styles.message} aria-live="polite"><small>{avatar}</small><p>{voiceMessages.at(-1)?.text}</p></article>}</div>}
     <div className={styles.bottomBar}>
-      {(error || work.error || voice.error || pocket.error || snapshot?.unavailable.length) ? <div role="alert" className={styles.error}>{work.error ? <Reason>{work.error}</Reason> : voice.error || pocket.error || (error ? <Reason>{error}</Reason> : t('world.unavailable'))}<button onClick={() => { voice.clearError(); setError(null); void reload(); }}>↻</button></div> : null}
+      {(problem || snapshot?.unavailable.length) ? <div role="alert" className={styles.error}>{problem ? <Reason>{problem}</Reason> : t('world.unavailable')}<button onClick={() => { voice.clearError(); setError(null); void reload(); }}>↻</button></div> : null}
       {work.phase === 'waiting' && work.conversation && <button className={styles.attention} onClick={() => panel.navigate(`/chat?conversation=${encodeURIComponent(work.conversation!.id)}`)}>{t('world.phase.waiting')} ↗</button>}
       <form className={styles.composer} onSubmit={event => { event.preventDefault(); void send(); }}>
         <button type="button" aria-label={voice.hasMicrophone ? t('world.stopSpeech') : t('world.voice')} aria-pressed={voice.hasMicrophone} disabled={!voiceAvailable || voice.connecting} onClick={() => voice.hasMicrophone ? voice.disconnect() : void voice.connect(true)} title={voiceAvailable ? t('world.voice') : t('world.voiceOff')}>{voice.hasMicrophone ? '◌' : '◉'}</button>

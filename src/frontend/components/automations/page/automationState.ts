@@ -56,7 +56,7 @@ export function runState(record: RunRecord, words: Words, names: AutomationNames
   const reason = record.reason && reasonOf(record.reason, words, names);
   const facts = {
     detail: reason && joined(reason.text, reason.help),
-    fix: reason?.fix?.otherAi && execution ? { ...reason.fix, href: placeOfAi(execution) } : reason?.fix,
+    fix: reason?.fix?.isAtAgent && execution ? { ...reason.fix, href: placeOfAi(execution) } : reason?.fix,
     technical: record.error,
     ...(reason?.canTryAgain ? { canTryAgain: true } : {}),
   };

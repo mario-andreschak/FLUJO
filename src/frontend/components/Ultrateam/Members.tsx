@@ -49,7 +49,7 @@ function Member({ team, member, choices, machines, act, busy }: MembersProps & {
     <Box component="li" aria-label={name} data-member={name}>
       <Fold defaultOpen={member.state === 'failed'} title={<MemberTitle team={team} member={member} machines={machines} />}>
         <Stack spacing={1.5} sx={{ pl: 3 }}>
-          {lastError && <Alert severity={member.state === 'failed' ? 'error' : 'warning'}>{lastErrorWords(member, machineOf(member, machines), t)}</Alert>}
+          {lastError && <Alert severity={member.state === 'failed' ? 'error' : 'warning'}><Reason says={lastErrorWords(member, machineOf(member, machines), t)}>{lastError}</Reason></Alert>}
           <Typography variant="body2" color="textSecondary">{numbers}</Typography>
           {instructions && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{instructions}</Typography>}
           {!outside && isEditable && <Seat value={{ model, effort, machineId }} choices={choices} machines={machines} disabled={busy} onChange={set} />}

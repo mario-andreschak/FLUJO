@@ -1,4 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { brokeOff } from '@/app/api/_brokeOff';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
@@ -60,7 +61,7 @@ async function GET_handler(request: Request) {
     }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return brokeOff(error, 'Internal server error');
   }
 }
 
@@ -94,7 +95,7 @@ async function POST_handler(request: NextRequest) {
     return json({ execution: result.execution, status: scheduler.getStatus(result.execution), validation }, 201);
   } catch (error) {
     log.error('Error handling POST request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return brokeOff(error, 'Internal server error');
   }
 }
 
@@ -123,7 +124,7 @@ async function PATCH_handler(request: NextRequest) {
     return json({ paused: body.paused }, 200);
   } catch (error) {
     log.error('Error handling PATCH request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return brokeOff(error, 'Internal server error');
   }
 }
 

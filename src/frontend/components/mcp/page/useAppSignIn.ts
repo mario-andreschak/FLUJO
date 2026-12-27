@@ -3,7 +3,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { openOAuthPopup, reserveOAuthPopup } from '@/frontend/utils/oauth';
 import type { MCPStdioOAuthStatus } from '@/shared/types/mcp';
-import { reasonOf, ToldError } from '@/frontend/utils/request';
+import { reasonOf, RequestError, ToldError } from '@/frontend/utils/request';
 
 const LOOK_AGAIN_MS = 2_000;
 
@@ -17,7 +17,8 @@ export interface SignInPage {
 }
 
 interface Answer extends Partial<SignInPage> {
-  error?: string;
+  /** Why it did not work. */
+  refused?: RequestError;
   alreadyReady?: boolean;
   alreadyAuthorized?: boolean;
   authorizationUrl?: string;
@@ -26,8 +27,8 @@ interface Answer extends Partial<SignInPage> {
 
 async function send(address: string, method: 'POST' | 'DELETE', body: unknown): Promise<Answer> {
   const response = await fetch(address, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const answer = await response.json().catch(() => ({})) as Answer;
-  return response.ok ? answer : { ...answer, error: answer.error || String(response.status) };
+  const answer = await response.json().catch(() => ({})) as Answer & { error?: string };
+  return response.ok && !answer.error ? answer : { ...answer, refused: new RequestError(answer, response.status) };
 }
 
 /** Signs a person in to one app: in the window of its provider, or on the page the app itself names. */
@@ -70,7 +71,7 @@ export function useAppSignIn({ name, authorization, onLook, onRestart, onNeedsCl
 
   const askTheApp = (authorizationId: string) => doing(async () => {
     const answer = await send(`${ownPages}/start`, 'POST', { authorizationId });
-    if (answer.error) throw new Error(answer.error);
+    if (answer.refused) throw answer.refused;
     if (answer.alreadyReady) return onLook();
     const { sessionId, url, origin } = answer;
     if (!sessionId || !url || !origin) throw new ToldError(t('apps.signIn.noPage'));
@@ -82,7 +83,7 @@ export function useAppSignIn({ name, authorization, onLook, onRestart, onNeedsCl
     try {
       const answer = await send('/api/oauth/initiate', 'POST', { serverName: name });
       if (answer.needsClientCredentials) onNeedsClient();
-      if (answer.error) throw new Error(answer.error);
+      if (answer.refused) throw answer.refused;
       if (!answer.alreadyAuthorized && answer.authorizationUrl) {
         await openOAuthPopup({ popup, url: answer.authorizationUrl, windowName: `oauth_${name}` });
       }
@@ -98,9 +99,9 @@ export function useAppSignIn({ name, authorization, onLook, onRestart, onNeedsCl
     const popup = window.open('about:blank', `external_auth_${name}`, 'popup,width=720,height=820,resizable=yes,scrollbars=yes');
     void doing(async () => {
       const answer = await send(`${ownPages}/confirm`, 'POST', { sessionId: page.sessionId });
-      if (answer.error || !answer.url) {
+      if (answer.refused || !answer.url) {
         popup?.close();
-        throw answer.error ? new Error(answer.error) : new ToldError(t('apps.signIn.noPage'));
+        throw answer.refused ?? new ToldError(t('apps.signIn.noPage'));
       }
       if (popup) {
         popup.opener = null;
@@ -118,7 +119,7 @@ export function useAppSignIn({ name, authorization, onLook, onRestart, onNeedsCl
 
   const signOut = () => doing(async () => {
     const answer = await send('/api/oauth/reset', 'POST', { serverName: name });
-    if (answer.error) throw new Error(answer.error);
+    if (answer.refused) throw answer.refused;
     onRestart();
   });
 

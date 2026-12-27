@@ -137,17 +137,15 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--bad-soft);
+  overflow-wrap: anywhere;
   font-size: var(--font-small);
 }
 
-.problem p,
 .problem strong {
   display: block;
-  margin: 0 6px 0 0;
-  overflow-wrap: anywhere;
 }
 
-.problem div {
+.problem > div:last-child {
   display: flex;
   justify-content: flex-end;
 }

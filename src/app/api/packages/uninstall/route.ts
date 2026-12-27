@@ -83,7 +83,7 @@ async function POST_handler(request: NextRequest) {
     }, { status: 409 });
   }
   if (summary.refusal) {
-    return NextResponse.json({ error: summary.refusal, code: 'PACKAGE_UNINSTALL_REFUSED' }, { status: 409 });
+    return NextResponse.json(summary.refusal, { status: 409 });
   }
   return NextResponse.json(summary, { status: 200 });
 }

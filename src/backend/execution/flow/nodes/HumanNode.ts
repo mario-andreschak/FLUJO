@@ -33,7 +33,7 @@ import {
   waysAfterAnswer,
 } from '@/utils/shared/humanStep';
 import { ownStepName } from '@/utils/shared/stepNames';
-import { runFailure } from '../runFailure';
+import { runRefusal } from '../runRefusal';
 import { addToolResult, latestAnswer, wordsOfPerson } from '../conversationMessages';
 import { stepBehind } from '../stepBehind';
 import { contentDigest, humanTaskCall, humanTaskDigest } from '../humanTask';
@@ -45,7 +45,7 @@ const log = createLogger('backend/flow/execution/nodes/HumanNode');
 const MAX_HUMAN_TASK_LOG = 20;
 
 function fail(sharedState: SharedState, message: string, code: ProblemCode): string {
-  sharedState.lastResponse = runFailure(code, message);
+  sharedState.lastResponse = runRefusal(code, message);
   return ERROR_ACTION;
 }
 

@@ -7,7 +7,13 @@ programs, or "Unknown error". Now a route answers that text plus a stable code
 shows it with `<Reason>`: the sentence first, the words of the program behind
 "Details". A code without a sentence still gets a calm general one.
 
+Some routes then passed on only the English text of a service and lost its code.
+A route answers with `refusalOf(result)`, or `brokeOff(error, words)` when
+something broke off, so the code and its values always arrive.
+
 Enforced by:
 - `flujo/reason-through-helper`
+- `flujo/refusal-answered-whole`
 - `tooling/eslint-plugin-flujo/rules.test.mjs`
 - `__tests__/architecture/refusalsHaveWords.test.ts`
+- `__tests__/api/refusalsKeepTheirCode.test.ts`

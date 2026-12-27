@@ -1,5 +1,6 @@
 import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
+import { reasonText } from '@/frontend/utils/request';
 
 jest.mock('../../helpers/allWords', () => jest.requireActual('@/frontend/i18n/messages'));
 jest.mock('@/utils/logger', () => ({
@@ -29,7 +30,7 @@ describe('saving a model', () => {
   it('keeps other failures as plain errors', async () => {
     fetchMock.mockResolvedValue(jsonResponse(400, { error: 'Provider is required' }));
     const result = await modelService.updateModel({ id: 'm1', name: 'gpt', ApiKey: '' });
-    expect(result).toEqual({ success: false, error: '\nProvider is required' });
+    expect(result).toEqual({ success: false, error: reasonText('', 'Provider is required') });
   });
 });
 
@@ -54,6 +55,6 @@ describe('saving an app', () => {
     const saved = { name: 'files', disabled: !wasSaved };
     fetchMock.mockResolvedValueOnce(jsonResponse(500, { error: 'connect failed' })).mockResolvedValueOnce(jsonResponse(200, [saved]));
     expect(await mcpService.updateServerConfig('files', { disabled: false }))
-      .toMatchObject(wasSaved ? { success: true, data: saved } : { success: false, isRefused: false, error: '\nconnect failed' });
+      .toMatchObject(wasSaved ? { success: true, data: saved } : { success: false, isRefused: false, error: reasonText('', 'connect failed') });
   });
 });

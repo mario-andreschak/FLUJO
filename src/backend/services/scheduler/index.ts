@@ -168,7 +168,7 @@ import {
   recordWorkerTerminalObservation, reconcileWorkerTerminalObservation,
 } from './workerLocalRecovery';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
-import { refusal } from '@/shared/refusal';
+import { refusal, refusalOf, type Refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/scheduler/index');
 
@@ -2562,7 +2562,7 @@ export class SchedulerService {
    * "Run now": starts at once or joins the line, also while the automation is switched off or everything is paused.
    * With `interruptedRunId` it runs an interrupted run once more, with the data that run was given.
    */
-  async queueRunNow(id: string, interruptedRunId?: string): Promise<Partial<QueuedSchedulerFire> & { error?: string }> {
+  async queueRunNow(id: string, interruptedRunId?: string): Promise<Partial<QueuedSchedulerFire> & Partial<Refusal>> {
     const execution = await this.get(id);
     if (!execution) {
       return refusal('automation-gone', `No planned execution with id "${id}"`);
@@ -2595,10 +2595,10 @@ export class SchedulerService {
   async runNow(id: string): Promise<{
     record?: RunRecord;
     queued?: { runId: string; queuedAt: string };
-    error?: string;
-  }> {
-    const { completion, waits, runId, queuedAt, error } = await this.queueRunNow(id);
-    if (!completion || !waits || !runId || !queuedAt) return { error: error ?? 'The run did not start' };
+  } & Partial<Refusal>> {
+    const started = await this.queueRunNow(id);
+    const { completion, waits, runId, queuedAt } = started;
+    if (!completion || !waits || !runId || !queuedAt) return refusalOf(started, 'The run did not start');
     return Promise.race([
       completion.then(record => ({ record })),
       waits.then(() => ({ queued: { runId, queuedAt } })),

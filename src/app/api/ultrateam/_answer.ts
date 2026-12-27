@@ -9,5 +9,5 @@ const log = createLogger('app/api/ultrateam');
 export function answerUltrateamError(error: unknown, doing: string): NextResponse {
   if (error instanceof UltrateamActionError) return NextResponse.json(refusalOf(error), { status: error.status });
   log.error(`Ultrateam: ${doing} failed`, { error });
-  return NextResponse.json({ error: `${doing} failed: ${error instanceof Error ? error.message : String(error)}` }, { status: 500 });
+  return NextResponse.json({ ...refusalOf(error), error: `${doing} failed: ${error instanceof Error ? error.message : String(error)}` }, { status: 500 });
 }

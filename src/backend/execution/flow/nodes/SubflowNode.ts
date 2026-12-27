@@ -31,7 +31,7 @@ import {
 import {
   childStillWaits, clearDelegatedWaits, humanWaitOfChild, markLaneWaiting, subflowChildIsSaved, subflowPlanMayWait, waitingText,
 } from '../subflowHumanWait';
-import { runFailure } from '../runFailure';
+import { runRefusal } from '../runRefusal';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
@@ -1197,7 +1197,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
     }
 
     if (!prepResult.subflowId) {
-      return runFailure('step-without-agent', 'Subflow node has no flow selected (subflowId is empty).');
+      return runRefusal('step-without-agent', 'Subflow node has no flow selected (subflowId is empty).');
     }
 
     // Single-child path (unchanged): fold the child run's events into the PARENT
@@ -1295,7 +1295,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         const message = 'A sub-flow waits for a person, but this run is not saved, so it cannot wait. Start the flow from the chat, an automation or an MCP client.';
         const waits = execResult.waiting;
         void import('@/backend/services/humanTasks/dropHumanTask').then(({ dropWaitingChildSteps }) => dropWaitingChildSteps(waits, message));
-        sharedState.lastResponse = runFailure('helper-cannot-wait', message);
+        sharedState.lastResponse = runRefusal('helper-cannot-wait', message);
         return ERROR_ACTION;
       }
       // A child waits for a person: show its steps here and let runFlow save and stop this run.
@@ -2045,7 +2045,7 @@ export async function runSubflowLanes(
         }
         if (r.status === 'awaiting_tool_approval' || r.status === 'paused_debug') {
           // Never fold a child that stopped half-way as if it had finished.
-          const { error, errorDetails } = runFailure('helper-cannot-wait', 'The sub-flow stopped to wait for a decision it cannot get here. Inside a sub-flow, only a Human step can wait for a person.');
+          const { error, errorDetails } = runRefusal('helper-cannot-wait', 'The sub-flow stopped to wait for a decision it cannot get here. Inside a sub-flow, only a Human step can wait for a person.');
           r = { ...r, status: 'error', error: { message: error, details: errorDetails, statusCode: 409 } };
         }
         const cancelled = Boolean(

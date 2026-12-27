@@ -18,6 +18,7 @@ import {
   TicketPersonaAttributionSchema,
 } from './schema';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { brokenOff, type Refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/ticket');
 const TICKETS_COLLECTION = StorageKey.TICKETS;
@@ -115,7 +116,7 @@ export class TicketService {
       return await withTicketMutationLock((lock) => this.createUnderLock(lock, parsed.data, event));
     } catch (error) {
       log.error('Failed to create ticket', error);
-      return { success: false, error: 'Failed to create ticket.' };
+      return { success: false, ...brokenOff(error, 'Failed to create ticket.') };
     }
   }
 
@@ -172,7 +173,7 @@ export class TicketService {
       });
     } catch (error) {
       log.error('Failed to file a conversation ticket', error);
-      return { success: false, error: 'Failed to file the ticket.' };
+      return { success: false, ...brokenOff(error, 'Failed to file the ticket.') };
     }
   }
 
@@ -226,7 +227,7 @@ export class TicketService {
       });
     } catch (error) {
       log.error('Failed to update ticket', error);
-      return { success: false, error: 'Failed to update ticket.' };
+      return { success: false, ...brokenOff(error, 'Failed to update ticket.') };
     }
   }
 

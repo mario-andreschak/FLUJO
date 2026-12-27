@@ -71,7 +71,7 @@ import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
-import { refusal, refusalOf, type ProblemCode } from '@/shared/refusal';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 /** A Fleet model without the name FLUJO gives it after its machine's. */
 function withoutFollowedName(model: Model | null): Model | null {
@@ -94,8 +94,7 @@ type ModelToSave = Model & {
 };
 
 function catalogWriteFailure(error: unknown): ModelServiceResponse {
-  const refused = refusalOf(error, 'Model catalog is unavailable');
-  return { success: false, ...refused, ...(refused.code === 'PERSONA_RUNTIME_LOCK_TIMEOUT' && { code: 'ai-list-busy' satisfies ProblemCode }) };
+  return { success: false, ...refusalOf(error, 'Model catalog is unavailable') };
 }
 
 /**

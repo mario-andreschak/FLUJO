@@ -34,9 +34,9 @@ export function checklistText(items: UltrateamViewTask['checklistItems'], t: Tra
 }
 
 /** What went wrong last for a member, on the machine its turns run on. */
-export function lastErrorWords({ lastError = '', lastProblem }: UltrateamViewMember, machine: string, t: Translator): string {
+export function lastErrorWords({ lastProblem }: UltrateamViewMember, machine: string, t: Translator): string {
   if (lastProblem === 'DISK_FULL') return t('ultrateam.member.diskFull', { machine });
-  return lastProblem ? `${machineProblem(lastProblem, machine, t)} ${t('ultrateam.member.triesAgain')}` : t('ultrateam.member.lastError', { error: lastError });
+  return lastProblem ? `${machineProblem(lastProblem, machine, t)} ${t('ultrateam.member.triesAgain')}` : t('ultrateam.member.lastError');
 }
 
 /** How many of the tasks are done: the same words wherever a team is shown. */

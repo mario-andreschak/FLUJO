@@ -485,7 +485,7 @@ async function DELETE_handler(
   const problem = kept.get(conversationId);
   if (!problem) return new Response(null, { status: 204 });
   if (problem.error) return NextResponse.json({ error: 'Failed to delete conversation' }, { status: 500 });
-  return personaNotLocal ?? NextResponse.json({ error: problem.reason }, { status: 409 });
+  return personaNotLocal ?? NextResponse.json(refusalOf({ ...problem, error: problem.reason }), { status: 409 });
 }
 
 export const GET = withWorkspaceRoute(GET_handler);

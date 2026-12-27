@@ -18,10 +18,13 @@ export interface SystemKeyStatus {
   available: SystemKeyStoreKind | null;
   keptIn: SystemKeyStoreKind | null;
   recoveryKeySaved: boolean;
-  problem: string | null;
+  problem: SystemKeyProblem | null;
 }
 
 const STORES: readonly SystemKeyStoreKind[] = ['windows', 'macos', 'linux'];
+const PROBLEMS = ['unavailable', 'missing', 'other-store'] as const;
+/** Why FLUJO has no key from the system. */
+type SystemKeyProblem = typeof PROBLEMS[number];
 
 function storeKind(value: unknown): SystemKeyStoreKind | null {
   return STORES.includes(value as SystemKeyStoreKind) ? value as SystemKeyStoreKind : null;
@@ -34,7 +37,7 @@ export function parseSystemKeyStatus(value: unknown): SystemKeyStatus | null {
     available: storeKind(status.available),
     keptIn: storeKind(status.keptIn),
     recoveryKeySaved: status.recoveryKeySaved === true,
-    problem: typeof status.problem === 'string' && status.problem ? status.problem : null,
+    problem: PROBLEMS.find(problem => problem === status.problemKind) ?? null,
   };
 }
 
@@ -135,7 +138,7 @@ export default function SystemKeySettings({ protection, locked, status }: {
       <>
         {locked ? (
           <Alert severity="error" sx={{ mb: 2 }}>
-            {t('settings.systemKey.locked')} {status?.problem ?? ''}
+            {t('settings.systemKey.locked')} {status?.problem && t(`encryption.systemKey.problem.${status.problem}`, { store })}
           </Alert>
         ) : (
           <Typography color="textSecondary">{t('settings.systemKey.help', { store })}</Typography>

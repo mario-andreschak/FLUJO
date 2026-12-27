@@ -1,3 +1,4 @@
+import { request } from '@/frontend/utils/request';
 import type { DeletedSummary } from '@/shared/types/trash';
 
 export interface InstalledPackage {
@@ -13,11 +14,8 @@ export interface InstalledPackage {
   entityCounts: { flows: number; models: number; servers: number; plannedExecutions: number };
 }
 
-const read = async (query = ''): Promise<InstalledPackage[]> => {
-  const response = await fetch(`/api/packages/installed${query}`);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return ((await response.json()) as { packages?: InstalledPackage[] }).packages ?? [];
-};
+const read = async (query = ''): Promise<InstalledPackage[]> =>
+  (await request<{ packages?: InstalledPackage[] }>(`/api/packages/installed${query}`)).packages ?? [];
 
 /** What was installed as a package. */
 export const readInstalled = () => read();
@@ -28,12 +26,6 @@ export const readUpdates = async (): Promise<Record<string, InstalledPackage>> =
 
 /** Takes away what the package brought, but nothing that was there before. Undo brings it back. */
 export async function uninstall(packageName: string): Promise<{ deleted?: DeletedSummary; left: string[] }> {
-  const response = await fetch('/api/packages/uninstall', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ packageName }),
-  });
-  const body = (await response.json().catch(() => null)) as { error?: string; deleted?: DeletedSummary; errors?: { id: string; label?: string }[] } | null;
-  if (!response.ok || !body) throw new Error(body?.error ?? `HTTP ${response.status}`);
-  return { deleted: body.deleted, left: (body.errors ?? []).map(({ id, label }) => label ?? id) };
+  const { deleted, errors = [] } = await request<{ deleted?: DeletedSummary; errors?: { id: string; label?: string }[] }>('/api/packages/uninstall', 'POST', { packageName });
+  return { deleted, left: errors.map(({ id, label }) => label ?? id) };
 }

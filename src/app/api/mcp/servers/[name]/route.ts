@@ -28,10 +28,10 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
 
   try {
     const { name } = await params;
-    const { config, error } = await getServerConfigByName(name);
+    const { config, refused } = await getServerConfigByName(name);
 
-    if (error) {
-      return json({ error }, 500);
+    if (refused) {
+      return json(refused, 500);
     }
     if (!config) {
       return json(refusal('app-gone', `Server "${name}" not found`), 404);
@@ -86,7 +86,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
     if ('error' in result) {
       log.warn(`Error updating config for ${name}:`, result.error);
-      return json({ ...refusalOf(result), ...(result.errorCode ? { code: result.errorCode } : {}) }, result.statusCode ?? 400);
+      return json(refusalOf(result), result.statusCode ?? 400);
     }
     if (editor) {
       const finalName = 'transport' in result ? result.name : name;
@@ -149,7 +149,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
       case 'in-use':
         return json({ success: false, ...mcpServerInUseBody(outcome.usage, outcome.changed) }, 409);
       case 'refused':
-        return json({ success: false, ...refusalOf(outcome), code: 'MCP_SERVER_DELETE_REFUSED' }, 409);
+        return json({ success: false, ...refusalOf(outcome) }, 409);
       case 'deleted':
         log.info(`Successfully deleted config for ${name}`);
         return json({ success: true, deleted: outcome.deleted, ...(plan ? { summary: outcome.summary } : {}) }, 200);

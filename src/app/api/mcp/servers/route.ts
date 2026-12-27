@@ -78,7 +78,7 @@ async function POST_handler(request: NextRequest) {
     if ('error' in result) {
       log.warn(`Error creating config for ${config.name}:`, result.error);
       const status = result.statusCode && [403, 500].includes(result.statusCode) ? result.statusCode : 400;
-      return json({ ...refusalOf(result), ...(result.errorCode ? { code: result.errorCode } : {}) }, status);
+      return json(refusalOf(result), status);
     }
 
     // Multi-user mode (#575): the change history starts with who made it.

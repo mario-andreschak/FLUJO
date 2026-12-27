@@ -1,4 +1,5 @@
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
+import { reasonText } from '@/frontend/utils/request';
 
 jest.mock('../../helpers/allWords', () => jest.requireActual('@/frontend/i18n/messages'));
 jest.mock('@/utils/logger', () => ({
@@ -129,7 +130,7 @@ describe('plannedExecutionsService.previewSchedule', () => {
     fetchMock.mockResolvedValue(new Response('Service unavailable', { status: 503 }));
 
     await expect(plannedExecutionsService.previewSchedule({ cron: '0 9 * * *' })).resolves.toEqual({
-      valid: false, unavailable: true, error: 'FLUJO does not answer right now. Try again.\nHTTP 503', nextRuns: [],
+      valid: false, unavailable: true, error: reasonText('FLUJO does not answer right now. Try again.', 'HTTP 503'), nextRuns: [],
     });
   });
 
@@ -137,7 +138,7 @@ describe('plannedExecutionsService.previewSchedule', () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
 
     await expect(plannedExecutionsService.previewSchedule({ cron: '0 9 * * *' })).resolves.toEqual({
-      valid: false, unavailable: true, error: 'FLUJO does not answer right now. Try again.\nFailed to fetch', nextRuns: [],
+      valid: false, unavailable: true, error: reasonText('FLUJO does not answer right now. Try again.', 'Failed to fetch'), nextRuns: [],
     });
   });
 
@@ -222,7 +223,7 @@ describe('plannedExecutionsService.previewSchedule request deadline', () => {
     await expect(plannedExecutionsService.previewSchedule({ cron: '0 9 * * *' })).resolves.toEqual(
       outcome === 'success'
         ? { valid: true, nextRuns: [] }
-        : { valid: false, unavailable: true, error: 'FLUJO does not answer right now. Try again.\nFailed to fetch', nextRuns: [] },
+        : { valid: false, unavailable: true, error: reasonText('FLUJO does not answer right now. Try again.', 'Failed to fetch'), nextRuns: [] },
     );
     expect(jest.getTimerCount()).toBe(0);
 
@@ -298,7 +299,7 @@ describe.each(boundedRequests)('$name request deadline', ({ read, run }) => {
 
     expect(await run().catch((error) => error)).toEqual(read
       ? failure
-      : { success: false, error: 'FLUJO does not answer right now. Try again.\nFailed to fetch' });
+      : { success: false, error: reasonText('FLUJO does not answer right now. Try again.', 'Failed to fetch') });
     expect(jest.getTimerCount()).toBe(0);
 
     await jest.advanceTimersByTimeAsync(30_000);

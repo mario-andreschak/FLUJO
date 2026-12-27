@@ -16,7 +16,7 @@ import { checkUltrateamMember, checkUltrateamProposal, ULTRATEAM_EFFORTS, type U
 import { attachTeamToMeeting } from './meetingSink';
 import { enableUltrateamChat, loadUltrateamSettings, withOutsideFolder, withOutsideFolders } from './teamSettings';
 import { createTeamChat, resolveTeamModel } from './teamChat';
-import { UltrateamActionError } from './teamErrors';
+import { boardRefused, UltrateamActionError } from './teamErrors';
 import {
   ensureUltrateamRunning, giveSeatFreshAgent, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, stopUltrateam, withUltrateamBoard,
 } from './teamRunner';
@@ -165,7 +165,7 @@ export async function addUltrateamMember(teamId: string, input: unknown): Promis
   try {
     await onOpenBoard(teamId, async (team) => team.addMember({ id: member.name, role: 'developer', parentId: lead.name, purpose: member.instructions ?? record.goal }));
   } catch (error) {
-    throw new UltrateamActionError(`The team's board would not take ${member.name}: ${error instanceof Error ? error.message : String(error)}`, 409, 'team-not-changed');
+    throw boardRefused(`The team's board would not take ${member.name}`, error);
   }
   const updated = await mutateUltrateam(teamId, (current) => current.members.some((candidate) => candidate.name === member.name) ? undefined : {
     ...current, members: [...current.members, { ...member, childConversationId: randomUUID(), turns: 0, occupantTurns: 0 }],
@@ -249,7 +249,7 @@ export async function retireUltrateamMember(teamId: string, name: unknown): Prom
     listed = await withUltrateamBoard(teamId, (team) => team.supervisor().call('factory_workflow', { action: 'list' }));
   } catch (error) {
     await stays();
-    throw new UltrateamActionError(`${member.name} stays on the team for now: its open work could not be checked (${error instanceof Error ? error.message : String(error)}). Try again in a moment.`, 409, 'team-not-changed');
+    throw boardRefused(`${member.name} stays on the team for now, because its open work could not be checked`, error);
   }
   const open = (listed.tasks ?? []).filter((task) => task.assignee === member.name && !CLOSED_TASK.has(task.status)).map((task) => task.taskId);
   if (open.length) {
@@ -295,7 +295,7 @@ export async function addUltrateamTask(teamId: string, input: { name?: unknown; 
         verificationPolicy: { mode: 'review-only', reason: 'The person added this task; the team\'s reviewer judges the work against it.' },
       });
     } catch (error) {
-      throw new UltrateamActionError(`The task could not be added: ${error instanceof Error ? error.message : String(error)}`, 409, 'team-not-changed');
+      throw boardRefused('The task could not be added', error);
     }
   });
   await tellLead(record, `The person added a task for ${member.name}: ${problem}\nIt is on the board as a part of the team's job. Put its result together with the other parts.`);
@@ -312,14 +312,14 @@ export async function messageUltrateamLead(teamId: string, text: unknown, taskId
       recipient: lead.name, text: message, ...(about.set && about.value ? { taskId: about.value } : {}),
     }));
   } catch (error) {
-    throw new UltrateamActionError(`The message did not reach the lead: ${error instanceof Error ? error.message : String(error)}`, 409, 'team-not-changed');
+    throw boardRefused('The message did not reach the lead', error);
   }
 }
 
 async function checkedProposal(raw: Record<string, unknown>): Promise<UltrateamProposal> {
   const settings = await loadUltrateamSettings();
   const checked = checkUltrateamProposal(withOutsideFolders(raw, settings.outsideFolder), { outsideAllowed: settings.outsideAllowed });
-  if (!checked.ok) throw new UltrateamActionError(`The team was not started:\n- ${checked.errors.join('\n- ')}`, 400, 'team-not-started');
+  if (!checked.ok) throw new UltrateamActionError(`The team was not started:\n- ${checked.errors.join('\n- ')}`, 400, 'team-not-started', undefined, checked.errors.join('\n'));
   for (const member of checked.team.members) if (member.machineId) await checkMemberMachine(member.machineId);
   return checked.team;
 }

@@ -4,7 +4,7 @@ import { createLogger } from '@/utils/logger';
 import { goalAcceptance, repeatsText, type UltrateamChangeMaker, type UltrateamTaskChange, type UltrateamView } from '@/shared/types/ultrateam';
 import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { getLink } from '@/backend/services/fleet/links';
-import { UltrateamActionError } from './teamErrors';
+import { boardRefused, UltrateamActionError } from './teamErrors';
 import { commandLine } from './teamGates';
 import { liveRecord, memberWhoTakesWork } from './teamMembers';
 import { withUltrateamBoard } from './teamRunner';
@@ -80,7 +80,7 @@ export async function changeUltrateamTask(teamId: string, input: TaskChangeInput
     try {
       changed = await board.call('factory_change_task', { taskId, problem, acceptance, assignee, takenBack: input.takenBack });
     } catch (error) {
-      throw new UltrateamActionError(`The task was not changed: ${error instanceof Error ? error.message : String(error)}`, 409, 'team-not-changed');
+      throw boardRefused('The task was not changed', error);
     }
     if (taskId === ULTRATEAM_GOAL_TASK) await keepUltrateamGoal(teamId, changed.problem);
     await keepChangeMaker(teamId, changed, by).catch((error) => log.warn('Who changed a task could not be noted; the change itself counts', { teamId, taskId, error }));

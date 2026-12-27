@@ -783,7 +783,10 @@ async function lookAtOwnSecrets() {
 async function systemKeyStatusFor(protection: string, locked: boolean) {
   const status = await getSystemKeyStatus().catch(() => null);
   if (!status || (!status.available && !status.keptIn && protection !== 'os-store')) return null;
-  const problem = protection === 'os-store' && locked
-    ? await getSystemSecret().then(() => null, error => lockedBySystemKey(error).message) : null;
-  return { ...status, problem, retryAt: problem ? systemKeyRetryAt() : null };
+  const problem = protection === 'os-store' && locked ? await getSystemSecret().then(() => null, error => ({
+    problem: lockedBySystemKey(error).message,
+    problemKind: error instanceof SystemKeyError ? error.problem : 'unavailable' as const,
+    retryAt: systemKeyRetryAt(),
+  })) : null;
+  return { ...status, ...(problem ?? { problem: null, problemKind: null, retryAt: null }) };
 }

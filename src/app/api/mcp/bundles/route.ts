@@ -62,7 +62,11 @@ async function POST_handler(request: NextRequest) {
     return json({ serverName: added.serverName } satisfies McpbInstallResult, 202);
   } catch (error) {
     if (error instanceof McpbError) {
-      return failure({ ...refusal(error.code, error.message), ...(error.fields ? { fields: error.fields } : {}) }, error.status);
+      return failure({
+        ...refusal(error.code, error.message),
+        ...(error.code === 'invalid-manifest' && { detail: error.message }),
+        ...(error.fields ? { fields: error.fields } : {}),
+      }, error.status);
     }
     if (error instanceof HostAccessRequiredError) {
       return failure({ error: error.message, code: 'host-install-blocked' }, error.status);
