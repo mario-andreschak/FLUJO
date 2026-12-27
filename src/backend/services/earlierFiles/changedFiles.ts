@@ -1,7 +1,8 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import partition from 'lodash/partition';
-import { appendRawForState, projectMessages, withConversationLogEvents } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { realFolderOf } from '@/backend/services/approvals/chatPlace';
 import { onlyFoldersFor } from '@/backend/services/mcp/appUse';
 import { isInside } from '@/backend/services/mcp/internal/confinement';
@@ -60,8 +61,10 @@ async function countLines(selection: Selection, files: FileChange[]): Promise<vo
 }
 
 /** Whether the talk names changes that were not taken back. */
-const namesChanges = (chat: string) => withConversationLogEvents(chat, async events =>
-  projectMessages(events ?? []).some(({ changedFiles }) => changedFiles?.some(({ back }) => back === undefined)));
+async function namesChanges(chat: string): Promise<boolean> {
+  const state = await loadConversationState(chat);
+  return state !== undefined && shownMessages(state).some(({ changedFiles }) => changedFiles?.some(({ back }) => back === undefined));
+}
 
 /** The files that differ from how they were before the chosen calls, the newest first. */
 export async function changedFiles(selection: Selection): Promise<FileChanges> {

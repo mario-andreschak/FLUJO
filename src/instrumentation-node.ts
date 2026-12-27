@@ -42,7 +42,13 @@ async function learnStoragePermissions(): Promise<void> {
   if (learned.note) announce.warn(`Server startup: ${learned.note}`);
 }
 
+/** Libraries ask for the report about this process to learn on which Linux they are. With the names of all connections in it, FLUJO stood still for a third of a second. */
+function keepProcessReportQuick(): void {
+  Object.assign(process.report, { excludeNetwork: true });
+}
+
 export async function initializeNodeRuntime(): Promise<void> {
+  keepProcessReportQuick();
   await learnStoragePermissions();
   assertWorkerStartup();
   // Refuse startup when a configured integration was not included in this build.

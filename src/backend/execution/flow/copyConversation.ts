@@ -6,6 +6,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import { withoutWayBack } from '@/shared/utils/changedFilesInTalk';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { isConversationDeleted } from './cancellation';
+import { checkpointsForCopy } from './context/checkpointsForCopy';
 import { knownConversationSummaries } from './conversationIndex';
 import { setupForCopy } from './chatSetup/setupOfChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
@@ -103,6 +104,7 @@ async function writeCopy(
   try {
     await logShownMessages(copy, part.map(message => message.notForAll ? { ...message, outOfContext: true } : message));
     copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
+    copy.contextCheckpoints = await checkpointsForCopy(source, copy);
     await copyFolderOfChat(source.conversationId!, conversationId, source.nextSetup?.folder);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);
   } catch (error) {

@@ -25,7 +25,6 @@ import { skillSelectionsOf } from './chatSkills';
 import { chatRunOf } from './chatWork';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { getConversationStates } from './conversationStateRegistry';
-import { forgetOutdatedCopy } from './conversationStateCache';
 import { isInterruptedRun } from './interruptedRun';
 import { loadConversationState } from './loadConversationState';
 import { isWaitingForPerson } from './pendingInputs';
@@ -231,7 +230,6 @@ export async function takeFromAgent(chat: string, messageId: string): Promise<bo
  */
 async function lookForNext(chat: string): Promise<{ state: SharedState; next: WaitingMessage } | undefined> {
   if (outboxOf(chat)?.messages.length === 0) return undefined;
-  await forgetOutdatedCopy(chat);
   const state = await loadConversationState(chat, { throwOnReadError: true });
   if (!state || isConversationDeleted(chat) || (isInterruptedRun(state) && await isOwnerAlive(state.recovery!))) return undefined;
   return inOutboxLane(chat, async () => {

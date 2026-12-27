@@ -31,6 +31,7 @@ jest.mock('@/backend/services/runResources', () => ({
 
 import { buildWireContext, letRequestGoFirst, prepareNextFold, type WireContextDeps, type WireContextStep } from '@/backend/execution/flow/context/wireContext';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { foldsWritten } from '../helpers/foldsWritten';
 import { nextTurn, waitForCalls, waitUntil } from '../helpers/waitFor';
 
 const SCOPE = 'agent:full-history';
@@ -94,7 +95,7 @@ it('folds without a summary request of its own when the reply before left one re
   const state = open('ready');
   const early = chatOf(0.3);
   prepareNextFold(deps, step('ready'), [...early, say('assistant', 'Done.')]);
-  await nextTurn();
+  await foldsWritten();
   expect(generate).not.toHaveBeenCalled();
 
   generate.mockResolvedValueOnce(answer('Written ahead.'));

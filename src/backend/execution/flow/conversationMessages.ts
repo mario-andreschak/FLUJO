@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { messageText } from '@/utils/shared/edgeConditions';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { KindInChats, placesInChat, sameAtStart } from './grownChat';
 
 /** A finished message never changes in place. Only this function freezes one, always as a whole. */
 export function freezeFinishedMessage<T extends FlujoChatMessage>(message: T): T {
@@ -28,19 +29,38 @@ export function keepMessage(message: FlujoChatMessage): FlujoChatMessage {
   return Object.isFrozen(message) ? message : freezeFinishedMessage(structuredClone(message));
 }
 
-/** How many messages at the start of both are the very same. What a new message changes in a long chat comes after them. */
-export function sameAtStart(messages: readonly FlujoChatMessage[], others: readonly FlujoChatMessage[]): number {
-  let same = 0;
-  while (same < messages.length && messages[same] === others[same]) same++;
-  return same;
-}
-
 export function ensureMessageId(messages: FlujoChatMessage[], index: number): FlujoChatMessage {
   const message = messages[index];
   if (message.id) return message;
   const identified = { ...message, id: crypto.randomUUID() };
   messages[index] = identified;
   return identified;
+}
+
+/** Finds what came to a chat since `atStart` and was not noted yet. */
+export class NewMessages {
+  private seen: readonly FlujoChatMessage[];
+  private readonly atStart: readonly FlujoChatMessage[];
+  /** The ids of those at the start that were changed since, and where these begin. */
+  private changed: { from: number; ids: ReadonlySet<string> };
+  private readonly noted = new Set<string>();
+
+  constructor(atStart: readonly FlujoChatMessage[]) {
+    this.seen = this.atStart = atStart.slice();
+    this.changed = { from: atStart.length, ids: new Set() };
+  }
+
+  note(id: string): void { this.noted.add(id); }
+
+  in(messages: FlujoChatMessage[]): FlujoChatMessage[] {
+    const same = sameAtStart(messages, this.seen);
+    const from = same < this.changed.from ? sameAtStart(messages, this.atStart) : this.changed.from;
+    if (from < this.changed.from) this.changed = { from, ids: new Set(this.atStart.slice(from).map(({ id }) => id)) };
+    for (let index = same; index < messages.length; index++) ensureMessageId(messages, index);
+    const found = messages.slice(same).filter(({ id }) => !this.noted.has(id) && !this.changed.ids.has(id));
+    this.seen = messages.slice(0, found.length > 0 ? messages.indexOf(found[0], same) : messages.length);
+    return found;
+  }
 }
 
 /**
@@ -56,8 +76,8 @@ export function upsertMessageById(
   messages: FlujoChatMessage[],
   message: FlujoChatMessage
 ): FlujoChatMessage[] {
-  const idx = messages.findIndex(m => m.id === message.id);
-  if (idx >= 0) {
+  const idx = placesInChat(messages).last(message.id);
+  if (idx !== undefined) {
     messages[idx] = message;
   } else {
     messages.push(message);
@@ -68,10 +88,10 @@ export function upsertMessageById(
 /** A new list with every update in place of the message with its id, or at the end. */
 export function upsertMessagesById(messages: readonly FlujoChatMessage[], updates: readonly FlujoChatMessage[]): FlujoChatMessage[] {
   const updated = [...messages];
-  const places = new Map(messages.map((message, index) => [message.id, index]));
+  const places = placesInChat(messages), added = new Map<string, number>();
   for (const update of updates) {
-    const place = places.get(update.id) ?? updated.length;
-    places.set(update.id, place);
+    const place = places.last(update.id) ?? added.get(update.id) ?? updated.length;
+    if (place === updated.length) added.set(update.id, place);
     updated[place] = update;
   }
   return updated;
@@ -89,7 +109,10 @@ export function latestAnswer(
   messages: readonly FlujoChatMessage[],
   fits: (message: FlujoChatMessage) => unknown = () => true,
 ): FlujoChatMessage | undefined {
-  const answer = answerEndingAt(messages, messages.findLastIndex(fits));
+  return answerWithTexts(answerEndingAt(messages, messages.findLastIndex(fits)));
+}
+
+function answerWithTexts(answer: readonly FlujoChatMessage[]): FlujoChatMessage | undefined {
   if (answer.length < 2) return answer[0];
   const media = answer.flatMap(message => message.media ?? []);
   return {
@@ -114,8 +137,10 @@ export function addToolResult(messages: FlujoChatMessage[], result: FlujoChatMes
 export const wordsOfPerson = (content: string): FlujoChatMessage =>
   ({ id: randomUUID(), role: 'user', content, timestamp: Date.now(), injected: true });
 
+const answersWithMedia = new KindInChats(({ role, media }) => role === 'assistant' && Boolean(media?.length));
+
 export const latestAssistantMedia = (messages: readonly FlujoChatMessage[]) =>
-  latestAnswer(messages, ({ role, media }) => role === 'assistant' && media?.length)?.media;
+  answerWithTexts(answerEndingAt(messages, answersWithMedia.of(messages).at(-1) ?? -1))?.media;
 
 /** The last words of an AI that did not call a tool with them. */
 export const latestAssistantText = (messages: readonly FlujoChatMessage[]): string =>

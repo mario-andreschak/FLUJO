@@ -4,7 +4,7 @@ import { createLogger } from '@/utils/logger';
 import { aSave } from '@/utils/savesUnderWay';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
 import { eraOf, pieceHere, type PartOfPiece } from '@/utils/storage/lockedFiles';
-import { shortTurn } from '@/utils/shortTurn';
+import { inShortTurns } from '@/utils/shortTurn';
 import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { noteFileChanged, noteFileOfAnswer } from '@/utils/unchangedAnswer';
 import { workspaceCacheKey } from '@/utils/workspace';
@@ -64,7 +64,7 @@ const nameOf = ({ dev, ino, birthtimeNs }: BigIntStats) => `${dev}:${ino}:${birt
 /** Whether the file still is as it was when this was known. */
 const isOf = ({ name, size }: Known, seen?: BigIntStats) => name === (seen && nameOf(seen)) && size === Number(seen?.size ?? 0);
 const idsOf = ({ saved, removed }: Change) => [...saved.map(({ id }) => id), ...removed];
-const listOf = (collection: string, entries: readonly Entry[]): List => ({
+const listOf = (collection: string, entries: Iterable<Entry>): List => ({
   collection, revision: nextRevision(), entries: [...entries].sort((left, right) => left.id.localeCompare(right.id)),
 });
 
@@ -247,28 +247,32 @@ export class PersonaIndex {
       const cutOff = lines.pop();
       const { version, collections } = JSON.parse(first) as { version: unknown; collections: Record<string, unknown[]> };
       if (version !== VERSION) throw new Error('It is of another version.');
-      const entriesOf = async (collection: string, values: readonly unknown[]) => {
-        const entries: Entry[] = [];
-        for (const value of values) {
-          await shortTurn();
-          entries.push(this.records.entryOf(collection, personaId, value));
-        }
-        return entries;
+      const found = new Map<string, Map<string, Entry>>();
+      const add = (collection: string, values: readonly unknown[]) => inShortTurns(values, (value) => {
+        const entry = this.records.entryOf(collection, personaId, value);
+        found.get(collection)!.set(entry.id, entry);
+      });
+      const begin = (collection: string, all: readonly unknown[]) => {
+        found.set(collection, new Map());
+        return add(collection, all);
       };
-      for (const [collection, all] of Object.entries(collections)) known.lists.set(collection, listOf(collection, await entriesOf(collection, all)));
+      for (const [collection, all] of Object.entries(collections)) await begin(collection, all);
       for (const line of lines) {
         const said = JSON.parse(line) as Line;
         if ('all' in said) {
-          known.lists.set(said.collection, listOf(said.collection, await entriesOf(said.collection, said.all)));
+          await begin(said.collection, said.all);
           continue;
         }
         known.unsettled = said;
         for (const change of said) {
-          if (!known.lists.has(change.collection)) throw new Error('A change belongs to no list.');
-          apply(known.lists, { ...change, saved: await entriesOf(change.collection, change.saved) });
+          const entries = found.get(change.collection);
+          if (!entries) throw new Error('A change belongs to no list.');
+          change.removed.forEach((id) => entries.delete(id));
+          await add(change.collection, change.saved);
           known.changes += idsOf(change).length;
         }
       }
+      for (const [collection, entries] of found) known.lists.set(collection, listOf(collection, entries.values()));
       known.isWhole = cutOff === '';
     } catch (error) {
       log.warn('The index of a Persona cannot be used. It is made again from the records.', { personaId, error });

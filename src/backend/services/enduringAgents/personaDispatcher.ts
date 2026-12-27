@@ -163,8 +163,7 @@ import {
 } from './activityRuntime';
 import { canonicalJson } from './behaviorRevisions';
 import {
-  admitBehaviorMaintenanceRun,
-  isEligibleBehaviorMaintenanceActivity,
+  admitMissedBehaviorMaintenanceRuns,
   learnFromEndedWork,
   reconcileBehaviorMaintenanceRuns,
 } from './behaviorMaintenance';
@@ -799,7 +798,7 @@ async function listDispatchRecords(
     const collection = ENDURING_AGENT_COLLECTIONS.flowDispatches;
     const isWanted = await concerns();
     const entries = leaveOutUnreadable
-      ? readCollectionItems<unknown>(collection, (await listCollectionItemIds(collection)).filter(isWanted))
+      ? readCollectionItems<unknown>(collection, await listCollectionItemIds(collection, isWanted))
       : await listCollectionItemEntriesStrict<unknown>(collection, isWanted);
     const records: PersonaFlowDispatchRecord[] = [];
     for await (const { id, item } of entries) {
@@ -1106,7 +1105,7 @@ export class PersonaFlowDispatcher {
   async list(
     personaId?: string,
     isWanted: Parameters<typeof dispatchesWhere>[0] = () => true,
-    { leaveOutUnreadable, ...options }: { forPage?: boolean; leaveOutUnreadable?: boolean } = {},
+    { leaveOutUnreadable, ...options }: { atOnce?: boolean; leaveOutUnreadable?: boolean } = {},
   ): Promise<PersonaFlowDispatchRecord[]> {
     if (personaId !== undefined) EnduringAgentIdSchema.parse(personaId);
     const records = await listDispatchRecords(this.workspaceId, () => dispatchesWhere(
@@ -3832,10 +3831,8 @@ export class PersonaFlowDispatcher {
   }
 
   async reconcileAndDrain(options: { waitForIdle?: boolean } = {}): Promise<void> {
-    const records = await this.list();
+    const records = await this.list(undefined, ({ state }) => state !== 'settled', { atOnce: true });
     const personas = new Set<string>();
-    // The admission looks at everything the Persona did lately, so one look per Persona and Behavior revision is enough.
-    const endedWork = new Map<string, PersonaActivity>();
     for (let record of records) {
       const placed = await this.inWorkspace(() => this.withoutLostPlace(record));
       if (placed.state === 'queued' && !placed.mailboxItemId) {
@@ -3847,17 +3844,6 @@ export class PersonaFlowDispatcher {
         }
       }
       record = await this.reconcileRecord(record);
-      if (isTerminalDispatch(record.state) && record.activityId) {
-        try {
-          const sourceActivity = await this.inWorkspace(() => getPersonaActivity(record.personaId, record.activityId!));
-          const revision = `${record.personaId}/${sourceActivity?.behaviorRevisionId}`;
-          if (sourceActivity && !endedWork.has(revision) && isEligibleBehaviorMaintenanceActivity(sourceActivity, runtimeClock.now())) {
-            endedWork.set(revision, sourceActivity);
-          }
-        } catch (error) {
-          log.warn(`Failed to read the ended Activity of ${record.id}:`, error);
-        }
-      }
       if (record.state === 'completed' && record.terminalProjectionsSettledAt === undefined) {
         try {
           const maintenance = await this.ensurePostActivityMaintenance(record);
@@ -3870,16 +3856,12 @@ export class PersonaFlowDispatcher {
       }
       if (record.state === 'queued' || record.state === 'running') personas.add(record.personaId);
     }
-    for (const activity of endedWork.values()) {
-      try {
-        await this.inWorkspace(() => admitBehaviorMaintenanceRun(activity));
-      } catch (error) {
-        log.warn(`Failed to reconcile Behavior maintenance admission for ${activity.id}:`, error);
-      }
-    }
     // Reconcile queued or lease-expired Behavior diagnosis even when no source
     // dispatch remains. This is deliberately detached from source replay.
-    void this.inWorkspace(() => reconcileBehaviorMaintenanceRuns()).catch((error) => {
+    void this.inWorkspace(async () => {
+      await admitMissedBehaviorMaintenanceRuns(runtimeClock.now());
+      await reconcileBehaviorMaintenanceRuns();
+    }).catch((error) => {
       log.warn('Failed to reconcile Behavior maintenance lifecycle:', error);
     });
     const pumps = [...personas].map((personaId) => this.pump(personaId));

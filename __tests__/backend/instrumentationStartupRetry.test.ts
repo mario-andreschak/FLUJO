@@ -69,6 +69,11 @@ describe('Node instrumentation startup retry (#1642)', () => {
       .toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
   });
 
+  it('leaves the network out of the report about this process, so nobody waits for the names of all connections', async () => {
+    await initializeNodeRuntime();
+    expect(process.report.getReport()).not.toHaveProperty('header.networkInterfaces');
+  });
+
   it('tries the workspace startup again after the backend import fails once', async () => {
     backendImportFailures = 1;
     await initializeNodeRuntime();

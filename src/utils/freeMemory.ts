@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import os from 'node:os';
 import { promisify } from 'node:util';
+// eslint-disable-next-line flujo/no-node-vm -- measureMemory runs no code
+import { measureMemory } from 'node:vm';
 import { createLogger } from '@/utils/logger';
 
 const run = promisify(execFile);
@@ -41,4 +43,20 @@ export function freeMemoryBytes(): number {
 export async function measuredFreeMemoryBytes(): Promise<number> {
   await measure();
   return lastKnown();
+}
+
+const PAUSE_PER_CLEARING = 10;
+let clearsAgainFrom = 0;
+
+/**
+ * For whoever finds too little memory. What nothing needs any more counts as used until it is cleared away, and a FLUJO
+ * in which work waits for memory gives V8 no reason to do that. It runs beside everything else and answers nobody.
+ */
+export function clearUnusedMemory(): void {
+  const began = Date.now();
+  if (began < clearsAgainFrom) return;
+  clearsAgainFrom = Infinity;
+  void measureMemory({ mode: 'summary', execution: 'eager' })
+    .catch(error => { log.debug('Memory that nothing needs any more stays until V8 clears it away by itself', error); })
+    .finally(() => { clearsAgainFrom = Date.now() + PAUSE_PER_CLEARING * (Date.now() - began); });
 }

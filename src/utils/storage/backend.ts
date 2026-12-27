@@ -29,6 +29,7 @@ import { lookAtFolderToWrite } from './folderToWrite';
 import { SharedFreshChecks } from '../sharedFreshCheck';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { aSave } from '@/utils/savesUnderWay';
+import { inShortTurns } from '@/utils/shortTurn';
 
 const log = createLogger('utils/storage/backend');
 
@@ -1347,8 +1348,8 @@ export async function deleteCollection(collection: string): Promise<void> {
   for (const id of ids) tellStoredChange(collection, id);
 }
 
-/** The ids of a collection in alphabetical order, without reading the items. */
-export async function listCollectionItemIds(collection: string): Promise<string[]> {
+/** The ids of a collection in alphabetical order, without reading the items. `concerns` leaves out others. */
+export async function listCollectionItemIds(collection: string, concerns: (id: string) => boolean = () => true): Promise<string[]> {
   let entries: string[];
   try {
     entries = await fs.readdir(getCollectionDir(collection));
@@ -1359,10 +1360,13 @@ export async function listCollectionItemIds(collection: string): Promise<string[
   }
   // Only real item files: skip temp writes, corruption backups and anything
   // that isn't a .json (the .tmp.* files end in a counter, not .json).
-  return entries
-    .filter(entry => entry.endsWith('.json') && !entry.includes('.tmp.') && !entry.includes('.corrupted.'))
-    .map(entry => entry.slice(0, -'.json'.length))
-    .sort();
+  const ids: string[] = [];
+  await inShortTurns(entries, entry => {
+    if (!entry.endsWith('.json') || entry.includes('.tmp.') || entry.includes('.corrupted.')) return;
+    const id = entry.slice(0, -'.json'.length);
+    if (concerns(id)) ids.push(id);
+  });
+  return ids.sort();
 }
 
 /** Each item with its id, or `error` when it cannot be read: one bad file never hides the others. */
@@ -1405,10 +1409,10 @@ export async function listCollectionItemEntriesStrict<T>(
   concerns: (id: string) => boolean = () => true,
 ): Promise<Array<{ id: string; item: T }>> {
   const dirPath = getCollectionDir(collection);
-  const ids = await listCollectionItemIds(collection);
+  const ids = await listCollectionItemIds(collection, concerns);
   ids.forEach(assertSafeCollectionId);
   const items: Array<{ id: string; item: T }> = [];
-  for await (const read of readAhead(ids.filter(concerns), async (id) => {
+  for await (const read of readAhead(ids, async (id) => {
     const content = await readStoredText(path.join(dirPath, `${id}.json`));
     if (content.trim().length === 0) {
       throw new Error(`Authoritative collection item ${JSON.stringify(`${collection}/${id}`)} is empty.`);

@@ -24,21 +24,19 @@ export function measureToolResult(saved: string, bound: Pick<ToolResultBound, 'm
   return measureText(toolResultModelText(saved), bound);
 }
 
+export function countLines(text: string): number {
+  let lines = 1;
+  for (let end = text.indexOf('\n'); end >= 0; end = text.indexOf('\n', end + 1)) lines++;
+  return lines;
+}
+
 /** The same test for text kept exactly as given (the native broker's preserved response). */
 export function measureText(content: string, bound: Pick<ToolResultBound, 'maxBytes' | 'maxLines'>): ToolResultMeasure {
   // Byte check first (cheap) — only count lines when a line budget is active.
   const totalBytes = Buffer.byteLength(content, 'utf8');
   const overBytes = bound.maxBytes > 0 && totalBytes > bound.maxBytes;
-  let totalLines = 0;
-  let overLines = false;
-  if (bound.maxLines > 0) {
-    totalLines = 1;
-    for (let i = 0; i < content.length; i++) {
-      if (content.charCodeAt(i) === 10 /* \n */) totalLines++;
-    }
-    overLines = totalLines > bound.maxLines;
-  }
-  return { over: overBytes || overLines, totalBytes, totalLines, text: content };
+  const totalLines = bound.maxLines > 0 ? countLines(content) : 0;
+  return { over: overBytes || totalLines > bound.maxLines, totalBytes, totalLines, text: content };
 }
 
 /**
