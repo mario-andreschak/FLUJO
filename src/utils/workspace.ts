@@ -362,7 +362,6 @@ export interface WorkspaceInfo {
 }
 
 export const WORKSPACE_METADATA_FILE = '.workspace.json';
-const MAX_WORKSPACE_ROOTS = 64;
 
 export type WorkspaceMutationErrorCode =
   | 'WORKSPACE_ALREADY_EXISTS'
@@ -389,7 +388,7 @@ function normalizeWorkspaceRoots(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const roots: string[] = [];
   const seen = new Set<string>();
-  for (const entry of value.slice(0, MAX_WORKSPACE_ROOTS)) {
+  for (const entry of value) {
     if (typeof entry !== 'string') continue;
     const trimmed = entry.trim();
     if (!trimmed || trimmed.length > 4096 || !path.isAbsolute(trimmed)) continue;
