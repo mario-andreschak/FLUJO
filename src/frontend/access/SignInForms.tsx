@@ -5,10 +5,11 @@ import { Box, Stack, Typography } from '@mui/material';
 import Trans from '@/frontend/components/shared/Trans';
 import { Field, Fold, MainButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
 import { forgetWhatHasNoPerson } from '@/frontend/utils/leftBehind';
 import { reasonOf, request, RequestError } from '@/frontend/utils/request';
-
-const SET_NEW_PASSWORD = 'node bin/flujo.mjs users reset-password <name>';
+import { usersCommand } from '@/shared/usersCommand';
+import type { InstallMode } from '@/utils/paths';
 
 interface FormProps {
   /** The form stays busy until this is done. */
@@ -56,6 +57,17 @@ function SignInButton({ isBusy }: { isBusy: boolean }) {
   return <MainButton type="submit" loading={isBusy} loadingPosition="start">{t(isBusy ? 'people.signIn.busy' : 'signIn.owner.submit')}</MainButton>;
 }
 
+/** The command is another one for each kind of installation, so it stands here once FLUJO has said which one it is. */
+function NewPassword() {
+  const { value, failure } = useReading<{ installMode?: InstallMode }>('/api/accounts/session');
+  if (!value && !failure) return null;
+  return (
+    <Typography variant="body2" color="textSecondary">
+      <Trans message="people.signIn.forgotten.what" values={{ command: <code>{`${usersCommand(value?.installMode)} reset-password <name>`}</code> }} />
+    </Typography>
+  );
+}
+
 export function AccountSignIn({ onSignedIn, children }: FormProps) {
   const { t } = useI18n();
   const [name, setName] = useState('');
@@ -78,11 +90,7 @@ export function AccountSignIn({ onSignedIn, children }: FormProps) {
           {children}
         </Box>
       </Stack>
-      <Fold title={t('people.signIn.forgotten')}>
-        <Typography variant="body2" color="textSecondary">
-          <Trans message="people.signIn.forgotten.what" values={{ command: <code>{SET_NEW_PASSWORD}</code> }} />
-        </Typography>
-      </Fold>
+      <Fold title={t('people.signIn.forgotten')}><NewPassword /></Fold>
     </>
   );
 }

@@ -18,7 +18,7 @@ or key.
 3. Choose **Add the app at this address**.
 4. Wait for **Works**, open the app, and try one documentation search.
 
-The connection and a real tool listing were checked on December 27, 2026. The
+On December 27, 2026 it answered without a key and listed its three tools. The
 answers come from Microsoft's public technical documentation. Read the linked
 source before relying on an answer, because the documentation can change.
 

@@ -544,11 +544,11 @@
       },
       {
         "id": "shared-profile",
-        "question": "Did supported several-person use pass its private and team workspace browser journey on the release commit?",
-        "kind": "shipped-artifact",
+        "question": "Does a shared or team profile pass two-user isolation and an independent security review?",
+        "kind": "security-review",
         "status": "not-met",
-        "evidence": "The full qualification did not include the several-person browser journey at this commit.",
-        "source": ".github/workflows/verify-full.yml, npm run journey:multi-user"
+        "evidence": "Shared or team use was not supported by this release (#212).",
+        "source": "docs/project-status.md"
       }
     ],
     "rows": [
@@ -705,7 +705,7 @@
       },
       {
         "id": "limits-visible",
-        "text": "Current autonomous work, approval waits, restart recovery and supported several-person use are described without obsolete limits.",
+        "text": "README and project status say what this release does and what it does not do.",
         "status": "not-met",
         "checks": [
           "docs-current-behavior"

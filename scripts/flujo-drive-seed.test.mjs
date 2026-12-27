@@ -37,15 +37,15 @@ test('fills neither a folder of somebody else nor one that was filled before', a
   assert.equal(readNote(dir).seeded.size, 'much');
 });
 
-test('the documentation fixture contains one clean completed chat and no work left running', async (t) => {
+test('the documentation fixture names the chats the pictures show and leaves no work running', async (t) => {
   const dir = folder(t);
   claimDataDir(dir);
   const seeded = await fillDataDir(dir, {
     fixture: 'documentation', seed: 27, today: '2026-12-27', standIns: 'http://127.0.0.1:9',
   }, { ...process.env, FLUJO_DATA_DIR: dir }, () => {});
-  assert.deepEqual(Object.keys(seeded.chats), ['finishedChat']);
+  assert.deepEqual(Object.keys(seeded.chats).slice(0, 2), ['finishedChat', 'waitingChat']);
+  assert.ok(Object.values(seeded.chats).every((id) => typeof id === 'string'));
   assert.deepEqual(seeded.working, []);
-  assert.equal(typeof seeded.chats.finishedChat, 'string');
 });
 
 test('never takes another program on the port of the stand-ins for them, not even FLUJO, which has a list of models too', async (t) => {

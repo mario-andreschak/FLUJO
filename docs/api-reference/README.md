@@ -8,7 +8,9 @@ For external chat clients, configure an OpenAI-compatible base URL of `http://lo
 
 The source includes an opt-in [owner API bearer contract](../security/owner-access-v1.md), selected with `FLUJO_OWNER_AUTH_FILE`. In that profile, native clients send an issued opaque credential in `Authorization: Bearer <token>`: model discovery requires `openai:read`, flow execution requires `openai:execute`, and MCP access requires `mcp:access`, `control:admin` and `secrets:read`. Internal administration defaults to the control/secret requirement; there is no wildcard grant. A missing, expired or revoked credential cannot be replaced by a compatibility API key. Host/exposure, Origin, workspace unlock and worker checks remain separate.
 
-This source profile has no browser login or session lifecycle yet. Do not enable it on an existing browser-dependent installation or place an admin token in browser storage or an EventSource URL. Installed-client migration, handler coverage, ongoing stream revocation and independent security review remain open. It does not establish multi-user or public-hosting support. Record the actual source/artifact identity: an older installed release may not contain this policy.
+The owner signs in to the browser with such a credential at `/owner/login` ([browser sessions](../security/owner-browser-session-v1.md)) or pairs the first browser once ([pairing](../security/first-owner-pairing-v1.md)). Never place an admin token in browser storage or an EventSource URL.
+
+For several people, an administrator turns on sign-in instead of using an owner file. Each person then makes tokens for their own programs, and a token may do what that person may do: [Several people on one FLUJO](../guides/multi-user.md#automations-and-programs).
 
 Select a workspace explicitly with `x-flujo-workspace` or the supported `workspace` query parameter when addressing workspace-owned resources. Workspace names identify logical data partitions, not users. The installation-wide workspace management endpoint is separate. Locked workspaces must be unlocked through the owner UI before secret-dependent execution.
 

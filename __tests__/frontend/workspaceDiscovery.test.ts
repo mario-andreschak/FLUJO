@@ -117,8 +117,8 @@ describe('discoverWorkspaces (#1427)', () => {
     ['SIGN_IN_NOT_SET_UP', 'no-sign-in'],
     ['OWNER_AUTH_UNAVAILABLE', 'owner-file-unusable'],
   ])('stops at once when nobody can sign in (%s)', async (code, kind) => {
-    const request = jest.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ code }) });
-    expect(await discoverWorkspaces({ request })).toEqual({ kind });
+    const request = jest.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ code, installMode: 'container' }) });
+    expect(await discoverWorkspaces({ request })).toEqual({ kind, installMode: 'container' });
     expect(request).toHaveBeenCalledTimes(1);
   });
 

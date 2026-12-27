@@ -473,6 +473,11 @@ function judgeChecks(inputs) {
     files.lintExceptions !== null && files.lintExceptions < LINT_EXCEPTION_BASELINE.entries ? 'met' : 'not-met',
     `${files.lintExceptions === null ? 'No eslint-suppressions.json at this commit' : `${files.lintExceptions} listed exceptions in eslint-suppressions.json`}; ${LINT_EXCEPTION_BASELINE.entries} on ${LINT_EXCEPTION_BASELINE.counted}.${sourceNote}`,
     'eslint-suppressions.json, npm run lint:ratchet');
+  if (inputs.schemaVersion < 2) {
+    add('shared-profile', 'Does a shared or team profile pass two-user isolation and an independent security review?', 'security-review', 'not-met',
+      'Shared or team use was not supported by this release (#212).', 'docs/project-status.md');
+    return checks;
+  }
   const multiUserRun = evidenceCheck(inputs, 'ci-verify-full');
   const multiUserPassed = files.multiUserJourney && multiUserRun?.status === 'ok';
   add('shared-profile', 'Did supported several-person use pass its private and team workspace browser journey on the release commit?', 'shipped-artifact',
@@ -503,7 +508,7 @@ export const ACCEPTANCE = Object.freeze([
   { id: 'no-critical', text: 'No open critical regression or unresolved high-severity finding exists within a claimed supported profile.', checks: ['critical-issues', 'alerts-at-release', 'alerts-triaged'] },
   { id: 'nine-rows', text: 'All nine scorecard dimensions are explicitly reassessed at A− or above; disagreements or unmet human/operational gates keep #563 open.', rows: true },
   { id: 'preserved', text: 'Product-fit/feature/docs grades are preserved without unsupported marketing claims or hidden scope reduction.', checks: ['docs-no-unsupported-claims'] },
-  { id: 'limits-visible', text: 'Current autonomous work, approval waits, restart recovery and supported several-person use are described without obsolete limits.', checks: ['docs-current-behavior'] },
+  { id: 'limits-visible', text: 'README and project status say what this release does and what it does not do.', checks: ['docs-current-behavior'] },
 ]);
 
 /** Scope items of #578 that are not acceptance points but still need a verdict. */

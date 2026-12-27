@@ -108,6 +108,7 @@ test('a row reaches A− only when every check behind it is met', () => {
 
 test('supported several-person use is judged from the full browser qualification, not an obsolete unsupported claim', () => {
   const qualified = judge(withInputs((inputs) => {
+    inputs.schemaVersion = 2;
     inputs.files.multiUserJourney = true;
     const run = inputs.evidence.checks.find((check) => check.id === 'ci-verify-full');
     if (run) run.status = 'ok';
@@ -116,9 +117,13 @@ test('supported several-person use is judged from the full browser qualification
   assert.equal(status(qualified, 'shared-profile'), 'met');
   assert.match(detail(qualified, 'shared-profile'), /private workspaces, team roles and concurrent editing/);
 
-  const missing = judge(withInputs((inputs) => { inputs.files.multiUserJourney = false; }));
+  const missing = judge(withInputs((inputs) => { inputs.schemaVersion = 2; inputs.files.multiUserJourney = false; }));
   assert.equal(status(missing, 'shared-profile'), 'not-met');
   assert.match(detail(missing, 'shared-profile'), /did not include the several-person browser journey/);
+
+  const before = judge(withInputs((inputs) => { inputs.files.multiUserJourney = true; }));
+  assert.equal(status(before, 'shared-profile'), 'not-met');
+  assert.match(detail(before, 'shared-profile'), /was not supported by this release/);
 });
 
 test('open alerts are matched against the triage file and kept only as a result, never as a list of weaknesses', () => {

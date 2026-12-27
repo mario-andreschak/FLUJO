@@ -4,7 +4,7 @@ You get one agent for work that lasts across several chats. It keeps selected me
 
 ## Make the agent
 
-Open **Agents** in the left column, choose **New agent**, open **Other ways**, then choose **An agent with memory**.
+Open **Agents** in the left column and choose **New agent**. Under **Other ways**, choose **An agent with memory**.
 
 Give it:
 

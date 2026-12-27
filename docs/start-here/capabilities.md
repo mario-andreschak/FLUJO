@@ -50,7 +50,7 @@ Automatic work needs FLUJO to be running. When a run needs an answer, it waits. 
 
 ## Use more than one computer
 
-**Machines** links another FLUJO. You can send work there, use its AI models, agents, and apps when allowed, and copy selected setup. **Keep up to date there** sends later changes for the selected AI models, apps, agents, and settings. A one-time copy is available too. Keys and logins move only when you choose that.
+**Machines** links another FLUJO. You can send work there, use its AI models, agents, and apps when allowed, and copy selected setup. **Keep up to date there** sends later changes for the selected AI models, apps, agents without memory, and settings. Agents with memory are copied by hand, and each copy keeps its own memory. Keys and logins move only when you choose that.
 
 [Machines](../features/fleet.md)
 

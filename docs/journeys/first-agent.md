@@ -22,7 +22,7 @@ Choose the AI under **Built by**, then choose **Build it**. You can close the bo
 
 ![The current Agents page with New agent](../../githubpages/assets/screens/agents.png)
 
-You can also open **Other ways** to start empty, use a template, install a ready-made agent, import a file, or make **An agent with memory**.
+Under **Other ways** you can start empty, use a template, install a ready-made agent, import a file, or make **An agent with memory**.
 
 ## 2. Read what it will do
 

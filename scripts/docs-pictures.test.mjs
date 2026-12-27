@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import test from 'node:test';
 import path from 'node:path';
 import {
@@ -7,10 +8,17 @@ import {
 
 test('the published picture run covers every rebuilt page once', () => {
   assert.deepEqual(PICTURES.map(({ name }) => name), [
-    'chat', 'ai-models', 'apps', 'agents', 'machines', 'automations', 'settings', 'usage',
+    'chat', 'start', 'ai-models', 'apps', 'agents', 'agent-steps', 'agent-memory', 'machines', 'automations', 'settings', 'usage', 'other-programs',
   ]);
   assert.equal(new Set(PICTURES.map(({ route }) => route)).size, PICTURES.length);
   assert.equal(new Set(PICTURES.map(({ name }) => name)).size, PICTURES.length);
+});
+
+test('the website shows no page of FLUJO that this run does not take a picture of', () => {
+  assert.deepEqual(
+    readdirSync(new URL('../githubpages/assets/screens/', import.meta.url)).sort(),
+    [...PICTURES.map(({ name }) => name), 'chat-answer'].map((name) => `${name}.png`).sort(),
+  );
 });
 
 test('every page picture uses one current route and the published screen folder', () => {
@@ -54,7 +62,7 @@ test('the picture run captures the empty and answered chats and always stops its
       : '';
   };
 
-  runPictures({ runDrive, output: 'screens', verifyFiles: (files) => { verified = files; } });
+  runPictures({ runDrive, output: 'screens', today: '2026-12-27', verifyFiles: (files) => { verified = files; } });
 
   assert.deepEqual(calls[0].arguments_, ['launch', '--mode', 'start']);
   assert.deepEqual(calls[1].arguments_.slice(0, 2), ['shot', '/chat']);

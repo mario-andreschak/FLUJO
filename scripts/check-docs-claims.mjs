@@ -10,6 +10,7 @@ export const SECURITY = 'SECURITY.md';
 export const MACHINE_SYNC_CLAIM_FILES = Object.freeze([
   README,
   PROJECT_STATUS,
+  'docs/start-here/capabilities.md',
   'docs/start-here/compare.md',
   'docs/features/fleet.md',
   'src/frontend/i18n/catalogs/help.ts',
@@ -324,7 +325,7 @@ export function checkPublishedLabels(files, sources) {
         for (let part = 0; part < parts.length; part += 1) {
           const label = parts[part].trim();
           const prefix = line.slice(0, match.index).replace(/<[^>]+>/g, '');
-          const startsInstruction = part > 0 || /\b(?:open|choose|select|go to)\s+(?:the\s+)?$/i.test(prefix);
+          const startsInstruction = part > 0 || /\b(?:open|choose|select|go to|from|under|in)\s+(?:the\s+)?$/i.test(prefix);
           if (sources.screenWords.has(label) && (startsInstruction || screen)) {
             screen = label;
             continue;
@@ -460,17 +461,24 @@ export async function readPublishedSurfaceFiles(root, repositoryPaths) {
   return readFiles([...repositoryPaths].filter(isPublishedSurface), root);
 }
 
-export async function main({ root = process.cwd(), log = console.log, error = console.error } = {}) {
+export async function checkRepository(root = process.cwd()) {
   const sources = await readReferenceSources(root);
   const published = await readPublishedSurfaceFiles(root, sources.repositoryPaths);
-  const problems = [
-    ...checkDocsClaims(await readClaimFiles(root)),
-    ...checkDeletionDocs(await readDeletionDocFiles(root)),
-    ...checkUserDocReferences(await readUserDocFiles(root), sources),
-    ...checkPublishedLabels(published, sources),
-  ];
+  return {
+    surfaces: Object.keys(published).length,
+    problems: [
+      ...checkDocsClaims(await readClaimFiles(root)),
+      ...checkDeletionDocs(await readDeletionDocFiles(root)),
+      ...checkUserDocReferences(await readUserDocFiles(root), sources),
+      ...checkPublishedLabels(published, sources),
+    ],
+  };
+}
+
+export async function main({ root = process.cwd(), log = console.log, error = console.error } = {}) {
+  const { surfaces, problems } = await checkRepository(root);
   if (!problems.length) {
-    log(`Docs: current claims and ${Object.keys(published).length} published surfaces agree with their screen, app and repository contracts.`);
+    log(`Docs: current claims and ${surfaces} published surfaces agree with their screen, app and repository contracts.`);
     return 0;
   }
   error(`Docs: ${problems.length} problem(s).`);

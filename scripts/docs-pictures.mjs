@@ -9,13 +9,17 @@ const OUTPUT = path.join(ROOT, 'githubpages', 'assets', 'screens');
 
 export const PICTURES = Object.freeze([
   { name: 'chat', route: '/chat', shows: 'Message' },
+  { name: 'start', route: '/', shows: 'Invoice from Brightwater Paper' },
   { name: 'ai-models', route: '/models', shows: 'Writing AI' },
   { name: 'apps', route: '/mcp', shows: 'Microsoft Learn' },
   { name: 'agents', route: '/flows', shows: 'Website helper' },
+  { name: 'agent-steps', route: '/flows?flow=invoice-checker&mode=edit', shows: 'Compare with the order' },
+  { name: 'agent-memory', route: '/personas/workshop-planner?area=memory', shows: 'The workshop has eight places.' },
   { name: 'machines', route: '/fleet', shows: 'Machines' },
   { name: 'automations', route: '/automation/triggers', shows: 'Monday website check' },
   { name: 'settings', route: '/settings', shows: 'Settings' },
   { name: 'usage', route: '/statistics', shows: 'Usage' },
+  { name: 'other-programs', route: '/docs', shows: 'Addresses for other programs' },
 ]);
 
 export const pictureArguments = (picture, output = OUTPUT) => [
@@ -86,12 +90,14 @@ function drive(arguments_, { capture = false } = {}) {
   return capture ? result.stdout : '';
 }
 
-export function runPictures({ runDrive = drive, output = OUTPUT, verifyFiles = verifyPictureFiles } = {}) {
+export function runPictures({
+  runDrive = drive, output = OUTPUT, verifyFiles = verifyPictureFiles, today = new Date().toISOString().slice(0, 10),
+} = {}) {
   let failure;
   try {
     runDrive(['launch', '--mode', 'start']);
     runDrive(pictureArguments(PICTURES[0], output));
-    const seedOutput = runDrive(['seed', '--fixture', 'documentation', '--seed', '27', '--today', '2026-12-27'], { capture: true });
+    const seedOutput = runDrive(['seed', '--fixture', 'documentation', '--seed', '27', '--today', today], { capture: true });
     runDrive(answerPictureArguments(seededChatRoute(seedOutput), output));
     for (const picture of PICTURES.slice(1)) runDrive(pictureArguments(picture, output));
     verifyFiles(pictureFiles(output));

@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  AUDITED_FEATURES, PROJECT_STATUS, README, SECURITY, checkDeletionDocs, checkDocsClaims, checkPublishedLabels, checkUserDocReferences,
-  readClaimFiles,
+  AUDITED_FEATURES, PROJECT_STATUS, README, SECURITY, checkDeletionDocs, checkDocsClaims, checkPublishedLabels, checkRepository, checkUserDocReferences,
 } from './check-docs-claims.mjs';
 
 const readme = [
@@ -22,8 +21,10 @@ const status = [
 const good = { [README]: readme, [PROJECT_STATUS]: status, [SECURITY]: '# Security' };
 const ids = (problems) => problems.map((problem) => `${problem.file}:${problem.id}`);
 
-test('the docs of the working tree pass', async () => {
-  assert.deepEqual(checkDocsClaims(await readClaimFiles()), []);
+test('everything this repository publishes for people passes every check', async () => {
+  const { problems, surfaces } = await checkRepository();
+  assert.deepEqual(problems.map(({ detail }) => detail), []);
+  assert.ok(surfaces > 50, `only ${surfaces} pages were read`);
 });
 
 test('a minimal honest set of pages passes', () => {
@@ -144,10 +145,12 @@ test('published Markdown and website instructions use exact words from the scree
   const problems = checkPublishedLabels({
     'README.md': 'Open **Apps**, choose **Add app**.',
     'githubpages/guide.html': 'Choose <strong>Apps</strong>, then <strong>Add app at an address</strong>.',
+    'docs/start.md': 'A key from **Settings → Your keys** opens it.',
   }, references);
   assert.deepEqual(ids(problems), [
     'README.md:wrong-screen-label',
     'githubpages/guide.html:wrong-screen-label',
+    'docs/start.md:wrong-screen-label',
   ]);
   assert.match(problems[0].detail, /Apps, but that screen says "Add an app"/);
   assert.match(problems[1].detail, /Apps, but that screen says "Add the app at this address"/);

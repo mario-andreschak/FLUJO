@@ -21,8 +21,11 @@ The starting choice depends on where the work begins:
   ask** unless the program sets an approval policy. An existing chat keeps its saved
   choice. If the program asks FLUJO to fail instead of waiting, a tool that needs
   approval returns `approval_required` and does not run.
-- **From an automation:** the automation saves its own choice. A new automation
-  starts with **Don’t ask** until the person changes **When it asks you**.
+- **From an automation:** the automation saves its own choice, under **When it asks
+  you**. One made on the Automations page starts with the same choice as a new chat.
+  One made from a chat takes over the choice of that chat. One made by a program that
+  sets no choice, or saved before the choice existed, does its work without asking
+  (**Don’t ask**).
 
 Files an agent changes, overwrites, moves or deletes come back with one click, at every
 choice: FLUJO keeps how they were ([files can always come back](../architecture/earlier-files.md)).
@@ -148,8 +151,8 @@ The gate never says yes on its own.
 ## Automations and the approval inbox
 
 The form of an automation offers the same three choices as a chat, under **When it
-asks you**. A new automation starts with **Don’t ask**; an existing automation
-keeps what it has. The choice counts for an agent with memory too. The automation
+asks you**. A new automation starts with the choice of a new chat, or of the chat it
+is made from; an existing automation keeps what it has. The choice counts for an agent with memory too. The automation
 sets the gate when it creates its conversation; after that the conversation's
 saved choice decides.
 

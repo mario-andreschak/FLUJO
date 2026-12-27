@@ -50,7 +50,10 @@ test.each(['localhost', 'network', 'public'])('%s: whatever is missing, FLUJO st
   delete process.env.FLUJO_OWNER_AUTH_FILE;
   const open = await ask();
   if (mode === 'localhost') expect(open.status).toBe(200);
-  else expect([open.status, (await open.json()).code]).toEqual([503, 'SIGN_IN_NOT_SET_UP']);
+  else {
+    expect(open.status).toBe(503);
+    expect(await open.json()).toEqual({ code: 'SIGN_IN_NOT_SET_UP', installMode: 'git', error: expect.stringContaining('"npm run users -- init <name>"') });
+  }
 });
 
 test('a FLUJO that was meant for others answers only this computer, not what a server in front of it passes on', async () => {
