@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { STOP_GRACE_MS } from '../bin/server-stop.mjs';
 import { RESULT_PREFIX, VOICE_LIMITS } from './container-smoke/inside.mjs';
-import { checkContainerBase, fleetCardAnswers, fleetSealEnv, parseOptions, plainFleetProblem, readPhaseResult, summarize } from './smoke-container-image.mjs';
+import { checkContainerBase, fleetCardAnswers, fleetSealEnv, mountedFolders, parseOptions, plainFleetProblem, readPhaseResult, summarize } from './smoke-container-image.mjs';
 import { containerBaseRecord } from './verify-ci-node.mjs';
 
 test('options need an image and an absolute report path', () => {
@@ -118,4 +118,11 @@ test('a plain container passes only when its Fleet page opens and says its keys 
   assert.match(plainFleetProblem({ card, overview: overview({ protection: 'basic', problem: { code: 'KEY_SECRET_MISSING' } }) }), /does not say/);
   assert.match(plainFleetProblem({ card, overview: overview({ protection: 'basic' }, 'm_other') }), /another machine/);
   assert.match(plainFleetProblem({ error: 'fetch failed' }), /could not be read inside the container \(fetch failed\)/);
+});
+
+test('a plain container starts with the empty folders docker-compose.yml mounts', async () => {
+  const compose = await readFile(new URL('../docker-compose.yml', import.meta.url), 'utf8');
+  assert.deepEqual(mountedFolders(compose), ['/app/data', '/app/data/workspaces', '/app/data/workspaces/default-workspace/db',
+    '/app/data/workspaces/default-workspace/mcp-servers'].flatMap((folder) => ['--volume', folder]));
+  assert.throws(() => mountedFolders('services:'), /keeps no folder/);
 });
