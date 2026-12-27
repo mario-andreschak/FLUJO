@@ -1,12 +1,13 @@
+import takeWhile from 'lodash/takeWhile';
 import without from 'lodash/without';
 import { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '@mui/material';
+import { CutTextHint } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatGroupOf, hasNoChatHere, isNewFailure, isUnread } from '@/shared/types/chatPage';
 import { useChatActions, useChatStore } from '../store/react';
 import { ChatRow } from './ChatRow';
-import { CutNameHint } from './CutNameHint';
 import { groupNameOf } from './groupName';
 import { canFold, chatsOf, type GroupShows, type ListGroup } from './listEntries';
 import { layoutOf, rowsBetween, type PlacedRow } from './listLayout';
@@ -27,7 +28,7 @@ import styles from './ChatList.module.css';
 const forMouse = { heading: 32, oneLine: 32, twoLines: 52, threeLines: 71 };
 const forFingers = { heading: 36, oneLine: 44, twoLines: 58, threeLines: 77 };
 /** So much of the list is still below what is drawn when the next chats are asked for. */
-const LOAD_AHEAD = 3_000;
+const LOAD_AHEAD = 2_000;
 
 export interface ChatRowsProps {
   shown: ShownChats;
@@ -63,8 +64,8 @@ function chatAt(target: EventTarget): string | undefined {
 /** How many automations have an answer nobody has seen, also while their group is closed. */
 function NewAnswers() {
   const { tp } = useI18n();
-  const count = useChatStore(({ list, rows }) => list.order.filter(id => {
-    const row = rows.get(id)!;
+  const count = useChatStore(({ list, onTop }) => takeWhile(list.order, id => onTop.has(id)).filter(id => {
+    const row = onTop.get(id)!;
     return chatGroupOf(row) === 'automations' && isUnread(row);
   }).length);
   return count > 0 && <span className={styles.count}>· {tp('chat.list.newAnswers', count)}</span>;
@@ -262,7 +263,7 @@ export function ChatRows(props: ChatRowsProps) {
           </section>
         );
       })}
-      <CutNameHint list={list} />
+      <CutTextHint row="[data-chat]" text='[data-part="title"], [data-part="second"]' placement="right" />
     </div>
   );
 }

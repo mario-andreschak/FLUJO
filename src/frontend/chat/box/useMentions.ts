@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import groupBy from 'lodash/groupBy';
 import orderBy from 'lodash/orderBy';
-import uniqBy from 'lodash/uniqBy';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { flowService } from '@/frontend/services/flow';
@@ -145,6 +143,19 @@ function closest(typed: string, items: readonly Mentionable[]): Mentionable[] {
   return orderBy(fits, ['fit', 'isFile', 'length'], ['asc', 'desc', 'asc']).map(({ item }) => item);
 }
 
+/** Each thing once, of files all that fit and of every other kind the first few. */
+function firstOfEachKind(items: readonly Mentionable[]): Mentionable[] {
+  const seen = new Set<string>();
+  const counts: Partial<Record<Mentionable['kind'], number>> = {};
+  return items.filter(({ kind, id }) => {
+    const { [kind]: count = 0 } = counts;
+    if ((kind !== 'file' && count === shownPerKind) || seen.has(`${kind}:${id}`)) return false;
+    seen.add(`${kind}:${id}`);
+    counts[kind] = count + 1;
+    return true;
+  });
+}
+
 const nothing: { items: Mentionable[]; isSearching: boolean } = { items: [], isSearching: false };
 
 /**
@@ -172,19 +183,20 @@ export function useMentions(search: Search | undefined, { chatId, folder }: { ch
   const known = useFound(isOpen ? '' : undefined, lookForKnown);
   const found = [useFound(asked, lookForFiles), useFound(asked, lookForChats)];
 
+  const typed = query?.trim();
+  const [files, chats] = found.map(one => one?.items);
+  const named = known?.items;
+  const items = useMemo(() => {
+    if (typed === undefined) return [];
+    if (!typed) return firstOfEachKind(closest(typed, [...(named ?? []).filter(({ kind }) => kind === 'agent' || kind === 'app'), ...chats ?? []]));
+    const variables = Object.keys(globalEnvVars).map((name): Mentionable => ({
+      kind: 'variable', id: name, name, words: `\`\${global:${name}}\``,
+    }));
+    return firstOfEachKind(closest(typed, [...files ?? [], ...named ?? [], ...variables, ...chats ?? []]));
+  }, [typed, files, named, chats, globalEnvVars]);
+
   if (!search || !isOpen) return nothing;
-  const typed = query.trim();
-  const variables = Object.keys(globalEnvVars).map((name): Mentionable => ({
-    kind: 'variable', id: name, name, words: `\`\${global:${name}}\``,
-  }));
-  const [files, chats] = found.map(one => one?.items ?? []);
-  const named = known?.items ?? [];
-  const all = typed ? [...files, ...named, ...variables, ...chats] : [...named.filter(({ kind }) => kind === 'agent' || kind === 'app'), ...chats];
-  const near = closest(typed, uniqBy(all, ({ kind, id }) => `${kind}:${id}`));
   const isAsked = (one: Found | undefined) => one?.query === typed;
-  const { file = [], ...others } = groupBy(near, 'kind');
-  const shown = new Set([...file, ...Object.values(others).flatMap(ofOneKind => ofOneKind.slice(0, shownPerKind))]);
-  const items = near.filter(item => shown.has(item));
   const isSearching = !known?.isThrough || !found.every(one => isAsked(one) && one?.isThrough);
   if (typed && !items.length && !isSearching) setNoName({ ...search, folder });
   return { items, isSearching };

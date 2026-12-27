@@ -291,6 +291,56 @@ it('deletes a chat whose files cannot move yet, and moves them with a later try'
   expect(await restore('stuck', 'fine')).toEqual(['stuck', 'fine']);
 });
 
+describe('while the chats are read for the first list', () => {
+  /** The newest is known, and the disk gives no older one until the test lets it. */
+  async function onlyTheNewestIsRead(): Promise<() => void> {
+    const chats: Array<[string, Partial<SharedState>]> = [
+      ['helper', { parentConversationId: 'mine' }], ['first', {}], ['other', {}], ['mine', { ...versionOf('first'), status: 'running' }],
+    ];
+    for (const [at, [id, state]] of chats.entries()) {
+      await putChatFile(id, state);
+      await fs.utimes(PARTS(id)[0], 1_000 + at, 1_000 + at);
+    }
+    const { promise: held, resolve: letGo } = Promise.withResolvers<void>();
+    const open = fs.open.bind(fs);
+    jest.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+      if (['other', 'first', 'helper'].some(id => String(args[0]).endsWith(path.join('conversations', `${id}.json`)))) await held;
+      return open(...args);
+    });
+    expect(await live()).toEqual(['mine']);
+    return letGo;
+  }
+  const working = () => {
+    const state = chatState('mine', { ...versionOf('first'), status: 'running' });
+    server.states.getConversationStates().set('mine', state);
+    return state;
+  };
+  const removeMine = () => server.deletion.deleteConversations(['mine'], 'with-owner-rules', 'versions-and-helpers');
+
+  it('a chat is stopped and gone at once, and what belongs to it follows as it is read', async () => {
+    const letGo = await onlyTheNewestIsRead();
+    const state = working();
+    expect([...(await removeMine()).deleted]).toEqual(['mine']);
+    expect([state.isCancelled, await live()]).toEqual([true, []]);
+    letGo();
+    await waitUntil(async () => (await deleted()).length === 3);
+    await server.index.openWholeConversationIndex();
+    expect([await live(), await deleted()]).toEqual([['other'], ['first', 'helper', 'mine']]);
+    expect(await restore('mine')).toEqual(['mine']);
+    expect(await live()).toEqual(['first', 'helper', 'mine', 'other']);
+  });
+
+  it('nothing follows a chat that is back by then', async () => {
+    const letGo = await onlyTheNewestIsRead();
+    await removeMine();
+    expect(await restore('mine')).toEqual(['mine']);
+    letGo();
+    await server.index.openWholeConversationIndex();
+    await server.trash.deletedChatsMoved();
+    expect([await live(), await deleted()]).toEqual([['first', 'helper', 'mine', 'other'], []]);
+  });
+});
+
 describe('before the files of deleted chats have moved', () => {
   const MANY = Array.from({ length: 30 }, (_none, at) => `chat-${at}`);
   const removeAtOnce = (...ids: string[]) => server.deletion.deleteConversations(ids, 'with-owner-rules', 'helpers-too');

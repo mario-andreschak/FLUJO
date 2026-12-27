@@ -39,6 +39,7 @@ const NOT_IN_A_BACKUP: Readonly<Record<string, readonly StorageKey[]>> = {
   'settings of other pages': [StorageKey.AVATAR_WORLD, StorageKey.AVATAR_VOICE, StorageKey.SPOTLIGHT_SERVERS, StorageKey.REGISTRY_SETTINGS],
   'what FLUJO notes for itself': [
     StorageKey.PACKAGE_INSTALLS, StorageKey.REFUSED_KEYS, StorageKey.TELEMETRY_STATE, StorageKey.SUBSCRIPTION_AUTO_SETUP, StorageKey.MCP_INTERNAL_OVERRIDES, StorageKey.SAVED_CHATS_TIDIED,
+    StorageKey.BUILT_IN_AGENT_DELETED,
     ...Object.values(StorageKey).filter(key => key.includes('_migration_')),
   ],
 };
