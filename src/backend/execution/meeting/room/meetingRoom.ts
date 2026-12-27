@@ -109,7 +109,7 @@ async function hear(
   const { heardUpTo } = room.meetingRoom!;
   const news = await readMeetingEvents(meeting.id, { fromSeq: heardUpTo + 1 });
   const known = new Set(room.messages.map(({ id }) => id));
-  const messages = news.flatMap(event => roomMessageOf(meeting, event, room.beganBy) ?? []).filter(({ id }) => !known.has(id));
+  const messages = news.flatMap(event => roomMessageOf(meeting, event, room.author) ?? []).filter(({ id }) => !known.has(id));
   if (news.length) {
     room.messages.push(...messages);
     room.meetingRoom = { ...room.meetingRoom, heardUpTo: news.at(-1)!.seq };
@@ -153,7 +153,7 @@ export function writeRoomAnew(meeting: MeetingRecord): Promise<void> {
     const write = async (room: SharedState | undefined) => {
       if (!room?.meetingRoom || isConversationDeleted(meeting.id)) return;
       const events = (await readMeetingEvents(meeting.id)).filter(({ seq }) => seq <= room.meetingRoom!.heardUpTo);
-      await replaceConversationTranscript(room, events.flatMap(event => roomMessageOf(meeting, event, room.beganBy) ?? []));
+      await replaceConversationTranscript(room, events.flatMap(event => roomMessageOf(meeting, event, room.author) ?? []));
     };
     const live = roomOfWork(meeting.id);
     await (live ? write(live) : withConversationExecutionLock(meeting.id, async () => write(await savedRoom(meeting.id))));

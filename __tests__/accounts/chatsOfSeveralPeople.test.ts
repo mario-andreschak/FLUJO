@@ -90,8 +90,8 @@ it('says of every message and every chat which person it is from, by the name of
   const { messages, row } = await snapshot(ben, 'trip');
   const fromPeople = messages.filter(({ role }) => role === 'user').map(({ content, writtenBy }) => [content, writtenBy?.name]);
   expect(fromPeople).toEqual([['To Rome', 'Anna'], ['By train', 'Ben']]);
-  expect(row.beganBy).toEqual({ name: 'Anna' });
-  expect((await snapshot(anna, 'trip')).row.beganBy).toEqual({ name: 'Anna', isMe: true });
+  expect(row.author).toEqual({ name: 'Anna' });
+  expect((await snapshot(anna, 'trip')).row.author).toEqual({ name: 'Anna', isMe: true });
   expect(ais.asked.map(({ said }) => said).join()).not.toMatch(/Anna|Ben/);
 
   const idsIn = async (who: AccountUser, source: string) => (await call(who, LIST, 'GET', `/v1/chat/conversations/list?source=${source}`)).body.rows.map(({ id }: { id: string }) => id);
@@ -105,8 +105,8 @@ it('a branch is begun by whoever makes it, and a corrected message leaves the ch
   for (const [id, corrects] of [['soup-2', false], ['soup-b', true]] as const) {
     expect((await call(ben, FORK, 'POST', '/v1/chat/conversations/soup/fork', { chat: 'soup', body: { id, messageId, corrects } })).status).toBe(201);
   }
-  expect((await snapshot(ben, 'soup-2')).row.beganBy).toEqual({ name: 'Ben', isMe: true });
-  expect((await snapshot(ben, 'soup-b')).row.beganBy).toEqual({ name: 'Anna' });
+  expect((await snapshot(ben, 'soup-2')).row.author).toEqual({ name: 'Ben', isMe: true });
+  expect((await snapshot(ben, 'soup-b')).row.author).toEqual({ name: 'Anna' });
 });
 
 it('whoever may only read a chat may mark it as read', async () => {

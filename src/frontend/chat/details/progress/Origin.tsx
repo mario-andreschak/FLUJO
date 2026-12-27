@@ -12,10 +12,10 @@ export function Origin({ chatId }: { chatId: string }) {
   const origin = useChatStore(state => state.rows.get(chatId)?.broughtIn);
   const branchOf = useChatStore(state => state.rows.get(chatId)?.branchOf);
   const versions = useChatStore(state => state.rows.get(chatId)?.versions) ?? [];
-  const beganBy = useChatStore(state => state.rows.get(chatId)?.beganBy);
+  const author = useChatStore(state => state.rows.get(chatId)?.author);
   return (
     <>
-      {beganBy && !beganBy.isMe && <Quiet>{t('chat.list.by', { name: beganBy.name })}</Quiet>}
+      {author && !author.isMe && <Quiet>{t('chat.list.by', { name: author.name })}</Quiet>}
       {versions.length > 1 && (
         <Section title={t('chat.details.versions')}>
           <Buttons>

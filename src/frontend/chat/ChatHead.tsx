@@ -50,7 +50,7 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
   const [menuAt, setMenuAt] = useState<HTMLElement>();
   if (!row) return <header className={styles.head}><MenuButton /></header>;
 
-  const { branchOf, beganBy } = row;
+  const { branchOf, author } = row;
   const title = row.isMemoryUpkeep ? t('agentPage.kind.maintenance') : row.title;
   const can = actionsFor([row]);
   const exportTalk = async () => {
@@ -106,8 +106,8 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
           <CutText variant="inherit">{t('chat.head.branchOf', { name: branchOf.title })}</CutText>
         </QuietButton>
       )}
-      {beganBy && !beganBy.isMe && (
-        <span className={styles.where}><CutText variant="inherit">{t('chat.list.by', { name: beganBy.name })}</CutText></span>
+      {author && !author.isMe && (
+        <span className={styles.where}><CutText variant="inherit">{t('chat.list.by', { name: author.name })}</CutText></span>
       )}
       {folder && (
         <span className={styles.where} title={folder.path}>

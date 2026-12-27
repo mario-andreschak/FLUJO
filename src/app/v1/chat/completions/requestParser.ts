@@ -39,11 +39,12 @@ export class InvalidApprovalMetadataError extends Error {
  * The request's approval choice. Left out (or null) keeps the conversation's
  * saved setting; "true" or "false" (or the JSON booleans) saves that choice for
  * this run and the ones after it. Anything else is refused rather than guessed.
- * With "true", the level "matters" asks only when it matters.
+ * With "true", the level "matters" asks only when it matters, and "looks" before
+ * everything that is more than reading and searching.
  */
 export function parseRequireApproval(value: unknown, level?: unknown): RequestedApproval | undefined {
   if (value === undefined || value === null) return undefined;
-  if (value === true || value === 'true') return level === 'matters' ? level : true;
+  if (value === true || value === 'true') return level === 'matters' || level === 'looks' ? level : true;
   if (value === false || value === 'false') return false;
   throw new InvalidApprovalMetadataError();
 }

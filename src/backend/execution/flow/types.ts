@@ -1200,7 +1200,7 @@ export interface SharedState extends DebuggerStateView {
     branchOf?: import('@/shared/types/conversationSummary').BranchOf;
     versionOf?: import('@/shared/types/conversationSummary').VersionOf;
     /** The person who began this chat, where several people sign in. */
-    beganBy?: import('@/shared/types/accounts').Person;
+    author?: import('@/shared/types/accounts').Person;
     /** The setup of the next answer. Kept apart while an answer goes on with the one it started with. */
     nextSetup?: NextSetup;
     answer?: AnswerBeingWritten;
@@ -1277,6 +1277,8 @@ export interface SharedState extends DebuggerStateView {
     linkedMachine?: string;
     /** The person this run is done for, set on every entry. It goes on for the same one. */
     startedBy?: string;
+    /** The person who set this chat up on the start page. What they choose in it counts for their next new chat. */
+    begunBy?: string;
     /** Who wrote each run variable, for conditions that demand a source. */
     variableSources?: Record<string, RecordedVariableSource>;
     /** The connected tools model steps may use, from the latest decision. */

@@ -13,10 +13,12 @@ import type { Model } from '@/shared/types/model';
 import type { StorageKey } from '@/shared/types/storage';
 
 const beforeSave = jest.fn<void, [string]>();
+const mockRuns: FlowRunInput[] = [];
 
 jest.mock('flujo-factory/team', () => jest.requireActual('../ultrateam/fakeFactoryTeam'), { virtual: true });
 jest.mock('@/backend/execution/flow/runFlow', () => ({
   runFlow: async (input: FlowRunInput) => {
+    mockRuns.push(input);
     const content = `${input.meetingParticipant!.participantName} says yes.`;
     const answer = { id: `answer-${input.conversationId}`, role: 'assistant', content, timestamp: 2 } as FlujoChatMessage;
     const messages = [...(input.messages ?? []), answer] as FlujoChatMessage[];
@@ -47,6 +49,10 @@ import { MeetingEngine } from '@/backend/execution/meeting/MeetingEngine';
 import { bestOtherModel } from '@/backend/execution/meeting/anotherAI';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
+import { savedLevel } from '@/backend/execution/flow/approvalSetting';
+import { folderOfChat } from '@/backend/services/projects/chatFolder';
+import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
+import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -72,9 +78,9 @@ async function saveChat(messages: Array<Partial<FlujoChatMessage> & { id: string
 
 const savedAnswers = async () => {
   forget();
-  return (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage).map((message) => message.agentMessage!.senderName);
+  return (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage?.kind === 'opinion').map((message) => message.agentMessage!.senderName);
 };
-const queuedAnswers = () => peekSteeringMessages(CHAT).map((message) => message.agentMessage!.senderName);
+const queuedAnswers = () => peekSteeringMessages(CHAT).filter((message) => message.agentMessage!.kind === 'opinion').map((message) => message.agentMessage!.senderName);
 const isDue = async (id: string) => {
   const meeting = (await getMeeting(id))!;
   return (meeting.mirroredSeq ?? -1) < meeting.lastEventSeq;
@@ -98,6 +104,7 @@ beforeEach(async () => {
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-consult-chat-'));
   process.env.FLUJO_DATA_DIR = dataDir;
   beforeSave.mockReset();
+  mockRuns.length = 0;
   await flowService.saveFlow({
     id: 'flow-one', name: 'flow-one', edges: [],
     nodes: [{ id: 'start', type: 'start', position: { x: 0, y: 0 }, data: { type: 'start', label: 'Start', properties: {} } }],
@@ -140,6 +147,94 @@ describe('what the guests get to read', () => {
     await saveChat([{ id: 'first' }]);
     await expect(meetingEngine.createConsult({ conversationId: CHAT, upToMessageId: 'elsewhere', participants: [{ name: 'One', flowId: 'flow-one' }] }))
       .rejects.toMatchObject({ status: 400, message: expect.stringContaining('upToMessageId') });
+  });
+});
+
+describe('what the guests may do', () => {
+  const askOne = async (more: Partial<SharedState> = {}) => {
+    await saveChat([{ id: 'first' }], more);
+    const { id } = await meetingEngine.createConsult({ conversationId: CHAT, autoStart: false, participants: [{ name: 'One', flowId: 'flow-one' }] });
+    await meetingEngine.runToCompletion(id);
+    return id;
+  };
+
+  it.each([
+    ['nothing', {}, 'looks'], ['not to ask', { requireApproval: false }, 'looks'], ['to ask when it matters', savedLevel('matters', {}), 'looks'], ['to ask first', { requireApproval: true }, 'ask'],
+  ] as const)('is to look, and to ask before more, in a chat that says %s', async (_says, more, level) => {
+    await askOne(more);
+    expect(mockRuns.map(({ requireApproval }) => requireApproval)).toEqual([level]);
+  });
+
+  it('is as much as the chat allows once the opinion became a meeting', async () => {
+    const id = await askOne(savedLevel('matters', {}));
+    mockRuns.length = 0;
+    await meetingEngine.promoteConsultToMeeting(id, { autoResume: true, maxRounds: 2 });
+    await meetingEngine.runToCompletion(id);
+    expect(new Set(mockRuns.map(({ requireApproval }) => requireApproval))).toEqual(new Set(['matters']));
+  });
+
+  it('happens in the folder of the chat, also after that has another one', async () => {
+    const [shop, garden] = await Promise.all(['shop', 'garden'].map(async name => {
+      const folder = path.join(dataDir, name);
+      await fs.mkdir(folder);
+      await addProject(folder);
+      return folder;
+    }));
+    await saveChat([{ id: 'first' }]);
+    await bindChatProject(CHAT, shop, shop);
+    const { id, participants: [{ conversationId }] } = await meetingEngine.createConsult({ conversationId: CHAT, autoStart: false, participants: [{ name: 'One', flowId: 'flow-one' }] });
+    await meetingEngine.runToCompletion(id);
+    expect((await folderOfChat(conversationId))?.path).toBe(shop);
+    await bindChatProject(CHAT, garden, garden);
+    await meetingEngine.resume(id, 'And now?');
+    await waitUntil(async () => (await folderOfChat(conversationId))?.path === garden);
+    await waitUntil(async () => (await getMeeting(id))?.status === 'completed');
+  });
+});
+
+describe('what the chat says about it afterwards', () => {
+  const guests = [{ name: 'One', flowId: 'flow-one' }, { name: 'Two', flowId: 'flow-one' }];
+  const said = async () => {
+    forget();
+    return (await loadConversationState(CHAT))!.messages.slice(1).map(({ content, agentMessage }) => [agentMessage!.kind, agentMessage!.asked ?? agentMessage!.senderName, content]);
+  };
+
+  it('is the question, whom it went to, and the answers below it, once each, also when they are asked again', async () => {
+    await saveChat([{ id: 'first' }]);
+    const { id } = await meetingEngine.createConsult({ conversationId: CHAT, ask: 'Is 7 % right for tea?', autoStart: false, participants: guests });
+    await meetingEngine.runToCompletion(id);
+    const answers = guests.map(({ name }) => ['opinion', name, `[Second opinion from ${name}]\n${name} says yes.`]);
+    const before = [['asked', ['One', 'Two'], '[The person asked One, Two for a second opinion]\nIs 7 % right for tea?'], ...answers];
+    expect(await said()).toEqual(before);
+    await mirrorAnswersToOriginChat(id);
+    expect(await said()).toEqual(before);
+
+    await meetingEngine.resume(id, 'And for coffee?');
+    await waitUntil(async () => (await said()).length === 6);
+    expect((await said()).slice(3)).toEqual([['asked', ['One', 'Two'], '[The person asked One, Two for a second opinion]\nAnd for coffee?'], ...answers]);
+  });
+
+  it('is not the question again after a restart, when the person took it out of the chat', async () => {
+    await saveChat([{ id: 'first' }]);
+    const { id } = await meetingEngine.createConsult({ conversationId: CHAT, ask: 'Is 7 % right for tea?', autoStart: false, participants: guests });
+    await meetingEngine.runToCompletion(id);
+    const answers = (await said()).slice(1);
+    const chat = (await loadConversationState(CHAT))!;
+    await persistConversationState(KEY, { ...chat, messages: chat.messages.filter(({ agentMessage }) => agentMessage?.kind !== 'asked') });
+    forget();
+
+    const { seq } = await meetingEventBus.emit(id, { type: 'meeting:started', audience: 'public', openingPrompt: 'The same', eventId: `${id}:started:again` });
+    await saveMeeting({ ...(await getMeeting(id))!, lastEventSeq: seq });
+    await mirrorAnswersToOriginChat(id);
+    expect((await getMeeting(id))!.mirroredSeq).toBe(seq);
+    expect(await said()).toEqual(answers);
+  });
+
+  it('is only whom they asked when they wrote no question', async () => {
+    await saveChat([{ id: 'first' }]);
+    const { id } = await meetingEngine.createConsult({ conversationId: CHAT, autoStart: false, participants: [guests[0]] });
+    await meetingEngine.runToCompletion(id);
+    expect((await said())[0]).toEqual(['asked', ['One'], '[The person asked One for a second opinion]\n']);
   });
 });
 

@@ -385,7 +385,7 @@ async function startWith(chat: string, state: SharedState, waiting: WaitingMessa
     return false;
   }
   const message = await abortable(talkMessageOf(chat, waiting), stop);
-  const next = await chatForNextMessage(chat, state);
+  const next = await asSentBy(waiting, () => chatForNextMessage(chat, state));
   const personaId = next && memoryAgentOf(next);
   const { inboxOf } = waiting;
   if (inboxOf && inboxOf !== personaId) {

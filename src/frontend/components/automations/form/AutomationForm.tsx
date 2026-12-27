@@ -12,7 +12,7 @@ import { changesOf, inputOf, missingIn, patchOf, suggestedName, type AutomationD
 import GivenPart from './GivenPart';
 import RulesPart from './RulesPart';
 import { useMemoryAgent } from './useMemoryAgent';
-import WhatPart, { doneBy, useFirstWorker, useWorkerChoices, workerOf } from './WhatPart';
+import WhatPart, { doneBy, firstWorker, useWorkerChoices, workerOf } from './WhatPart';
 import WhenPart from './WhenPart';
 import WherePart from './WherePart';
 
@@ -24,6 +24,8 @@ export interface AutomationWork {
   /** The automation being changed or copied, as it was when the form opened. */
   source?: PlannedExecution;
   draft: AutomationDraft;
+  /** Who answers a new chat, for a new automation. */
+  usualId?: string;
   /** Holds something the person filled in and did not save. */
   isChanged?: boolean;
 }
@@ -51,7 +53,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
   const whatPart = useRef<HTMLDivElement>(null);
   const known = agents.flows ?? NO_FLOWS;
   const choices = useWorkerChoices(agents);
-  const first = useFirstWorker(choices, agents);
+  const first = firstWorker(choices, agents, work.usualId);
   const started = !work.isSaved && first && !workerOf(filledIn) ? { ...filledIn, ...doneBy(first, filledIn) } : filledIn;
   const memoryAgent = useMemoryAgent(started.personaId);
   const skill = memoryAgent.skills?.find(({ key }) => key === started.behaviorSlotKey);

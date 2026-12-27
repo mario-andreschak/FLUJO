@@ -19,6 +19,7 @@ import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { noteCorrection } from '@/backend/execution/flow/chatVersions';
+import { messageText } from '@/utils/shared/edgeConditions';
 import { bringBackFiles, changedFiles, differencesOf } from '@/backend/services/earlierFiles/changedFiles';
 import type { BroughtBackFiles, FileChange } from '@/shared/types/earlierFiles';
 import { StorageKey } from '@/shared/types/storage';

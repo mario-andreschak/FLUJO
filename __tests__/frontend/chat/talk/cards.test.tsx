@@ -17,6 +17,7 @@ import { SEND_KEYS } from '@/shared/types/fleet';
 import { HUMAN_STEP_MESSAGE_RESULT, HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
+import { showDetails } from '../../../helpers/showDetails';
 import { standInSetup, type StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
 import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
@@ -1042,18 +1043,18 @@ describe('an AI that does not answer', () => {
     await wait();
     expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
   });
-});
 
-it('says that the machine of the AI is away, and that FLUJO goes on when it is back', async () => {
-  const { server } = await openTalk(undefined, on => on.startRun('chat'));
-  server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: {
-    message: 'English', fleet: { code: 'fleet-problem', problem: 'PEER_UNREACHABLE', machineId: 'm_laptop', machineName: 'Laptop', said: 'English' },
-  } });
-  await wait();
-  expect(screen.getByText('Laptop cannot be reached right now. FLUJO goes on when it is back.')).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Show Laptop' }).getAttribute('href')).toBe('/fleet?machine=m_laptop');
-  expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
-  expect(screen.queryByText('English')).toBeNull();
+  it('says that the machine of the AI is away, and that FLUJO goes on when it is back', async () => {
+    const { server } = await openTalk(undefined, on => on.startRun('chat'));
+    server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: {
+      message: 'English', fleet: { code: 'fleet-problem', problem: 'PEER_UNREACHABLE', machineId: 'm_laptop', machineName: 'Laptop', said: 'English' },
+    } });
+    await wait();
+    expect(screen.getByText('Laptop cannot be reached right now. FLUJO goes on when it is back.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Show Laptop' }).getAttribute('href')).toBe('/fleet?machine=m_laptop');
+    expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
+    expect(screen.queryByText('English')).toBeNull();
+  });
 });
 
 describe('work that the person holds before a step', () => {

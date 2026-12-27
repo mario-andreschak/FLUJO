@@ -16,13 +16,13 @@ import type { Commands } from './useCommands';
 import { useMentions, type Mentionable } from './useMentions';
 import type { Skill } from './useSkills';
 
-const kinds: Record<Mentionable['kind'], { group: TranslationKey; icon: ReactNode }> = {
+const kinds: Record<Mentionable['kind'], { group?: TranslationKey; icon: ReactNode }> = {
   agent: { group: 'chat.box.agents', icon: <PersonOutlineRounded fontSize="small" /> },
   app: { group: 'chat.box.apps', icon: <ExtensionOutlined fontSize="small" /> },
-  tool: { group: 'chat.box.tools', icon: <BuildOutlined fontSize="small" /> },
-  resource: { group: 'chat.box.resources', icon: <DescriptionOutlined fontSize="small" /> },
-  variable: { group: 'chat.box.variables', icon: <DataObjectRounded fontSize="small" /> },
-  file: { group: 'chat.box.files', icon: <InsertDriveFileOutlined fontSize="small" /> },
+  tool: { icon: <BuildOutlined fontSize="small" /> },
+  resource: { icon: <DescriptionOutlined fontSize="small" /> },
+  variable: { icon: <DataObjectRounded fontSize="small" /> },
+  file: { icon: <InsertDriveFileOutlined fontSize="small" /> },
   chat: { group: 'chat.box.chats', icon: <ChatBubbleOutlineRounded fontSize="small" /> },
 };
 
@@ -74,15 +74,24 @@ export function useSuggestions({ search, chatId, folder, commands, skills, onCom
       pick: () => onSkill(skill, given),
     })),
   ];
+  /** The best stands first, whatever it is, so each one says what it is. */
+  const noteOf = ({ kind, note }: Mentionable) => {
+    const says = kind === 'variable' ? t('chat.box.variableHelp') : note;
+    return kind === 'file' ? says : [t(`chat.box.kind.${kind}`), says].filter(Boolean).join(' · ');
+  };
   const namesFor = (given: Search): Option[] => {
     const typed = given.query.trim().toLocaleLowerCase();
+    const groupOf = (kind: Mentionable['kind']) => {
+      const { group } = kinds[kind];
+      return typed || !group ? undefined : t(group);
+    };
     const isSentence = /\s/.test(given.query);
     const named = items.map((item): Option => ({
       id: `${item.kind}:${item.id}`,
       name: item.name,
-      note: item.kind === 'variable' ? t('chat.box.variableHelp') : item.note,
+      note: noteOf(item),
       icon: kinds[item.kind].icon,
-      group: t(kinds[item.kind].group),
+      group: groupOf(item.kind),
       isGuess: isSentence && !item.name.toLocaleLowerCase().startsWith(typed),
       pick: () => onMention(item, given),
     }));
@@ -91,7 +100,7 @@ export function useSuggestions({ search, chatId, folder, commands, skills, onCom
       id: 'folder',
       name: t('chat.box.folderForFiles'),
       icon: kinds.file.icon,
-      group: t('chat.box.files'),
+      ...(typed ? {} : { group: t('chat.box.files') }),
       isGuess: isSentence,
       pick: onChooseFolder,
     }];

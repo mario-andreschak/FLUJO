@@ -380,7 +380,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(root === id ? {} : parent ? { parentConversationId: parent } : { shownAs: root }),
       ...(isVersion(id) ? { versions: versionsIn(id) } : {}),
       ...(branchOf ? { branchOf } : {}),
-      ...(chat.beganBy && me ? { beganBy: { name: chat.beganBy.name, ...(chat.beganBy.id === me ? { isMe: true as const } : {}) } } : {}),
+      ...(chat.author && me ? { author: { name: chat.author.name, ...(chat.author.id === me ? { isMe: true as const } : {}) } } : {}),
       ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
       ...(chat.isMemoryUpkeep ? { isMemoryUpkeep: true } : {}),
       ...(chat.isTry ? { isTry: true } : {}),

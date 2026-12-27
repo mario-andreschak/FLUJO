@@ -422,6 +422,8 @@ function armRetentionSweep(): void {
     // Now too: FLUJO may never be open at a full hour, and after an update there can be a year of old days to add up.
     void makeRoomAndAddUpUsage();
     const tidyChats = () => sweepEveryWorkspace('saved chat', async () => {
+      const { noteWhoWasHere } = await import('@/backend/execution/flow/chatSetup/lastChoices');
+      await noteWhoWasHere();
       const { tidySavedChats } = await import('@/backend/execution/flow/savedChatUpkeep');
       return tidySavedChats();
     });

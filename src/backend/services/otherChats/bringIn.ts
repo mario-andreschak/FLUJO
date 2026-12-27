@@ -3,9 +3,11 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { v5 as uuidv5 } from 'uuid';
+import { savedLevel } from '@/backend/execution/flow/approvalSetting';
 import { emptyChat } from '@/backend/execution/flow/chatSetup/createChat';
 import { prepareSetup } from '@/backend/execution/flow/chatSetup/prepareSetup';
-import { nameOfAi, standardAnswerer } from '@/backend/execution/flow/chatSetup/setupOfChat';
+import { lastChoices } from '@/backend/execution/flow/chatSetup/lastChoices';
+import { nameOfAi, usualAnswerer } from '@/backend/execution/flow/chatSetup/newChat';
 import type { SetupFields } from '@/backend/execution/flow/chatSetup/types';
 import { isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { isDiskFull } from '@/utils/transientFileRetry';
@@ -79,17 +81,18 @@ export async function copiesLookup(taken?: ReadonlySet<string>): Promise<(source
   };
 }
 
-/** An AI of the same maker answers next, where one is connected. */
+/** An AI of the same maker answers next, where one is connected. Until there is any, nobody does. */
 async function setupFor(app: OtherApp, chat: string, empty: SharedState): Promise<Partial<SetupFields>> {
   const models = await modelService.loadModels();
   const ai = MAKERS[app].map(maker => standInModel(models.filter(({ provider }) => provider === maker))).find(Boolean);
-  const answerers = [ai && { kind: 'ai' as const, id: ai.id, name: nameOfAi(ai) }, await standardAnswerer('ai', models)];
+  const answerers = [ai && { kind: 'ai' as const, id: ai.id, name: nameOfAi(ai) }, await usualAnswerer()];
+  const { level = 'matters' } = await lastChoices();
   for (const answerer of answerers) {
     if (!answerer) continue;
-    try { return await prepareSetup(chat, empty, { answerer, apps: [], level: 'matters' }); }
+    try { return await prepareSetup(chat, empty, { answerer, apps: [], level }); }
     catch (error) { log.warn('Somebody else answers in a chat of another app', { answerer: answerer.name, error }); }
   }
-  return {};
+  return savedLevel(level, {});
 }
 
 /** The folders of chats as FLUJO knows them. Many chats have the same one. */

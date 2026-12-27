@@ -80,7 +80,7 @@ export interface ConversationSummary {
   broughtIn?: BroughtIn;
   branchOf?: BranchOf;
   versionOf?: VersionOf;
-  beganBy?: Person;
+  author?: Person;
   /** The person it was at work for last, in a FLUJO with several people. */
   startedBy?: string;
 }

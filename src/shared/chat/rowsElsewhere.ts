@@ -31,7 +31,10 @@ export function rowsElsewhere(matters: Iterable<Matter>): Map<string, Conversati
     const { chat: id, machine, askedAt, answeredAt, seenAt, isTry } = matter;
     if (!(machine || matter.kind === 'missing') || rows.has(id) || (answeredAt !== undefined && machine?.knownAt === undefined)) continue;
     const isRun = matter.source === 'automation';
-    const row = { id, title: chatNameOf(matter), flowId: null, createdAt: askedAt, ...(isRun ? { source: 'schedule' as const } : {}), ...(machine ? { machine: machine.name } : {}), ...(isTry ? { isTry } : {}) };
+    const row = {
+      id, title: chatNameOf(matter), flowId: null, createdAt: askedAt, ...(isRun ? { source: 'schedule' as const } : {}),
+      ...(machine ? { machine: machine.name } : {}), ...(isTry ? { isTry } : {}),
+    };
     rows.set(id, machine && answeredAt !== undefined ? { ...row, updatedAt: answeredAt, elsewhere: { ...machine, isAnswered: true } } : {
       ...row, updatedAt: askedAt, ...(machine ? { elsewhere: machine } : {}), waitingSince: askedAt, ...(seenAt === undefined ? {} : { seenAt }), ...askedBy(matter),
     });

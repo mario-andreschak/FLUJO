@@ -941,26 +941,6 @@ describe('what a person allowed for good', () => {
   });
 });
 
-describe('a call that was cut off', () => {
-  const app = (tool: string, more: Partial<ToolAction> = {}): ToolAction => ({ kind: 'app', app: 'mail', tool, args: {}, ...more });
-  it.each<[string, ToolAction, boolean]>([
-    ['a message', app('send_mail'), true],
-    ['a payment', app('pay_invoice'), true],
-    ['a change in a service', app('update_ticket'), true],
-    ['a look into a service', app('get_ticket', { readOnly: true }), false],
-    ['git push', command('git add . && git commit -m x && git push'), true],
-    ['a letter from the terminal', command('sendmail anna@example.com < letter.txt'), true],
-    ['a build', command('npm run build'), false],
-    ['a file outside the folder', command('rm -rf /tmp/old'), false],
-    ['a program nobody knows', command('./tidy-up --all'), false],
-    ['a click on a page', { kind: 'browser', app: 'browser', tool: 'browser_click', args: {} }, true],
-    ['a written file', { kind: 'files', app: 'files', tool: 'write_file', args: { path: 'a.txt' } }, false],
-    ['a tool of FLUJO', { kind: 'own', tool: 'start_subflow_x', args: {} }, false],
-  ])('%s: does a second time reach somebody else?', async (_, action, expected) => {
-    expect(await reachesOthers(action, linux)).toBe(expected);
-  });
-});
-
 describe('what FLUJO cannot bring back', () => {
   const asked = async (action: ToolAction, given: KnownPermission[] = [], level: ApprovalLevel = 'matters') =>
     (await needsApproval(level, action, linux, given)).question;
@@ -1016,5 +996,54 @@ describe('the files a call can change', () => {
   test('a program can change more than it names, in the folder it runs in', async () => {
     expect(await touched('npm run build')).toMatchObject({ isOpenEnded: true, folders: ['/home/anna/shop', '/home/anna/shop'] });
     expect((await touched('cd ../other && node build.js')).folders).toContain('/home/anna/other');
+  });
+});
+
+describe('whoever is asked for an opinion', () => {
+  const asked = async (action: ToolAction, level: ApprovalLevel = 'looks', given: KnownPermission[] = []) => (await needsApproval(level, action, linux, given)).question?.reason;
+
+  test.each<[ToolAction]>([
+    [command('git log --oneline -20')], [command('grep -rn "TODO" src | head')], [files('read_file', { path: 'src/checkout.ts' })],
+    [files('search', { path: '.', pattern: 'tax' })], [browse('https://example.com')], [app('list_orders', { readOnly: true })],
+    [{ kind: 'own', tool: 'todo', args: {} }], [{ kind: 'flujo', app: 'flujo', tool: 'list_flows', args: {} }],
+  ])('looks around without a question: %j', async (action) => {
+    expect(await asked(action)).toBeUndefined();
+  });
+
+  test.each<[ToolAction]>([
+    [command('rm notes.txt')], [command('echo x > notes.txt')], [command('npm run build')], [command('node build.js')], [command('git commit -am done')],
+    [files('delete', { path: 'notes.txt' })], [files('write_file', { path: 'notes.txt' })], [files('create_directory', { path: 'new' })],
+  ])('asks before everything else, also in the folder of the chat: %j', async (action) => {
+    expect(await asked(action, 'matters')).toBeUndefined();
+    expect(await asked(action)).toBe('looks');
+  });
+
+  test('is asked for what matters with the reason why it matters', async () => {
+    expect(await asked(files('delete', { path: '/srv/a.txt' }))).toBe('delete');
+    expect(await asked(app('send_email'))).toBe('appSend');
+  });
+
+  test('may do for good what the person allowed for good', async () => {
+    expect(await asked(files('write_file', { path: 'notes.txt' }), 'looks', [{ reason: 'looks' }])).toBeUndefined();
+  });
+});
+
+describe('a call that was cut off', () => {
+  const app = (tool: string, more: Partial<ToolAction> = {}): ToolAction => ({ kind: 'app', app: 'mail', tool, args: {}, ...more });
+  it.each<[string, ToolAction, boolean]>([
+    ['a message', app('send_mail'), true],
+    ['a payment', app('pay_invoice'), true],
+    ['a change in a service', app('update_ticket'), true],
+    ['a look into a service', app('get_ticket', { readOnly: true }), false],
+    ['git push', command('git add . && git commit -m x && git push'), true],
+    ['a letter from the terminal', command('sendmail anna@example.com < letter.txt'), true],
+    ['a build', command('npm run build'), false],
+    ['a file outside the folder', command('rm -rf /tmp/old'), false],
+    ['a program nobody knows', command('./tidy-up --all'), false],
+    ['a click on a page', { kind: 'browser', app: 'browser', tool: 'browser_click', args: {} }, true],
+    ['a written file', { kind: 'files', app: 'files', tool: 'write_file', args: { path: 'a.txt' } }, false],
+    ['a tool of FLUJO', { kind: 'own', tool: 'start_subflow_x', args: {} }, false],
+  ])('%s: does a second time reach somebody else?', async (_, action, expected) => {
+    expect(await reachesOthers(action, linux)).toBe(expected);
   });
 });

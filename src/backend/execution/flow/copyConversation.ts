@@ -57,18 +57,18 @@ async function nextName({ title, branchOf }: Readonly<SharedState>): Promise<str
   return `${name} ${number}`;
 }
 
-type Origin = Pick<SharedState, 'title' | 'firstWordsTitle' | 'branchOf' | 'versionOf' | 'isTry' | 'beganBy'>;
+type Origin = Pick<SharedState, 'title' | 'firstWordsTitle' | 'branchOf' | 'versionOf' | 'isTry' | 'author'>;
 
 async function originOf(source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { title, corrects, again }: Copy): Promise<Origin> {
   const chat = source.conversationId!;
   if (corrects) {
-    const { title: sameTitle, firstWordsTitle, branchOf, versionOf, isTry, beganBy } = source;
-    return { title: sameTitle, firstWordsTitle, branchOf, isTry, beganBy, versionOf: { first: versionOf?.first ?? chat, chat, replaces: corrects, ...(again ? { again } : {}) } };
+    const { title: sameTitle, firstWordsTitle, branchOf, versionOf, isTry, author } = source;
+    return { title: sameTitle, firstWordsTitle, branchOf, isTry, author, versionOf: { first: versionOf?.first ?? chat, chat, replaces: corrects, ...(again ? { again } : {}) } };
   }
   const name = title ?? await nextName(source);
   const upTo = part.at(-1)?.id;
-  const beganBy = await personOf();
-  return { title: name, ...(beganBy ? { beganBy } : {}), ...(title ? {} : { firstWordsTitle: name }), ...(upTo ? { branchOf: { chat, title: source.title, upTo } } : {}) };
+  const author = await personOf();
+  return { title: name, ...(author ? { author } : {}), ...(title ? {} : { firstWordsTitle: name }), ...(upTo ? { branchOf: { chat, title: source.title, upTo } } : {}) };
 }
 
 /** Copies `part` of what a chat shows into a new chat. The copy exists once its last file is written. */
@@ -89,7 +89,7 @@ async function writeCopy(
   const copy: SharedState = {
     conversationId,
     ...origin,
-    ...setupForCopy(source, conversationId),
+    ...await setupForCopy(source, conversationId),
     trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
     messages: [],
     status: 'completed',

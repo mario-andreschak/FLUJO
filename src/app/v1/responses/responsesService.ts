@@ -16,7 +16,7 @@ import { ResponsesStreamBuilder, type ResponsesStreamOptions } from '@/shared/op
 import { createResponseContext, ResponsesRequestError, type ResponseObject } from '@/shared/openaiResponses/wire';
 import { CONVERSATION_ID_HEADER, processChatCompletion } from '../chat/completions/chatCompletionService';
 import { beginExternalChatTurn, isExternalChatRequest, type ExternalChatTurn } from '../chat/completions/externalChatContinuity';
-import type { ChatCompletionRequest, ParsedChatCompletionRequest } from '../chat/completions/requestParser';
+import { parseRequireApproval, type ChatCompletionRequest, type ParsedChatCompletionRequest } from '../chat/completions/requestParser';
 import { askTakenUp, continuedTurn, fleetAgentCaller, fleetRunUsage, followNumbered, runFleetAgent, type FleetAnswer } from './fleetAgent';
 import {
   answeredText,
@@ -281,7 +281,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
         chat: translated.chat as ChatCompletionRequest,
         peerId: fleetPeer,
         ingress,
-        requireApproval: metadata.requireApproval === 'true' ? (metadata.approvalLevel === 'matters' ? 'matters' : true) : metadata.requireApproval === 'false' ? false : undefined,
+        requireApproval: metadata.requireApproval === 'true' || metadata.requireApproval === 'false' ? parseRequireApproval(metadata.requireApproval, metadata.approvalLevel) : undefined,
         ...(conversationId ? { conversationId } : {}),
         ...(waiting ? { waiting } : {}),
         approvals: translated.approvalResponses,

@@ -7,6 +7,8 @@ import type {
   ChatListQuery, ChatMarks, ChatPageStreamRequest, ChatPageWord, ChatSetup, MatterAnswer, SendMessage, SharedPageWord, StopChat,
 } from '@/shared/types/chatPage';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
+import type { SetupServices } from '@/frontend/chat/setup/services';
+import { newChatOf } from '../../__tests__/frontend/chat/setup/standInServices';
 import { StandInNetwork, StandInServer } from '../../__tests__/frontend/chat/standInServer';
 import { installation, type Installation } from './installation';
 
@@ -31,6 +33,17 @@ function findFiles(query: string, response: ServerResponse) {
   response.end(`${JSON.stringify({ items, more: false, done: true })}\n`);
 }
 
+/** What a new chat begins with there, by the rule the tests of the page go by. */
+const newChatIn = (others: Installation) => {
+  const all = async <Answer,>(address: keyof Installation) => await others[address](undefined) as Answer;
+  return newChatOf({
+    ais: () => all('GET /api/model'),
+    agents: () => all('GET /api/flow'),
+    agentsWithMemory: () => all('GET /v1/personas'),
+    projects: async () => (await all<{ projects: Awaited<ReturnType<SetupServices['projects']>> }>('GET /api/projects')).projects,
+  });
+};
+
 /** A page as long as the chat page asks for when it does not say how long. */
 const PAGE = 60;
 
@@ -42,6 +55,7 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
   const meeting = '/v1/meetings/([^/]+)';
   const statusOf = { asking: 'running', resting: 'paused', answered: 'completed', failed: 'error' };
   return [
+    on('POST', '/v1/chat/new-chat', async ({ body }) => newChatIn(others)(await body())),
     on('GET', `${chats}/list`, ({ query }) => api.list({ ...query, limit: PAGE })),
     on('GET', `${chats}/search`, ({ query: { q, ...query } }) => api.searchChats({ ...query, q, limit: PAGE })),
     on('GET', `${chats}/filters`, () => api.filterChoices()),

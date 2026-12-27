@@ -6,7 +6,10 @@ import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/
 import type { ChatGptSignInNow, ChatGptSignInWay } from '@/shared/types/model/chatGptSignIn';
 import type { LocalAiCapability } from '@/shared/types/model/localAis';
 import type { SetupComputer } from '@/frontend/chat/setup/connecting';
+import { answererOfAi, NOBODY } from '@/frontend/chat/setup/answerers';
+import { folderAt, folderOf, isSamePath, projectOf } from '@/frontend/chat/setup/folders';
 import type { SetupServices } from '@/frontend/chat/setup/services';
+import type { NewChat } from '@/shared/types/chatPage';
 
 const model = (id: string, displayName: string, more: Partial<Model> = {}): Model =>
   ({ id, name: id, displayName, ApiKey: '', ...more });
@@ -74,8 +77,43 @@ export const localAisNow = (more: Partial<LocalAiCapability> = {}): LocalAiCapab
   ...more,
 });
 
+type NewChatParts = Pick<SetupServices, 'ais' | 'agents' | 'agentsWithMemory' | 'projects'>;
+
+/** What FLUJO says a new chat begins with there. The real one is `setupOfNewChat`. */
+export const newChatOf = ({ ais, agents, agentsWithMemory, projects }: NewChatParts, { last = {}, needsAgent = false }: {
+  last?: Partial<NewChat>;
+  needsAgent?: boolean;
+} = {}): SetupServices['newChat'] => async (chosen = {}) => {
+  const wanted = chosen.answerer ?? last.answerer;
+  const isIt = ({ id }: { id: string }) => id === wanted?.id;
+  const answerer = async (): Promise<NewChat['answerer']> => {
+    if (wanted?.kind === 'agent' || wanted?.kind === 'memory') {
+      const same = (await (wanted.kind === 'agent' ? agents() : agentsWithMemory())).find(isIt);
+      if (same) return { ...wanted, name: same.name };
+    }
+    if (needsAgent) {
+      const [first] = await agents();
+      return first ? { kind: 'agent', id: first.id, name: first.name } : NOBODY;
+    }
+    const connected = await ais();
+    const ai = connected.find(isIt) ?? connected.at(0);
+    return ai ? answererOfAi(ai) : NOBODY;
+  };
+  const folder = async (): Promise<NewChat['folder']> => {
+    const at = 'folder' in chosen ? chosen.folder : last.folder;
+    const known = at ? await projects() : [];
+    const project = at && projectOf(known, at.path);
+    if (!project && 'folder' in chosen && known.some(({ gitFailed }) => gitFailed)) throw new Error('Git cannot tell');
+    if (!project) return undefined;
+    const copy = project.git?.worktrees.find(({ path, main }) => !main && isSamePath(path, at.path));
+    return copy ? folderAt(project, copy) : folderOf(project);
+  };
+  const [who, where] = await Promise.all([answerer(), folder()]);
+  return { answerer: who, ...(where ? { folder: where } : {}), level: last.level ?? 'matters', ...(last.meeting ? { meeting: last.meeting } : {}) };
+};
+
 /** An installation that is made up. `isNew` has no AI yet, only sign-ins on the computer. */
-export function standInServices({ isNew }: { isNew: boolean }): SetupServices {
+export function standInServices({ isNew }: { isNew: boolean }): Omit<SetupServices, 'newChat'> {
   const ais: Model[] = isNew ? [] : [claude, chatgpt, local];
   const connected = (ai: Model) => {
     if (!ais.includes(ai)) ais.push(ai);
@@ -126,6 +164,7 @@ export function standInServices({ isNew }: { isNew: boolean }): SetupServices {
       files: [],
     }),
     saveAsAgent: async (_creationId, name) => ({ id: 'agent-new', name }),
+    forgetLastAnswerer: async () => undefined,
     keysHaveNoPassword: async () => false,
     subscriptions: async () => found,
     isSignedIn: async provider => provider !== 'codex',

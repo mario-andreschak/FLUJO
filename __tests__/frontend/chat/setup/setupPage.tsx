@@ -4,24 +4,29 @@ import { SetupServicesContext, type SetupServices } from '@/frontend/chat/setup/
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import type { NewChat } from '@/shared/types/chatPage';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
-import { standInServices } from './standInServices';
+import { newChatOf, standInServices } from './standInServices';
 
 /** A dialog is in the way until it has closed, and with many tests at once that takes longer than the second these waits have. */
 configure({ asyncUtilTimeout: 30_000 });
 jest.setTimeout(60_000);
 
 /** A part of the page that sets up chats, with a server that keeps the agreement and an installation that is made up. */
-export async function showPart(part: ReactNode, { server = new StandInServer(), device = new StandInDevice(), isNew = false, services = {}, prepare }: {
+export async function showPart(part: ReactNode, { server = new StandInServer(), device = new StandInDevice(), isNew = false, needsAgent = false, last, services = {}, prepare }: {
   server?: StandInServer;
   device?: StandInDevice;
   isNew?: boolean;
+  needsAgent?: boolean;
+  /** What this person chose last. */
+  last?: Partial<NewChat>;
   services?: Partial<SetupServices>;
   prepare?: (network: StandInNetwork) => void;
 } = {}) {
   installChangeStream();
-  const installation = { ...standInServices({ isNew }), ...services };
+  const parts = { ...standInServices({ isNew }), ...services };
+  const installation: SetupServices = { newChat: newChatOf(parts, { last, needsAgent }), ...parts };
   const network = new StandInNetwork(server);
   prepare?.(network);
   let store!: ChatStore;

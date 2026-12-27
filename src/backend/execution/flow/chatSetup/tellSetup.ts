@@ -51,6 +51,9 @@ async function withSetup(conversationId: string, act: typeof tell, atWork?: Save
 /** The setup of a chat changed, in what is saved or in the `chat` that is at work. Windows that show the chat hear of it, or see it when they open it again. */
 export const tellSetup = (conversationId: string, atWork?: SavedChat): Promise<void> => withSetup(conversationId, tell, atWork);
 
+/** Something changed that is part of the setup of every chat. */
+export const tellShownSetups = () => Promise.all(executionEventBus.followedChats().map(id => tellSetup(id)));
+
 /** While a window shows a chat, it hears when something of its setup is deleted, renamed or brought back. */
 export function watchSetup(conversationId: string): () => void {
   const { watched } = news();

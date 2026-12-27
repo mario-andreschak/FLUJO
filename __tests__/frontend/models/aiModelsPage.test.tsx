@@ -155,6 +155,7 @@ it('marks the AI that really answers new chats, and lets the one at the top take
   choose('Use for new chats');
   await waitFor(() => expect(page.changeModel).toHaveBeenCalledWith('Claude', { before: 'Claude' }));
   await waitFor(() => expect(answering()).toEqual(['Claude']));
+  expect(page.services.forgetLastAnswerer).toHaveBeenCalled();
 });
 
 it('says that an AI without apps does not answer new chats, and does not offer it', async () => {

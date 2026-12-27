@@ -13,6 +13,7 @@ import { usePagesAhead } from '@/frontend/hooks/usePagesAhead';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
 import { CHAT_PAGES, chatAddress, chatOfAddress, isChatPage, listOfLink, newsOfLink } from '@/frontend/utils/chatAddresses';
+import { ChatKeys } from './ChatKeys';
 import { ChatColumn, useChatsThatNeedYou, useListView, type ListView } from './list';
 import { ChatStoreProvider, useChatStore } from './store/react';
 import { Undos } from './Undos';
@@ -105,6 +106,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
       below={below}
       column={<ChatColumn view={view} people={people} openedChat={entryToMark} addressOf={addressOf} onOpen={open} />}
     >
+      <ChatKeys view={view} isStart={isChatPage(pathname) && openedChat === undefined} onNewChat={open} />
       <ColumnForGuide text={view.text} setText={view.setText} />
       {children}
     </AppFrame>

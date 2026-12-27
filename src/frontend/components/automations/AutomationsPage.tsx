@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { Alert, Box, Stack } from '@mui/material';
 import { v4 as uuid } from 'uuid';
 import { Failed } from '@/frontend/chat/setup/Failed';
+import { useSetupServices } from '@/frontend/chat/setup/services';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
@@ -11,6 +12,7 @@ import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { EmptyState, MainButton, PageHead, QuietButton, Reason, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { whenText } from '@/frontend/utils/automationText';
@@ -66,6 +68,8 @@ export default function AutomationsPage() {
     setResumed(undefined);
     setNewId(uuid());
   });
+  const { newChat } = useSetupServices();
+  const { value: usual } = useReading(isAdding && !sourceId ? newId : null, () => newChat());
   const find = (id: string | undefined) => entries?.find(({ execution }) => execution.id === id)?.execution;
   const workOf = (): AutomationWork | undefined => {
     if (editId) {
@@ -77,8 +81,8 @@ export default function AutomationsPage() {
     if (resumed && !resumed.isSaved) return resumed;
     const source = find(sourceId);
     if (sourceId && !source) return undefined;
-    const draft = source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : newDraft();
-    return { id: newId, isSaved: false, source, draft };
+    if (source) return { id: newId, isSaved: false, source, draft: copyOf(source, t('automations.page.copyName', { name: source.name })) };
+    return usual && { id: newId, isSaved: false, draft: newDraft(usual), usualId: usual.answerer?.id };
   };
   const work = workOf();
   const whenOf = useCallback((id: string) => {

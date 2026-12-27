@@ -361,9 +361,8 @@ the words away, so nobody else gets them.
 
 Beside text, names and files a draft keeps the skills chosen for the next message,
 with their names, and, for a new chat, what the person chose of who answers, folder
-and level. Only what was chosen is kept: a new chat begins with the last choice of
-this device, which `box/` remembers, and somebody who is not there any more is
-replaced by the first AI.
+and level. Only what was chosen is kept; what a new chat begins with comes from the
+server.
 
 "Try it" beside the steps of an agent has a box of its own for the new chat, one per
 agent, and changes nothing a next new chat begins with: `triedAgent` names the agent,
@@ -414,14 +413,19 @@ in the same lane as the messages of this chat, and counts from the next message.
 A setup without `answerer.version` is answered by the newest version of the
 agent, so "Use it" takes the version away.
 
-A new chat starts with who answered last, the last folder and the last level, as
-this device remembers them. They stand there at once and are checked behind it,
-also in a draft: the name is refreshed, and an answerer that is gone is replaced
-by the best connected AI. A check counts only for exactly what it was asked for, so
-a branch chosen meanwhile is checked anew. A folder is gone only when Git could be
-read and does not name it. The folder is the project itself and never the separate
-copy an earlier chat worked in. A device that remembers no level takes that of the
-newest own chat, else "Ask when it matters".
+A new chat starts with what `POST /v1/chat/new-chat` answers (`setupOfNewChat` in
+`backend/execution/flow/chatSetup/newChat.ts`): who answers, the folder and the level
+this person chose last in a chat they began here. Chats of others, chats that were
+brought in, automations and agents never count, and "Don't ask" is only there for
+somebody who chose it. What the person chooses on Start is sent along and comes back
+checked: the name is refreshed, and an answerer that is gone is replaced. A folder is
+gone only when Git could be read and does not name it, and is the project itself, never
+the separate copy an earlier chat worked in. Until the answer is there the box says it
+looks; nothing is guessed and corrected later.
+
+`setup.atLeast` says how often this computer asks at least. `levelThatCounts` is what
+the button shows. When the rule changes, the windows that show a chat hear of it
+(`tellShownSetups`), and a new chat reads again (the topic `permissions`).
 
 What the setup reads (`useReading`) is asked for until there is an answer, with the
 pauses of the store. "Could not be read" and "there is none" are never the same:

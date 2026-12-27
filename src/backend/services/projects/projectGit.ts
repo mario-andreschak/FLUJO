@@ -356,6 +356,12 @@ export async function removeProjectWorktree(dir: string, worktreePath: string): 
  * Whether `candidate` is the checkout of `project` or one of its worktrees.
  * Only lists worktrees (no status), so it stays cheap on large repositories.
  */
+/** Whether Git can tell the separate copies of a project now. One without Git has none. */
+export async function canTellCopies(project: string): Promise<boolean> {
+  const hasGit = await fs.access(path.join(project, '.git')).then(() => true, () => false);
+  return !hasGit || git(project).raw(['worktree', 'list', '--porcelain']).then(() => true, () => false);
+}
+
 export async function isProjectCheckout(project: string, candidate: string): Promise<boolean> {
   if (sameFilesystemPath(project, candidate)) return true;
   try {

@@ -32,7 +32,7 @@ afterEach(() => startAccessWatch(undefined));
 function talkOfTwo() {
   const server = new StandInServer();
   server.addChat({
-    id: 'trip', title: 'Trip', beganBy: { name: 'Anna' },
+    id: 'trip', title: 'Trip', author: { name: 'Anna' },
     messages: [
       { id: 't1', role: 'user', content: 'To Rome', timestamp: 10, writtenBy: ANNA },
       { id: 't2', role: 'user', content: 'By train', timestamp: 20, writtenBy: BEN },

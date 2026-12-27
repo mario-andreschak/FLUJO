@@ -76,7 +76,7 @@ const isOver = async (id: string, restarted: MeetingEngine) => {
   await waitUntil(() => !restarted.isRunning(id));
   return (await getMeeting(id))!.status;
 };
-const answersInTheChat = async () => (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage).map((message) => String(message.content));
+const answersInTheChat = async () => (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage?.kind === 'opinion').map((message) => String(message.content));
 
 /** Changes what the conversation of the guest held when the power went. */
 async function savedBefore(id: string, change: (state: SharedState) => void): Promise<void> {

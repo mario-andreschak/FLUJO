@@ -92,6 +92,12 @@
   background: var(--raised);
 }
 
+/** A question to another AI stands inside of a turn, between two answers. */
+.asked {
+  margin-top: 20px;
+  margin-bottom: 20px;
+}
+
 .said > .body {
   border: 1px solid var(--line);
   background: none;
@@ -146,6 +152,10 @@
   color: var(--text);
   font-size: 14px;
   font-weight: 620;
+}
+
+.mine > .speaker {
+  text-align: end;
 }
 
 .mine > .remark {

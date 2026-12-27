@@ -19,10 +19,11 @@ import type { FlowRunResult } from '../runFlowContract';
 import { answerInProgress } from '../runsHere';
 import { releaseWaitingSubflows } from '../subflowHumanWait';
 import type { SharedState } from '../types';
+import { rememberChangeOf } from './lastChoices';
 import { orNone } from './options';
 import { newestCopy, prepareSetup, type PrepareOptions } from './prepareSetup';
 import { changeSetupOfRoom } from './setupOfRoom';
-import { asNextAnswerFinds, followsSavedAgent, memoryAgentOf, savedAgentInstead, setupFieldsOf, setupOfChat, writeSetupFields } from './setupOfChat';
+import { asNextAnswerFinds, followsSavedAgent, hasNobody, memoryAgentOf, savedAgentInstead, setupFieldsOf, setupOfChat, writeSetupFields } from './setupOfChat';
 import { tellSetup } from './tellSetup';
 import { ChatSetupError, memoryAgentIsDeleted, type NextSetup, type SetupFields } from './types';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
@@ -135,7 +136,10 @@ const oneByOne = <T>(conversationId: string, change: () => Promise<T>): Promise<
 export function changeSetupOfChat(
   conversationId: string,
   change: (now: ChatSetup) => ChatSetup,
-  options: PrepareOptions = {},
+  { byPerson = false, ...options }: PrepareOptions & {
+    /** The person at work chose this, so their next new chat may begin like that. */
+    byPerson?: boolean;
+  } = {},
 ): Promise<SharedState> {
   return oneByOne(conversationId, async () => {
     const chat = await loadConversationState(conversationId, { throwOnReadError: true });
@@ -154,6 +158,9 @@ export function changeSetupOfChat(
       fields: await prepareSetup(conversationId, asNextAnswerFinds(chat), wanted, options),
       ...(folder === undefined ? {} : { folder }),
     });
+    if (byPerson) {
+      await rememberChangeOf(chat, now, wanted).catch(error => log.warn('The next new chat begins without this choice', error));
+    }
     await goOnAsChanged(conversationId);
     await tellSetup(conversationId);
     return changed;
@@ -286,10 +293,11 @@ async function goOnAsChanged(conversationId: string): Promise<void> {
 /**
  * Before a message is given to whoever answers next. An agent with memory gets its messages in another way than
  * everybody else, so a change to or from one waits for the answer that goes on. What that answer asked the person is
- * over, as with every new message. All other changes are taken when the next answer starts.
+ * over, as with every new message. All other changes are taken when the next answer starts. A chat without anybody gets
+ * who usually answers.
  */
 export async function chatForNextMessage(conversationId: string, loaded: SharedState | undefined): Promise<SharedState | undefined> {
-  let chat = loaded;
+  let chat = loaded && !loaded.nextSetup && hasNobody(loaded) ? await changeSetupOfChat(conversationId, now => now) : loaded;
   const staysOnItsWay = (next: SharedState) => next.nextSetup?.fields.personaTargetId === memoryAgentOf(next);
   while (chat?.nextSetup && answerInProgress(conversationId) && !staysOnItsWay(chat)) {
     const { endWaitsForNewMessage } = await import('@/backend/services/pendingInputs/openMatters');

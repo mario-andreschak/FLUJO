@@ -173,6 +173,17 @@
   color: var(--text-2);
 }
 
+/* Who should answer, in a chat that has nobody. */
+.question:not(:empty) {
+  width: 100%;
+  max-width: 768px;
+  max-height: 75%;
+  flex: none;
+  margin: 0 auto;
+  padding: 0 24px 12px;
+  overflow-y: auto;
+}
+
 .notice:not(:empty) {
   width: 100%;
   max-width: 808px;

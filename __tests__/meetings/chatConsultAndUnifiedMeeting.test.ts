@@ -209,8 +209,8 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
 
     // Passive injection into Talk transcript without triggering a new host turn
     const updatedTalk = await loadConversationState(talkConvId);
-    expect(updatedTalk?.messages).toHaveLength(3);
-    const injected = updatedTalk!.messages[2];
+    expect(updatedTalk?.messages).toHaveLength(4);
+    const injected = updatedTalk!.messages[3];
     expect(injected.agentMessage?.senderName).toBe('Critic');
     expect(String(injected.content)).toContain('[Second opinion from Critic]');
 

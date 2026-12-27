@@ -3,6 +3,7 @@ import { chatsOf } from './listEntries';
 import type { ListLayout, PlacedRow } from './listLayout';
 import type { RowAction } from './rowActions';
 import type { Choosing } from './useChoosing';
+import { isShortcut } from '@/frontend/utils/keyboard';
 
 interface Options {
   layout: ListLayout;
@@ -94,7 +95,7 @@ export function useRowKeys(options: Options) {
       takes(() => above === undefined ? options.openRow(row.id, false) : moveTo(layout.byId.get(above)));
     } else if (event.key === ' ' && target.matches('[data-row]') && !row.helper && row.all === undefined) {
       takes(() => choosing.toggle(chatsOf(row)));
-    } else if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey)) {
+    } else if (isShortcut(event.nativeEvent, 'a')) {
       takes(options.onChooseAll);
     } else if (event.key === 'Escape' && choosing.isChoosing) {
       takes(choosing.end);

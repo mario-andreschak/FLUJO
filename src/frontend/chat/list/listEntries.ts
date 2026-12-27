@@ -65,7 +65,7 @@ function dayGroups(startOfToday: number): (row: ConversationListItem) => ListGro
 
 function whoseOrSource(row: ConversationListItem): NonNullable<ChatListQuery['source']> {
   const source = sourceOf(row);
-  return source === 'chat' && row.beganBy ? row.beganBy.isMe ? 'me' : 'others' : source;
+  return source === 'chat' && row.author ? row.author.isMe ? 'me' : 'others' : source;
 }
 
 function namedGroups(kind: Exclude<GroupBy, 'day'>): (row: ConversationListItem) => ListGroup {

@@ -521,6 +521,8 @@ export interface WorkspaceInfo {
   activeProject?: string;
   /** What the person may do here. Left out where nobody signs in with an own account. */
   may?: readonly WorkspaceRight[];
+  /** Who can give a right, by name. */
+  admins?: readonly string[];
   /** Whose it is. Left out where nobody signs in with an own account, and while it is nobody's. */
   owner?: WorkspaceOwnerName;
 }

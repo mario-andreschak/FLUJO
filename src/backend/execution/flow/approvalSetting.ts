@@ -1,7 +1,6 @@
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
-import { stricterLevel } from '@/backend/services/approvals/needsApproval';
-import type { ApprovalLevel, RequestedApproval } from '@/shared/types/approval';
+import { stricterLevel, type ApprovalLevel, type RequestedApproval } from '@/shared/types/approval';
 import type { SharedState } from './types';
 import { getConversationStates } from './conversationStateRegistry';
 import { workspaceCacheKey } from '@/utils/workspace';
@@ -20,23 +19,26 @@ const globalForSaves = globalThis as typeof globalThis & { __flujoApprovalSettin
 const savesInFlight: Map<string, number> = globalForSaves.__flujoApprovalSettingSaves
   ?? (globalForSaves.__flujoApprovalSettingSaves = new Map());
 
-type SavedLevel = Pick<SharedState, 'requireApproval' | 'chosen'>;
+type SavedLevel = Pick<SharedState, 'requireApproval' | 'chosen' | 'broughtIn'>;
 
-/** The level of a chat. `requireApproval` alone means "asks before everything"; a chat without it never asks. */
-export const approvalLevelOf = ({ requireApproval, chosen }: SavedLevel): ApprovalLevel =>
-  requireApproval === true ? chosen?.level ?? 'ask' : 'never';
+/**
+ * The level of a chat. `requireApproval` alone means "asks before everything". A chat of an older FLUJO that says nothing
+ * never asks; one that was brought in from another app says nothing about it either, and asks when it matters.
+ */
+export const approvalLevelOf = ({ requireApproval, chosen, broughtIn }: SavedLevel): ApprovalLevel =>
+  requireApproval === undefined && broughtIn ? 'matters' : requireApproval === true ? chosen?.level ?? 'ask' : 'never';
 
 /** How a chat keeps its level: outside programs go on reading and writing `requireApproval`. */
 export function savedLevel(level: ApprovalLevel, { chosen }: Pick<SharedState, 'chosen'>): Required<Pick<SharedState, 'requireApproval'>> & Pick<SharedState, 'chosen'> {
   const { level: _before, ...others } = chosen ?? {};
-  const kept = level === 'matters' ? { ...others, level } : others;
+  const kept = level === 'matters' || level === 'looks' ? { ...others, level } : others;
   return { requireApproval: level !== 'never', chosen: Object.keys(kept).length > 0 ? kept : undefined };
 }
 
-/** What a request or a caller asks for. Yes keeps "asks when it matters" where a person chose it. */
+/** What a request or a caller asks for. A yes keeps when a chat asks already. */
 export function requestedLevel(requested: RequestedApproval, now: ApprovalLevel = 'never'): ApprovalLevel {
   if (typeof requested === 'string') return requested;
-  return !requested ? 'never' : now === 'matters' ? now : 'ask';
+  return !requested ? 'never' : now === 'never' ? 'ask' : now;
 }
 
 /** The level the next batch of this conversation uses. `fallback` when no run of it is in memory. */

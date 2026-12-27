@@ -355,6 +355,13 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/{app,frontend}/**/*.{ts,tsx}'],
+    ignores: ['src/frontend/utils/keyboard.ts'],
+    rules: {
+      'flujo/letter-keys-through-helper': 'error',
+    },
+  },
+  {
     files: ['src/{app,frontend}/**/*.tsx'],
     ignores: ['src/frontend/components/ui/MenuHeading.tsx'],
     rules: {

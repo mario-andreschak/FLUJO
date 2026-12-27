@@ -15,6 +15,7 @@ import { chatAbove } from './participantTargets';
 import { modelService } from '@/backend/services/model';
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
 import { FLEET_UNREACHABLE_STATUS, type FleetRunInfo } from '@/shared/fleetModels';
+import type { ApprovalLevel } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ExecutionEvent, UsageTotals } from '@/shared/types/execution/events';
 import type { ModelMediaPart } from '@/shared/types/model/media';
@@ -244,8 +245,9 @@ export async function runModelParticipantTurn(params: {
   executionAuthority: FlowExecutionAuthority;
   abortSignal: AbortSignal;
   onReachable: Reachable;
+  level: ApprovalLevel;
 }): Promise<ParticipantTurnOutcome> {
-  const { meeting, participant, round, turnId, buildMessages, contextMessageId, executionAuthority, abortSignal, onReachable } = params;
+  const { meeting, participant, round, turnId, buildMessages, contextMessageId, executionAuthority, abortSignal, onReachable, level } = params;
   const models = await modelService.loadModels();
   if (!models.some((model) => model.id === participant.modelId)) {
     if (participant.a2a) {
@@ -281,7 +283,7 @@ export async function runModelParticipantTurn(params: {
     mode: 'conversation',
     ...turnToRun(before, turnMessages, startNodeId),
     flujo: true,
-    requireApproval: false,
+    requireApproval: level,
     // The turn waits for the answer, as it does for a question of the participant.
     approvalConversationId: participant.conversationId,
     debug: false,

@@ -69,7 +69,7 @@ function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[]
     ...(row.elsewhere ? [{ kind: row.elsewhere.isAnswered ? 'answered' : 'elsewhere', machine: row.elsewhere } as const] : []),
     ...(state ? [state] : []),
     ...(row.team?.total ? [{ kind: 'team', team: row.team } as const] : []),
-    ...(row.beganBy && !row.beganBy.isMe ? [{ kind: 'by', name: row.beganBy.name } as const] : []),
+    ...(row.author && !row.author.isMe ? [{ kind: 'by', name: row.author.name } as const] : []),
     ...(row.from ? [{ kind: 'from', name: row.from } as const] : []),
     ...(worthSaying.archived && row.archivedAt !== undefined ? [{ kind: 'archived' } as const] : []),
     ...(worthSaying.folder && row.folder ? [{ kind: 'folder', name: row.folder.name } as const] : []),

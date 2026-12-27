@@ -290,7 +290,6 @@ class FlowService {
     }
   }
 
-
   /** What a list shows of every agent. */
   async listAgents(): Promise<AgentRow[]> {
     return answerOf(await fetch('/api/flow/list'));

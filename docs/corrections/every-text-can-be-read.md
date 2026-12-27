@@ -17,4 +17,4 @@ A new page belongs into the list of addresses in the check. When a text does not
 fit, give it room to wrap or say it with fewer words.
 
 Verified by:
-- `e2e/features/every-text-fits.spec.ts`
+- `e2e/features/every-text-fits.spec.ts`, which the full check runs on every screen
