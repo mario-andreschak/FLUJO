@@ -105,7 +105,11 @@ try {
         const inspected = spawnSync('docker', ['inspect', id], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
         assert.equal(inspected.status, 0);
         const [record] = JSON.parse(inspected.stdout);
-        if (record.Image === image && record.State.Running && record.Config.Cmd[0] === 'scan') activeId = record.Id;
+        if (record.Image !== image || !record.State.Running || record.Config.Cmd[0] !== 'scan') continue;
+        // The scan stands still, so that it cannot end before the disconnect below.
+        const paused = spawnSync('docker', ['pause', id], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
+        assert.equal(paused.status, 0, paused.stderr);
+        activeId = record.Id;
       }
     }
     assert.ok(activeId, 'Observe actual route scanner before disconnect');
@@ -114,8 +118,8 @@ try {
     assert.equal((await concurrent.json()).review.status, 'unavailable');
   } finally {
     controller.abort();
-    assert.equal((await cancellable).aborted, true);
   }
+  assert.equal((await cancellable).aborted, true);
   const cleanupDeadline = Date.now() + 30_000;
   while (Date.now() < cleanupDeadline) {
     const listing = spawnSync('docker', ['ps', '--all', '--no-trunc', '--filter', `id=${activeId}`, '--format', '{{.ID}}'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
