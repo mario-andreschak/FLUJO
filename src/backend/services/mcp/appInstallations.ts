@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import { goesOnLater, LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
+import { getSchedulerService } from '@/backend/services/scheduler';
 import { uploadPath } from '@/backend/services/uploads';
 import type { MCPServerConfig, MCPServerSource, MCPStdioConfig } from '@/shared/types/mcp';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
@@ -257,7 +258,7 @@ async function moveNewApps(job: Installation, folder: string): Promise<void> {
 
 interface RuntimeDrains {
   names: string[];
-  release: () => void;
+  release: () => Promise<void>;
 }
 
 async function untilNoneRuns(
@@ -266,9 +267,15 @@ async function untilNoneRuns(
   onDraining: () => Promise<void>,
 ): Promise<RuntimeDrains> {
   const drains = new Map<string, () => void>();
-  const release = () => {
+  const restedApps = new Set<string>();
+  const resumeTriggers: Array<() => Promise<void>> = [];
+  let released = false;
+  const release = async () => {
+    if (released) return;
+    released = true;
     for (const end of drains.values()) end();
     drains.clear();
+    await Promise.all(resumeTriggers.splice(0).map(resume => resume()));
   };
   let handedOff = false;
   let announced = false;
@@ -276,6 +283,11 @@ async function untilNoneRuns(
     for (;;) {
       const apps = await appsInside(area);
       signal.throwIfAborted();
+      const newlyResting = apps.map(({ name }) => name).filter(name => !restedApps.has(name));
+      if (newlyResting.length > 0) {
+        resumeTriggers.push(await getSchedulerService().restEventTriggersForApps(newlyResting));
+        for (const name of newlyResting) restedApps.add(name);
+      }
       for (const { name } of apps) {
         if (!drains.has(name)) drains.set(name, beginRuntimeDrain(name));
       }
@@ -299,7 +311,7 @@ async function untilNoneRuns(
       if (ended.some(({ success }) => !success)) await delay(LOOK_AGAIN_MS, undefined, { signal });
     }
   } finally {
-    if (!handedOff) release();
+    if (!handedOff) await release();
   }
 }
 
@@ -339,11 +351,11 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
   const rest = (area: string) => { letGo(); letGo = letAppsRest(area); };
   if (job.changing) rest(job.changing);
   const drainingApps = new Set<string>();
-  let endDrains = () => {};
+  let endDrains = async () => {};
   const keepDraining = ({ names, release }: RuntimeDrains) => {
     for (const name of names) drainingApps.add(name);
     const before = endDrains;
-    endDrains = () => { release(); before(); };
+    endDrains = async () => { await release(); await before(); };
   };
   try {
     return await (async () => {
@@ -455,8 +467,11 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
   await report({ step: undefined, changing: undefined, state: isInstalled ? 'finished' : job.state });
     })();
   } finally {
-    endDrains();
-    letGo();
+    try {
+      await endDrains();
+    } finally {
+      letGo();
+    }
   }
 }
 

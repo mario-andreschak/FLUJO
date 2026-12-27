@@ -1,8 +1,9 @@
 import { StorageKey } from '@/shared/types/storage';
+import { stableStringify } from '@/backend/services/sharedItems/kinds';
 import type { FlujoPackage } from '@/shared/types/package/package';
 import { loadItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace } from '@/utils/workspace';
-import type { InstallPackageInput, PackageInstallsFile } from './installPackage';
+import type { InstallPackageInput, PackageInstallRecord, PackageInstallsFile } from './installPackage';
 import { withFilePackageNameAllocation } from './packageOperations';
 
 const readRecords = () => loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
@@ -67,6 +68,13 @@ function nameOfItsOwn(
 export async function versionHere(name: string): Promise<{ installedVersion?: string }> {
   const records = await readRecords();
   return Object.hasOwn(records, name) ? { installedVersion: records[name].version } : {};
+}
+
+/** True only when another installation replaced the deleted package record. */
+export async function packageWasInstalledAgain(deleted: PackageInstallRecord): Promise<boolean> {
+  const records = await readRecords();
+  return Object.hasOwn(records, deleted.packageName)
+    && stableStringify(records[deleted.packageName]) !== stableStringify(deleted);
 }
 
 /** What the file holds, or what one held that was installed earlier. */

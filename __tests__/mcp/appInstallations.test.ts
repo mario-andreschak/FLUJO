@@ -15,6 +15,7 @@ import { pauseInstallations, resumeInterruptedInstallations } from '@/backend/se
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { retiringServerConfig } from '@/backend/services/mcp/retiringServers';
 import { deleteMcpServerAndMoveUses } from '@/backend/services/mcp/serverDeletion';
+import { SchedulerService } from '@/backend/services/scheduler';
 import { clearExpiredTrash, deleteTrashItemForGood, readTrashItems, TRASH_RETENTION_MS } from '@/backend/services/trash';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
@@ -195,6 +196,47 @@ it('drains the current App work while later requests, sockets and tool leases wa
   }
 
   expect(await tools()).toEqual(['second']);
+}, 90_000);
+
+it('updates an App used by an armed event trigger, then arms the trigger on the new version', async () => {
+  await installed();
+  const previousScheduler = global.__flujo_scheduler;
+  const scheduler = new SchedulerService();
+  global.__flujo_scheduler = scheduler;
+  let executionId: string | undefined;
+  let updated = false;
+  try {
+    const created = await scheduler.create({
+      name: 'New notes',
+      enabled: true,
+      flowId: 'flow-1',
+      prompt: 'Read new notes',
+      trigger: { type: 'mcp-event', serverName: 'notes', eventName: 'note.created', secret: '' },
+    });
+    expect(created.error).toBeUndefined();
+    executionId = created.execution!.id;
+    const triggerPin = `trigger:${executionId}`;
+    await waitUntil(() => getLifecycleDiagnostics().some(({ server, pins }) => server === 'notes' && pins.includes(triggerPin)));
+    await publish('second');
+
+    expect(await start('update')).toBe(202);
+    updated = await waitUntil(async () => {
+      const current = await installation();
+      return current === undefined || !isInstalling(current);
+    }, {
+      timeoutMs: 10_000,
+      waitingFor: 'the App update to finish while its event trigger is armed',
+    }).then(() => true, () => false);
+
+    expect(updated).toBe(true);
+    await waitUntil(() => getLifecycleDiagnostics().some(({ server, pins }) => server === 'notes' && pins.includes(triggerPin)));
+    expect(await tools()).toEqual(['second']);
+  } finally {
+    if (!updated) await pauseInstallations();
+    if (executionId) await scheduler.delete(executionId);
+    await scheduler.setPaused(true);
+    global.__flujo_scheduler = previousScheduler;
+  }
 }, 90_000);
 
 it('updates a running app and has it on again', async () => {

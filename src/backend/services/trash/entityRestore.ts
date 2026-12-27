@@ -7,7 +7,7 @@ import { modelService } from '@/backend/services/model';
 import type { DeletedModel } from '@/backend/services/model/catalogAdmission';
 import { restoreInstalledPackage, restoreInstalledPackageInTurn, type DeletedPackage } from '@/backend/services/packages/installPackage';
 import { withPackageOperation } from '@/backend/services/packages/packageOperations';
-import { versionHere } from '@/backend/services/packages/packageFromFile';
+import { packageWasInstalledAgain } from '@/backend/services/packages/packageFromFile';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import type { ClearedStarts } from '@/backend/services/scheduler/startLine';
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
@@ -85,7 +85,7 @@ export async function restoreDeletedEntity(id: string): Promise<TrashEntry | nul
   if (root?.kind !== 'package') return restoreDeletedEntityInTurn(id);
   const record = root.payload as DeletedPackage;
   return withPackageOperation(record.packageName, async () => {
-    const skipPackage = (await versionHere(record.packageName)).installedVersion !== undefined;
+    const skipPackage = await packageWasInstalledAgain(record);
     return restoreDeletedEntityInTurn(id, { packageTurn: true, skipPackage });
   });
 }

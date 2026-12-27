@@ -1,10 +1,11 @@
 import { putInTrash } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
+import { StorageKey } from '@/shared/types/storage';
 
 const store = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
-  loadItem: async (_key: string, fallback: unknown) => fallback,
+  loadItem: async (key: string, fallback: unknown) => store.has(key) ? structuredClone(store.get(key)) : fallback,
 }));
 const mockRecordChange = jest.fn(async (_editor: unknown, _change: unknown) => undefined);
 jest.mock('@/backend/services/sharedItems/guard', () => ({
@@ -33,9 +34,6 @@ jest.mock('@/backend/services/packages/installPackage', () => ({
 jest.mock('@/backend/services/packages/packageOperations', () => ({
   withPackageOperation: (name: string, task: () => Promise<unknown>) => withPackageOperationMock(name, task),
 }));
-jest.mock('@/backend/services/packages/packageFromFile', () => ({
-  versionHere: async () => ({}),
-}));
 jest.mock('@/backend/services/scheduler', () => ({}));
 jest.mock('@/backend/services/ticket', () => ({}));
 
@@ -50,6 +48,25 @@ beforeEach(() => {
 });
 
 const deletedFlow = () => putInTrash({ kind: 'flow', itemId: 'old-id', label: 'Digest', payload: { id: 'old-id', nodes: [] } });
+const packageRecord = () => ({
+  packageName: 'helpers',
+  version: '1.0.0',
+  installedAt: '2026-12-27T00:00:00.000Z',
+  summary: {},
+  entities: { flows: { old: 'old' }, models: {}, servers: [], plannedExecutions: [] },
+});
+const deletedPackage = async () => {
+  const record = packageRecord();
+  const parent = await putInTrash({ kind: 'package', itemId: 'helpers', label: 'Helpers', payload: record });
+  await putInTrash({
+    kind: 'flow',
+    itemId: 'old',
+    label: 'Old helper',
+    payload: { id: 'old', name: 'Old helper', nodes: [], edges: [] },
+    parentId: parent.id,
+  });
+  return { parent, record };
+};
 
 it('notes who brought a shared thing back, under the id it has now', async () => {
   await restoreDeletedEntity((await deletedFlow()).id);
@@ -66,21 +83,7 @@ it('brings the thing back also when the note could not be written', async () => 
 });
 
 it('holds the package turn from its first restored member through its final ledger record', async () => {
-  const record = {
-    packageName: 'helpers',
-    version: '1.0.0',
-    installedAt: '2026-12-27T00:00:00.000Z',
-    summary: {},
-    entities: { flows: { old: 'old' }, models: {}, servers: [], plannedExecutions: [] },
-  };
-  const parent = await putInTrash({ kind: 'package', itemId: 'helpers', label: 'Helpers', payload: record });
-  await putInTrash({
-    kind: 'flow',
-    itemId: 'old',
-    label: 'Old helper',
-    payload: { id: 'old', name: 'Old helper', nodes: [], edges: [] },
-    parentId: parent.id,
-  });
+  const { parent, record } = await deletedPackage();
   let releaseMember!: () => void;
   let noteMember!: () => void;
   const memberMayFinish = new Promise<void>(resolve => { releaseMember = resolve; });
@@ -102,4 +105,26 @@ it('holds the package turn from its first restored member through its final ledg
   await Promise.all([restoring, installing]);
   expect(restoreInstalledPackageInTurnMock).toHaveBeenCalledWith(record);
   expect(restoreInstalledPackageMock).not.toHaveBeenCalled();
+});
+
+it('restores package members when uninstall left the same ledger record behind', async () => {
+  const { parent, record } = await deletedPackage();
+  store.set(StorageKey.PACKAGE_INSTALLS, { helpers: record });
+
+  await restoreDeletedEntity(parent.id);
+
+  expect(restoreFlowMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'old' }), expect.any(Object));
+  expect(restoreInstalledPackageInTurnMock).toHaveBeenCalledWith(record);
+});
+
+it('does not overwrite a package that was installed again after deletion', async () => {
+  const { parent, record } = await deletedPackage();
+  store.set(StorageKey.PACKAGE_INSTALLS, {
+    helpers: { ...record, version: '2.0.0', installedAt: '2026-12-27T01:00:00.000Z' },
+  });
+
+  await restoreDeletedEntity(parent.id);
+
+  expect(restoreFlowMock).not.toHaveBeenCalled();
+  expect(restoreInstalledPackageInTurnMock).not.toHaveBeenCalled();
 });
