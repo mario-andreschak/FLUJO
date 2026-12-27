@@ -13,6 +13,7 @@ export interface TeamMemberDraft {
 }
 
 export interface TeamFormProblem {
+  id: string;
   key: TranslationKey;
   values?: TranslationValues;
 }
@@ -35,15 +36,15 @@ export function teamFormProblems(members: readonly TeamMemberDraft[]): TeamFormP
   const seen = new Set<string>();
   for (const member of members) {
     const name = member.name.trim();
-    if (!MEMBER_NAME.test(name)) problems.push({ key: name ? 'fleet.team.badName' : 'fleet.team.noName', values: { name } });
-    else if (BOARD_NAMES.has(name.toLowerCase())) problems.push({ key: 'fleet.team.boardName', values: { name } });
-    else if (seen.has(name.toLowerCase())) problems.push({ key: 'fleet.team.sameName', values: { name } });
+    if (!MEMBER_NAME.test(name)) problems.push({ id: `member:${member.key}`, key: name ? 'fleet.team.badName' : 'fleet.team.noName', values: { name } });
+    else if (BOARD_NAMES.has(name.toLowerCase())) problems.push({ id: `member:${member.key}`, key: 'fleet.team.boardName', values: { name } });
+    else if (seen.has(name.toLowerCase())) problems.push({ id: `member:${member.key}`, key: 'fleet.team.sameName', values: { name } });
     seen.add(name.toLowerCase());
   }
   const count = (role: TeamRole) => members.filter((member) => member.role === role).length;
-  if (count('lead') !== 1) problems.push({ key: 'fleet.team.oneLead' });
-  if (count('builder') < 1) problems.push({ key: 'fleet.team.oneBuilder' });
-  if (count('reviewer') !== 1) problems.push({ key: 'fleet.team.oneReviewer' });
+  if (count('lead') !== 1) problems.push({ id: 'role:lead', key: 'fleet.team.oneLead' });
+  if (count('builder') < 1) problems.push({ id: 'role:builder', key: 'fleet.team.oneBuilder' });
+  if (count('reviewer') !== 1) problems.push({ id: 'role:reviewer', key: 'fleet.team.oneReviewer' });
   return problems;
 }
 

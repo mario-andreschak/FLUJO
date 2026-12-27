@@ -24,6 +24,7 @@ const EMPTY_STATE: MachineChangesState = { changes: NONE, stale: false };
 let state = EMPTY_STATE;
 let latestRead = 0;
 let stopWatching: (() => void) | null = null;
+let checkAgain: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
 function publish(changes: readonly MachineChangeView[], stale: boolean): void {
@@ -34,7 +35,7 @@ function publish(changes: readonly MachineChangeView[], stale: boolean): void {
 }
 
 /** Reads the changes again, for who may see the machines. When that fails, the ones already shown stay and are marked old. */
-export async function refreshMachineChanges(): Promise<boolean> {
+async function refreshMachineChanges(): Promise<boolean> {
   if (!mayNow('installation')) return true;
   const read = ++latestRead;
   try {
@@ -54,12 +55,13 @@ export async function refreshMachineChanges(): Promise<boolean> {
 }
 
 function watch(): () => void {
-  const read = () => { void refreshMachineChanges(); };
-  READ_AGAIN_ON.forEach(name => window.addEventListener(name, read));
   const stopCurrent = keepUpToDate(() => ['fleet'], refreshMachineChanges, 500);
+  checkAgain = stopCurrent.checkAgain;
+  READ_AGAIN_ON.forEach(name => window.addEventListener(name, stopCurrent.checkAgain));
   const stopWorkspace = onWorkspaceChanged(() => { publish(NONE, false); });
   return () => {
-    READ_AGAIN_ON.forEach(name => window.removeEventListener(name, read));
+    READ_AGAIN_ON.forEach(name => window.removeEventListener(name, stopCurrent.checkAgain));
+    checkAgain = null;
     stopCurrent();
     stopWorkspace();
     latestRead += 1;
@@ -84,6 +86,10 @@ export function useMachineChangesState(): MachineChangesState {
 
 export function useMachineChanges(): readonly MachineChangeView[] {
   return useMachineChangesState().changes;
+}
+
+export function checkMachineChangesAgain(): void {
+  checkAgain?.();
 }
 
 export function machineChangeUndone(kind: MachineChangeKind): void {

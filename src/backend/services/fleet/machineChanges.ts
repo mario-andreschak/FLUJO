@@ -115,6 +115,9 @@ async function saveChange(change: Omit<MachineChange, 'id' | 'by'>, earlier: Mac
 const readChange = (id: string) => loadCollectionItem<MachineChange | null>(COLLECTION, id, null);
 const inChangeQueue = <T>(task: () => Promise<T>) => runInWriteChain(`${COLLECTION}/all`, task);
 
+/** A setting is saved together with the note about it, one save after the other. */
+export const inSettingTurn = <T>(key: string, task: () => Promise<T>) => runInWriteChain(`${COLLECTION}/${recordId('setting', key)}`, task);
+
 /**
  * Called after an item was saved or deleted. In a linked machine's work the change is kept for the person to look at;
  * otherwise the item is as the person wants it. FLUJO also saves items for its own upkeep (a renewed sign-in), which
@@ -218,6 +221,17 @@ export async function settleFiles(seen: MachineChange, left: string[]): Promise<
     const open = isNotedAnew ? (await askEarlierFiles('list', { selection: await filesOfMachines(change) })).files : left;
     if (open.length === 0) await deleteCollectionItem(COLLECTION, change.id);
     else if (!isNotedAnew) await saveCollectionItem<MachineChange>(COLLECTION, change.id, { ...change, left });
+  });
+}
+
+/** Settles only the revision the person acted on. A newer note stays open. */
+export async function settleMachineChange(id: string, revision?: string): Promise<boolean> {
+  return inChangeQueue(async () => {
+    const change = await readChange(id);
+    if (!change) return true;
+    if (revision !== undefined && machineChangeRevision(change) !== revision) return false;
+    await deleteCollectionItem(COLLECTION, id);
+    return true;
   });
 }
 

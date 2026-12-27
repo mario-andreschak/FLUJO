@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import MachineChangesList from '@/frontend/components/MachineChanges/MachineChangesList';
 import { differingLines, fieldName } from '@/frontend/components/MachineChanges/changeWords';
-import { refreshMachineChanges, useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
+import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { eventLine } from '@/frontend/components/Fleet/problemWords';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate } from '@/frontend/i18n/messages';
@@ -81,13 +81,15 @@ describe('the mark on a card', () => {
     await waitFor(() => expect(screen.queryByRole('button')).toBeNull());
   });
 
-  it('marks old changes as possibly out of date when FLUJO does not answer', async () => {
+  it('keeps an old mark after a failed local-change refresh, then retries until it is current', async () => {
     show(<MachineChangeMark kind="agent" itemId="a1" />);
     await screen.findByRole('button');
+    changes = [];
     (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('offline'));
-    await act(() => refreshMachineChanges());
-    expect(screen.getByRole('button')).toBeInTheDocument();
-    expect(screen.getByText('FLUJO could not check this change again. It may be out of date. FLUJO will try again by itself.')).toBeInTheDocument();
+    act(() => { window.dispatchEvent(new Event('flujo:models-changed')); });
+    expect(await screen.findByText('FLUJO could not check this change again. It may be out of date. FLUJO will try again by itself.', {}, { timeout: 3_000 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button')).toBeNull(), { timeout: 3_000 });
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
   });
 
   it('says why an undo failed and lets the person try again', async () => {

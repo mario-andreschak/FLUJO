@@ -2133,8 +2133,8 @@ export class MCPService {
     return serverConfigUpdate.updateServerConfig(this.configUpdateHost(), serverName, updates, options);
   }
 
-  async deleteServerConfig(serverName: string): Promise<MCPServiceResponse> {
-    return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName);
+  async deleteServerConfig(serverName: string, beforeChange?: () => Promise<void>): Promise<MCPServiceResponse> {
+    return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName, beforeChange);
   }
 
   restoreServerConfig(deleted: MCPServerConfig): Promise<string> {

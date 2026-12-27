@@ -14,7 +14,7 @@ import UndoRounded from '@mui/icons-material/UndoRounded';
 import { changedItem, settingName } from '@/frontend/components/Fleet/settingNames';
 import { changeLine, changeTime } from './changeWords';
 import ValueDifference from './ValueDifference';
-import { machineChangeUndone, refreshMachineChanges } from './machineChanges';
+import { checkMachineChangesAgain, machineChangeUndone } from './machineChanges';
 
 /** What another machine's work changed in one item, with one click to take it back (#1926). */
 export default function MachineChangeSheet({ change, onClose, onNotice }: {
@@ -71,7 +71,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
     if (action === 'undo') machineChangeUndone(change.kind);
     onNotice?.(t(action === 'undo' ? 'machineChange.undone' : 'machineChange.kept', { name: change.kind === 'setting' ? settingName(change.name, t) : change.name }));
     onClose();
-    void refreshMachineChanges();
+    checkMachineChangesAgain();
   };
 
   const nothingToSee = detail && detail.values.length === 0 && !detail.files?.length;

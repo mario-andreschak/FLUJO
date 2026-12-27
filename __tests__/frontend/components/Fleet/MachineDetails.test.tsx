@@ -372,8 +372,12 @@ describe('what it has', () => {
       body: { problem: { code: 'PEER_UNREACHABLE', message: 'Travel laptop did not answer.', at: new Date().toISOString() } },
     });
     fireEvent.focus(window);
-    expect(await within(has).findByText(/This list may be out of date\. Last checked .+\. FLUJO will try again by itself\./)).toBeInTheDocument();
+    const warning = await within(has).findByText(/This list may be out of date\. Last checked .+\. FLUJO will try again by itself\./);
+    expect(warning).toBeInTheDocument();
     expect(within(has).getByText('Claude Opus')).toBeInTheDocument();
+    fixture.resources.models.unshift({ id: 'm-new', name: 'New model', provider: 'openai' });
+    expect(await within(has).findByText('New model', {}, { timeout: 3_000 })).toBeInTheDocument();
+    await waitFor(() => expect(warning).not.toBeInTheDocument(), { timeout: 3_000 });
   });
 
   it.each([['machines.has.chats', 'chats', 2, '/chat'], ['machines.has.meetings', 'meetings', 1, '/meetings']] as const)('counts all of %s and leads to the older ones there', async (title, kind, recent, path) => {

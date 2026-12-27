@@ -45,6 +45,7 @@ import { updatePersonaSettings } from '@/backend/services/enduringAgents/persona
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { askEarlierFiles, withoutEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { actingAsPerson, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { getLink } from '@/backend/services/fleet/links';
 import { describeMachineChange, keepMachineChange, undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
 import { listMachineChanges } from '@/backend/services/fleet/machineChanges';
 import { MASKED_API_KEY } from '@/shared/types/constants';
@@ -134,6 +135,57 @@ describe('an agent', () => {
     expect(await keepMachineChange(seen.id, seen.revision)).toBe(false);
     const [newer] = await listMachineChanges();
     expect(newer.revision).not.toBe(seen.revision);
+  }));
+
+  it('does not let Undo pass a linked save that has already begun', inWorkspace(async () => {
+    await save(agent('a1', 'mine'));
+    await asStudio(() => save(agent('a1', 'theirs')));
+    const [seen] = await listMachineChanges();
+    let entered!: () => void;
+    let release!: () => void;
+    const saving = new Promise<void>(resolve => { entered = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const newer = asStudio(async () => {
+      expect(await flowService.saveFlow(agent('a1', 'newer'), { keepsVersion: async () => {
+        entered();
+        await held;
+        return true;
+      } })).toEqual({ success: true });
+    });
+    await saving;
+    let settled = false;
+    const undo = undoMachineChange(seen.id, seen.revision).finally(() => { settled = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(settled).toBe(false);
+    release();
+    await newer;
+    expect(await undo).toBeNull();
+    expect(await promptOf('a1')).toBe('newer');
+    expect((await listMachineChanges())[0].revision).not.toBe(seen.revision);
+  }));
+
+  it('does not let Keep settle a newer note waiting in the change queue', inWorkspace(async () => {
+    await save(agent('a1', 'mine'));
+    await asStudio(() => save(agent('a1', 'theirs')));
+    const [seen] = await listMachineChanges();
+    let entered!: () => void;
+    let release!: () => void;
+    const noting = new Promise<void>(resolve => { entered = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const readLink = jest.mocked(getLink).getMockImplementation()!;
+    jest.mocked(getLink).mockImplementationOnce(async (...args) => {
+      entered();
+      await held;
+      return readLink(...args);
+    });
+    const newer = asStudio(() => save(agent('a1', 'newer')));
+    await noting;
+    const keeping = keepMachineChange(seen.id, seen.revision);
+    release();
+    await newer;
+    expect(await keeping).toBe(false);
+    expect(await promptOf('a1')).toBe('newer');
+    expect((await listMachineChanges())[0].revision).not.toBe(seen.revision);
   }));
 
   it('finds a step again when their work wrote the whole agent anew', inWorkspace(async () => {

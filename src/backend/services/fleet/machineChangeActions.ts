@@ -7,7 +7,7 @@ import type { Model } from '@/shared/types/model';
 import type { FleetRemoveKind, MachineChangeDetail, MachineChangeValue } from '@/shared/types/fleet';
 import { personaSettings, type PersonaSettings } from '@/backend/services/enduringAgents/personaChangeNotes';
 import { restorePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
-import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
+import { deletePersona, PersonaDeletionConflictError, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
 import { readPersonaApps, type PersonaApps } from '@/backend/services/enduringAgents/personaCopy';
 import { getPersona, listMemoryItems } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
@@ -27,7 +27,7 @@ import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { deleteItem } from './deleteItem';
 import { FleetError, sentenceOf } from './errors';
 import {
-  contentOf, filesOfMachines, forgetMachineChanges, getMachineChange, machineChangeRevision, machineChangeView, settingContent, settleFiles, type MachineChange, type PersonaParts,
+  contentOf, filesOfMachines, getMachineChange, machineChangeRevision, machineChangeView, settingContent, settleFiles, settleMachineChange, inSettingTurn, type MachineChange, type PersonaParts,
 } from './machineChanges';
 
 /** Showing and taking back what the work of linked machines changed here (#1926). */
@@ -203,8 +203,11 @@ function refused(what: string, failure: unknown): FleetError {
   });
 }
 
-async function undoCreation(kind: FleetRemoveKind, change: MachineChange, what: string): Promise<void> {
-  const outcome = await deleteItem(kind, change.itemId);
+/** Looks, when it is the undo's turn among the saves of the item, whether the change is still the one the person saw. */
+type StillSeen = () => Promise<void>;
+
+async function undoCreation(kind: FleetRemoveKind, change: MachineChange, what: string, stillSeen: StillSeen): Promise<void> {
+  const outcome = await deleteItem(kind, change.itemId, stillSeen);
   if (!outcome.deleted) throw refused(`${what} "${change.name}"`, outcome.refusal);
 }
 
@@ -213,52 +216,58 @@ function replacing<T extends object>(before: T, current: object): T {
   return { ...Object.fromEntries(Object.keys(current).map(key => [key, undefined])), ...before };
 }
 
-async function undoAgent(change: MachineChange): Promise<void> {
-  if (change.before === null) return undoCreation('flow', change, 'The agent');
-  const saved = await flowService.saveFlow(structuredClone(change.before as Flow));
+async function undoAgent(change: MachineChange, stillSeen: StillSeen): Promise<void> {
+  if (change.before === null) return undoCreation('flow', change, 'The agent', stillSeen);
+  const saved = await flowService.saveFlow(structuredClone(change.before as Flow), { beforeChange: stillSeen });
   if (!saved.success) throw refused(`The agent "${change.name}"`, saved);
 }
 
-async function undoModel(change: MachineChange): Promise<void> {
-  if (change.before === null) return undoCreation('model', change, 'The AI model');
+async function undoModel(change: MachineChange, stillSeen: StillSeen): Promise<void> {
+  if (change.before === null) return undoCreation('model', change, 'The AI model', stillSeen);
   const current = await currentItem(change);
   const before = change.before as Model;
   const saved = await (current
-    ? modelService.updateModel(replacing(before, current), { withDeletedMembers: true })
-    : modelService.addModel(before, { withDeletedMembers: true }));
+    ? modelService.updateModel(replacing(before, current), { withDeletedMembers: true }, stillSeen)
+    : modelService.addModel(before, { withDeletedMembers: true }, stillSeen));
   if (!saved.success) throw refused(`The AI model "${change.name}"`, saved);
 }
 
-async function undoApp(change: MachineChange): Promise<void> {
-  if (change.before === null) return undoCreation('mcp-server', change, 'The app');
+async function undoApp(change: MachineChange, stillSeen: StillSeen): Promise<void> {
+  if (change.before === null) return undoCreation('mcp-server', change, 'The app', stillSeen);
   const current = await currentItem(change) as (MCPServerConfig & { serverUrl?: string; headers?: object }) | null;
   const before = change.before as MCPServerConfig & { serverUrl?: string; headers?: object };
   const update = current ? replacing(before, current) : { ...before };
   if (current?.headers && !before.headers) update.headers = {};
   // A sign-in renews itself, so the one stored now is the one that works for the same address.
   if (current && current.serverUrl === before.serverUrl) for (const field of MCP_SIGN_IN_FIELDS) delete (update as Record<string, unknown>)[field];
-  const saved = await mcpService.updateServerConfig(current ? change.itemId : before.name, update, { add: !current });
+  const saved = await mcpService.updateServerConfig(current ? change.itemId : before.name, update, { add: !current, beforeChange: stillSeen });
   if ('error' in saved) throw refused(`The app "${change.name}"`, saved);
 }
 
-async function undoPersona(change: MachineChange): Promise<void> {
+async function undoPersona(change: MachineChange, stillSeen: StillSeen): Promise<void> {
   if (change.before === null) {
     if (!await getPersona(change.itemId)) return;
-    const { previewToken } = await previewPersonaDeletion(change.itemId);
-    await deletePersona(change.itemId, { previewToken, archivePolicy: 'anonymize', confirmation: 'DELETE' });
+    const { previewToken } = await previewPersonaDeletion(change.itemId, stillSeen);
+    await deletePersona(change.itemId, { previewToken, archivePolicy: 'anonymize', confirmation: 'DELETE' }).catch(async (error: unknown) => {
+      if (error instanceof PersonaDeletionConflictError) await stillSeen();
+      throw error;
+    });
     return;
   }
   try {
-    await restorePersonaSettings(change.itemId, change.before as PersonaSettings, change.parts);
+    await restorePersonaSettings(change.itemId, change.before as PersonaSettings, change.parts, stillSeen);
   } catch (error) {
     throw refused(`"${change.name}"`, error);
   }
 }
 
-async function undoSetting(change: MachineChange): Promise<void> {
+async function undoSetting(change: MachineChange, stillSeen: StillSeen): Promise<void> {
   const key = change.itemId as StorageKey;
-  if (change.before === null) await clearItem(key);
-  else await saveItem(key, (change.before as { value: unknown }).value);
+  await inSettingTurn(key, async () => {
+    await stillSeen();
+    if (change.before === null) await clearItem(key);
+    else await saveItem(key, (change.before as { value: unknown }).value);
+  });
 }
 
 async function undoFiles(change: MachineChange): Promise<string[]> {
@@ -271,43 +280,46 @@ async function undoFiles(change: MachineChange): Promise<string[]> {
   return left.map(file => path.relative(change.itemId, file));
 }
 
-const settle = (change: MachineChange) => forgetMachineChanges(change.kind, [change.itemId]);
-
 const TRASH_KINDS: Partial<Record<MachineChange['kind'], FleetRemoveKind>> = { agent: 'flow', model: 'model', app: 'mcp-server' };
 
-/** What is back is no longer in the trash, where restoring it again would make a second one. */
-async function leaveTrash({ kind, itemId }: MachineChange): Promise<void> {
-  const [newest] = await readTrashItems({ kind: TRASH_KINDS[kind], itemId });
-  if (newest) await discardTrashItem(newest.id);
+/** The entry of a deleted item. Once the item is back, restoring that entry too would make a second one. */
+async function trashEntryOf({ kind, itemId, deleted }: MachineChange): Promise<string | undefined> {
+  return deleted && (await readTrashItems({ kind: TRASH_KINDS[kind], itemId }))[0]?.id;
 }
+
+const UNDO: Record<Exclude<MachineChange['kind'], 'files'>, (change: MachineChange, stillSeen: StillSeen) => Promise<void>> = {
+  agent: undoAgent, model: undoModel, app: undoApp, persona: undoPersona, setting: undoSetting,
+};
 
 /**
  * Puts the item back to how it was before the first change; saving it settles the change. Returns the files that could
- * not be put back: the change goes on with only these, so another try leaves the others alone. What has changed since
- * somebody last looked at the change was never shown, so it stays and becomes a change of its own.
+ * not be put back: the change goes on with only these, so another try leaves the others alone. `null`: the other
+ * machine changed it again after `revision` was shown, so nothing is taken back before the person has seen that too.
  */
 export async function undoMachineChange(id: string, revision?: string): Promise<string[] | null> {
   const change = await getMachineChange(id);
   if (!change) throw gone();
-  if (revision !== undefined && machineChangeRevision(change) !== revision) return null;
-  switch (change.kind) {
-    case 'agent': await undoAgent(change); break;
-    case 'model': await undoModel(change); break;
-    case 'app': await undoApp(change); break;
-    case 'persona': await undoPersona(change); break;
-    case 'files': return undoFiles(change);
-    case 'setting': await undoSetting(change); break;
+  const shown = revision ?? machineChangeRevision(change);
+  if (machineChangeRevision(change) !== shown) return null;
+  if (change.kind === 'files') return undoFiles(change);
+  let stopped: 'newer' | 'gone' | undefined;
+  const stillSeen = async () => {
+    const now = await getMachineChange(id);
+    if (now && machineChangeRevision(now) === shown) return;
+    stopped = now ? 'newer' : 'gone';
+    throw gone();
+  };
+  const inTrash = await trashEntryOf(change);
+  try {
+    await UNDO[change.kind](change, stillSeen);
+  } catch (error) {
+    if (stopped === 'newer') return null;
+    throw stopped ? gone() : error;
   }
-  if (change.deleted) await leaveTrash(change);
-  await settle(change);
+  if (inTrash) await discardTrashItem(inTrash);
+  await settleMachineChange(id, shown);
   return [];
 }
 
-/** The person looked at the change and leaves it as it is. */
-export async function keepMachineChange(id: string, revision?: string): Promise<boolean> {
-  const change = await getMachineChange(id);
-  if (!change) return true;
-  if (revision !== undefined && machineChangeRevision(change) !== revision) return false;
-  await settle(change);
-  return true;
-}
+/** The person looked at the change and leaves it as it is. False when it is not the one they saw any more. */
+export const keepMachineChange = settleMachineChange;

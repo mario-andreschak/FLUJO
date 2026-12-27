@@ -4,4 +4,4 @@ A later change to the same item stays open until the person has seen its updated
 
 Enforced by:
 - `__tests__/fleet/machineChanges.test.ts`
-- `machineChangeRevision` in `src/backend/services/fleet/machineChanges.ts`
+- `settleMachineChange` in `src/backend/services/fleet/machineChanges.ts`

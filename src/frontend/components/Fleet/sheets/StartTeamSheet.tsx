@@ -129,7 +129,7 @@ function TeamForm({ machine, page, onClose }: { machine: FleetMachineView; page:
       <Box><QuietButton sx={{ ml: -1 }} onClick={add}>{t('fleet.team.addMember')}</QuietButton></Box>
       {rules.length > 0 && (
         <Box component="ul" role="status" sx={{ m: 0, pl: 2.5, color: 'warning.main' }}>
-          {rules.map(({ key: rule, values }) => <Typography component="li" variant="body2" key={`${rule}:${values?.name ?? ''}`}>{t(rule, values)}</Typography>)}
+          {rules.map(({ id, key: rule, values }) => <Typography component="li" variant="body2" key={id}>{t(rule, values)}</Typography>)}
         </Box>
       )}
       {problem && <FleetProblemAlert problem={problem} />}

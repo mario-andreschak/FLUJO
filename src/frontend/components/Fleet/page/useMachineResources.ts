@@ -51,9 +51,8 @@ export function useMachineResources({ machineId, state, resources: counts }: Fle
 
   useEffect(() => {
     if (!isAwake) return undefined;
-    const lookAgain = () => { void read(false); };
     const stopCurrent = keepUpToDate(() => ['fleet'], () => read(false), 500);
-    const stopReturns = onReturn(lookAgain);
+    const stopReturns = onReturn(stopCurrent.checkAgain);
     return () => {
       stopCurrent();
       stopReturns();
