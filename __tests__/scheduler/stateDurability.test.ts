@@ -28,6 +28,7 @@ jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
   }),
 }));
 
+import { loadItem } from '@/utils/storage/backend';
 import {
   advanceLastScheduledFireAt,
   loadExecutionState,
@@ -37,6 +38,15 @@ describe('scheduler state durability', () => {
   beforeEach(() => {
     mockStorage.clear();
     mockLockTail = Promise.resolve();
+  });
+
+  it('retries a temporary state read failure without losing the schedule cursor', async () => {
+    const executionId = 'execution_retry';
+    const cursor = '2026-08-09T12:00:00.000Z';
+    mockStorage.set(`planned-execution-state/${executionId}`, { lastScheduledFireAt: cursor });
+    jest.mocked(loadItem).mockRejectedValueOnce(Object.assign(new Error('temporarily locked'), { code: 'EACCES' }));
+
+    await expect(loadExecutionState(executionId)).resolves.toEqual({ lastScheduledFireAt: cursor });
   });
 
   it('never regresses the schedule cursor when N+1 admission settles before N', async () => {

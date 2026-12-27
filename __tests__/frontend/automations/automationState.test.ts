@@ -80,7 +80,7 @@ describe('what the list says about an automation', () => {
   it('says it cannot start when its app is signed out, but not when only one start was given up', () => {
     const status = { lastTriggerError: 'raw text' };
     expect(stateOf('a', {}, { status: { ...status, startProblem: { kind: 'app-signed-out', app: 'gmail' } } })).toMatchObject({ text: 'Gmail is signed out', technical: 'raw text' });
-    expect(stateOf('a', {}, { lastRun: run('1'), status: { ...status, startProblem: { kind: 'gave-up', tries: 3 } } })).toMatchObject({ text: 'It failed 3 times and now waits for the next change', last: 'Last: done, 3 hours ago' });
+    expect(stateOf('a', {}, { lastRun: run('1'), status: { ...status, startProblem: { kind: 'keeps-failing', tries: 3 } } })).toMatchObject({ text: 'It failed 3 times. FLUJO keeps trying, with longer pauses', last: 'Last: done, 3 hours ago' });
   });
 
   it('says which app its agent lacks and where to choose another, also while it is switched off', () => {

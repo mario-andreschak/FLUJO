@@ -126,6 +126,18 @@ describe('armFileWatch', () => {
     expect(fires[0].events.every(e => e.event === 'add')).toBe(true);
   });
 
+  it('delivers every file in a burst larger than one prompt batch', async () => {
+    const fires: FileWatchFire[] = [];
+    const { watched } = await arm({ debounceMs: 0 }, payload => { fires.push(payload); });
+    const listener = watched.watcher.listeners('all').at(-1) as (event: string, filePath: string) => void;
+    const files = Array.from({ length: 51 }, (_, index) => path.join(dir, `${index}.txt`));
+
+    for (const file of files) listener('add', file);
+    await waitUntil(() => fires.flatMap(fire => fire.events).length >= files.length);
+
+    expect(fires.flatMap(fire => fire.events).map(event => event.path)).toEqual(files);
+  });
+
   it('ignores events outside the configured kinds and glob', async () => {
     const fires: FileWatchFire[] = [];
     const { watched } = await arm({ events: ['unlink'], glob: '*.txt' }, payload => { fires.push(payload); });
@@ -161,6 +173,28 @@ describe('armFileWatch', () => {
     for (const listener of listeners) listener('add', path.join(dir, 'late.txt'));
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(fires).toHaveLength(0);
+  });
+
+  it('starts watching when a missing folder appears later', async () => {
+    const missing = path.join(dir, 'mounted-later');
+    const fires: FileWatchFire[] = [];
+    const errors: string[] = [];
+    const trigger = armFileWatch(
+      { type: 'file-watch', path: missing, events: ['add'], debounceMs: 0 },
+      payload => { fires.push(payload); },
+      message => { errors.push(message); }
+    );
+    triggers.push(trigger);
+
+    expect(errors).toHaveLength(1);
+    await fs.mkdir(missing);
+    await waitUntil(() => mockWatchedRoots.length > 0);
+    await mockWatchedRoots.at(-1)!.ready;
+    const file = path.join(missing, 'arrived.txt');
+    await fs.writeFile(file, 'ready');
+    await waitUntil(() => fires.length > 0);
+
+    expect(fires[0].events).toEqual([{ event: 'add', path: file }]);
   });
 
   it('ignores the initial file and detects consecutive saves to a watched file', async () => {

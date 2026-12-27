@@ -506,6 +506,11 @@ export class SchedulerService {
   private personaProjectionCompletions = new Map<string, Promise<RunRecord>>();
   /** Joins duplicate live/startup drains of the same durable file batch. */
   private fileWatchIntentAdmissions = new Map<string, Promise<void>>();
+  /** Keeps batches for one file automation in observation order. */
+  private fileWatchIntentDrains = new Map<string, Promise<void>>();
+  /** One bounded retry clock per file automation, however many batches wait. */
+  private fileWatchIntentRetryTimers = new Map<string, NodeJS.Timeout>();
+  private fileWatchIntentRetryAttempts = new Map<string, number>();
   /**
    * The workspace this scheduler belongs to (#406), captured at construction.
    *
@@ -926,43 +931,32 @@ export class SchedulerService {
                     : `${events.length} file changes`,
                 cause: { kind: 'file', count: events.length, ...(events.length === 1 ? { change: events[0].event } : {}) },
                 context: { watchedPath: trigger.path, events },
-                ...(execution.personaId
-                  ? {
-                      deliveryId: this.sourceDeliveryId(
-                        execution,
-                        'file',
-                        JSON.stringify({
-                          observedAt,
-                          events: events.map((entry) => ({
-                            event: entry.event,
-                            path: entry.path.replace(/\\/g, '/'),
-                          })),
-                        }),
-                      ),
-                    }
-                  : {}),
+                deliveryId: this.sourceDeliveryId(
+                  execution,
+                  'file',
+                  JSON.stringify({
+                    observedAt,
+                    events: events.map((entry) => ({
+                      event: entry.event,
+                      path: entry.path.replace(/\\/g, '/'),
+                    })),
+                  }),
+                ),
               };
-              if (execution.personaId && payload.deliveryId) {
-                const intent = await putDurableFileWatchIntent({
-                  schemaVersion: 1,
-                  id: `file-intent-${payload.deliveryId}`,
-                  execution: execution as PlannedExecution & { personaId: string },
-                  payload: payload as TriggerFirePayload & { kind: 'file'; deliveryId: string },
-                  createdAt: observedAt,
-                });
-                // The watcher can now release its batch: the journal survives a
-                // crash. Retirement happens only after mailbox admission.
-                void this.admitDurableFileWatchIntent(intent).catch((error) => {
-                  this.setStartProblem(execution.id, error, { kind: 'goes-on' });
-                  log.warn(`File-watch intent ${intent.id} remains pending:`, error);
-                });
-                return;
-              }
-              // Preserve legacy direct-Flow fire-and-forget behavior.
-              void this.fire(execution, payload).catch(error =>
-                log.error(`File-watch start failed for ${execution.id}:`, error));
+              const intent = await putDurableFileWatchIntent({
+                schemaVersion: 1,
+                id: `file-intent-${payload.deliveryId}`,
+                execution,
+                payload: payload as TriggerFirePayload & { kind: 'file'; deliveryId: string },
+                createdAt: observedAt,
+              });
+              void this.admitDurableFileWatchIntent(intent).catch((error) => {
+                this.setStartProblem(execution.id, error, { kind: 'goes-on' });
+                log.warn(`File-watch intent ${intent.id} remains pending:`, error);
+              });
             }),
-            bind((message, reason) => this.setStartProblem(execution.id, message, reason))
+            bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
+            bind(() => { this.startProblems.delete(execution.id); })
           )
         );
         break;
@@ -2707,7 +2701,7 @@ export class SchedulerService {
     requested?: string,
   ): string {
     if (requested) return requested;
-    const deliveryId = this.stablePersonaDeliveryId(execution, payload);
+    const deliveryId = payload.deliveryId;
     return deliveryId
       ? `delivery-${createHash('sha256')
         .update(`${execution.id}\0${this.executionGenerationId(execution)}\0${deliveryId}`)
@@ -2940,9 +2934,21 @@ export class SchedulerService {
   ): Promise<QueuedSchedulerFire> {
     const pressedBy = payload.kind === 'manual' ? currentStarter() : undefined;
     return this.inWorkspace(async () => {
+      const effectiveRunId = this.effectiveRunId(execution, payload, runId);
+      if (payload.deliveryId) {
+        const finished = await findRunRecord(execution.id, effectiveRunId);
+        if (finished) {
+          return {
+            runId: effectiveRunId,
+            queuedAt: finished.firedAt,
+            completion: Promise.resolve(finished),
+            waits: Promise.resolve(),
+          };
+        }
+      }
       let start: SchedulerStart = {
         schemaVersion: 1,
-        runId: this.effectiveRunId(execution, payload, runId),
+        runId: effectiveRunId,
         sequence: nextStartSequence(),
         executionId: execution.id,
         generationId: this.executionGenerationId(execution),
@@ -2955,7 +2961,7 @@ export class SchedulerService {
         try {
           start = await addSchedulerStart(start);
         } catch (error) {
-          if (payload.kind === 'webhook' || payload.kind === 'mcp-event') throw error;
+          if (payload.kind === 'webhook' || payload.kind === 'mcp-event' || payload.kind === 'file') throw error;
           this.setStartProblem(execution.id,
             `FLUJO could not save this start, so it would be lost if FLUJO closed now: ${(error as Error).message}`,
             { kind: 'not-saved' });
@@ -3077,34 +3083,64 @@ export class SchedulerService {
     return { ...admitted, completion };
   }
 
+  private scheduleFileWatchIntentRetry(executionId: string): void {
+    if (this.fileWatchIntentRetryTimers.has(executionId)) return;
+    const attempt = this.fileWatchIntentRetryAttempts.get(executionId) ?? 0;
+    const delay = START_RETRY_DELAYS_MS[Math.min(attempt, START_RETRY_DELAYS_MS.length - 1)];
+    this.fileWatchIntentRetryAttempts.set(executionId, attempt + 1);
+    const timer = setTimeout(() => {
+      this.fileWatchIntentRetryTimers.delete(executionId);
+      void this.reconcileDurableFileWatchIntents(false);
+    }, delay);
+    timer.unref?.();
+    this.fileWatchIntentRetryTimers.set(executionId, timer);
+  }
+
   private admitDurableFileWatchIntent(intent: DurableFileWatchIntent): Promise<void> {
     const existing = this.fileWatchIntentAdmissions.get(intent.id);
     if (existing) return existing;
-    const admission = this.inWorkspace(async () => {
-      const current = await this.get(intent.execution.id);
+    const executionId = intent.execution.id;
+    const admission = oneAfterTheOther(this.fileWatchIntentDrains, executionId, () => this.inWorkspace(async () => {
+      const generationId = this.executionGenerationId(intent.execution);
+      const first = (await listDurableFileWatchIntents()).find((pending) =>
+        pending.execution.id === executionId
+        && this.executionGenerationId(pending.execution) === generationId
+      );
+      if (first && first.id !== intent.id) {
+        throw new Error(`File-watch intent ${intent.id} waits for ${first.id}.`);
+      }
+      const current = await this.get(executionId);
       if (
         !current
         || this.executionGenerationId(current)
           !== this.executionGenerationId(intent.execution)
       ) {
-        // This is a pre-admission source receipt. Unlike an admitted scheduler
-        // projection, an explicitly deleted/recreated generation does not own
-        // the old filesystem event.
         await removeDurableFileWatchIntent(intent.id);
         return;
       }
-      const admitted = await this.admitPersonaFire(intent.execution, intent.payload);
-      await removeDurableFileWatchIntent(intent.id);
-      void admitted.completion.catch((error) =>
-        log.error(`File-watch continuation failed for ${intent.execution.id}:`, error)
-      );
-    });
+      if (intent.execution.personaId) {
+        const admitted = await this.admitPersonaFire(intent.execution, intent.payload);
+        await removeDurableFileWatchIntent(intent.id);
+        void admitted.completion.catch((error) =>
+          log.error(`File-watch continuation failed for ${executionId}:`, error)
+        );
+      } else {
+        const queued = await this.queueFire(intent.execution, intent.payload);
+        await queued.completion;
+        await removeDurableFileWatchIntent(intent.id);
+      }
+      this.fileWatchIntentRetryAttempts.delete(executionId);
+      const retryTimer = this.fileWatchIntentRetryTimers.get(executionId);
+      if (retryTimer) clearTimeout(retryTimer);
+      this.fileWatchIntentRetryTimers.delete(executionId);
+      this.startProblems.delete(executionId);
+    }));
     this.fileWatchIntentAdmissions.set(intent.id, admission);
-    void admission.finally(() => {
+    void admission.catch(() => this.scheduleFileWatchIntentRetry(executionId)).finally(() => {
       if (this.fileWatchIntentAdmissions.get(intent.id) === admission) {
         this.fileWatchIntentAdmissions.delete(intent.id);
       }
-    }).catch(() => { /* admission error belongs to the live/startup caller */ });
+    });
     return admission;
   }
 
