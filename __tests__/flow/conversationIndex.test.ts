@@ -74,6 +74,30 @@ describe('the first start after an update', () => {
     expect(await titles()).toEqual({ first: 'New first', second: 'New second', third: 'New third' });
   });
 
+  it('shows the newest chats of a list that was never made, says that more are read, and brings them', async () => {
+    for (const [at, id] of ['oldest', 'older', 'newest'].entries()) {
+      await putChatFile(id);
+      await fs.utimes(inDb('conversations', `${id}.json`), 1_000 + at, 1_000 + at);
+    }
+    const { letGo } = holdReading('older');
+    const view = await server.index.openConversationIndex();
+    expect([[...view.ids()], view.isReading]).toEqual([['newest'], true]);
+    const told: string[] = [];
+    server.index.watchConversationIndex(id => told.push(`${id}${view.isReading ? '' : ', the last one'}`));
+
+    const whole = server.index.openWholeConversationIndex().then(all => [...all.ids()].sort());
+    letGo();
+    expect(await whole).toEqual(['newest', 'older', 'oldest']);
+    expect(told).toEqual(['older', 'oldest, the last one']);
+  });
+
+  it('does not go on saying that chats are read when one cannot be read', async () => {
+    await putChatFile('fine');
+    await fs.writeFile(inDb('conversations', 'broken.json'), '{');
+    const view = await server.index.openWholeConversationIndex();
+    expect([[...view.ids()], view.isReading]).toEqual([['fine'], false]);
+  });
+
   it('does not begin to ask about errors that were there before it, and asks about the next one', async () => {
     const failed = { title: 'New old', source: 'chat', status: 'error', lastError: { message: 'No money.', occurredAt: 2 } } as const;
     await fs.mkdir(inDb('conversation-summaries'), { recursive: true });

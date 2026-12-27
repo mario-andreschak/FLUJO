@@ -439,6 +439,8 @@ export interface ChatListAnswer {
   total: number;
   /** Of the whole list, when it was asked for by the time of its news. */
   news?: ChatNewsCount;
+  /** The list is made for the first time: more chats are being read and follow as changes. */
+  isReading?: true;
   version: number;
 }
 
@@ -941,6 +943,8 @@ export type ChatPageWord =
         removed: string[];
         /** All chats of the list without a filter. */
         total: number;
+        /** More chats are being read. */
+        isReading?: true;
       };
     }
   | { type: 'matters'; data: { from: number; version: number; opened: Matter[]; closed: string[] } }

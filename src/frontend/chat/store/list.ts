@@ -63,10 +63,11 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
   let query = everything;
   let removed = new Set<string>();
   let readAt = 0;
+  let isReading: true | undefined;
   let typing: ReturnType<typeof setTimeout> | undefined;
   const oldRows = new Set<string>();
 
-  const show = () => server.setList(lists.get(keyOf(query)) ?? { query, total: 0, loaded: false });
+  const show = () => server.setList({ ...lists.get(keyOf(query)) ?? { query, total: 0, loaded: false }, isReading });
 
   const asManyAsRead = (of: ChatListQuery) => Math.max(PAGE_SIZE, lists.get(keyOf(of))?.read ?? 0);
 
@@ -200,6 +201,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       removed = new Set();
       lists.clear();
       readAt = oldestFirst[0].answer.version;
+      isReading = oldestFirst.at(-1)!.answer.isReading;
       oldRows.clear();
       for (const id of server.rowIds()) {
         if (rows.has(id)) continue;
@@ -229,6 +231,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       }
       const whole = lists.get(keyOf(everything));
       if (whole) lists.set(keyOf(everything), { ...whole, total: word.total });
+      isReading = word.isReading;
       show();
       onChanged(word.rows.map(row => row.id));
     },

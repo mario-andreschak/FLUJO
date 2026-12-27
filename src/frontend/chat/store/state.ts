@@ -79,6 +79,8 @@ export interface ChatList {
   total: number;
   more: boolean;
   loaded: boolean;
+  /** The server is still reading chats that belong here. They come by themselves. */
+  isReading?: true;
 }
 
 /** Where in the chats somebody said what the person looks for. */

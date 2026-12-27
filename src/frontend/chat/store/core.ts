@@ -29,6 +29,7 @@ export interface LoadedList {
   read?: number;
   total: number;
   loaded: boolean;
+  isReading?: true;
 }
 
 /**
@@ -183,6 +184,7 @@ export function createCore() {
       total: list.loaded && list.cursor === undefined ? order.length : list.total,
       more: list.cursor !== undefined,
       loaded: list.loaded,
+      ...(list.isReading ? { isReading: list.isReading } : {}),
     };
     return isEqual(shown, before.list) ? before.list : shown;
   };

@@ -8,7 +8,7 @@ import { markConversationDeleted } from './cancellation';
 import { stopStart } from './chatDelivery';
 import { isConversationExecutionLocked } from './conversationExecutionLock';
 import { loadConversationFileMetadata } from './conversationFiles';
-import { openConversationIndex } from './conversationIndex';
+import { openWholeConversationIndex } from './conversationIndex';
 import { helpersBelow } from './conversationList';
 import { getConversationStates } from './conversationStateRegistry';
 import { putConversationsInTrash, undoFailedDeletion } from './conversationTrash';
@@ -103,7 +103,7 @@ async function deleteNow(
 ): Promise<ConversationDeletion> {
   const result: ConversationDeletion = { deleted: new Set(), kept: new Map() };
   const asked = new Set(ids);
-  const chats = await openConversationIndex();
+  const chats = await openWholeConversationIndex();
   const stateOf = async (id: string) => getConversationStates().get(id)
     ?? (chats.get(id) ? undefined : await loadConversationFileMetadata<SharedState>(id));
   const helpers = reach === 'helpers-too' ? helpersBelow(chats, asked) : [];

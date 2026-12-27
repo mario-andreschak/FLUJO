@@ -90,7 +90,7 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
   const regionRef = useForkRef(region, pointer.handlers.ref);
   const firstChat = () => region.current?.querySelector<HTMLElement>('[data-chat] a') ?? region.current?.querySelector<HTMLElement>('a[data-found]');
   const { list } = shown;
-  const isLooking = useChatStore(state => state.list.query.q !== undefined && (!state.said || state.said.isReading));
+  const isLooking = useChatStore(state => state.list.isReading || (state.list.query.q !== undefined && (!state.said || state.said.isReading)));
   const isNothingFound = !shown.entries.length && list.loaded && !isLooking;
 
   return (
