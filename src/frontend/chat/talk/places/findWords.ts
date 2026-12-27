@@ -1,5 +1,6 @@
 import escapeRegExp from 'lodash/escapeRegExp';
 import sortBy from 'lodash/sortBy';
+import { textIn } from '@/frontend/utils/textIn';
 import type { ChatHit, MessagePage } from '@/shared/types/chatPage';
 import { holdsWords, plainText, searchWords } from '@/shared/utils/searchWords';
 import { isFromPerson } from '@/shared/utils/talkTurns';
@@ -13,27 +14,10 @@ export function placesOf(words: string, text: string): Array<[from: number, to: 
     .map(({ index, 0: found }) => [index, index + found.length]);
 }
 
-/** The words in what an element shows, also where a word is made of several pieces of text. */
+/** The words in what an element shows. */
 export function rangesOf(words: string, element: Node): StaticRange[] {
-  const pieces: Array<{ node: Node; from: number }> = [];
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  let text = '';
-  while (walker.nextNode()) {
-    pieces.push({ node: walker.currentNode, from: text.length });
-    text += walker.currentNode.nodeValue ?? '';
-  }
-  let reached = 0;
-  const pieceAt = (at: number) => {
-    while (pieces[reached + 1]?.from <= at) reached += 1;
-    return pieces[reached];
-  };
-  return placesOf(words, text).map(([from, to]) => {
-    const first = pieceAt(from);
-    const last = pieceAt(to - 1);
-    return new StaticRange({
-      startContainer: first.node, startOffset: from - first.from, endContainer: last.node, endOffset: to - last.from,
-    });
-  });
+  const { text, rangeOf } = textIn(element);
+  return placesOf(words, text).map(([from, to]) => rangeOf(from, to));
 }
 
 const BEFORE = 40;

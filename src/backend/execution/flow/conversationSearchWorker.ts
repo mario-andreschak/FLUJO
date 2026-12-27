@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { conversationSearchFiles } from './conversationFiles';
 import { openConversationIndex, watchConversationIndex } from './conversationIndex';
+import { foldersOfDeletedChats } from './conversationTrash';
 import { CONVERSATION_SEARCH_WORKER_SOURCE } from './conversationSearchWorkerSource';
 
 const log = createLogger('backend/execution/flow/conversationSearchWorker');
@@ -52,19 +53,25 @@ class ConversationSearch {
   private readonly asked = new Map<number, { resolve(answer: unknown): void; reject(error: Error): void }>();
   private readonly changed = new Set<string>();
   private telling?: ReturnType<typeof setTimeout>;
+  private told: Promise<void> = Promise.resolve();
   private startingAgain?: ReturnType<typeof setTimeout>;
   private readonly stopWatching = watchConversationIndex(id => {
     this.changed.add(id);
-    this.telling ??= setTimeout(() => this.tellChanges(), COLLECT_CHANGES_MS).unref();
+    this.telling ??= setTimeout(() => void this.tellChanges(), COLLECT_CHANGES_MS).unref();
   });
   private readonly files = conversationSearchFiles();
+  /** Of these chats, the folder of each that is deleted. */
+  private readonly placesOf = bindToCurrentWorkspace(async (ids: readonly string[]) => {
+    const deleted = await foldersOfDeletedChats();
+    return { ids, inTrash: ids.flatMap(id => deleted.has(id) ? [[id, deleted.get(id)]] : []) };
+  });
   private readonly tellAllChats = bindToCurrentWorkspace(async () => {
     if (this.isClosed) return;
-    const [index, keepFree] = await Promise.all([openConversationIndex(), diskSpaceToKeepFree().catch(() => 0)]);
+    const [index, deleted, keepFree] = await Promise.all([openConversationIndex(), foldersOfDeletedChats(), diskSpaceToKeepFree().catch(() => 0)]);
     const chats = [...index.ids()].flatMap(id => index.get(id) ?? []);
     const timeOf = (chat: typeof chats[number]) => chat.lastUserMessageAt ?? chat.updatedAt;
     chats.sort((left, right) => timeOf(right) - timeOf(left));
-    this.worker?.postMessage({ type: 'chats', ids: chats.map(chat => chat.id), keepFree });
+    this.worker?.postMessage({ type: 'chats', ids: [...chats.map(chat => chat.id), ...deleted.keys()], inTrash: [...deleted], keepFree });
   });
 
   private start(): Worker {
@@ -136,17 +143,21 @@ class ConversationSearch {
         reject: error => { done(); reject(error); },
       });
       signal?.addEventListener('abort', cancel, { once: true });
-      this.tellChanges();
-      worker.postMessage({ ...question, number });
+      void this.tellChanges().then(async () => {
+        const places = await this.placesOf(question.type === 'findChats' ? question.chats.flat() : [question.chat]);
+        if (this.asked.has(number)) worker.postMessage({ ...question, ...places, number });
+      });
     });
   }
 
   /** A worker that starts later looks at all chats anyway. */
-  private tellChanges(): void {
+  private tellChanges(): Promise<void> {
     clearTimeout(this.telling);
     this.telling = undefined;
-    if (this.changed.size > 0) this.worker?.postMessage({ type: 'changed', ids: [...this.changed] });
+    const ids = [...this.changed];
     this.changed.clear();
+    if (ids.length) this.told = this.told.then(async () => this.worker?.postMessage({ type: 'changed', ...await this.placesOf(ids) }));
+    return this.told;
   }
 
   private take(news: News): void {

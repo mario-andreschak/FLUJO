@@ -48,8 +48,8 @@ export const aiModelsMessageRows = {
     '{count} tokens', '{count} tokens', '{count} Token', '{count} tokens', '{count} token', '{count} tokens', '{count} 个 token',
   ],
   'aiModels.sizeUnknown': ['Not known', 'Desconocido', 'Nicht bekannt', 'Inconnu', 'Non noto', 'Desconhecido', '未知'],
-  'aiModels.deletedSeveral.one': ['1 AI model deleted.', '1 modelo de IA eliminado.', '1 KI-Modell gelöscht.', '1 modèle d’IA supprimé.', '1 modello di IA eliminato.', '1 modelo de IA excluído.', '已删除 1 个 AI 模型。'],
-  'aiModels.deletedSeveral.other': ['{count} AI models deleted.', '{count} modelos de IA eliminados.', '{count} KI-Modelle gelöscht.', '{count} modèles d’IA supprimés.', '{count} modelli di IA eliminati.', '{count} modelos de IA excluídos.', '已删除 {count} 个 AI 模型。'],
+  'aiModels.deletedSeveral.one': ['{count} AI model deleted', '{count} modelo de IA eliminado', '{count} KI-Modell gelöscht', '{count} modèle d’IA supprimé', '{count} modello di IA eliminato', '{count} modelo de IA excluído', '已删除 {count} 个 AI 模型'],
+  'aiModels.deletedSeveral.other': ['{count} AI models deleted', '{count} modelos de IA eliminados', '{count} KI-Modelle gelöscht', '{count} modèles d’IA supprimés', '{count} modelli di IA eliminati', '{count} modelos de IA excluídos', '已删除 {count} 个 AI 模型'],
 
   'aiModels.line.plan.claude': ['Your Claude plan', 'Tu plan de Claude', 'Dein Claude-Tarif', 'Votre abonnement Claude', 'Il tuo piano Claude', 'Seu plano Claude', '你的 Claude 套餐'],
   'aiModels.line.plan.chatgpt': ['Your ChatGPT plan', 'Tu plan de ChatGPT', 'Dein ChatGPT-Tarif', 'Votre abonnement ChatGPT', 'Il tuo piano ChatGPT', 'Seu plano ChatGPT', '你的 ChatGPT 套餐'],

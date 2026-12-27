@@ -1,0 +1,61 @@
+/** @jest-environment node */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { NextRequest } from 'next/server';
+import { GET, POST } from '@/app/api/deletions/route';
+import { POST as UNDO } from '@/app/api/deletions/[id]/undo/route';
+import { modelService } from '@/backend/services/model';
+import { deleteTrashItemForGood } from '@/backend/services/trash';
+import { getSchedulerService } from '@/backend/services/scheduler';
+import type { ThingToDelete } from '@/shared/types/deletion';
+import { useTemporaryDataDir } from '../accounts/helpers';
+
+const request = (method: string, body?: unknown) => new NextRequest('http://localhost/api/deletions', {
+  method, headers: { host: 'localhost', 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+});
+const remove = async (body: unknown) => {
+  const response = await POST(request('POST', body));
+  return { status: response.status, json: await response.json() };
+};
+const undo = async (id: string) => (await UNDO(request('POST', {}), { params: Promise.resolve({ id }) })).json();
+
+let restore: () => Promise<void>;
+beforeEach(async () => {
+  const folder = await useTemporaryDataDir();
+  restore = folder.restore;
+  await fs.mkdir(path.join(folder.dir, 'workspaces', 'default-workspace', 'db'), { recursive: true });
+});
+afterEach(() => restore());
+
+const ais = async () => (await modelService.loadModels()).map(({ name }) => name).sort();
+const automations = async () => (await getSchedulerService().list()).map(({ execution }) => execution.name).sort();
+
+it('deletes things of several kinds in one request, leaves out what it does not know, and brings all of them back', async () => {
+  for (const name of ['one', 'two']) await modelService.addModel({ id: `ai-${name}`, name, displayName: name, ApiKey: '', baseUrl: 'http://127.0.0.1:1/v1', provider: 'openai' } as never);
+  const { execution } = await getSchedulerService().create({
+    name: 'Morning', enabled: false, flowId: 'flow-1', prompt: 'Go', trigger: { type: 'webhook', token: 'token-of-the-morning' },
+  });
+  const things: ThingToDelete[] = [
+    { kind: 'ai', id: 'ai-one', name: 'one' }, { kind: 'ai', id: 'ai-gone', name: 'gone' }, { kind: 'automation', id: execution!.id, name: 'Morning' },
+  ];
+  const { status, json } = await remove({ id: 'several', things: [...things, { kind: 'machine', id: 'm', name: 'M' }, null] });
+  expect([status, json.isDone, json.deleted.length]).toEqual([200, true, 2]);
+  expect(json.kept.map(({ id }: { id: string }) => id)).toEqual(['m', 'undefined']);
+  expect([await ais(), await automations()]).toEqual([['two'], []]);
+  expect(await (await GET()).json()).toEqual([]);
+
+  expect((await undo('several')).undo).toEqual({ done: 2, isDone: true, failed: [] });
+  expect([await ais(), await automations()]).toEqual([['one', 'two'], ['Morning']]);
+});
+
+it('names the reason why something could not come back', async () => {
+  await modelService.addModel({ id: 'ai-one', name: 'one', displayName: 'one', ApiKey: '', baseUrl: 'http://127.0.0.1:1/v1', provider: 'openai' } as never);
+  const { json } = await remove({ id: 'emptied', things: [{ kind: 'ai', id: 'ai-one', name: 'one' }] });
+  await deleteTrashItemForGood(json.deleted[0].trashId);
+  expect((await undo('emptied')).undo.failed).toEqual([{ error: expect.any(String), code: 'trash-gone' }]);
+});
+
+it('says so when it is not told what to delete', async () => {
+  for (const body of [{}, { id: 'a' }, { things: [] }, { id: '../x', things: [] }]) expect((await remove(body)).status).toBe(400);
+  expect((await UNDO(request('POST', {}), { params: Promise.resolve({ id: '../x' }) })).status).toBe(400);
+});

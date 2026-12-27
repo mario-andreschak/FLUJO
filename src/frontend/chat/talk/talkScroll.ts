@@ -18,6 +18,8 @@ interface Held {
 }
 
 export interface TalkScrollOptions {
+  /** Whether the first messages are loaded. */
+  hasBegin: () => boolean;
   /** Whether the newest messages are loaded. Only then the end of what is loaded is the end of the talk. */
   hasEnd: () => boolean;
   /** The view stays at the end while the talk grows, or it does not any more. */
@@ -86,7 +88,8 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
   let below: Held | undefined;
   let asking: Held | undefined;
   let width = scroller.clientWidth;
-  let wish: ReadingPlace & { isShown?: boolean } | undefined;
+  /** Where the person wants to go: to a place, or without one to the beginning. */
+  let wish: { place?: ReadingPlace; isShown?: boolean } | undefined;
   let hasShownEnd = false;
   let leftBehind: unknown[] | undefined;
 
@@ -163,7 +166,8 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     const isCut = position > end();
     const moved = isCut ? 0 : where() - position;
     if (moved !== 0) wish = undefined;
-    const wished = wish && messageElement(content, wish.messageId);
+    const goesToBeginning = wish && !wish.place && options.hasBegin();
+    const wished = wish?.place && messageElement(content, wish.place.messageId);
     const selecting = isSelecting();
     const hasEnd = options.hasEnd();
     // Text may have come since the person scrolled down to the end they saw.
@@ -176,7 +180,8 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     let shift = 0;
     // In another width the text that the upper edge cuts has more lines or fewer, so the block below it is kept.
     const kept = stillThere(below && scroller.clientWidth !== width ? [...held, below] : held);
-    if (wished) shift = topOf(wished) - wish!.offset;
+    if (goesToBeginning) shift = -where();
+    else if (wished) shift = topOf(wished) - wish!.place!.offset;
     else if (staysAtEnd) shift = end() - where();
     else if (question && follow) shift = topOf(question) - (asking?.element === question ? asking.top - moved : ROOM_ABOVE);
     else if (kept) shift = topOf(kept.element) - (kept.top - moved);
@@ -185,7 +190,10 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     asking = question && follow ? { element: question, top: topOf(question) } : undefined;
 
     const isAtEnd = hasEnd && end() - where() <= 1;
-    if (wished) {
+    if (goesToBeginning) {
+      wish = undefined;
+      follow = isAtEnd;
+    } else if (wished) {
       if (wish!.isShown) {
         wished.animate([{ backgroundColor: 'var(--selected)' }, { backgroundColor: 'transparent' }], SHOWN_FOR);
         if (document.activeElement === document.body) wished.focus({ preventScroll: true });
@@ -224,11 +232,15 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     hasShownEnd: () => hasShownEnd,
     /** Goes to this message as soon as it is there, unless the person scrolls before. `isShown` colours it for a moment. */
     goTo(place: ReadingPlace, isShown = false) {
-      wish = { ...place, isShown };
+      wish = { place, isShown };
+      settle();
+    },
+    goToBeginning() {
+      wish = {};
       settle();
     },
     /** The message to go to that is not shown yet. */
-    waitsFor: () => wish?.messageId,
+    waitsFor: () => wish?.place?.messageId,
     goToEnd() {
       wish = undefined;
       held = [];
@@ -244,7 +256,7 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     },
     /** The message that is read now and where it stands, or nothing at the end. */
     place(): ReadingPlace | undefined {
-      if (wish) return { messageId: wish.messageId, offset: wish.offset };
+      if (wish?.place) return wish.place;
       if (following) return undefined;
       const line = scroller.getBoundingClientRect().top;
       const message = [...content.querySelectorAll<HTMLElement>('[data-message]')]

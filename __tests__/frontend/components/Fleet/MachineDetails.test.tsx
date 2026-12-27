@@ -146,7 +146,7 @@ describe('what a machine can be told', () => {
     expect(actionsOn(IDS.flyEdge)).toHaveLength(0);
     fireEvent.click(within(question).getByRole('button', { name: t('fleet.control.delete') }));
     await waitFor(() => expect(actionsOn(IDS.flyEdge)).toEqual([expect.objectContaining({ body: { action: 'delete' } })]));
-    expect(await screen.findByText(t('machines.did.delete', { name: 'Fly edge' }))).toBeInTheDocument();
+    expect(await screen.findByText(t('trash.deletedName', { name: 'Fly edge' }))).toBeInTheDocument();
     expect(openedAt()).toBe('');
   });
 

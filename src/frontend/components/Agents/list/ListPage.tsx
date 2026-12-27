@@ -197,7 +197,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
           <>
             <ListTools search={search} found={inView.length} onSearch={setSearch} view={view} views={AGENT_VIEWS.map(key => ({ key, label: t(`agents.view.${key}`) }))} onView={chooseView} more={more} />
             {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t(search ? 'ui.list.nothingFound' : 'agents.noneWithMemory')}</Typography>}
-            <AgentList key={`${view}:${search}`} sections={sections} at={at} openId={goneId ? undefined : open?.id} chosen={chosen} hrefOf={agent => navigation.hrefOf({ agent })} onSelect={select} onGoOn={goOn} />
+            <AgentList key={view} sections={sections} at={at} openId={goneId ? undefined : open?.id} chosen={chosen} hrefOf={agent => navigation.hrefOf({ agent })} onSelect={select} onGoOn={goOn} />
             {chosen && (
               <ChosenBar count={chosen.size} onAll={inView.every(({ id }) => chosen.has(id)) ? undefined : () => setChosen(new Set([...chosen, ...inView.map(({ id }) => id)]))} onDone={() => setChosen(undefined)}>
                 <ForChosen items={items.filter(({ id }) => chosen.has(id))} folders={folders} actions={actions} onDone={() => setChosen(undefined)} />

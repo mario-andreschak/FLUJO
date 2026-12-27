@@ -32,7 +32,7 @@ export const appsMessageRows = {
   'apps.do.off': ['Turn off', 'Desactivar', 'Ausschalten', 'Désactiver', 'Disattiva', 'Desligar', '关闭'],
   'apps.do.restart': ['Restart', 'Reiniciar', 'Neu starten', 'Redémarrer', 'Riavvia', 'Reiniciar', '重新启动'],
   'apps.deleteFailed': ['This could not be deleted.', 'No se pudo eliminar.', 'Das konnte nicht gelöscht werden.', 'La suppression n’a pas fonctionné.', 'Non è stato possibile eliminare.', 'Não foi possível excluir.', '无法删除。'],
-  'apps.deletedSeveral.one': ['1 app deleted', '1 app eliminada', '1 App gelöscht', '1 app supprimée', '1 app eliminata', '1 app excluído', '已删除 1 个应用'],
+  'apps.deletedSeveral.one': ['{count} app deleted', '{count} app eliminada', '{count} App gelöscht', '{count} app supprimée', '{count} app eliminata', '{count} app excluído', '已删除 {count} 个应用'],
   'apps.deletedSeveral.other': ['{count} apps deleted', '{count} apps eliminadas', '{count} Apps gelöscht', '{count} apps supprimées', '{count} app eliminate', '{count} apps excluídos', '已删除 {count} 个应用'],
   'apps.restartFailed': ['The app did not start again.', 'La app no volvió a iniciarse.', 'Die App ist nicht wieder gestartet.', 'L’app n’a pas redémarré.', 'L’app non si è riavviata.', 'O app não iniciou de novo.', '应用未能重新启动。'],
   'apps.notChanged': ['Not changed: {names}', 'Sin cambios: {names}', 'Nicht geändert: {names}', 'Non modifié : {names}', 'Non modificato: {names}', 'Não alterado: {names}', '未更改：{names}'],

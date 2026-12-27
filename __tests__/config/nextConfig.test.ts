@@ -50,6 +50,21 @@ describe('the code that runs at the start (#2119)', () => {
   });
 });
 
+describe('what a page leaves out because nobody uses it', () => {
+  it('is only code: a style sheet that a file of the interface asks for comes with it', async () => {
+    const script = `
+      import config from './next.config.mjs';
+      const { module } = config.webpack({}, { dev: false, isServer: false });
+      const parts = module.rules.filter(({ sideEffects }) => sideEffects === false);
+      const isLeftOut = file => parts.some(({ test }) => test.test('/flujo/src/frontend/components/ui/' + file));
+      process.stdout.write(JSON.stringify(['index.ts', 'CodeBlock.tsx', 'codeColours.css'].map(isLeftOut)));
+    `;
+    const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', script], { cwd: process.cwd() });
+
+    expect(JSON.parse(stdout)).toEqual([true, true, false]);
+  });
+});
+
 describe('the memory a development start needs (#1984)', () => {
   it('stores no cache, shares our own code between server files and maps only our own code', async () => {
     const script = `

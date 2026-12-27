@@ -15,7 +15,6 @@ import type { FlowPlace } from '@/shared/utils/flowPlaces';
 import { withoutSameSteps } from '@/shared/utils/mergeFlows';
 import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 import { answerOf, reasonOf } from '@/frontend/utils/request';
 
 // Create a logger instance for this file
@@ -75,12 +74,6 @@ export interface ImprovedFlow {
   installedServers: Array<{ name: string; tools: string[]; alreadyExisted?: boolean }>;
 }
 
-export interface FlowDeleteResult {
-  success: boolean;
-  error?: string;
-  deleted?: DeletedSummary;
-}
-
 function withFlow(flows: Flow[], saved: Flow): Flow[] {
   return flows.some(flow => flow.id === saved.id)
     ? flows.map(flow => (flow.id === saved.id ? saved : flow))
@@ -99,6 +92,11 @@ class FlowService {
   private recordSavedChange(updateCache: (flows: Flow[]) => Flow[] | null): void {
     this.savedChanges += 1;
     if (this.flowsCache) this.flowsCache = updateCache(this.flowsCache);
+  }
+
+  /** Something else than this service changed what is saved. */
+  forgetFlows(): void {
+    this.recordSavedChange(() => null);
   }
 
   /** Asks the server for all flows and rejects without an answer. A list asked for before a change was saved is asked for again. */
@@ -354,31 +352,6 @@ class FlowService {
     } catch (error) {
       log.warn('setFlowLabels: Failed to update flow:', error);
       return { success: false, error: reasonOf(error) };
-    }
-  }
-
-  /**
-   * Move a flow to the trash. `deleted` says what that did.
-   */
-  async deleteFlow(flowId: string): Promise<FlowDeleteResult> {
-    log.debug('deleteFlow: Entering method', { flowId });
-    try {
-      // Call the API to delete the flow
-      const response = await fetch(`/api/flow/${encodeURIComponent(flowId)}`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) await answerOf(response);
-      this.recordSavedChange(flows => flows.filter(flow => flow.id !== flowId));
-
-      log.debug('deleteFlow: Flow deleted successfully', { flowId });
-      return { success: true, deleted: readDeletedHeader(response.headers) };
-    } catch (error) {
-      log.warn('deleteFlow: Failed to delete flow:', error);
-      return { 
-        success: false, 
-        error: reasonOf(error),
-      };
     }
   }
 

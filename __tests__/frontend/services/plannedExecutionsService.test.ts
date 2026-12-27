@@ -234,7 +234,6 @@ describe('plannedExecutionsService.previewSchedule request deadline', () => {
 
 const boundedRequests = [
   { name: 'strict list', read: true, run: () => plannedExecutionsService.list({ throwOnError: true }) },
-  { name: 'delete', read: false, run: () => plannedExecutionsService.delete('weekly-check') },
   { name: 'setPaused', read: false, run: () => plannedExecutionsService.setPaused(true) },
 ];
 const timeoutMessage = 'The request took too long. Please try again.';

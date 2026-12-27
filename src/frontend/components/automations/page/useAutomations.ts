@@ -40,6 +40,7 @@ export function useAutomations() {
   const lastRead = useRef(0);
   const isReading = useRef(false);
   const writes = useRef(0);
+  const lastChange = useRef<Promise<unknown>>(Promise.resolve());
 
   const load = useCallback(() => {
     if (writes.current) return Promise.resolve(false);
@@ -88,7 +89,7 @@ export function useAutomations() {
     return answer;
   };
 
-  /** One after another, so hundreds do not ask at the same time. */
+  /** One after another, so hundreds do not ask at the same time and Undo comes after what it undoes. */
   const change = async (ids: readonly string[], changes: AutomationChanges) => {
     setRefused(undefined);
     const { pausedUntil, ...others } = changes;
@@ -100,12 +101,16 @@ export function useAutomations() {
       ...shown,
       entries: shown.entries.map(entry => ids.includes(entry.execution.id) ? { ...entry, execution: changed(entry.execution) } : entry),
     });
-    await write(async () => {
+    const before = lastChange.current;
+    const now = write(async () => {
+      await before;
       for (const id of ids) {
         const answer = await plannedExecutionsService.update(id, changes);
         if (!answer.success) setRefused(answer.error);
       }
     });
+    lastChange.current = now.catch(() => undefined);
+    await now;
   };
 
   const setPaused = async (paused: boolean) => {

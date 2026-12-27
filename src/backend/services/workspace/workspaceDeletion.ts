@@ -2,7 +2,7 @@
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { pauseConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
-import { restoreConversationsDeletedSince } from '@/backend/execution/flow/conversationTrash';
+import { deletedChatsMoved, restoreConversationsDeletedSince } from '@/backend/execution/flow/conversationTrash';
 import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import { recordWorkspaceDeleted } from '@/backend/services/accounts/admin';
@@ -71,6 +71,7 @@ async function layToRest(workspace: string): Promise<void> {
   await quietly('Stopping the chats of a deleted workspace', async () => {
     const chats = await openConversationIndex();
     await deleteConversations([...chats.ids()].filter(hasRunHere), 'with-owner-rules', 'helpers-too');
+    await deletedChatsMoved();
   });
   await Promise.all([
     quietly('Stopping the backups of a deleted workspace', stopBackups),

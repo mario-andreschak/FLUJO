@@ -14,7 +14,7 @@ import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import AddModelSheet from '@/frontend/components/models/page/AddModelSheet';
 import { PackageWizard } from '@/frontend/components/Packages/lazily';
 import { packageInFile, type PackageToInstall } from '@/frontend/components/Packages/packageToInstall';
-import { DeletedMessage, RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
+import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { QuietButton, UndoToast } from '@/frontend/components/ui';
@@ -42,18 +42,9 @@ interface Undo {
 
 type Named = Pick<AgentItem, 'id' | 'name'>;
 
-const deleteOne = async (id: string, withMemory?: FoundWithMemory) => {
-  const isAgent = withMemory?.agents.some(agent => agent.id === id);
-  if (!isAgent && !withMemory?.unfinished.some(draft => draft.id === id)) {
-    const { deleted, error } = await flowService.deleteFlow(id);
-    return { deleted, error };
-  }
-  try {
-    const entry = await (isAgent ? personasService.delete(id) : personasService.deleteDraft(id));
-    return { deleted: entry && { trashId: entry.id, restingAutomations: entry.counts?.automations, stoppedChats: entry.counts?.stoppedChats } };
-  } catch (error) {
-    return { error: reasonOf(error) };
-  }
+const kindOf = (id: string, withMemory?: FoundWithMemory) => {
+  if (withMemory?.agents.some(agent => agent.id === id)) return 'agent-with-memory';
+  return withMemory?.unfinished.some(draft => draft.id === id) ? 'unfinished-agent' : 'agent';
 };
 
 /** All agents, the page of one, and the ways to a new one. What is open stands in the address. */
@@ -66,7 +57,7 @@ export default function AgentsPage() {
   const ais = useAis();
   const apps = useApps();
   const found = useReading('found', useSetupServices().subscriptions);
-  const { messageOf } = useDeletedNotices();
+  const { saysDeleted } = useDeletedNotices();
   const [isConnecting, setConnecting] = useState(false);
   const [changing, setChanging] = useState<string[]>();
   const [toInstall, setToInstall] = useState<PackageToInstall[]>([]);
@@ -85,8 +76,10 @@ export default function AgentsPage() {
   const deletion = useDeletion({
     idOf: ({ id }: Named) => id,
     nameOf: ({ name }: Named) => name || t('agents.noName'),
-    deleteOne: id => deleteOne(id, memory.found),
-    severalText: ({ length }) => tp('agents.deletedSeveral', length),
+    kinds: ['agent', 'agent-with-memory', 'unfinished-agent'],
+    kindOf: ({ id }) => kindOf(id, memory.found),
+    countText: count => tp('agents.package.flows', count),
+    severalText: count => tp('agents.deletedSeveral', count),
     failedText: t('trash.deleteFailed'),
     reload: readAgain,
   });
@@ -211,10 +204,10 @@ export default function AgentsPage() {
         }}
         onMade={setMade}
         onPackageRemoved={(name, deleted, readPackages) => {
-          offerUndo(<DeletedMessage name={name} message={messageOf(deleted)} />, () => trashService.restore(deleted.trashId).then(readPackages));
+          offerUndo(saysDeleted(name, deleted), () => trashService.restore(deleted.trashId).then(readPackages));
           void readAgain();
         }}
-        onTemplateDeleted={({ label, id }, readTemplates) => offerUndo(<DeletedMessage name={label} message={t('trash.deleted')} />, () => trashService.restore(id).then(readTemplates))}
+        onTemplateDeleted={({ label, id }, readTemplates) => offerUndo(saysDeleted(label), () => trashService.restore(id).then(readTemplates))}
         onRecentlyDeleted={setTrash}
       />
       <AddModelSheet
@@ -227,6 +220,7 @@ export default function AgentsPage() {
       />
       {changing && rows.length > 0 && <ChangeAiSheet agents={rows} models={ais.models ?? []} onClose={() => setChanging(undefined)} onChanged={aiChanged} />}
       {trash && <RecentlyDeletedDialog open kind={trash.kind} onClose={() => setTrash(undefined)} onRestored={async () => { trash.onRestored(); await readAgain(); }} />}
+      {deletion.question}
       <UndoToast
         items={[...deletion.toasts, ...undos.map(({ id, message, run }) => ({ id, message, onUndo: () => { dismiss(id); void attempt(run, t('trash.restoreFailed')); } }))]}
         onDismiss={dismiss}

@@ -317,3 +317,7 @@ export function uploadedShare({ files = [] }: OwnMessage, uploads: ChatPageState
   const arrived = files.reduce((sum, file) => sum + (file.size ?? 0) * (uploads.get(file.id)?.share ?? 1), 0);
   return all ? arrived / all : 0;
 }
+
+/** What waits for the person is known, or cannot be read now. */
+export const areChatsKnown = ({ list, mattersLoaded, problems }: ChatPageState): boolean =>
+  (list.loaded || problems.has(problemId('list'))) && (mattersLoaded || problems.has(problemId('matters')));

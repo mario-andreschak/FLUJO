@@ -33,7 +33,17 @@ export async function newChatFolder(): Promise<void> {
   await fs.mkdir(inDb(), { recursive: true });
 }
 
+const trashes = () => [...(globalThis as {
+  __flujoConversationTrash?: Map<string, Promise<{ moving?: Promise<void>; waiting: Set<unknown>; timer?: NodeJS.Timeout }>>;
+}).__flujoConversationTrash?.values() ?? []];
+
+/** The files of deleted chats follow behind. Left alone they would move in the folder of the next test. */
+async function deletedChatsMoved(): Promise<void> {
+  for (const trash of trashes()) await (await trash).moving;
+}
+
 export async function removeChatFolder(): Promise<void> {
+  await deletedChatsMoved();
   stopServer();
   if (before === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = before;
@@ -45,6 +55,8 @@ function stopServer(): void {
   for (const index of (memory.__flujoUnsavedIndexes as Set<{ saveTimer?: NodeJS.Timeout }> | undefined) ?? []) {
     clearTimeout(index.saveTimer);
   }
+  // What did not move is tried again a minute later: by then the next test is at work in another folder.
+  for (const opening of trashes()) void opening.then(({ waiting, timer }) => { waiting.clear(); clearTimeout(timer); }, () => undefined);
   for (const name of Object.keys(memory).filter(name => /^__flujo(?!_workspace)/i.test(name))) {
     // Node carries every store that was used once along with every later promise, until it is switched off.
     if (memory[name] instanceof AsyncLocalStorage) memory[name].disable();

@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 const mail = (more = {}, facts = {}) => entry('mail', { name: 'Morning mail', prompt: 'Sort my mail.', ...more }, facts);
-const report = () => entry('report', { name: 'Weekly report', flowId: 'write', trigger: { type: 'webhook', token: 't' } });
+const report = (more = {}) => entry('report', { name: 'Weekly report', flowId: 'write', trigger: { type: 'webhook', token: 't' }, ...more });
 
 describe('the list', () => {
   it('says in one sentence and one button what the page is for, and still reaches the deleted ones', async () => {
@@ -151,6 +151,29 @@ describe('the list', () => {
     await press('Choose all');
     await press('Switch off');
     await waitFor(() => expect(flujo.entries.filter(({ execution }) => execution.enabled)).toHaveLength(0));
+    expect(screen.getByText('3 automations are switched off.')).toBeInTheDocument();
+    await press('Switch on');
+    await waitFor(() => expect(flujo.entries.filter(({ execution }) => execution.enabled)).toHaveLength(3));
+    expect(screen.queryByText('3 automations are switched off.')).toBeNull();
+  });
+
+  it('gives back to each of several what it had before, also while the change is still under way', async () => {
+    const { flujo, update } = renderPage([mail(), report({ enabled: false, folder: 'Work' }), entry('third')]);
+    const known = () => Object.fromEntries(flujo.entries.map(({ execution: { id, enabled, favorite, folder } }) => [id, [enabled, Boolean(favorite), folder || undefined]]));
+    const before = known();
+    await press('More for this list');
+    click(await screen.findByRole('menuitem', { name: 'Choose several' }));
+    await press('Choose all');
+    await press('Switch off');
+    expect(await screen.findByText('2 automations are switched off.')).toBeInTheDocument();
+    await press('Undo');
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(known()).toEqual(before));
+    await press('Add a star');
+    expect(await screen.findByText('3 automations changed')).toBeInTheDocument();
+    await waitFor(() => expect(known().report).toEqual([false, true, 'Work']));
+    await press('Undo');
+    await waitFor(() => expect(known()).toEqual(before));
   });
 
   it('switches, stars and deletes several at once, with one Undo', async () => {
@@ -168,7 +191,7 @@ describe('the list', () => {
     click(within(bar).getByRole('button', { name: 'Switch off' }));
     await waitFor(() => expect(flujo.entries.filter(({ execution }) => execution.enabled).map(({ execution }) => execution.id)).toEqual(['third']));
     click(within(bar).getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText('2 automations deleted.')).toBeInTheDocument();
+    expect(await screen.findByText('2 automations deleted')).toBeInTheDocument();
     click(screen.getAllByRole('button', { name: 'Undo' }).at(-1)!);
     await waitFor(() => expect(flujo.entries.map(({ execution }) => execution.id).sort()).toEqual(['mail', 'report', 'third']));
   });

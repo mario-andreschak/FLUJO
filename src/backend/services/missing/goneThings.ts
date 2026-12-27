@@ -24,9 +24,9 @@ const isHere: Record<GoneKind, (id: string) => Promise<boolean>> = {
   machine: async id => Boolean(await readActiveLink(id)),
 };
 
-async function newestDeleted(kind: GoneKind, id: string): Promise<TrashEntry | undefined> {
-  const items = kind === 'machine' ? await deletedMachines() : await readTrashItems({ kind: TRASH_KIND[kind], itemId: id });
-  return items.find(({ itemId }) => itemId === id);
+async function newestDeleted(kind: GoneKind, id: string, trash?: readonly TrashEntry[]): Promise<TrashEntry | undefined> {
+  const items = kind === 'machine' ? await deletedMachines() : trash ?? await readTrashItems({ kind: TRASH_KIND[kind], itemId: id });
+  return items.find((item) => item.itemId === id && item.kind === TRASH_KIND[kind]);
 }
 
 async function lastNameOfMachine(id: string): Promise<string> {
@@ -34,9 +34,9 @@ async function lastNameOfMachine(id: string): Promise<string> {
   return link ? linkName(link) : '';
 }
 
-/** What is known of something that is not here. */
-export async function goneThing(kind: GoneKind, id: string): Promise<GoneThing> {
-  const deleted = await newestDeleted(kind, id);
+/** What is known of something that is not here. Who asks about many reads the trash once and gives it. */
+export async function goneThing(kind: GoneKind, id: string, trash?: readonly TrashEntry[]): Promise<GoneThing> {
+  const deleted = await newestDeleted(kind, id, trash);
   const name = deleted?.label ?? (kind === 'machine' ? await lastNameOfMachine(id) : '');
   if (!deleted) return { kind, id, name };
   const { id: trashId, deletedAt, expiresAt: keptUntil, counts } = deleted;

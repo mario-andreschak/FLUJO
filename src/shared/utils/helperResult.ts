@@ -4,4 +4,6 @@ export const asResultOfHelper = (helper: string, result: string): string => resu
   : `[↩ ${helper} finished and returned control to you with no output. Continue your task; do not wait for further output from it.]`;
 
 /** The same words for a person, or for whoever asked the agent. */
-export const withoutHelperNotes = (text: string): string => text.replace(/^\[↩ [^\n]*\](?:\n\n|$)/gm, '').trimStart();
+export const withoutHelperNotes = (text: string): string => (
+  text.includes('[↩ ') ? text.replace(/^\[↩ [^\n]*\](?:\n\n|$)/gm, '') : text
+).trimStart();

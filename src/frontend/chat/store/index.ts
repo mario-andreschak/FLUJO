@@ -265,6 +265,7 @@ export function createChatStore(
 
     showList: list.showList,
     showAll: list.showAll,
+    everyChat: list.everyChat,
     showMore: list.showMore,
     helpersOf: list.helpersOf,
     /** Asks for the helpers of a chat once, for a part that says by itself when they do not come. */
@@ -312,6 +313,7 @@ export function createChatStore(
     listen: chats.listen,
     readBefore: chats.readBefore,
     readAfter: chats.readAfter,
+    readFirst: chats.readFirst,
     readNewest: chats.readNewest,
     readAround: chats.readAround,
     letGo: chats.letGo,
@@ -341,6 +343,8 @@ export function createChatStore(
     restoreChats: actions.restoreChats,
     emptyTrash: actions.emptyTrash,
     deleteForGood: actions.deleteForGood,
+    /** Nothing when it cannot be found out now. */
+    chatsOfOthers: (asked: Parameters<ChatPageApi['chatsOfOthers']>[0]) => api.chatsOfOthers(asked).catch(() => undefined),
     copyChat: actions.copyChat,
     stopChat: actions.stopChat,
     answerMatter: actions.answerMatter,
