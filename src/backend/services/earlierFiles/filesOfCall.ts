@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -13,7 +14,6 @@ import { programsHaveEnded, runOfOwnerScope, saysProgramGoesOn } from '@/backend
 import { toolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import type { ChangedFileInTalk, FileChangeKind } from '@/shared/types/earlierFiles';
 import { createLogger } from '@/utils/logger';
-import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { askEarlierFiles, askEarlierFilesBeforeCall, type CallFacts, type NamedFile } from './earlierFilesWorker';
 import { filesNamed } from './namedFiles';
 import { shownPaths } from './shownPaths';
@@ -166,18 +166,21 @@ async function tell(call: number, facts: CallFacts, folders: string[]): Promise<
   }
 }
 
-const host = globalThis as typeof globalThis & { __flujoFollowedPrograms?: Map<string, number> };
-/** The programs FLUJO waits for, by the app and whose call it was: how often it was said that one goes on. */
-const followed = host.__flujoFollowedPrograms ??= new Map<string, number>();
+/** Notes what a call has changed until now, and says whether that is news. */
+type Settle = (isLast: boolean) => Promise<boolean>;
+
+const host = globalThis as typeof globalThis & { __flujoCallsThatGoOn?: Map<string, Settle[]> };
+/** The calls whose programs FLUJO waits for, by the app and who made them: an app only says when all programs of a caller have ended. */
+const followed = host.__flujoCallsThatGoOn ??= new Map<string, Settle[]>();
 
 /** Waits until the programs of a caller have ended. An app that cannot wait answers at once. */
-async function untilEnded(caller: string, { serverName, ownerScope, callerNodeId }: CallOnFiles): Promise<void> {
-  let said: number | undefined;
+async function untilEnded(caller: string, calls: Settle[], { serverName, ownerScope, callerNodeId }: CallOnFiles): Promise<void> {
+  let count: number;
   let isKnown: boolean;
   do {
-    said = followed.get(caller);
+    count = calls.length;
     isKnown = await runForLinkedMachine(undefined, () => programsHaveEnded(serverName, ownerScope, callerNodeId));
-  } while (isKnown && followed.get(caller) !== said);
+  } while (isKnown && calls.length !== count);
   followed.delete(caller);
 }
 
@@ -201,7 +204,7 @@ export async function keepFilesOfCall(made: CallOnFiles): Promise<KeptCall | und
   }
   const caller = `${made.serverName} ${made.ownerScope ?? made.callerNodeId ?? ''}`;
   let goesOn = false;
-  const settle = bindToCurrentWorkspace(async (isLast: boolean): Promise<boolean> => {
+  const settle: Settle = AsyncLocalStorage.bind(async (isLast: boolean) => {
     try {
       const { isNews } = await askEarlierFiles('end', { call: id, goesOn: !isLast });
       if (isNews) await tell(id, facts, folders);
@@ -212,20 +215,25 @@ export async function keepFilesOfCall(made: CallOnFiles): Promise<KeptCall | und
     }
   });
   const follow = async () => {
-    const ended = untilEnded(caller, made).then(() => true);
+    const others = followed.get(caller);
+    if (others) {
+      others.push(settle);
+      return;
+    }
+    const calls = [settle];
+    followed.set(caller, calls);
+    const settleAll = async (isLast: boolean) => (await Promise.all(calls.map(one => one(isLast)))).includes(true);
+    const ended = untilEnded(caller, calls, made).then(() => true);
     for (let rest = TELL_AFTER_MS; !await Promise.race([ended, sleep(rest, false, { ref: false })]);) {
       const began = Date.now();
-      const isNews = await settle(false);
+      const isNews = await settleAll(false);
       rest = Math.max(isNews ? rest * 2 : rest, REST_FOR_EACH_LOOK * (Date.now() - began));
     }
-    await settle(true);
+    await settleAll(true);
   };
   return {
     answered: (answer) => {
-      if (!saysProgramGoesOn(answer)) return;
-      const known = followed.get(caller);
-      goesOn = !known;
-      followed.set(caller, (known ?? 0) + 1);
+      goesOn = saysProgramGoesOn(answer);
     },
     end: async () => {
       const settled = settle(!goesOn);
