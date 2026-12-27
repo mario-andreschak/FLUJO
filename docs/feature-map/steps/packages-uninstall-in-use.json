@@ -1,7 +1,7 @@
 [
   { "do": "click", "role": "button", "name": "More for Feature check helpers" },
   { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
-  { "do": "expect-text", "text": "Deleted." },
+  { "do": "expect-text", "text": "” deleted" },
   { "do": "wait-for", "role": "button", "name": "Undo" },
   { "do": "expect-text", "text": "Nothing from the directory is installed yet." },
   { "do": "shot", "out": "packages/uninstall-in-use.png" },

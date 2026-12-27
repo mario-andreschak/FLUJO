@@ -138,7 +138,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
         {!isLookOnly && <Divider />}
         {!isLookOnly && (isTrash
           ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)
-          : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete), isEmpty))}
+          : item(t('chat.list.menu.deleteAll'), () => void actions.deleteAll(), isEmpty))}
       </Menu>
       <FilterPanel anchor={filterAt} view={view} onClose={() => setFilterAt(null)} />
       <BringInSheet open={isBringingIn} onClose={() => setIsBringingIn(false)} />

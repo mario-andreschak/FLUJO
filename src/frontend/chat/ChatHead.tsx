@@ -8,6 +8,7 @@ import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import SaveOutlined from '@mui/icons-material/SaveOutlined';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import TuneRounded from '@mui/icons-material/TuneRounded';
+import VerticalAlignTopRounded from '@mui/icons-material/VerticalAlignTopRounded';
 import { IconButton } from '@mui/material';
 import { CutText, MenuButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -25,10 +26,11 @@ import styles from './ChatPage.module.css';
 const nothingMore = () => undefined;
 
 /** One line above the talk: what this chat is, where it works, and what can be done with it. */
-export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }: {
+export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, onNotExported }: {
   chatId: string;
   onOpen: (chatId?: string) => void;
   onFind: () => void;
+  onToBeginning: () => void;
   onOpenSetup: (place: SetupPlace) => void;
   /** Whether the last try to make a file of the chat did not work. */
   onNotExported: (isSo: boolean) => void;
@@ -62,6 +64,7 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }:
   };
   const more: MenuEntry[] = can.has('restore') ? [] : [
     { key: 'find', name: t('chat.find.title'), icon: <SearchRounded />, act: onFind },
+    { key: 'beginning', name: t('chat.talk.toBeginning'), icon: <VerticalAlignTopRounded />, act: onToBeginning },
     { key: 'setup', name: t('chat.head.setup'), icon: <TuneRounded />, act: () => onOpenSetup('setup') },
     ...(setup && canBecomeAgent(setup.answerer)
       ? [{ key: 'agent', name: t('chat.setup.saveAsAgent'), icon: <SaveOutlined />, act: () => onOpenSetup('agent') }]

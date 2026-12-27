@@ -11,11 +11,11 @@ import { useKeyNames } from '@/frontend/hooks/useKeyNames';
 import { goesOnWorking, isUndoKey } from '@/frontend/utils/keyboard';
 import QuietButton from './QuietButton';
 import { useToastPlace } from './toastPlace';
-import { useOffers, useUndoPile, type UndoOffer, type UndoToastProps } from './undoPile';
+import { newestOffer, useOffers, useUndoPile, type UndoOffer, type UndoToastProps } from './undoPile';
 
 const UNDO_TIME_MS = 10_000;
 
-function Toast({ offer: { id, message, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
+function Toast({ offer: { id, message, isUnderWay = false, isComingBack = false, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
   const { t } = useI18n();
   const { nameOf } = useKeyNames();
   const toast = useRef<HTMLDivElement>(null);
@@ -24,7 +24,7 @@ function Toast({ offer: { id, message, onDismiss, endsByItself }, onUndo }: { of
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [remaining, setRemaining] = useState(UNDO_TIME_MS);
-  const running = !hovered && !focused;
+  const running = !hovered && !focused && !isUnderWay;
 
   useEffect(() => {
     if (wentOn) return undefined;
@@ -77,7 +77,7 @@ function Toast({ offer: { id, message, onDismiss, endsByItself }, onUndo }: { of
       }}
     >
       <Typography component="div" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>{message}</Typography>
-      <QuietButton onClick={() => goBackAnd(onUndo)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
+      <QuietButton disabled={isComingBack} onClick={() => goBackAnd(onUndo)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
       <Typography component="kbd" variant="body2" color="textSecondary" sx={{ flexShrink: 0, fontFamily: 'inherit', '@media (pointer: coarse)': { display: 'none' } }}>
         {nameOf('Ctrl+Z')}
       </Typography>
@@ -109,15 +109,15 @@ function Pile() {
   const offers = useUndoPile();
   const { t } = useI18n();
   const [undone, setUndone] = useState<UndoOffer>();
-  const undo = (offer: UndoOffer) => {
-    setUndone(offer);
-    offer.onUndo(offer.id);
+  const undo = async (offer: UndoOffer) => {
+    const answer = offer.onUndo(offer.id);
+    if (!answer || await answer !== false) setUndone(offer);
   };
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    const newest = offers.at(-1);
+    const newest = newestOffer();
     if (event.defaultPrevented || !newest || !isUndoKey(event)) return;
     event.preventDefault();
-    undo(newest);
+    void undo(newest);
   });
   useEffect(() => {
     const listen = (event: KeyboardEvent) => onKey(event);
@@ -130,7 +130,7 @@ function Pile() {
       sx={place === document.body ? ON_THE_PAGE : IN_A_SHEET}
     >
       {undone && <Box component="span" key={undone.owner + undone.id} sx={visuallyHidden}>{t('ui.undone')}</Box>}
-      {offers.map((offer) => <Toast key={offer.owner + offer.id} offer={offer} onUndo={() => undo(offer)} />)}
+      {offers.map((offer) => <Toast key={offer.owner + offer.id} offer={offer} onUndo={() => void undo(offer)} />)}
     </Box>,
     place,
   );

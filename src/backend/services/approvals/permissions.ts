@@ -76,9 +76,9 @@ export async function takePermissionBack(id: string): Promise<void> {
   await change((now) => ({ ...now, permissions: now.permissions.filter((given) => given.id !== id || given.person !== mine) }));
 }
 
-/** What was allowed for one chat ends with it. */
-export async function forgetPermissionsOf(chat: string): Promise<void> {
-  const isOfChat = ({ place }: Permission) => 'chat' in place && place.chat === chat;
+/** What was allowed for a chat ends with it. */
+export async function forgetPermissionsOf(chats: ReadonlySet<string>): Promise<void> {
+  const isOfChat = ({ place }: Permission) => 'chat' in place && chats.has(place.chat);
   if ((await read()).permissions.some(isOfChat)) await change((now) => ({ ...now, permissions: now.permissions.filter((given) => !isOfChat(given)) }));
 }
 

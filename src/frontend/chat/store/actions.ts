@@ -7,6 +7,7 @@ import pick from 'lodash/pick';
 import pickBy from 'lodash/pickBy';
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { reasonOf } from '@/frontend/utils/request';
 import {
   chatNewsAt,
   chatOfEnd,
@@ -171,7 +172,8 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       }
       if (!answer) return kept;
       if (kept.length) {
-        core.setProblem('delete', nameOf(kept), { key: 'chat.page.notDeleted', detail: answer.kept[0].reason });
+        const [{ reason, code }] = answer.kept;
+        core.setProblem('delete', nameOf(kept), { key: 'chat.page.notDeleted', detail: reasonOf({ error: reason, code }) });
       }
       await device.forgetChats(difference(chatIds, kept), deletedAt).catch(() => undefined);
       return kept;

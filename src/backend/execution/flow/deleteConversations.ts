@@ -1,18 +1,17 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import { forgetPermissionsOf } from '@/backend/services/approvals/permissions';
-import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import type { ProblemCode } from '@/shared/problemCodes';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
 import { markConversationDeleted } from './cancellation';
 import { stopStart } from './chatDelivery';
-import { withConversationExecutionLock } from './conversationExecutionLock';
-import { loadConversationFileMetadata, type ConversationMetadata } from './conversationFiles';
+import { isConversationExecutionLocked } from './conversationExecutionLock';
+import { loadConversationFileMetadata } from './conversationFiles';
 import { openConversationIndex } from './conversationIndex';
 import { helpersBelow } from './conversationList';
-import { CONVERSATION_LOG_READ_CONCURRENCY } from './conversationLogReadAdmission';
 import { getConversationStates } from './conversationStateRegistry';
-import { moveConversationToTrash, undoFailedDeletion } from './conversationTrash';
+import { putConversationsInTrash, undoFailedDeletion } from './conversationTrash';
 import { clearFlowCache } from './flowEngineRegistry';
 import { keepForUndo } from './interruptedRun';
 import { openPersonaWork, type OpenPersonaWork } from './openPersonaWork';
@@ -29,32 +28,27 @@ export interface ConversationDeletion {
   /** The chats that are gone. */
   deleted: Set<string>;
   /** Why a chat that was asked for is still there. */
-  kept: Map<string, { reason: string; error?: unknown }>;
+  kept: Map<string, { reason: string; code?: ProblemCode; error?: unknown }>;
 }
 
 /**
- * Puts aside what agents with memory do or still have to do in a chat, so nothing writes the chat again. That can also be
- * a chat where somebody else answers by now.
+ * Puts aside what agents with memory do or still have to do in these chats, so nothing writes them again. That can also
+ * be a chat where somebody else answers by now.
  */
-async function personaWorkEnder(): Promise<(id: string) => Promise<void>> {
+async function endPersonaWork(chats: ReadonlySet<string>): Promise<void> {
   const { putPersonaFlowDispatchAside } = await import('@/backend/services/enduringAgents');
   const work = await openPersonaWork().catch((error): OpenPersonaWork[] => {
     log.warn('Could not read what agents with memory still have to do in chats that are deleted.', error);
     return [];
   });
-  return async (id) => {
-    await Promise.all(work.filter(({ conversationId }) => conversationId === id).map((dispatch) => (
-      putPersonaFlowDispatchAside(dispatch)
-        .catch(error => log.warn(`Could not end the work of an agent with memory in chat ${id} before it is deleted.`, error))
-    )));
-  };
+  await Promise.all(work.filter(({ conversationId }) => conversationId && chats.has(conversationId)).map(dispatch => (
+    putPersonaFlowDispatchAside(dispatch)
+      .catch(error => log.warn(`Could not end the work of an agent with memory in chat ${dispatch.conversationId} before it is deleted.`, error))
+  )));
 }
 
-/**
- * Stops the work in these chats. Each is saved as it stands before, and never again after that, so that "Undo" finds
- * what it had written and asked.
- */
-async function stopForDeletion(ids: readonly string[]): Promise<void> {
+/** Each chat is saved as it stands, and never again after that, so that "Undo" finds what it had written and asked. */
+async function keepWhatWorks(ids: readonly string[]): Promise<Map<string, SharedState>> {
   const atWork = new Map<string, SharedState>();
   for (const id of ids) {
     const live = getConversationStates().get(id);
@@ -63,6 +57,10 @@ async function stopForDeletion(ids: readonly string[]): Promise<void> {
   await Promise.all([...atWork].map(([id, live]) => keepForUndo(id, live)
     .catch(error => log.warn(`Chat ${id} could not be saved as it stood when it was deleted.`, error))));
   ids.forEach(markConversationDeleted);
+  return atWork;
+}
+
+async function stopWork(ids: readonly string[], atWork: ReadonlyMap<string, SharedState>): Promise<void> {
   await Promise.all(ids.map(async (id) => {
     void stopStart(id);
     const live = atWork.get(id);
@@ -72,6 +70,8 @@ async function stopForDeletion(ids: readonly string[]): Promise<void> {
     }
     const state = live ?? getConversationStates().get(id);
     if (state) state.isCancelled = true;
+    if (!isConversationExecutionLocked(id)) getConversationStates().delete(id);
+    clearFlowCache(quickChatFlowId(id));
   }));
 }
 
@@ -81,8 +81,9 @@ export async function deletionsOver(ids: readonly string[]): Promise<void> {
 }
 
 /**
- * Deletes chats, and with 'helpers-too' also their helpers: all of them are stopped first, then each moves to the trash
- * as soon as its run has let go of it. A helper that stays stands on its own afterwards, as one of a Persona always does.
+ * Deletes chats, and with 'helpers-too' also their helpers: at once for whoever looks, however many they are. Then all of
+ * them are stopped, and the files of each move to the trash as soon as its run has let go of it. A helper that stays
+ * stands on its own afterwards, as one of a Persona always does.
  */
 export async function deleteConversations(...order: Parameters<typeof deleteNow>): Promise<ConversationDeletion> {
   const keys = order[0].map(id => workspaceCacheKey(id));
@@ -103,52 +104,50 @@ async function deleteNow(
   const result: ConversationDeletion = { deleted: new Set(), kept: new Map() };
   const asked = new Set(ids);
   const chats = await openConversationIndex();
-  const ofPersona = (id: string, summary: ConversationSummary | undefined) => Boolean(summary?.personaOwned)
-    || isPersonaOwnedConversationState(getConversationStates().get(id));
-  const helpers = reach === 'helpers-too' ? helpersBelow(chats, asked).filter(id => !ofPersona(id, chats.get(id))) : [];
-  const family = [...asked, ...helpers];
-  const personaFamily = new Set(family.filter(id => ofPersona(id, chats.get(id))));
-  await stopForDeletion(family.filter(id => !personaFamily.has(id)));
-  const endPersonaWork = await personaWorkEnder();
-
-  const deletedAt = Date.now();
-  const remove = async (id: string) => {
+  const stateOf = async (id: string) => getConversationStates().get(id)
+    ?? (chats.get(id) ? undefined : await loadConversationFileMetadata<SharedState>(id));
+  const helpers = reach === 'helpers-too' ? helpersBelow(chats, asked) : [];
+  const family: string[] = [];
+  for (const id of new Set([...asked, ...helpers])) {
+    let state: Awaited<ReturnType<typeof stateOf>>;
     try {
-      if (personaChats === 'with-owner-rules' || !personaFamily.has(id)) {
-        if (personaFamily.has(id)) await stopForDeletion([id]);
-        await endPersonaWork(id);
-      }
-      await withConversationExecutionLock(id, async () => {
-        const live = getConversationStates().get(id);
-        const summary = chats.get(id);
-        if (ofPersona(id, summary) || !summary) {
-          const state = live ?? await loadConversationFileMetadata<SharedState>(id);
-          if (state && isPersonaOwnedConversationState(state)) {
-            if (personaChats === 'never') {
-              result.kept.set(id, { reason: 'This chat belongs to an agent with memory. Delete it on the computer FLUJO runs on.' });
-              return;
-            }
-            await stopForDeletion([id]);
-          }
-        }
-        getConversationStates().delete(id);
-        await moveConversationToTrash(id, deletedAt);
-        await forgetWaitingResponsesOf(id);
-        await forgetPermissionsOf(id);
-        clearFlowCache(quickChatFlowId(id));
-        result.deleted.add(id);
-      });
+      state = await stateOf(id);
     } catch (error) {
-      log.error(`Could not delete chat ${id}.`, error);
+      log.error(`Could not read chat ${id} to delete it.`, error);
+      result.kept.set(id, { reason: 'The chat could not be read.', error });
+      continue;
+    }
+    const isOfPersona = Boolean(chats.get(id)?.personaOwned) || isPersonaOwnedConversationState(state);
+    if (isOfPersona && !asked.has(id)) continue;
+    if (isOfPersona && personaChats === 'never') {
+      result.kept.set(id, { reason: 'This chat belongs to an agent with memory. Delete it on the computer FLUJO runs on.', code: 'THIS_COMPUTER_ONLY' });
+    } else if (state || chats.get(id)) family.push(id);
+    else {
+      markConversationDeleted(id);
+      result.deleted.add(id);
+    }
+  }
+  if (!family.length) return result;
+
+  const atWork = await keepWhatWorks(family);
+  const atRest = Promise.withResolvers<void>();
+  try {
+    await putConversationsInTrash(family, Date.now(), atRest.promise);
+    family.forEach(id => result.deleted.add(id));
+  } catch (error) {
+    log.error('Could not delete chats.', error);
+    for (const id of family) {
       result.kept.set(id, { reason: 'The chat could not be deleted.', error });
+      await undoFailedDeletion(id).catch(problem => log.warn(`Chat ${id} could not go on after it was not deleted.`, problem));
     }
-    if (!result.deleted.has(id)) {
-      await undoFailedDeletion(id).catch(error => log.warn(`Chat ${id} could not go on after it was not deleted.`, error));
-    }
-  };
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(family.length, CONVERSATION_LOG_READ_CONCURRENCY) }, async () => {
-    while (next < family.length) await remove(family[next++]);
-  }));
+    return result;
+  }
+  const gone = new Set(family);
+  await Promise.all([
+    stopWork(family, atWork),
+    endPersonaWork(gone),
+    forgetWaitingResponsesOf(gone),
+    forgetPermissionsOf(gone).catch(error => log.warn('What was allowed for deleted chats could not be taken back.', error)),
+  ]).finally(atRest.resolve);
   return result;
 }

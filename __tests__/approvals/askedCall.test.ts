@@ -226,9 +226,9 @@ describe('"always allow this here"', () => {
     expect((await permissionsView()).permissions).toEqual([expect.objectContaining({ tool: 'tidy_up', place: { chat: 'chat', title: 'The shop' } })]);
     expect(await asks('mcp_shop_tidy_up')).toBeUndefined();
     expect(await asks('mcp_shop_tidy_up', {}, 'matters', { conversationId: 'other-chat' })).toMatchObject({ reason: 'appUnknown' });
-    await forgetPermissionsOf('other-chat');
+    await forgetPermissionsOf(new Set(['other-chat']));
     expect((await permissionsView()).permissions).toHaveLength(1);
-    await forgetPermissionsOf('chat');
+    await forgetPermissionsOf(new Set(['chat']));
     expect((await permissionsView()).permissions).toEqual([]);
   });
 

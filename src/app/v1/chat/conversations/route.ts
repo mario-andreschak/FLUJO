@@ -22,7 +22,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { makeRoomFor } from '@/backend/execution/flow/conversationTrash';
 import { conversationNow, openChats } from '@/backend/execution/flow/conversationList';
 import { chatsWithText, personaNamesOf } from '@/backend/execution/flow/conversationSearch';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
@@ -617,7 +617,7 @@ async function POST_handler(req: NextRequest) {
 
     // Explicitly creating a conversation under an id clears any deleted-id
     // tombstone (which would otherwise silently block its persistence).
-    unmarkConversationDeleted(conversationId);
+    await makeRoomFor(conversationId);
     const conversationsDir = conversationStateFiles();
     const filePath = conversationStateFile(conversationId);
 

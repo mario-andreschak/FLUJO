@@ -166,17 +166,6 @@ class PlannedExecutionsService {
     }
   }
 
-  async delete(id: string): Promise<{ success: boolean; undoId?: string; error?: string }> {
-    try {
-      return await withRequestDeadline(async (signal) => {
-        const response = await fetch(`/api/planned-executions/${id}`, { method: 'DELETE', signal });
-        return { success: true, undoId: (await answerOf<{ undoId?: string }>(response))?.undoId };
-      });
-    } catch (error) {
-      return { success: false, error: reasonOf(error) };
-    }
-  }
-
   /** Takes the starts that wait in line out of it. */
   async clearStarts(id: string): Promise<{ cleared: number; undoId?: string } | { error: string }> {
     try {

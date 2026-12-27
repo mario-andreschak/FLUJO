@@ -3,7 +3,6 @@ import { ThemeProvider } from '@mui/material/styles';
 import AppsPage from '@/frontend/components/mcp/page/AppsPage';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { mcpService } from '@/frontend/services/mcp';
-import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { WORKSPACE_STORAGE_KEY } from '@/frontend/utils/workspaceSelection';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -11,6 +10,7 @@ import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { withMissing } from '../../../helpers/missingThings';
+import { standInDeletions } from '../../../helpers/standInDeletions';
 
 type Answer<Name extends keyof typeof mcpService> = (typeof mcpService)[Name] extends (...args: never[]) => infer Result ? Awaited<Result> : never;
 
@@ -36,12 +36,13 @@ export function renderPage(saved: MCPServerConfig[], { address = '/mcp', statuse
     flujo.apps = [...flujo.apps, data];
     return { success: true, data } as Answer<'createServerConfig'>;
   });
-  const remove = jest.spyOn(mcpService, 'deleteServerConfig').mockImplementation(async name => {
-    flujo.trash.set(`trash-${name}`, flujo.apps.find(item => item.name === name)!);
-    flujo.apps = flujo.apps.filter(item => item.name !== name);
-    return { status: 'deleted', deleted: { trashId: `trash-${name}`, kind: 'mcp-server', name, runningChats: 0, needsReplacement: 0, needsReplacementNames: [] } } as unknown as Answer<'deleteServerConfig'>;
+  const deletions = standInDeletions({
+    take({ id }) {
+      flujo.trash.set(`trash-${id}`, flujo.apps.find(item => item.name === id)!);
+      flujo.apps = flujo.apps.filter(item => item.name !== id);
+    },
+    putBack(trashId) { flujo.apps = [...flujo.apps, flujo.trash.get(trashId)!]; },
   });
-  jest.spyOn(trashService, 'restore').mockImplementation(async trashId => { flujo.apps = [...flujo.apps, flujo.trash.get(trashId)!]; });
   const install = jest.spyOn(mcpService, 'startInstallation').mockResolvedValue(undefined);
   const endInstallation = jest.spyOn(mcpService, 'endInstallation').mockResolvedValue(undefined);
   const restart = jest.spyOn(mcpService, 'restartServer').mockResolvedValue({ success: true });
@@ -55,7 +56,7 @@ export function renderPage(saved: MCPServerConfig[], { address = '/mcp', statuse
   global.fetch = withMissing(jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ cache: null, servers: [], metadata: {} }) })) as unknown as typeof fetch);
   window.history.replaceState(null, '', address);
   return {
-    flujo, update, create, remove, restart, install, endInstallation, callTool, stream: installChangeStream(),
+    flujo, update, create, deletions, restart, install, endInstallation, callTool, stream: installChangeStream(),
     ...render(<I18nProvider><ThemeProvider theme={createAppTheme('light')}><AppsPage /></ThemeProvider></I18nProvider>),
   };
 }

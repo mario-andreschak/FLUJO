@@ -86,6 +86,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
   useImperativeHandle(ref, () => ({
     find,
     goTo: messageId => talk.current?.goTo(messageId),
+    goToBeginning: () => talk.current?.goToBeginning(),
     goToEnd: () => talk.current?.goToEnd(),
   }), [find]);
 

@@ -88,10 +88,11 @@ export function reasonParts(reason: string): { says?: string; details?: string }
   return { says: first || undefined, details: rest.join('\n').trim() || undefined };
 }
 
-/** Why something did not work, for `reasonParts`. */
+/** Why something did not work, for `reasonParts`: from an error, or from a `Refusal` in an answer. */
 export function reasonOf(error: unknown): string {
   if (error instanceof TypeError) return reasonText(pageWords('chat.page.notReached'), error.message);
   if (error instanceof ToldError) return error.message;
+  if (isRecord(error) && !(error instanceof Error)) return new RequestError(error, 0).message;
   const words = error instanceof Error ? error.message : String(error);
   return words.includes('\n') ? reasonText(undefined, words) : words;
 }

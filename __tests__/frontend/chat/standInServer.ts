@@ -26,6 +26,7 @@ import {
   type ChatHelper,
   type ChatListQuery,
   type ChatPageWord,
+  type ChatsOfOthers,
   type ChatSearchAnswer,
   type FoundChat,
   type ChatRun,
@@ -112,6 +113,8 @@ export class StandInServer {
   /** Streams stay open but nothing comes any more, as behind a sleeping network card. */
   silent = false;
   readonly undeletable = new Set<string>();
+  /** What it says when it is asked whose chats these are. */
+  ofOthers: ChatsOfOthers = { count: 0, people: [], onlyForOwners: 0 };
   /** Chats that were deleted before the message that would have made them arrived. */
   private readonly deletedBefore = new Set<string>();
   readonly gotTexts = new Set<string>();
@@ -783,6 +786,12 @@ export class StandInServer {
     });
   }
 
+  idsOfList({ q, ...query }: ChatListQuery): string[] {
+    if (!q) return this.wholeList(query);
+    const titles = this.wholeList({ ...query, q });
+    return [...new Set([...titles, ...this.searchChats({ ...query, q, limit: Infinity }).hits.map(({ chat }) => chat.id)])];
+  }
+
   filterChoices(): ChatFilterChoices {
     const rows = [...this.wholeList({ view: 'all' }), ...this.wholeList({ view: 'deleted' })].map(id => this.row(id));
     const of = (read: (row: ConversationListItem) => string | undefined) =>
@@ -940,11 +949,14 @@ export class StandInServer {
     return { list: this.listVersion, chat: this.chat(chatId).seq };
   }
 
-  private page({ messages }: ServerChat, { before, after, around, limit = 60 }: MessagePageQuery): MessagePage {
+  private page({ messages }: ServerChat, { before, after, around, from, limit = 60 }: MessagePageQuery): MessagePage {
     const place = (id: string | undefined) => messages.findIndex(message => message.id === id);
     let start = Math.max(0, messages.length - limit);
     let end = messages.length;
-    if (place(before) >= 0) {
+    if (from !== undefined) {
+      start = from;
+      end = Math.min(messages.length, start + limit);
+    } else if (place(before) >= 0) {
       end = place(before);
       start = Math.max(0, end - limit);
     } else if (place(after) >= 0) {
@@ -1109,6 +1121,8 @@ export class StandInNetwork {
     return {
       list: query => ask('list', () => server.list(query)),
       searchChats: query => ask('searchChats', () => server.searchChats(query)),
+      chatIds: query => ask('chatIds', () => server.idsOfList(query)),
+      chatsOfOthers: () => ask('chatsOfOthers', () => server.ofOthers),
       filterChoices: () => ask('filterChoices', () => server.filterChoices()),
       helpers: id => ask('helpers', () => server.helpers(id)),
       openChat: (id, query) => ask('openChat', () => server.openChat(id, query)),

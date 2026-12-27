@@ -12,6 +12,7 @@ import type {
   ChangeAnswer,
   ChatHelper,
   ChatFilterChoices,
+  ChatsOfOthers,
   ChatListAnswer,
   ChatListQuery,
   ChatMarks,
@@ -43,6 +44,8 @@ export interface MessagePageQuery {
   after?: string;
   /** When this message is not there any more, the newest page is the answer. */
   around?: string;
+  /** The place of the first message, counted from 0. */
+  from?: number;
   limit?: number;
 }
 
@@ -76,6 +79,10 @@ export interface ChatPageApi extends TalkApi, MeetingsApi {
   list(query: ListPageQuery): Promise<ChatListAnswer>;
   /** Chats in which somebody said the words, or whose agent has them in its name. Not those with the words in their title. */
   searchChats(query: ListPageQuery & { q: string }): Promise<ChatSearchAnswer>;
+  /** All chats of a list, also those that were not read yet. Of a search also those in which somebody said the words. */
+  chatIds(query: ChatListQuery): Promise<readonly string[]>;
+  /** How many of these chats, or of the chats of a list, other people began. */
+  chatsOfOthers(asked: { ids: readonly string[] } | { filter: ChatListQuery }): Promise<ChatsOfOthers>;
   filterChoices(): Promise<ChatFilterChoices>;
   helpers(chatId: string): Promise<ChatHelper[]>;
   openChat(chatId: string, query: Pick<MessagePageQuery, 'around' | 'limit'>): Promise<ChatSnapshot>;
@@ -173,6 +180,8 @@ export function createChatPageApi(): ChatPageApi {
     ...createMeetingsApi(ask),
     list: query => ask(withQuery(`${chats}/list`, query)),
     searchChats: query => ask(withQuery(`${chats}/search`, { ...query, without: 'title' })),
+    chatIds: async query => (await ask<{ ids: string[] }>(withQuery(`${chats}/ids`, query))).ids,
+    chatsOfOthers: asked => ask(`${chats}/people`, 'POST', asked),
     filterChoices: () => ask(`${chats}/filters`),
     helpers: async chatId => (await ask<{ children: ChatHelper[] }>(`${chat(chatId)}/helpers`)).children,
     openChat: (chatId, query) => ask(withQuery(`${chat(chatId)}/open`, query)),

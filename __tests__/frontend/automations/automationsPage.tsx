@@ -10,7 +10,6 @@ import { mcpService } from '@/frontend/services/mcp';
 import { ModelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService, type PlannedExecutionListEntry, type PlannedExecutionPatch } from '@/frontend/services/plannedExecutions';
-import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
@@ -21,6 +20,7 @@ import type { StatisticsSummary } from '@/shared/types/statistics';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { entry, NOW } from './automations';
 import { withMissing } from '../../helpers/missingThings';
+import { standInDeletions } from '../../helpers/standInDeletions';
 
 /** next/navigation in the shape this page uses: the address of the window, also after pushState. */
 export function navigationOfTheWindow() {
@@ -68,10 +68,12 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
     flujo.entries = [...flujo.entries, entry(id, input as Partial<PlannedExecution>)];
     return { success: true, ...flujo.entries.at(-1)! };
   });
-  const remove = jest.spyOn(plannedExecutionsService, 'delete').mockImplementation(async id => {
-    flujo.trash.set(`trash-${id}`, flujo.entries.find(item => item.execution.id === id)!);
-    flujo.entries = flujo.entries.filter(item => item.execution.id !== id);
-    return { success: true, undoId: `trash-${id}` };
+  const deletions = standInDeletions({
+    take({ id }) {
+      flujo.trash.set(`trash-${id}`, flujo.entries.find(item => item.execution.id === id)!);
+      flujo.entries = flujo.entries.filter(item => item.execution.id !== id);
+    },
+    putBack(trashId) { flujo.entries = [...flujo.entries, flujo.trash.get(trashId)!]; },
   });
   const setPaused = jest.spyOn(plannedExecutionsService, 'setPaused').mockImplementation(async paused => { flujo.paused = paused; return { success: true }; });
   const runNow = jest.spyOn(plannedExecutionsService, 'runNow').mockResolvedValue({ success: true });
@@ -81,7 +83,6 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   });
   const loadRuns = jest.spyOn(plannedExecutionsService, 'loadRuns').mockImplementation(async () => ({ runs: flujo.runs, older: null }));
   jest.spyOn(plannedExecutionsService, 'previewSchedule').mockResolvedValue({ valid: true, nextRuns: [new Date(NOW + 60_000).toISOString()] });
-  jest.spyOn(trashService, 'restore').mockImplementation(async trashId => { flujo.entries = [...flujo.entries, flujo.trash.get(trashId)!]; });
   jest.spyOn(automationMapService, 'load').mockResolvedValue(map);
   jest.spyOn(flowService, 'loadFlows').mockResolvedValue(readFlows ? [] : flows);
   if (readFlows) jest.spyOn(flowService, 'readFlows').mockImplementation(readFlows);
@@ -103,7 +104,7 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
     window.history.pushState(null, '', address);
   } else window.history.replaceState(null, '', address);
   const page = <I18nProvider><ThemeProvider theme={createAppTheme('light')}><AutomationsPage /></ThemeProvider></I18nProvider>;
-  return { flujo, list, update, create, remove, setPaused, runNow, loadRuns, ...render(page) };
+  return { flujo, list, update, create, deletions, setPaused, runNow, loadRuns, ...render(page) };
 }
 
 export const rowOf = (name: string) => [...document.querySelectorAll<HTMLElement>('[data-automation-id]')].find(item => item.textContent?.startsWith(name));

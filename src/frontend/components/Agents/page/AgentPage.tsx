@@ -17,7 +17,7 @@ import { fieldOf, isShortcut } from '@/frontend/utils/keyboard';
 import { trashService } from '@/frontend/services/trash';
 import { reasonOf } from '@/frontend/utils/request';
 import type { AgentRow } from '@/shared/types/agents';
-import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
+import { Notice } from '@/frontend/components/trash/useDeletedNotices';
 import { AgentEditorContext, type AgentEditor } from '../steps/editor';
 import { ownerOf } from '../steps/stepEdits';
 import { AGENT_TABS, type AgentsNavigation, type AgentTab } from '../useAgentsAddress';
@@ -117,7 +117,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
     change: work.change,
     changeWithUndo: (edit, name, says) => {
       const undo = work.replace(edit);
-      if (undo) offerUndo(<DeletedMessage name={name} message={says} />, undo);
+      if (undo) offerUndo(<Notice title={name} message={says} />, undo);
       return undo !== undefined;
     },
     tellFailure: onFailed,

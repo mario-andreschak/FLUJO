@@ -8,6 +8,7 @@ import pick from 'lodash/pick';
 import sortBy from 'lodash/sortBy';
 import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
+import { TRASH_RETENTION_MS } from '@/backend/services/trash';
 import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
 import { openWaitingNotes, suggestedAt, waitingNotesByChat } from '@/backend/services/pendingInputs/waitingNotes';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -35,6 +36,7 @@ import { conversationActivity, openConversationIndex, type RunsOfAutomation } fr
 import { loadConversationMarks, markOf, markOfAutomation, newestMarks, type PersonMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
+import { peopleOfChats } from './peopleOfChats';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { isInterruptedRun } from './interruptedRun';
 import { delegatedHumanTasks } from './humanTask';
@@ -424,9 +426,20 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
 
 /** The row of a chat in the trash. */
 export async function deletedRowMaker(personas: boolean): Promise<{ chats: Chats; rowOf(id: string): ConversationListItem }> {
-  const [{ chats, deleted }, marks] = await Promise.all([openDeletedChats(personas), loadConversationMarks()]);
+  const [{ chats, deleted }, marks, people] = await Promise.all([openDeletedChats(personas), loadConversationMarks(), peopleOfChats()]);
   const rowOf = rowMaker(chats, marks);
-  return { chats, rowOf: id => ({ ...rowOf(id), deletedAt: deleted.get(id)!.deletedAt }) };
+  return {
+    chats,
+    rowOf(id) {
+      const { summary, deletedAt, deletedBy } = deleted.get(id)!;
+      const name = people.nameOf(deletedBy);
+      return {
+        ...rowOf(id), deletedAt, keptUntil: deletedAt + TRASH_RETENTION_MS,
+        ...(name ? { deletedBy: name } : {}),
+        ...(people.mayDeleteForGood(summary) ? {} : { onlyOwnersDelete: true }),
+      };
+    },
+  };
 }
 
 /** All chats of a list in their order, and the version they were read at. `eachHelper`: also the chats of helpers, as chats like all others. */
@@ -455,15 +468,15 @@ export async function chatsInList(
   return { rows: Object.values(groups).flat(), groups, archivedThatWait, version: live.version, chats };
 }
 
-export function areConversationIds(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id));
-}
+export const isConversationId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
+
+export const areConversationIds = (value: unknown): value is string[] => Array.isArray(value) && value.every(isConversationId);
 
 export class ChatListQueryError extends Error {}
 
 /** The place behind a row: what `compareChats` needs of it, so that the next page goes on there also when the row moved. */
 function cursorBehind(row: ConversationListItem): string {
-  return Buffer.from(JSON.stringify([row.id, chatTimeOf(row), row.pinned ? 1 : 0])).toString('base64url');
+  return Buffer.from(JSON.stringify([row.id, chatTimeOf(row), chatGroupOf(row) === 'pinned' ? 1 : 0])).toString('base64url');
 }
 
 function placeOf(cursor: string): ConversationListItem {

@@ -50,6 +50,8 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/credential-transfer/restore` | POST | [source](../../src/app/api/credential-transfer/restore/route.ts) | |
 | `/api/cwd` | GET | [source](../../src/app/api/cwd/route.ts) | |
 | `/api/data-folder` | GET, POST | [source](../../src/app/api/data-folder/route.ts) | |
+| `/api/deletions` | GET, POST | [source](../../src/app/api/deletions/route.ts) | |
+| `/api/deletions/{id}/undo` | POST | [source](../../src/app/api/deletions/[id]/undo/route.ts) | |
 | `/api/diagnostics/report` | GET | [source](../../src/app/api/diagnostics/report/route.ts) | |
 | `/api/edit-locks` | DELETE, GET, POST | [source](../../src/app/api/edit-locks/route.ts) | |
 | `/api/encryption/secure` | GET, POST | [source](../../src/app/api/encryption/secure/route.ts) | |
@@ -309,8 +311,10 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/chat/conversations` | DELETE, GET, POST | [source](../../src/app/v1/chat/conversations/route.ts) | |
 | `/v1/chat/conversations/delete` | POST | [source](../../src/app/v1/chat/conversations/delete/route.ts) | |
 | `/v1/chat/conversations/filters` | GET | [source](../../src/app/v1/chat/conversations/filters/route.ts) | |
+| `/v1/chat/conversations/ids` | GET | [source](../../src/app/v1/chat/conversations/ids/route.ts) | |
 | `/v1/chat/conversations/list` | GET | [source](../../src/app/v1/chat/conversations/list/route.ts) | |
 | `/v1/chat/conversations/marks` | PATCH | [source](../../src/app/v1/chat/conversations/marks/route.ts) | |
+| `/v1/chat/conversations/people` | POST | [source](../../src/app/v1/chat/conversations/people/route.ts) | |
 | `/v1/chat/conversations/restore` | POST | [source](../../src/app/v1/chat/conversations/restore/route.ts) | |
 | `/v1/chat/conversations/search` | GET | [source](../../src/app/v1/chat/conversations/search/route.ts) | |
 | `/v1/chat/conversations/{conversationId}` | DELETE, GET, PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/route.ts) | |
