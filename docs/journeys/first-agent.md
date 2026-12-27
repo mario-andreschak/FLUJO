@@ -1,116 +1,68 @@
-# Your first useful helper
+# Make your first agent
 
-Prepare a small coffee workshop with an agent that can read a public guide and turn it into a checklist. You will install FLUJO, connect an AI, install a tool from GitHub, and use that tool in chat.
+You get a helper that keeps the same job for the next chat, instead of explaining it again each time.
 
-**MCP** is the connection standard behind FLUJO's connected apps. Here, the app gives your helper one useful ability: reading a web page.
+## Before you start
 
-Recorded on October 11, 2026, using the published **FLUJO 3.46.2** package in a fresh Linux desktop. The screenshots below are real 1600 × 1000 captures. Select an image to inspect it at full size.
+Send one ordinary message first. If FLUJO asks for an AI, connect one on that page and wait for its test to pass. [First message](../getting-started/README.md).
 
-## 1. Open FLUJO and test an AI
+## 1. Say what the agent should do
 
-[Install FLUJO](../start-here/install.md), open [localhost:4200](http://localhost:4200), and keep its server running.
+Open **Agents** in the column on the left and choose **New agent**.
 
-The original installation happened before the main recording. A separate npm installation of **3.46.2** into a new package directory with fresh app data was recorded afterward, using the existing Node/npm tooling and download cache. It reached a [successful first launch](../../githubpages/assets/journeys/00b-clean-install-home.png) on port **4300** after an initial attempt on 4201 found the main demo's sidecar already using that port.
-
-[![The separate clean-install receipt shows flujo-ai 3.46.2 installed and the server started at localhost:4300](../../githubpages/assets/journeys/00-install-receipt.png)](../../githubpages/assets/journeys/00-install-receipt.png)
-
-The remaining walkthrough follows the original demo at **localhost:4200**:
-
-[![The installed FLUJO home page with Connect AI and the top navigation visible](../../githubpages/assets/journeys/01-installed-home.png)](../../githubpages/assets/journeys/01-installed-home.png)
-
-Open **AI models → Add an AI**. Choose a provider you have access to, or a local Ollama model. Connect it, then choose **Test it** in its **⋯** menu. Continue when the test succeeds. A saved connection or a loaded model list does not prove that the account has allowance for a request. If a test reports a quota or credit error, resolve it with the provider or test another connection before continuing.
-
-Cloud-model tests and conversations may use quota or incur provider charges. Keep credentials in the connection fields. [Model setup help](../features/models/connecting.md).
-
-The recorded connection is **Workshop AI**, using OpenRouter's `google/gemini-3-flash-preview`. Its model and tool tests passed. An earlier provider returned a quota error, so the example continued with this working connection.
-
-[![Workshop AI connection test succeeds through OpenRouter, including the tool round trip](../../githubpages/assets/journeys/02-ai-test.png)](../../githubpages/assets/journeys/02-ai-test.png)
-
-## 2. Install the web-reading app from GitHub
-
-Open **Apps → Add an app** and paste this:
+Under **What should it do?**, write one job you understand well. For example:
 
 ```text
-https://github.com/zcaceres/fetch-mcp
+Turn my rough meeting notes into a short summary with decisions,
+open questions, and who said they would do each next step.
+Do not invent a name or decision that is not in the notes.
 ```
 
-Review the repository owner and setup instructions. This is an external server whose install/build commands run on the FLUJO host. Its source build uses **Bun**, an additional prerequisite; [install Bun](https://bun.sh/docs/installation) on the machine running FLUJO before building. [Fetch server documentation](https://github.com/zcaceres/fetch-mcp).
+Choose the AI under **Built by**, then choose **Build it**. You can close the box while it works. When it says the agent is ready, choose **Show it**.
 
-Choose **Get this app from GitHub**, then **Download and set up**. The pictures of this chapter show FLUJO 3.46.2, where each step had a button of its own.
-[![The Fetch repository URL is parsed, with Parse and Clone repository controls visible](../../githubpages/assets/journeys/03-github-url.png)](../../githubpages/assets/journeys/03-github-url.png)
+![The current Agents page with New agent](../../githubpages/assets/screens/agents.png)
 
-This app needs one correction: its instructions name `npm install -g mcp-fetch-server`, which installs another copy instead of this one. If FLUJO says that it could not make the app ready by itself, choose **Enter the rest myself**, press **Add**, and enter under **Technical details → Install and update** as the command that installs it:
+You can also open **Other ways** to start empty, use a template, install a ready-made agent, import a file, or make **An agent with memory**.
 
-```bash
-npm install --include=dev
-```
+## 2. Read what it will do
 
-That installs the dependencies in the cloned repository, including what its source build needs. The command that builds it stays `npm run build`. Press **Install again**. If a command fails, read its error before you try again.
+The agent page shows its job, AI, apps, abilities, memory, and steps. Read these before trying it.
 
-Under **Technical details**, the **Command** is `node` and the **Arguments** are `dist/index.js`. It starts in the downloaded folder. [Inspect the saved run settings](../../githubpages/assets/journeys/04b-mcp-run-config.png); this supplementary capture reopened the saved configuration, then canceled without changes. Keep **Bun** available for the build step; it is separate from the standard FLUJO prerequisites. Press **Save and restart** after a change; the app then says **Works**.
+- Keep the job narrow enough that you can tell whether it worked.
+- If it may change files or another program, say what it may change.
+- If an important choice is missing, tell it to ask instead of guessing.
+- Use an AI you tested.
 
-[![Corrected install and build commands beside the successful connection test and Update server button](../../githubpages/assets/journeys/04-mcp-test.png)](../../githubpages/assets/journeys/04-mcp-test.png)
+FLUJO saves changes on the agent page. **Versions** keeps earlier saved versions without keeping keys or passwords.
 
-This test discovered six tools. It confirms that the server starts and connects; the next check verifies that it can read the page you need.
+## 3. Try it with real notes
 
-## 3. Test one real page
+Choose **Try it**. In the chat, paste a short set of notes that contains at least one decision and one open question.
 
-Open the app and press **Try** beside **fetch_readable**. Use the National Coffee Association's public pour-over guide:
+Read the answer against the notes. If it invented something, return to the agent and make the instruction more exact. If it missed something, say what every answer must contain.
 
-```json
-{
-  "url": "https://www.aboutcoffee.org/brewing/pour-over-coffee/",
-  "max_length": 20000
-}
-```
+The useful result is not just one good answer. It is an agent whose next answer follows the same clear rule.
 
-Run the tool. Check that its result contains the coffee article, rather than a login page, blocked request or error. Use the larger limit so the brewing steps near the end are included; if a result is cut off, retrieve the rest before asking for source-based advice. Successful connection and successful page reading are separate checks.
+## 4. Add an app only when the job needs one
 
-## 4. Make the Workshop helper
+An app lets the agent read or change something outside the chat. Open **Apps** in the left column and choose **Add app**. Say what you need or paste an address, a GitHub link, or a command.
 
-1. Open **Agents → New agent** and choose **Start with an empty agent**.
-2. In **What should it do?**, describe the job: `Read the full source I provide with fetch_readable, using max_length 20000. If it is cut off, retrieve the rest before answering. Help me prepare a small beginner coffee workshop. Separate source facts from your suggestions; do not guess missing advice or send invitations or make purchases.`
-3. Under **AI model**, choose your tested connection.
-4. Under **Apps**, choose **Add an app → fetch-mcp**. The instructions above tell the helper to use its **fetch_readable** tool.
-5. Choose **Untitled agent** at the top and enter the name `Coffee workshop helper`. Everything saves by itself. Choose **Try it** to talk to it.
-
-[![Coffee workshop helper has fetch-mcp under Uses Apps, Workshop AI selected, and Save and Try it controls visible](../../githubpages/assets/journeys/05-agent-app.png)](../../githubpages/assets/journeys/05-agent-app.png)
-
-The screenshot shows the original instruction. The longer-source instruction above incorporates what the recorded run taught us.
-
-## 5. Ask for something you can use
-
-Use this prompt, which incorporates the correction from the recorded run:
+For a safe first connection, Microsoft Learn offers a public documentation app at:
 
 ```text
-Read the full guide at https://www.aboutcoffee.org/brewing/pour-over-coffee/
-with fetch_readable, setting max_length to 20000. If it is cut off, retrieve
-the remainder before answering. Help me prepare a 90-minute beginner coffee
-workshop for six adults at three shared stations. Make a short checklist.
-Link the source and separate its brewing advice from workshop suggestions.
-Do not guess missing source details, send invitations or make purchases.
+https://learn.microsoft.com/api/mcp
 ```
 
-Look for both a successful tool result and the assistant's checklist. The answer should be something you can act on, with a source you can check. An answer from the model's general knowledge does not show that this tool connection worked.
+It needs no key. Add it, wait until it says **Works**, then open your agent and allow that app. Ask the agent a question about Microsoft documentation and check the linked source.
 
-**The first answer needed correction.** The agent initially used the default 5,000-character extract and guessed a brewing ratio from incomplete material. A real follow-up requested `max_length: 20000` and produced a corrected checklist: the source gives a coffee-to-water ratio of **1:13–1:16** and a **30–45 second bloom**. The final answer separates that brewing advice from suggestions about arranging the workshop. [Check the NCA source](https://www.aboutcoffee.org/brewing/pour-over-coffee/).
+![The current Apps page](../../githubpages/assets/screens/apps.png)
 
-[![The corrected completed chat shows source-based brewing advice separately from workshop planning suggestions](../../githubpages/assets/journeys/07-verified-checklist.png)](../../githubpages/assets/journeys/07-verified-checklist.png)
+[How the public example works](../features/mcp/launch-and-connect.md#try-a-public-app-with-no-key)
 
-**One more detail needs review:** the pictured answer combines the target water temperature with a one-minute rest. The source gives **93 ± 3°C as the target**; its rest instruction applies **after bringing water to a full boil**. Do not cool water for an extra minute after already reaching the target. This is an actual model answer with a remaining error, not a guarantee that every item is correct. [Read the source's kettle guidance](https://www.aboutcoffee.org/brewing/pour-over-coffee/).
+## 5. Keep the useful part
 
-If the agent skips the tool, return to its AI step and check the binding. If the page read fails, test the app directly before changing the agent. Model, login and quota errors belong in **AI models**. [Recovery guide](../start-here/using-flujo.md#when-something-goes-wrong).
+Start another chat and choose the same agent below the message box. Its job and connections stay with it; the particular notes belong in the chat.
 
-## Keep the useful part
+When the manual run works, you can [start it with an automation](../start-here/using-flujo.md#schedule-work-after-a-manual-run-succeeds). If the work should keep selected facts and goals across chats, make [an agent with memory](persona.md).
 
-Your model, connected app and agent remain saved. Open **New chat** and choose **Coffee workshop helper** below the text of the message box, or reuse the same connections in another agent. You can look at every step of a run, let the agent ask first, and use the Expert graph later.
-
-Next, [work with Maya on the workshop plan](persona.md). That guide uses an experimental Persona across three compressed demonstration sessions.
-
-## About the recorded example
-
-This first-use journey reached a successful live tool call and an assistant checklist that required source review and correction. It needed a manual installation-command correction, a working provider connection, and a longer source read. These are part of the example, not hidden setup steps.
-
-The capture manifest, provenance notes and runtime evidence record the installation, source revision, model, calls, outputs and later retakes. The screenshots use published **3.46.2**; the documentation source has a **3.46.3** version badge. The software was operated by an agent, including the review steps. The separate [Persona journey](persona.md) reached a completed goal and a reviewable workshop pack.
-
-[Website Builder](website-builder.md) · [Start here](../start-here/README.md) · [Privacy and costs](../start-here/privacy.md)
+[Website Builder](website-builder.md) · [Privacy and costs](../start-here/privacy.md) · [Help](../start-here/using-flujo.md)

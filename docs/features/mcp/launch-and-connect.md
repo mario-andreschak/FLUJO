@@ -1,4 +1,31 @@
-# Programs that run here and answer over HTTP
+# Connect an app at an address
+
+An app at an address needs no program installed on the FLUJO computer. Paste the
+address, let FLUJO check it, and use its tools after it says **Works**.
+
+## Try a public app with no key
+
+Microsoft Learn offers its public documentation as an app. It needs no account
+or key.
+
+1. Open **Apps** and choose **Add an app**.
+2. Paste:
+
+   ```text
+   https://learn.microsoft.com/api/mcp
+   ```
+
+3. Choose **Add the app at this address**.
+4. Wait for **Works**, open the app, and try one documentation search.
+
+The connection and a real tool listing were checked on December 27, 2026. The
+answers come from Microsoft's public technical documentation. Read the linked
+source before relying on an answer, because the documentation can change.
+
+This is a neutral first example: it is public, needs no key, and does not ask
+FLUJO to install or start anything.
+
+## Programs that run here and answer over HTTP
 
 *Issue [#392](https://github.com/mario-andreschak/FLUJO/issues/392).*
 

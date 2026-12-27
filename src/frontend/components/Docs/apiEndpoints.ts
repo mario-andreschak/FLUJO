@@ -731,7 +731,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         alsoMethods: ['PUT', 'DELETE'],
         path: '/api/mcp/servers/{name}',
         summary:
-          'GET / PUT / DELETE a server config. PUT merges fields; toggling disabled connects/disconnects; a new name triggers a validated rename. DELETE answers 409 MCP_SERVER_IN_USE with every flow, Persona and automation that uses the server; send { plan: { choices: { [place key]: { replaceWith } | { remove: true } } } } to switch or release them first.',
+          'GET / PUT / DELETE an app config. PUT merges fields; toggling disabled connects or disconnects; a new name triggers a validated rename. DELETE without a plan moves the app to trash at once, where it can be restored. When a request includes a plan that no longer covers every agent, agent with memory, or automation that uses the app, DELETE answers 409 MCP_SERVER_IN_USE with the current uses. Send a current { plan: { choices: { [place key]: { replaceWith } | { remove: true } } } } to switch or release those places as one controlled change.',
       },
       {
         method: 'GET',

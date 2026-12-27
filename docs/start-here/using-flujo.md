@@ -48,7 +48,7 @@ The FLUJO server must stay running. A browser tab does not have to stay open. Cr
 
 If **Automations** cannot refresh, it keeps showing what it last knew and says so; **Try again** reads it anew. When FLUJO does not answer **Pause all**, the page says that the automations may still be running and offers to try again. A deleted automation comes back with **Undo**, or for 30 days from **Recently deleted**.
 
-[Scheduled occurrence accounting](../features/scheduled-occurrences.md) · [Agents with memory](../journeys/persona.md)
+[Scheduled occurrence accounting](../engineering/design/scheduled-occurrences.md) · [Agents with memory](../journeys/persona.md)
 
 ## Let it work overnight
 

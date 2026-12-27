@@ -25,7 +25,9 @@ FLUJO looks once a day whether there is a newer version. When there is one, a li
 | [Desktop app](desktop.md) | The app renews itself | |
 | [Docker](docker.md), ready image | No; the page shows the command to copy | `docker compose pull; docker compose up --detach` |
 | [Docker](docker.md), built yourself | No; the page shows the command to copy | `git pull --ff-only; docker compose up --build --detach` |
-| Machines of the Fleet | Their own page updates a machine FLUJO made | |
+| Machines | Their own page updates a machine FLUJO made | |
+
+On Windows, close FLUJO before you run `npm install -g flujo-ai@latest`; npm cannot replace an open program and reports `EBUSY`. **Renew now** inside FLUJO does not need you to close it first.
 
 A new version never replaces the files of the running one. It is put beside them, into the folder `versions` of your FLUJO
 data, and FLUJO starts it only once it is complete. If something goes wrong (no internet, a full disk, the computer goes

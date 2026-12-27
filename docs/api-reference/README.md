@@ -20,10 +20,10 @@ Select a workspace explicitly with `x-flujo-workspace` or the supported `workspa
 | `/api/workspaces` | GET list with the owner of each; POST create; PATCH rename/roots; DELETE | Installation-wide; names and roots are validated |
 | `/api/workspaces/deleted` | GET list; `/{name}` GET one, POST bring back, DELETE for good | Installation-wide; kept for 30 days |
 | `/api/tickets` | Query/create tickets and delete by IDs | Workspace-scoped, local/unlocked; child routes manage individual tickets |
-| `/v1/personas` and child routes | Create/list experimental persistent Personas, goals, and controls | Workspace-scoped; lifecycle and version checks apply |
-| `/v1/roles` and child routes | Role definitions and immutable versions for Personas | Experimental administration contract |
+| `/v1/personas` and child routes | Create and list agents with memory, goals, and controls | Workspace-scoped; lifecycle and version checks apply |
+| `/v1/roles` and child routes | Templates and immutable versions used by agents with memory | Workspace-scoped administration contract |
 
-Read the source handler and its validation schema for internal/experimental request bodies before writing an integration. Handle validation errors, forbidden exposure/auth responses, locked-workspace responses, conflicts, and temporary initialization failures. Retry only operations whose side effects you understand.
+Read the source handler and its validation schema for internal request bodies before writing an integration. Handle validation errors, forbidden exposure/auth responses, locked-workspace responses, conflicts, and temporary initialization failures. Retry only operations whose side effects you understand.
 
 ## MCP API
 

@@ -1,221 +1,97 @@
 # Several people on one FLUJO
 
-FLUJO can let several people use one installation, each with their own private
-workspaces. It is off until an admin turns it on. While it is off, nothing
-changes: there is no sign-in page and no new file.
+Several people can use one FLUJO with their own sign-in and private workspaces. Teams can share whole workspaces. Nothing changes until an administrator turns sign-in on.
 
-Design and rules: [multi-user plan](../architecture/multi-user-plan.md) and
-[multi-user contracts](../architecture/multi-user-contracts.md).
+## Turn on sign-in
 
-## Turn it on
+Open **Settings → People and signing in**. Choose a sign-in name and a password of at least 15 characters, then choose **Turn on sign-in**.
 
-In FLUJO: **Settings → People**. Keep the suggested sign-in name
-"owner" or pick your own, choose a password of at least 15 characters (a few
-ordinary words in a row work well), then choose "Turn on sign-in". You become
-the first admin, every existing workspace becomes yours, and this browser stays
-signed in. This is also the way to protect a FLUJO that only you use: no
-environment variables or command-line tools are needed.
+You become the first administrator. Existing workspaces become yours, and this browser stays signed in. This also protects a FLUJO that only one person uses.
 
-On the server instead:
+On the server, the same first setup is available with:
 
 ```sh
-node bin/flujo.mjs users init anna          # npm package (data in ~/.flujo)
-npm run users -- init anna                  # git checkout (data next to the app)
+node bin/flujo.mjs users init anna
 ```
 
-The command asks for the password twice. In scripts, pipe it in with
-`--password-stdin`. Passwords never go on the command line.
+In a Git checkout, use `npm run users -- init anna`. The command asks for the password and does not put it in the command line.
 
-If an owner sign-in policy (`FLUJO_OWNER_AUTH_FILE`) was set up, its API tokens
-are copied to the first admin, so scripts and MCP clients keep working.
+## Let another computer open it
 
-## What people see
+Sign-in must be on before FLUJO will open to another computer.
 
-- Everyone signs in at `/owner/login` with their name and password. A device
-  stays signed in for 30 days after its last use. **Settings → People** lists the
-  devices somebody is signed in on, each with **Sign out**. A new password, or
-  rights taken away, ends the sign-ins of that person at once.
-- A person sees only the workspaces they own. Someone else's workspace answers
-  exactly like a workspace that does not exist.
-- A person who owns no workspace yet gets one named after them at their first
-  sign-in.
-- Admins see every workspace, including "unassigned" ones (created while
-  sign-in was off), and can give a workspace to a person.
-- Everybody changes their own password in **Settings → People** with the old
-  one. That signs them out everywhere else. For a forgotten one an admin sets a
-  new one there; if nobody can sign in, see the command at the end.
-- Admins see one row for each person: rename, a new password, admin or member,
-  use of the computer, turn off, or **Remove for good**. Whoever removes somebody
-  chooses where the workspaces of that person alone go: to the admin, or into the
-  trash for 30 days. Chats, agents and automations in the workspaces of teams stay.
-- When somebody else deletes the workspace of a person, that person reads who did it
-  and until when it can come back.
-- Settings show only what the person may use; in the place of the rest stands
-  one sentence with who may.
-- Wrong passwords slow that name down: 1 second, then twice as long each time,
-  at most 15 minutes. It clears after a successful sign-in, a quiet spell or a
-  restart. There is never a permanent lockout.
+1. Open **Settings → Who can open FLUJO**.
+2. Choose **Devices in this network** for people at home or in the office.
+3. Choose **Start again** when FLUJO asks. The page returns by itself.
+4. On the other computer, open this FLUJO's network address in a browser and sign in.
 
-## When the keys of a workspace are locked
+Everyone on that network can open the sign-in page, but only the people you add can enter. Windows may ask once about the firewall; allow FLUJO on private networks.
 
-A workspace can protect its saved keys with a password of its own. After a start
-they are locked until somebody types it. The window then says which workspace it
-is and who can unlock it. A person who signed in can go to another workspace or
-read the chats meanwhile; a message they send waits. As soon as one person unlocks
-the keys, everything goes on in all windows by itself.
+For access from elsewhere, choose **The internet** only after putting FLUJO behind a server with https. Without https, somebody on the way could read a password. A Docker installation also needs its Compose ports opened beyond `127.0.0.1), as the setting explains.
 
-## Teams
+## Add people and teams
 
-A team shares whole workspaces. Admins make teams in **Settings →
-People → Teams**; the admin and the team's owners then add people.
+Administrators add, rename, turn off, or remove people under **Settings → People and signing in**. A new person with no workspace gets one at first sign-in.
 
-| Role in the team | Can do in the team's workspaces |
-|---|---|
-| Owner | Everything, also manage the team, show stored keys, back up and restore, and change what stands under "Privacy and access" in Settings |
-| Member | Look at, change and run flows, models, MCP servers, chats and runs, and change the other settings; keys stay hidden (`********`) but work in runs |
-| Viewer | Only look; cannot change or run anything |
+A team shares whole workspaces:
 
-- **Add or invite.** "Add now" puts the person in at once; "Invite" lets them
-  accept or decline first. The invitation stands under "Needs you" in their left
-  column, and on the page of somebody who has no workspace yet.
-- **Team workspaces.** A team owner (or admin) makes one under "New workspace
-  for the team". An admin can also give an existing workspace to a team.
-- **Looking only.** A viewer opens every page. Fields and switches are off,
-  what would change something is not offered, and one line on top says whom to
-  ask. What belongs to the person alone (language,
-  colours, searching and sorting) works.
-- **Delete a team.** The admin chooses who gets its workspaces, with everything
-  inside. "Undo" makes the team again.
-- **Remove someone.** They lose access at their next click, and open live views
-  close within a second. Their page says that they can no longer open the
-  workspace and leads to their own. What they were typing is not lost: they can
-  copy it, and it is saved by itself if they are let in again. The same holds
-  when a sign-in ends: after signing in again on the same page, the work goes on.
-- **Two people editing.** When someone else has the same flow, model or MCP
-  server open, the page says so ("Also here: Anna"). Each save sends only what
-  you changed, so changes to different settings both stay. For the same setting
-  the last change counts.
-- **Change history.** Every change to a flow, model or MCP server in a team
-  workspace is recorded with who made it and when, and any older version can be
-  restored. The history of a deleted one stays as long as the trash can bring
-  it back. Keys and passwords are never kept in the history; a restore keeps
-  today's keys.
-- **Copy into a team.** "Copy to a team workspace" on a flow, model or MCP
-  server copies it without keys, tokens, passwords or private folders. The copy
-  lists what the team still has to enter (for example its own API key) and the
-  models or servers it uses that the team workspace does not have yet. A copied
-  MCP server starts turned off.
+| Team role | What the person can do |
+| --- | --- |
+| Owner | Use, change, and run everything; manage the team; see stored keys; back up and restore. |
+| Member | Use, change, and run agents, AI models, apps, chats, automations, and most settings. Saved keys work but stay hidden. |
+| Viewer | Open every page and look. Buttons and fields that would change or run something are not offered. |
 
-## Programs with an API token
+A team owner or administrator can create a workspace for the team. An administrator can also give an existing workspace to a team.
 
-A program signs in with an API token of a person ("Your API tokens" in
-Settings → People). It says which workspace it means with `?workspace=NAME` in
-the address or the header `x-flujo-workspace`. When it names none, FLUJO takes
-the only workspace the person has; with several, the answer (400,
-`WORKSPACE_NOT_NAMED`) lists them.
+When somebody loses access, their next action stops and live views close. Text they were typing remains available to copy and is kept if access returns.
 
-## Host access
+## When two people edit
 
-Some things run programs on the server computer: local (stdio) MCP servers
-outside the container, Claude Code, Codex and Antigravity as models, installing
-from GitHub, the system screenshot, browsing server folders, git and updates.
-Anyone who can do that can read every person's files. So only admins can, plus
-people an admin trusted with **host access** in Settings. Everyone else uses MCP
-servers in the isolated container profile or remote MCP servers. They still
-choose among the workspace's project folders for a chat; adding a folder and
-switching Git branches needs host access.
+The pages for agents, AI models, and apps show who else is there.
 
-FLUJO later starts a saved local MCP server for other people too, also by
-itself. So only the same people may add one or change what it starts: its
-command, arguments, folder or environment. That also holds for copying one from
-another workspace, restoring an older version and restoring a backup: a backup
-restored by somebody without host access leaves the local MCP servers and their
-program files as they are and brings back the rest. Everybody who may edit the
-workspace can still rename a local MCP server, turn it off, move it to a folder
-or delete it.
+- If two people change different fields, both changes stay.
+- If both change the same field, the last saved value counts.
+- **Versions** shows earlier saved text and settings, who changed them, and when.
+- Restoring a version keeps today's keys and passwords. Keys and passwords are never stored in version history.
 
-An Antigravity model without an API key runs on the Google sign-in of the
-server's Antigravity CLI, and Google does not allow sharing one person's
-Antigravity access. So only the first admin, who turned on sign-in, may run
-it, sign it in to Google or out again in AI models, and schedules, triggers and
-Personas only in that admin's own workspace.
-Everyone else, admins and trusted people too, adds a model with their own
-Gemini API key, for example a copy of this one, and uses that. Models in a team
-workspace are shared, so a key added to the shared model would be used by
-everyone ([details](../features/models/antigravity-runtime.md#staying-within-googles-terms)).
+There is no three-choice conflict window. The page saves the field changes and keeps earlier versions.
 
-## Scheduled work
+Deleting an agent or app from its page happens at once and offers **Undo**. The page does not ask for a replacement. Programs using the API may send a replacement plan when they need to change every use in one controlled operation.
 
-Schedules and triggers (webhooks, watched files, events and so on) act for the
-person who set them up: the last person who created or changed them. Moving one
-to another folder does not count. Deleting an agent or app and choosing a
-replacement for it counts as a change to every schedule and trigger that used
-it, so they act for the person who deleted it from then on. They start programs on the server computer
-only when that person has host access, whoever owns the workspace. "Run now"
-acts for the person who presses it, also when it has to wait: behind another
-run, until an agent with memory is no longer busy, or until FLUJO has started
-again. Whose sign-in at an AI is used does not change with that. The page of an
-automation says for whom it runs.
+## Private and shared work
 
-Their automatic runs pause while that person may not run things in the
-workspace any more (removed from the team, made a viewer, turned off). The list
-of automations says so and names the person. They run again by themselves once
-the person may, or after someone who may changes them; "Use my rights" on the
-page of the automation does that without changing anything else. A webhook call,
-an event or a changed file from that time is not lost: it waits and runs once.
+A person sees their own workspaces and the team workspaces they belong to. Another person's private workspace looks as if it does not exist.
 
-A team's schedules and triggers from before FLUJO remembered who set them up go
-on as they were, with the rights of the team's owners. The Automations page
-asks for somebody to take them over: "Use my rights" makes them act for the
-person who presses it.
+An administrator can see all workspaces and give one to a person or team. An administrator can also reset a forgotten password. Changing a password signs that person out on other devices.
 
-Personas act for the workspace owner. When an admin turns an owner off, the
-automatic runs in their workspace pause. They run again by themselves once the
-owner is turned on again, also after a restart. A team workspace keeps running
-while at least one owner or member is active.
+A workspace may lock its saved keys with its own password. People can still read chats or open another workspace while those keys are locked. Work waiting for a key continues when somebody unlocks it.
 
-## Manage people on the server
+## Automations and programs
+
+An automation acts with the rights of the person who last created or changed it. **Run now** uses the rights of the person who presses it. If that person later may only look or leaves the team, automatic runs wait and continue when the rights return or another allowed person chooses **Use my rights**. A call or event that arrived while it waited is kept.
+
+A program signs in with an API token from **Settings → People and signing in → Your API tokens**. It names a workspace with `?workspace=NAME` or the `x-flujo-workspace` header. When a person has several workspaces and the program names none, FLUJO returns `WORKSPACE_NOT_NAMED` and lists the choices.
+
+Only administrators and people given host access may start programs on the server computer, browse its folders, change Git branches, or use a local subscription sign-in that belongs to that computer. Remote apps and isolated container apps remain available according to workspace rights.
+
+## Turn sign-in off
+
+Open **Settings → People and signing in** and choose **Turn off sign-in for several people**. If other computers can open FLUJO, it closes for them and starts again so nobody is left outside without a sign-in.
+
+Nothing is deleted. People, teams, and workspace ownership remain for the next time sign-in is turned on.
+
+Server commands are also available:
 
 ```sh
 node bin/flujo.mjs users list
-node bin/flujo.mjs users add ben [--admin] [--host-access] [--display-name "Ben"]
-node bin/flujo.mjs users disable ben          # signs ben out everywhere
+node bin/flujo.mjs users add ben
+node bin/flujo.mjs users disable ben
 node bin/flujo.mjs users enable ben
-node bin/flujo.mjs users reset-password anna  # a forgotten admin password
-node bin/flujo.mjs users assign team-notes ben
-node bin/flujo.mjs users off                  # back to a single-user FLUJO
-node bin/flujo.mjs users on                   # on again with the same people
+node bin/flujo.mjs users reset-password anna
+node bin/flujo.mjs users off
+node bin/flujo.mjs users on
 ```
 
-Use `--data <folder>` when FLUJO keeps its data somewhere else. The running
-server notices every change at the next request; no restart is needed.
+## Boundary
 
-## Turn it off
-
-**Settings → People → Turn off sign-in for several people**, or
-`users off` on the server. Nothing is moved or deleted and everyone is signed
-out. When other computers can open FLUJO, turning it off in Settings also closes
-FLUJO for them, and FLUJO starts again by itself, so nobody is left outside.
-Where the setting for other computers was given outside of FLUJO, change it there
-first. FLUJO is a single-user installation again; the people and owners stay in
-`<data>/accounts/accounts.json` for the next time.
-
-If `accounts.json` gets damaged, FLUJO uses its last good copy
-(`accounts.json.bak`). If both are damaged, sign-in stops with a plain message;
-`users off` on the server moves the damaged file aside and makes FLUJO usable
-again.
-
-## Limits
-
-- Multi-user mode keeps people apart inside FLUJO. It does not protect anyone
-  from an admin, from people with host access, or from anyone who can log in
-  to the server machine.
-- It is meant for one machine or a local network of colleagues. It is not made
-  for public hosting for strangers.
-- The remote voice device (`FLUJO_AVATAR_REMOTE_ORIGIN`) still signs in with
-  the owner policy and does not work while multi-user mode is on.
-- Only flows, models and MCP servers have the "someone else saved first" check
-  and the change history; other things in a team workspace (chats, schedules,
-  personas) save as before.
-- The version check for models and MCP servers starts when you open their
-  editor, not when the list was loaded.
+Sign-in keeps people apart inside FLUJO. It does not protect them from an administrator, a person with host access, or somebody who can sign in to the server computer. Use it for people you know on one computer or a private network, not as a public service for strangers.
