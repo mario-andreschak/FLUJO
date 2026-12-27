@@ -6,6 +6,7 @@ import type { ModelTestResult } from '@/shared/types/model/response';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { reasonOf, reasonText, RequestError } from '@/frontend/utils/request';
 import { Reason } from '@/frontend/components/ui';
+import { BASE_REVISION_HEADER, CURRENT_REVISION_HEADER } from '@/shared/sharedItems';
 import styles from './world.module.css';
 
 async function readConnections(): Promise<AvatarConnectionDiscovery> {
@@ -24,7 +25,7 @@ export default function ConnectionSetup({ onClose, onVerified, onOther }: { onCl
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [test, setTest] = useState<ModelTestResult | null>(null);
-  const savedDraft = useRef<{ signature: string; id: string } | null>(null);
+  const savedDraft = useRef<{ signature: string; id: string; revision?: string } | null>(null);
   const sheet = useRef<HTMLElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -53,14 +54,23 @@ export default function ConnectionSetup({ onClose, onVerified, onOther }: { onCl
             ApiKey: candidate.kind === 'claude-subscription' ? token.trim() : '',
             provider: candidate.kind === 'claude-subscription' ? 'claude-subscription' : 'codex',
             adapter: candidate.kind === 'claude-subscription' ? 'claude-cli' : 'codex-cli', supportsTools: true };
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (savedId && savedDraft.current?.revision) headers[BASE_REVISION_HEADER] = savedDraft.current.revision;
           const saved = await fetch(savedId ? `/api/model/${encodeURIComponent(savedId)}` : '/api/model', {
-            method: savedId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(model),
+            method: savedId ? 'PUT' : 'POST', headers, body: JSON.stringify(model),
           });
           const value = await saved.json().catch(() => null);
-          if (!saved.ok) throw new RequestError(value, saved.status);
+          if (!saved.ok) {
+            if (saved.status === 409 && value?.code === 'EDIT_CONFLICT' && typeof value.currentRevision === 'string'
+              && savedDraft.current?.id === savedId) {
+              savedDraft.current = { ...savedDraft.current, revision: value.currentRevision };
+            }
+            throw new RequestError(value, saved.status);
+          }
           const savedModelId = typeof value?.id === 'string' ? value.id : model.id;
+          const revision = saved.headers?.get?.(CURRENT_REVISION_HEADER) ?? savedDraft.current?.revision;
           id = savedModelId;
-          savedDraft.current = { signature, id: savedModelId };
+          savedDraft.current = { signature, id: savedModelId, ...(revision ? { revision } : {}) };
         }
       }
       const response = await fetch('/api/avatar/work-model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modelId: id }) });

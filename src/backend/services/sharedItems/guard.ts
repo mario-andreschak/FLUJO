@@ -7,6 +7,9 @@ import { loadEnabledAccounts } from '@/backend/services/accounts/store';
 import { SHARED_ITEM_LABELS, itemRevision, type SharedItemKind } from './kinds';
 import { changedOnlyBy, lastChangeTo, listHistory, recordHistory, type HistoryAction, type HistoryEntry } from './history';
 import { historySnapshot } from './secrets';
+import { BASE_REVISION_HEADER } from '@/shared/sharedItems';
+
+export { BASE_REVISION_HEADER } from '@/shared/sharedItems';
 
 const log = createLogger('backend/services/sharedItems/guard');
 
@@ -18,9 +21,6 @@ const log = createLogger('backend/services/sharedItems/guard');
  * {@link currentSharedEditor} answers `null` before reading anything and every
  * helper here does nothing: FLUJO saves exactly as before.
  */
-
-/** The version the editor started from. Flows: `f<updatedAt>`; models and MCP servers: the `revision` from `/api/edit-locks`. */
-export const BASE_REVISION_HEADER = 'x-flujo-base-revision';
 
 export interface SharedEditor {
   readonly accounts: AccountsFile;
