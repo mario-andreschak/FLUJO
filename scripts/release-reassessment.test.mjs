@@ -64,7 +64,7 @@ test('people are counted from public data, and a fact that cannot be read is "No
   assert.equal(status(judge(withInputs((inputs) => { inputs.facts.criticalIssues = [{ number: 9, title: 'x' }]; })), 'critical-issues'), 'not-met');
 });
 
-test('an unsupported claim or a hidden limit fails the #578 points that guard them', () => {
+test('an unsupported claim or stale behavior fails the #578 points that guard them', () => {
   const claimed = judge(withInputs((inputs) => { inputs.files.docsClaims = [{ id: 'claim-production-ready', file: 'README.md', line: 3, detail: 'README.md:3 claims "production-ready".' }]; }));
   assert.equal(claimed.acceptance.find((point) => point.id === 'preserved').status, 'not-met');
   const hidden = judge(withInputs((inputs) => { inputs.files.docsClaims = []; }));
@@ -83,8 +83,23 @@ test('a row reaches A− only when every check behind it is met', () => {
   const one = summarize(all);
   assert.equal(one.rows.find((row) => row.id === 'community').verdict, 'Below A−: held at the audit grade D until every check is met');
   assert.equal(one.rows.filter((row) => row.aMinusShown).length, 8);
-  all.set('docs-limits-visible', { id: 'docs-limits-visible', status: 'not-met' });
+  all.set('docs-current-behavior', { id: 'docs-current-behavior', status: 'not-met' });
   assert.match(summarize(all).rows.find((row) => row.id === 'docs').verdict, /^A not confirmed/);
+});
+
+test('supported several-person use is judged from the full browser qualification, not an obsolete unsupported claim', () => {
+  const qualified = judge(withInputs((inputs) => {
+    inputs.files.multiUserJourney = true;
+    const run = inputs.evidence.checks.find((check) => check.id === 'ci-verify-full');
+    if (run) run.status = 'ok';
+    else inputs.evidence.checks.push({ id: 'ci-verify-full', status: 'ok', piece: 'Full qualification', detail: 'passed' });
+  }));
+  assert.equal(status(qualified, 'shared-profile'), 'met');
+  assert.match(detail(qualified, 'shared-profile'), /private workspaces, team roles and concurrent editing/);
+
+  const missing = judge(withInputs((inputs) => { inputs.files.multiUserJourney = false; }));
+  assert.equal(status(missing, 'shared-profile'), 'not-met');
+  assert.match(detail(missing, 'shared-profile'), /did not include the several-person browser journey/);
 });
 
 test('open alerts are matched against the triage file and kept only as a result, never as a list of weaknesses', () => {
@@ -121,6 +136,8 @@ test('files are read at one commit: pilot sheets, hot spots, lint exceptions and
     'src/backend/execution/flow/runFlow.ts': 'a\nb\n',
     '.github/workflows/publish-npm.yml': 'run: node scripts/packaged-acceptance.mjs --form npm --tarballs x',
     'SECURITY.md': 'Security responders: @alice, @bob',
+    '.github/workflows/verify-full.yml': 'run: npm run journey:multi-user',
+    'scripts/multi-user-journey/run.mjs': 'export const journey = true;',
   };
   const reader = {
     read: async (file) => files[file] ?? null,
@@ -134,6 +151,7 @@ test('files are read at one commit: pilot sheets, hot spots, lint exceptions and
   assert.deepEqual(facts.installedChecks.map((check) => check.present), [true, false, false]);
   assert.deepEqual(facts.coreChanges, { since: '2026-08-30', commits: 4, outsideAuthors: 1 });
   assert.equal(facts.securityResponders, 2);
+  assert.equal(facts.multiUserJourney, true);
 });
 
 test('an outside security review counts only as a list item with a link in its own section', async () => {

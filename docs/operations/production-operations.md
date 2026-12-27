@@ -166,7 +166,7 @@ reported only for a matching process-local runtime UUID, workspace, server and
 generation. No receipt from a previous runtime is adopted after a restart.
 Absent/corrupt stored pause is represented by `null`, not a successful unpause.
 
-The [worker-local recovery contract](../features/worker-local-schedule-recovery.md)
+The [worker-local recovery contract](../engineering/contracts/worker-local-schedule-recovery.md)
 supports ordinary cron, skip overlap and unrestricted/singleton start policies.
 It keeps one bounded missed-occurrence catch-up and private write-ahead admission.
 Signed local terminal observation may reconcile on the normal recovery path;

@@ -36,7 +36,7 @@ FLUJO sends the saved message as soon as the connection is ready.
 
 Success is an answer you can read, not merely a saved AI. Check that it answers the question you asked. Open **Details** when you want to see the steps, apps, files or requests behind it.
 
-![A chat with its answer and Details beside it](../../githubpages/assets/screens/chat.png)
+![A chat with its answer and Details beside it](../../githubpages/assets/screens/chat-answer.png)
 
 If it does not answer, open **AI models**, use the AI's menu and choose **Test it**. A sign-in, allowance, address or local AI can need attention. Your message remains in the chat.
 

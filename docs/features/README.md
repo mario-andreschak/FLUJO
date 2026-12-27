@@ -86,7 +86,7 @@ explicit app/tool selections and creates a saved flow.
 - **[Flow Node Types](./flows/README.md)**: Reference guides for individual FlowBuilder nodes
 - **[Static node](./flows/static-node.md)**: Inject authored messages and synthetic tool exchanges into a conversation
 - **[Running Flows](./flows/running-flows.md)**: How to run and monitor flows
-- **[FlowSpec ↔ FlowBuilder UI Coverage](./flowspec-ui-coverage.md)**: Which DSL capabilities the visual FlowBuilder can author vs. what still requires the generator / `POST /api/flow/compile` (Issue #186)
+- **[FlowSpec ↔ FlowBuilder UI Coverage](../engineering/design/flowspec-ui-coverage.md)**: Which DSL capabilities the visual FlowBuilder can author vs. what still requires the generator / `POST /api/flow/compile` (Issue #186)
 - **[Flow Templates](./flows/templates.md)**: Using and creating flow templates
 - **[Agents saved by older versions](./agents-of-older-versions.md)**: what stays as it was and how FLUJO reads it
 - **[Resumable Subflow Sessions](./subflow-session-scope.md)**: `per-run` and caller-addressable `per-key` scopes that let a Subflow resume a child conversation across repeat visits inside one parent run (Issue #363/#391)

@@ -391,8 +391,8 @@
         "source": "scripts/check-docs-claims.mjs"
       },
       {
-        "id": "docs-limits-visible",
-        "question": "Are experimental capabilities and unsupported profiles marked in README and project status?",
+        "id": "docs-current-behavior",
+        "question": "Do README and project status describe autonomous work, approval waits, restart recovery and sign-in for several people?",
         "kind": "source-check",
         "status": "not-met",
         "evidence": "README.md does not say that shared or team use (several users on one FLUJO, #212) is not supported yet. Add one line that names the limit. docs/project-status.md never marks Meetings as experimental. Add it to the status table with \"Experimental\". docs/project-status.md never marks Waves as experimental. Add it to the status table with \"Experimental\".",
@@ -459,7 +459,7 @@
         "question": "Has a staged run with real models (bounded smoke, then 7 and 28 elapsed days) passed?",
         "kind": "live-provider",
         "status": "not-met",
-        "evidence": "No live run is recorded. The contract's spend limit for such runs is 0 USD, so none may start; Personas stay marked experimental (checked above).",
+        "evidence": "No long live run is recorded. The contract's spend limit is 0 USD, so this check cannot establish weeks of real-model operation. Autonomous work, approval waits and restart recovery are checked separately as current source behavior.",
         "source": "docs/quality/scorecard-foundation.json, budget live-spend"
       },
       {
@@ -544,11 +544,11 @@
       },
       {
         "id": "shared-profile",
-        "question": "Does a shared or team profile pass two-user isolation and an independent security review?",
-        "kind": "security-review",
+        "question": "Did supported several-person use pass its private and team workspace browser journey on the release commit?",
+        "kind": "shipped-artifact",
         "status": "not-met",
-        "evidence": "Shared or team use is not supported: multi-user ownership is deferred (#212), and the docs say so (checked above).",
-        "source": "docs/project-status.md"
+        "evidence": "The full qualification did not include the several-person browser journey at this commit.",
+        "source": ".github/workflows/verify-full.yml, npm run journey:multi-user"
       }
     ],
     "rows": [
@@ -648,7 +648,7 @@
         "audit": "A",
         "checks": [
           "docs-no-unsupported-claims",
-          "docs-limits-visible",
+          "docs-current-behavior",
           "status-page-current",
           "evidence-revision-bound"
         ],
@@ -705,10 +705,10 @@
       },
       {
         "id": "limits-visible",
-        "text": "Remaining experimental capabilities and deferred profiles are visible and accepted by the reviewer as consistent with the rubric.",
+        "text": "Current autonomous work, approval waits, restart recovery and supported several-person use are described without obsolete limits.",
         "status": "not-met",
         "checks": [
-          "docs-limits-visible"
+          "docs-current-behavior"
         ]
       }
     ],
@@ -746,7 +746,7 @@
         "status": "not-met",
         "checks": [
           "status-page-current",
-          "docs-limits-visible"
+          "docs-current-behavior"
         ]
       }
     ]

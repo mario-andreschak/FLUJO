@@ -7,16 +7,16 @@ This page describes capability maturity and release limits. A package version or
 | Model connections, interactive chat, visual agents | Available | Credentials, quotas, model compatibility, and tools remain external dependencies |
 | Natural-language flow generation | Available | Generated flows require review and validation before use |
 | MCP tools/resources/prompts/Apps | Available | Local servers execute on the host; remote servers receive request data |
-| Workspaces and portable workers | Available | Logical isolation is not multi-user auth; snapshots can contain credentials |
+| Workspaces and portable workers | Available | Private and team workspaces have different access rules; snapshots can contain credentials |
 | Automations (list, day, map) | Available | Server must be running; failures and approvals may need owner attention; the day shows what is planned, the last runs what really ran |
-| Agents with memory and their own goals | Experimental | Short tests and controlled acceptance do not prove indefinite unattended operation |
+| Agents with memory and their own goals | Available | They can work on their own, wait for questions or approvals, and recover safe saved work after a restart; review important results |
 | Meetings | Available | What comes out is a discussion, not checked work; no long real-model runs are recorded |
-| Shared or team use (several users on one FLUJO) | Not supported | One owner per installation; multi-user ownership and team isolation are deferred ([#212](https://github.com/mario-andreschak/FLUJO/issues/212)) |
-| Conversation-scoped MCP Skills / experimental generator | Opt-in | Feature/server configuration determines availability |
+| Several people and team workspaces | Available after an administrator turns on sign-in | People have private workspaces; team workspaces use owner, member and viewer roles; the full browser qualification checks isolation and concurrent editing |
+| Conversation-scoped MCP Skills and generated apps | Available when configured | The connected app and its settings determine which tools are available |
 
-The development source contains an opt-in [owner API bearer policy](../security/owner-access-v1.md), [browser login/session/logout](../security/owner-browser-session-v1.md), and [first-owner pairing](../security/first-owner-pairing-v1.md). Pairing requires a configured literal loopback origin and a private local capability. Unconfigured legacy localhost access remains anonymous; Network/Public startup requires an active owner policy. Worker startup retains its separate bearer requirement. Browser sessions and logical workspaces do not provide multi-user ownership or team isolation.
+The development source contains an [owner API bearer policy](../security/owner-access-v1.md), [browser login/session/logout](../security/owner-browser-session-v1.md), and [first-owner pairing](../security/first-owner-pairing-v1.md). Pairing requires a configured literal loopback origin and a private local capability. An administrator can turn on sign-in for several people; private workspaces are isolated and team workspace roles control shared access. Unconfigured legacy localhost access remains anonymous, Network/Public startup requires an active owner policy, and worker startup retains its separate bearer requirement.
 
-The app's stdio transports call the [MCP container integration](../security/mcp-isolation-integration-v1.md) for approved isolated profiles. Protected host launches require separate trusted-host consent; legacy unconfigured localhost installations retain direct host execution. The container path requires a preinstalled immutable image and a trusted local Linux Docker daemon, and fails closed without host fallback. Protected profiles refuse in-app source installation/build; native compatibility installers run on the host with a scoped environment. Host servers retain the owner's host privileges. The [execution profile support matrix](../security/mcp-execution-profiles.md) identifies tested source behavior and unsupported platform/install modes. Complete transport/service coverage, installed-client migration and independent security acceptance remain separate release requirements; these source integrations do not establish an accepted shared/public release.
+The app's stdio transports call the [MCP container integration](../security/mcp-isolation-integration-v1.md) for approved isolated profiles. Protected host launches require separate trusted-host consent; legacy unconfigured localhost installations retain direct host execution. The container path requires a preinstalled immutable image and a trusted local Linux Docker daemon, and fails closed without host fallback. Protected profiles refuse in-app source installation/build; native compatibility installers run on the host with a scoped environment. Host servers retain the owner's host privileges. The [execution profile support matrix](../security/mcp-execution-profiles.md) identifies tested source behavior and unsupported platform/install modes. Complete transport and service coverage, installed-client migration and independent security acceptance remain separate release requirements; these source integrations do not establish complete release acceptance by themselves.
 
 ## Release identity
 
@@ -36,7 +36,7 @@ Release acceptance must bind results to an exact source revision and distributed
 artifact. It must cover the declared operating systems and installation methods,
 security boundaries, recovery and rollback, human operation and any required
 elapsed live-provider checks. Source fixtures and short simulations do not
-establish unattended reliability or shared/public deployment support.
+establish weeks of unattended reliability or every network and public deployment profile.
 
 Keep run records and operator ledgers outside the public repository. Historical
 regression checks read their fixed inputs from Git history; the default

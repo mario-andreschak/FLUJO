@@ -83,7 +83,7 @@ refused.
 
 Product Source keeps its ordinary transport by default. A trusted source build
 may select the genuine Original owner producer documented in
-[Native Source composition](../operations/native-source-composition.md). It joins
+[Native Source composition](../engineering/qualification/native-source-composition.md). It joins
 Native account enrollment with the actual dispatcher capability, fences Source
 mutations and Worker tool tickets, and preserves genuine Persona attribution in
 the existing root/attached-child path. These contracts do not establish deployed

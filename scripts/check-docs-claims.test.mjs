@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  AUDITED_FEATURES, PROJECT_STATUS, README, SECURITY, checkDeletionDocs, checkDocsClaims, checkUserDocReferences, readClaimFiles,
+  AUDITED_FEATURES, PROJECT_STATUS, README, SECURITY, checkDeletionDocs, checkDocsClaims, checkPublishedLabels, checkUserDocReferences,
+  readClaimFiles,
 } from './check-docs-claims.mjs';
 
 const readme = [
   '### AI models', 'Connect model connections.', '### Apps (MCP)', '### Agent Builder', 'Debugging and tool approvals.',
   '### Automations', 'An OpenAI-compatible API and an MCP proxy.',
+  'Automations start work by itself.',
+  'Questions and approvals wait for a person.',
+  'Safe work continues after a restart.',
   'Several people can use one FLUJO after an administrator turns on sign-in.',
 ].join('\n');
-const status = 'Several people can use one FLUJO after an administrator turns on sign-in.';
+const status = [
+  'Automations start work by itself.',
+  'Questions and approvals wait for a person.',
+  'Safe work continues after a restart.',
+  'Several people can use one FLUJO after an administrator turns on sign-in.',
+].join('\n');
 const good = { [README]: readme, [PROJECT_STATUS]: status, [SECURITY]: '# Security' };
 const ids = (problems) => problems.map((problem) => `${problem.file}:${problem.id}`);
 
@@ -79,7 +88,12 @@ const references = {
   appRoutes: new Set(['/models', '/settings']),
   packageScripts: new Set(['docs:pictures']),
   appWords: new Set(['AI models', 'Add an AI', 'Settings']),
-  screenNames: new Set(['AI models', 'Settings']),
+  screenNames: new Set(['AI models', 'Apps', 'Settings']),
+  screenWords: new Map([
+    ['AI models', new Set(['AI models', 'Add an AI'])],
+    ['Apps', new Set(['Apps', 'Add an app', 'Add the app at this address', 'Add', 'Works'])],
+    ['Settings', new Set(['Settings'])],
+  ]),
 };
 
 test('commands, paths, button names and screen names that exist pass', () => {
@@ -117,6 +131,24 @@ test('a missing local path or app address fails', () => {
     'docs/start.md:missing-local-path',
     'docs/start.md:missing-app-route',
   ]);
+});
+
+test('published Markdown and website instructions use exact words from the screen they open', () => {
+  assert.deepEqual(checkPublishedLabels({
+    'README.md': 'Open **Apps**, choose **Add an app**.',
+    'githubpages/guide.html': 'Choose <strong>Apps</strong>, then <strong>Add the app at this address</strong>.',
+  }, references), []);
+
+  const problems = checkPublishedLabels({
+    'README.md': 'Open **Apps**, choose **Add app**.',
+    'githubpages/guide.html': 'Choose <strong>Apps</strong>, then <strong>Add app at an address</strong>.',
+  }, references);
+  assert.deepEqual(ids(problems), [
+    'README.md:wrong-screen-label',
+    'githubpages/guide.html:wrong-screen-label',
+  ]);
+  assert.match(problems[0].detail, /Apps, but that screen says "Add an app"/);
+  assert.match(problems[1].detail, /Apps, but that screen says "Add the app at this address"/);
 });
 
 test('a stale button or screen name fails', () => {

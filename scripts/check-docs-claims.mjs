@@ -63,7 +63,12 @@ const UNSUPPORTED_CLAIMS = Object.freeze([
   { id: 'unattended-weeks', pattern: /fully autonomous|(?:runs?|working) unattended for (?:days|weeks|months)|weeks of unattended/i },
 ]);
 const NEGATION = /\b(?:not|no|never|isn't|aren't|without|nor|cannot)\b/i;
-const CURRENT_MULTI_USER = /(?:several (?:people|users)|multi-user).{0,100}sign[- ]in|sign[- ]in.{0,100}(?:several (?:people|users)|multi-user)/i;
+const CURRENT_BEHAVIORS = Object.freeze([
+  { id: 'autonomous-work', pattern: /(?:start|run|work).{0,100}(?:by itself|automation)|automation.{0,100}(?:start|run)/is, name: 'work that starts by itself' },
+  { id: 'approval-waits', pattern: /(?:question|approval).{0,100}wait|wait.{0,100}(?:question|approval)/is, name: 'questions and approvals that wait for a person' },
+  { id: 'restart-recovery', pattern: /(?:restart|starts again).{0,100}(?:continue|goes on|recover|resume|come back)|(?:continue|goes on|recover|resume|come back).{0,100}(?:restart|starts again)/is, name: 'safe work that continues after a restart' },
+  { id: 'multi-user', pattern: /(?:several (?:people|users)|multi-user).{0,100}sign[- ]in|sign[- ]in.{0,100}(?:several (?:people|users)|multi-user)/is, name: 'sign-in for several people' },
+]);
 const STALE_MULTI_USER = /(?:several users|multi-user|shared or team use).{0,120}(?:not supported|unsupported|single[- ]owner|one owner)/i;
 const STALE_EXPERIMENTAL = /(?:agents? with memory|personas?|roles?|MCP Skills).{0,100}(?:experimental|opt-in experiment)|(?:experimental|opt-in experiment).{0,100}(?:agents? with memory|personas?|roles?|MCP Skills)/i;
 const lines = (text) => String(text ?? '').split(/\r?\n/);
@@ -90,10 +95,11 @@ export function checkDocsClaims(files) {
         });
       }
     });
-    if (!CURRENT_MULTI_USER.test(body)) {
+    for (const behavior of CURRENT_BEHAVIORS) {
+      if (behavior.pattern.test(body)) continue;
       problems.push({
-        id: 'missing-multi-user', file,
-        detail: `${file} does not say that several people can use one FLUJO after an administrator turns on sign-in.`,
+        id: `missing-${behavior.id}`, file,
+        detail: `${file} does not describe ${behavior.name}. Say what the app does today.`,
       });
     }
   }
@@ -151,13 +157,16 @@ const normalizeWord = (value) => value
   .trim()
   .toLocaleLowerCase('en');
 
-const hasWord = (words, value) => {
+const matchesWord = (word, value) => {
+  const available = normalizeWord(word);
   const wanted = normalizeWord(value);
-  return [...words].some((word) => {
-    const available = normalizeWord(word).replace(/\{[^}]+\}/g, '');
-    return wanted === available || (available && wanted.startsWith(available));
-  });
+  const expression = available.split(/(\{[^}]+\})/g).map((part) => (
+    /^\{[^}]+\}$/.test(part) ? '.+' : part.replace(/[.*+?^$()|[\]\\]/g, '\\$&')
+  )).join('');
+  return new RegExp(`^${expression}$`, 'i').test(wanted);
 };
+
+const hasWord = (words, value) => [...words].some((word) => matchesWord(word, value));
 
 const hasRoute = (routes, value) => {
   if (routes.has(value)) return true;
@@ -242,6 +251,63 @@ export function checkUserDocReferences(docs, sources) {
   return problems;
 }
 
+const sharedWords = (left, right) => {
+  const words = (value) => new Set(normalizeWord(value).split(/\s+/).filter((word) => !['a', 'an', 'the', 'this'].includes(word)));
+  const wanted = words(left);
+  return [...words(right)].filter((word) => wanted.has(word)).length;
+};
+
+const nearestWord = (words, value) => [...words].sort((left, right) => (
+  sharedWords(value, right) - sharedWords(value, left)
+))[0];
+
+export function checkPublishedLabels(files, sources) {
+  const problems = [];
+  for (const [file, body] of Object.entries(files)) {
+    lines(body).forEach((line, index) => {
+      const labels = [...line.matchAll(/\*\*([^*]+)\*\*|<strong>([^<]+)<\/strong>/gi)];
+      let screen;
+      let previousEnd = 0;
+      for (const match of labels) {
+        const between = line.slice(previousEnd, match.index);
+        if (screen && !line.includes('<li>') && /[.!?]\s/.test(between)) screen = undefined;
+        const parts = (match[1] ?? match[2]).split(/\s*→\s*/).filter(Boolean);
+        for (let part = 0; part < parts.length; part += 1) {
+          const label = parts[part].trim();
+          const prefix = line.slice(0, match.index).replace(/<[^>]+>/g, '');
+          const startsInstruction = part > 0 || /\b(?:open|choose|select|go to)\s+(?:the\s+)?$/i.test(prefix);
+          if (sources.screenWords.has(label) && (startsInstruction || screen)) {
+            screen = label;
+            continue;
+          }
+          if (!screen || hasWord(sources.screenWords.get(screen) ?? new Set(), label)) continue;
+          const expected = nearestWord(sources.screenWords.get(screen), label);
+          problems.push(problem(
+            'wrong-screen-label',
+            file,
+            index + 1,
+            `${file}:${index + 1} says "${label}" after opening ${screen}, but that screen says "${expected}". Use its exact words.`,
+          ));
+        }
+        previousEnd = match.index + match[0].length;
+      }
+    });
+  }
+  return problems;
+}
+
+export const SCREEN_CATALOGS = Object.freeze({
+  'AI models': ['aiModels.ts', 'models.ts'],
+  Apps: ['apps.ts', 'appsAdd.ts'],
+  Agents: ['agents.ts', 'agentBuild.ts', 'agentEdit.ts', 'agentPage.ts', 'flows.ts'],
+  Automations: ['automations.ts', 'automationForm.ts', 'automationPage.ts', 'automationWords.ts'],
+  Machines: ['machines.ts', 'machineChanges.ts', 'fleet.ts', 'fleetInStep.ts', 'fleetIntroductions.ts', 'fleetProblems.ts', 'fleetReach.ts'],
+  Usage: ['usage.ts'],
+  Settings: ['settings.ts', 'settingsPage.ts', 'settingsStart.ts', 'settingsWords.ts'],
+  Help: ['help.ts', 'docs.ts'],
+  Chats: ['chat.ts', 'chatBox.ts', 'chatCards.ts', 'chatDetails.ts', 'chatList.ts', 'chatMeeting.ts', 'chatPage.ts', 'chatSetup.ts', 'chatSlash.ts'],
+});
+
 const ignoredFolders = new Set(['.git', '.next', 'node_modules']);
 
 async function walk(folder, relative = '', found = new Set()) {
@@ -272,13 +338,21 @@ export async function readReferenceSources(root = process.cwd()) {
   }
 
   const appWords = new Set();
+  const catalogWords = new Map();
   for (const file of repositoryPaths) {
     if (!/^src\/frontend\/i18n\/catalogs\/.+\.ts$/.test(file)) continue;
     const source = await readFile(path.join(root, ...file.split('/')), 'utf8');
-    for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*'((?:\\.|[^'])*)'/gm)) appWords.add(decodeCatalogWord(match[1]));
-    for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*"((?:\\.|[^"])*)"/gm)) appWords.add(decodeCatalogWord(match[1], '"'));
+    const words = new Set();
+    for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*'((?:\\.|[^'])*)'/gm)) words.add(decodeCatalogWord(match[1]));
+    for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*"((?:\\.|[^"])*)"/gm)) words.add(decodeCatalogWord(match[1], '"'));
+    for (const word of words) appWords.add(word);
+    catalogWords.set(path.posix.basename(file), words);
   }
-  return { repositoryPaths, packageScripts, appRoutes, appWords, screenNames: appWords };
+  const screenWords = new Map(Object.entries(SCREEN_CATALOGS).map(([screen, catalogs]) => [
+    screen,
+    new Set(catalogs.flatMap((catalog) => [...(catalogWords.get(catalog) ?? [])])),
+  ]));
+  return { repositoryPaths, packageScripts, appRoutes, appWords, screenWords, screenNames: new Set(screenWords.keys()) };
 }
 
 async function readFiles(fileNames, root) {
@@ -308,14 +382,28 @@ export async function readUserDocFiles(root = process.cwd()) {
   return files;
 }
 
+const userDocSet = new Set(USER_DOC_FILES);
+
+export const isPublishedSurface = (file) => userDocSet.has(file)
+  || (/^githubpages\/.+\.html$/.test(file) && !file.startsWith('githubpages/short/'))
+  || /^docs\/feature-map\/.+\.md$/.test(file)
+  || /^src\/frontend\/i18n\/catalogs\/.+\.ts$/.test(file);
+
+export async function readPublishedSurfaceFiles(root, repositoryPaths) {
+  return readFiles([...repositoryPaths].filter(isPublishedSurface), root);
+}
+
 export async function main({ root = process.cwd(), log = console.log, error = console.error } = {}) {
+  const sources = await readReferenceSources(root);
+  const published = await readPublishedSurfaceFiles(root, sources.repositoryPaths);
   const problems = [
     ...checkDocsClaims(await readClaimFiles(root)),
     ...checkDeletionDocs(await readDeletionDocFiles(root)),
-    ...checkUserDocReferences(await readUserDocFiles(root), await readReferenceSources(root)),
+    ...checkUserDocReferences(await readUserDocFiles(root), sources),
+    ...checkPublishedLabels(published, sources),
   ];
   if (!problems.length) {
-    log(`Docs: current claims and ${USER_DOC_FILES.length} user pages agree with the app and repository.`);
+    log(`Docs: current claims and ${Object.keys(published).length} published surfaces agree with their screen, app and repository contracts.`);
     return 0;
   }
   error(`Docs: ${problems.length} problem(s).`);

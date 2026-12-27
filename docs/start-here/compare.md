@@ -6,7 +6,8 @@ This is not a score. It is a short map of products that solve overlapping jobs i
 
 ## What was checked
 
-Other products were checked from their makers' documentation, repositories, changelogs, and release notes on **December 23, 2026**. They were not installed for this comparison. FLUJO was checked again in this repository on **December 27, 2026**.
+<!-- BEGIN GENERATED: comparison -->
+Other products were checked from their makers' documentation, repositories, changelogs, and release notes. They were not installed for this comparison. They were checked on **December 23, 2026**. FLUJO was checked again in this repository on **December 27, 2026**.
 
 | Product | A good place to start when you want | What overlaps with FLUJO |
 | --- | --- | --- |
@@ -21,6 +22,7 @@ Other products were checked from their makers' documentation, repositories, chan
 | [OpenClaw](https://github.com/openclaw/openclaw) | A self-hosted personal assistant reached through messaging services. | Providers, MCP, memory, skills, schedules, and several agents. OpenClaw centers communication channels; FLUJO centers its own app and inspectable runs. |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | A personal agent with memory and reusable procedures across machines and sessions. | Providers, MCP, memory, skills, schedules, and long work. FLUJO adds a visual builder and a page for each run and setting. |
 | [Goose](https://github.com/aaif-goose/goose) | A local desktop or terminal agent with shareable recipes. | Providers, MCP, recipes, schedules, and interactive apps. FLUJO saves jobs as visual agents and makes them available in chat, automations, and APIs. |
+<!-- END GENERATED: comparison -->
 
 Products and plans change. Follow each source before choosing for a paid or important job.
 

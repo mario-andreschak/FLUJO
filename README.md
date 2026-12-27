@@ -1,5 +1,7 @@
 # FLUJO
 
+[![Version](https://img.shields.io/badge/version-3.51.4-green.svg)](package.json)
+
 FLUJO gives you one place to ask an AI for work, see what it did, and come back when it needs you.
 
 ## Start with one message
@@ -33,7 +35,7 @@ An agent remembers how a job should be done. Open **Agents**, choose **New agent
 
 ### Apps (MCP)
 
-An app lets an agent work with another program. Open **Apps**, choose **Add app**, and say what you need or paste an address, a GitHub link, or a command. FLUJO uses MCP, a shared way for AI programs to offer tools, reference material, prompts, and small views.
+An app lets an agent work with another program. Open **Apps**, choose **Add an app**, and say what you need or paste an address, a GitHub link, or a command. FLUJO uses MCP, a shared way for AI programs to offer tools, reference material, prompts, and small views.
 
 ![The Apps page](githubpages/assets/screens/apps.png)
 

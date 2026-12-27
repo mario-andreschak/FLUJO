@@ -62,7 +62,8 @@ export const INSTALLED_CHECKS = Object.freeze([
 const SOURCE_FILES = Object.freeze([
   ...CLAIM_FILES, 'docs/security/alert-triage.json', 'docs/quality/scorecard-foundation.json', 'docs/quality/scorecard-status.md',
   'docs/contributing/maintainership.md', 'eslint-suppressions.json', 'docs/pilots/product-fit/tracking-sheet.csv',
-  'docs/pilots/product-fit/first-run-sheet.csv', ...INSTALLED_CHECKS.map((check) => check.workflow), ...HOT_SPOTS.map((spot) => spot.file),
+  'docs/pilots/product-fit/first-run-sheet.csv', '.github/workflows/verify-full.yml', 'scripts/multi-user-journey/run.mjs',
+  ...INSTALLED_CHECKS.map((check) => check.workflow), ...HOT_SPOTS.map((spot) => spot.file),
 ]);
 
 export const STATUS_LABELS = Object.freeze({ met: 'Met', 'not-met': 'Not met', 'not-checked': 'Not checked' });
@@ -161,6 +162,8 @@ export async function readSourceFacts(reader, { now }) {
     statusPageCheckedOn: statusDate,
     securityResponders: securityResponders(files['SECURITY.md']),
     independentSecurityReview: /^## Independent security reviews?\s*\n(?:(?!^## ).)*?^- \[[^\]]+\]\(https?:\/\/[^)]+\)/ms.test(files['SECURITY.md'] ?? ''),
+    multiUserJourney: files['scripts/multi-user-journey/run.mjs'] !== null
+      && /npm run journey:multi-user/.test(files['.github/workflows/verify-full.yml'] ?? ''),
     pilot: pilotFromSheets(files['docs/pilots/product-fit/tracking-sheet.csv'], files['docs/pilots/product-fit/first-run-sheet.csv']),
     coreChanges: {
       since,
@@ -347,14 +350,15 @@ function judgeChecks(inputs) {
   // Docs
   const docs = files.docsClaims;
   const claimProblems = docs.filter((problem) => /^(?:claim|feature|missing)-/.test(problem.id));
-  const visibilityProblems = docs.filter((problem) => /^(?:experimental|deferred|missing)-/.test(problem.id));
+  const behaviorProblems = docs.filter((problem) => !/^(?:claim|feature)-/.test(problem.id));
   add('docs-no-unsupported-claims', 'Do README, project status and SECURITY.md avoid claims the evidence does not back, and still list every audited feature?', 'source-check',
     claimProblems.length ? 'not-met' : 'met',
     (claimProblems.length ? claimProblems.map((problem) => problem.detail).join(' ') : 'No unsupported claim, and all audited features are still listed.') + sourceNote,
     'scripts/check-docs-claims.mjs');
-  add('docs-limits-visible', 'Are experimental capabilities and unsupported profiles marked in README and project status?', 'source-check',
-    visibilityProblems.length ? 'not-met' : 'met',
-    (visibilityProblems.length ? visibilityProblems.map((problem) => problem.detail).join(' ') : 'Agents with memory are marked experimental; shared or team use is named as not supported.') + sourceNote,
+  add('docs-current-behavior', 'Do README and project status describe autonomous work, approval waits, restart recovery and sign-in for several people?', 'source-check',
+    behaviorProblems.length ? 'not-met' : 'met',
+    (behaviorProblems.length ? behaviorProblems.map((problem) => problem.detail).join(' ')
+      : 'Both pages describe work that starts by itself, waits for questions or approvals, recovers safely after a restart, and supports several people after sign-in is turned on.') + sourceNote,
     'scripts/check-docs-claims.mjs');
   const published = evidence.publishedAt.slice(0, 10);
   add('status-page-current', 'Was the scorecard status page checked on or after the release date?', 'source-check',
@@ -409,7 +413,7 @@ function judgeChecks(inputs) {
         + `${soak.errors.length ? ` Problems: ${soak.errors.join('; ')}.` : ''}${soak.commit && soak.commit !== soakFor ? ' It ran on another commit.' : ''}`,
     'scripts/run-persona-soak.mjs, scripts/validate-persona-soak-artifacts.mjs');
   add('live-runs', 'Has a staged run with real models (bounded smoke, then 7 and 28 elapsed days) passed?', 'live-provider', 'not-met',
-    `No live run is recorded. The contract's spend limit for such runs is ${files.liveSpendLimitUsd ?? 'unknown'} USD, so none may start; Personas stay marked experimental (checked above).`,
+    `No long live run is recorded. The contract's spend limit is ${files.liveSpendLimitUsd ?? 'unknown'} USD, so this check cannot establish weeks of real-model operation. Autonomous work, approval waits and restart recovery are checked separately as current source behavior.`,
     'docs/quality/scorecard-foundation.json, budget live-spend');
 
   // People
@@ -460,9 +464,14 @@ function judgeChecks(inputs) {
     files.lintExceptions !== null && files.lintExceptions < LINT_EXCEPTION_BASELINE.entries ? 'met' : 'not-met',
     `${files.lintExceptions === null ? 'No eslint-suppressions.json at this commit' : `${files.lintExceptions} listed exceptions in eslint-suppressions.json`}; ${LINT_EXCEPTION_BASELINE.entries} on ${LINT_EXCEPTION_BASELINE.counted}.${sourceNote}`,
     'eslint-suppressions.json, npm run lint:ratchet');
-  add('shared-profile', 'Does a shared or team profile pass two-user isolation and an independent security review?', 'security-review', 'not-met',
-    'Shared or team use is not supported: multi-user ownership is deferred (#212), and the docs say so (checked above).',
-    'docs/project-status.md');
+  const multiUserRun = evidenceCheck(inputs, 'ci-verify-full');
+  const multiUserPassed = files.multiUserJourney && multiUserRun?.status === 'ok';
+  add('shared-profile', 'Did supported several-person use pass its private and team workspace browser journey on the release commit?', 'shipped-artifact',
+    multiUserPassed ? 'met' : 'not-met',
+    !files.multiUserJourney ? 'The full qualification did not include the several-person browser journey at this commit.'
+      : multiUserRun?.status !== 'ok' ? 'The several-person browser journey is in full qualification, but that qualification did not pass on the release commit.'
+        : 'The passing full qualification ran the several-person journey over private workspaces, team roles and concurrent editing.',
+    '.github/workflows/verify-full.yml, npm run journey:multi-user');
   return checks;
 }
 
@@ -475,7 +484,7 @@ export const ROWS = Object.freeze([
   { id: 'security', name: 'Security', audit: 'C+', checks: ['alerts-at-release', 'alerts-triaged', 'installer-code-signing', 'independent-security-review'] },
   { id: 'maturity', name: 'Maturity / stability', audit: 'C', checks: ['offline-soak', 'installed-acceptance', 'live-runs', 'critical-issues'] },
   { id: 'community', name: 'Community / bus factor', audit: 'D', checks: ['outside-contributors', 'backup-maintainers', 'second-human-core-change'] },
-  { id: 'docs', name: 'Docs honesty', audit: 'A', checks: ['docs-no-unsupported-claims', 'docs-limits-visible', 'status-page-current', 'evidence-revision-bound'] },
+  { id: 'docs', name: 'Docs honesty', audit: 'A', checks: ['docs-no-unsupported-claims', 'docs-current-behavior', 'status-page-current', 'evidence-revision-bound'] },
   { id: 'production', name: 'Production readiness', audit: 'C−', checks: ['installed-acceptance', 'installer-code-signing', 'shared-profile'] },
 ]);
 
@@ -485,7 +494,7 @@ export const ACCEPTANCE = Object.freeze([
   { id: 'no-critical', text: 'No open critical regression or unresolved high-severity finding exists within a claimed supported profile.', checks: ['critical-issues', 'alerts-at-release', 'alerts-triaged'] },
   { id: 'nine-rows', text: 'All nine scorecard dimensions are explicitly reassessed at A− or above; disagreements or unmet human/operational gates keep #563 open.', rows: true },
   { id: 'preserved', text: 'Product-fit/feature/docs grades are preserved without unsupported marketing claims or hidden scope reduction.', checks: ['docs-no-unsupported-claims'] },
-  { id: 'limits-visible', text: 'Remaining experimental capabilities and deferred profiles are visible and accepted by the reviewer as consistent with the rubric.', checks: ['docs-limits-visible'] },
+  { id: 'limits-visible', text: 'Current autonomous work, approval waits, restart recovery and supported several-person use are described without obsolete limits.', checks: ['docs-current-behavior'] },
 ]);
 
 /** Scope items of #578 that are not acceptance points but still need a verdict. */
@@ -493,7 +502,7 @@ export const SCOPE = Object.freeze([
   { id: 'reconcile', text: 'Reconcile source, npm/container/installer provenance, full CI and installed-artifact acceptance.', checks: ['release-ci', 'full-checks', 'provenance', 'installed-acceptance'] },
   { id: 'soak', text: 'The full offline soak and validator pass at the assessed revision with unchanged limits.', checks: ['offline-soak'] },
   { id: 'live', text: 'Stage live-provider acceptance from a bounded smoke to 7 and 28 elapsed days.', checks: ['live-runs'] },
-  { id: 'docs-current', text: 'README, project status and security docs updated from the evidence.', checks: ['status-page-current', 'docs-limits-visible'] },
+  { id: 'docs-current', text: 'README, project status and security docs updated from the evidence.', checks: ['status-page-current', 'docs-current-behavior'] },
 ]);
 
 const allMet = (items) => items.every((item) => item.status === 'met');

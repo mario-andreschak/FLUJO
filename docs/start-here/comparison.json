@@ -1,0 +1,75 @@
+{
+  "checked": {
+    "products": "December 23, 2026",
+    "flujo": "December 27, 2026"
+  },
+  "method": "Other products were checked from their makers' documentation, repositories, changelogs, and release notes. They were not installed for this comparison.",
+  "products": [
+    {
+      "name": "T3 Code",
+      "source": "https://github.com/pingdotgg/t3code",
+      "start": "One calm desktop list for Claude, Codex, Antigravity, and other coding agents.",
+      "overlap": "Threads, projects, several machines, permissions, usage, and phone pairing. FLUJO also builds reusable visual agents, connects general MCP apps, and serves agents to other programs."
+    },
+    {
+      "name": "Orca",
+      "source": "https://github.com/stablyai/orca",
+      "start": "One app for coding agents, with strong recovery, activity, and long-chat navigation.",
+      "overlap": "Chats, several machines, approvals, notifications, and resumable work. FLUJO covers more kinds of agent, app, and automation."
+    },
+    {
+      "name": "ChatGPT and Codex",
+      "source": "https://learn.chatgpt.com/docs/whats-new/chat-and-work",
+      "start": "A ready chat that can grow into coding or longer work with OpenAI.",
+      "overlap": "Chat, projects, coding agents, schedules, remote work, and notifications. FLUJO lets one workspace use several providers and its own agents."
+    },
+    {
+      "name": "Claude and Claude Code",
+      "source": "https://code.claude.com/docs/en/desktop",
+      "start": "Writing, research, files, and coding with Claude in desktop or terminal tools.",
+      "overlap": "Projects, MCP, skills, memory, schedules, subagents, and approvals. Availability depends on the Claude surface and plan."
+    },
+    {
+      "name": "OpenCode",
+      "source": "https://github.com/anomalyco/opencode",
+      "start": "An open coding agent in the terminal or desktop with a choice of models.",
+      "overlap": "Providers, tools, sessions, and local work. FLUJO adds a visual builder, general automations, and connected machines."
+    },
+    {
+      "name": "n8n",
+      "source": "https://github.com/n8n-io/n8n",
+      "start": "Business automation across many services, with AI agents inside larger processes.",
+      "overlap": "Visual work, schedules, webhooks, chat, model connections, and MCP. n8n centers business workflows; FLUJO centers the person's chats and reusable agents."
+    },
+    {
+      "name": "Dify",
+      "source": "https://github.com/langgenius/dify",
+      "start": "Building and publishing AI applications with knowledge, logs, and team operations.",
+      "overlap": "Visual workflows, chat, models, tools, MCP, and schedules. Dify has more application publishing choices; FLUJO is a local workspace you operate."
+    },
+    {
+      "name": "Open WebUI",
+      "source": "https://github.com/open-webui/open-webui",
+      "start": "Self-hosted chat for teams and local or cloud models.",
+      "overlap": "Chat, projects, model connections, tools, memory, and automations. FLUJO adds step diagrams, machine links, and agents exposed as APIs."
+    },
+    {
+      "name": "OpenClaw",
+      "source": "https://github.com/openclaw/openclaw",
+      "start": "A self-hosted personal assistant reached through messaging services.",
+      "overlap": "Providers, MCP, memory, skills, schedules, and several agents. OpenClaw centers communication channels; FLUJO centers its own app and inspectable runs."
+    },
+    {
+      "name": "Hermes Agent",
+      "source": "https://github.com/NousResearch/hermes-agent",
+      "start": "A personal agent with memory and reusable procedures across machines and sessions.",
+      "overlap": "Providers, MCP, memory, skills, schedules, and long work. FLUJO adds a visual builder and a page for each run and setting."
+    },
+    {
+      "name": "Goose",
+      "source": "https://github.com/aaif-goose/goose",
+      "start": "A local desktop or terminal agent with shareable recipes.",
+      "overlap": "Providers, MCP, recipes, schedules, and interactive apps. FLUJO saves jobs as visual agents and makes them available in chat, automations, and APIs."
+    }
+  ]
+}

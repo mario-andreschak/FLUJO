@@ -14,7 +14,7 @@ A provider can still run out of allowance later. [AI connection help](../feature
 
 ## 2. Give it a way to work with files
 
-A coding AI that runs on this computer may already have file tools. For another AI, open **Apps**, choose **Add app**, and connect a file and command app you trust.
+A coding AI that runs on this computer may already have file tools. For another AI, open **Apps**, choose **Add an app**, and connect a file and command app you trust.
 
 Read what the app starts, where it can work, and what values it needs. Wait for **Works**, then try one harmless read before giving it to an agent.
 
@@ -64,7 +64,7 @@ keyboard focus, and the narrow layout.
 
 Watch the chat. Answer questions under **Needs you**. When it finishes, open the preview and check it yourself.
 
-![A current FLUJO chat](../../githubpages/assets/screens/chat.png)
+![A finished chat with its answer and Details open](../../githubpages/assets/screens/chat-answer.png)
 
 ## 5. Revise and reuse
 

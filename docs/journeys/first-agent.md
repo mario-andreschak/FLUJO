@@ -45,7 +45,7 @@ The useful result is not just one good answer. It is an agent whose next answer 
 
 ## 4. Add an app only when the job needs one
 
-An app lets the agent read or change something outside the chat. Open **Apps** in the left column and choose **Add app**. Say what you need or paste an address, a GitHub link, or a command.
+An app lets the agent read or change something outside the chat. Open **Apps** in the left column and choose **Add an app**. Say what you need or paste an address, a GitHub link, or a command.
 
 For a safe first connection, Microsoft Learn offers a public documentation app at:
 

@@ -194,7 +194,7 @@ results instead of restoring the original archive again. Host external roots are
 cleared. Only the restored workspace is initialized.
 
 Worker mode suppresses copied-schedule catch-up, Persona dispatch and remote task
-resume by default. [Worker-local schedule recovery](worker-local-schedule-recovery.md)
+resume by default. [Worker-local schedule recovery](../engineering/contracts/worker-local-schedule-recovery.md)
 offers separate, explicit provenance-bound enrollment for ordinary cron plans
 created on a persistent worker; generic plan edits cannot enroll copied schedules.
 It rebuilds the MCP dependencies, verifies connection status, and exposes

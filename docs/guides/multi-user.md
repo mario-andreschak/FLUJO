@@ -27,7 +27,7 @@ Sign-in must be on before FLUJO will open to another computer.
 
 Everyone on that network can open the sign-in page, but only the people you add can enter. Windows may ask once about the firewall; allow FLUJO on private networks.
 
-For access from elsewhere, choose **The internet** only after putting FLUJO behind a server with https. Without https, somebody on the way could read a password. A Docker installation also needs its Compose ports opened beyond `127.0.0.1), as the setting explains.
+For access from elsewhere, choose **The internet** only after putting FLUJO behind a server with https. Without https, somebody on the way could read a password. A Docker installation also needs its Compose ports opened beyond `127.0.0.1`, as the setting explains.
 
 ## Add people and teams
 
