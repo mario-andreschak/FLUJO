@@ -1054,6 +1054,8 @@ export interface StatisticsUsageResponse {
   firstDay: string | null;
   /** Set while older days are still being added up in the background: the numbers are right, but took longer. */
   isPreparing?: true;
+  /** Durable records not included in the totals yet because storage is unavailable. */
+  pendingEvents?: number;
   total: StatisticsSummary;
   /** The days on which something happened. */
   daily: StatisticsDailyBucket[];
