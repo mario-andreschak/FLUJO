@@ -21,6 +21,7 @@ import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security
 import { tellChange } from '@/utils/workspaceChanges';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { SHOWN_CHARACTERS, boardFiles, readBoardFile } from './handIn';
+import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
 import { isMeetingGone } from '@/backend/services/meetings/store';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
@@ -502,12 +503,12 @@ export function releaseMember(teamId: string, name: string): void {
   if (live) releaseMemberToolSet(live, name);
 }
 
-async function readResult(team: BesideTeam, teamId: string): Promise<string> {
+async function readResult(team: BesideTeam, teamId: string): Promise<{ result: string; hasFiles: boolean }> {
   const root = team.supervisor();
   const conversationId = (await loadUltrateam(teamId))?.conversationId;
   const task = await root.call('factory_workflow', { action: 'get', taskId: ULTRATEAM_GOAL_TASK });
   const candidate = task?.candidate;
-  if (!candidate) return '';
+  if (!candidate) return { result: '', hasFiles: false };
   const parts = [String(candidate.summary ?? '').trim()];
   let shown = parts[0].length;
   const files = await boardFiles(root, candidate.id).catch((error) => { log.warn('The files of a team could not be listed', { teamId, error }); return null; });
@@ -530,10 +531,18 @@ async function readResult(team: BesideTeam, teamId: string): Promise<string> {
     parts.push(`--- ${filePath} ---\n${text}`);
     shown += text.length;
   }
-  return parts.filter(Boolean).join('\n\n');
+  return { result: parts.filter(Boolean).join('\n\n'), hasFiles: files === null || files.length > 0 };
 }
 
-function completionOf(record: UltrateamRecord, result: string): TeamChatMessage {
+/** What members hand in lies on the board of the team. Only the chat can put it where the person works. */
+async function wordsAboutFiles(conversationId: string | undefined): Promise<string> {
+  const folder = conversationId && (await folderOfChat(conversationId).catch((error) => { log.warn('The folder of a chat could not be read for its team', { conversationId, error }); return undefined; }))?.path;
+  return folder
+    ? ` Handing files in puts them only on the team's board, not into the folder of this chat (${folder}). When the person wants files, first look whether they are there, write each one that is missing or different with its whole content, and say where they are.`
+    : '';
+}
+
+function completionOf(record: UltrateamRecord, result: string, aboutFiles: string): TeamChatMessage {
   const lead = record.members.find((member) => member.role === 'lead')!;
   const answer = `The team's job was reviewed and accepted. The lead's answer:\n\n${result || '(The lead handed in no text.)'}`;
   return {
@@ -541,7 +550,7 @@ function completionOf(record: UltrateamRecord, result: string): TeamChatMessage 
     kind: 'completion',
     senderConversationId: lead.childConversationId,
     senderName: lead.name,
-    content: record.sink?.kind === 'meeting' ? answer : `${answer}\n\nWrite the final answer for the person from this.`,
+    content: record.sink?.kind === 'meeting' ? answer : `${answer}\n\nWrite the final answer for the person from this.${aboutFiles}`,
   };
 }
 
@@ -566,10 +575,12 @@ async function keepFleetSummary(record: UltrateamRecord | null): Promise<void> {
 
 async function finish(live: LiveTeam): Promise<void> {
   live.finishing ??= (async () => {
-    const result = await readResult(live.team, live.teamId).catch((error) => { log.warn('Could not read the team\'s accepted work', { teamId: live.teamId, error }); return ''; });
+    const { result, hasFiles } = await readResult(live.team, live.teamId)
+      .catch((error) => { log.warn('Could not read the team\'s accepted work', { teamId: live.teamId, error }); return { result: '', hasFiles: false }; });
+    const aboutFiles = hasFiles ? await wordsAboutFiles((await loadUltrateam(live.teamId))?.conversationId) : '';
     // The answer is saved as undelivered together with the team's end, so a restart in between still delivers it.
     const record = await mutateUltrateam(live.teamId, (current) => current.status === 'finished' ? undefined
-      : { ...current, status: 'finished', finishedAt: Date.now(), result, outbox: [...(current.outbox ?? []), completionOf(current, result)] });
+      : { ...current, status: 'finished', finishedAt: Date.now(), result, outbox: [...(current.outbox ?? []), completionOf(current, result, aboutFiles)] });
     const answer = record?.outbox?.find((message) => message.kind === 'completion');
     if (record && answer) await deliverTeamMessageToChat(record, answer);
     void letTeamEnd(live);
