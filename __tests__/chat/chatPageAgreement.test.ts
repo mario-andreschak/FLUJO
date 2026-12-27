@@ -241,6 +241,9 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
       expect(ids(page)).toEqual(all.slice(-2));
     }
     expect(ids(await api.openChat(chat, { around: 'third', limit: 60 }))).toEqual(all);
+    const first = await api.messages(chat, { from: 0, limit: 2 });
+    expect([ids(first), first.before, first.after]).toEqual([all.slice(0, 2), undefined, all[1]]);
+    expect(ids(await api.messages(chat, { from: all.length + 5, limit: 2 }))).toEqual([]);
 
     const talk = (await open()).messages;
     for (const [index, { id }] of talk.entries()) {

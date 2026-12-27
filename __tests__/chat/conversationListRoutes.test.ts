@@ -93,6 +93,24 @@ describe('deleting and bringing back', () => {
     expect(await listed()).toEqual(['chat-a', 'chat-b', 'chat-c']);
   });
 
+  it('has what was deleted last on top, whatever a chat waits for or was pinned', async () => {
+    const asks = { status: 'awaiting_tool_approval', pendingToolCalls: [{ id: 'call', type: 'function', function: { name: 'tool', arguments: '{}' } }] } as Partial<SharedState>;
+    await saveChat(server, 'chat-a', { ...asks, lastUserMessageAt: 9_000 });
+    await saveChat(server, 'chat-b', { lastUserMessageAt: 8_000 });
+    await saveChat(server, 'chat-c', { lastUserMessageAt: 1_000 });
+    await call('conversations/marks', 'PATCH', { updates: [{ id: 'chat-b', marks: { pinned: true } }] });
+    const at = jest.spyOn(Date, 'now');
+    for (const [index, id] of ['chat-a', 'chat-b', 'chat-c'].entries()) {
+      at.mockReturnValue(1_900_000_000_000 + index * 1_000);
+      await remove({ ids: [id] });
+    }
+    at.mockRestore();
+    const first = (await call('conversations/list', 'GET', undefined, '?view=deleted&limit=2')).json;
+    expect([first.groups.needsYou, first.rows.map(({ id }: ConversationListItem) => id)]).toEqual([[], ['chat-c', 'chat-b']]);
+    const next = (await call('conversations/list', 'GET', undefined, `?view=deleted&limit=2&cursor=${first.nextCursor}`)).json;
+    expect(next.rows.map(({ id }: ConversationListItem) => id)).toEqual(['chat-a']);
+  });
+
   it('can be undone while the deletion is still going on', async () => {
     await saveChat(server, 'chat-a');
     let goOn!: () => void;
@@ -115,6 +133,23 @@ describe('deleting and bringing back', () => {
     await saveChat(server, 'chat-a');
     expect((await remove(body)).status).toBe(400);
     expect(await listed()).toEqual(['chat-a']);
+  });
+
+  it('leaves out what is not a chat and does the rest', async () => {
+    for (const id of ['chat-a', 'chat-b']) await saveChat(server, id);
+    const { status, json } = await remove({ ids: ['missing~agent:one', 'chat-a', 7, 'chat-b'] });
+    expect([status, json.deleted.sort(), json.kept.map(({ id }: { id: string }) => id)]).toEqual([200, ['chat-a', 'chat-b'], ['missing~agent:one', '7']]);
+    expect(await call('conversations/restore', 'POST', { ids: ['missing~agent:one', 'chat-a'] })).toMatchObject({ status: 200, json: { restored: ['chat-a'] } });
+    expect(await call('conversations/marks', 'PATCH', { updates: [{ id: '../x', marks: { pinned: true } }, { id: 'chat-a', marks: { pinned: true } }] })).toMatchObject({ status: 200 });
+    expect((await call('conversations/list', 'GET')).json.rows).toEqual([expect.objectContaining({ id: 'chat-a', pinned: true })]);
+  });
+
+  it('says all chats of a list, however many the page has loaded', async () => {
+    for (const id of ['chat-a', 'chat-b', 'chat-c']) await saveChat(server, id, { title: id === 'chat-c' ? 'Other' : 'Garden' });
+    await saveChat(server, 'chat-helper', { title: 'Garden help', parentConversationId: 'chat-a' });
+    expect((await call('conversations/ids', 'GET')).json.ids.sort()).toEqual(['chat-a', 'chat-b', 'chat-c']);
+    expect((await call('conversations/ids', 'GET', undefined, '?q=garden')).json.ids.sort()).toEqual(['chat-a', 'chat-b']);
+    expect((await call('conversations/ids', 'GET', undefined, '?view=nothing')).status).toBe(400);
   });
 
   it('empties the trash for good and never touches a chat that is there', async () => {

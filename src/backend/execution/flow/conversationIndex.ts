@@ -5,6 +5,7 @@ import isEqual from 'lodash/isEqual';
 import mapValues from 'lodash/mapValues';
 import omit from 'lodash/omit';
 import orderBy from 'lodash/orderBy';
+import partition from 'lodash/partition';
 import uniq from 'lodash/uniq';
 import { constants, promises as fs } from 'node:fs';
 import { createLogger } from '@/utils/logger';
@@ -28,6 +29,7 @@ import { forgetOlderThan } from './conversationStateCache';
 import { lineOf } from '@/shared/utils/lineOf';
 import { chatFolderOf, isRunOfAutomation, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 import type { SharedState } from './types';
+import { openWaitingDeletions } from './waitingDeletions';
 
 const log = createLogger('backend/execution/flow/conversationIndex');
 const FINISHED = new Set<ConversationSummary['status']>(['completed', 'error', 'capped']);
@@ -246,6 +248,7 @@ async function loadSummaryFiles(index: ConversationIndex): Promise<void> {
 function load(index: ConversationIndex): Promise<void> {
   if (index.loaded) return Promise.resolve();
   return index.loading ??= (async () => {
+    await openWaitingDeletions().catch(error => log.warn('Could not read which chats were deleted last.', error));
     if (!await index.summaries.load()) {
       await loadSummaryFiles(index).catch(error => log.warn('Could not read the saved chat summaries.', error));
       index.summaries.saveSoon();
@@ -318,6 +321,7 @@ async function readChat(index: ConversationIndex, id: string, earlier?: Conversa
 
 async function readChats(index: ConversationIndex, files: ReadonlyArray<{ id: string }>): Promise<void> {
   for (const { id } of files) {
+    if (isConversationDeleted(id)) continue;
     try {
       await readChat(index, id);
     } catch (error) {
@@ -427,8 +431,27 @@ export async function refreshConversationInIndex(id: string, earlier?: Conversat
   tellChange('chats');
 }
 
-export function removeConversationFromIndex(id: string): void {
-  remove(currentIndex(), id);
+/** What the list knows of a chat, and the state of the file it is from. */
+export interface IndexedChat { summary: ConversationSummary; file?: FileMark }
+
+/** Returns what was known of them. The newest run of an automation goes last: only without it another one is looked for. */
+export function removeConversationsFromIndex(ids: Iterable<string>): Map<string, IndexedChat> {
+  const index = currentIndex();
+  const known = new Map<string, IndexedChat>();
+  for (const id of ids) {
+    const summary = index.summaries.entries.get(id);
+    if (summary) known.set(id, { summary, file: index.summaries.files.get(id) });
+  }
+  const isNewest = ([id, { summary }]: [string, IndexedChat]) => index.runs.get(automationOf(summary) ?? '')?.newest === id;
+  for (const chats of partition([...known], chat => !isNewest(chat))) for (const [id] of chats) remove(index, id);
+  tellChange('chats');
+  return known;
+}
+
+/** Their files did not change since they were taken out. */
+export function putConversationsBackInIndex(chats: ReadonlyMap<string, Required<IndexedChat>>): void {
+  const index = currentIndex();
+  for (const [id, { summary, file }] of chats) store(index, id, summary, file);
   tellChange('chats');
 }
 

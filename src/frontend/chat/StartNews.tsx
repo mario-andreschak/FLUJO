@@ -4,11 +4,12 @@ import { useState } from 'react';
 import { TicketsSection, useOpenTickets } from '@/frontend/components/Tickets/TicketsSection';
 import { MainThingIsElsewhere } from '@/frontend/components/ui';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
-import { areChatsKnown, doesSomethingGoOn } from './goesOn';
+import { doesSomethingGoOn } from './goesOn';
 import { WhatGoesOn } from './lazily';
 import { NewAnswers } from './NewAnswers';
 import { Notices } from './setup/Notices';
 import { SinceLastVisit } from './SinceLastVisit';
+import { areChatsKnown } from './store';
 import { useChatStore } from './store/react';
 import styles from './Start.module.css';
 

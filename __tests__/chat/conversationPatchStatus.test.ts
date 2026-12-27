@@ -110,7 +110,9 @@ jest.mock('@/backend/execution/flow/conversationIndex', () => ({
   chatVersionsOf: (id: string) => [id],
 }));
 jest.mock('@/backend/execution/flow/conversationTrash', () => ({
-  moveConversationToTrash: jest.fn(async (id: string) => { delete stored[`conversations/${id}`]; }),
+  putConversationsInTrash: jest.fn(async (ids: string[], _deletedAt: number, atRest: Promise<unknown>) => {
+    for (const id of ids) void atRest.then(() => withConversationExecutionLock(id, async () => { delete stored[`conversations/${id}`]; }));
+  }),
   undoFailedDeletion: jest.fn(async () => undefined),
 }));
 
@@ -644,7 +646,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     expect((await patch).status).toBe(200);
     const deleteResponse = await deletion;
     expect(deleteResponse.status).toBe(204);
-    expect(stored[`conversations/${id}`]).toBeUndefined();
+    await waitUntil(() => stored[`conversations/${id}`] === undefined);
   });
 
   it('does not show the chat of a Persona to another computer, and deletes it here', async () => {
@@ -675,7 +677,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       params: Promise.resolve({ conversationId: 'conv-persona' }),
     });
     expect(deleteResponse.status).toBe(204);
-    expect(stored['conversations/conv-persona']).toBeUndefined();
+    await waitUntil(() => stored['conversations/conv-persona'] === undefined);
   });
 
   it('ends what a Persona does or still has to do in this chat, and only that, before the chat goes', async () => {
@@ -694,7 +696,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     const response = await DELETE(makeLocalRequest(), { params: Promise.resolve({ conversationId: id }) });
     expect(response.status).toBe(204);
     expect(mockPutAside.mock.calls.map(([work]) => (work as { dispatchId: string }).dispatchId)).toEqual(['running', 'queued']);
-    expect(stored[`conversations/${id}`]).toBeUndefined();
+    await waitUntil(() => stored[`conversations/${id}`] === undefined);
   });
 
   it('deletes a terminal Persona conversation after lifecycle verification', async () => {
@@ -714,7 +716,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     });
 
     expect(response.status).toBe(204);
-    expect(stored[`conversations/${id}`]).toBeUndefined();
+    await waitUntil(() => stored[`conversations/${id}`] === undefined);
   });
 
 });

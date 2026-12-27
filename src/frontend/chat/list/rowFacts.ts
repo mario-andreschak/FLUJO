@@ -29,6 +29,8 @@ type RowFact =
   | { kind: 'held'; name: string }
   | { kind: 'unanswered'; retryAt: number }
   | { kind: 'archived' }
+  | { kind: 'deleted'; at: number; by?: string }
+  | { kind: 'kept'; until: number }
   | { kind: 'from'; name: string }
   | { kind: 'folder'; name: string };
 
@@ -54,6 +56,12 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
 
 /** The machine comes first: the line is cut at its end, and what is asked can be long. */
 function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[] {
+  if (row.deletedAt !== undefined) {
+    return [
+      { kind: 'deleted', at: row.deletedAt, by: row.deletedBy },
+      ...(row.keptUntil === undefined ? [] : [{ kind: 'kept', until: row.keptUntil } as const]),
+    ];
+  }
   const state = stateFact(row, chatStateOf(row));
   return [
     ...(row.elsewhere ? [{ kind: row.elsewhere.isAnswered ? 'answered' : 'elsewhere', machine: row.elsewhere } as const] : []),
@@ -87,7 +95,7 @@ export function sayWhyFailed(row: ConversationListItem, i18n: Pick<I18n, 't' | '
 }
 
 function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): string {
-  const { t } = i18n;
+  const { t, formatDate } = i18n;
   switch (fact.kind) {
     case 'elsewhere': return sayMachine(fact.machine, today, i18n);
     case 'answered': return sayAnswer(fact.machine, i18n);
@@ -102,6 +110,8 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
     case 'held': return t('chat.list.waitsForAutomation', { name: fact.name });
     case 'unanswered': return t('chat.list.noAnswer', { time: timeWords(fact.retryAt, today, i18n) });
     case 'archived': return t('chat.list.archivedMark');
+    case 'deleted': return fact.by ? t('chat.list.deletedBy', { name: fact.by }) : whole ? t('chat.list.deletedAt', { time: timeWords(fact.at, today, i18n) }) : '';
+    case 'kept': return t('trash.keptUntil', { date: formatDate(fact.until, { month: 'long', day: 'numeric' }) });
     case 'from': return t('chat.meeting.from', { name: fact.name });
     case 'folder': return fact.name;
   }
@@ -109,7 +119,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
 
 /** `whole`: without leaving anything out for want of room. */
 export function secondLineOf(row: ConversationListItem, worthSaying: WorthSaying, today: number, i18n: I18n, whole = false): string {
-  return factsOf(row, worthSaying).map(fact => sayFact(fact, today, i18n, whole)).join(' · ');
+  return factsOf(row, worthSaying).map(fact => sayFact(fact, today, i18n, whole)).filter(Boolean).join(' · ');
 }
 
 /** The sign at the end of a row. A chat with nothing new shows when it was used last. */

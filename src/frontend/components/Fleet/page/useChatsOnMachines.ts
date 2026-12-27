@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import groupBy from 'lodash/groupBy';
-import { areChatsKnown } from '@/frontend/chat/goesOn';
+import { areChatsKnown } from '@/frontend/chat/store';
 import { useChatStore } from '@/frontend/chat/store/react';
 import { isWorkingChat, waitsForPerson } from '@/shared/chat/chatNews';
 import { compareChats, type ConversationListItem } from '@/shared/types/chatPage';

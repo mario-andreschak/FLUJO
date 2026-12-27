@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { makeRoomFor } from '@/backend/execution/flow/conversationTrash';
 import { CONVERSATION_FILE_FOLDERS, conversationIdFromPortableStateFile, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { flowService } from '@/backend/services/flow';
@@ -65,11 +65,11 @@ export async function addPersonaRecovery(plan: PersonaRecoveryRestorePlan, { sig
     if (collection === 'persona-recovery' || (file.personaId && keptIds.has(file.personaId))) return;
     const target = path.join(root, ...file.path.split('/'));
     const isSharded = sharded.has(collection);
-    if (await exists(target) || (isSharded && await exists(path.join(root, 'db', collection, rest[1])))) return;
     const conversationId = conversationIdFromPortableStateFile(file.path);
+    if (conversationId) await makeRoomFor(conversationId);
+    if (await exists(target) || (isSharded && await exists(path.join(root, 'db', collection, rest[1])))) return;
     if (conversationId) {
       await restoreConversationFile(conversationId, await readPersonaRecoveryChat(file));
-      unmarkConversationDeleted(conversationId);
       await refreshConversationInIndex(conversationId);
     } else if (collection === c.personas && !isOfHome(file)) {
       personas.push(await jsonOf(file));

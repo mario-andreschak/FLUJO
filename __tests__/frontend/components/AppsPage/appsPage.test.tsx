@@ -374,7 +374,7 @@ it('deletes without a question and brings the app back with Undo', async () => {
   click(screen.getByRole('button', { name: 'More for calendar' }));
   choose('Delete');
   await waitFor(() => expect(rowNames()).toEqual(['mail', 'search']));
-  expect(flujo.apps).toHaveLength(2);
+  await waitFor(() => expect(flujo.apps).toHaveLength(2));
   click(await screen.findByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(rowNames()).toEqual(['calendar', 'mail', 'search']));
 });
