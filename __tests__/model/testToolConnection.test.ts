@@ -116,13 +116,14 @@ describe('FLUJO model tool diagnostic', () => {
   });
 
   it.each([
-    ['malformed JSON', { args: '{' }],
-    ['invalid nested arguments', { args: JSON.stringify({ requestId: 'bad', payload: { values: 'bad' } }) }],
-    ['unknown tool', { wrongName: true }],
-    ['invented receipt', { wrongReceipt: true }],
-  ])('fails on %s', async (_label, options) => {
-    arrangeChat(options as Parameters<typeof arrangeChat>[0]);
-    expect((await testModelToolConnection(model, 'test-key')).ok).toBe(false);
+    ['malformed JSON', { args: '{' }, 'The model called the FLUJO test tool, but what it filled in cannot be read.'],
+    ['invalid nested arguments', { args: JSON.stringify({ requestId: 'bad', payload: { values: 'bad' } }) },
+      'The model called the FLUJO test tool, but filled it in wrongly: requestId, payload.values.'],
+    ['unknown tool', { wrongName: true }, 'The model returned an unknown tool or an invalid tool-call ID.'],
+    ['invented receipt', { wrongReceipt: true }, 'The model did not return the receipt from the tool result.'],
+  ])('fails on %s and says so in a sentence', async (_label, options, message) => {
+    arrangeChat(options);
+    expect(await testModelToolConnection(model, 'test-key')).toMatchObject({ ok: false, error: { message } });
   });
 
   /** A model that runs its own tool loop: FLUJO's executor in a chat, the relay for an app's tool. */
