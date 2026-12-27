@@ -133,7 +133,12 @@ async function choose(page, name, item) {
 }
 
 const shows = (locator) => locator.waitFor({ timeout: WAIT }).then(() => true, () => false);
-const isNotCutOff = (element) => element.evaluate((shown) => shown.scrollWidth <= shown.clientWidth + 1 && shown.scrollHeight <= shown.clientHeight + 1);
+/** Text inside a line has no size of its own: the box around it is the one that can cut it off. */
+const isNotCutOff = (element) => element.evaluate((shown) => {
+  let box = shown;
+  while (box.clientWidth === 0 && box.parentElement) box = box.parentElement;
+  return box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1;
+});
 
 async function connect(page, browser, b) {
   const own = await makeInvite(page);
