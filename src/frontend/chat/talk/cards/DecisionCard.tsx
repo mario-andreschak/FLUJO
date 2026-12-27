@@ -106,7 +106,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
           ))}
           {itsMachine && !isMachineFirst && <ShowMachine away={itsMachine} />}
           {onPutAway && <QuietButton onClick={onPutAway}>{t('chat.card.putAway')}</QuietButton>}
-          {error && !isForOthers && !lacksApp && isHere && offers('retry') && button}
+          {error && !isForOthers && !lacksApp && !ended?.isInAgent && isHere && offers('retry') && button}
         </>
       )}
     >

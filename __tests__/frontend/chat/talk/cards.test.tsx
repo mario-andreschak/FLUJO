@@ -341,6 +341,7 @@ describe('what waits for the person', () => {
     await wait();
     const card = screen.getByRole('region', { name: /^A step of this agent should call a helper/ });
     expect(within(card).getByRole('link', { name: 'Open the agent' }).getAttribute('href')).toBe('/flows?flow=a1&mode=edit&step=s1');
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
     expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
 
