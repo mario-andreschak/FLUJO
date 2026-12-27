@@ -1,6 +1,7 @@
 'use client';
 
 import { changeTime } from '@/frontend/components/MachineChanges/changeWords';
+import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { CutText, Face } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { sayWhyItRests } from '@/frontend/utils/meetingWords';
@@ -46,6 +47,7 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
   const run = useChatStore(state => state.chats.get(chatId)?.run);
   const isStopping = useChatStore(state => state.chats.get(chatId)?.stopping);
   const meeting = useMeeting(chatId);
+  const awayText = useAwayText(meeting?.participants.map(({ fleet }) => fleet?.machineId) ?? []);
   if (!run) return meeting && meeting.status !== 'draft' && <WhatNext chatId={chatId} meeting={meeting} onShow={onShow} />;
   const speakers = run.steps.filter(({ state, helperChat }) => state === 'working' && helperChat);
   const waiting = meeting ? nextIn(meeting, run) : [];
@@ -57,7 +59,8 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
       {isStopping || !speakers.length
         ? <p className={styles.speaker}><Working />{waitsForSomebody ? sayWhyItRests(meeting, t) : t(isStopping ? 'chat.talk.stopping' : 'chat.meeting.goingOn')}</p>
         : speakers.map(({ id, helperChat = '', helperName = '', said, retryAt }) => {
-          const { picture, unreachable } = meeting?.participants.find(({ name }) => name === helperName) ?? {};
+          const { picture, unreachable, fleet } = meeting?.participants.find(({ name }) => name === helperName) ?? {};
+          const away = awayText(fleet?.machineId);
           return (
             <button
               key={id}
@@ -65,10 +68,10 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
               className={styles.speaker}
               onClick={() => onShow({ kind: 'chat', id: helperChat, title: helperName })}
             >
-              <Face name={helperName} picture={picture} size={24} />
+              <Face name={helperName} picture={picture} size={24} isAway={Boolean(away)} />
               <b>{helperName}</b>
               <CutText className={styles.words}>
-                {retryAt ? t('chat.talk.retry', { time: changeTime(retryAt, formatDate) }) : unreachable ? t('chat.meeting.notReached') : said ?? t('chat.talk.thinking')}
+                {retryAt ? t('chat.talk.retry', { time: changeTime(retryAt, formatDate) }) : away ?? (unreachable ? t('chat.meeting.notReached') : said ?? t('chat.talk.thinking'))}
               </CutText>
               <Working />
             </button>

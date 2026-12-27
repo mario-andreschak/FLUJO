@@ -33,7 +33,7 @@ describe('what the list says about an automation', () => {
     { message: 'x', errorClass: 'context_limit' },
     { message: 'x' },
   ] as EndReason[])('says about a failure what the chat says: %j', error => {
-    const ended = endedWords({ lastError: error }, english)!;
+    const ended = endedWords({ lastError: error, source: 'automation' }, english)!;
     const shown = stateOf('a', {}, { lastRun: run('1', { status: 'error', reason: { kind: 'ended', error } }) });
     expect(shown.detail).toBe([sayEnded(ended), ended.help].filter(Boolean).join(' · '));
     expect(shown.canTryAgain ?? false).toBe(ended.isHelpToTryAgain);

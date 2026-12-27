@@ -50,6 +50,7 @@ export const chatListMessageRows = {
   'chat.list.notFinished': ['Could not finish: {text}', 'No pudo terminar: {text}', 'Konnte nicht fertig werden: {text}', 'N’a pas pu terminer : {text}', 'Non è riuscita a finire: {text}', 'Não conseguiu terminar: {text}', '未能完成：{text}'],
   'chat.list.stoppedEarly': ['Could not finish', 'No pudo terminar', 'Konnte nicht fertig werden', 'N’a pas pu terminer', 'Non è riuscita a finire', 'Não conseguiu terminar', '未能完成'],
   'chat.list.notDone': ['Not finished', 'Sin terminar', 'Nicht fertig', 'Pas terminé', 'Non finita', 'Não concluído', '未完成'],
+  'chat.list.noSuchAi': ['AI not found', 'IA no encontrada', 'KI nicht gefunden', 'IA introuvable', 'IA non trovata', 'IA não encontrada', '找不到此 AI'],
   'chat.list.stoppedWithFlujo': ['Stopped with FLUJO', 'Se detuvo con FLUJO', 'Mit FLUJO beendet', 'Arrêté avec FLUJO', 'Fermata con FLUJO', 'Parou com o FLUJO', '随 FLUJO 一起停止'],
   'chat.list.times': ['{count} times', '{count} veces', '{count}-mal', '{count} fois', '{count} volte', '{count} vezes', '{count} 次'],
   'chat.list.timesSince': ['{count} times since {time}', '{count} veces desde {time}', '{count}-mal seit {time}', '{count} fois depuis {time}', '{count} volte da {time}', '{count} vezes desde {time}', '自 {time} 起 {count} 次'],

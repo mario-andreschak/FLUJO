@@ -165,7 +165,7 @@ The agent then names the program and the folder for that member.
   `factory_message`, `factory_inbox`, `factory_task_progress` and others).
 - `GET /api/ultrateam?conversationId=<id>` returns a chat's teams as the card shows
   them; `PATCH /api/ultrateam/<teamId>` with `{"action": "pause" | "resume" | "stop"}`
-  or `{"action": "stop-member", "member": "<name>"}` changes one. `resume` also takes up a stopped team. `GET /api/ultrateam/<teamId>?changesOf=<taskId>` adds what was changed about one task and what was handed in for it.
+  or `{"action": "stop-member", "member": "<name>"}` changes one. `resume` also takes up a stopped team. `GET /api/ultrateam/<teamId>?changesOf=<taskId>` adds what was changed about one task and what was handed in for it: short files with their text; `&file=<path>` gives one file whole.
 - **Add task** on the Board is `{"action": "add-task", "name": "<builder>", "text": "<what to do>"}`:
   a part of the team's job, given out by the board's supervisor, checked by the
   reviewer, and told to the lead. It works until the lead hands in the whole job.

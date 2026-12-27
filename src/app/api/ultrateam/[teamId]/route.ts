@@ -32,7 +32,8 @@ async function admit(request: Request, { params }: Params): Promise<{ teamId: st
 /**
  * One team as its card shows it (#1706), with `machines`: the machines a member can be placed on besides this one, as
  * this machine names them (#1894; a linked machine asking sees only itself), or `machinesProblem`, the reason they cannot be read.
- * `?changesOf=<taskId>` adds to that task everything that was changed about it (#1918), and what was handed in for it.
+ * `?changesOf=<taskId>` adds to that task everything that was changed about it (#1918), and what was handed in for it;
+ * with `&file=<path>` only this file of it, whole.
  */
 async function GET_handler(request: Request, context: Params) {
   const admitted = await admit(request, context);
@@ -43,8 +44,9 @@ async function GET_handler(request: Request, context: Params) {
     log.warn('Could not read the machines a team member can be placed on', { teamId: admitted.teamId, error });
     return { machinesProblem: error instanceof Error ? error.message : String(error) };
   });
-  const changesOf = new URL(request.url).searchParams.get('changesOf') ?? undefined;
-  return NextResponse.json({ team: await viewUltrateam(record, changesOf), ...machines }, { headers: { 'Cache-Control': 'no-store' } });
+  const { searchParams } = new URL(request.url);
+  const team = await viewUltrateam(record, searchParams.get('changesOf') ?? undefined, searchParams.get('file') ?? undefined);
+  return NextResponse.json({ team, ...machines }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 /**

@@ -1147,7 +1147,9 @@ is no second one.
   approval go from machine to machine over the link, which is not encrypted
   between machines that reach each other by plain `http://` in the home network.
   The last lists and the answers that wait are plain text in
-  `fleet/needs-you.json` in the data folder of the machine that shows them.
+  `fleet/needs-you.json` in the data folder of the machine that shows them. The
+  teams a machine named last are kept the same way in
+  `fleet/teams-elsewhere.json`, so they stay in the list while it is away.
 - **What is not in it.** What an agent with memory asks there is included only when
   that machine lets linked machines act for the person.
 

@@ -2,6 +2,7 @@
 
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
+import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { Face, ItemRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MeetingPlan } from '@/shared/types/meeting';
@@ -14,6 +15,7 @@ export function ToWhom({ members, chosen, onChoose }: {
   onChoose: (id: string | undefined) => void;
 }) {
   const { t } = useI18n();
+  const awayText = useAwayText(members.map(({ fleet }) => fleet?.machineId));
   const mark = <CheckRounded color="primary" fontSize="small" />;
   return (
     <>
@@ -24,16 +26,20 @@ export function ToWhom({ members, chosen, onChoose }: {
         trailing={chosen === undefined && mark}
         onSelect={() => onChoose(undefined)}
       />
-      {members.map(({ id, name }) => (
-        <ItemRow
-          key={id}
-          leading={<Face name={name} size={24} />}
-          primary={name}
-          selected={id === chosen}
-          trailing={id === chosen && mark}
-          onSelect={() => onChoose(id)}
-        />
-      ))}
+      {members.map(({ id, name, fleet }) => {
+        const away = awayText(fleet?.machineId);
+        return (
+          <ItemRow
+            key={id}
+            leading={<Face name={name} size={24} isAway={Boolean(away)} />}
+            primary={name}
+            secondary={away}
+            selected={id === chosen}
+            trailing={id === chosen && mark}
+            onSelect={() => onChoose(id)}
+          />
+        );
+      })}
     </>
   );
 }

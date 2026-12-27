@@ -102,12 +102,13 @@ export function extractModelTargets(model: Model): ScanTarget[] {
   return out;
 }
 
-/** Extract scannable slices from a planned execution (its prompt + name). */
+/** Extract scannable slices from a planned execution (its name and what it says). */
 export function extractPlannedExecutionTargets(pe: PlannedExecution): ScanTarget[] {
   const out: ScanTarget[] = [];
   const base = `plannedExecution:${pe.id}`;
   pushTarget(out, `${base}.name`, pe.name);
   pushTarget(out, `${base}.prompt`, pe.prompt);
+  pushTarget(out, `${base}.given.instructions`, pe.given?.instructions);
   return out;
 }
 

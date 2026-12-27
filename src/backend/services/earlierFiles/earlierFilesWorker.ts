@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import type { BroughtBack, FileChangeKind, FileFate } from '@/shared/types/earlierFiles';
+import type { BroughtBack, FileAsBefore, FileChangeKind, FileFate } from '@/shared/types/earlierFiles';
 import { abortable } from '@/utils/abortable';
 import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
@@ -89,7 +89,7 @@ interface Questions {
   begin: { ask: { call: CallFacts; named: NamedFile[]; folders: string[]; wait: number }; answer: { id: number; notKept: string[] } };
   end: { ask: { call: number; goesOn?: boolean }; answer: { count: number; isNews: boolean } };
   prepare: { ask: { folders: string[] }; answer: void };
-  list: { ask: { selection: Selection }; answer: { files: ListedFile[]; isElsewhere: boolean; goesOn: boolean; asBefore: string[] } };
+  list: { ask: { selection: Selection }; answer: { files: ListedFile[]; isElsewhere: boolean; goesOn: boolean; asBefore: Array<Omit<FileAsBefore, 'shown'>> } };
   steps: { ask: { selection: Selection; file: string }; answer: Step[] };
   texts: { ask: { selection: Selection; files: string[] }; answer: Array<{ path: string; was: KeptText; now: KeptText }> };
   bringBack: {

@@ -7,6 +7,9 @@ import type { Model } from './model';
 export type ModelChanges = { [Field in keyof Omit<Model, 'id'>]?: Model[Field] | null }
   & { before?: string | null; keyChosenHere?: boolean };
 
+/** What the page asks for. `forSameKey`: the new key counts for every AI of this service that has the same one now. */
+export type ModelChangeRequest = ModelChanges & { forSameKey?: boolean };
+
 export function changedModel(saved: Model, { before: _before, ...changes }: ModelChanges): Model {
   const named = Object.fromEntries(Object.entries(changes).map(([field, value]) => [field, value ?? undefined]));
   return { ...saved, ...named, id: saved.id };

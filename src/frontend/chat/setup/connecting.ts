@@ -106,6 +106,13 @@ const hasKey = ({ ApiKey }: Model) => Boolean(ApiKey?.trim());
 /** It would use its saved key or token instead of the sign-in the person has just chosen. */
 const mustDropKey = (known: Model) => isSubscriptionProvider(known.provider) && hasKey(known);
 
+/** The new key or sign-in counts for all AIs that had the same key as `ai`. */
+async function replaceKey(ai: Model, ApiKey: string): Promise<Model> {
+  const answer = await modelService.changeModel(ai.id, { ApiKey, forSameKey: true });
+  if (!answer.success || !answer.model) throw new Error(answer.error);
+  return answer.model;
+}
+
 /**
  * Saves the AIs of one connection, the one for everyday work first. One that is there already gets the new key and keeps
  * everything else.
@@ -116,7 +123,11 @@ async function saveAll(wanted: readonly Model[]): Promise<Model> {
   for (const model of wanted) {
     const same = saved.filter(candidate => isSameConnection(candidate, model));
     const known = same.find(candidate => hasKey(candidate) === hasKey(model)) ?? same.at(0);
-    if (known && !hasKey(model) && !mustDropKey(known)) {
+    if (known && isSubscriptionProvider(known.provider)) {
+      connected.push(hasKey(model) || hasKey(known) ? await replaceKey(known, model.ApiKey) : known);
+      continue;
+    }
+    if (known && !hasKey(model)) {
       connected.push(known);
       continue;
     }
@@ -154,25 +165,19 @@ async function checkKey(kind: GuidedConnectionKind, apiKey: string): Promise<Key
   return jsonOf<KeyCheck>(await fetch('/api/model/key', post({ service, apiKey })));
 }
 
-/** Signing in again repairs `ai` and the others of its plan that have no token. It adds nothing. */
+/** Signing in again repairs `ai` and the others of its plan that have the same token or none. It adds nothing. */
 export function signingInAgain(ai: Model): Pick<Connecting, 'connectSubscription' | 'connectWithKey'> {
   const adapterOf = (model: Model) => resolveModelAdapter(model.provider, model.adapter);
   return {
     async connectSubscription(provider) {
       if (!await modelOfSignIn(provider)) return undefined;
-      if (mustDropKey(ai)) {
-        const answer = await modelService.changeModel(ai.id, { ApiKey: '' });
-        if (!answer.success) throw new Error(answer.error);
-      }
+      if (mustDropKey(ai)) await replaceKey(ai, '');
       return ai;
     },
     async connectWithKey(_kind, { apiKey }) {
-      const signedOut = (await allModels()).filter(model => model.id === ai.id
-        || (adapterOf(model) === adapterOf(ai) && !model.ApiKey?.trim() && !isOwnerCredentialBoundModel(model)));
-      for (const { id } of signedOut) {
-        const answer = await modelService.changeModel(id, { ApiKey: apiKey });
-        if (!answer.success) throw new Error(answer.error);
-      }
+      const signedOut = (await allModels()).filter(model => model.id !== ai.id
+        && adapterOf(model) === adapterOf(ai) && !hasKey(model) && !isOwnerCredentialBoundModel(model));
+      for (const model of [ai, ...signedOut]) await replaceKey(model, apiKey);
       return ai;
     },
   };

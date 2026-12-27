@@ -43,7 +43,7 @@ interface WorkspaceNews {
   newestAt: number;
   changed: Set<string>;
   matters?: MatterView;
-  /** What was deleted here although something needs it. Among several people it belongs to nobody in particular. */
+  /** What was deleted here although something needs it. Everybody who works here hears of it, as under "Needs you". */
   missing: Matter[];
 }
 
@@ -78,7 +78,7 @@ export class PersonNews {
         this.workspaces.set(name, open);
         await this.lookAtChanged(name, open);
         open.matters = hearing.machines ? await followMatters({ personas: false, machines: true }) : undefined;
-        open.missing = onlyOwn ? [] : await whatIsMissing(hearing);
+        open.missing = await whatIsMissing(hearing);
       });
     }
     return this.now(hearing);

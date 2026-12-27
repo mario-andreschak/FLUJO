@@ -1418,6 +1418,7 @@ function buildTriggerDetails(
   return (manifest.plannedExecutions ?? []).map((pe) => {
     const described = describeTrigger((pe as { trigger?: unknown }).trigger);
     const flowName = flowNames.get(pe.flowId);
+    const ai = manifest.models?.find(({ id }) => id === pe.modelId);
     return {
       key: pe.name,
       name: pe.name,
@@ -1425,6 +1426,7 @@ function buildTriggerDetails(
       triggerType: described.type,
       flowLocalId: pe.flowId,
       ...(flowName ? { flowName } : {}),
+      ...(ai ? { modelName: ai.displayName || ai.name } : {}),
       enabledAfterInstall: false as const,
       details: described.details,
     };

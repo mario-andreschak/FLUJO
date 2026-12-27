@@ -11,6 +11,17 @@
   background-color: transparent;
 }
 
+.face.face[data-away] {
+  border: 1px solid var(--strong);
+  background-color: var(--page);
+  color: var(--text-3);
+}
+
+.face.face[data-away] > img {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
 .face.face[data-thing] {
   border-radius: 29%;
 }
