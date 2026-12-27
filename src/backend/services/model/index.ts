@@ -73,6 +73,7 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
 import { refusal, refusalOf } from '@/shared/refusal';
+import { answerInTime } from './answerInTime';
 
 /** A Fleet model without the name FLUJO gives it after its machine's. */
 function withoutFollowedName(model: Model | null): Model | null {
@@ -762,17 +763,27 @@ class ModelService {
         }
         if (storedModel.fallbackPolicy) {
           const started = Date.now();
-          const result = await this.generateChatCompletion({
-            caller: 'flujo',
-            modelIdentifier: storedModel.name,
-            messages: [{ role: 'user', content: 'Reply with OK.' }],
-            // eslint-disable-next-line flujo/no-literal-output-cap -- the connection check asks for one word, so a short cap keeps it quick and cheap
-            maxTokens: 16,
-            signal,
+          const modelIdentifier = storedModel.name;
+          const result = await answerInTime(signal, async inTime => {
+            const answer = await this.generateChatCompletion({
+              caller: 'flujo',
+              modelIdentifier,
+              messages: [{ role: 'user', content: 'Reply with OK.' }],
+              // eslint-disable-next-line flujo/no-literal-output-cap -- the connection check asks for one word, so a short cap keeps it quick and cheap
+              maxTokens: 16,
+              signal: inTime,
+            });
+            if (!answer.success) inTime.throwIfAborted();
+            return answer;
+          }).catch((error: unknown) => {
+            const { error: message, code, values } = refusalOf(error);
+            return { success: false as const, error: { message, code, values } };
           });
           const attempt = result.success
             ? { ok: true, durationMs: Date.now() - started, content: result.completion.choices[0]?.message.content ?? undefined }
-            : { ok: false, durationMs: Date.now() - started, error: { message: result.error.message } };
+            : { ok: false, durationMs: Date.now() - started, error: {
+              message: result.error.message, code: result.error.code, values: 'values' in result.error ? result.error.values : undefined,
+            } };
           const skipped = { ok: false, skipped: true, durationMs: 0, content: 'Policy routes through member adapters.' };
           return { ok: result.success, model: storedModel.name, sdk: skipped, axios: skipped, adapter: attempt,
             diagnosis: result.success ? 'Fallback policy completed successfully.' : 'Fallback policy failed.' };

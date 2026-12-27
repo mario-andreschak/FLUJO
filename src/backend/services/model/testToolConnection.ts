@@ -96,7 +96,7 @@ function diagnosticTool() {
  * a way to run it in FLUJO, the call comes back, this test runs it as the app
  * would, and the same run must answer with the receipt.
  */
-async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: CompletionAdapter, signal?: AbortSignal): Promise<void> {
+async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: CompletionAdapter, signal: AbortSignal): Promise<void> {
   let stage = 'call';
   const handedOut: string[] = [];
   try {
@@ -105,9 +105,9 @@ async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: Compl
       name: originalName, description: definition.description, parameters: definition.inputSchema as Record<string, unknown>,
     } };
     const input: CompletionInput = { model, apiKey, messages: [tool.prompt], tools: [offered],
-      maxTokens: normalizeMaxTokens(model.maxTokens), maxTurns: 3, directCompletion: true };
+      maxTokens: normalizeMaxTokens(model.maxTokens), maxTurns: 3, directCompletion: true, signal };
     const turn = { workspace: getCurrentWorkspace(), modelKey: `model-tool-test:${tool.requestId}`, adapter, hooks: {} };
-    const first = (await answerInTime(signal, inTime => runCallerToolCompletion({ ...turn, input: { ...input, signal: inTime } }))).completion.choices?.[0]?.message;
+    const first = (await runCallerToolCompletion({ ...turn, input })).completion.choices?.[0]?.message;
     const calls = first?.tool_calls;
     handedOut.push(...(calls ?? []).map(call => call.id));
     if (!first || !calls?.length) throw new Error('The model answered with text without calling the tool.');
@@ -119,10 +119,10 @@ async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: Compl
     stage = 'execution';
     const output = tool.execute(argumentsOf(call));
     stage = 'result';
-    const answer = (await answerInTime(signal, inTime => runCallerToolCompletion({ ...turn, input: { ...input, signal: inTime, messages: [
+    const answer = (await runCallerToolCompletion({ ...turn, input: { ...input, messages: [
       tool.prompt, first,
       { role: 'tool', tool_call_id: call.id, content: output.content.map(part => (part.type === 'text' ? part.text : '')).join('') },
-    ] } }))).completion.choices?.[0]?.message;
+    ] } })).completion.choices?.[0]?.message;
     if (answer?.tool_calls?.length || !answer?.content?.includes(tool.receipt()!)) {
       throw new Error('The model did not return the receipt from the tool result.');
     }
@@ -205,7 +205,7 @@ export async function testModelToolConnection(model: Model, apiKey: string, sign
     }
     // A model that runs its own tool loop reaches an app's tools another way: check that way too.
     const ownLoop = isSelfOrchestratingAdapter(resolvedAdapter);
-    if (ownLoop) await testAppToolRoundTrip(model, apiKey, adapter, signal);
+    if (ownLoop) await answerInTime(signal, inTime => testAppToolRoundTrip(model, apiKey, adapter, inTime));
     return {
       ok: true,
       durationMs: Date.now() - started,

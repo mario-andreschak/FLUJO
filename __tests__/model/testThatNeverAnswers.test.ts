@@ -3,7 +3,10 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { waitUntil } from '../helpers/waitFor';
+import { modelService } from '@/backend/services/model';
 import { testModelConnection } from '@/backend/services/model/testConnection';
+import type { Model } from '@/shared/types/model';
+import { runWithWorkspace } from '@/utils/workspace';
 
 let server: http.Server;
 let asked: number;
@@ -30,6 +33,7 @@ afterEach(async () => {
 });
 
 const bothAsked = () => waitUntil(() => asked === 2);
+const noAnswer = { ok: false, error: { code: 'ai-gives-no-answer', values: { minutes: 10 } } };
 
 it('ends on both ways when the person closes the test', async () => {
   const person = new AbortController();
@@ -47,7 +51,21 @@ it('says that no answer came when nobody closes it', async () => {
   const result = testModelConnection({ modelName: 'silent', baseUrl, apiKey: 'key' });
   await bothAsked();
   time.abort();
-  const noAnswer = { ok: false, error: { code: 'ai-gives-no-answer', values: { minutes: 10 } } };
   expect(await result).toMatchObject({ ok: false, sdk: noAnswer, axios: noAnswer, tool: { skipped: true } });
   await left;
 });
+
+it('says it of an AI with stand-ins too', () => runWithWorkspace(`silent-with-stand-ins-${process.pid}`, async () => {
+  const ai = (id: string): Model => ({ id, name: `vendor/${id}`, ApiKey: 'key', provider: 'openai', adapter: 'openai', baseUrl });
+  for (const model of [ai('first'), ai('second'), { id: 'both', name: 'policy/both', ApiKey: '', fallbackPolicy: { modelIds: ['first', 'second'] } }]) {
+    expect(await modelService.addModel(model)).toMatchObject({ success: true });
+  }
+  const time = new AbortController();
+  jest.spyOn(AbortSignal, 'timeout').mockReturnValue(time.signal);
+  const result = modelService.testModel({ modelId: 'both' });
+  await waitUntil(() => asked === 1);
+  time.abort();
+  expect(await result).toMatchObject({ ok: false, adapter: noAnswer });
+  await left;
+  expect(asked).toBe(1);
+}));
