@@ -1,15 +1,17 @@
 // The pages people read first must say what FLUJO does today, and every app word,
 // route, repository path and repository command they name must still exist.
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { pathToFileURL } from 'node:url';
 
 export const README = 'README.md';
 export const PROJECT_STATUS = 'docs/project-status.md';
 export const SECURITY = 'SECURITY.md';
 export const CLAIM_FILES = Object.freeze([README, PROJECT_STATUS, SECURITY]);
+export const DELETE_DOC_FILES = Object.freeze([
+  'src/frontend/components/Docs/apiEndpoints.ts',
+  'src/app/api/README.md',
+]);
 
 export const AUDITED_FEATURES = Object.freeze([
   { id: 'models', name: 'model connections', pattern: /model connections|AI models/i },
@@ -44,6 +46,7 @@ export const USER_DOC_FILES = Object.freeze([
   'docs/start-here/windows.md',
   'docs/journeys/first-agent.md',
   'docs/journeys/website-builder.md',
+  'docs/journeys/persona.md',
   'docs/guides/multi-user.md',
   'docs/features/fleet.md',
   'docs/features/tool-approval.md',
@@ -118,6 +121,25 @@ export function checkDocsClaims(files) {
         }
       }
     });
+  }
+  return problems;
+}
+
+export function checkDeletionDocs(files) {
+  const problems = [];
+  for (const [file, body] of Object.entries(files)) {
+    if (body.includes('MCP_SERVER_IN_USE') && !/without a plan[^\n]*MCP_SERVER_IN_USE/i.test(body)) {
+      problems.push({
+        id: 'stale-app-delete', file,
+        detail: `${file} must say that DELETE without a plan moves the app to trash now, and only a supplied stale plan answers 409 MCP_SERVER_IN_USE.`,
+      });
+    }
+    if (body.includes('FLOW_IN_USE') && !/without a plan[^\n]*FLOW_IN_USE/i.test(body)) {
+      problems.push({
+        id: 'stale-agent-delete', file,
+        detail: `${file} must say that DELETE without a plan moves the agent to trash now, and only a supplied stale plan answers 409 FLOW_IN_USE.`,
+      });
+    }
   }
   return problems;
 }
@@ -220,8 +242,11 @@ export function checkUserDocReferences(docs, sources) {
   return problems;
 }
 
+const ignoredFolders = new Set(['.git', '.next', 'node_modules']);
+
 async function walk(folder, relative = '', found = new Set()) {
   for (const entry of await readdir(folder, { withFileTypes: true })) {
+    if (entry.isDirectory() && ignoredFolders.has(entry.name)) continue;
     const name = relative ? `${relative}/${entry.name}` : entry.name;
     found.add(name);
     if (entry.isDirectory()) await walk(path.join(folder, entry.name), name, found);
@@ -229,7 +254,10 @@ async function walk(folder, relative = '', found = new Set()) {
   return found;
 }
 
-const decodeCatalogWord = (word) => word.replace(/\\'/g, "'").replace(/\\n/g, '\n').replace(/\\\\/g, '\\');
+const decodeCatalogWord = (word, quote = "'") => word
+  .replace(new RegExp(`\\\\${quote}`, 'g'), quote)
+  .replace(/\\n/g, '\n')
+  .replace(/\\\\/g, '\\');
 
 export async function readReferenceSources(root = process.cwd()) {
   const repositoryPaths = await walk(root);
@@ -248,13 +276,14 @@ export async function readReferenceSources(root = process.cwd()) {
     if (!/^src\/frontend\/i18n\/catalogs\/.+\.ts$/.test(file)) continue;
     const source = await readFile(path.join(root, ...file.split('/')), 'utf8');
     for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*'((?:\\.|[^'])*)'/gm)) appWords.add(decodeCatalogWord(match[1]));
+    for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*"((?:\\.|[^"])*)"/gm)) appWords.add(decodeCatalogWord(match[1], '"'));
   }
   return { repositoryPaths, packageScripts, appRoutes, appWords, screenNames: appWords };
 }
 
-export async function readClaimFiles(root = process.cwd()) {
+async function readFiles(fileNames, root) {
   const files = {};
-  for (const file of CLAIM_FILES) {
+  for (const file of fileNames) {
     try {
       files[file] = await readFile(path.join(root, file), 'utf8');
     } catch (error) {
@@ -263,6 +292,9 @@ export async function readClaimFiles(root = process.cwd()) {
   }
   return files;
 }
+
+export const readClaimFiles = (root = process.cwd()) => readFiles(CLAIM_FILES, root);
+export const readDeletionDocFiles = (root = process.cwd()) => readFiles(DELETE_DOC_FILES, root);
 
 export async function readUserDocFiles(root = process.cwd()) {
   const files = {};
@@ -279,6 +311,7 @@ export async function readUserDocFiles(root = process.cwd()) {
 export async function main({ root = process.cwd(), log = console.log, error = console.error } = {}) {
   const problems = [
     ...checkDocsClaims(await readClaimFiles(root)),
+    ...checkDeletionDocs(await readDeletionDocFiles(root)),
     ...checkUserDocReferences(await readUserDocFiles(root), await readReferenceSources(root)),
   ];
   if (!problems.length) {

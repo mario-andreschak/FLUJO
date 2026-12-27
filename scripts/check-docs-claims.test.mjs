@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  AUDITED_FEATURES, PROJECT_STATUS, README, SECURITY, checkDocsClaims, checkUserDocReferences, readClaimFiles,
+  AUDITED_FEATURES, PROJECT_STATUS, README, SECURITY, checkDeletionDocs, checkDocsClaims, checkUserDocReferences, readClaimFiles,
 } from './check-docs-claims.mjs';
 
 const readme = [
@@ -60,6 +60,18 @@ test('dropping an audited feature from the README is reported as a scope cut', (
 
 test('a missing page is a problem, not a crash', () => {
   assert.deepEqual(ids(checkDocsClaims({ [README]: readme })), [`${PROJECT_STATUS}:missing-file`]);
+});
+
+test('delete documentation says no plan deletes now and a stale plan gets 409', () => {
+  const files = {
+    'apps.ts': 'DELETE answers 409 MCP_SERVER_IN_USE while an app is used.',
+    'agents.md': 'While another place uses it, DELETE answers 409 FLOW_IN_USE.',
+  };
+  assert.deepEqual(checkDeletionDocs(files).map(({ id }) => id), ['stale-app-delete', 'stale-agent-delete']);
+  assert.deepEqual(checkDeletionDocs({
+    'apps.ts': 'Without a plan, DELETE moves it to trash now. A supplied plan that misses a use answers 409 MCP_SERVER_IN_USE.',
+    'agents.md': 'Without a plan, DELETE moves it to trash now. A supplied plan that misses a use answers 409 FLOW_IN_USE.',
+  }), []);
 });
 
 const references = {
