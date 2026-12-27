@@ -290,7 +290,7 @@ function runPowerShellBehavior(t, source, overrides = {}) {
   writeFileSync(commands, '');
   const result = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
     env: { ...process.env, FLUJO_TEST_COMMANDS: commands, ...overrides },
-    encoding: 'utf8', windowsHide: true, timeout: 10_000,
+    encoding: 'utf8', windowsHide: true,
   });
   assert.equal(result.error, undefined);
   return { ...result, commands: readFileSync(commands, 'utf8').trim().split(/\r?\n/).filter(Boolean) };

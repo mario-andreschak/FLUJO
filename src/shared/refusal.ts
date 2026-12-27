@@ -32,9 +32,9 @@ export class RefusedError extends Error {
 /** What the system calls a full disk. */
 const DISK_FULL: readonly unknown[] = ['ENOSPC', 'EDQUOT'];
 
-/** The answer for an error or for the result of a service. One without a code keeps its words, which the pages show behind "Details". `words`: when it has none. */
+/** The answer for an error or for the result of a service. One without a code keeps its message, which the pages show behind "Details". `words`: when it has none. */
 export function refusalOf(failure: unknown, words = 'Unknown error'): Refusal {
-  if (failure === null || typeof failure !== 'object') return { error: failure === undefined ? words : String(failure) };
+  if (failure === null || typeof failure !== 'object') return { error: words };
   const { error, message, errorCode, code = errorCode, values, detail } = failure as Partial<Record<'error' | 'message' | 'errorCode' | 'code' | 'detail', unknown>> & { values?: ProblemValues };
   return {
     error: [error, message].find((text): text is string => typeof text === 'string' && text !== '') ?? words,

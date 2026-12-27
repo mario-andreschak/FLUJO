@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server';
-import { RefusedError, refusal } from '@/shared/refusal';
+import { RefusedError, refusal, refusalOf } from '@/shared/refusal';
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
@@ -35,6 +35,10 @@ describe('a refusal reaches the page with its code, so the page can say why', ()
     const response = brokeOff(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }), 'Internal server error');
     expect(response.status).toBe(507);
     expect(await response.json()).toMatchObject({ code: 'disk-full' });
+  });
+
+  it.each([[undefined], [null], ['at read (/home/somebody/secret.ts:1:1)'], [7]])('and what is neither an error nor a result is not told: %j', (thrown) => {
+    expect(refusalOf(thrown, 'Failed to load')).toEqual({ error: 'Failed to load' });
   });
 
   it('but tells nothing of an error FLUJO has no sentence for', async () => {
