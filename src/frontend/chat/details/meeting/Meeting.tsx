@@ -2,8 +2,9 @@
 
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useMeeting } from '../../store/react';
-import { Quiet, Section } from '../pieces';
+import { problemId } from '../../store';
+import { useChatStore, useMeeting } from '../../store/react';
+import { Quiet, Section, Trouble } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
 import { useWayToSection } from '../useWayToSection';
@@ -32,7 +33,9 @@ function Before({ id }: { id: string }) {
 export function Meeting({ chatId, talk }: PartProps) {
   const { t } = useI18n();
   const meeting = useMeeting(chatId);
+  const problem = useChatStore(state => state.problems.get(problemId('work', `meeting:${chatId}`)));
   useWayToSection(meeting !== undefined);
+  if (!meeting && problem) return <Trouble says={t(problem.key)} detail={problem.detail} onTryAgain={problem.again} />;
   if (!meeting) return <Quiet>{t('chat.details.loading')}</Quiet>;
   return (
     <div className={styles.meeting}>
