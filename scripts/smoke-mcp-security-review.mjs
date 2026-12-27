@@ -118,8 +118,8 @@ try {
     assert.equal((await concurrent.json()).review.status, 'unavailable');
   } finally {
     controller.abort();
-    assert.equal((await cancellable).aborted, true);
   }
+  assert.equal((await cancellable).aborted, true);
   const cleanupDeadline = Date.now() + 30_000;
   while (Date.now() < cleanupDeadline) {
     const listing = spawnSync('docker', ['ps', '--all', '--no-trunc', '--filter', `id=${activeId}`, '--format', '{{.ID}}'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
