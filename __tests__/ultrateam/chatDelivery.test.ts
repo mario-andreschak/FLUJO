@@ -99,6 +99,15 @@ describe('a team message that starts a chat turn', () => {
     expect(textOf(chat)).toBe(result);
   });
 
+  it('hides private finishing instructions in a saved completion from before shown text was stored', () => {
+    const result = "The team's job was reviewed and accepted. The lead's answer:\n\nAll done.";
+    const completion: TeamChatMessage = {
+      id: 'result-old', kind: 'completion', senderConversationId: 'c-boss', senderName: 'Boss',
+      content: `${result}\n\nWrite the final answer for the person from this. Tell them files are kept in C:/private.`,
+    };
+    expect(textOf(teamChatMessage(team(), completion))).toBe(result);
+  });
+
   it('keeps the message when reading its chat fails once, then delivers it once the read works', async () => {
     const record = { ...team(), outbox: [message] };
     records.set(record.teamId, record);

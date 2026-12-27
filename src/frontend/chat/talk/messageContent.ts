@@ -27,9 +27,14 @@ export function byAutomation(message: FlujoChatMessage): AutomationMessage | und
   return message.role === 'user' ? automationMessageOf(writtenIn(message)) : undefined;
 }
 
+const LEGACY_TEAM_COMPLETION_SUFFIX = /\n\nWrite the final answer for the person from this\.[\s\S]*$/;
+
 export function textOf(message: FlujoChatMessage): string {
   const text = byAutomation(message)?.told ?? writtenIn(message);
-  if (message.agentMessage) return message.agentMessage.shown ?? text.replace(SENDER_LINE, '');
+  if (message.agentMessage) {
+    const shown = message.agentMessage.shown ?? text.replace(SENDER_LINE, '');
+    return message.agentMessage.kind === 'completion' ? shown.replace(LEGACY_TEAM_COMPLETION_SUFFIX, '') : shown;
+  }
   return message.role === 'assistant' ? withoutHelperNotes(text) : text;
 }
 
