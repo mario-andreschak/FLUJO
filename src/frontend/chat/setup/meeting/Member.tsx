@@ -2,7 +2,9 @@
 
 import { IconButton } from '@mui/material';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { connectionLine } from '@/frontend/components/models/page/modelFacts';
+import { fleetMachineOf } from '@/shared/fleetModels';
 import { connectionOf } from '@/shared/types/model/connection';
 import { Face, Field, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -14,13 +16,27 @@ import { useReading } from '@/frontend/hooks/useReading';
 import { useTyping } from '../useTyping';
 import styles from '../Setup.module.css';
 
-/** What a member is, in the words of the person, and the picture of an agent that has one. */
-export function useMemberFacts(): { aboutOf(member: Member): string; pictureOf(member: Member): string | undefined } {
+interface MemberFacts {
+  /** What a member is, in the words of the person. */
+  aboutOf(member: Member): string;
+  /** Since when the computer they are on cannot be reached. */
+  awayOf(member: Member): string | undefined;
+  /** The picture of an agent that has one. */
+  pictureOf(member: Member): string | undefined;
+}
+
+export function useMemberFacts(members: readonly Member[]): MemberFacts {
   const { t } = useI18n();
   const services = useSetupServices();
   const ais = useReading('ais', services.ais).value;
   const withMemory = useReading('agents with memory', services.agentsWithMemory).value;
+  const machineOf = ({ fleet, modelId }: Member) => {
+    const model = ais?.find(({ id }) => id === modelId);
+    return fleet?.machineId ?? (model && fleetMachineOf(model));
+  };
+  const awayText = useAwayText(members.map(machineOf));
   return {
+    awayOf: member => awayText(machineOf(member)),
     pictureOf: ({ personaId }) => withMemory?.find(({ id }) => id === personaId)?.picture,
     aboutOf({ modelId, personaId, fleet, a2a, behaviorName }) {
       if (personaId) return [t('chat.meeting.agentWithMemory'), behaviorName].filter(Boolean).join(' · ');
@@ -33,10 +49,11 @@ export function useMemberFacts(): { aboutOf(member: Member): string; pictureOf(m
   };
 }
 
-export function MemberRow({ member: { name }, picture, about, onOpen, onTakeOut }: {
+export function MemberRow({ member: { name }, picture, about, away, onOpen, onTakeOut }: {
   member: Member;
   picture?: string;
   about: string;
+  away?: string;
   onOpen: () => void;
   onTakeOut: () => void;
 }) {
@@ -44,9 +61,9 @@ export function MemberRow({ member: { name }, picture, about, onOpen, onTakeOut 
   const takeOut = t('chat.meeting.takeOut', { name });
   return (
     <ItemRow
-      leading={<Face name={name} picture={picture} />}
+      leading={<Face name={name} picture={picture} isAway={Boolean(away)} />}
       primary={name}
-      secondary={about}
+      secondary={away ? `${away} · ${about}` : about}
       trailing={<IconButton size="small" aria-label={takeOut} title={takeOut} onClick={onTakeOut}><CloseRounded fontSize="small" /></IconButton>}
       onSelect={onOpen}
     />

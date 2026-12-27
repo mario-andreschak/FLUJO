@@ -40,7 +40,7 @@ export async function changedFiles(selection: Selection): Promise<FileChanges> {
   return {
     files: files.map((file): FileChange => ({ ...file, shown: shown(file.path), ...(file.from ? { from: shown(file.from) } : {}) }))
       .sort((left, right) => right.at - left.at || left.shown.localeCompare(right.shown)),
-    asBefore: asBefore.map(path => ({ path, shown: shown(path) })), isElsewhere, goesOn,
+    asBefore: asBefore.map(file => ({ ...file, shown: shown(file.path) })), isElsewhere, goesOn,
     isForgotten: chat !== undefined && files.length + asBefore.length === 0 && await namesChanges(chat),
   };
 }

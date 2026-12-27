@@ -8,6 +8,7 @@ import { changedModel, movedBefore } from '@/shared/types/model/changes';
 import { PATCH } from '@/app/api/model/[id]/route';
 import { buildDefaultFlujoAgent, DEFAULT_FLUJO_AGENT_ID } from '@/backend/services/flow/defaultAgent';
 import { flowService } from '@/backend/services/flow';
+import { encryptApiKey } from '@/backend/services/model/encryption';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { ensureWorkspaceDirs, runWithWorkspace } from '@/utils/workspace';
 import { MASKED_API_KEY } from '@/shared/types/constants';
@@ -49,6 +50,26 @@ it('changes only the named fields and keeps the key', isolated(async () => {
 it('keeps two changes made at the same moment', isolated(async () => {
   await Promise.all([patch('b', { displayName: 'New name' }), patch('b', { description: 'new' })]);
   expect((await stored())[1]).toMatchObject({ displayName: 'New name', description: 'new' });
+}));
+
+it('changes the key of all that have the same one, wherever it is kept, and of no other', isolated(async () => {
+  const claude = async (id: string, ApiKey: string, provider: Model['provider'] = 'claude-subscription'): Promise<Model> =>
+    ({ id, displayName: id, name: id, provider, adapter: provider === 'claude-subscription' ? 'claude-cli' : 'anthropic', ApiKey, baseUrl: '' });
+  const token = await encryptApiKey('one token');
+  const again = await encryptApiKey('one token');
+  expect(again).not.toBe(token);
+  const others = [
+    await claude('other token', await encryptApiKey('another token')), await claude('no token', ''),
+    await claude('other service', token, 'anthropic'),
+  ];
+  await saveItem(StorageKey.MODELS, [await claude('chosen', token), await claude('same', again), ...others]);
+
+  await patch('chosen', { ApiKey: '' });
+  expect((await stored()).map(({ ApiKey }) => ApiKey)).toEqual(['', again, ...others.map(({ ApiKey }) => ApiKey)]);
+
+  await saveItem(StorageKey.MODELS, [await claude('chosen', token), await claude('same', again), ...others]);
+  expect((await patch('chosen', { ApiKey: '', forSameKey: true })).status).toBe(200);
+  expect(await stored()).toEqual([await claude('chosen', ''), await claude('same', ''), ...others]);
 }));
 
 it('moves an AI, and the FLUJO agent goes on with the one at the top', isolated(async () => {

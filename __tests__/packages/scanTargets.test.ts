@@ -64,7 +64,7 @@ describe('scan-targets value picker source (issue #285)', () => {
           ApiKey: SECRET_KEY,
         } as unknown as Model,
       ],
-      plannedExecutions: [pe('p1', 'run against acme/private-repo')],
+      plannedExecutions: [{ ...pe('p1', 'run against acme/private-repo'), given: { instructions: 'write to Anna Example' } }],
     };
 
     const targets = extractScanTargets(entities);
@@ -73,6 +73,7 @@ describe('scan-targets value picker source (issue #285)', () => {
     expect(texts).not.toContain(SECRET_KEY);
     expect(texts).toContain('redact https://internal.example.org please');
     expect(texts).toContain('run against acme/private-repo');
+    expect(texts).toContain('write to Anna Example');
     // Locations are prefixed with the source kind used for grouping in the UI.
     expect(targets.every((t) => /^(flow|model|plannedExecution):/.test(t.location))).toBe(true);
   });

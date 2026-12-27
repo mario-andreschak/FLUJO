@@ -3,10 +3,11 @@ import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { sayRest } from '@/frontend/utils/meetingWords';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
-import type { ConversationListItem, MissingThing } from '@/shared/types/chatPage';
+import type { ConversationListItem, Matter, MissingThing } from '@/shared/types/chatPage';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 
-type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;
+/** A row, or what else ended with its `source`: a meeting says its own reason. */
+type Ended = ConversationListItem | Pick<ConversationListItem, 'lastError' | 'recovery'> & Pick<Matter, 'source'>;
 export type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'missing'> & Ended;
 
 const NOBODY = { starter: 'chat.missing.no.starter', owner: 'automations.state.waits.no.owner' } as const;
@@ -54,15 +55,18 @@ interface EndedWords {
   isHelpToTryAgain: boolean;
   /** The title in the few words that a row has room for. */
   short: string;
+  /** The settings of the AI are what helps. */
+  isInAi?: true;
 }
 
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
-export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<ReturnType<typeof useI18n>, 't' | 'locale'>): EndedWords | undefined {
+export function endedWords({ lastError, recovery, source }: Ended, { t, locale }: Pick<ReturnType<typeof useI18n>, 't' | 'locale'>): EndedWords | undefined {
   const words = (title: string, help?: string, short = title, isHelpToTryAgain = true) => ({ title, help, short, isHelpToTryAgain });
   const machine = fleetErrorWords(lastError?.fleet, t, locale);
   if (machine) return words(machine.message, machine.said, machine.message, false);
   const rest = sayRest(lastError?.code, t);
   if (rest) return words(rest);
+  if (source === 'meeting' && lastError) return words(lastError.message, t('chat.meeting.openHelp'), undefined, false);
   if (recovery?.classification === 'interrupted') return words(t('chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
   if (!lastError) return undefined;
   if (lastError.code === HOST_ACCESS_REQUIRED) return words(t('people.app.host'));
@@ -71,8 +75,8 @@ export function endedWords({ lastError, recovery }: Ended, { t, locale }: Pick<R
     const service = lastError.provider && serviceNameOf(lastError.provider);
     return words(service ? t('chat.card.error.credit', { name: service }) : t('chat.card.error.someCredit'), t('chat.card.errorHelp.credit'));
   }
-  if (lastError.code === 'asks_itself') return words(t('chat.card.error.asksItself'), t('chat.card.errorHelp.asksItself'), undefined, false);
-  if (isNoSuchAi(lastError)) return words(t('chat.card.error.noSuchAi'), t('chat.card.errorHelp.noSuchAi'));
+  if (lastError.code === 'asks_itself') return { ...words(t('chat.card.error.asksItself'), t('chat.card.errorHelp.asksItself'), undefined, false), isInAi: true };
+  if (isNoSuchAi(lastError)) return { ...words(t('chat.card.error.noSuchAi'), t('chat.card.errorHelp.noSuchAi'), t('chat.list.noSuchAi')), isInAi: true };
   const kind = lastError.errorClass ?? 'unknown';
   return words(t(`chat.card.error.${kind}`), t(`chat.card.errorHelp.${kind}`), kind === 'unknown' ? t('chat.list.notDone') : undefined, !HELPED_OTHERWISE.has(kind));
 }

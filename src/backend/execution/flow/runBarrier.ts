@@ -67,9 +67,6 @@ export function runWithPass<T>(pass: string | null | undefined, work: () => T): 
   return barrier && barrier.pass === pass ? admittedUnder.run(barrier.holderRunId, work) : work();
 }
 
-/** The header with which such a request says it. */
-export const PASS_HEADER = 'x-flujo-run-pass';
-
 /** Calls `listener` whenever work that was held back may go on. */
 export function whenOthersMayGoOn(listener: () => void): void {
   opens.add(listener);

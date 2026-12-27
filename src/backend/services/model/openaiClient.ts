@@ -2,7 +2,7 @@ import OpenAI, { AzureOpenAI } from 'openai';
 import { Agent, fetch as undiciFetch } from 'undici';
 import { LLM_REQUEST_TIMEOUT_MS, LLM_TRANSPORT_TIMEOUT_MS } from '@/shared/config/timeouts';
 import { AZURE_OPENAI_DEFAULT_API_VERSION } from '@/shared/types/model/provider';
-import { headersToOwnAddress } from './ownRequests';
+import { knowingOwnCalls } from './ownRequests';
 import type { ExecutionOwnerModelRouting } from '@/backend/execution/extensions';
 
 export { AZURE_OPENAI_DEFAULT_API_VERSION } from '@/shared/types/model/provider';
@@ -92,11 +92,11 @@ export function createOpenAIClient(opts: CreateOpenAIClientOptions): OpenAI {
   return new OpenAI({
     apiKey,
     baseURL,
-    fetch: openAIFetch,
+    fetch: knowingOwnCalls(openAIFetch),
     fetchOptions: { dispatcher: openAITransport },
     maxRetries,
     timeout,
-    defaultHeaders: { ...defaultHeaders, ...headersToOwnAddress(baseURL) },
+    defaultHeaders,
   });
 }
 

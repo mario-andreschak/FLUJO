@@ -217,6 +217,16 @@ describe('whatever way a tool is called', () => {
     expect(Object.keys(await listed({ apart: true }))).toEqual([...Object.keys(before), chat.at('Notiz.txt')]);
     await bringBackFiles({ apart: true }, { paths: [chat.at('Notiz.txt')] });
     expect(await chat.read('Notiz.txt')).toBe('Kerzen Meyer, 40 EUR\n');
+
+    const undone = async () => (await changedFiles({ apart: true })).asBefore.find(file => file.path === chat.at('Notiz.txt'));
+    const back = (await undone())?.back;
+    expect(back).toEqual(expect.any(Number));
+    await bringBackFiles({ calls: [back!] }, {});
+    expect(await chat.read('Notiz.txt')).toBeUndefined();
+    expect(await undone()).toBeUndefined();
+    expect(await listed({ apart: true })).toMatchObject({ [chat.at('Notiz.txt')]: 'deleted' });
+    await bringBackFiles({ apart: true }, { paths: [chat.at('Notiz.txt')] });
+    expect(await chat.read('Notiz.txt')).toBe('Kerzen Meyer, 40 EUR\n');
   });
 
   it('an app of somebody else is believed about the files it names, and looked after in the folder of the chat', async () => {

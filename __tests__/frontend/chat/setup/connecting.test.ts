@@ -23,6 +23,10 @@ beforeEach(() => {
     saved = saved.map(known => known.id === model.id ? model : known);
     return { success: true, model };
   });
+  service.changeModel.mockImplementation(async (id, { forSameKey: _forSameKey, ...changes }) => {
+    saved = saved.map(known => known.id === id ? { ...known, ...changes } as Model : known);
+    return { success: true, model: saved.find(known => known.id === id) };
+  });
   answerWith(200, { isRefused: false, ais: [] });
 });
 
@@ -91,6 +95,13 @@ test('a token of Claude Code is not a key, so no service is asked about it', asy
   expect(saved[0]).toMatchObject({ name: 'sonnet' });
 });
 
+test('a new token counts for every AI that had the same one as the AI it brings', async () => {
+  saved = [{ id: 'known', name: 'sonnet', displayName: 'Mine', provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: 'masked' }];
+  await createConnecting().connectWithKey('claude-subscription', { apiKey: 'token' });
+  expect(service.changeModel.mock.calls[0]).toEqual(['known', { ApiKey: 'token', forSameKey: true }]);
+  expect(saved[0]).toMatchObject({ id: 'known', displayName: 'Mine', ApiKey: 'token' });
+});
+
 test('two that connect the same at once add it once', async () => {
   const { connectWithKey } = createConnecting();
   await Promise.all([connectWithKey('openrouter-free', { apiKey: 'one' }), connectWithKey('openrouter-free', { apiKey: 'one' })]);
@@ -150,6 +161,7 @@ describe.each(['antigravity-cli', 'claude-subscription', 'codex'] as const)('a s
     saved = [{ ...suggested, id: 'known', displayName: 'Mine', ApiKey: 'masked' }];
     expect(await connect()).toMatchObject({ id: 'known' });
     expect(saved).toEqual([expect.objectContaining({ id: 'known', displayName: 'Mine', ApiKey: '' })]);
+    expect(service.changeModel.mock.calls).toEqual([['known', { ApiKey: '', forSameKey: true }]]);
   });
 
   test('leaves a token alone where another AI has none', async () => {
@@ -164,7 +176,7 @@ describe.each(['antigravity-cli', 'claude-subscription', 'codex'] as const)('a s
     service.changeModel.mockResolvedValue({ success: true, model: { ...ai, ApiKey: '' } });
     answerWith(200, { model: suggested });
     expect(await signingInAgain(ai).connectSubscription(provider)).toMatchObject({ id: 'known' });
-    expect(service.changeModel.mock.calls).toEqual([['known', { ApiKey: '' }]]);
+    expect(service.changeModel.mock.calls).toEqual([['known', { ApiKey: '', forSameKey: true }]]);
   });
 });
 

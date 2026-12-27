@@ -99,7 +99,9 @@ describe('the Ultrateam API', () => {
     expect(await changed.json()).toEqual({ team: { teamId: TEAM, view: true }, task: 'part-1-2' });
     service.memberMachineChoices.mockResolvedValue([]);
     await readTeam(json(`/api/ultrateam/${TEAM}?changesOf=part-1`, 'GET'), team());
-    expect(service.viewUltrateam).toHaveBeenLastCalledWith(expect.objectContaining({ teamId: TEAM }), 'part-1');
+    expect(service.viewUltrateam).toHaveBeenLastCalledWith(expect.objectContaining({ teamId: TEAM }), 'part-1', undefined);
+    await readTeam(json(`/api/ultrateam/${TEAM}?changesOf=part-1&file=docs%2Fguide.md`, 'GET'), team());
+    expect(service.viewUltrateam).toHaveBeenLastCalledWith(expect.objectContaining({ teamId: TEAM }), 'part-1', 'docs/guide.md');
   });
 
   it('PATCH answers a refused change with its words and status, and lists the actions for an unknown one', async () => {

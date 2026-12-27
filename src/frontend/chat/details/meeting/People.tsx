@@ -1,5 +1,6 @@
 'use client';
 
+import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { Face, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { sayWhy } from '@/frontend/utils/meetingWords';
@@ -22,9 +23,11 @@ export function People({ chatId, talk, meeting }: PartProps & { meeting: Meeting
   const working = useWhoWorks(chatId);
   const { moderatorParticipantId, participants } = meeting;
   const here = participants.filter(({ status }) => status !== 'left');
+  const awayText = useAwayText(here.map(({ fleet }) => fleet?.machineId));
   const wordsOf = (one: MeetingParticipant) => {
     if (one.status === 'error') return sayWhy(one, t) ?? t('chat.details.state.failed');
-    if (one.unreachable) return t('chat.meeting.notReached');
+    const away = awayText(one.fleet?.machineId) ?? (one.unreachable && t('chat.meeting.notReached'));
+    if (away) return away;
     return working.has(one.conversationId) ? t('chat.details.state.working') : undefined;
   };
   const hasFailed = here.some(({ status }) => status === 'error');
@@ -35,7 +38,7 @@ export function People({ chatId, talk, meeting }: PartProps & { meeting: Meeting
         render={one => (
           <li key={one.id}>
             <ItemRow
-              leading={<Face name={one.name} picture={one.picture} />}
+              leading={<Face name={one.name} picture={one.picture} isAway={Boolean(awayText(one.fleet?.machineId))} />}
               primary={one.name}
               secondary={[one.id === moderatorParticipantId && t('chat.meeting.isLeader'), wordsOf(one)].filter(Boolean).join(' · ')}
               trailing={one.status === 'error' ? <Mark state="failed" /> : working.has(one.conversationId) ? <Mark state="working" /> : undefined}

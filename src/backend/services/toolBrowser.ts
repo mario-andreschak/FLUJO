@@ -31,7 +31,7 @@ export const toolBrowserFetch = () => browser.fetch;
 function tell(fetch?: BrowserFetch): void {
   if (browser.fetch === fetch) return;
   browser.fetch = fetch;
-  tellChangeEverywhere('servers');
+  tellChangeEverywhere('connections');
 }
 
 function run(...step: string[]) {

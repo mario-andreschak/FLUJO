@@ -139,7 +139,7 @@ it('keeps an open tool and what was typed into it while the app does not answer 
   const { flujo, stream } = renderPage(three(), { address: `/mcp?server=mail&tool=find&args=${encodeURIComponent('{"words":"cats"}')}` });
   const typed = await screen.findByText('cats');
   flujo.statuses = { mail: { status: 'error', message: 'Port 80 is taken' } };
-  act(() => stream.changed('servers'));
+  act(() => stream.changed('connections'));
   expect(await screen.findByRole('button', { name: 'Try again' }, SOON)).toBeInTheDocument();
   expect(typed).toBeInTheDocument();
 });
@@ -179,6 +179,15 @@ it('shows by itself what was added somewhere else', async () => {
   flujo.apps = [...flujo.apps, app('weather')];
   act(() => stream.changed('servers'));
   await waitFor(() => expect(rowNames()).toContain('weather'), SOON);
+});
+
+it('reads only how the apps are doing when nothing else changed, and each thing once when it opens', async () => {
+  const { stream } = renderPage(three());
+  await heading('calendar');
+  const asked = () => [mcpService.loadServerConfigs, mcpService.loadUsage, mcpService.loadStatuses].map(read => jest.mocked(read).mock.calls.length);
+  await waitFor(() => expect(asked()).toEqual([1, 1, 1]));
+  act(() => stream.changed('connections'));
+  await waitFor(() => expect(asked()).toEqual([1, 1, 2]), SOON);
 });
 
 it('finds apps by name and shows them by state when asked to', async () => {

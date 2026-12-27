@@ -26,7 +26,7 @@ async function GET_handler(request: Request) {
   return NextResponse.json(asked.has('apart') ? await countedFiles({ apart: true }) : await status());
 }
 
-/** Lets FLUJO decide again how much it keeps, or brings back files that calls without a chat changed. */
+/** Lets FLUJO decide again how much it keeps, or brings back files that calls without a chat changed. `redo` names the change that did, and takes it back. */
 async function PATCH_handler(request: Request) {
   const locked = await assertUnlocked();
   if (locked) return locked;
@@ -34,7 +34,7 @@ async function PATCH_handler(request: Request) {
   if (notLocal) return notLocal;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
-  const { automatic, bringBack } = body.value as { automatic?: unknown; bringBack?: unknown };
+  const { automatic, bringBack, redo } = body.value as { automatic?: unknown; bringBack?: unknown; redo?: unknown };
   if (automatic === true) {
     await forgetSavedFileLimits();
     await cleanEarlierFiles();
@@ -43,7 +43,8 @@ async function PATCH_handler(request: Request) {
   if (Array.isArray(bringBack) && bringBack.length > 0 && bringBack.every(path => typeof path === 'string')) {
     return NextResponse.json(await bringBackFiles({ apart: true }, { paths: bringBack }));
   }
-  return NextResponse.json({ error: 'automatic: true, or bringBack with the paths of files, is expected' }, { status: 400 });
+  if (typeof redo === 'number') return NextResponse.json(await bringBackFiles({ calls: [redo] }, {}));
+  return NextResponse.json({ error: 'automatic: true, bringBack with the paths of files, or redo with the id of a change is expected' }, { status: 400 });
 }
 
 export const GET = withWorkspaceRoute(GET_handler);

@@ -252,9 +252,9 @@ export interface TeamChangedOnMachine {
 }
 
 /** A team on another machine as its card shows it (that machine's `GET /api/ultrateam/[teamId]`). */
-export async function readTeamOn(machineId: string, teamId: string, workspace?: string, changesOf?: string): Promise<TeamOnMachine> {
+export async function readTeamOn(machineId: string, teamId: string, workspace?: string, changesOf?: string, file?: string): Promise<TeamOnMachine> {
   await linked(machineId);
-  const query = changesOf ? new URLSearchParams({ changesOf }) : undefined;
+  const query = changesOf ? new URLSearchParams({ changesOf, ...(file === undefined ? {} : { file }) }) : undefined;
   return fleetJson<TeamOnMachine>(machineId, teamPath(teamId, workspace, '', query));
 }
 
