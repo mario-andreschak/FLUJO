@@ -1,0 +1,10 @@
+# Accepted outside work keeps one worker
+
+An outside agent that has named its task owns that turn until the task ends or
+Stop cancels it. A temporary failure while reading that task keeps retrying,
+even when the agent is a member of a First this, then that list. Another member
+may take over only before the outside agent has accepted the work.
+
+Enforced by:
+- `__tests__/a2a/a2aClient.test.ts`
+- `A2AConversationTurn.failedToReach` in `src/backend/services/a2a/client.ts`

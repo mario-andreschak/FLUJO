@@ -246,7 +246,7 @@ class A2AConversationTurn {
   /** A short hiccup shows nothing; from the second failure in a row the person sees that FLUJO keeps trying. */
   private async failedToReach(error: A2ACallError): Promise<void> {
     this.failures += 1;
-    if (this.options.waitUntilReachable === false && this.failures > TRIES_BEFORE_ANOTHER_TAKES_OVER) throw error;
+    if (!this.task.taskId && this.options.waitUntilReachable === false && this.failures > TRIES_BEFORE_ANOTHER_TAKES_OVER) throw error;
     if (this.failures === 2) this.options.onReachable?.(false);
     await this.pause(tryAgainMs(this.failures));
   }
