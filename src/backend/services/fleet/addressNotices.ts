@@ -206,6 +206,11 @@ function needPeer(principal: FleetPrincipal | null, scope: FleetScope): FleetPri
   return principal;
 }
 
+/** A home-network address is on the card as every FLUJO can use it. It is called encrypted where the card offers that. */
+function addressesAsUsed({ addresses, encryptedAddresses = [] }: FleetMachineCard): string[] {
+  return addresses.map(address => encryptedAddresses.find(encrypted => encrypted === encryptedHomeAddress(address)) ?? address);
+}
+
 /** `POST /api/fleet/reach/card`: a linked machine's new signed card. Only its own card is taken. */
 export async function acceptPeerCard(principal: FleetPrincipal | null, body: Record<string, unknown>): Promise<FleetReachCardNoticeResult> {
   const peer = needPeer(principal, 'read');
@@ -232,7 +237,7 @@ export async function acceptPeerCard(principal: FleetPrincipal | null, body: Rec
   if (!sameAddresses) {
     recordFleetEvent({
       kind: 'machine.state', machineId: peer.peerId,
-      text: card.addresses.length > 0 ? `${linkName(updated)} can now be reached at ${card.addresses.join(', ')}` : `${linkName(updated)} has no address of its own now`,
+      text: card.addresses.length > 0 ? `${linkName(updated)} can now be reached at ${addressesAsUsed(card).join(', ')}` : `${linkName(updated)} has no address of its own now`,
     });
   }
   return { updated: true };

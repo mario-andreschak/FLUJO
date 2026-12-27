@@ -311,7 +311,7 @@ class FleetTalk {
         this.isKept = true;
         if (state?.linkedAsk) state.linkedAsk.isKept = true;
       },
-      onReachable: isReachable => input.onSessionEvent?.({ kind: FLEET_UNREACHABLE_STATUS, state: isReachable ? 'back' : 'waiting', app: machine.name }),
+      onReachable: (isReachable, there) => input.onSessionEvent?.({ kind: FLEET_UNREACHABLE_STATUS, state: isReachable ? 'back' : 'waiting', app: machine.name, ...(there ? { there } : {}) }),
       whileAway: () => { if (this.isOtherAiChosen) throw this.unreachable(); },
     });
     if (outcome.failure || outcome.status === 'failed') throw this.failed(outcome);

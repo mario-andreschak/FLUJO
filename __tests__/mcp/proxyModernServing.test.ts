@@ -10,6 +10,7 @@ import { StreamableHTTPClientTransport as LegacyTransport } from '@modelcontextp
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
+const mockSlow = { done: Promise.withResolvers<void>() };
 jest.mock('@/backend/services/mcp/proxyForward', () => ({
   isLocalRequest: jest.requireActual('@/utils/http/localRequest').isLocalRequest,
   isServerExposed: jest.fn(async () => true),
@@ -19,6 +20,7 @@ jest.mock('@/backend/services/mcp/proxyForward', () => ({
     options?: { onProgress?: (progress: { progress: number; total?: number }) => void }) => {
     if (name === 'broken') throw new McpError(-32602, 'Downstream rejected the arguments', { field: 'text' });
     options?.onProgress?.({ progress: 1, total: 2 });
+    if (name === 'slow') await mockSlow.done.promise;
     return { content: [{ type: 'text', text: `forwarded:${String(args.text)}` }] };
   }),
   proxyListResources: jest.fn(async () => ({ resources: [{ uri: 'flujo://run/1', name: 'run' }] })),
@@ -29,6 +31,8 @@ jest.mock('@/backend/services/mcp/proxyForward', () => ({
 
 import { POST } from '@/app/mcp-proxy/[server]/route';
 import { proxyCallTool } from '@/backend/services/mcp/proxyForward';
+import { hasDemand } from '@/backend/services/mcp/lifecycleCoordinator';
+import { waitUntil } from '../helpers/waitFor';
 
 const url = 'http://localhost:4200/mcp-proxy/downstream';
 const routeFetch = async (input: string | URL | Request, init?: RequestInit) => {
@@ -70,4 +74,33 @@ describe('per-server proxy serving both protocol generations', () => {
     } finally { await client.close(); }
   });
 
+  const slowCall = { name: 'slow', arguments: { text: 'late' } };
+  type Progress = { onprogress: () => void };
+  it.each([
+    ['2026-07-28', async () => {
+      const client = new ModernClient({ name: 'slow-test', version: '1' }, { capabilities: {}, versionNegotiation: { mode: { pin: '2026-07-28' } } });
+      await client.connect(new StreamableHTTPClientTransport(new URL(url), { fetch: routeFetch, requestInit: local }));
+      return { call: (options: Progress) => client.callTool(slowCall, options), close: () => client.close() };
+    }],
+    ['older', async () => {
+      const client = new LegacyClient({ name: 'slow-test', version: '1' }, { capabilities: {} });
+      await client.connect(new LegacyTransport(new URL(url), { fetch: routeFetch, requestInit: local }));
+      return { call: (options: Progress) => client.callTool(slowCall, undefined, options), close: () => client.close() };
+    }],
+  ])('keeps the line and the server open while a tool works and brings its progress to a %s client', async (_generation, connect) => {
+    mockSlow.done = Promise.withResolvers<void>();
+    const client = await connect();
+    try {
+      const progress = Promise.withResolvers<void>();
+      const result = client.call({ onprogress: progress.resolve });
+      await Promise.race([progress.promise, result]);
+      expect(hasDemand('downstream')).toBe(true);
+      mockSlow.done.resolve();
+      expect(await result).toMatchObject({ content: [{ type: 'text', text: 'forwarded:late' }] });
+      await waitUntil(() => !hasDemand('downstream'), { waitingFor: 'the server to be free again' });
+    } finally {
+      mockSlow.done.resolve();
+      await client.close();
+    }
+  });
 });

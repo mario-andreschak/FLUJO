@@ -1044,6 +1044,19 @@ describe('an AI that does not answer', () => {
     expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
   });
 
+  it.each([
+    [{ code: 'fleet-problem', problem: 'CLOCK_SKEW', machineId: 'm_laptop', machineName: 'Laptop', clockAheadMs: 3_600_000, said: 'English' },
+      'Laptop: The clocks of the two machines are too far apart. Laptop is 1 hour ahead of this computer. FLUJO goes on by itself as soon as that is solved.'],
+    [{ code: 'locked', machineId: 'm_laptop', machineName: 'Laptop' }, 'Laptop: FLUJO is locked there. FLUJO goes on by itself as soon as that is solved.'],
+  ] as const)('says why it waits for a machine that is on: %o', async (there, words) => {
+    const { server } = await openTalk(undefined, on => on.startRun('chat'));
+    server.event('chat', { type: 'model:status', kind: FLEET_UNREACHABLE_STATUS, state: 'waiting', app: 'Laptop', there });
+    await wait();
+    expect(screen.getAllByText(words)[0]).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Show Laptop' }).getAttribute('href')).toBe('/fleet?machine=m_laptop');
+    expect(screen.queryByText(/cannot be reached/)).toBeNull();
+  });
+
   it('says that the machine of the AI is away, and that FLUJO goes on when it is back', async () => {
     const { server } = await openTalk(undefined, on => on.startRun('chat'));
     server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: {

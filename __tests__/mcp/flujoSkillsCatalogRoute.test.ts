@@ -9,6 +9,8 @@ import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/servic
 
 const listServerSkills = jest.fn();
 const loadServerConfigs = jest.fn();
+const connectServer = jest.fn();
+const connected = new Set<string>();
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
@@ -21,11 +23,15 @@ jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
     loadServerConfigs: (...args: unknown[]) => loadServerConfigs(...args),
     listServerSkills: (...args: unknown[]) => listServerSkills(...args),
+    connectServer: (...args: unknown[]) => connectServer(...args),
+    getClient: (name: string) => connected.has(name) ? {} : undefined,
   },
 }));
 
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/mcp/flujo/skills/route';
+import { beginConnect, markConnectFailed } from '@/backend/services/mcp/lifecycleCoordinator';
+import { letAppsRest } from '@/backend/services/mcp/restingApps';
 import { servesStandaloneSkillCatalog } from '@/backend/services/mcp/standaloneSkills';
 
 const descriptor = (directory: string) => SHIPPED_MCP_SERVERS.find((candidate) => candidate.packageDirectory === directory)!;
@@ -59,6 +65,8 @@ describe('standalone Skill catalog', () => {
   beforeEach(() => {
     listServerSkills.mockReset();
     loadServerConfigs.mockReset();
+    connected.clear();
+    connectServer.mockReset().mockImplementation(async (name: string) => { connected.add(name); return { success: true }; });
   });
 
   it('never asks the bundled FLUJO app, which serves this very catalog', async () => {
@@ -113,5 +121,47 @@ describe('standalone Skill catalog', () => {
     expect(servesStandaloneSkillCatalog(renamed)).toBe(true);
     expect(servesStandaloneSkillCatalog({ ...createShippedServerConfig(descriptor('bash'), {}), name: 'flujo' })).toBe(false);
     expect(servesStandaloneSkillCatalog({ name: 'flujo', transport: 'streamable', serverUrl: 'http://127.0.0.1:1/mcp' } as never)).toBe(false);
+  });
+
+  describe('an app no chat uses holds no chat up', () => {
+    const ownApp = (name: string) => ({ name, transport: 'stdio' as const, command: 'node', args: [], env: {}, disabled: false, rootPath: `/apps/${name}` });
+    const notes = createShippedServerConfig(descriptor('filesystem'), {});
+    const skillsOf = async (name: string) => ({ availability: 'available', skills: [skill(name === notes.name ? 'notes' : name)] });
+
+    it('while its files change: it is neither waited for nor started', async () => {
+      const app = ownApp('in-update');
+      loadServerConfigs.mockResolvedValue([app, notes]);
+      listServerSkills.mockImplementation(skillsOf);
+      const ready = letAppsRest(app.rootPath);
+      try {
+        expect(await listAll()).toEqual([['notes']]);
+        expect(connectServer).not.toHaveBeenCalledWith(app.name);
+      } finally { ready(); }
+      expect(await listAll()).toEqual([['in-update', 'notes']]);
+    });
+
+    it('while it hangs: it goes on starting, and only the first list waits a moment', async () => {
+      const app = ownApp('hangs');
+      loadServerConfigs.mockResolvedValue([app, notes]);
+      listServerSkills.mockImplementation(skillsOf);
+      connectServer.mockImplementation((name: string) => {
+        if (name !== app.name) return Promise.resolve({ success: true });
+        return beginConnect(name, () => new Promise(() => {}));
+      });
+      expect(await listAll()).toEqual([['notes']]);
+      markConnectFailed(app.name, 'Request timed out');
+      const begun = performance.now();
+      expect(await listAll()).toEqual([['notes']]);
+      expect(performance.now() - begun).toBeLessThan(1_000);
+      expect(connectServer.mock.calls.filter(([name]) => name === app.name)).toHaveLength(2);
+    });
+
+    it('when it cannot say what it offers: the others are listed', async () => {
+      const app = ownApp('broken');
+      loadServerConfigs.mockResolvedValue([app, notes]);
+      listServerSkills.mockImplementation(async (name: string) => name === app.name
+        ? { availability: 'available', skills: [], error: 'Connection closed' } : skillsOf(name));
+      expect(await listAll()).toEqual([['notes']]);
+    });
   });
 });

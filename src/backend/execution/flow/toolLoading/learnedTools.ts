@@ -1,7 +1,9 @@
 import { createLogger } from '@/utils/logger';
 import type { MCPServerConfig, MCPServiceResponse, MCPToolResponse } from '@/shared/types/mcp';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
+import { stoppedCallText } from '@/shared/utils/stoppedCall';
 import type { ToolListAudience } from '@/backend/services/mcp/appsProtocol';
+import { untilAppIsReady } from '@/backend/services/mcp/untilAppIsReady';
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import type { MCPNodeReference, ToolDefinition } from '../types';
 import type { MCPNodeProcessingInput } from '../types/toolHandler';
@@ -150,6 +152,9 @@ export interface ExecuteRegisterToolsContext {
   service: RegisterToolsService;
   callThrough: boolean;
   registerLearnedTools?: (server: string, tools: readonly string[]) => void;
+  /** The chat says here that it waits while the app is updated. */
+  conversationId?: string;
+  signal?: AbortSignal;
 }
 
 export async function executeRegisterTools(
@@ -199,6 +204,10 @@ export async function executeRegisterTools(
   }
   if (serverConfig.disabled) {
     return fail(`MCP server "${server}" is disabled. Enable it on the Connected apps page first.`);
+  }
+
+  if (!await untilAppIsReady(async () => serverConfig, context)) {
+    return fail(stoppedCallText(REGISTER_TOOLS_TOOL_NAME, context.signal?.reason));
   }
 
   const connectResult = await service.connectServer(server);
