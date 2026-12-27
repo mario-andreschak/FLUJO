@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import timers from 'node:timers/promises';
 import type { StorageKey } from '@/shared/types/storage';
 import type { GoneWorkspace } from '@/shared/types/gone';
 import type { TrashEntry } from '@/shared/types/trash';
@@ -204,6 +205,39 @@ it('stays for 30 days after the last thing that was written in it', async () => 
   await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('stays back when Undo starts as soon as the deleted mark is saved', async () => {
+  const writeFile = fs.writeFile.bind(fs);
+  const marked = Promise.withResolvers<void>();
+  const goOn = Promise.withResolvers<void>();
+  const writing = jest.spyOn(fs, 'writeFile').mockImplementation((async (...args: Parameters<typeof fs.writeFile>) => {
+    await writeFile(...args);
+    if (String(args[0]).endsWith(`${path.sep}.deleted`)) {
+      marked.resolve();
+      await goOn.promise;
+    }
+  }) as typeof fs.writeFile);
+  const starts = globalThis as typeof globalThis & {
+    __flujo_workspace_init_promises?: Map<string, Promise<void>>;
+  };
+  const startedBeforeUndo = starts.__flujo_workspace_init_promises?.get(side);
+  const removing = deletion().deleteWorkspace(side);
+  await marked.promise;
+  const restoring = deletion().restoreWorkspace(side);
+  goOn.resolve();
+  await Promise.all([removing, restoring]);
+  let startedAfterUndo: Promise<void> | undefined;
+  await waitUntil(() => {
+    startedAfterUndo = starts.__flujo_workspace_init_promises?.get(side);
+    return Boolean(startedAfterUndo && startedAfterUndo !== startedBeforeUndo);
+  }, { waitingFor: 'the restored workspace to start again' });
+  await startedAfterUndo;
+  await workspaces().runWithWorkspace(side, () =>
+    flujo.part<typeof import('@/backend/services/spotlight')>('backend/services/spotlight').refreshSpotlightServers());
+  await atRest();
+  writing.mockRestore();
+  expect(await workspaces().workspaceDeletedAt(side)).toBeUndefined();
+});
+
 it('is deleted when it is deleted again while "Undo" still waits, and comes back whole after that', async () => {
   await begin('again');
   await remove();
@@ -237,6 +271,45 @@ it('is deleted although an app does not close, and although a program holds a fi
   expect(await names()).not.toContain(side);
   jest.mocked(fs.rm).mockRestore();
   await deletion().clearExpiredWorkspaces();
+  await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('goes for good at once although a chat in it never comes to rest', async () => {
+  const { rename } = fs;
+  const letGo = Promise.withResolvers<void>();
+  const moving = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (/conversation-trash[\\/]\d+-/.test(String(to))) await letGo.promise;
+    return rename(from, to);
+  });
+  const { setTimeout: sleep } = timers;
+  const pauses = jest.spyOn(timers, 'setTimeout').mockImplementation((ms, ...rest) => sleep(Math.min(ms ?? 0, 100), ...rest));
+  await begin('stuck');
+  await remove();
+  await waitUntil(() => moving.mock.calls.some(([, to]) => /conversation-trash[\\/]\d+-/.test(String(to))), { waitingFor: 'the chat to be moved' });
+  expect((await removeForGood()).status).toBe(200);
+  expect(await names()).not.toContain(side);
+  letGo.resolve();
+  pauses.mockRestore();
+  moving.mockRestore();
+});
+
+it('does not come back with something that waited for room on the disk when it was deleted for good', async () => {
+  const { allWaitingSaves, saveUntilStored } = flujo.part<typeof import('@/utils/durableSave')>('utils/durableSave');
+  let isFull = true;
+  const late = folder('db', 'late', 'words.json');
+  const saved = workspaces().runWithWorkspace(side, () => saveUntilStored(async () => {
+    if (isFull) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+    await fs.mkdir(path.dirname(late), { recursive: true });
+    await fs.writeFile(late, 'late');
+  }, { kind: 'chat', id: 'late' }));
+  const ended = expect(saved).rejects.toThrow('removed for good');
+  const waits = () => allWaitingSaves().some(({ id }) => id === 'late');
+  await waitUntil(waits, { waitingFor: 'the disk to be full' });
+  await remove();
+  expect((await removeForGood()).status).toBe(200);
+  isFull = false;
+  await ended;
+  expect(waits()).toBe(false);
   await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
