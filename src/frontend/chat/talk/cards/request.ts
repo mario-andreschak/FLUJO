@@ -1,7 +1,7 @@
 import type { TranslationKey } from '@/frontend/i18n';
 import type { MatterOptions } from '@/shared/types/chatPage';
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
-import { stepLineOf, type StepSentence } from '@/shared/utils/stepLineOf';
+import { innerCall, stepLineOf, type StepSentence } from '@/shared/utils/stepLineOf';
 import { parseWorkflowScript } from '@/shared/workflowScript';
 
 /** What a tool does, asked before it does it. */
@@ -107,10 +107,8 @@ export function toolWithApp({ tool, app }: ToolCall): string {
 
 export function toolRequestOf(call: ToolCall): ToolRequest {
   const { tool: toolName, arguments: args } = call;
-  const given = givenIn(args);
-  const whole = wholeOf(given);
-  const fields = fieldsOf(given);
-  const base = { whole, given: call.asks?.own && fields.tool === call.asks.own ? fieldsOf(fields.args) : fields };
+  const given = givenIn(innerCall({ toolName, arguments: args }).arguments);
+  const base = { whole: wholeOf(given), given: fieldsOf(given) };
   const { key, values } = stepLineOf({ toolName, app: call.app, arguments: args, helperName: call.asks?.helper });
   const question = questions[key];
   const [tool, app = call.app] = partsOf(toolName).reverse();
