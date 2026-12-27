@@ -315,13 +315,14 @@ test('an Ollama on a computer that is off holds up nothing and is named with its
   expect(await screen.findByText(/^Ollama does not answer at .* Start it there, or change the address below\.$/)).toBeTruthy();
 });
 
-test('the World is linked as soon as it has an AI to work with', async () => {
+test('the World is not repeated below the message box', async () => {
   await start({ isNew: true });
   await screen.findByRole('group', { name: /./ });
   expect(screen.queryByRole('link', { name: 'Open the world' })).toBeNull();
   cleanup();
   await start();
-  expect((await screen.findByRole('link', { name: 'Open the world' })).getAttribute('href')).toBe('/world');
+  await screen.findByRole('group', { name: /./ });
+  expect(screen.queryByRole('link', { name: 'Open the world' })).toBeNull();
 });
 
 test('Claude without its program says so before the click', async () => {

@@ -1,4 +1,4 @@
-/* The landscape stands behind the page and shows only in the margins around it: no text ever stands on it. */
+/* The landscape is a background. It never changes the room a page receives. */
 .living-watershed {
   position: fixed;
   z-index: 0;
@@ -10,46 +10,56 @@
 }
 
 .living-watershed__canvas {
+  --living-world-opacity: 0.6;
+
   position: absolute;
   inset: 0;
   display: block;
   width: 100%;
   height: 100%;
-  opacity: 0.6;
+  animation: living-world-arrives 500ms ease-out both;
 }
 
 :root.dark-theme .living-watershed__canvas {
-  opacity: 0.45;
+  --living-world-opacity: 0.45;
 }
 
 :root.living-world-active {
-  --page-gutter: clamp(0px, 3vw, 48px);
+  --page-gutter: 0px;
 }
 
 :root.living-world-active .app-shell {
   isolation: isolate;
 }
 
+:root.living-world-active [data-app-frame] {
+  background: transparent;
+}
+
 :root.living-world-active .app-main {
-  background: var(--page);
+  background: color-mix(in srgb, var(--page) 94%, transparent);
 }
 
-/* On a small screen the page needs all the room, and so does what stands below the message box. */
-@media (min-width: 600px) and (min-height: 700px) {
-  :root.living-world-active[data-living-scene='home']:not(:has([data-needs-room], [data-full])) {
-    --landscape-below: clamp(48px, 14vh, 140px);
-  }
+:root.living-world-active[data-living-scene="home"] [data-app-frame],
+:root.living-world-active[data-living-scene="home"] .app-main {
+  background: transparent;
+}
 
-  :root.living-world-active[data-living-scene='home']:not(:has([data-needs-room], [data-full])) .app-main {
-    margin-bottom: var(--landscape-below);
-    border-radius: 0 0 16px 16px;
-    box-shadow: 0 1px var(--line);
+@keyframes living-world-arrives {
+  from { opacity: 0; }
+  to { opacity: var(--living-world-opacity); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .living-watershed__canvas {
+    animation: none;
+    opacity: var(--living-world-opacity);
   }
 }
 
-@media (max-width: 599px) {
-  :root.living-world-active {
-    --page-gutter: 0px;
+@media (max-width: 767px), (max-height: 599px) {
+  .living-watershed__canvas {
+    display: none;
   }
 }
 

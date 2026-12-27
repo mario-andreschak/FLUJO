@@ -186,6 +186,7 @@ export default function AppFrame({ column, waiting, isWorld, notices, above, bel
     <FrameContext value={frame}>
       <div
         className={styles.frame}
+        data-app-frame
         style={{ '--page-left': beside ? columnWidth(narrow, width) : '0px' } as CSSProperties}
       >
         {notices}

@@ -12,7 +12,7 @@ import { isInsideOtherPage, triedAgent } from '@/frontend/utils/insideOtherPage'
 import { AboutMeeting } from './AboutMeeting';
 import { hasSomethingToAnswer } from './goesOn';
 import { LatestChats } from './LatestChats';
-import { isSomebody, type Answerer } from './setup/answerers';
+import type { Answerer } from './setup/answerers';
 import type { Folder } from './setup/folders';
 import { SetupSheet } from './setup/lazily';
 import { PartToTry } from './setup/PartToTry';
@@ -145,7 +145,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
         {tried !== undefined && <PartToTry agent={tried} inHand={inHand} onWrite={text => { changeDraft(NEW_CHAT, { text }); box.current?.focus(); }} onOpenChat={onOpenChat} />}
         {column && column !== 'open' && <ComingInLine />}
         {!isInside && !isAsking && <BringInLine />}
-        {!isInside && <StartNews isAsking={isAsking} hasAnswerer={isSomebody(setup.answerer)} onAsk={writeAbout} onOpenChat={onOpenChat} />}
+        {!isInside && <StartNews isAsking={isAsking} onAsk={writeAbout} onOpenChat={onOpenChat} />}
         <SetupSheet
           inHand={{ ...inHand, change: changeInSheet }}
           at={setupAt}

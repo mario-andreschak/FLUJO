@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Box, CircularProgress, Stack } from '@mui/material';
-import { TabbedContent, UndoToast } from '@/frontend/components/ui';
+import { PageLayout, TabbedContent, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { KnownAnswers } from '@/frontend/hooks/useReading';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
@@ -64,8 +64,7 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
       act={act}
       offerUndo={offerUndo}
     >
-      <Stack spacing={1.5} sx={{ maxWidth: 960, mx: 'auto', p: { xs: 2, sm: 3 }, minWidth: 0 }}>
-        <AgentHead saveState={saveState} />
+      <PageLayout head={<AgentHead saveState={saveState} />} width={960}>
         <TabbedContent
           label={t('agentPage.tabs', { name: load.detail.persona.name })}
           tabs={AGENT_TABS.map((key) => ({ key, label: t(`agentPage.tab.${key}`) }))}
@@ -77,7 +76,7 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
             <KnownAnswers value={partsRead}><Content key={place.tab} section={place.section} /></KnownAnswers>
           </Stack>
         </TabbedContent>
-      </Stack>
+      </PageLayout>
       <UndoToast items={undoItems} onDismiss={dismissUndo} />
     </AgentProvider>
   );

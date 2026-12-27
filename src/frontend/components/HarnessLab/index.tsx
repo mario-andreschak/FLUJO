@@ -6,8 +6,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { RecentlyDeletedDialog, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
 import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
-import { Field, ItemRow, LongList, PageHead, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
-import { IMPROVE_PAGE } from '@/frontend/components/ui/pageMargins';
+import { Field, ItemRow, LongList, PageLayout, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import NewTest from './NewTest';
 import ProblemNote from './ProblemNote';
@@ -23,14 +22,16 @@ export default function ImproveAgents(step: Partial<ImprovedStep>) {
   const { saysDeleted } = useDeletedNotices();
   const isWholePage = !step.nodeId;
 
-  return (
-    <Stack spacing={4} sx={isWholePage ? IMPROVE_PAGE : { maxWidth: IMPROVE_PAGE.maxWidth }}>
-      {isWholePage && <PageHead title={t('harness.title')} description={t('harness.description')} />}
+  const content = (
+    <Stack spacing={4} sx={isWholePage ? undefined : { maxWidth: 860 }}>
       {tests.problem && <ProblemNote problem={tests.problem} onClose={tests.closeProblem} />}
       {tests.loading ? <Spinner /> : !isWholePage && !tests.option ? <Typography color="textSecondary">{t('harness.stepNotReady')}</Typography> : <TestsOfStep tests={tests} isWholePage={isWholePage} />}
       <TrashUndoToast notices={tests.deleted.map(({ trashId, name }) => ({ trashId, ...saysDeleted(name) }))} onClose={tests.closeDeleted} onRestored={tests.reload} />
     </Stack>
   );
+  return isWholePage
+    ? <PageLayout title={t('harness.title')} description={t('harness.description')} width={860}>{content}</PageLayout>
+    : content;
 }
 
 type Tests = ReturnType<typeof useTests>;

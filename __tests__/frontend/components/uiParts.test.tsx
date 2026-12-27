@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import React, { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Fold, ItemRow, LongList, MoreMenu, RowName, Section, TabbedContent } from '@/frontend/components/ui';
+import UsedByList from '@/frontend/components/shared/UsedByList';
 
 it('ItemRow gives a name two lines at most', () => {
   render(<><ItemRow primary="A long name" /><ItemRow primary={<RowName isStarred>Another one</RowName>} /></>);
@@ -22,6 +23,31 @@ it('TabbedContent names its panel after the chosen tab and changes it with a cli
   render(<Example />);
   fireEvent.click(within(screen.getByRole('tablist', { name: 'Parts' })).getByRole('tab', { name: 'Two' }));
   expect(screen.getByRole('tabpanel', { name: 'Two' })).toHaveTextContent('Content of two');
+});
+
+it('TabbedContent uses one choice field instead of wrapped rows on a phone', () => {
+  const before = window.matchMedia;
+  window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+    matches: query.includes('max-width'),
+    media: query,
+    onchange: null,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+    addListener: jest.fn(),
+    removeListener: jest.fn(),
+    dispatchEvent: jest.fn(),
+  }));
+  try {
+    render(
+      <TabbedContent label="Parts" tabs={[{ key: 'one', label: 'One' }, { key: 'two', label: 'Two' }]} selected="one" onSelect={jest.fn()}>
+        Content
+      </TabbedContent>,
+    );
+    expect(screen.getByRole('combobox', { name: 'Parts' })).toHaveTextContent('One');
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  } finally {
+    window.matchMedia = before;
+  }
 });
 
 it('MoreMenu closes after a choice and is not there without one', async () => {
@@ -54,6 +80,14 @@ it('Fold shows its content only when opened', () => {
   fireEvent.click(screen.getByRole('button', { name: 'More options' }));
   expect(screen.getByText('Hidden words')).toBeVisible();
   expect(screen.getByRole('button', { name: 'More options' })).toHaveAttribute('aria-expanded', 'true');
+});
+
+it('Used by is the same section of rows everywhere and says nothing when there are no rows', () => {
+  const { rerender } = render(<UsedByList title="Used by" refs={[{ kind: 'flow', id: 'one', name: 'Mail agent' }]} />);
+  expect(screen.getByRole('heading', { level: 2, name: 'Used by' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Mail agent' })).toHaveAttribute('href');
+  rerender(<UsedByList title="Used by" unused="Nothing else uses it" refs={[]} />);
+  expect(screen.queryByText('Nothing else uses it')).not.toBeInTheDocument();
 });
 
 it('Section is a named part an address can lead to', () => {

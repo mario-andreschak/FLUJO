@@ -2,9 +2,9 @@
 
 import { useId, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Alert, Box, Button, Link as TextLink, Stack, Switch, Typography } from '@mui/material';
+import { Alert, Box, FormControlLabel, Link as TextLink, Stack, Switch, Typography } from '@mui/material';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
-import { ItemRow, MainButton, QuietButton, Section } from '@/frontend/components/ui';
+import { DetailsHead, ItemRow, MainButton, QuietButton, SecondButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { sentence, whenText, type Fix } from '@/frontend/utils/automationText';
@@ -80,26 +80,24 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
 
   return (
     <Stack component="section" aria-labelledby={titleId} spacing={2.5} sx={{ minWidth: 0, pb: 4 }}>
-      <div>
-        <Typography id={titleId} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{execution.name}</Typography>
-        <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{whenText(execution.trigger, i18n, names)}</Typography>
-      </div>
-      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+      <DetailsHead
+        id={titleId}
+        name={execution.name}
+        about={<StateText shown={{ ...shown, last: undefined }} />}
+        menu={menu}
+        switcher={(
+          <FormControlLabel
+            label={t('automations.page.switch')}
+            control={<Switch checked={execution.enabled} onChange={event => onSwitch(event.target.checked)} />}
+          />
+        )}
+      >
         <MainButton onClick={() => void run()}>{t('automations.page.runNow')}</MainButton>
-        {!isLookOnly && <Button variant="outlined" color="inherit" onClick={onEdit}>{t('automations.page.edit')}</Button>}
-        {menu}
-        <Switch
-          checked={execution.enabled}
-          onChange={event => onSwitch(event.target.checked)}
-          slotProps={{ input: { 'aria-label': t('automations.page.switch') } }}
-          sx={{ ml: 'auto' }}
-        />
-      </Stack>
+        {!isLookOnly && <SecondButton onClick={onEdit}>{t('automations.page.edit')}</SecondButton>}
+      </DetailsHead>
+      <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{whenText(execution.trigger, i18n, names)}</Typography>
       <Box aria-live="polite">
-        <Stack direction="row" useFlexGap spacing={0.5} sx={{ alignItems: 'center' }}>
-          <StateText shown={{ ...shown, last: undefined }} />
-          <NextStart execution={execution} start={nextRun} text={t('automations.pause.button')} onPause={onPause} />
-        </Stack>
+        <NextStart execution={execution} start={nextRun} text={t('automations.pause.button')} onPause={onPause} />
         {!!waitingStarts && <QuietButton changes size="small" onClick={onClearStarts}>{tp('automations.page.clearStarts', waitingStarts)}</QuietButton>}
         {missing && !missing.goesOnWith && <BringItBack gone={missing} onBack={onRan} />}
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}

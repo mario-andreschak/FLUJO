@@ -234,7 +234,7 @@ export function ChatPage() {
     [open, followUp],
   );
   return (
-    <div className={styles.page} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
+    <div className={styles.page} data-new={chatId === undefined || undefined} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
       <ChatWithDetails chatId={chatHere} startsAt={partOf(details)} renderTalk={renderTalk} openSetup={openSetup} followUp={followUp}>
         {isElsewhere
           ? <ChatElsewhere key={chatId} chatId={chatId} />

@@ -7,6 +7,7 @@ import { createAppTheme } from '@/frontend/utils/muiTheme';
 import {
   ButtonRow,
   CutText,
+  DetailsHead,
   EmptyState,
   Field,
   Fold,
@@ -15,8 +16,10 @@ import {
   LongList,
   MainButton,
   PageHead,
+  PageLayout,
   Question,
   QuietButton,
+  SecondButton,
   SettingRow,
   Sheet,
   StatusLabel,
@@ -54,6 +57,16 @@ describe('the theme', () => {
   });
 });
 
+describe('PageLayout', () => {
+  it('keeps the page title in the shared frame and limits only what comes below it', () => {
+    renderUi(<PageLayout title="Help" width={760}><div data-testid="page-body">Answers</div></PageLayout>);
+    const layout = screen.getByRole('heading', { level: 1, name: 'Help' }).closest('[data-page-layout]');
+    expect(layout).not.toBeNull();
+    expect(screen.getByTestId('page-body').closest('[data-page-content]')).toHaveAttribute('data-page-width', '760');
+    expect(screen.getByTestId('page-body').closest('[data-page-content]')).not.toContainElement(screen.getByRole('heading', { name: 'Help' }));
+  });
+});
+
 describe('PageHead', () => {
   it('renders one page heading, with the way back and the state beside it, and an action', () => {
     renderUi(
@@ -68,6 +81,26 @@ describe('PageHead', () => {
     expect(heading).not.toContainElement(screen.getByRole('button', { name: 'Back to apps' }));
     expect(heading).not.toContainElement(screen.getByText('Draft'));
     expect(screen.getByRole('button', { name: 'Connect an app' })).toBeInTheDocument();
+  });
+});
+
+describe('DetailsHead', () => {
+  it('keeps the state and actions in the same order for every kind of item', () => {
+    renderUi(
+      <DetailsHead
+        id="calendar"
+        name="Calendar"
+        about="Ready"
+        menu={<button>More</button>}
+        switcher={<label>Agents may use it <input type="checkbox" /></label>}
+      >
+        <MainButton>Open</MainButton>
+        <SecondButton>Edit</SecondButton>
+      </DetailsHead>,
+    );
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass('MuiButton-outlined');
+    const words = screen.getByText('Calendar').closest('div')?.parentElement?.textContent ?? '';
+    expect(['Calendar', 'Ready', 'Open', 'Edit', 'More', 'Agents may use it'].map(word => words.indexOf(word))).toEqual([0, 8, 13, 17, 21, 25]);
   });
 });
 
@@ -92,12 +125,14 @@ describe('ListAndDetails', () => {
   function Example() {
     const [open, setOpen] = React.useState(false);
     return (
-      <ListAndDetails
-        list={<><button>First</button><button onClick={() => setOpen(true)}>Second</button></>}
-        details={<div>Details</div>}
-        detailsOpen={open}
-        onBack={() => setOpen(false)}
-      />
+      <PageLayout title="Agents">
+        <ListAndDetails
+          list={<><button>First</button><button onClick={() => setOpen(true)}>Second</button></>}
+          details={<><DetailsHead id="second-title" name="Second" /><div>Details</div></>}
+          detailsOpen={open}
+          onBack={() => setOpen(false)}
+        />
+      </PageLayout>
     );
   }
 
@@ -108,6 +143,8 @@ describe('ListAndDetails', () => {
     fireEvent.click(row);
     expect(screen.getByText('Details').closest('[tabindex="-1"]')).toHaveFocus();
     expect(row).not.toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Second' }).closest('[data-details-title]')).toContainElement(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('Details').closest('[data-details-open]')).toHaveAttribute('data-details-open', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(row).toHaveFocus();
@@ -143,6 +180,13 @@ describe('ItemRow', () => {
     expect(row).toHaveAttribute('aria-current', 'true');
     fireEvent.click(row);
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps room for secondary facts that are still being read', () => {
+    const { rerender } = renderUi(<ItemRow roomy primary="Calendar" secondaryLines={2} />);
+    expect(screen.getByText('Calendar').closest('[data-row-text]')?.querySelector('[data-row-secondary]')).toHaveStyle({ minHeight: '2.86em' });
+    rerender(<ThemeProvider theme={createAppTheme('light')}><ItemRow roomy primary="Calendar" secondary="Used by five agents" secondaryLines={2} /></ThemeProvider>);
+    expect(screen.getByText('Used by five agents')).toHaveAttribute('data-row-secondary');
   });
 
   it('keeps a menu button of its own beside the clickable part', () => {

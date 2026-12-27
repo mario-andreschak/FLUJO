@@ -1,9 +1,9 @@
 .title {
   flex: none;
-  margin: 24px auto 22px;
+  margin: 20px auto 14px;
   padding: 0 24px;
   color: var(--text);
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 620;
   letter-spacing: -0.02em;
   line-height: 1.25;
@@ -40,11 +40,6 @@
   width: 100%;
 }
 
-[data-full] > .title {
-  margin: 20px auto 14px;
-  font-size: 22px;
-}
-
 .since.since {
   align-self: flex-start;
   max-width: 100%;
@@ -54,15 +49,11 @@
 
 .goesOn {
   width: 100%;
-  margin-top: 28px;
+  margin-top: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
   container: goes-on / inline-size;
-}
-
-[data-full] .goesOn {
-  margin-top: 0;
 }
 
 .goesOn > a {
@@ -74,7 +65,7 @@
   justify-content: flex-start;
 }
 
-[data-full] .goesOn section[data-asks] {
+.goesOn section[data-asks] {
   padding-block: 10px;
 }
 

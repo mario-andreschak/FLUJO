@@ -1,13 +1,13 @@
 'use client';
 
 import { useId, type ReactNode } from 'react';
-import { Box, Stack, Typography } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
 import { relativeTime } from '@/frontend/components/Fleet/fleetText';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import { Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
 import { GoneLine } from '@/frontend/components/trash/Gone';
-import { Fold, ItemRow, LongList, MainButton, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
+import { DetailsHead, Fold, ItemRow, LongList, MainButton, QuietButton, SecondButton, Section, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
@@ -61,24 +61,17 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
 
   return (
     <Stack component="section" aria-labelledby={titleId} spacing={3} sx={{ minWidth: 0, pb: 4 }}>
-      <Stack spacing={1.5}>
-        <div>
-          <Typography id={titleId} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{row.name}</Typography>
-          {row.description && <Typography color="textSecondary" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{row.description}</Typography>}
-          {row.needsAi && (
-            <Stack sx={{ alignItems: 'flex-start' }}>
-              <StatusLabel state="needs-you" label={t('agents.needsAi')} />
-              <QuietButton changes onClick={onEdit}>{t('agentEdit.model.choose')}</QuietButton>
-            </Stack>
-          )}
-          {row.missingApps.map(app => <GoneLine key={app.id} gone={app} goesOn={t('gone.goesOn.agentWithout')} onChoose={onEdit} />)}
-        </div>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-          <MainButton onClick={onChat}>{t('agents.chat')}</MainButton>
-          <QuietButton data-tour="agent-edit" onClick={onEdit}>{t('agents.edit')}</QuietButton>
-          {menu}
-        </Box>
-      </Stack>
+      <DetailsHead id={titleId} name={row.name} about={row.description} menu={menu}>
+        <MainButton onClick={onChat}>{t('agents.chat')}</MainButton>
+        <SecondButton data-tour="agent-edit" onClick={onEdit}>{t('agents.edit')}</SecondButton>
+      </DetailsHead>
+      {row.needsAi && (
+        <Stack sx={{ alignItems: 'flex-start' }}>
+          <StatusLabel state="needs-you" label={t('agents.needsAi')} />
+          <QuietButton changes onClick={onEdit}>{t('agentEdit.model.choose')}</QuietButton>
+        </Stack>
+      )}
+      {row.missingApps.map(app => <GoneLine key={app.id} gone={app} goesOn={t('gone.goesOn.agentWithout')} onChoose={onEdit} />)}
       <Loaded from={use} failed={t('agents.useNotRead')}>
         {({ hasOutsidePrograms, chats, ...used }) => (
           <>

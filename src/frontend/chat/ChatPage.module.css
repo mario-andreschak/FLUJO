@@ -3,6 +3,11 @@
   height: calc(var(--page-height) - var(--keyboard-height, 0px));
 }
 
+.page[data-new] {
+  height: auto;
+  min-height: calc(var(--page-height) - var(--keyboard-height, 0px));
+}
+
 .chat {
   position: relative;
   display: flex;
@@ -11,8 +16,10 @@
   flex-direction: column;
 }
 
-.chat[data-new] {
-  overflow-y: auto;
+.page[data-new] .chat[data-new] {
+  height: auto;
+  min-height: calc(var(--page-height) - var(--keyboard-height, 0px));
+  overflow-y: visible;
 }
 
 /* The way to the whole setup stays where it is while the choices scroll. */
@@ -32,11 +39,6 @@
 .chat[data-new]::before {
   flex: 0 0 20dvh;
   content: '';
-}
-
-/* What waits for the person needs that room. */
-.chat[data-full]::before {
-  flex-basis: 0;
 }
 
 .chat[data-new] > * {
@@ -150,6 +152,11 @@
   min-height: 0;
   flex: 1;
   overflow-y: auto;
+}
+
+.page[data-new] .cards {
+  flex: none;
+  overflow-y: visible;
 }
 
 .cards > div {
