@@ -10,6 +10,26 @@ jest.mock('flujo-factory/team', () => ({}), { virtual: true });
 jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
 const continueHumanTask = jest.fn(async () => ({ status: 'continued' }));
 jest.mock('@/backend/services/humanTasks/continueHumanTask', () => ({ continueHumanTask: (...args: unknown[]) => continueHumanTask(...args as []) }));
+const mockLearnRunOwner = jest.fn();
+const mockIsEncryptionLocked = jest.fn();
+const mockStartChatDelivery = jest.fn();
+const mockOpenConversationIndex = jest.fn();
+jest.mock('@/backend/execution/flow/runOwner', () => ({
+  ...jest.requireActual('@/backend/execution/flow/runOwner'),
+  learnRunOwner: (...args: unknown[]) => mockLearnRunOwner(...args),
+}));
+jest.mock('@/utils/encryption/secure', () => ({
+  ...jest.requireActual('@/utils/encryption/secure'),
+  isEncryptionLocked: (...args: unknown[]) => mockIsEncryptionLocked(...args),
+}));
+jest.mock('@/backend/execution/flow/chatDelivery', () => ({
+  ...jest.requireActual('@/backend/execution/flow/chatDelivery'),
+  startChatDelivery: (...args: unknown[]) => mockStartChatDelivery(...args),
+}));
+jest.mock('@/backend/execution/flow/conversationIndex', () => ({
+  ...jest.requireActual('@/backend/execution/flow/conversationIndex'),
+  openConversationIndex: (...args: unknown[]) => mockOpenConversationIndex(...args),
+}));
 
 import { resumeInterruptedWorkflowRuns } from '@/backend/execution/flow/ultracode/workflowEngine';
 import { saveWorkflowRun, type WorkflowRunRecord } from '@/backend/execution/flow/ultracode/workflowRunLog';
@@ -25,6 +45,7 @@ import { putHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex'
 import { sweepHumanTasks } from '@/backend/services/humanTasks/humanTaskSweep';
 import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { expireMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
+import { goOnAfterRestart } from '@/backend/services/pendingInputs/goOnAfterRestart';
 import { sweepUltrateamRuntime } from '@/backend/services/ultrateam';
 import { createUltrateamRecord, type UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 import { createPersonaFromRole } from '../../enduringAgents/fixtures/personaFactory';
@@ -104,6 +125,27 @@ it('reads nothing once it knows that all saved work is finished', async () => {
   }, { waitingFor: 'the one look for meetings without a chat' });
   await sweepAll();
   expect(calls).toEqual([]);
+});
+
+it('looks through a large finished chat index in short turns', async () => {
+  let clock = performance.now();
+  jest.spyOn(performance, 'now').mockImplementation(() => clock);
+  mockLearnRunOwner.mockResolvedValue(undefined);
+  mockIsEncryptionLocked.mockResolvedValue(false);
+  mockStartChatDelivery.mockResolvedValue(undefined);
+  const rows = new Map(Array.from({ length: 5_000 }, (_item, index) => {
+    const id = `finished-${index}`;
+    return [id, { id, title: id, status: 'completed', createdAt: index, updatedAt: index }];
+  }));
+  mockOpenConversationIndex.mockResolvedValue({
+    ids: () => rows.keys(),
+    get: (id: string) => { clock += 0.02; return rows.get(id); },
+  } as never);
+  let yielded = false;
+  const observer = setImmediate(() => { yielded = true; });
+  await goOnAfterRestart({ full: false });
+  clearImmediate(observer);
+  expect(yielded).toBe(true);
 });
 
 it('still finds a step whose time is up', async () => {
