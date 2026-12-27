@@ -8,8 +8,11 @@ import path from 'node:path';
 
 jest.mock('flujo-factory/team', () => ({}), { virtual: true });
 jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
-const continueHumanTask = jest.fn(async () => ({ status: 'continued' }));
-jest.mock('@/backend/services/humanTasks/continueHumanTask', () => ({ continueHumanTask: (...args: unknown[]) => continueHumanTask(...args as []) }));
+type ContinueHumanTask = typeof import('@/backend/services/humanTasks/continueHumanTask')['continueHumanTask'];
+const continueHumanTask = jest.fn<ReturnType<ContinueHumanTask>, Parameters<ContinueHumanTask>>(async () => ({ status: 'continued' }));
+jest.mock('@/backend/services/humanTasks/continueHumanTask', () => ({
+  continueHumanTask: (...args: Parameters<ContinueHumanTask>) => continueHumanTask(...args),
+}));
 
 import { resumeInterruptedWorkflowRuns } from '@/backend/execution/flow/ultracode/workflowEngine';
 import { saveWorkflowRun, type WorkflowRunRecord } from '@/backend/execution/flow/ultracode/workflowRunLog';

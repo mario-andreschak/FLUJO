@@ -37,10 +37,9 @@ async function recoverMissingEntries(entries: readonly HumanTaskIndexEntry[]): P
       log.warn('Could not check a chat for a missing Human step list entry', { conversationId, error });
       continue;
     }
-    const requestId = state?.humanTask?.requestId;
-    if (!requestId || known.has(requestId)) continue;
+    if (!state?.humanTask || known.has(state.humanTask.requestId)) continue;
     await recordWaitingHumanTask(state, conversationId, state.pendingToolCalls?.map(({ id }) => id) ?? []);
-    known.add(requestId);
+    known.add(state.humanTask.requestId);
   }
 }
 
