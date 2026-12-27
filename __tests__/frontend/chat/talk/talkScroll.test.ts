@@ -122,7 +122,7 @@ describe('a question', () => {
       anchorOffset: 0,
       focusNode: question,
       focusOffset: 1,
-    } as Selection : null);
+    } as unknown as Selection : null);
     document.dispatchEvent(new Event('selectionchange'));
     scroller.scrollTop = 1_200;
     scroller.dispatchEvent(new Event('scroll'));
