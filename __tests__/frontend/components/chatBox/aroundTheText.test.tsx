@@ -194,20 +194,25 @@ describe('who answers in a new chat', () => {
     expect(await answers('Claude')).toBeInTheDocument();
   });
 
-  it('somebody who may only look now asks for nothing they would be refused, also with choices from before', async () => {
-    const device = new StandInDevice();
-    const { store, unmount } = await openBox({ device });
-    act(() => store.changeDraft('new', { setup: { answerer: agent } }));
-    expect(await answers('Sales agent')).toBeInTheDocument();
-    unmount();
+  describe('for somebody who may only look now', () => {
     const before = knownWorkspaces.get();
-    act(() => knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may: ['read'] }]));
-    const asked: Parameters<typeof answerRequests>[0] = [];
-    answerRequests(asked);
-    await openBox({ device });
-    expect(await answers('Sales agent')).toBeInTheDocument();
-    expect(asked).toEqual([]);
-    act(() => knownWorkspaces.set(before));
+    afterEach(() => act(() => knownWorkspaces.set(before)));
+
+    it('nothing is asked that would be refused, also with a choice from before', async () => {
+      const device = new StandInDevice();
+      const { store, unmount } = await openBox({ device });
+      act(() => store.changeDraft('new', { setup: { answerer: agent } }));
+      expect(await answers('Sales agent')).toBeInTheDocument();
+      unmount();
+      act(() => knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may: ['read'] }]));
+      const asked: Parameters<typeof answerRequests>[0] = [];
+      answerRequests(asked);
+      const later = await openBox({ device });
+      await waitFor(() => expect(later.store.getState().drafts.get('new')?.setup).toMatchObject({ answerer: agent }));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/v1/chat/new-chat'));
+      await act(async () => {});
+      expect(asked).toEqual([]);
+    });
   });
 
   it.each([
