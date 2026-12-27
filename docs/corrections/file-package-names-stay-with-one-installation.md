@@ -1,12 +1,12 @@
-# A file package keeps one final name for its whole installation
+# A package from a file looks at its name again when it is its turn
 
-Two different package files with the same given name must never update one
-another. A file installation reserves its final name before entering the
-package turn. After it acquires that turn it checks the name again, because
-another FLUJO may have completed an installation while this one waited. It
-moves to the next numbered name before changing any entity.
+Two different files whose packages have the same name were installed at once.
+Both found the name free, and the second took the place of the first.
+
+A package from a file waits for the turn of its name and then looks whether the
+name is still free. If another one got it meanwhile, this one takes the next
+number and waits for the turn of that name.
 
 Enforced by:
-- `withReservedFilePackageName` in `src/backend/services/packages/packageFromFile.ts`
 - `installFilePackage` in `src/backend/services/packages/installPackage.ts`
 - `__tests__/packages/installPackage.test.ts`

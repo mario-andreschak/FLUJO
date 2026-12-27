@@ -52,7 +52,6 @@ import { createLogger } from '@/utils/logger';
 import { MCP_APPS_EXTENSION_ID } from '@/backend/services/mcp/appsProtocol';
 import { untilAnswered } from '@/backend/services/mcp/answerEnd';
 import { holdServers } from '@/backend/services/mcp/mcpLeasePool';
-import { runWithRuntimeAdmission } from '@/backend/services/mcp/lifecycleCoordinator';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 
@@ -153,9 +152,7 @@ async function handle(request: Request, serverName: string): Promise<Response> {
   }
 
   // A connected client's request keeps the server from closing for being idle.
-  const release = await holdServers([serverName], 'mcp-proxy', request.signal);
-  return runWithRuntimeAdmission([serverName], () =>
-    untilAnswered(() => forward(request, serverName), release));
+  return untilAnswered(() => forward(request, serverName), holdServers([serverName], 'mcp-proxy'));
 }
 
 async function forward(request: Request, serverName: string): Promise<Response> {

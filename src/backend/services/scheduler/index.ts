@@ -496,7 +496,6 @@ export class SchedulerService {
   private pausedCache = false;
   private started = false;
   private isResting = false;
-  private restingAppTriggers = new Map<string, number>();
   /** False until the triggers were armed for the first time. */
   private hasArmed = false;
   /** What was switched on at the last look. One that is not among them starts from now on and has missed nothing. */
@@ -541,33 +540,6 @@ export class SchedulerService {
   async rest(isResting: boolean): Promise<void> {
     this.isResting = isResting;
     if (this.started) await this.reconcile();
-  }
-
-  /** Let an App replace its runtime without a persistent event trigger keeping the old connection alive. */
-  async restEventTriggersForApps(serverNames: Iterable<string>): Promise<() => Promise<void>> {
-    const names = [...new Set(serverNames)];
-    for (const name of names) this.restingAppTriggers.set(name, (this.restingAppTriggers.get(name) ?? 0) + 1);
-    const releaseNames = () => {
-      for (const name of names) {
-        const rests = this.restingAppTriggers.get(name) ?? 0;
-        if (rests <= 1) this.restingAppTriggers.delete(name);
-        else this.restingAppTriggers.set(name, rests - 1);
-      }
-    };
-    try {
-      await this.reconcile();
-    } catch (error) {
-      releaseNames();
-      await this.reconcile().catch(() => undefined);
-      throw error;
-    }
-    let released = false;
-    return async () => {
-      if (released) return;
-      released = true;
-      releaseNames();
-      await this.reconcile();
-    };
   }
 
   /** Idempotent process-startup entry point (called from backend/init.ts). */
@@ -681,11 +653,8 @@ export class SchedulerService {
     }
     const restingAgents = await agentsInTrash(file.executions);
     const rests = ({ personaId }: PlannedExecution) => !!personaId && restingAgents.has(personaId);
-    const restsForApp = ({ trigger }: PlannedExecution) => trigger.type === 'mcp-event'
-      && this.restingAppTriggers.has(trigger.serverName);
     const configurations = new Map(file.executions
       .filter(execution => !file.paused && isSwitchedOn(execution) && !rests(execution)
-        && !restsForApp(execution)
         && !execution.personaRetired && !execution.personaArchived
         && !isIncompletePersonaControlledExecution(execution)
         && (!isWorkerMode() || this.workerRecoveryStatuses.get(execution.id)?.eligible === true))
@@ -706,10 +675,9 @@ export class SchedulerService {
     }
     void this.endWhatOnlyWaits(startsByHand).catch(error => log.warn('Could not end the runs that only wait for their next try', error));
     for (const [id, trigger] of this.armed) {
-      const restsForChangingApp = file.executions.some(execution => execution.id === id && restsForApp(execution));
-      if (!restsForChangingApp && configurations.get(id) === this.armedConfigurations.get(id)) continue;
+      if (configurations.get(id) === this.armedConfigurations.get(id)) continue;
       try {
-        if (!restsForChangingApp && trigger.retire && this.isRetiredTrigger(id, file)) trigger.retire();
+        if (trigger.retire && this.isRetiredTrigger(id, file)) trigger.retire();
         else trigger.dispose();
       } catch (error) {
         log.warn(`Failed to dispose trigger for ${id}:`, error);
@@ -724,7 +692,7 @@ export class SchedulerService {
     const arming: Promise<void>[] = [];
     for (const execution of file.executions) {
       if (isWorkerMode() && !this.workerRecoveryStatuses.get(execution.id)?.eligible) continue;
-      if (!isSwitchedOn(execution) || execution.personaRetired || execution.personaArchived || rests(execution) || restsForApp(execution)) {
+      if (!isSwitchedOn(execution) || execution.personaRetired || execution.personaArchived || rests(execution)) {
         continue;
       }
       if (isIncompletePersonaControlledExecution(execution)) {

@@ -5,9 +5,8 @@ import { mcpService } from '@/backend/services/mcp';
 import { agentAsNow, currentAppNames } from '@/backend/services/mcp/appNames';
 import { modelService } from '@/backend/services/model';
 import type { DeletedModel } from '@/backend/services/model/catalogAdmission';
-import { restoreInstalledPackage, restoreInstalledPackageInTurn, type DeletedPackage } from '@/backend/services/packages/installPackage';
+import { restoreInstalledPackage, type DeletedPackage } from '@/backend/services/packages/installPackage';
 import { withPackageOperation } from '@/backend/services/packages/packageOperations';
-import { packageWasInstalledAgain } from '@/backend/services/packages/packageFromFile';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import type { ClearedStarts } from '@/backend/services/scheduler/startLine';
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
@@ -49,16 +48,18 @@ async function restorePersona(persona: Persona, deletedAt: number): Promise<void
   for (const [before, now] of await currentAppNames(apps, deletedAt)) await releasePersonaApp(persona.id, before, { replaceWith: now });
 }
 
-async function restoreDeletedEntityInTurn(
-  id: string,
-  { packageTurn = false, skipPackage = false } = {},
-): Promise<TrashEntry | null> {
+/** Brings a deleted thing back through the service that owns it. All of a package comes back in one turn. */
+export async function restoreDeletedEntity(id: string): Promise<TrashEntry | null> {
+  const item = await loadTrashItem<DeletedPackage>(id);
+  return item?.kind === 'package' ? withPackageOperation(item.payload.packageName, () => bringBack(id)) : bringBack(id);
+}
+
+function bringBack(id: string): Promise<TrashEntry | null> {
   const shared = async (kind: SharedItemKind, restored: Promise<string>) => {
     const itemId = await restored;
     await noteRestored(kind, itemId).catch(error => log.warn(`Could not note that ${kind} ${itemId} was restored`, error));
   };
   return restoreTrashItem<unknown>(id, async (payload, entry) => {
-    if (skipPackage) return;
     const { kind, deletedAt } = entry;
     if (kind === 'automation') return getSchedulerService().restore(payload as PlannedExecution, deletedAt);
     if (kind === 'automation-starts') return getSchedulerService().restoreStarts(payload as ClearedStarts);
@@ -72,20 +73,7 @@ async function restoreDeletedEntityInTurn(
     if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel));
     if (kind === 'harness-run') return restoreHarnessRun(payload as HarnessRun);
     if (kind === 'outside-agent') return restoreA2APeer(payload as StoredA2APeerRecord);
-    if (kind === 'package') return packageTurn
-      ? restoreInstalledPackageInTurn(payload as DeletedPackage)
-      : restoreInstalledPackage(payload as DeletedPackage);
+    if (kind === 'package') return restoreInstalledPackage(payload as DeletedPackage);
     throw new Error(`FLUJO cannot restore "${kind}"`);
-  });
-}
-
-/** Brings a deleted thing back through the service that owns it. */
-export async function restoreDeletedEntity(id: string): Promise<TrashEntry | null> {
-  const root = await loadTrashItem<unknown>(id);
-  if (root?.kind !== 'package') return restoreDeletedEntityInTurn(id);
-  const record = root.payload as DeletedPackage;
-  return withPackageOperation(record.packageName, async () => {
-    const skipPackage = await packageWasInstalledAgain(record);
-    return restoreDeletedEntityInTurn(id, { packageTurn: true, skipPackage });
   });
 }

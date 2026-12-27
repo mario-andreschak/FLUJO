@@ -64,7 +64,7 @@ describe('restarting the bundled FLUJO server before its access ends', () => {
     mockEndsWithin.mockReturnValue(true);
     const old = {} as Client;
     const { backend, fresh } = backendWith(old);
-    const release = await holdServers(['flujo'], 'mcp-proxy');
+    const release = holdServers(['flujo'], 'mcp-proxy');
     const acquired = await acquireLease(backend, 'flujo');
     expect(backend.disconnectServer).toHaveBeenCalledWith('flujo');
     expect(acquired.lease?.client).toBe(fresh);

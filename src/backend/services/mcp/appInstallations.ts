@@ -5,7 +5,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import { goesOnLater, LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
-import { getSchedulerService } from '@/backend/services/scheduler';
 import { uploadPath } from '@/backend/services/uploads';
 import type { MCPServerConfig, MCPServerSource, MCPStdioConfig } from '@/shared/types/mcp';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
@@ -30,7 +29,8 @@ import { appCalled } from './appNames';
 import { bootConcurrency } from './connectionScheduling';
 import { assertRepoHostInstallationAllowed, runInstallerCommand } from './installerCommand';
 import { isInside } from './internal/confinement';
-import { beginRuntimeDrain, peekRuntime, runWithRuntimeAdmission, waitUntilUnused } from './lifecycleCoordinator';
+import { peekRuntime } from './lifecycleCoordinator';
+import { isAtWork } from './serverBusy';
 import { APP_CHANGED } from './unfinishedStart';
 import { unpackMcpbArchive } from './mcpb/archive';
 import { mcpbRoot, moveDir, pathExists, removeTree } from './mcpb/files';
@@ -40,12 +40,15 @@ import { letAppsRest } from './restingApps';
 
 const log = createLogger('backend/services/mcp/appInstallations');
 const LOOK_AGAIN_MS = 1000;
+const LOOK_FOR_CALLS_MS = 100;
 
 interface Installation extends AppInstallation, LastingJob {
   /** The folder of the app, as its settings name it. All apps in it are updated and installed together. */
   folder: string;
   /** Another folder it moves to, because this one belongs to another app. */
   movesTo?: string;
+  /** Calls that still run are interrupted. */
+  doesNotWait?: boolean;
   /** Where the app comes from. */
   repository?: { url: string; branch?: string; subfolder: string };
   /** What the app starts with once the files of its bundle are there. The bundle lies in the folder of the job. */
@@ -256,62 +259,27 @@ async function moveNewApps(job: Installation, folder: string): Promise<void> {
   nowIn(job, folder);
 }
 
-interface RuntimeDrains {
-  names: string[];
-  release: () => Promise<void>;
-}
-
-async function untilNoneRuns(
-  area: string,
-  signal: AbortSignal,
-  onDraining: () => Promise<void>,
-): Promise<RuntimeDrains> {
-  const drains = new Map<string, () => void>();
-  const restedApps = new Set<string>();
-  const resumeTriggers: Array<() => Promise<void>> = [];
-  let released = false;
-  const release = async () => {
-    if (released) return;
-    released = true;
-    for (const end of drains.values()) end();
-    drains.clear();
-    await Promise.all(resumeTriggers.splice(0).map(resume => resume()));
-  };
-  let handedOff = false;
-  let announced = false;
-  try {
-    for (;;) {
-      const apps = await appsInside(area);
-      signal.throwIfAborted();
-      const newlyResting = apps.map(({ name }) => name).filter(name => !restedApps.has(name));
-      if (newlyResting.length > 0) {
-        resumeTriggers.push(await getSchedulerService().restEventTriggersForApps(newlyResting));
-        for (const name of newlyResting) restedApps.add(name);
-      }
-      for (const { name } of apps) {
-        if (!drains.has(name)) drains.set(name, beginRuntimeDrain(name));
-      }
-      if (!announced) {
-        announced = true;
-        await onDraining();
-      }
-      const running = apps.filter(({ name }) => {
-        const runtime = peekRuntime(name);
-        return mcpService.getClient(name) || runtime?.connectPromise || runtime?.teardownPromise;
-      });
-      if (!running.length) {
-        handedOff = true;
-        return { names: [...drains.keys()], release };
-      }
-      const ended = await Promise.all(running.map(async ({ name }) => {
-        while (!await waitUntilUnused(name, LOOK_AGAIN_MS, { includeHolds: true })) signal.throwIfAborted();
-        peekRuntime(name)?.endConnect?.abort(APP_CHANGED);
-        return mcpService.disconnectServer(name);
-      }));
-      if (ended.some(({ success }) => !success)) await delay(LOOK_AGAIN_MS, undefined, { signal });
+/** The old version ends its calls first, unless a person does not want to wait for them. */
+async function untilNoneRuns(job: Installation, area: string, signal: AbortSignal, tell: (isInUse: boolean) => Promise<void>): Promise<void> {
+  const isInUse = ({ name }: LocalApp) => !job.doesNotWait && isAtWork(name);
+  for (;;) {
+    const running = (await appsInside(area)).filter(({ name }) => {
+      const runtime = peekRuntime(name);
+      return mcpService.getClient(name) || runtime?.connectPromise || runtime?.teardownPromise;
+    });
+    signal.throwIfAborted();
+    if (!running.length) return;
+    const since = Date.now();
+    while (running.some(isInUse)) {
+      await delay(LOOK_FOR_CALLS_MS, undefined, { signal });
+      if (!job.isInUse && Date.now() - since >= LOOK_AGAIN_MS) await tell(true);
     }
-  } finally {
-    if (!handedOff) await release();
+    if (job.isInUse) await tell(false);
+    const ended = await Promise.all(running.map(app => {
+      peekRuntime(app.name)?.endConnect?.abort(APP_CHANGED);
+      return mcpService.disconnectServer(app.name, { onlyIf: () => !isInUse(app) });
+    }));
+    if (ended.some(({ success }) => !success)) await delay(LOOK_AGAIN_MS, undefined, { signal });
   }
 }
 
@@ -350,16 +318,7 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
   let letGo = () => {};
   const rest = (area: string) => { letGo(); letGo = letAppsRest(area); };
   if (job.changing) rest(job.changing);
-  const drainingApps = new Set<string>();
-  let endDrains = async () => {};
-  const keepDraining = ({ names, release }: RuntimeDrains) => {
-    for (const name of names) drainingApps.add(name);
-    const before = endDrains;
-    endDrains = async () => { await release(); await before(); };
-  };
-  try {
-    return await (async () => {
-      let saving = Promise.resolve();
+  let saving = Promise.resolve();
   const report = (update: Partial<Installation>) => {
     Object.assign(job, update);
     saving = saving.catch(() => undefined).then(() => jobs.save(job));
@@ -377,7 +336,7 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
 
   try {
     try {
-      job.state = 'waiting';
+      Object.assign(job, { state: 'waiting', isInUse: undefined });
       tellChange('connections');
       if (job.command) await endLeftOverProgram(job.command);
       const isHalfway = !job.ending && job.changing && (job.step === 'download' || !await pathExists(job.changing));
@@ -394,10 +353,9 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
         await inTurn(area, async () => {
           signal.throwIfAborted();
           if (job.step !== 'start') {
-            keepDraining(await untilNoneRuns(area, signal, async () => {
-              rest(area);
-              await report({ changing: area });
-            }));
+            await report({ changing: area });
+            rest(area);
+            await untilNoneRuns(job, area, signal, isInUse => report({ isInUse: isInUse || undefined, state: isInUse ? 'waiting' : 'running' }));
           }
           if (job.step === 'download' && job.bundle) await useBundle(job, job.bundle);
           else if (job.step === 'download') {
@@ -447,32 +405,19 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
     stopLooking();
     output.end();
     letGo();
-    letGo = () => {};
   }
 
   if (job.isAsBrought && job.changing && !goesOnLater(signal)) {
     await rememberAsBrought(job.changing).catch(error => log.warn('The files of an app stay when it is deleted', { folder: job.folder, error }));
   }
-  const startArea = job.changing ?? await placeOfFolder(job.folder);
-  const isOn = await runWithRuntimeAdmission(drainingApps, () => startApps(startArea));
+  const isOn = await startApps(job.changing ?? await placeOfFolder(job.folder));
   if (goesOnLater(signal)) return;
-  if (job.before) {
-    await runWithRuntimeAdmission(drainingApps, () => startApps(job.before!));
-    await removeOldMcpbVersion(job.before);
-  }
+  if (job.before) await startApps(job.before).then(() => removeOldMcpbVersion(job.before!));
   const isInstalled = isInstalling(job);
   if (!isInstalled && isOn && job.kind === 'install' && !job.isNew) job.needsInstall = undefined;
   const isWorthTelling = job.state === 'failed' || job.needsInstall || (job.keptAs && (await appsOf(job.folder)).length > 0);
   if (!isWorthTelling) return 'forget';
   await report({ step: undefined, changing: undefined, state: isInstalled ? 'finished' : job.state });
-    })();
-  } finally {
-    try {
-      await endDrains();
-    } finally {
-      letGo();
-    }
-  }
 }
 
 /** The version before is back, or the row of the app says that the new one is not installed. */
@@ -483,7 +428,7 @@ async function endUnfinished(job: Installation, state: 'failed' | 'stopped'): Pr
     log.warn('The version of an app before its update could not be put back yet', { folder: changing, problem });
     return false;
   });
-  Object.assign(job, { state, command: undefined, news: undefined });
+  Object.assign(job, { state, isInUse: undefined, command: undefined, news: undefined });
   if (isBack) job.keptAs = undefined;
   if (job.isNew || (!isBack && (step === 'install' || step === 'build'))) job.needsInstall = true;
 }
@@ -504,15 +449,18 @@ async function begin(given: Omit<Installation, 'id' | 'state' | 'startedBy'> & P
 
 const asking = <Result>(folder: string, work: () => Promise<Result>) => inTurn(`installation of ${folder}`, work);
 
-/** Updates an app that FLUJO downloaded, or installs and builds it again. One that is at work already goes on. */
-export async function startInstallation(name: string, kind: AppInstallation['kind']): Promise<boolean> {
+/** Updates an app that FLUJO downloaded, or installs and builds it again. One that is at work already goes on, and with `doesNotWait` it interrupts the calls it waits for. */
+export async function startInstallation(name: string, kind: AppInstallation['kind'], { doesNotWait }: { doesNotWait?: boolean } = {}): Promise<boolean> {
   const app = await localApp(name);
   if (!app) return false;
   await assertHostAccess('github-install');
   await assertRepoHostInstallationAllowed(app.place, { serverName: name });
   await asking(app.place, async () => {
     const before = await jobOf(app.rootPath!);
-    if (before && isInstalling(before)) return;
+    if (before && isInstalling(before)) {
+      before.doesNotWait ||= doesNotWait;
+      return;
+    }
     const source = app.source?.type === 'github' ? app.source : undefined;
     const repository = before?.repository ?? (source && { url: source.repositoryUrl, branch: source.ref, subfolder: source.subdirectory ?? '' });
     const { needsInstall, isNew, keptAs } = before ?? {};
@@ -632,8 +580,8 @@ export async function readInstallationLog(name: string, from: number): Promise<{
   }
 }
 
-function stateOfInstallation({ id, kind, state, step, error, isGone, missingFolder, keptAs, needsInstall, isNew, bundle }: Installation): AppInstallation {
-  return { id, kind, state, step: bundle && step === 'download' ? 'install' : step, error, isGone, missingFolder, keptAs, needsInstall, isNew };
+function stateOfInstallation({ id, kind, state, step, isInUse, error, isGone, missingFolder, keptAs, needsInstall, isNew, bundle }: Installation): AppInstallation {
+  return { id, kind, state, step: bundle && step === 'download' ? 'install' : step, isInUse, error, isGone, missingFolder, keptAs, needsInstall, isNew };
 }
 
 export async function withInstallations(statuses: AppStatuses): Promise<AppStatuses> {

@@ -543,6 +543,15 @@ describe('an app that FLUJO updates', () => {
     await waitFor(() => expect(screen.queryAllByText('Installing')).toHaveLength(0), SOON);
   });
 
+  it('says that the app is still in use, and nobody has to wait for that', async () => {
+    const { install } = renderPage([app('mail')], { statuses: during({ state: 'waiting', step: 'download', isInUse: true }) });
+    await heading('mail');
+    expect(screen.getAllByText('Waits until it is not in use')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    click(screen.getByRole('button', { name: 'Do not wait' }));
+    await waitFor(() => expect(install).toHaveBeenCalledWith('mail', 'update', true));
+  });
+
   it('offers to install a new version that is here but not installed', async () => {
     const { install } = renderPage([app('mail')], { statuses: during({ state: 'failed', error: 'npm ERR! 404', needsInstall: true }) });
     await heading('mail');

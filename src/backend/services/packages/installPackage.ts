@@ -110,7 +110,7 @@ import { remapFlowModelBindings } from '@/utils/shared/flowModelReplacement';
 import { stepUsesApp } from '@/utils/shared/whereUsed';
 import { deterministicExecutionId, hasConflictingFlowClaim, resolvePackageFlowIds } from './packageFlowIdentity';
 import { appsNotHere, automationHere, extrasHere } from './idsHere';
-import { manifestOfFile, versionHere, withNameOfItsOwn, withReservedFilePackageName } from './packageFromFile';
+import { manifestOfFile, versionHere, withNameOfItsOwn } from './packageFromFile';
 import { propertyOf } from '@/shared/utils/records';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { putInTrash } from '@/backend/services/trash';
@@ -567,22 +567,19 @@ export function buildInstallSteps(
 // Orchestrator
 // ---------------------------------------------------------------------------
 
-async function installFilePackage(
-  input: InstallPackageInput,
-  manifest: FlujoPackage,
-): Promise<InstallSummary> {
-  return withReservedFilePackageName(manifest, async ({ name: reservedName }) => {
-    let operationName = reservedName;
-    for (;;) {
-      const outcome = await withPackageOperation(operationName, async () => {
-        const currentName = (await withNameOfItsOwn(manifest)).name;
-        if (currentName !== operationName) return { done: false, next: currentName } as const;
-        return { done: true, summary: await installPackageInTurn(input, operationName) } as const;
-      });
-      if (outcome.done) return outcome.summary;
-      operationName = outcome.next;
-    }
-  });
+/** Another file with the same name may have got it while this one waited. Then this one takes the next. */
+async function installFilePackage(input: InstallPackageInput, manifest: FlujoPackage): Promise<InstallSummary> {
+  const nameNow = async () => (await withNameOfItsOwn(manifest)).name;
+  let name = await nameNow();
+  for (;;) {
+    const summary = await withPackageOperation(name, async () => {
+      const free = await nameNow();
+      if (free === name) return installPackageInTurn(input, name);
+      name = free;
+      return undefined;
+    });
+    if (summary) return summary;
+  }
 }
 
 export function installPackage(input: InstallPackageInput): Promise<InstallSummary> {
@@ -1247,14 +1244,9 @@ async function uninstallPackageInTurn(
   return summary;
 }
 
-/** Brings the record of a deleted package back inside its package-operation turn. */
-export function restoreInstalledPackageInTurn(record: DeletedPackage): Promise<void> {
-  return changeInstallRecords((records) => { records[record.packageName] ??= record; });
-}
-
 /** Brings the record of a deleted package back, unless the package was installed again. */
-export function restoreInstalledPackage(record: DeletedPackage): Promise<void> {
-  return withPackageOperation(record.packageName, () => restoreInstalledPackageInTurn(record));
+export async function restoreInstalledPackage(record: DeletedPackage): Promise<void> {
+  await changeInstallRecords((records) => { records[record.packageName] ??= record; });
 }
 
 // ---------------------------------------------------------------------------

@@ -14,6 +14,8 @@
  * process-wide lifecycle coordinator, demand is a global fact — an idle sweep in
  * one module instance cannot close a server another instance is calling.
  *
+ * Deliberately NOT here: admission control, global work queues, model/Jest
+ * concurrency limits (explicitly out of scope for #413).
  */
 import os from 'node:os';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -29,16 +31,13 @@ import {
   addPin,
   getRuntime,
   hasPinnedWork,
-  hasRuntimeAdmission,
   hasWorkToInterrupt,
   holdRuntime,
-  holdRuntimes,
   listAllRuntimes,
   listRuntimes,
   peekRuntime,
   removeLease,
   removePin,
-  runWithRuntimeAdmission,
   type McpRuntimeRecord,
   type McpRuntimeState,
 } from './lifecycleCoordinator';
@@ -272,57 +271,51 @@ export async function acquireLease(
   connectServer: LeaseBackend['connectServer'] = (name) => backend.connectServer(name),
 ): Promise<AcquireResult> {
   counters().acquires += 1;
-  const releaseAdmission = hasRuntimeAdmission(serverName)
-    ? () => {}
-    : await holdRuntime(serverName, 'mcp-lease-admission');
-  try {
-    if (await backend.isServerDisabled(serverName)) {
-      return {
-        success: false,
-        ...appOff(serverName),
-      };
-    }
 
-    // A lease never attaches to a connection that is being closed: wait for the
-    // close, then connect afresh below. Nothing awaits between this check and
-    // the lease, so a close cannot start in between.
-    for (let teardown = peekRuntime(serverName)?.teardownPromise; teardown;
-      teardown = peekRuntime(serverName)?.teardownPromise) {
-      await teardown.catch(() => undefined);
-    }
-
-    let existing = backend.getClient(serverName);
-    if (existing && !hasWorkToInterrupt(serverName) && bundledWorkloadEndsWithin(serverName, BUNDLED_RESTART_BEFORE_END_MS)) {
-      // The bundled FLUJO server's access ends a few minutes after it starts and
-      // is never extended. Start it again while no lease or pin uses it, instead
-      // of letting this request run into the end. A hold does not stop it: the
-      // /mcp-proxy request asking for this lease holds the server itself.
-      log.info(`acquireLease: restarting ${serverName} before its bundled access ends`);
-      await backend.disconnectServer(serverName).catch(() => undefined);
-      existing = backend.getClient(serverName);
-    }
-    if (existing) {
-      counters().coalesced += 1;
-      const record = getRuntime(serverName);
-      return { success: true, lease: makeLease(serverName, existing, record.generation) };
-    }
-
-    counters().connects += 1;
-    const result = await connectServer(serverName);
-    const client = backend.getClient(serverName);
-    if (!result.success || !client) {
-      counters().failures += 1;
-      return {
-        success: false,
-        ...refusalOf(result, `Could not establish an MCP connection to '${serverName}'.`),
-        ...(result.errorCode ? { errorCode: result.errorCode } : {}),
-      };
-    }
-    const record = getRuntime(serverName);
-    return { success: true, lease: makeLease(serverName, client, record.generation) };
-  } finally {
-    releaseAdmission();
+  if (await backend.isServerDisabled(serverName)) {
+    return {
+      success: false,
+      ...appOff(serverName),
+    };
   }
+
+  // A lease never attaches to a connection that is being closed: wait for the
+  // close, then connect afresh below. Nothing awaits between this check and
+  // the lease, so a close cannot start in between.
+  for (let teardown = peekRuntime(serverName)?.teardownPromise; teardown;
+    teardown = peekRuntime(serverName)?.teardownPromise) {
+    await teardown.catch(() => undefined);
+  }
+
+  let existing = backend.getClient(serverName);
+  if (existing && !hasWorkToInterrupt(serverName) && bundledWorkloadEndsWithin(serverName, BUNDLED_RESTART_BEFORE_END_MS)) {
+    // The bundled FLUJO server's access ends a few minutes after it starts and
+    // is never extended. Start it again while no lease or pin uses it, instead
+    // of letting this request run into the end. A hold does not stop it: the
+    // /mcp-proxy request asking for this lease holds the server itself.
+    log.info(`acquireLease: restarting ${serverName} before its bundled access ends`);
+    await backend.disconnectServer(serverName).catch(() => undefined);
+    existing = backend.getClient(serverName);
+  }
+  if (existing) {
+    counters().coalesced += 1;
+    const record = getRuntime(serverName);
+    return { success: true, lease: makeLease(serverName, existing, record.generation) };
+  }
+
+  counters().connects += 1;
+  const result = await connectServer(serverName);
+  const client = backend.getClient(serverName);
+  if (!result.success || !client) {
+    counters().failures += 1;
+    return {
+      success: false,
+      ...refusalOf(result, `Could not establish an MCP connection to '${serverName}'.`),
+      ...(result.errorCode ? { errorCode: result.errorCode } : {}),
+    };
+  }
+  const record = getRuntime(serverName);
+  return { success: true, lease: makeLease(serverName, client, record.generation) };
 }
 
 /**
@@ -346,12 +339,9 @@ export function unpinServer(serverName: string, pin: string): void {
  * connection uses them. A held server is pinned, so neither the idle sweep nor
  * capacity eviction closes it; the release restarts its idle clock.
  */
-export function holdServers(
-  serverNames: Iterable<string>,
-  holder: string,
-  signal?: AbortSignal,
-): Promise<() => void> {
-  return holdRuntimes(serverNames, holder, { signal });
+export function holdServers(serverNames: Iterable<string>, holder: string): () => void {
+  const releases = Array.from(new Set(serverNames), (name) => holdRuntime(name, holder));
+  return () => { for (const release of releases) release(); };
 }
 
 /** Run `fn` while holding the servers, releasing them however it ends. */
@@ -360,10 +350,9 @@ export async function withServersHeld<T>(
   holder: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const names = [...new Set(serverNames)];
-  const release = await holdServers(names, holder);
+  const release = holdServers(serverNames, holder);
   try {
-    return await runWithRuntimeAdmission(names, fn);
+    return await fn();
   } finally {
     release();
   }
