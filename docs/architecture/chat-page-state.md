@@ -411,7 +411,7 @@ in the same lane as the messages of this chat, and counts from the next message.
 A setup without `answerer.version` is answered by the newest version of the
 agent, so "Use it" takes the version away.
 
-A new chat starts with what `POST /v1/chat/new-chat` answers (`setupOfNewChat` in
+A new chat starts with what `GET /v1/chat/new-chat` answers (`setupOfNewChat` in
 `backend/execution/flow/chatSetup/newChat.ts`): who answers, the folder and the level
 this person chose last in a chat they began here. Chats of others, chats that were
 brought in, automations and agents never count, and "Don't ask" is only there for

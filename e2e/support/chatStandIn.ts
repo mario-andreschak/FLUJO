@@ -55,6 +55,7 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
   const meeting = '/v1/meetings/([^/]+)';
   const statusOf = { asking: 'running', resting: 'paused', answered: 'completed', failed: 'error' };
   return [
+    on('GET', '/v1/chat/new-chat', () => newChatIn(others)()),
     on('POST', '/v1/chat/new-chat', async ({ body }) => newChatIn(others)(await body())),
     on('GET', `${chats}/list`, ({ query }) => api.list({ ...query, limit: PAGE })),
     on('GET', `${chats}/search`, ({ query: { q, ...query } }) => api.searchChats({ ...query, q, limit: PAGE })),
