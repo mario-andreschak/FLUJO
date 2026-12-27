@@ -183,8 +183,12 @@ AI its check that it still works.
 
 - A FLUJO that works for another one (worker mode) and a run an outside app leads with its
   own tools do not go on by themselves. The one that asked does that.
-- A meeting, a workflow beside a chat and an AI team pick up their own work after a
-  start, from their own record. They do not look at the setting.
+- A meeting picks up its round from its own record: whoever has not answered yet is asked.
+  It looks at the setting. It waits, and the person presses Go on, when a call that was cut
+  off may have changed something, when an agent of several steps had already done
+  something in this round, or when an agent with memory had not answered yet.
+- A workflow beside a chat and an AI team pick up their own work after a start, from their
+  own record. They do not look at the setting.
 - An answer of a meeting's seat that waited for `fleet_ask` is not taken up by itself after a
   restart. The person presses Go on.
 - Other work of an agent with memory than a chat (a task, a plan, a meeting) that had

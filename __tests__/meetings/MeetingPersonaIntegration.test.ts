@@ -70,6 +70,8 @@ import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { ARCHIVED_MEETING_PARTICIPANT_NAME } from '@/shared/types/meeting';
+import { StorageKey } from '@/shared/types/storage';
+import { saveItem } from '@/utils/storage/backend';
 import { waitUntil } from '../helpers/waitFor';
 import type { FlowRunInput } from '@/backend/execution/flow/runFlow';
 import { buildPersonaInstructionContext } from '@/backend/services/enduringAgents/personaInstructionContext';
@@ -218,7 +220,8 @@ function installRunFlow() {
   });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await saveItem(StorageKey.SPEECH_SETTINGS, {});
   leaseLost = false;
   runFlowMock.mockReset();
   loadConversationStateMock.mockReset();
@@ -550,6 +553,7 @@ describe('MeetingEngine Persona integration', () => {
       eventId: `${roundId}:completed`,
     }]);
 
+    await saveItem(StorageKey.SPEECH_SETTINGS, { goOnAfterRestart: false });
     const recovered = await meetingEngine.reconcileInterrupted(meeting.id);
     expect(recovered).toMatchObject({
       status: 'paused',
@@ -601,6 +605,7 @@ describe('MeetingEngine Persona integration', () => {
       participantTurnIds,
       eventId: `${roundId}:completed`,
     }]);
+    await saveItem(StorageKey.SPEECH_SETTINGS, { goOnAfterRestart: false });
     await expect(meetingEngine.reconcileInterrupted(meeting.id)).resolves.toMatchObject({
       status: 'paused',
       activeRound: { status: 'completed' },
