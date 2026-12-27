@@ -283,7 +283,7 @@ class Flujo {
   }
 
   /** Both are there after the next start: the chat with its command, and the last line of what happened. */
-  async remembers({ chat, label, command }) {
+  async remembers({ chat, label }) {
     const saved = await this.ask(`/v1/chat/conversations/${chat}`);
     assert.ok(JSON.stringify(saved.messages).includes(path.basename(this.hold)), 'The chat lost its message.');
     const happened = this.request.open('/api/fleet/events?after=none', { timeoutMs: 30_000 });
@@ -292,7 +292,6 @@ class Flujo {
     for await (const part of lines) if ((text += part).includes(label)) break;
     happened.abort();
     assert.ok(text.includes(label), `What happened does not say "${label}".`);
-    return this.ai.of(command);
   }
 }
 
@@ -334,10 +333,13 @@ async function main() {
         while (flujo.running().length && Date.now() - began < withinMs) await delay(100);
         const left = await flujo.left();
         const seconds = ((Date.now() - began) / 1_000).toFixed(1);
+        // Counted before the next start: there the chat goes on by itself and asks its AI again.
+        const asked = ai.of(before.command).length;
         await flujo.start();
         assert.deepEqual(await flujo.left(before.programs, before.listed), [], 'These go on even after the next start.');
-        const asked = await flujo.remembers(before);
-        assert.equal(asked.length, before.asked, 'The AI was asked once more while FLUJO closed.');
+        assert.equal(asked, before.asked, 'The AI was asked once more while FLUJO closed.');
+        await flujo.remembers(before);
+        await waitFor(async () => ai.of(before.command).slice(asked).some(({ results }) => results.length > 0), { deadlineMs: READY_MS, message: 'The chat does not go on after the next start.' });
         const terminal = await readFile(before.log, 'utf8');
         if (says) assert.ok(terminal.indexOf(terminalText('closing')) < terminal.indexOf(terminalText('closed')) && terminal.includes(terminalText('closing')), `The terminal says: ${terminal}`);
         assert.deepEqual(neighbour.running(), Object.keys(neighbour.programs), 'The other FLUJO has to work on.');

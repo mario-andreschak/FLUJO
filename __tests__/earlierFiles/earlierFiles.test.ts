@@ -154,7 +154,7 @@ describe('a command', () => {
     await chat.write('Projekt/.git/objects/ab/cd', 'x');
     await chat.write('Projekt/src/a.ts', 'export {};\n');
     await chat.write('Projekt/node_modules/x/index.js', '1');
-    await chat.runs('rm -rf Projekt && rm *.txt');
+    await chat.runs(process.platform === 'win32' ? 'rm -Recurse -Force Projekt; rm *.txt' : 'rm -rf Projekt && rm *.txt');
     expect(await listed()).toEqual({ 'Projekt/.git': 'deleted', 'Projekt/src/a.ts': 'deleted', 'Notiz.txt': 'deleted' });
     expect((await changedFiles({ chat: chat.id })).isElsewhere).toBe(false);
     await bringBackFiles({ chat: chat.id }, { chat: chat.id });
@@ -169,6 +169,14 @@ describe('a command', () => {
     await bringBackFiles({ chat: chat.id }, { chat: chat.id });
     expect((await fs.readdir(chat.folder)).sort()).toEqual(['Fotos', 'Notiz.txt', 'R-1001.pdf', 'auf.mjs']);
     expect(await chat.read('Notiz.txt')).toBe('Kerzen Meyer, 40 EUR\n');
+  });
+
+  itWithRealShell('leaves no empty folder behind when what it made is taken back, however deep it lies', async () => {
+    await chat.write('auf.mjs', `import fs from 'node:fs'; fs.mkdirSync('neu/tief/leer', { recursive: true }); fs.writeFileSync('neu/tief/a.txt', 'x');`);
+    await chat.runs('node auf.mjs');
+    expect(await listed()).toEqual({ 'neu/tief/a.txt': 'new', 'neu/tief/leer': 'new' });
+    await bringBackFiles({ chat: chat.id }, { chat: chat.id });
+    expect((await fs.readdir(chat.folder)).sort()).toEqual(['Fotos', 'Notiz.txt', 'R-1001.pdf', 'auf.mjs']);
   });
 
   itWithRealShell('that goes on after its call is followed until it ends, and what the person does beside it is left alone', async () => {

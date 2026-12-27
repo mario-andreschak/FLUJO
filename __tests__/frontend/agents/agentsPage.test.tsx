@@ -724,7 +724,7 @@ describe('choosing for a step', () => {
     ['GPT', 'If it cannot answer, GPT takes over.'],
   ])('says who takes over when its AI cannot answer: %s', async (standInId, words) => {
     renderAgents({ agents: [report()], models: [{ ...ai('Claude'), standInId }, ai('GPT')], address: page });
-    const said = await screen.findByText(new RegExp(`^${words.replace(/\./g, '\\.')}`));
+    const said = await screen.findByText(new RegExp(`^${words.replace(/[\\.]/g, '\\$&')}`));
     expect(within(said).getByRole('link', { name: 'Change this' })).toHaveAttribute('href', '/models?edit=Claude');
   });
 
