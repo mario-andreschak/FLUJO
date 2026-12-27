@@ -68,6 +68,15 @@ describe('what is stored', () => {
     expect(await tidyUp()).toEqual({ removed: 0, freedBytes: 0 });
   });
 
+  it.each(['backups/backup/archive.zip', 'db/search/chats.sqlite'])('does not treat a chat id inside %s as a live reference', async (name) => {
+    const gone = randomUUID();
+    const uri = await result(gone, 'from a deleted chat', 900);
+    await put(name, `binary data that happens to name storage/conversations/${gone}.json`);
+
+    expect((await tidyUp()).removed).toBe(1);
+    expect(await readRunResource(uri)).toBeNull();
+  });
+
   it('keeps what an archived request to an AI mentions, before and after the requests are packed', async () => {
     const [chat, mentioned] = [randomUUID(), randomUUID()];
     const uri = await result(mentioned, 'mentioned', 900);
