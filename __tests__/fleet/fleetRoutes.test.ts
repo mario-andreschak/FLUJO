@@ -510,6 +510,18 @@ describe('telling linked machines about new addresses', () => {
     expect(await a.run(() => acceptPeerCard({ peerId: ids.b, scopes: ['read'] }, signedB as unknown as Record<string, unknown>))).toEqual({ updated: expect.any(Boolean) });
   });
 
+  it('names a new address in the home network as it is used: encrypted', async () => {
+    await a.run(() => updateLink(ids.b, link => ({ ...link, card: { ...link.card, addresses: [], encryptedAddresses: undefined } })));
+    b.run(() => setAdvertisedAddresses('network', [ADDRESS.bLan]));
+    try {
+      const signed = await b.run(getThisMachine);
+      await a.run(() => acceptPeerCard({ peerId: ids.b, scopes: ['read'] }, signed as unknown as Record<string, unknown>));
+      expect(a.run(() => recentFleetEvents()).at(-1)!.text).toContain(`can now be reached at ${ADDRESS.bLanEncrypted}`);
+    } finally {
+      b.run(() => setAdvertisedAddresses('network', []));
+    }
+  });
+
   it('tells a machine that was away again after half a minute, also when the computer\'s clock was an hour ahead', async () => {
     await addresses(b, ids.a, ADDRESS.a);
     await addresses(b, ids.c, ADDRESS.c);

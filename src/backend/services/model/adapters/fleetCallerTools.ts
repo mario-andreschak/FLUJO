@@ -11,7 +11,7 @@ import { assertExecutionExtensionCurrent, assertExecutionModelTool } from '@/bac
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
-import { toolResultModelText } from '@/shared/toolResultModelText';
+import { savedToolResult, toolResultModelText } from '@/shared/toolResultModelText';
 import { offeredToolWithoutWayToRun, type CompletionInput } from './types';
 
 /**
@@ -75,7 +75,7 @@ function errorText(error: unknown): string {
 /** The tool result for the model on the other machine: its text, and each picture as an image it can see. */
 function outputOf(result: CallToolResult): Pick<CallerToolOutcome, 'output' | 'recorded' | 'failed'> {
   const { mediaItems, textResult } = splitToolResultMedia(result);
-  const recorded = JSON.stringify(textResult);
+  const recorded = savedToolResult(textResult);
   const failure = result?.isError === true ? { failed: true as const } : {};
   const text = toolResultModelText(recorded);
   const images = mediaItems.flatMap(item => (item.type === 'image' && typeof item.data === 'string' && typeof item.mimeType === 'string'
