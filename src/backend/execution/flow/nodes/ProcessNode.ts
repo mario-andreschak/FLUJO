@@ -35,7 +35,7 @@ import {
 import { buildListMCPResourcesTool, LIST_MCP_RESOURCES_TOOL_NAME } from '../handlers/mcpResourceTools';
 import { RUN_RESOURCE_SCHEME } from '@/shared/types/runResources';
 import { prepareModelInputMaterialization, finalizeModelInputMaterialization, withResolvedReferences } from '../materializeModelInput';
-import { stripHandoffPlumbing } from '../buildNodeContext';
+import { describeMessages, stripHandoffPlumbing } from '../buildNodeContext';
 import { partOfChat } from '../context/stepPart';
 import { resolveEffectiveCompaction } from '../handlers/resolveEffectiveCompaction';
 import { resolveFrozenStepPrompt } from '../systemPromptFreeze';
@@ -1180,7 +1180,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     const folds = !executionExtensionContext && resolveEffectiveCompaction(node_params?.properties).enabled;
     const part = partOfChat(sharedState, nodeId, inputMode, folds);
     const projected = await project(part.messages);
-    await shortTurn();
+    await describeMessages(projected.threaded);
     prepResult.messages = projected.threaded;
 
     let resolvedIsolatedPrompt: string | undefined;

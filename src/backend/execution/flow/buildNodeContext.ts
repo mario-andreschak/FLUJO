@@ -9,6 +9,7 @@ import { propertyOf } from '@/shared/utils/records';
 import { answerEndingAt } from './conversationMessages';
 import { latestFlujoLines } from './messageClock';
 import { withFlujoLines } from '@/utils/shared/ownLines';
+import { inShortTurns } from '@/utils/shortTurn';
 import { toolResultModelText } from '@/shared/toolResultModelText';
 
 /** True when this assistant turn is mid-action (made tool calls). */
@@ -297,6 +298,12 @@ function hasTextContent(m: FlujoChatMessage): boolean {
   return false;
 }
 
+const isContinueMessage = ({ role, content }: FlujoChatMessage): boolean =>
+  role === 'user' && typeof content === 'string' && content.trim() === HANDOFF_CONTINUE_MESSAGE;
+
+const mayBePlumbing = (message: FlujoChatMessage): boolean => isContinueMessage(message) || (message.role === 'assistant'
+  && message.tool_calls?.some(call => call.type === 'function' && isHandoffToolName(call.function.name)) === true);
+
 /**
  * Filter applied to the messages sent **to the model** (the wire view), NOT to
  * the threaded history. Removes FLUJO handoff *mechanics* so a node that was
@@ -315,6 +322,10 @@ function hasTextContent(m: FlujoChatMessage): boolean {
  * System messages pass through. Never mutates the input messages.
  */
 export function stripHandoffPlumbing(messages: FlujoChatMessage[], sourceIndexes?: number[]): FlujoChatMessage[] {
+  if (!messages.some(mayBePlumbing)) {
+    if (sourceIndexes) for (let index = 0; index < messages.length; index++) sourceIndexes.push(index);
+    return messages.slice();
+  }
   const refused = new Set(messages.filter((m) => m.role === 'tool' && m.refusedHandoff).map((m) => (m as { tool_call_id: string }).tool_call_id));
   const isRouting = (tc: { type: string; id: string; function?: { name: string } }) =>
     tc.type === 'function' && isHandoffToolName(tc.function!.name) && !refused.has(tc.id);
@@ -330,7 +341,7 @@ export function stripHandoffPlumbing(messages: FlujoChatMessage[], sourceIndexes
   const out: FlujoChatMessage[] = [];
   for (let sourceIndex = 0; sourceIndex < messages.length; sourceIndex++) {
     const m = messages[sourceIndex];
-    if (m.role === 'user' && typeof m.content === 'string' && m.content.trim() === HANDOFF_CONTINUE_MESSAGE) {
+    if (isContinueMessage(m)) {
       continue;
     }
     if (m.role === 'tool' && m.tool_call_id && handoffToolCallIds.has(m.tool_call_id)) {
@@ -623,6 +634,11 @@ function provenanceOf(message: FlujoChatMessage, status: WireStatus, reason?: st
   });
   if (Object.isFrozen(message)) entriesOfFinishedMessages.set(message, entry);
   return entry;
+}
+
+/** Describes messages ahead in short turns, so nobody waits while a long chat is described for the first time. */
+export function describeMessages(messages: readonly FlujoChatMessage[]): Promise<void> {
+  return inShortTurns(messages, message => { provenanceOf(message, 'sent'); });
 }
 
 /** Whether a view has a message, asked in the order of the messages. Only a view in another order is looked through. */

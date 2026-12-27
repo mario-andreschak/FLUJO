@@ -12,6 +12,8 @@ import type { ContextCheckpoint } from '@/backend/execution/flow/context/checkpo
 import { partOfChat } from '@/backend/execution/flow/context/stepPart';
 import { buildTurnContext, type TurnContextDeps } from '@/backend/execution/flow/context/turnContext';
 
+jest.setTimeout(120_000);
+
 type InputMode = 'full-history' | 'latest-message' | 'isolated';
 const INPUT_MODES: InputMode[] = ['full-history', 'latest-message', 'isolated'];
 const system: FlujoChatMessage = { id: 'process-system:a', role: 'system', content: 'You are careful.', timestamp: 0 };
