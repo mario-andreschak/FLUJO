@@ -43,7 +43,7 @@ export interface FlowRunEvent {
   conversationId: string;
   /** Terminal status. Only `completed`/`error` are ever published. */
   status: 'completed' | 'error';
-  /** Final assistant output, already truncated at the emit site. */
+  /** Final assistant output. Consumers clamp only the prompt context they carry onward. */
   outputText?: string;
   /** Error message when `status === 'error'`. */
   error?: string;

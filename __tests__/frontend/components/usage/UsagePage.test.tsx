@@ -56,6 +56,12 @@ it('shows what is left of each plan, what was spent, a bar per day and a row per
   expect(Object.fromEntries(asked[0].searchParams)).toMatchObject({ view: 'usage', by: 'models', from: dayAfter(TODAY, -6), to: TODAY, sort: 'tokens' });
 });
 
+it('says when records still wait for storage and totals are incomplete', async () => {
+  answers(() => usage({ daily, pendingEvents: 2 }));
+  open();
+  expect(await screen.findByText('2 usage records are waiting for storage. These totals do not include them yet.')).toBeInTheDocument();
+});
+
 it('has a column for the cost only where something has one, and says how high the highest bar is', async () => {
   answers(address => usage({ daily, rows: address.searchParams.get('by') === 'flows'
     ? [row('news', { usage: tokens(900), cost: { usd: 0.125, calls: 1 } }), row('mail', { usage: tokens(5) })]
