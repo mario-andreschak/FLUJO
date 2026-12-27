@@ -49,7 +49,7 @@ function fileAt(folder: string | undefined, path: string, end = ''): Mentionable
   const relative = `${root && keyOf(whole).startsWith(keyOf(root)) ? whole.slice(root.length) : whole}${end}`;
   const [name] = /[^/]*\/?$/.exec(relative)!;
   const shown = folder ? relative : name;
-  return { kind: 'file', id: keyOf(whole), name, ...(shown === name ? {} : { note: shown }), words: `\`${shown}\`` };
+  return { kind: 'file', id: keyOf(whole), name, ...(shown === name ? {} : { note: shown }), search: whole, words: `\`${shown}\`` };
 }
 
 /** What an app read from a file of this computer is that file. */
@@ -142,7 +142,7 @@ function closest(typed: string, items: readonly Mentionable[]): Mentionable[] {
   const fitOf = fitTo(typed);
   const fits = items.flatMap(item => {
     const isFile = item.kind === 'file';
-    const fit = fitOf(isPath && isFile ? item.note! : item.name, [item.note, item.search].filter(Boolean).join(' '));
+    const fit = fitOf(isPath && isFile ? (item.search ?? item.note ?? item.name) : item.name, [item.note, item.search].filter(Boolean).join(' '));
     return fit === undefined ? [] : [{ item, fit, isFile, length: isFile ? item.name.length : 0 }];
   });
   return orderBy(fits, ['fit', 'isFile', 'length'], ['asc', 'desc', 'asc']).map(({ item }) => item);

@@ -103,10 +103,17 @@ describe('names and commands', () => {
     expect(server.talk('a').setup.apps).toEqual([]);
   });
 
-  it('shows only a file name when a chat has no folder', async () => {
+  it('finds a file at the chat folder root from a path query', async () => {
+    answerRequests([], { files: [{ path: 'C:/work/shop/draft.md', name: 'draft.md', isDirectory: false }] });
+    await openBox({ server: openedChat({ folder: { path: 'C:/work/shop', name: 'shop' } }), chat: 'a' });
+    await user.type('@shop/draft');
+    expect((await option(/draft\.md/)).textContent).toBe('draft.md');
+  });
+
+  it('finds a path but shows only its file name when a chat has no folder', async () => {
     answerRequests([], { parts: [{ kind: 'resource', id: 'file:///C:/Users/Moe/AppData/Local/FLUJO/data/draft.md', name: 'draft.md' }] });
     await openBox({ server: openedChat(), chat: 'a' });
-    await user.type('@draft');
+    await user.type('@data/draft');
     expect((await option(/draft\.md/)).textContent).toBe('draft.md');
   });
 
