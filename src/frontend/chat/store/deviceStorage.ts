@@ -108,8 +108,8 @@ async function dropDraft(transaction: IDBTransaction, chat: string, upTo: number
 async function dropSentDraft(transaction: IDBTransaction, sent: DraftRevision): Promise<ChatDraft | undefined> {
   const drafts = transaction.objectStore('drafts');
   const saved = await resultOf<ChatDraft | undefined>(drafts.get(sent.chat));
-  if (!saved || saved.updatedAt !== sent.updatedAt) return saved;
-  drafts.delete(sent.chat);
+  if (!saved || saved.updatedAt > sent.updatedAt) return saved;
+  drafts.put({ chat: sent.chat, text: '', files: [], updatedAt: sent.updatedAt });
   await dropFiles(transaction, saved.files);
   return undefined;
 }
@@ -196,21 +196,21 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
         resultOf<SavedPlace[]>(transaction.objectStore('places').getAll()),
         resultOf<SavedOpened[]>(transaction.objectStore('opened').getAll()),
       ]);
-      return { drafts, unsent, places, opened };
+      return { drafts: drafts.filter(draft => !isEmptyDraft(draft)), unsent, places, opened };
     }),
     async putDraft(draft, files) {
       const written = await transact(['drafts', 'files', 'unsent'], 'readwrite', async transaction => {
         const drafts = transaction.objectStore('drafts');
         const bytes = transaction.objectStore('files');
         const saved = await resultOf<ChatDraft | undefined>(drafts.get(draft.chat));
-        if (saved && saved.updatedAt > draft.updatedAt) return false;
+        if (saved && (saved.updatedAt > draft.updatedAt
+          || (saved.updatedAt === draft.updatedAt && isEmptyDraft(saved)))) return false;
         const known = new Set(saved?.files.map(file => file.id));
         for (const file of draft.files) {
           const blob = files.get(file.id);
           if (!known.delete(file.id) && blob) bytes.put(blob, file.id);
         }
-        if (isEmptyDraft(draft)) drafts.delete(draft.chat);
-        else drafts.put(draft);
+        drafts.put(draft);
         await dropFiles(transaction, saved?.files.filter(file => known.has(file.id)));
         return true;
       });

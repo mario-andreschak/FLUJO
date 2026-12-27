@@ -864,7 +864,7 @@ describe('drafts', () => {
     expect([...device.unsent.values()].length).toBeLessThanOrEqual(2);
     await settle();
     expect(contents(server)).toEqual(['Okay', 'And']);
-    expect(device.drafts.size).toBe(0);
+    expect([...device.drafts.values()]).toEqual([]);
     expect(two.state().drafts.size).toBe(0);
   });
 
@@ -944,7 +944,7 @@ describe('drafts', () => {
     it('are gone here too when they were sent there', async () => {
       const { store, read } = await openWhile(other => other.store.send('a', { text: 'Begun', when: 'now' }), { readsBefore: true });
       await read();
-      expect(store.getState().drafts.size).toBe(0);
+      expect([...store.getState().drafts.values()]).toEqual([]);
     });
   });
 

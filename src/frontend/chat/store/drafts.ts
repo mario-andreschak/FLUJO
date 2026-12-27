@@ -198,7 +198,10 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       savedOnesAreRead = true;
       heardBeforeReading.push(...known);
       const newest = new Map(saved.map(draft => [draft.chat, draft]));
-      for (const draft of heardBeforeReading.splice(0)) if (isNewerThan(draft, newest.get(draft.chat))) newest.set(draft.chat, draft);
+      for (const draft of heardBeforeReading.splice(0)) {
+        const current = newest.get(draft.chat);
+        if (isNewerThan(draft, current) || (isEmptyDraft(draft) && draft.updatedAt === current?.updatedAt)) newest.set(draft.chat, draft);
+      }
       for (const draft of newest.values()) {
         const { chat } = draft;
         if (draft.commands?.length || drafts.has(chat)) putInFront(chat, { ...draft, words: withCommands(draft) });

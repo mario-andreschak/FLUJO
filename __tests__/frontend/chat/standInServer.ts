@@ -1272,6 +1272,7 @@ export class StandInNetwork {
 /** The storage of one device, shared by its windows. */
 export class StandInDevice {
   readonly drafts = new Map<string, ChatDraft>();
+  private readonly clearedDrafts = new Map<string, number>();
   readonly files = new Map<string, Blob>();
   readonly unsent = new Map<string, UnsentMessage>();
   readonly places = new Map<string, SavedPlace>();
@@ -1304,8 +1305,9 @@ export class StandInDevice {
     };
     const dropDraft = (chat: string, upTo = Infinity) => {
       const saved = this.drafts.get(chat);
+      if (saved && saved.updatedAt <= upTo) this.drafts.delete(chat);
+      if ((this.clearedDrafts.get(chat) ?? Infinity) <= upTo) this.clearedDrafts.delete(chat);
       if (!saved || saved.updatedAt > upTo) return;
-      this.drafts.delete(chat);
       dropFiles(saved.files);
     };
     const dropUnsent = (clientId: string) => {
@@ -1322,14 +1324,20 @@ export class StandInDevice {
       })),
       putDraft: (draft, files) => later(() => {
         const saved = this.drafts.get(draft.chat);
-        if ((saved?.updatedAt ?? 0) > draft.updatedAt) return;
+        if ((saved?.updatedAt ?? 0) > draft.updatedAt
+          || (this.clearedDrafts.get(draft.chat) ?? 0) >= draft.updatedAt) return;
         for (const { id } of draft.files) {
           if (this.files.has(id) || !files.has(id)) continue;
           this.files.set(id, files.get(id)!);
           this.writtenFiles.push(id);
         }
-        if (isEmptyDraft(draft)) this.drafts.delete(draft.chat);
-        else this.drafts.set(draft.chat, copy(draft));
+        if (isEmptyDraft(draft)) {
+          this.drafts.delete(draft.chat);
+          this.clearedDrafts.set(draft.chat, draft.updatedAt);
+        } else {
+          this.drafts.set(draft.chat, copy(draft));
+          this.clearedDrafts.delete(draft.chat);
+        }
         dropFiles(saved?.files);
         tell({ draft });
       }),
@@ -1347,11 +1355,12 @@ export class StandInDevice {
         }
         if (draftOf === undefined) return undefined;
         const saved = this.drafts.get(draftOf.chat);
-        if (!saved || saved.updatedAt !== draftOf.updatedAt) {
-          if (saved) tell({ draft: saved });
+        if (saved && saved.updatedAt > draftOf.updatedAt) {
+          tell({ draft: saved });
           return saved;
         }
         this.drafts.delete(draftOf.chat);
+        this.clearedDrafts.set(draftOf.chat, draftOf.updatedAt);
         dropFiles(saved.files);
         tell({ draft: { chat: draftOf.chat, text: '', files: [], updatedAt: draftOf.updatedAt } });
         return undefined;

@@ -185,6 +185,18 @@ describe('what this device keeps', () => {
     expect((await one.readAll()).drafts).toEqual([]);
   });
 
+  it('does not bring a sent draft back when its write arrives late', async () => {
+    const device = createDeviceStorage(newName());
+    await device.putDraft(draft(5, 'Sent'), nothing);
+    await device.putUnsent(message({ createdAt: 6 }), revision(5));
+
+    await device.putDraft(draft(5, 'Sent'), nothing);
+
+    expect((await device.readAll()).drafts).toEqual([]);
+    await device.putDraft(draft(6, 'New words'), nothing);
+    expect((await device.readAll()).drafts).toEqual([draft(6, 'New words')]);
+  });
+
   it('keeps words another window typed after the sent draft', async () => {
     const device = createDeviceStorage(newName());
     await device.putDraft(draft(5, 'Words from the other window'), nothing);
