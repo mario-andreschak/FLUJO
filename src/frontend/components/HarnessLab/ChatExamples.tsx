@@ -16,7 +16,7 @@ const FIRST_CHOICE = 4;
 export default function ChatExamples({ workspace, target, cases, disabled, onChange }: {
   workspace: string; target: HarnessTarget; cases: HarnessCase[]; disabled: boolean; onChange: (cases: HarnessCase[]) => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDay } = useI18n();
   const [found, setFound] = useState<HarnessExample[]>();
   const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -71,7 +71,7 @@ export default function ChatExamples({ workspace, target, cases, disabled, onCha
                 label={(
                   <Box sx={{ py: 0.75, minWidth: 0 }}>
                     <CutText lines={3} component="div" sx={{ overflowWrap: 'anywhere' }}>{example.input}</CutText>
-                    <Typography variant="body2" color="textSecondary">{[example.chat, formatDate(example.at), ...example.tools.map(toolName)].filter(Boolean).join(' · ')}</Typography>
+                    <Typography variant="body2" color="textSecondary">{[example.chat, formatDay(example.at), ...example.tools.map(toolName)].filter(Boolean).join(' · ')}</Typography>
                   </Box>
                 )}
               />

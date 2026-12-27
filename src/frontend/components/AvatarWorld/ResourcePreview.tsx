@@ -6,7 +6,7 @@ import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import styles from './world.module.css';
 export default function ResourcePreview({ object, onClose, onConversation }: { object: AvatarWorldObject; onClose: () => void; onConversation: () => void }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const [text, setText] = useState<string | null>(null), [error, setError] = useState(false);
   const resource = object.resource!;
   const url = `/v1/chat/conversations/${encodeURIComponent(resource.conversationId)}/resources/${encodeURIComponent(resource.id)}/content?workspace=${encodeURIComponent(getSelectedWorkspace())}`;
@@ -36,7 +36,7 @@ export default function ResourcePreview({ object, onClose, onConversation }: { o
   }, [url, resource.kind]);
   return <aside className={styles.resourceSheet} aria-label={object.name}>
     <div className={styles.sheetHead}><span className={styles.eyebrow}>{t('world.resources')}</span><button onClick={onClose} aria-label={t('world.close')}>×</button></div>
-    <h2>{object.name}</h2><small>{resource.kind} · {Math.round(resource.size / 1024)} KB · {formatDate(resource.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</small>
+    <h2>{object.name}</h2><small>{resource.kind} · {Math.round(resource.size / 1024)} KB · {formatDayAndTime(resource.createdAt)}</small>
     {error && <p role="alert">{t('world.unavailable')}</p>}
     {resource.kind === 'text' && <pre>{text ?? t('world.loading')}</pre>}
     {resource.kind === 'image' && /^image\/(png|jpeg|gif|webp|avif)$/.test(resource.mimeType ?? '') && <Image unoptimized src={url} alt={object.name} width={1280} height={960} style={{ width: 'auto', height: 'auto' }} onError={() => setError(true)} />}

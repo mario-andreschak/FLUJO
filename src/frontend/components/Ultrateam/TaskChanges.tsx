@@ -56,7 +56,7 @@ function EarlierText({ problem, acceptance }: Texts) {
 
 /** Every change of a task, read when the person opens it: it can be long, and the board is read again and again. */
 function History({ teamId, taskId, changedAt, machines }: { teamId: string; taskId: string; changedAt: number; machines: TeamMachines }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const { place, teamMachineName } = machines;
   const [read, setRead] = useState<{ changes: UltrateamTaskChange[]; problem?: string }>({ changes: [] });
   useEffect(() => {
@@ -80,7 +80,7 @@ function History({ teamId, taskId, changedAt, machines }: { teamId: string; task
       {read.changes.map((change, index) => (
         <li key={read.changes.length - index}>
           <Typography variant="body2" color="textSecondary">
-            {[whatOf(change, t), makerOf(change), change.at && formatDate(change.at, { dateStyle: 'short', timeStyle: 'short' }), change.reason].filter(Boolean).join(' · ')}
+            {[whatOf(change, t), makerOf(change), change.at && formatDayAndTime(change.at), change.reason].filter(Boolean).join(' · ')}
           </Typography>
           {(change.before || change.testsBefore) && (
             <Box sx={{ mt: 0.5 }}>

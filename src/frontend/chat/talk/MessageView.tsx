@@ -76,10 +76,10 @@ function Body({ message }: { message: FlujoChatMessage }) {
 }
 
 function useMessageTime(timestamp: number): { time: string; when: string } {
-  const { formatDate } = useI18n();
+  const { formatDayAndTime, formatNearTime } = useI18n();
   return {
-    time: formatDate(timestamp, { hour: 'numeric', minute: '2-digit' }),
-    when: formatDate(timestamp, { dateStyle: 'full', timeStyle: 'short' }),
+    time: formatNearTime(timestamp),
+    when: formatDayAndTime(timestamp),
   };
 }
 
@@ -138,7 +138,7 @@ function startOf({ cause, nextRun }: AutomationMessage, i18n: Words): string {
   return [
     causeText({ cause, triggerSummary: '' }, i18n, unnamed),
     ...(nextRun ? [i18n.t('automations.state.next', {
-      when: i18n.formatDate(nextRun, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }),
+      when: i18n.formatDayAndTime(nextRun),
     })] : []),
   ].join(' · ');
 }

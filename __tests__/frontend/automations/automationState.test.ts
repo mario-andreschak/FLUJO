@@ -10,21 +10,21 @@ const stateOf = (...args: Parameters<typeof entry>) => automationState(entry(...
 
 describe('what the list says about an automation', () => {
   it('says the next start and how it went last time', () => {
-    expect(stateOf('a', {}, { lastRun: run('1'), status: { nextRun: minutesAgo(-20 * 60) } })).toEqual({ text: expect.stringMatching(/^Next: tomorrow /), last: 'Last: done, 3 hours ago' });
+    expect(stateOf('a', {}, { lastRun: run('1'), status: { nextRun: minutesAgo(-20 * 60) } })).toEqual({ text: expect.stringMatching(/^Next: tomorrow, /), last: 'Last: done, 3 hours ago' });
   });
 
   it('says which start is left out, and how long it is paused', () => {
     const monday = { type: 'schedule', cron: '0 9 * * *', timezone: 'UTC' } as const;
     const status = { armed: false, notArmedReason: 'paused-until' as never, nextRun: '2026-12-26T09:00:00.000Z' };
-    expect(stateOf('a', { trigger: monday, pausedUntil: rightAfter('2026-12-25T09:00:00.000Z') }, { status })).toEqual({ text: expect.stringMatching(/^Next: Sat.* · tomorrow .* left out$/) });
+    expect(stateOf('a', { trigger: monday, pausedUntil: rightAfter('2026-12-25T09:00:00.000Z') }, { status })).toEqual({ text: expect.stringMatching(/^Next: Sat.* · tomorrow, .* left out$/) });
     expect(stateOf('a', { trigger: monday, pausedUntil: '2026-12-25T21:00:00.000Z' }, { status })).toEqual({
-      state: 'paused', text: expect.stringMatching(/^Paused until tomorrow /), next: expect.stringMatching(/^Next: Sat/),
+      state: 'paused', text: expect.stringMatching(/^Paused until tomorrow, /), next: expect.stringMatching(/^Next: Sat/),
     });
   });
 
   it('says the next start beside a failure', () => {
     const lastRun = run('1', { status: 'error', finishedAt: minutesAgo(7 * 24 * 60) });
-    expect(stateOf('a', {}, { lastRun, status: { nextRun: minutesAgo(-20 * 60) } })).toMatchObject({ text: 'Failed 7 days ago', next: expect.stringMatching(/^Next: tomorrow /) });
+    expect(stateOf('a', {}, { lastRun, status: { nextRun: minutesAgo(-20 * 60) } })).toMatchObject({ text: 'Failed 7 days ago', next: expect.stringMatching(/^Next: tomorrow, /) });
   });
 
   it.each([
@@ -112,7 +112,7 @@ describe('what the list says about an automation', () => {
     ['without its agent', {}, { missing: { kind: 'agent' as const, id: 'x', name: 'Kim' } }],
   ])('says how many starts wait and since when while it is %s', (_name, more, facts: Parameters<typeof entry>[2] = {}) => {
     const { detail } = stateOf('a', more, { ...facts, status: { ...facts.status, waitingStarts: 7, oldestWaitingAt: minutesAgo(24 * 60) } });
-    expect(detail).toMatch(/7 starts waiting since yesterday /);
+    expect(detail).toMatch(/7 starts waiting since yesterday, /);
   });
 
   it('leads to the chat where it waits for an answer, and says so when nobody could answer', () => {

@@ -1,4 +1,4 @@
-import { formatDate, formatRelative } from '@/frontend/i18n/core';
+import { formatDate, formatDay, formatDayAndTime, formatNearTime, formatRelative } from '@/frontend/i18n/core';
 import { translate, translatePlural } from '@/frontend/i18n/messages';
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
@@ -11,6 +11,9 @@ export const wordsIn = (locale: SupportedLocale): Words => ({
   t: (key, values) => translate(locale, key, values),
   tp: (key, count, values) => translatePlural(locale, key, count, values),
   formatDate: (date, options) => formatDate(locale, date, options),
+  formatDay: (date, options) => formatDay(locale, date, options),
+  formatDayAndTime: (date, options) => formatDayAndTime(locale, date, options),
+  formatNearTime: (date, options) => formatNearTime(locale, date, options),
   formatRelative: (value, unit) => formatRelative(locale, value, unit),
 });
 

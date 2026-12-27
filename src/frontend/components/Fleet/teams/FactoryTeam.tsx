@@ -75,10 +75,10 @@ function MembersByMachine({ team, ask }: { team: FactoryFleet; ask: Ask }) {
 }
 
 function Details({ team, isReadOnly, changes, ask }: { team: FactoryFleet; isReadOnly: boolean; changes: readonly FactoryChange[]; ask: Ask }) {
-  const { t, formatNumber, formatDate } = useI18n();
+  const { t, formatNearTime, formatNumber } = useI18n();
   const id = useId();
   const { fleetId, state, paused, controls, fleet, operator, intake, boardSeenAt, members, messages, feed } = team;
-  const at = (iso: string | null | undefined) => (iso ? clock(iso, { formatDate }) : '');
+  const at = (iso: string | null | undefined) => (iso ? clock(iso, { formatNearTime }) : '');
   const isPaused = Boolean(paused) || state === 'paused';
   const toggle = isPaused ? 'resume' : 'pause';
   const count = (kind: string, amount: number) => t('machines.has.count', { kind, count: formatNumber(amount) });

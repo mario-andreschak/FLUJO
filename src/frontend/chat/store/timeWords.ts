@@ -8,8 +8,6 @@ type I18n = ReturnType<typeof useI18n>;
 
 const LOOK_AT_THE_CLOCK_MS = 60_000;
 
-export const clock = { hour: 'numeric', minute: '2-digit' } as const;
-
 /** When the day began that was so many days ago. */
 export function startOfDay(time: number, daysAgo = 0): number {
   const day = new Date(time);
@@ -26,18 +24,14 @@ const startOfToday = () => startOfDay(serverNow());
 export const useStartOfToday = (): number => useSyncExternalStore(watchClocks, startOfToday, startOfToday);
 
 /** The clock for today, with the day for any other day. */
-export function timeWords(time: number, today: number, { formatDate }: Pick<I18n, 'formatDate'>): string {
-  return formatDate(time, startOfDay(time) === today ? clock : { ...clock, day: 'numeric', month: 'short' });
+export function timeWords(time: number, today: number, { formatNearTime }: Pick<I18n, 'formatNearTime'>): string {
+  return formatNearTime(time, { now: today });
 }
 
-const DAYS_WITH_A_NAME = 6;
-
-/** "Since 14:05" today, "Since Friday" within a week, else with the date. */
-export function sayDayOf(time: number, today: number, { t, formatDate }: Pick<I18n, 't' | 'formatDate'>): string {
-  if (startOfDay(time) === today) return t('chat.since.time', { time: formatDate(time, clock) });
-  return time >= startOfDay(today, DAYS_WITH_A_NAME)
-    ? t('chat.since.day', { day: formatDate(time, { weekday: 'long' }) })
-    : t('chat.since.date', { date: formatDate(time, { day: 'numeric', month: 'long' }) });
+/** A nearby time in the words of the person's regional language. */
+export function sayDayOf(time: number, today: number, { t, formatNearTime }: Pick<I18n, 't' | 'formatNearTime'>): string {
+  const when = formatNearTime(time, { now: today });
+  return startOfDay(time) === today ? t('chat.since.time', { time: when }) : t('chat.since.date', { date: when });
 }
 
 /** Where an answer to a linked machine is that this machine does not have yet. */
@@ -46,6 +40,6 @@ export function sayAnswer({ name, knownAt, isAsleep }: MatterMachine, { t }: Pic
 }
 
 /** The name of a linked machine, and how old its words are while it does not answer. */
-export function sayMachine({ name, knownAt }: MatterMachine, today: number, i18n: Pick<I18n, 't' | 'formatDate'>): string {
+export function sayMachine({ name, knownAt }: MatterMachine, today: number, i18n: Pick<I18n, 't' | 'formatNearTime'>): string {
   return knownAt === undefined ? name : i18n.t('chat.elsewhere.asOf', { machine: name, time: timeWords(knownAt, today, i18n) });
 }

@@ -36,7 +36,7 @@ function Changeable({ label, value, help, why, isValid, isLong, onChange }: {
 
 /** How many machines the team has, what it is for, and its AI models (#1817). */
 export default function FactorySettings({ team, ask }: { team: FactoryFleet; ask: Ask }) {
-  const { t, formatDate, formatList } = useI18n();
+  const { t, formatList, formatNearTime } = useI18n();
   const { controls = {}, fleet, modelPolicy } = team;
   const { resize, rollout } = controls;
   const kind = (name: FactoryFleetRequestKind) => t(`ultrateam.fleet.kind.${name}`);
@@ -59,7 +59,7 @@ export default function FactorySettings({ team, ask }: { team: FactoryFleet; ask
         isLong
         label={t('ultrateam.fleet.goal')}
         value={fleet.goal ?? ''}
-        help={fleet.goalBy ? t('ultrateam.fleet.goalBy', { by: fleet.goalBy, time: fleet.goalSetAt ? clock(fleet.goalSetAt, { formatDate }) : '' }) : undefined}
+        help={fleet.goalBy ? t('ultrateam.fleet.goalBy', { by: fleet.goalBy, time: fleet.goalSetAt ? clock(fleet.goalSetAt, { formatNearTime }) : '' }) : undefined}
         why={whyNot('set-goal')}
         isValid={Boolean}
         onChange={(text) => { void ask('set-goal', { text }, kind('set-goal')); }}

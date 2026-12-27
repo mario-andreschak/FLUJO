@@ -40,7 +40,7 @@ function KeysNotice({ secrets, isLinked, onRetry }: { secrets?: FleetSecretsView
 
 /** What a person should know about the whole page: what is shown is old, or could not be read. */
 export default function Notices({ fleet, building, outsideProblem }: { fleet: FleetOverviewState; building: MachinesInfoState; outsideProblem: string | null }) {
-  const { t, locale, formatDate } = useI18n();
+  const { t, locale, formatNearTime } = useI18n();
   const { overview, problem, refreshedAt } = fleet;
   const isReached = useIsReached();
   const again = () => { void fleet.refresh(); };
@@ -51,7 +51,7 @@ export default function Notices({ fleet, building, outsideProblem }: { fleet: Fl
         <>
           {problem && refreshedAt && (
             <MayBeOld failure={problem} reason={saidBy(problem, t, locale)} onTryAgain={again}>
-              {t('notRead.oldSince', { when: clock(new Date(refreshedAt).toISOString(), { formatDate }) })}
+              {t('notRead.oldSince', { when: clock(new Date(refreshedAt).toISOString(), { formatNearTime }) })}
             </MayBeOld>
           )}
           {building.problem && <FleetProblemAlert dense severity="warning" problem={building.problem} heading={t('fleet.page.buildingUnreadable')} onRetry={building.reload} />}

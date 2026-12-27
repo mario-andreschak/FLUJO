@@ -15,7 +15,7 @@ import VersionChanges from './VersionChanges';
 
 /** What the agent was before: who made it, when, and what was different. */
 export default function VersionsTab() {
-  const { t, formatDate, formatList } = useI18n();
+  const { t, formatDayAndTime, formatList } = useI18n();
   const { agent, apps, changeWithUndo, save } = useAgentEditor();
   const [versions, setVersions] = useState<FlowVersionSummary[]>();
   const [hasFailed, setHasFailed] = useState(false);
@@ -29,7 +29,7 @@ export default function VersionsTab() {
   );
   useEffect(() => { void readNow(); }, [readNow, agent.updatedAt]);
 
-  const timeOf = ({ madeAt, savedAt }: FlowVersionSummary) => formatDate(madeAt ?? savedAt, { dateStyle: 'medium', timeStyle: 'short' });
+  const timeOf = ({ madeAt, savedAt }: FlowVersionSummary) => formatDayAndTime(madeAt ?? savedAt);
   const nameOf = (version: FlowVersionSummary) => version.isInUse ? t('agentBuild.versions.inUse') : timeOf(version);
   const use = async (version: FlowVersionSummary) => {
     latest.current = version.versionId;

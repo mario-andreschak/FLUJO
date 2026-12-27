@@ -7,7 +7,7 @@ import { useDetails } from '../place';
 
 /** Who else began it, the versions of a corrected chat, where a chat of another app is from, with the folder it worked in when that is gone, or the chat this one began in. */
 export function Origin({ chatId }: { chatId: string }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDay } = useI18n();
   const { openItem } = useDetails();
   const origin = useChatStore(state => state.rows.get(chatId)?.broughtIn);
   const branchOf = useChatStore(state => state.rows.get(chatId)?.branchOf);
@@ -30,7 +30,7 @@ export function Origin({ chatId }: { chatId: string }) {
           </Buttons>
         </Section>
       )}
-      {origin && <Quiet>{t('bringIn.from', { app: NAMES_OF_APPS[origin.app], date: formatDate(origin.at, { dateStyle: 'long' }) })}</Quiet>}
+      {origin && <Quiet>{t('bringIn.from', { app: NAMES_OF_APPS[origin.app], date: formatDay(origin.at) })}</Quiet>}
       {origin?.goneFolder && <Quiet>{t('bringIn.goneFolder', { folder: origin.goneFolder })}</Quiet>}
       {branchOf && <Quiet>{t('chat.details.branchOf', { name: branchOf.title })}</Quiet>}
       {branchOf?.chat && (

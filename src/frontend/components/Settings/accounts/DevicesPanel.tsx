@@ -9,7 +9,7 @@ import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 
 /** Where the person is signed in. The device this page is open on has its "Sign out" above. */
 export default function DevicesPanel() {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const { value, readAgain } = useReading<{ devices: SignedInDevice[] }>('/api/accounts/devices');
   const { busy, notice, send } = useAccountRequest();
   if (!value) return null;
@@ -26,7 +26,7 @@ export default function DevicesPanel() {
           <Box component="li" key={id} sx={{ display: 'flex', alignItems: 'center', columnGap: 2, flexWrap: 'wrap', minHeight: 44 }}>
             <Typography sx={{ fontWeight: 600 }}>{device}</Typography>
             <Typography variant="body2" color="textSecondary">
-              {isThis ? t('people.devices.this') : t('people.devices.used', { date: formatDate(usedAt, { dateStyle: 'medium', timeStyle: 'short' }) })}
+              {isThis ? t('people.devices.this') : t('people.devices.used', { date: formatDayAndTime(usedAt) })}
             </Typography>
             {!isThis && (
               <QuietButton disabled={busy} aria-label={t('people.devices.signOutOf', { device })} onClick={() => void signOut({ id })}>{t('settings.users.signedIn.signOut')}</QuietButton>

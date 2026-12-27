@@ -70,6 +70,20 @@ tester.run('chat-folder-imports', rules['chat-folder-imports'], {
   ],
 });
 
+tester.run('date-time-through-helper', rules['date-time-through-helper'], {
+  valid: [
+    'const label = formatDay(date);',
+    'const label = formatDayAndTime(date);',
+    'const label = formatNearTime(date);',
+  ],
+  invalid: [
+    { code: "const label = formatDate(date, { dateStyle: 'medium' });", errors: [{ messageId: 'standard' }] },
+    { code: 'const label = words.formatDate(date);', errors: [{ messageId: 'standard' }] },
+    { code: 'const label = date.toLocaleDateString();', errors: [{ messageId: 'standard' }] },
+    { code: 'const formatter = new Intl.DateTimeFormat();', errors: [{ messageId: 'standard' }] },
+  ],
+});
+
 tester.run('no-workaround-comment', rules['no-workaround-comment'], {
   valid: [
     '// Keep the newest event first so the list reads top-down.',

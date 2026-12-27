@@ -43,7 +43,7 @@ function WhatNext({ chatId, meeting: { status }, onShow }: {
 
 /** Who works on an answer now, with the last line of it, and who comes after them. */
 export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target: TalkTarget) => void }) {
-  const { t, formatDate, formatList, formatNumber } = useI18n();
+  const { t, formatList, formatNearTime, formatNumber } = useI18n();
   const run = useChatStore(state => state.chats.get(chatId)?.run);
   const isStopping = useChatStore(state => state.chats.get(chatId)?.stopping);
   const meeting = useMeeting(chatId);
@@ -71,7 +71,7 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
               <Face name={helperName} picture={picture} size={24} isAway={Boolean(away)} />
               <b>{helperName}</b>
               <CutText className={styles.words}>
-                {retryAt ? t('chat.talk.retry', { time: changeTime(retryAt, formatDate) }) : away ?? (unreachable ? t('chat.meeting.notReached') : said ?? t('chat.talk.thinking'))}
+                {retryAt ? t('chat.talk.retry', { time: changeTime(retryAt, formatNearTime) }) : away ?? (unreachable ? t('chat.meeting.notReached') : said ?? t('chat.talk.thinking'))}
               </CutText>
               <Working />
             </button>

@@ -56,7 +56,7 @@ export function TicketCard({
   onAsk,
 }: TicketCardProps) {
   const router = useRouter();
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const labels = Array.isArray(ticket.labels)
     ? ticket.labels.filter((label): label is string => typeof label === 'string')
     : [];
@@ -65,7 +65,7 @@ export function TicketCard({
   const shownLabels = labels.map(label => ticketLabelText(ticket, label, t));
   const from = t('tickets.from', {
     name: writerOf(ticket, t),
-    when: formatDate(ticket.createdAt, { dateStyle: 'medium', timeStyle: 'short' }),
+    when: formatDayAndTime(ticket.createdAt),
   });
 
   const openConversation = () => {

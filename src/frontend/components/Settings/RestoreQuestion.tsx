@@ -12,11 +12,11 @@ import { useBackups } from './useBackups';
 
 /** What is in the file, where it comes from, where it goes, and what it does to what is there. */
 function InTheFile({ preview: { madeAt, from, isOfAnother, parts } }: { preview: BackupPreview }) {
-  const { t, formatDate, formatNumber } = useI18n();
+  const { t, formatDayAndTime, formatNumber } = useI18n();
   const { workspaces, selected } = useWorkspaces();
   const into = useWorkspaceNames(workspaces)(selected);
   const shown = useShownWorkspaceName();
-  const date = madeAt === undefined ? undefined : formatDate(madeAt, { dateStyle: 'medium', timeStyle: 'short' });
+  const date = madeAt === undefined ? undefined : formatDayAndTime(madeAt);
   const workspace = from && shown(from.title ?? from.name);
   return (
     <>

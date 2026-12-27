@@ -74,7 +74,7 @@ function GoalLimits({ item, goal }: { item: PersonaWorkItem; goal: PersonaGoalSt
 
 /** A goal with what it did, what is next and its limits. */
 export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?: PersonaTaskSummary }) {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatDayAndTime } = useI18n();
   const { detail } = useAgentPage();
   const { control, remove } = useTaskActions();
   const goal = item.goal!;
@@ -85,7 +85,7 @@ export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?:
   const interrupted = interruptedWork(detail).filter(({ id }) => (
     id === item.id || detail.workItems.find((other) => other.id === id)?.parentGoalId === item.id
   ));
-  const at = (time: number) => formatDate(time, { dateStyle: 'medium', timeStyle: 'short' });
+  const at = (time: number) => formatDayAndTime(time);
   const inSession = Boolean(goal.pendingTaskId) && (goal.nextRunAt === undefined || sessionDue);
   const next = goal.state !== 'active' ? undefined
     : inSession ? t('agentPage.goal.inSession')

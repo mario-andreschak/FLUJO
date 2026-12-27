@@ -21,7 +21,7 @@ export interface Shown {
 }
 
 function Versions({ binding, changes }: { binding: BehaviorBinding; changes: CompositionChanges }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const { detail } = useAgentPage();
   const versions = detail.behaviorRevisions
     .filter(({ behaviorId }) => behaviorId === binding.id)
@@ -37,7 +37,7 @@ function Versions({ binding, changes }: { binding: BehaviorBinding; changes: Com
               <>
                 {localizePersonaFlow(version.flowSnapshot as Flow, detail.persona, t).name}
                 {' · '}
-                {formatDate(version.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}
+                {formatDayAndTime(version.createdAt)}
                 {version.contentHash
                   ? <Fold title={t('ui.details')}>{t('personas.behaviors.versionFingerprint', { hash: version.contentHash })}</Fold>
                   : null}

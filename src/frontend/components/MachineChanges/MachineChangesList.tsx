@@ -11,7 +11,7 @@ import { useMachineChanges } from './machineChanges';
 
 /** Everything other machines' work changed here and the person has not settled, also deleted items and project folders. */
 export default function MachineChangesList({ onNotice }: { onNotice: (text: string) => void }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatNearTime } = useI18n();
   const changes = useMachineChanges();
   const [openId, setOpenId] = useState<string | null>(null);
   const open = changes.find(change => change.id === openId);
@@ -21,7 +21,7 @@ export default function MachineChangesList({ onNotice }: { onNotice: (text: stri
       <List disablePadding sx={{ mx: -1 }}>
         {changes.map(change => (
           <li key={change.id}>
-            <ItemRow primary={changedItem(change, t)} secondary={changeLine(change, t, formatDate)} onSelect={() => setOpenId(change.id)} />
+            <ItemRow primary={changedItem(change, t)} secondary={changeLine(change, t, formatNearTime)} onSelect={() => setOpenId(change.id)} />
           </li>
         ))}
       </List>

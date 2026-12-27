@@ -110,7 +110,7 @@ const listDeleted = async (kinds: string, ownerId?: string) => {
 };
 
 function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { kinds: string }) {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatDay } = useI18n();
   const isLookOnly = useIsLookOnly();
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<{ says: TranslationKey; reason: string } | null>(null);
@@ -167,7 +167,7 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
                   : nameOf(item)}
               </CutText>
               <Typography variant="body2" color="text.secondary">
-                {t('trash.keptUntil', { date: formatDate(item.expiresAt, { month: 'long', day: 'numeric' }) })}
+                {t('trash.keptUntil', { date: formatDay(item.expiresAt) })}
               </Typography>
             </Box>
             <Box>

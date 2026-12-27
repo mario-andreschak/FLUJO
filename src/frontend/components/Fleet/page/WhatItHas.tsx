@@ -21,12 +21,12 @@ interface Kind { title: TranslationKey; things: Thing[]; older?: number; allPath
 const APP_STATES: Record<string, TranslationKey> = { connected: 'machines.app.running', disabled: 'machines.app.off' };
 
 function useKinds() {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatNearTime } = useI18n();
   const dated = <Item extends { id: string; title: string; updatedAt?: string; running?: boolean }>(kind: 'chats' | 'meetings', items: Item[]): Thing[] =>
     items.map(({ id, title, updatedAt, running }) => ({
       id,
       name: title === SECOND_OPINION_TITLE ? t('chat.consult.cardTitle') : title,
-      about: updatedAt && clock(updatedAt, { formatDate }),
+      about: updatedAt && clock(updatedAt, { formatNearTime }),
       note: running ? t('machines.works') : undefined,
       path: pathThere(kind, id),
     }));

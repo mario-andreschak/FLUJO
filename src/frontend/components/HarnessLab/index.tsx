@@ -68,7 +68,7 @@ function TestsOfStep({ tests, isWholePage }: { tests: Tests; isWholePage: boolea
 }
 
 function AllTests({ tests, ownerId }: { tests: Tests; ownerId?: string }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const [showsDeleted, setShowsDeleted] = useState(false);
   const { runs, run, busy } = tests;
   return (
@@ -81,7 +81,7 @@ function AllTests({ tests, ownerId }: { tests: Tests; ownerId?: string }) {
             <ItemRow
               roomy
               primary={row.name}
-              secondary={[formatDate(row.createdAt, { dateStyle: 'medium', timeStyle: 'short' }), row.used ? t('harness.used') : row.eligible && t('harness.better')].filter(Boolean).join(' · ')}
+              secondary={[formatDayAndTime(row.createdAt), row.used ? t('harness.used') : row.eligible && t('harness.better')].filter(Boolean).join(' · ')}
               state={<StatusLabel state={state} label={t(label)} />}
               selected={row.id === run?.id}
               onSelect={() => void tests.open(row.id)}

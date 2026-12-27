@@ -184,7 +184,7 @@ export default function AutomationsPage() {
             {paused && (
               <Alert severity="info" action={<QuietButton changes size="small" onClick={() => void setPaused(false)}>{t('automations.page.goOn')}</QuietButton>}>
                 {goesOnAt
-                  ? t('automations.page.pausedForMonth', { date: i18n.formatDate(goesOnAt, { day: 'numeric', month: 'long' }) })
+                  ? t('automations.page.pausedForMonth', { date: i18n.formatDay(goesOnAt) })
                   : t('automations.page.paused')}
                 {working && <Box sx={{ mt: 0.5 }}>{working}</Box>}
               </Alert>

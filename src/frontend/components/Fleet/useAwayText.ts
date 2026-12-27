@@ -12,13 +12,13 @@ const TOPICS: readonly ChangeTopic[] = ['fleet'];
  * `machineIds`: where the things of the list are, nothing for this computer.
  */
 export function useAwayText(machineIds: readonly (string | null | undefined)[]): (machineId: string | null | undefined) => string | undefined {
-  const { t, formatDate } = useI18n();
+  const { t, formatDay, formatNearTime } = useI18n();
   const isElsewhere = machineIds.some(Boolean);
   const linked = useReading<{ machines: LinkedMachine[] }>(isElsewhere ? '/api/fleet/linked' : null, undefined, TOPICS).value?.machines;
   return useCallback((machineId) => {
     if (!machineId || !linked) return undefined;
     const machine = linked.find((candidate) => candidate.machineId === machineId);
     if (!machine) return t('machines.state.notConnected');
-    return machine.awaySince && t('machines.state.awaySince', { time: clockOrDay(machine.awaySince, { formatDate }) });
-  }, [linked, t, formatDate]);
+    return machine.awaySince && t('machines.state.awaySince', { time: clockOrDay(machine.awaySince, { formatDay, formatNearTime }) });
+  }, [linked, t, formatDay, formatNearTime]);
 }

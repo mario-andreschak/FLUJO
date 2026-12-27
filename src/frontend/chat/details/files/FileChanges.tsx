@@ -37,7 +37,7 @@ function Notes({ of: { canComeBack, isChangedSince, isUnsure } }: { of: FileChan
 
 /** What every step of the work changed in one file, newest first, and the way back. */
 export default function FileChanges({ chatId, id }: ItemProps) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const read = useCallback(async (): Promise<FileOfChat> => {
     const { files, asBefore } = await chatService.getChangedFiles(chatId);
     const isIt = ({ path, shown }: Pick<FileChange, 'path' | 'shown'>) => path === id || shown === id;
@@ -75,7 +75,7 @@ export default function FileChanges({ chatId, id }: ItemProps) {
       </Buttons>
       {problem && <Trouble says={t('chat.details.notDone')} detail={problem} />}
       {steps.map(step => (
-        <Section key={step.id} title={[step.node, formatDate(step.at, { dateStyle: 'short', timeStyle: 'short' })].filter(Boolean).join(' · ')}>
+        <Section key={step.id} title={[step.node, formatDayAndTime(step.at)].filter(Boolean).join(' · ')}>
           <p className={styles.facts}>
             {step.isBack && <span>{t('files.takenBack')}</span>}
             {!step.isBack && step.kind !== 'changed' && <span>{t(`files.${step.kind}`)}</span>}

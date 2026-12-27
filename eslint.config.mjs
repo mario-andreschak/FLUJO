@@ -326,6 +326,22 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/frontend/**/*.{ts,tsx}'],
+    ignores: [
+      'src/frontend/i18n/core.ts',
+      'src/frontend/contexts/I18nContext.tsx',
+      'src/frontend/components/automations/plan/{DayPlan,MonthGrid}.tsx',
+      'src/frontend/components/automations/start/{HowOften,TimeZoneField}.tsx',
+      'src/frontend/components/Chat/McpAppFrame.tsx',
+      'src/frontend/chat/list/groupName.ts',
+      'src/frontend/services/statistics/index.ts',
+      'src/frontend/utils/{automationText,timeZones}.ts',
+    ],
+    rules: {
+      'flujo/date-time-through-helper': 'error',
+    },
+  },
+  {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/utils/process/processAlive.ts', 'src/vendor/**'],
     rules: {

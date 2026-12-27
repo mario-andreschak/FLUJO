@@ -41,7 +41,7 @@ export interface UltrateamTeamViewProps {
 
 /** One AI team in full (#1870): its board, and below it the members, the messages and who talked to whom. */
 export function UltrateamTeamView({ teamId, workspace, machineId, title, isUntitled = false, about, lastKnown, more = [], onChanged, onClose }: UltrateamTeamViewProps) {
-  const { t, formatDate, formatNumber } = useI18n();
+  const { t, formatNearTime, formatNumber } = useI18n();
   const id = useId();
   const now = useTeam({ teamId, workspace, machineId, onChanged });
   const { team, messages, machines, act, isBusy, away } = now;
@@ -69,7 +69,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, title, isUntit
           <Alert severity="info">
             {awaySince === undefined
               ? t('fleet.away', { machine: machines.teamMachineName })
-              : t('ultrateam.view.away', { machine: machines.teamMachineName, time: clock(new Date(awaySince).toISOString(), { formatDate }) })}
+              : t('ultrateam.view.away', { machine: machines.teamMachineName, time: clock(new Date(awaySince).toISOString(), { formatNearTime }) })}
             <Fold title={t('ui.details')}><Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{away.details}</Typography></Fold>
           </Alert>
         )}

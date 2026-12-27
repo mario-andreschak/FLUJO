@@ -51,12 +51,10 @@ const DAY_MS = 86_400_000;
 
 /** When a limit is full again, as near as a person thinks of it: a time today, a weekday within the week, or a date. */
 export function useNearTime() {
-  const { formatDate } = useI18n();
+  const { formatDay, formatDayAndTime, formatNearTime } = useI18n();
   return (at: string, now: number, withTime = false): { unit: 'Time' | 'Day'; text: string } => {
     const away = Date.parse(at) - now;
-    if (away < DAY_MS) return { unit: 'Time', text: formatDate(at, { timeStyle: 'short' }) };
-    return { unit: 'Day', text: formatDate(at, {
-      ...(away < 6 * DAY_MS ? { weekday: 'long' } : { day: 'numeric', month: 'long' }), ...(withTime ? { hour: 'numeric', minute: '2-digit' } : {}),
-    }) };
+    if (away < DAY_MS) return { unit: 'Time', text: formatNearTime(at) };
+    return { unit: 'Day', text: withTime ? formatDayAndTime(at, { now }) : formatDay(at, { now }) };
   };
 }

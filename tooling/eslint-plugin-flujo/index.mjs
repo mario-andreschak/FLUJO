@@ -7,6 +7,7 @@ import contentDispositionThroughHelper from './rules/content-disposition-through
 import agentOfChatThroughHelper from './rules/agent-of-chat-through-helper.mjs';
 import conversationFilesThroughModule from './rules/conversation-files-through-module.mjs';
 import createRequireThroughReflect from './rules/create-require-through-reflect.mjs';
+import dateTimeThroughHelper from './rules/date-time-through-helper.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
 import dialogThroughShell from './rules/dialog-through-shell.mjs';
 import fieldWithLabelAbove from './rules/field-with-label-above.mjs';
@@ -65,6 +66,7 @@ const flujoPlugin = {
     'agent-of-chat-through-helper': agentOfChatThroughHelper,
     'conversation-files-through-module': conversationFilesThroughModule,
     'create-require-through-reflect': createRequireThroughReflect,
+    'date-time-through-helper': dateTimeThroughHelper,
     'disable-needs-reason': disableNeedsReason,
     'dialog-through-shell': dialogThroughShell,
     'field-with-label-above': fieldWithLabelAbove,

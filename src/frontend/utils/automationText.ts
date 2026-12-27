@@ -13,7 +13,7 @@ import { rhythmOf, type DayOfMonth } from '@/utils/shared/cron';
 import type { Timetable } from '@/utils/shared/timetable';
 import { ownTimeZone } from '@/utils/shared/timeZone';
 
-export type Words = Pick<I18nContextValue, 't' | 'tp' | 'locale' | 'formatDate' | 'formatRelative' | 'formatList'>;
+export type Words = Pick<I18nContextValue, 't' | 'tp' | 'locale' | 'formatDate' | 'formatDay' | 'formatDayAndTime' | 'formatNearTime' | 'formatRelative' | 'formatList'>;
 
 /** What the ids in an automation are called. */
 export interface AutomationNames {
@@ -58,17 +58,9 @@ export function agoText(at: string, now: number, { formatRelative }: Pick<Words,
 /** "8:00 AM" or "08:00", as the language writes it. */
 export const clockText = (at: Date | string | number, { formatDate }: Pick<Words, 'formatDate'>) => formatDate(at, { timeStyle: 'short' });
 
-const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
-
-/** "tomorrow 08:00", or the date for a day that is further away. */
-export function dayAndTime(at: string, now: number, words: Pick<Words, 'formatDate' | 'formatRelative'>): string {
-  const date = new Date(at);
-  const days = Math.round((midnight(date) - midnight(new Date(now))) / DAY);
-  const day = Math.abs(days) <= 1 ? words.formatRelative(days, 'day') : words.formatDate(date, {
-    weekday: 'short', day: 'numeric', month: 'short',
-    ...(date.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }),
-  });
-  return `${day} ${clockText(date, words)}`;
+/** “tomorrow, 08:00”, or the full day and time when it is further away. */
+export function dayAndTime(at: string, now: number, { formatNearTime }: Pick<Words, 'formatNearTime'>): string {
+  return formatNearTime(at, { now });
 }
 
 /** 4 January 1970 was a Sunday. */
@@ -106,7 +98,7 @@ export function rhythmText({ cron: pattern, timezone, everyWeeks }: Timetable, w
       }
       case 'month': return t('automations.when.month', { day: dayOfMonthText(rhythm.on, words), time: time(rhythm.at) });
       case 'year': return t('automations.when.year', { day: words.formatDate(new Date(2000, rhythm.month - 1, rhythm.day), { day: 'numeric', month: 'long' }), time: time(rhythm.at) });
-      case 'once': return t('automations.when.once', { day: words.formatDate(new Date(`${rhythm.on}T00:00`), { dateStyle: 'medium' }), time: time(rhythm.at) });
+      case 'once': return t('automations.when.once', { day: words.formatDay(new Date(`${rhythm.on}T00:00`)), time: time(rhythm.at) });
       default: return t(`automations.when.${rhythm.every}`, { time: time(rhythm.at) });
     }
   };
@@ -162,10 +154,8 @@ export function waitsForText(trigger: TriggerConfig, { t }: Pick<Words, 't'>, na
   }
 }
 
-const DUE = { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' } as const;
-
 /** What started a run. A run from before FLUJO kept this has only its saved text. */
-export function causeText({ cause, triggerSummary }: Pick<RunRecord, 'cause' | 'triggerSummary'>, words: Pick<Words, 't' | 'tp' | 'formatDate'>, names: AutomationNames): string {
+export function causeText({ cause, triggerSummary }: Pick<RunRecord, 'cause' | 'triggerSummary'>, words: Pick<Words, 't' | 'tp' | 'formatDayAndTime'>, names: AutomationNames): string {
   const { t, tp } = words;
   if (!cause) return triggerSummary;
   const { kind, count = 1 } = cause;
@@ -179,7 +169,7 @@ export function causeText({ cause, triggerSummary }: Pick<RunRecord, 'cause' | '
     case 'flow-event':
       if (!cause.from) return t('automations.cause.flow-event');
       return cause.ended ? t(`automations.cause.ended.${cause.ended}`, { agent: cause.from }) : t('automations.cause.signal', { topic: cause.from });
-    case 'schedule-catchup': return cause.due ? t('automations.cause.late', { when: words.formatDate(cause.due, DUE) }) : t('automations.cause.schedule-catchup');
+    case 'schedule-catchup': return cause.due ? t('automations.cause.late', { when: words.formatDayAndTime(cause.due) }) : t('automations.cause.schedule-catchup');
     default: return t(`automations.cause.${kind}`);
   }
 }
