@@ -17,7 +17,7 @@ const hideReactFlowAttribution = {
     docs: { description: 'Every product canvas hides React Flow attribution' },
     schema: [],
     messages: {
-      hide: 'Product maps do not show library branding. Add proOptions={{ hideAttribution: true }} to ReactFlow.',
+      hide: 'Product maps do not show library branding. Give ReactFlow proOptions with hideAttribution set to true.',
     },
   },
   create(context) {
