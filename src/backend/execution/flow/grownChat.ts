@@ -59,6 +59,27 @@ export class PlacesInChats {
   }
 }
 
+/** Knows of each chat where the messages of one kind stand. A message that is still being written is looked at again. */
+export class KindInChats {
+  private readonly chats = new WeakMap<FlujoChatMessage, { messages: Messages; places: readonly number[] }>();
+
+  constructor(private readonly isOfKind: (message: FlujoChatMessage) => boolean) {}
+
+  of(messages: Messages): readonly number[] {
+    if (messages.length === 0) return [];
+    const { messages: seen, places: known } = this.chats.get(messages[0]) ?? { messages: [], places: [] };
+    const same = sameAtStart(messages, seen);
+    const places = known.filter(place => place < same);
+    let finished = same;
+    for (let index = same; index < messages.length; index++) {
+      if (this.isOfKind(messages[index])) places.push(index);
+      if (finished === index && Object.isFrozen(messages[index])) finished++;
+    }
+    this.chats.set(messages[0], { messages: messages.slice(0, finished), places: places.filter(place => place < finished) });
+    return places;
+  }
+}
+
 const ids = new PlacesInChats(({ id }) => id ? [id] : []);
 const results = new PlacesInChats((message) => message.role === 'tool' && message.tool_call_id ? [message.tool_call_id] : []);
 

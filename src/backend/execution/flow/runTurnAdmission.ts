@@ -21,6 +21,7 @@ import { tellWorkingFolder } from './workingFolder';
 import { giveToolCallsOwnIds } from './toolCallIds';
 import { nameByFirstWords } from './chatName';
 import { noteCorrection } from './chatVersions';
+import { placesInChat } from './grownChat';
 
 const log = createLogger('backend/execution/flow/runTurnAdmission');
 
@@ -188,7 +189,10 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     if (data.messages && data.messages.length > 0) {
       const normalizedInputMessages = stampTurnClock(admitted(data.messages), sharedState.messages, getHarnessExecution()?.begunAt);
       if (input.resumeAsNewTurn) {
-        sharedState.messages = [...sharedState.messages.filter(({ id }) => !admittedMessageIds.has(id)), ...normalizedInputMessages];
+        const inChat = placesInChat(sharedState.messages);
+        const others = [...admittedMessageIds].some(id => inChat.has(id))
+          ? sharedState.messages.filter(({ id }) => !admittedMessageIds.has(id)) : sharedState.messages;
+        sharedState.messages = [...others, ...normalizedInputMessages];
         const lastUser = normalizedInputMessages.findLast(m => m.role === 'user');
         if (lastUser) sharedState.lastUserMessageAt = lastUser.timestamp ?? Date.now();
         noteCorrection(sharedState, normalizedInputMessages);

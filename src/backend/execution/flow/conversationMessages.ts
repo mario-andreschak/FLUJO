@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { messageText } from '@/utils/shared/edgeConditions';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { placesInChat, sameAtStart } from './grownChat';
+import { KindInChats, placesInChat, sameAtStart } from './grownChat';
 
 /** A finished message never changes in place. Only this function freezes one, always as a whole. */
 export function freezeFinishedMessage<T extends FlujoChatMessage>(message: T): T {
@@ -109,7 +109,10 @@ export function latestAnswer(
   messages: readonly FlujoChatMessage[],
   fits: (message: FlujoChatMessage) => unknown = () => true,
 ): FlujoChatMessage | undefined {
-  const answer = answerEndingAt(messages, messages.findLastIndex(fits));
+  return answerWithTexts(answerEndingAt(messages, messages.findLastIndex(fits)));
+}
+
+function answerWithTexts(answer: readonly FlujoChatMessage[]): FlujoChatMessage | undefined {
   if (answer.length < 2) return answer[0];
   const media = answer.flatMap(message => message.media ?? []);
   return {
@@ -134,8 +137,10 @@ export function addToolResult(messages: FlujoChatMessage[], result: FlujoChatMes
 export const wordsOfPerson = (content: string): FlujoChatMessage =>
   ({ id: randomUUID(), role: 'user', content, timestamp: Date.now(), injected: true });
 
+const answersWithMedia = new KindInChats(({ role, media }) => role === 'assistant' && Boolean(media?.length));
+
 export const latestAssistantMedia = (messages: readonly FlujoChatMessage[]) =>
-  latestAnswer(messages, ({ role, media }) => role === 'assistant' && media?.length)?.media;
+  answerWithTexts(answerEndingAt(messages, answersWithMedia.of(messages).at(-1) ?? -1))?.media;
 
 /** The last words of an AI that did not call a tool with them. */
 export const latestAssistantText = (messages: readonly FlujoChatMessage[]): string =>

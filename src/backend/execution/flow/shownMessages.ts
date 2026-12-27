@@ -256,7 +256,12 @@ export function mergeShownMessages(
     }
   };
   for (const message of logged) {
-    if (context[next] !== message) while (context[next]?.role === 'system') next++;
+    if (context[next] === message) {
+      merged.push(message);
+      next++;
+      continue;
+    }
+    while (context[next]?.role === 'system') next++;
     if (context[next]?.id === message.id) {
       merged.push(shownForm(context[next++], message));
       continue;

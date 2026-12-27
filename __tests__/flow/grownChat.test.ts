@@ -1,5 +1,5 @@
 import { NewMessages, freezeFinishedMessage, upsertMessageById, upsertMessagesById } from '@/backend/execution/flow/conversationMessages';
-import { LookedThrough, placesInChat, resultsInChat } from '@/backend/execution/flow/grownChat';
+import { KindInChats, LookedThrough, placesInChat, resultsInChat } from '@/backend/execution/flow/grownChat';
 import { mergeShownMessages } from '@/backend/execution/flow/shownMessages';
 import { answeredUpTo, giveToolCallsOwnIds, hasUnansweredToolCalls, withOwnToolCallIds } from '@/backend/execution/flow/toolCallIds';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -39,6 +39,7 @@ function change(chat: FlujoChatMessage[], number: (below: number) => number): Fl
 const shown = (logged: readonly FlujoChatMessage[], chat: readonly FlujoChatMessage[]) =>
   mergeShownMessages(logged, chat, id => logged.find(message => message.id === id));
 const answersOf = (message: FlujoChatMessage) => message.role === 'tool' ? message.tool_call_id : undefined;
+const questions = new KindInChats(({ role }) => role === 'user');
 const copyOf = (chat: readonly FlujoChatMessage[]) => structuredClone(chat) as FlujoChatMessage[];
 
 test.each(Array.from({ length: 60 }, (_, seed) => seed))('a chat that somebody looks through again and again says the same as one seen for the first time (%i)', seed => {
@@ -51,6 +52,7 @@ test.each(Array.from({ length: 60 }, (_, seed) => seed))('a chat that somebody l
     expect(places.size).toBe(chat.length);
     const results = [...new Set(chat.flatMap(message => answersOf(message) ?? []))];
     expect([...resultsInChat(chat)].sort()).toEqual(results.map(id => [id, chat.findIndex(message => answersOf(message) === id)]).sort());
+    expect(questions.of(chat)).toEqual(chat.flatMap(({ role }, index) => role === 'user' ? [index] : []));
     const open = chat.findIndex(({ tool_calls: calls }) => calls?.some(({ id }) => !results.includes(id)));
     expect(answeredUpTo(chat)).toBe(open < 0 ? chat.length : open);
     expect(hasUnansweredToolCalls({ messages: chat })).toBe(open >= 0);
@@ -72,6 +74,16 @@ test('what is looked for in a long chat is looked for only in its new messages',
   expect(looked.count(chat.slice(0, 40))).toBe(40);
   expect(looked.count(chat.with(17, say({ role: 'user' })))).toBe(17);
   expect(looked.count(copyOf(chat))).toBe(0);
+});
+
+test('a message that is still being written is looked at again, and so is what stands behind it', () => {
+  const withPictures = new KindInChats(({ media }) => Boolean(media?.length));
+  const finished = Array.from({ length: 3 }, () => say({ role: 'user' }));
+  const open = { ...say({ role: 'assistant' }) } as FlujoChatMessage;
+  const chat = [...finished, open, say({ role: 'user', media: [{ id: 'one' }] as unknown as FlujoChatMessage['media'] })];
+  expect(withPictures.of(chat)).toEqual([4]);
+  Object.assign(open, { media: [{ id: 'two' }] });
+  expect(withPictures.of(chat)).toEqual([3, 4]);
 });
 
 test('new messages are found until they are noted, wherever they stand', () => {

@@ -8,6 +8,7 @@ import { followAppNames } from './appNamesInChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
+import { KindInChats } from './grownChat';
 import { inShortTurns } from '@/utils/shortTurn';
 import {
   chatHistory,
@@ -279,6 +280,8 @@ export function captureChat(state: object): CapturedChat {
   return { messages: ((state as SavedChat).messages ?? []).slice(), logged: history.logged.list().slice(), history };
 }
 
+const messagesForAiOnly = new KindInChats(({ role }) => role === 'system');
+
 function holdsEvery(logged: readonly FlujoChatMessage[], messages: readonly FlujoChatMessage[]): boolean {
   const ids = new Set(logged.map(message => message.id));
   return messages.every(message => message.role === 'system' || ids.has(message.id));
@@ -301,8 +304,7 @@ export async function writeConversationFile(conversationId: string, metadata: ob
       if (covered && covered.offset > 0 && chat.history.holdsChat) {
         groups.push(...await groupMessages(home, mergeShownMessages(chat.logged, chat.messages, id => chat.history.logged.get(id)), new Set(present)));
         await eachAtOnce(groups, (group, index) => saveGroup(conversationId, home, index, group));
-        const systemMessages: SavedChat['systemMessages'] = [];
-        chat.messages.forEach((message, index) => { if (message.role === 'system') systemMessages.push({ index, message }); });
+        const systemMessages = messagesForAiOnly.of(chat.messages).map(index => ({ index, message: chat.messages[index] }));
         saved = {
           ...state,
           messages: [],
