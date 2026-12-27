@@ -4,6 +4,7 @@ import { traceMark, traceSpan, withTurnTrace } from '@/backend/execution/flow/tu
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { acquireChatIngressWhenAvailable, isChatIngressError, type ChatIngressPermit } from '@/utils/http/chatIngress';
 import { handleResponsesRequest, responsesCorsHeaders } from './responsesService';
+import { compatibilityErrorResponse } from '../_errors';
 
 async function OPTIONS_handler(request: NextRequest) {
   return new NextResponse(null, {
@@ -35,7 +36,7 @@ function withChatIngress(handler: (request: NextRequest, ingress: ChatIngressPer
         headers: { ...responsesCorsHeaders, ...(error.status === 429 || error.status === 503 ? { 'Retry-After': '5' } : {}) },
       });
     }
-    try { return await inWorkspace(request, ingress); }
+    try { return await inWorkspace(request, ingress).then(response => compatibilityErrorResponse(request, response)); }
     finally { ingress.release(); }
   });
 }

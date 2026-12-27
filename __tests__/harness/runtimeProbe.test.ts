@@ -17,7 +17,7 @@ const runtime: HarnessRuntimeSnapshot = { flow: { id: 'flow', name: 'Flow', node
 const makeRun = () => ({ runtime, origin: 'manual', input: {} } as HarnessRun);
 const probe = (run: HarnessRun, task = example) => probeHarnessRuntime(run, { kind: 'probe', key: 'probe', candidateId: 'baseline',
   system: 'Instructions', user: task.input, example: task },
-  { signal: new AbortController().signal, quiet: { longestMs: 0 }, beforeCall: async () => {}, afterCall: async () => {} });
+  { signal: new AbortController().signal, beforeCall: async () => {}, afterCall: async () => {} });
 beforeEach(() => jest.clearAllMocks());
 
 it.each(FLOW_INVOCATION_SOURCES)('retains %s invocation semantics independently from ephemeral storage', async source => {

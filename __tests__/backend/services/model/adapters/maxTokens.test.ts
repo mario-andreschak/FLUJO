@@ -303,6 +303,11 @@ describe('FLUJO\'s own calls on the side leave room for thinking (#1701)', () =>
     expect(resolveOutputCap({ adapter: 'anthropic', modelName: opus.name, modelSetting: 2_000 })).toEqual({ maxTokens: 2_000, isDefault: false });
   });
 
+  test('a public request ceiling clamps a larger Process-step or model cap', () => {
+    expect(resolveOutputCap({ nodeOverride: 4_000, modelSetting: 2_000, requestCeiling: 500 })).toEqual({ maxTokens: 500, isDefault: false });
+    expect(resolveOutputCap({ adapter: 'anthropic', modelName: opus.name, requestCeiling: 700 })).toEqual({ maxTokens: 700, isDefault: false });
+  });
+
   test('a model that thinks gets the room of its thinking level on top of a short answer', () => {
     expect(internalOutputCap(opus, 400)).toBe(32_000);
     expect(internalOutputCap({ ...opus, reasoningEffort: 'xhigh' }, 400)).toBe(64_000);

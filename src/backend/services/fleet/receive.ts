@@ -93,9 +93,13 @@ export async function receiveItems(sender: FleetPrincipal | null, body: unknown)
     return out;
   };
   const results = await runWithWorkspace(DEFAULT_WORKSPACE, () => request.byAgent ? asWorkOf(principal.peerId, receiveAll) : receiveAll());
-  const stored = results.filter(result => result.ok).length;
+  const told = results.filter(({ ok }, at) => !ok || !isFurtherPart(request.items[at]));
   if (results.length > 0) noteDescriptionChanged();
-  if (!request.items.every(isFurtherPart)) recordFleetEvent({ kind: 'copy', machineId: principal.peerId, text: `Received ${stored} of ${results.length} items from ${from}.` });
+  if (told.length > 0) recordFleetEvent({
+    kind: 'copy', machineId: principal.peerId,
+    copy: { direction: 'from', items: told.map(({ item, name, ok }) => ({ item, name, ok })) },
+    text: `Received ${told.filter(({ ok }) => ok).length} of ${told.length} items from ${from}.`,
+  });
   return { results, ...(request.byAgent ? { listedThere: true as const } : {}) };
 }
 

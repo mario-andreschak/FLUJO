@@ -1,5 +1,7 @@
 import { TOUR_STEPS } from '@/frontend/components/Tour/tourSteps';
 import { API_GROUPS } from '@/frontend/components/Docs/apiEndpoints';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 describe('onboarding tour steps (#4)', () => {
   it('has unique step ids', () => {
@@ -68,6 +70,20 @@ describe('API reference docs (#5)', () => {
     const completions = all.find((e) => e.path === '/v1/chat/completions');
     expect(completions).toBeDefined();
     expect(completions?.method).toBe('POST');
+  });
+
+  it('tells outside agents how to keep long runs connected', () => {
+    const apiGuide = readFileSync(join(process.cwd(), 'docs/api-reference/README.md'), 'utf8');
+    expect(apiGuide).toContain('stream: true');
+    expect(apiGuide).toContain('300 seconds');
+    expect(apiGuide).toContain('FLUJO keeps trying');
+    expect(apiGuide).toContain('A key made on the page works with the `/v1` addresses');
+  });
+
+  it('names Claude Code\'s context window setting', () => {
+    const guide = readFileSync(join(process.cwd(), 'docs/features/messages-api.md'), 'utf8');
+    expect(guide).toContain('CLAUDE_CODE_MAX_CONTEXT_TOKENS');
+    expect(guide).toContain('Context window');
   });
 
   it('never advertises returning clear-text secrets to the browser', () => {

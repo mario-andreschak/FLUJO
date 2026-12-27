@@ -26,6 +26,10 @@
   --page-gutter: clamp(0px, 3vw, 48px);
 }
 
+:root.living-world-active[data-living-scene='home']:has([data-needs-room], [data-full]) {
+  --page-gutter: 0px;
+}
+
 :root.living-world-active .app-shell {
   isolation: isolate;
 }

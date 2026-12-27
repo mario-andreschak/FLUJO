@@ -4,6 +4,7 @@ import { QuietButton, Raw } from '@/frontend/components/ui';
 import { fleetResultWords } from '@/frontend/components/Chat/fleetTexts';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ownWords } from '@/frontend/i18n/ownWords';
+import { appNameInWords } from '@/frontend/utils/shippedApps';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { WhatStepDid } from '@/frontend/components/WhatStepDid/WhatStepDid';
 import { ownTextIn } from '@/shared/ownTexts';
@@ -36,6 +37,7 @@ export function StepResult({ step, chatId }: { step: TalkStep; chatId: string })
   const { stopStep } = useChatActions();
   const [isRawOpen, toggleRaw] = useUnfold([`raw:${step.id}`]);
   const { result, app, appShownAs = app, machine } = step;
+  const shownApp = appShownAs && appNameInWords(appShownAs, t);
   const text = result ? textOf(result) : '';
   const answer = result?.toolFailed && ownTextIn(text)
     ? { content: undefined, note: ownWords(text, t) }
@@ -43,7 +45,7 @@ export function StepResult({ step, chatId }: { step: TalkStep; chatId: string })
   const tester = testerOf(step);
   return (
     <>
-      {machine && <p className={styles.helperName}>{[appShownAs, machine].filter(Boolean).join(' · ')}</p>}
+      {machine && <p className={styles.helperName}>{[shownApp, machine].filter(Boolean).join(' · ')}</p>}
       {step.state === 'working' && (
         <WorkButtons actions={[{ name: 'chat.talk.stopStep', run: () => stopStep(step.chat ?? chatId, step.id) }]} />
       )}

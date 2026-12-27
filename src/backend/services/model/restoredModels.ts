@@ -27,6 +27,12 @@ function anew(archived: Model): Model {
   return { ...archived, ...(baseUrl ? { baseUrl } : {}) };
 }
 
+function withoutBackupNotes(model: Model): Model {
+  const { keyWasSet: _keyWasSet, ...stored } = model as Model & { keyWasSet?: unknown };
+  void _keyWasSet;
+  return stored;
+}
+
 /** Puts AIs back as they were, those that are here in their place. */
 export function putModels(models: readonly Model[]): Promise<void> {
   return withModelCatalogEdit(async () => {
@@ -43,7 +49,7 @@ export function putModels(models: readonly Model[]): Promise<void> {
 /** Puts the AIs of a backup together with those that are here. Added ones stay; missing ones come back to their place. */
 export function restoreModels(backup: Model[]): Promise<void> {
   return withModelCatalogEdit(async () => {
-    const archived = withStoredModelIds(backup).models;
+    const archived = withStoredModelIds(backup).models.map(withoutBackupNotes);
     const next = [...(await loadStoredModels()).models];
     const deleted = new Map((await readTrashItems<DeletedModel>({ kind: 'model' })).map(({ payload: { model } }) => [model.id, model] as const).reverse());
     archived.forEach((model, index) => {

@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHOICES, mayClose, tellWhoAsked, waitUntilGone } from './closing.mjs';
-import { installedFlujo, isNewer, loginShellPath, serverEnvironment } from './environment.mjs';
+import { UnreadableNoteError, installedFlujo, isNewer, loginShellPath, serverEnvironment } from './environment.mjs';
 import { isFleetView, isFlujo, mayUse, navigationFor, windowFor } from './links.mjs';
 import { loadingPage } from './loading-page.mjs';
 import { applicationMenu, contextMenu, trayMenu } from './menus.mjs';
@@ -170,6 +170,27 @@ function showState(state) {
   setTimeout(() => { if (window && shownState === title) load(t('startingSlow')); }, SLOW_START_MS);
 }
 
+let asksAboutLate = false;
+/** It goes on starting behind the question, which closes by itself once FLUJO answers or ends. */
+async function askAboutLate() {
+  if (asksAboutLate || life !== 'running') return;
+  asksAboutLate = true;
+  show();
+  const over = new AbortController();
+  const look = ({ name }) => { if (name !== 'late') over.abort(); };
+  server.on('state', look);
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'warning', title: 'FLUJO', message: t('lateTitle'), detail: t('lateDetail'),
+    buttons: [t('wait'), t('tryAgain'), t('showLog'), t('quit')], defaultId: 0, cancelId: 0, noLink: true, signal: over.signal,
+  });
+  server.off('state', look);
+  asksAboutLate = false;
+  if (over.signal.aborted) return;
+  if (response === 1) { await server.stop(); if (life === 'running') server.start(); }
+  if (response === 2) actions.showLog();
+  if (response === 3) app.quit();
+}
+
 async function explainFailure({ broken }) {
   show();
   const { response } = await dialog.showMessageBox(window, {
@@ -254,9 +275,31 @@ function protectSession() {
   pages.setPermissionCheckHandler((_contents, permission, origin) => mayUse(permission, origin, appUrl()));
 }
 
+/** Never opens an empty FLUJO in silence while the person's own is on this computer. `undefined` when the person quits. */
+async function findInstalled() {
+  let chosen;
+  for (;;) {
+    try { return await installedFlujo({ known: preferences.get('installedIn') }); } catch (error) {
+      if (!(error instanceof UnreadableNoteError)) throw error;
+      note(error.message);
+      const { response } = await dialog.showMessageBox({
+        type: 'warning', title: 'FLUJO', message: t('unreadableNote'), detail: `${chosen ? `${t('noFlujoIn', { folder: chosen })}\n\n` : ''}${t('unreadableNoteDetail', { file: error.file })}`,
+        buttons: [t('chooseFolder'), t('tryAgain'), t('openWithout'), t('quit')], defaultId: 0, cancelId: 3, noLink: true,
+      });
+      if (response === 3) return undefined;
+      if (response === 2) return null;
+      if (response === 0) {
+        ({ filePaths: [chosen] } = await dialog.showOpenDialog({ title: t('chooseFolder'), properties: ['openDirectory', 'showHiddenFiles'] }));
+        if (chosen) await preferences.set('installedIn', chosen);
+      }
+    }
+  }
+}
+
 async function startServer() {
   const { version } = JSON.parse(readFileSync(path.join(flujoPackage, 'package.json'), 'utf8'));
-  const [installed, shellPath] = await Promise.all([installedFlujo(), loginShellPath()]);
+  const [installed, shellPath] = await Promise.all([findInstalled(), loginShellPath()]);
+  if (installed === undefined) { app.quit(); return false; }
   const environment = serverEnvironment({ nodeDirectory, shellPath, data: installed?.data });
   server = new FlujoServer({
     node, launcher: path.join(flujoPackage, 'bin', 'flujo.mjs'), logFile: serverLog, environment,
@@ -279,6 +322,7 @@ async function startServer() {
     note(`FLUJO: ${JSON.stringify(state)}`);
     showState(state);
     if (state.name === 'failed') void explainFailure(state);
+    if (state.name === 'late') void askAboutLate();
   });
   server.start();
   return true;

@@ -4,7 +4,9 @@ The in-app **/docs** page is a curated reference with request examples. The [gen
 
 ## REST API
 
-For external chat clients, configure an OpenAI-compatible base URL of `http://localhost:4200/v1` and select a flow model returned by `GET /v1/models`. With no owner policy selected, the default local app accepts arbitrary client API-key values; that compatibility value is **not authentication**. Keep the service on localhost or put deliberate exposure behind authenticating network controls. Worker deployments require their own separate bearer credential.
+For external chat clients, configure an OpenAI-compatible base URL of `http://localhost:4200/v1` and select a flow model returned by `GET /v1/models`. `GET /v1/models/{id}` returns one listed model. Unknown API addresses and wrong methods return a short JSON error in the OpenAI or Anthropic form, never an HTML page. With no owner policy selected, the default local app accepts arbitrary client API-key values; that compatibility value is **not authentication**. Keep the service on localhost or put deliberate exposure behind authenticating network controls. Worker deployments require their own separate bearer credential.
+
+For an agent that can work longer than a few minutes, send `stream: true` and keep reading its SSE stream. The OpenAI and Anthropic SDKs for Node stop their own request after 300 seconds, while FLUJO sends keepalive events during quiet work. If an AI in the agent fails temporarily, FLUJO keeps trying with growing pauses and the same run goes on, so do not start a duplicate run.
 
 The source includes an opt-in [owner API bearer contract](../security/owner-access-v1.md), selected with `FLUJO_OWNER_AUTH_FILE`. In that profile, native clients send an issued opaque credential in `Authorization: Bearer <token>`: model discovery requires `openai:read`, flow execution requires `openai:execute`, and MCP access requires `mcp:access`, `control:admin` and `secrets:read`. Internal administration defaults to the control/secret requirement; there is no wildcard grant. A missing, expired or revoked credential cannot be replaced by a compatibility API key. Host/exposure, Origin, workspace unlock and worker checks remain separate.
 
@@ -29,7 +31,7 @@ Read the source handler and its validation schema for internal request bodies be
 
 ## MCP API
 
-FLUJO can connect to MCP servers and expose configured servers through `/mcp-proxy/{server}` or flows through `/mcp-flows`. These transports have their own local/exposure and worker-auth gates. See [Apps](../features/mcp/overview.md), [MCP Apps](../features/mcp/apps.md), and the in-app reference for the selected transport.
+FLUJO can connect to MCP servers and expose configured servers through `/mcp-proxy/{server}` or flows through `/mcp-flows`. A key made on the page works with the `/v1` addresses; while sign-in is on, it does not sign an MCP client in at `/mcp-proxy` or `/mcp-flows`. These transports have their own local/exposure and worker-auth gates. See [Apps](../features/mcp/overview.md), [MCP Apps](../features/mcp/apps.md), and the in-app reference for the selected transport.
 
 ## Keeping the reference current
 

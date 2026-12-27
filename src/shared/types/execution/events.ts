@@ -77,6 +77,8 @@ export interface RecoveryToolEffect {
   output?: string;
   /** The call answered "still running" and goes on beside the talk. */
   goesOn?: true;
+  /** The outside program that asked for the run does this call; FLUJO only waits for its result. */
+  byCaller?: true;
 }
 
 /** The FLUJO process that works on a run. */
@@ -184,6 +186,8 @@ export interface RecoveryRecord {
   ownerHeartbeatAt?: number;
   /** Calls that are not safe to repeat and began without an end written down. */
   startedTools?: RecoveryToolEffect[];
+  /** The run was cut off while all it waited for came from the outside program that asked. Its next request starts a run. */
+  waitsForProgram?: true;
   startedAt: number;
   updatedAt: number;
   terminalAt?: number;
@@ -587,9 +591,11 @@ export interface ModelEndEvent extends ExecutionEventBase {
   discard?: boolean;
 }
 /** The tool as its app calls it, and the app. `name` is what the AI calls it. */
-interface ToolOfApp {
+export interface ToolOfApp {
   tool?: string;
   app?: string;
+  /** The name the list of apps shows for the app, when that is another one than its key. */
+  appShownAs?: string;
 }
 export interface ToolCallEvent extends ExecutionEventBase, ToolOfApp {
   type: 'tool:call';

@@ -1,11 +1,11 @@
 import { KEPT_AS, type FleetErrorCode, type FleetEvent, type FleetProblem } from '@/shared/types/fleet';
 import type { AppAway } from '@/shared/types/mcp/missingApp';
-import { formatNumber, type Translator } from '@/frontend/i18n/core';
+import { formatList, formatNumber, type Translator } from '@/frontend/i18n/core';
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { toldReason } from '@/frontend/utils/request';
 import { isMadeHere } from './api';
-import { changedItem } from './settingNames';
+import { changedItem, settingName } from './settingNames';
 
 /** Every problem code in plain words for the person, with the next step to take. */
 export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; action: TranslationKey }> = {
@@ -125,6 +125,23 @@ function keysLine(keys: NonNullable<FleetEvent['keys']>, workspace: string | und
   return workspace ? t('fleet.activity.inWorkspace', { workspace, text }) : text;
 }
 
+function copyItemName({ item, name }: NonNullable<FleetEvent['copy']>['items'][number], t: Translator): string {
+  if (item.kind === 'setting') return settingName(item.id, t);
+  if (item.kind === 'login' && item.id === 'codex') return t('fleet.activity.copy.codexLogin');
+  return name ?? item.id;
+}
+
+function copyLine(event: FleetEvent, machine: string, t: Translator, locale: SupportedLocale): string {
+  const copy = event.copy!;
+  const sentence = (ok: boolean): string | undefined => {
+    const entries = copy.items.filter(item => item.ok === ok);
+    if (entries.length === 0) return undefined;
+    const key = `fleet.activity.copy.${copy.direction}${ok ? '' : 'Failed'}.${entries.length === 1 ? 'one' : 'other'}` as TranslationKey;
+    return t(key, { items: formatList(locale, entries.map(item => copyItemName(item, t))), name: machine });
+  };
+  return [sentence(true), sentence(false)].filter(Boolean).join(locale === 'zh-CN' ? '' : ' ');
+}
+
 /** What happened and what to do about it, in one line. */
 export function saidBy(problem: FleetProblem, t: Translator, locale: SupportedLocale): string {
   const { title, action } = problemWords(problem, t, locale);
@@ -133,8 +150,9 @@ export function saidBy(problem: FleetProblem, t: Translator, locale: SupportedLo
 
 /** An activity line in the person's language; the server's own English line stays available as `own`. */
 export function eventLine(event: FleetEvent, name: string | null, t: Translator, locale: SupportedLocale, stepLabel: (step: NonNullable<FleetEvent['step']>) => string): string {
-  if (locale === 'en') return event.text;
   const who = name ?? t('fleet.activity.someMachine');
+  if (event.kind === 'copy' && event.copy) return copyLine(event, who, t, locale);
+  if (locale === 'en') return event.text;
   switch (event.kind) {
     case 'machine.linked': return t('fleet.activity.linked', { name: who });
     case 'machine.unlinked': return t('fleet.activity.unlinked', { name: who });

@@ -44,11 +44,13 @@ export async function portProblem(port) {
 /** Whether no other program holds it. */
 export const isPortFree = async (port) => await portProblem(String(port)) !== 'taken';
 
-/** The wanted port, or the next free one after it when another program holds it. */
-export async function nextFreePort(wanted, { isFree = isPortFree, attempts = 100 } = {}) {
+/** Below it Mac and Linux let only the administrator open a port. */
+const FIRST_FOR_EVERYONE = 1024;
+
+/** The wanted port, or the next one FLUJO can open. After the last one it goes on with the first. */
+export async function nextFreePort(wanted, { isFree = async (port) => !await portProblem(String(port)) } = {}) {
   const first = Number(launcherPort(wanted));
-  for (let port = first; port < first + attempts && port <= 65535; port += 1) {
-    if (await isFree(port)) return String(port);
-  }
-  throw new Error(`No free port was found from ${first} on.`);
+  for (let port = first; port <= 65535; port += 1) if (await isFree(port)) return String(port);
+  for (let port = FIRST_FOR_EVERYONE; port < first; port += 1) if (await isFree(port)) return String(port);
+  throw new Error('No free port was found.');
 }

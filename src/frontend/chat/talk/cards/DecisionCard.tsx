@@ -56,7 +56,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
   const machine = fleetErrorWords(error?.fleet, t, locale);
   const lacksApp = error?.app;
   const call = tool ? { tool, app, arguments: args } : undefined;
-  const request = call && toolRequestOf(call);
+  const request = call && toolRequestOf(call, t);
   const details = error && [
     machine?.details ?? error.message, error.code, error.httpStatus && `HTTP ${error.httpStatus}`,
     error.details && JSON.stringify(error.details, null, 2),
@@ -111,7 +111,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
       )}
     >
       {ended?.said && <p className={styles.small}>{ended.said}</p>}
-      {call && <p className={styles.small}>{toolWithApp(call)}</p>}
+      {call && <p className={styles.small}>{toolWithApp(call, t)}</p>}
       {request?.whole && <RequestView id={matter.id} request={request} />}
       {output && (
         <div>

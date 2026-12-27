@@ -1,3 +1,4 @@
+import type { ToolOfApp } from '@/shared/types/execution/events';
 import { ownStepName } from '@/utils/shared/stepNames';
 import { HANDOFF_TOOL_PREFIX, SUBFLOW_TOOL_PREFIX } from './handoffNaming';
 
@@ -8,7 +9,7 @@ export interface StepFacts {
   arguments?: string;
   /** The app the tool belongs to, when the name of the tool does not say it. */
   app?: string;
-  /** The name a person knows that app by. */
+  /** The name a person knows that app by: the one the tool belongs to in the end, when the call is passed on. */
   appShownAs?: string;
   helperName?: string;
   /** The step of the agent the work was passed on to, as the person called it. Empty when nobody named it. */
@@ -18,28 +19,19 @@ export interface StepFacts {
 /** A sentence of the catalogs: its key and what goes into it. */
 export interface StepSentence {
   key: `chat.step.${
-    | 'read' | 'readFiles' | 'wrote' | 'changed' | 'changedFiles' | 'deleted' | 'deletedFiles'
+    | 'read' | 'readFiles' | 'wrote' | 'changed' | 'changedFiles' | 'createdFolder' | 'createdFolders' | 'deleted' | 'deletedFiles'
     | 'ran' | 'ranCommand' | 'waited' | 'stopped' | 'ranScript'
     | 'searched' | 'searchedFiles' | 'searchedWeb' | 'searchedWebFor' | 'looked' | 'lookedAround'
     | 'opened' | 'openedPage' | 'usedBrowser' | 'todo' | 'askedYou' | 'askedHelper' | 'askedNamedHelper'
-    | 'wentOn' | 'wentOnNext' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp' | 'usedTool' | 'thought'}`;
+    | 'wentOn' | 'wentOnNext' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp' | 'usedTool' | 'thought' | 'summarized'}`;
   values?: Record<string, string>;
 }
 
-type Word = StepSentence['key'] extends `chat.step.${infer Name}` ? Name : never;
-
-/** A step in the language of the person, or in the words of the program that works. `isNow`: it goes on. */
-export function sayStep(
-  step: StepSentence | string,
-  t: (key: StepSentence['key'] | `chat.step.now.${Word}`, values?: StepSentence['values']) => string,
-  isNow: boolean,
-) {
-  if (typeof step === 'string') return step;
-  return t(isNow ? `chat.step.now.${step.key.slice('chat.step.'.length) as Word}` : step.key, step.values);
-}
+/** The step that made a summary of the older messages for the AI. */
+export const CONTEXT_SUMMARY = 'context_summary';
 
 type Kind =
-  | 'read' | 'write' | 'change' | 'delete' | 'run' | 'wait' | 'stop' | 'script' | 'search' | 'look' | 'web' | 'page'
+  | 'read' | 'write' | 'change' | 'folder' | 'delete' | 'run' | 'wait' | 'stop' | 'script' | 'search' | 'look' | 'web' | 'page'
   | 'todo' | 'ask' | 'helper' | 'workflow' | 'team' | 'tools';
 
 const toolsOfKind: Record<Kind, string> = {
@@ -48,6 +40,7 @@ const toolsOfKind: Record<Kind, string> = {
   write: 'write write_file write_to_file create_file write_resource',
   change: 'edit edit_file multi_edit notebook_edit replace replace_in_file replace_file_content '
     + 'multi_replace_file_content str_replace str_replace_editor apply_patch patch file_change move move_file rename_file',
+  folder: 'create_directory create_dir make_directory mkdir new_directory',
   delete: 'delete delete_file remove_file',
   run: 'bash shell powershell terminal exec exec_command run run_command run_shell_command command_execution '
     + 'local_shell local_shell_call unified_exec start',
@@ -79,6 +72,7 @@ const homes: Partial<Record<Kind, RegExp>> = {
   read: /file|git|bash|flujo/,
   write: /file|git|bash|flujo/,
   change: /file|git|bash|flujo/,
+  folder: /file|git|bash|flujo/,
   delete: /file|git|bash|flujo/,
   look: /file|git|bash|flujo/,
   helper: /flujo/,
@@ -89,8 +83,8 @@ function snake(name: string): string {
 }
 
 /** What an event of a run says about its tool. */
-export const factsOf = ({ name, tool, app }: { name: string; tool?: string; app?: string }): Pick<StepFacts, 'toolName' | 'app'> =>
-  ({ toolName: tool ?? name, ...(app ? { app } : {}) });
+export const factsOf = ({ name, tool, app, appShownAs }: { name: string } & ToolOfApp): Pick<StepFacts, 'toolName' | 'app' | 'appShownAs'> =>
+  ({ toolName: tool ?? name, ...(app ? { app } : {}), ...(appShownAs ? { appShownAs } : {}) });
 
 /**
  * `mcp__files__read_file` and `files__read_file` are the tool `read_file` of the app `files`, and so was
@@ -200,7 +194,7 @@ function forwarded(facts: StepFacts): StepFacts | undefined {
   } catch {
     inner = facts.arguments;
   }
-  return { ...facts, toolName, arguments: inner, app: first(given, 'server', 'server_name'), appShownAs: undefined };
+  return { ...facts, toolName, arguments: inner, app: first(given, 'server', 'server_name') };
 }
 
 /** The call itself, where the AI made it through a tool that passes calls on. */
@@ -221,6 +215,7 @@ function sentenceOf(outer: StepFacts, folder: string | undefined, words: Words):
   const name = snake(tool);
   const given = argumentsOf(facts.arguments);
 
+  if (name === CONTEXT_SUMMARY) return { key: 'chat.step.summarized' };
   if (name.startsWith(HANDOFF_TOOL_PREFIX)) {
     return withTarget(
       facts.goesTo ?? ownStepName(plain(name.slice(HANDOFF_TOOL_PREFIX.length))), 'chat.step.wentOn', 'chat.step.wentOnNext', 'step',
@@ -252,6 +247,8 @@ function sentenceOf(outer: StepFacts, folder: string | undefined, words: Words):
         ? { key: 'chat.step.changed', values: { target: words.path(patched[0][1].trim(), folder) } }
         : withTarget(path, 'chat.step.changed', 'chat.step.changedFiles');
     }
+    case 'folder':
+      return withTarget(path, 'chat.step.createdFolder', 'chat.step.createdFolders');
     case 'delete':
       return withTarget(path, 'chat.step.deleted', 'chat.step.deletedFiles');
     case 'run': {

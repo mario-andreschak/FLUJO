@@ -30,6 +30,8 @@ jest.mock('@/backend/services/runResources', () => ({
 }));
 
 import { buildWireContext, letRequestGoFirst, prepareNextFold, type WireContextDeps, type WireContextStep } from '@/backend/execution/flow/context/wireContext';
+import { contextSummaryLine } from '@/backend/execution/flow/context/contextSummaryLine';
+import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { foldsWritten } from '../helpers/foldsWritten';
 import { nextTurn, waitForCalls, waitUntil } from '../helpers/waitFor';
@@ -89,6 +91,15 @@ beforeEach(() => {
   mockMarkTerminal.mockReset();
   stopped.clear();
   generate.mockReset().mockImplementation(async () => answer('Written while the person waited.'));
+});
+
+it('makes one quiet line for one summary boundary', () => {
+  const line = contextSummaryLine([], 'answer-1', 'agent', 123)!;
+  expect(line).toMatchObject({
+    role: 'assistant', content: COMPACTION_SUMMARY_MARKER, timestamp: 123, outOfContext: true,
+    processNodeId: 'agent', contextSummary: { boundaryId: 'answer-1' },
+  });
+  expect(contextSummaryLine([line], 'answer-1', 'agent', 124)).toBeUndefined();
 });
 
 it('folds without a summary request of its own when the reply before left one ready', async () => {

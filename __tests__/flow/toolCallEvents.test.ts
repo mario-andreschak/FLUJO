@@ -14,6 +14,10 @@ jest.mock('@/backend/services/mcp', () => ({
   mcpService: { callTool: (...args: unknown[]) => callToolMock(...args), isMcpAppAccessEnabled: async () => true },
 }));
 
+jest.mock('@/backend/services/fleet/shownServerName', () => ({
+  shownAppNames: async () => new Map([['srv', 'srv'], ['notes-laptop', 'notes · Laptop']]),
+}));
+
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import OpenAI from 'openai';
 
@@ -57,6 +61,15 @@ describe('ModelHandler.processToolCalls events', () => {
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({
       type: 'tool:result', toolCallId: 'call1', name: 'mcp_srv_abc123', tool: 'long_op', app: 'srv', isError: false,
     }));
+  });
+
+  it('says what the lists call an app of another machine, for the chat list', async () => {
+    callToolMock.mockResolvedValueOnce({ success: true, data: {} });
+    const emit = jest.fn();
+    await ModelHandler.processToolCalls({
+      toolCalls: [toolCall('call1', 'note', {})], toolNameMap: { note: { server: 'notes-laptop', tool: 'note' } }, emit,
+    });
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'tool:call', app: 'notes-laptop', appShownAs: 'notes · Laptop' }));
   });
 
   it('emits an isError tool:result when the tool fails', async () => {

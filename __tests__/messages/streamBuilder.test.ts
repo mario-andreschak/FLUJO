@@ -34,6 +34,33 @@ describe('usageFromChat', () => {
   });
 });
 
+describe('stop sequences', () => {
+  const until = (chunks: ChatStreamChunk[], stops: string[]) => {
+    const builder = new MessagesStreamBuilder('model-Test', bindings(), stops);
+    const events = [...builder.begin(), ...chunks.flatMap(chunk => builder.accept(chunk)), ...builder.finish()];
+    const written = events.flatMap(({ data }) => (data.delta as { text?: string } | undefined)?.text ?? []).join('');
+    return { events, written, end: events.at(-2)?.data };
+  };
+
+  it('ends a streamed answer where the first one begins, also when it arrives in pieces', () => {
+    const { written, end, events } = until([text('One, two E'), text('N'), text('D three'), tool(0, 'toolu_1', 'Read', '{}'), finish('tool_calls', { completion_tokens: 9 })], ['STOP', 'END']);
+    expect(written).toBe('One, two ');
+    expect(end).toMatchObject({ delta: { stop_reason: 'stop_sequence', stop_sequence: 'END' }, usage: { output_tokens: 9 } });
+    expect(events.filter(({ event }) => event === 'content_block_start')).toHaveLength(1);
+  });
+
+  it('keeps every word of an answer that only nearly has one', () => {
+    const { written, end } = until([text('The E'), text('N'), tool(0, 'toolu_1', 'Read', '{}'), finish('tool_calls')], ['END']);
+    expect(written).toBe('The EN');
+    expect(end).toMatchObject({ delta: { stop_reason: 'tool_use', stop_sequence: null } });
+  });
+
+  it('ends an answer in one piece the same way', () => {
+    expect(completionToMessage({ choices: [{ message: { content: 'Yes</block> and more', tool_calls: [{ function: { name: 'Read' } }] }, finish_reason: 'stop' }] },
+      'model-Test', bindings(), ['</block>'])).toMatchObject({ content: [{ type: 'text', text: 'Yes' }], stop_reason: 'stop_sequence', stop_sequence: '</block>' });
+  });
+});
+
 describe('completionToMessage', () => {
   it('builds a Message with text and tool_use blocks', () => {
     const message = completionToMessage({

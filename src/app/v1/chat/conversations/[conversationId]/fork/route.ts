@@ -15,6 +15,8 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { NextRequest, NextResponse } from 'next/server';
 import { refusal } from '@/shared/refusal';
+import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
+import { startsTurn } from '@/shared/utils/talkTurns';
 
 /** What the corrected message replaces is over: its work ends, and the person need not look at how it had ended. */
 async function endReplaced(conversationId: string): Promise<void> {
@@ -23,6 +25,16 @@ async function endReplaced(conversationId: string): Promise<void> {
   const { status, waitingFor } = conversationNow(chat);
   if (status === 'error' && waitingFor) await answerEndedChat(conversationId, { action: 'put-away' });
   else if (isUnderWay({ status })) await stopChat(conversationId, `corrected-${conversationId}`);
+}
+
+/** What this answer changed, and what the answers before it had changed, as far as it is still so. */
+function filesOfAnswer(messages: ReturnType<typeof shownMessages>, at: number): ChangedFileInTalk[] {
+  const after = messages.slice(at + 1);
+  const next = after.findIndex(startsTurn);
+  return (next < 0 ? after : after.slice(0, next))
+    .flatMap(message => message.changedFiles ?? [])
+    .concat(messages[at].answerAgainFiles ?? [])
+    .filter(({ back, call }) => back === undefined && call !== undefined);
 }
 
 /**
@@ -73,6 +85,7 @@ async function POST_handler(
       title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : undefined,
       corrects: isVersion ? messageId : undefined,
       again: again === true,
+      answerAgainFiles: again === true ? filesOfAnswer(messages, index) : undefined,
     },
   );
   if (isVersion) await endReplaced(conversationId);

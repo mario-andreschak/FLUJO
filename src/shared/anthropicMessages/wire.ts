@@ -58,7 +58,7 @@ export interface MessageObject {
   model: string;
   content: MessageContentBlock[];
   stop_reason: StopReason | null;
-  stop_sequence: null;
+  stop_sequence: string | null;
   usage: MessagesUsage;
 }
 

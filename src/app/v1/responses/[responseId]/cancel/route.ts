@@ -1,6 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { cancelWaitingResponse } from '../../cancelResponse';
+import { compatibilityErrorResponse } from '../../../_errors';
 
 type Params = { params: Promise<{ responseId: string }> };
 
@@ -11,4 +12,7 @@ async function POST_handler(request: Request, { params }: Params) {
   return cancelWaitingResponse(request, (await params).responseId);
 }
 
-export const POST = withWorkspaceRoute(POST_handler);
+const POST_workspaceRoute = withWorkspaceRoute(POST_handler);
+export async function POST(request: Request, context: Params): Promise<Response> {
+  return compatibilityErrorResponse(request, await POST_workspaceRoute(request, context));
+}

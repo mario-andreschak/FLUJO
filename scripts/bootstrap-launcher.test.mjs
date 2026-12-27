@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer as createWebServer } from 'node:http';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,7 +31,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/port-number.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/running-notes.mjs', 'bin/quiet-next.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs', 'bin/start-values.mjs', 'bin/take-along.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/open-page.mjs', 'bin/port-number.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/running-notes.mjs', 'bin/quiet-next.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs', 'bin/start-values.mjs', 'bin/take-along.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
@@ -98,6 +99,50 @@ function assertNativeDataRoot(actual, requested) {
   assert.equal(actualDirectory.dev, requestedDirectory.dev);
   assert.equal(actualDirectory.ino, requestedDirectory.ino);
 }
+const opensPages = { skip: process.platform !== 'linux' && 'Only here a stand-in can take the place of the browser.' };
+for (const [entry, args, environment] of [
+  ['npm', ['bin/flujo.mjs', '--port', PORT], {}],
+  ['git', ['scripts/launch-next.mjs', 'start', '--port', PORT], { FLUJO_OPENS_PAGE: '1' }],
+]) {
+  test(`${entry} opens the page of its own port, and only once FLUJO answers there`, opensPages, async (t) => {
+    const f = fixture(t);
+    const programs = path.join(f.root, 'programs');
+    const opened = path.join(f.root, 'opened');
+    mkdirSync(programs);
+    writeFileSync(path.join(programs, 'xdg-open'), `#!/bin/sh\ncurl -s "$1" > "${opened}"\n`, { mode: 0o755 });
+    writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+      const at = process.argv.findIndex((arg) => arg === '-p' || arg === '--port') + 1;
+      setTimeout(() => require('node:http').createServer((_request, response) => response.end('FLUJO on ' + process.argv[at])).listen(Number(process.argv[at])), 3000);
+    `);
+    const launcher = spawn(process.execPath, args, { cwd: f.app, env: { ...f.env, ...environment, PATH: `${programs}:${f.env.PATH}` }, stdio: 'ignore' });
+    t.after(async () => {
+      if (launcher.exitCode === null && launcher.signalCode === null) { launcher.kill('SIGTERM'); await once(launcher, 'exit'); }
+    });
+    while (!existsSync(opened) || !readFileSync(opened, 'utf8')) {
+      assert.equal(launcher.exitCode, null);
+      await delay(100);
+    }
+    assert.equal(readFileSync(opened, 'utf8'), `FLUJO on ${PORT}`);
+  });
+}
+
+test('the page of another program that has the port is never opened', opensPages, async (t) => {
+  const f = fixture(t);
+  const other = createWebServer((_request, response) => response.end('another program')).listen(Number(PORT), '127.0.0.1');
+  await once(other, 'listening');
+  t.after(() => other.close());
+  const programs = path.join(f.root, 'programs');
+  mkdirSync(programs);
+  writeFileSync(path.join(programs, 'xdg-open'), `#!/bin/sh\ntouch "${path.join(f.root, 'opened')}"\n`, { mode: 0o755 });
+  const launcher = spawn(process.execPath, ['scripts/launch-next.mjs', 'start', '--port', PORT], {
+    cwd: f.app, env: { ...f.env, FLUJO_OPENS_PAGE: '1', PATH: `${programs}:${f.env.PATH}` }, stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const [said] = await Promise.all([text(launcher.stderr), once(launcher, 'exit')]);
+  assert.equal(launcher.exitCode, 1);
+  assert.match(said, new RegExp(`${PORT}.*--port \\d+`));
+  assert.equal(existsSync(path.join(f.root, 'opened')), false);
+});
+
 for (const option of ['--version', '--help', '--porrt=4200', 'start']) {
   test(`npm rejects unknown option ${option} before creating folders or launching`, t => {
     const f = fixture(t);
@@ -105,7 +150,7 @@ for (const option of ['--version', '--help', '--porrt=4200', 'start']) {
     const result = f.run('npm', [option, '--no-open']);
     assert.ifError(result.error);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Unknown option/);
+    assert.equal(result.stderr.trim(), `[FLUJO] FLUJO does not know the option “${option}”. Use --port 4200 or --no-open.`);
     assert.ok(!result.stdout.includes('BOOTSTRAP_CHILD'));
     for (const key of ['FLUJO_BOOTSTRAP_DIR', 'FLUJO_DATA_DIR', 'FLUJO_LOCAL_INSTANCE_DIR']) {
       assert.equal(existsSync(f.env[key]), false, key);
@@ -120,11 +165,32 @@ for (const cliArgs of [['--port'], ['--port=bad']]) {
     const result = f.run('npm', cliArgs);
     assert.ifError(result.error);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Invalid port/);
+    assert.equal(result.stderr.trim(), '[FLUJO] Invalid port. Use an integer from 1 to 65535.');
     assert.equal(existsSync(f.env.FLUJO_BOOTSTRAP_DIR), false);
     assert.equal(existsSync(f.env.FLUJO_DATA_DIR), false);
   });
 }
+
+test('startup errors use all seven page languages', () => {
+  const dateTimeFormat = Intl.DateTimeFormat;
+  const expected = [
+    ['en', 'FLUJO does not know the option “--porrt”. Use --port 4200 or --no-open.'],
+    ['es', 'FLUJO no conoce la opción «--porrt». Usa --port 4200 o --no-open.'],
+    ['de', 'FLUJO kennt die Option „--porrt“ nicht. Verwende --port 4200 oder --no-open.'],
+    ['fr', 'FLUJO ne connaît pas l’option « --porrt ». Utilisez --port 4200 ou --no-open.'],
+    ['it', 'FLUJO non conosce l’opzione “--porrt”. Usa --port 4200 o --no-open.'],
+    ['pt', 'O FLUJO não conhece a opção “--porrt”. Use --port 4200 ou --no-open.'],
+    ['zh', 'FLUJO 不认识选项“--porrt”。请使用 --port 4200 或 --no-open。'],
+  ];
+  try {
+    for (const [locale, words] of expected) {
+      Intl.DateTimeFormat = () => ({ resolvedOptions: () => ({ locale }) });
+      assert.equal(terminalText('unknownOption', { option: '--porrt' }), words);
+    }
+  } finally {
+    Intl.DateTimeFormat = dateTimeFormat;
+  }
+});
 
 for (const cliArgs of [['-p', PORT], [`--port=${PORT}`]]) {
   test(`npm retains documented port syntax ${cliArgs[0].split('=')[0]}`, t => {

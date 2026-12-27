@@ -171,7 +171,7 @@ it('gives the parent a part of a very long result with the address of the whole'
   expect(JSON.stringify((await readRunResource(address))?.contents)).toContain(long);
 });
 
-it('gives only a part, and says so, when the disk is too full to keep the whole result', async () => {
+it('keeps the whole result readable while the disk is too full to store it', async () => {
   state('parent'); state('child', 'parent');
   const long = `start ${'x'.repeat(2_000_000)} the last line`;
   const full = jest.spyOn(fs, 'writeFile').mockRejectedValueOnce(Object.assign(new Error('full'), { code: 'ENOSPC' }));
@@ -179,7 +179,8 @@ it('gives only a part, and says so, when the disk is too full to keep the whole 
   full.mockRestore();
   const content = String(takeSteeringMessages('parent')[0].content);
   expect(content.length).toBeLessThan(long.length);
-  expect(content).toContain('the full result could not be stored');
+  const [address] = /flujo:\/\/run\/[\w/-]+/.exec(content)!;
+  expect(JSON.stringify((await readRunResource(address))?.contents)).toContain(long);
 });
 
 it('cancellation stops an automatic parent wait', async () => {

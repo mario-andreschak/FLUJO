@@ -14,7 +14,6 @@ import { harnessAssessmentOperation, parseHarnessAssessment } from './assessment
 import type { HarnessAsked, HarnessEarlierAnswers } from './executionScope';
 import { askHarnessModel, getHarnessModel } from './model';
 import { HarnessAgentStopped, HarnessRealToolRan, HarnessUntestable, probeHarnessRuntime } from './runtimeProbe';
-import { HarnessQuiet, whileActive } from './comparisonTools';
 import { assertHarnessEnabled, HarnessError } from './errors';
 import { getHarnessProfile } from './profiles';
 import { harnessRunChangedAt, loadHarnessRun, openHarnessRunIds, saveHarnessRun } from './runStore';
@@ -143,7 +142,6 @@ function understood<T>(read: () => T): T {
 }
 
 async function perform(run: HarnessRun, operation: HarnessOperation, { signal, asked, earlier }: { signal: AbortSignal; asked: HarnessAsked; earlier: Driver['earlier'] }, save: () => Promise<void>) {
-  const quiet = run.quiet ??= { longestMs: 0 };
   const beforeCall = async () => {
     signal.throwIfAborted();
     run.modelCallsStarted = (run.modelCallsStarted ?? 0) + 1;
@@ -154,9 +152,8 @@ async function perform(run: HarnessRun, operation: HarnessOperation, { signal, a
     if (tokens === null) run.unknownUsageCalls += completedCalls; else run.totalTokens += tokens;
   };
   const result: Pick<HarnessProbe, 'output' | 'durationMs' | 'tokens'> & Partial<HarnessProbe> = operation.kind === 'probe' && run.runtime
-    ? await probeHarnessRuntime(run, operation, { signal, asked, earlier: earlier.answers, begunAt: earlier.begunAt, quiet, beforeCall, afterCall })
-    : await whileActive(signal, quiet, async (active, activity) =>
-      askHarnessModel(run.input.modelId, operation, { signal: active, asked, activity, beforeCall, afterCall }));
+    ? await probeHarnessRuntime(run, operation, { signal, asked, earlier: earlier.answers, begunAt: earlier.begunAt, beforeCall, afterCall })
+    : await askHarnessModel(run.input.modelId, operation, { signal, asked, beforeCall, afterCall });
   run.modelTimeMs += result.durationMs;
   if (operation.kind === 'probe') {
     const candidate = run.candidates.find(item => item.id === operation.candidateId)!;
@@ -205,7 +202,7 @@ function settleFailure(run: HarnessRun, operation: HarnessOperation, thrown: unk
   const facts = extractRetryErrorFacts(error);
   const retry = planAutomaticRetry(error, { retriesUsed: tries });
   const usedUp = looksLikeUsageLimit(facts) && !isProviderBusyFailure(error);
-  if (retry || usedUp || error instanceof HarnessQuiet) {
+  if (retry || usedUp) {
     if (realToolRan) { run.paused = 'real-tools'; return; }
     run.waiting = { reason: usedUp ? 'plan' : 'busy', tries: tries + 1,
       ...(notAnswering ? { ai: notAnswering.displayName || notAnswering.name } : {}),

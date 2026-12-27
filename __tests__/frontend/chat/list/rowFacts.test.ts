@@ -62,6 +62,7 @@ describe('what a row says', () => {
     [{ status: 'error', lastError: { message: 'Lost the kettle\n    at boil (/app/x.js:1:2)\n    at next (/app/y.js:3:4) {\n  code: 7\n}' } }, 'Lost the kettle', 'failed'],
     [{ status: 'error', lastError: { message: '{ }' } }, '{ }', 'failed'],
     [{ status: 'error', recovery: { classification: 'interrupted' } }, 'Stopped with FLUJO', 'failed'],
+    [{ status: 'error', waitingFor: 'program', recovery: { classification: 'interrupted' } }, 'Waits for the program that asked', 'paused'],
     [{ status: 'error', lastError: { message: 'offline', code: 'static_mcp_timeout', app: { kind: 'app-silent', app: 'broken-3' }, errorClass: 'timeout' } }, 'App broken-3 does not answer', 'failed'],
     [{ status: 'error', lastError: { message: 'E_RAW', app: { kind: 'app-missing', app: 'files' } } }, 'The app files is missing', 'failed'],
     [{ status: 'error', lastError: { message: 'Insufficient credits', httpStatus: 402, provider: 'openrouter' } }, 'No credit left at OpenRouter', 'failed'],
@@ -85,6 +86,21 @@ describe('what a row says', () => {
     expect(hasTwoLines(chat(more), nothing)).toBe(true);
     expect(say(more)).toBe(line);
     expect(signOf(chat(more))).toBe(sign);
+  });
+
+  it('asks about the action in plain words instead of naming the tool', () => {
+    expect(say({
+      waitingFor: 'approval',
+      waitingText: 'delete',
+      waitingAbout: { action: { key: 'chat.step.deletedFiles' } },
+    }, nothing, 'de')).toBe('Das löschen?');
+  });
+
+  it.each([
+    ['at work', { status: 'running', activity: { key: 'chat.step.usedInApp', values: { tool: 'note', app: 'filesystem · Laptop' }, startedAt: 1 } }],
+    ['waiting', { waitingFor: 'approval', waitingText: 'note', waitingAbout: { action: { key: 'chat.step.usedInApp', values: { tool: 'note', app: 'filesystem · Laptop' } } } }],
+  ] as Array<[string, Partial<ConversationListItem>]>)('names an app of another machine as the page Apps does, %s', (_when, row) => {
+    expect(say(row, nothing, 'de')).toContain('Dateien · Laptop');
   });
 
   it('calls only a question a question where it stands without its row', () => {

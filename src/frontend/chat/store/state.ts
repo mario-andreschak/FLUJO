@@ -187,6 +187,8 @@ export interface ChatWork {
 export interface ReadingPlace {
   messageId: string;
   offset: number;
+  /** The answer to this message stands there. */
+  isAnswer?: true;
 }
 
 /** What the person asked for a whole chat and is not done yet. */

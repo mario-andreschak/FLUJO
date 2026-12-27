@@ -104,6 +104,24 @@ describe('SubflowNode', () => {
     });
   });
 
+  it('inherits the public request ceiling and folds a capped child answer into the parent', async () => {
+    const node = makeNode({ subflowId: 'inner-flow', saveConversation: false }, 'edge-next');
+    const state = makeState({ requestModelOverrides: { maxTokens: 50 } });
+    runFlowMock.mockResolvedValueOnce({
+      status: 'completed', conversationId: 'sub', outputText: 'partial', outputLimitReached: true,
+      messages: [
+        { id: 'partial', role: 'assistant', content: 'partial', cutOff: 'length' },
+        { id: 'final', role: 'assistant', content: 'final' },
+      ],
+      finalAction: 'FINAL_RESPONSE', sharedState: {},
+    });
+
+    await node.run(state);
+
+    expect(runFlowMock.mock.calls[0][0]).toMatchObject({ requestModelOverrides: { maxTokens: 50 } });
+    expect(state.messages.at(-1)).toMatchObject({ role: 'assistant', cutOff: 'length' });
+  });
+
   it('keeps asking in the outermost conversation from a nested child (#1284)', async () => {
     const node = makeNode({ subflowId: 'inner-flow', saveConversation: false }, 'edge-next');
     const state = makeState({ conversationId: 'child-conv', ephemeral: true, approvalConversationId: 'root-conv' });

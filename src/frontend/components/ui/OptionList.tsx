@@ -22,7 +22,12 @@ export function OptionList({ id, label, options, marked, onMark, onKeyDown }: Op
   const list = useRef<HTMLUListElement>(null);
   const markedId = options[marked]?.id;
   useEffect(() => {
-    list.current?.querySelector('[data-marked]')?.scrollIntoView({ block: 'nearest' });
+    const outer = list.current;
+    const choice = outer?.querySelector('[data-marked]');
+    if (!outer || !choice) return;
+    const listEdge = outer.getBoundingClientRect();
+    const choiceEdge = choice.getBoundingClientRect();
+    if (choiceEdge.top < listEdge.top || choiceEdge.bottom > listEdge.bottom) choice.scrollIntoView({ block: 'nearest' });
   }, [markedId]);
   const hasFocus = onKeyDown !== undefined;
   useEffect(() => {

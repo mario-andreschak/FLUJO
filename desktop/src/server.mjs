@@ -13,6 +13,10 @@ export const TIMING = Object.freeze({
   stableMs: 10 * 60_000,
   // Longer than the 25 seconds bin/server-stop.mjs gives the server before it ends it.
   stopMs: 30_000,
+  // How long the system gets to end it then, each of two times.
+  forceMs: 5_000,
+  // A new version may convert its data first. A start that takes longer than this is still waited for, but not in silence.
+  lateMs: 5 * 60_000,
   // A disk that does not answer must not keep the question away that offers to close anyway.
   tryMs: 5_000,
 });
@@ -35,16 +39,24 @@ export async function endTree(child, { group = false } = {}) {
     try { process.kill(group ? -child.pid : child.pid, 'SIGKILL'); } catch { /* It ended in the meantime. */ }
     return;
   }
-  await new Promise((resolve) => { execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, resolve); });
+  await new Promise((resolve) => { execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: TIMING.forceMs }, resolve); });
+}
+
+/** @param {number} ms @param {Promise<unknown>} work */
+async function within(ms, work) {
+  const over = new AbortController();
+  await Promise.race([work, delay(ms, undefined, { signal: over.signal })]);
+  over.abort();
 }
 
 /**
  * Emits 'state' with one of:
  *   { name: 'starting' }
  *   { name: 'ready', url, shared }   shared: another FLUJO that was already running with the same data
+ *   { name: 'late' }                 it runs and has not answered for long; it is still waited for, and this comes again
  *   { name: 'restarting', attempt }  it ended by itself and is started again after a short wait
  *   { name: 'failed', code, broken }  it kept ending; start() tries again. broken: the link to its data that leads nowhere
- *   { name: 'stopped' }
+ *   { name: 'stopped', left }        left: the number of a process the system could not end
  * Emits 'saving' each time FLUJO says what it could not save yet, and when that is over.
  */
 export class FlujoServer extends EventEmitter {
@@ -60,9 +72,9 @@ export class FlujoServer extends EventEmitter {
   notSaved;
 
   /** `startWithComputer` changes whether the app starts together with the computer when it is told to, and says how it is. */
-  constructor({ node, launcher, environment, logFile, startWithComputer, timing = {}, request = fetch }) {
+  constructor({ node, launcher, environment, logFile, startWithComputer, timing = {}, request = fetch, end = endTree }) {
     super();
-    this.#options = { node, launcher, environment, logFile, startWithComputer, request };
+    this.#options = { node, launcher, environment, logFile, startWithComputer, request, end };
     this.#timing = { ...TIMING, ...timing };
   }
 
@@ -91,6 +103,7 @@ export class FlujoServer extends EventEmitter {
     const round = ++this.#round;
     const current = () => round === this.#round;
     this.#set({ name: 'starting' });
+    void this.#sayWhenLate(round);
     const { node, launcher, environment } = this.#options;
     const log = this.#openLog();
     const child = spawn(node, [launcher, '--no-open'], {
@@ -123,6 +136,14 @@ export class FlujoServer extends EventEmitter {
       else if (message?.type === 'flujo:startWithComputer') child.send({ type: 'flujo:startsWithComputer', starts: this.#options.startWithComputer?.(message.wanted) ?? null }, () => {});
       else if (message?.type === 'flujo:starting') void this.#waitUntilReady(round, message.url, false);
     });
+  }
+
+  async #sayWhenLate(round) {
+    for (;;) {
+      await delay(this.#timing.lateMs, undefined, { ref: false });
+      if (round !== this.#round || this.state.name === 'ready') return;
+      this.#set({ name: 'late' });
+    }
   }
 
   async #waitUntilReady(round, url, shared) {
@@ -166,21 +187,21 @@ export class FlujoServer extends EventEmitter {
     await Promise.race([tried, delay(this.#timing.tryMs)]);
   }
 
-  /** Ends only the FLUJO this app started, and waits until it and its tool servers are gone. */
+  /** Ends only the FLUJO this app started, and waits until it and its tool servers are gone, or the system cannot end them. */
   async stop() {
     this.#round += 1;
     this.#setNotSaved(undefined);
     const child = this.#child;
-    if (child && child.exitCode === null && child.signalCode === null) {
+    const runs = () => Boolean(child) && child.exitCode === null && child.signalCode === null;
+    if (runs()) {
       const gone = new Promise((resolve) => { child.once('exit', resolve); });
       if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
-      let forced;
-      const force = setTimeout(() => { forced = endTree(child, { group: true }); }, this.#timing.stopMs);
-      await gone;
-      clearTimeout(force);
-      await forced;
+      await within(this.#timing.stopMs, gone);
+      for (let tries = 0; runs() && tries < 2; tries += 1) {
+        await within(this.#timing.forceMs, Promise.all([gone, this.#options.end(child, { group: true })]));
+      }
     }
     this.#child = null;
-    this.#set({ name: 'stopped' });
+    this.#set({ name: 'stopped', ...(runs() && { left: child.pid }) });
   }
 }

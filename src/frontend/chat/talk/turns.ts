@@ -213,7 +213,10 @@ function createWork(run: ChatRun | undefined, done: number) {
     step.endedAt = message.timestamp;
     const text = textOf(message);
     step.state = refusalIn(text) || isStoppedCallText(text) ? 'stopped' : isFailedToolResult(message) ? 'failed' : 'done';
-    if (isHandoffToolName(step.toolName)) step.goesTo = stepIn(message);
+    if (isHandoffToolName(step.toolName)) {
+      step.goesTo = stepIn(message);
+      if (!step.goesTo && /^handoff_to_finish(?:_node)?$/.test(step.toolName)) { take(step); return; }
+    }
     if (isHelperCall(step)) step.helpers = helpersIn(message);
     const answered = answeredIn(message, step);
     if (answered) {
@@ -334,7 +337,13 @@ function workOf(
   const files = [begin, ...gaps.map(gap => gap.begin)].map(done => done?.files)
     .concat(messages.map(message => message.changedFiles))
     .reduce<TurnBegin['files']>(withFiles, []);
-  if (hasEnd) work.finish(key, files);
+  if (hasEnd) {
+    work.finish(key, files);
+    const answerAgainFiles = messages.find(message => message.answerAgainFiles?.length)?.answerAgainFiles;
+    if (answerAgainFiles && messages.some(message => message.role === 'assistant')) {
+      work.addSlot({ kind: 'answer-again-files', id: `answer-again-files:${key}`, files: answerAgainFiles });
+    }
+  }
   return { parts: work.parts, stepCount: work.stepCount(), files };
 }
 

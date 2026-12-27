@@ -85,7 +85,7 @@ import { isAnnounced, publishRunFlowEvent } from './runFlowEvents';
 import { unattendedDriveForward, type UnattendedProgress } from './unattendedDriveForward';
 import { waitForRetryWindow } from './retryAfter';
 import { findStagedHandoffAssistant, isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
-import { addLastWord, decisionsOfThisRun, describeRunError, runSuccessOutput } from './runFlowResult';
+import { addLastWord, decisionsOfThisRun, describeRunError, runSuccessOutput, stateOfResult } from './runFlowResult';
 import { validateFlowRunInput } from './runInputValidation';
 import { assertLoadedStateMayRun, loadRunState } from './runStateLoading';
 import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
@@ -1689,13 +1689,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     }
   };
 
-  const baseResult = {
-    conversationId: sharedState.conversationId || effectiveConvId,
-    messages: sharedState.messages as FlujoChatMessage[],
-    usage: sharedState.usage,
-    finalAction: currentAction,
-    sharedState,
-  };
+  const baseResult = stateOfResult(sharedState, effectiveConvId, currentAction, newMessages);
 
   // --- Paused debug ---
   if (sharedState.status === 'paused_debug') {

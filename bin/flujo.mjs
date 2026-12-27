@@ -37,7 +37,8 @@ import nextEnv from '@next/env';
 import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
 import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { isKept, keep } from './keeper.mjs';
-import { isPortFree, launcherPort, nextFreePort } from './launcher-port.mjs';
+import { launcherPort, nextFreePort, portProblem } from './launcher-port.mjs';
+import { openPageWhenReady } from './open-page.mjs';
 import { OWN_MARK } from './process-tree.mjs';
 import { loadSaved, leaveOutWhatFailed, whereToStart } from './start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
@@ -91,9 +92,12 @@ if (argv[0] === 'users') {
 
 // Validate explicit options before loading settings or touching user storage.
 const noOpen = argv.includes('--no-open');
-function invalidPort() {
-  console.error('[FLUJO] Invalid port. Use an integer from 1 to 65535.');
-  process.exit(1);
+function checkedPortOrEnd(value) {
+  try { return launcherPort(value); }
+  catch {
+    console.error(`[FLUJO] ${terminalText('invalidPort')}`);
+    process.exit(1);
+  }
 }
 for (let index = 0; index < argv.length; index += 1) {
   const argument = argv[index];
@@ -102,11 +106,10 @@ for (let index = 0; index < argv.length; index += 1) {
   if (argument === '--port' || argument === '-p') requestedPort = argv[++index];
   else if (argument.startsWith('--port=')) requestedPort = argument.slice('--port='.length);
   else {
-    console.error('[FLUJO] Unknown option. Use flujo --port 4200 or flujo --no-open.');
+    console.error(`[FLUJO] ${terminalText('unknownOption', { option: argument })}`);
     process.exit(1);
   }
-  try { launcherPort(requestedPort); }
-  catch { invalidPort(); }
+  checkedPortOrEnd(requestedPort);
 }
 
 // The package installation is read-only. Load the standard Next.js dotenv
@@ -138,8 +141,7 @@ catch (error) { await endWithoutFolder(`the data folder ${process.env.FLUJO_DATA
 const start = kept && givenEnvironment.FLUJO_START ? JSON.parse(givenEnvironment.FLUJO_START) : place.start;
 const whatWorks = await leaveOutWhatFailed({ directory: bootstrapRoot, given: givenEnvironment });
 let { port } = place;
-try { port = launcherPort(port); }
-catch { invalidPort(); }
+port = checkedPortOrEnd(port);
 process.env.FLUJO_DATA_DIR = place.dataRoot;
 
 /** Ends as the FLUJO it stands for: on Mac and Linux with the same signal, on Windows with a number. */
@@ -176,7 +178,8 @@ const tellDesktop = (message) => new Promise((resolve) => {
   if (!process.connected) resolve();
   else process.send(message, () => resolve());
 });
-if (desktop || !await isPortFree(port)) {
+const problem = await portProblem(port);
+if (desktop || problem) {
   const running = await findLocalInstance({ dataRoot: process.env.FLUJO_DATA_DIR });
   if (running) {
     const url = `http://localhost:${running.port}`;
@@ -185,12 +188,12 @@ if (desktop || !await isPortFree(port)) {
     process.exit(0);
   }
   const wanted = port;
-  port = await nextFreePort(wanted);
+  port = problem ? await nextFreePort(wanted) : wanted;
   if (!desktop) {
-    console.error(terminalText('portTaken', { port: wanted, free: port }));
+    console.error(terminalText(problem === 'notAllowed' ? 'portNotAllowed' : 'portTaken', { port: wanted, free: port }));
     process.exit(1);
   }
-  if (port !== wanted) console.log(`[FLUJO] Port ${wanted} is in use by another program; using ${port}.`);
+  if (port !== wanted) console.log(`[FLUJO] Port ${wanted} ${problem === 'notAllowed' ? 'is kept for the administrator' : 'is in use by another program'}; using ${port}.`);
 }
 
 // Tell the running server it was installed via npm so it reports the right update mode. A Git copy that renewed itself
@@ -253,10 +256,10 @@ const registered = instance.register(child.pid).catch(() => {
 });
 process.once('exit', instance.cleanup);
 
-let openerTimer;
+let stopOpening = () => {};
 const stopping = stopServerWithLauncher(child, {
   startedAt, run: launched[OWN_MARK], dataRoot: process.env.FLUJO_DATA_DIR, hearsMessages: desktop || kept,
-  onStop: () => { instance.cleanup(); clearTimeout(openerTimer); },
+  onStop: () => { instance.cleanup(); stopOpening(); },
 });
 if (desktop) {
   void tellDesktop({ type: 'flujo:starting', url });
@@ -271,7 +274,7 @@ child.on('error', (error) => {
 child.on('exit', async (code, signal) => {
   await registered;
   instance.cleanup();
-  clearTimeout(openerTimer);
+  stopOpening();
   await stopping.ended();
   const askedBy = stopping.askedBy();
   const isTriedAgain = code !== START_AGAIN && !stopping.wasAsked() && await whatWorks.noteFailure().catch(() => false);
@@ -279,21 +282,4 @@ child.on('exit', async (code, signal) => {
   else await endAs(startAgain ? await startAgain(false) : { code: isTriedAgain ? TRY_AGAIN : START_AGAIN, signal: null });
 });
 
-// --- browser auto-open (best-effort) ---------------------------------------
-if (!noOpen) {
-  const openCommand =
-    process.platform === 'win32' ? { cmd: 'cmd', args: ['/c', 'start', '""', url] }
-    : process.platform === 'darwin' ? { cmd: 'open', args: [url] }
-    : { cmd: 'xdg-open', args: [url] };
-  // Give `next start` a moment to bind the port before opening the browser.
-  openerTimer = setTimeout(() => {
-    try {
-      const opener = spawn(openCommand.cmd, openCommand.args, { stdio: 'ignore', detached: true });
-      opener.on('error', () => { /* no browser / headless — ignore */ });
-      opener.unref();
-    } catch {
-      /* best-effort only */
-    }
-  }, 2000);
-  openerTimer.unref();
-}
+if (!noOpen) stopOpening = openPageWhenReady(url);
