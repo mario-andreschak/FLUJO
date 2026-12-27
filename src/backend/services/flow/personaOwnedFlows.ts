@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { constants, promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
@@ -8,12 +9,27 @@ import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { isAsideFolder } from './flowVersions';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
+import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+
+const together = new AsyncLocalStorage<{ isGoingOn: boolean }>();
 
 // Authoring is infrequent. One filesystem lock gives saves, migrations and
 // privacy erasure a common boundary across Next bundles and local processes.
 // It never acquires a Persona lock: factory/deletion already hold that lock.
 export function withFlowMutationLock<T>(task: () => Promise<T>): Promise<T> {
-  return withWorkspaceRuntimeLock('authoring-flows', task);
+  return together.getStore()?.isGoingOn ? task() : withWorkspaceRuntimeLock('authoring-flows', task);
+}
+
+/** Everything `task` changes shares one turn of the lock and may happen at once, so no two of its changes may touch the same agent. */
+export function changeFlowsTogether<T>(task: () => Promise<T>): Promise<T> {
+  return withWorkspaceMutation(() => withFlowMutationLock(async () => {
+    const turn = { isGoingOn: true };
+    try {
+      return await together.run(turn, task);
+    } finally {
+      turn.isGoingOn = false;
+    }
+  }));
 }
 
 async function checkedPath(relative: string): Promise<{ target: string; stats: Stats } | undefined> {

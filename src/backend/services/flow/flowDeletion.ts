@@ -33,8 +33,11 @@ import {
   isPersonaControlledPlannedExecution,
   type PlannedExecution,
 } from '@/shared/types/plannedExecution';
+import type { Persona } from '@/shared/types/enduringAgent';
 import { subflowStepTargets } from '@/utils/shared/whereUsed';
 import { createLogger } from '@/utils/logger';
+import { SharedFreshChecks } from '@/utils/sharedFreshCheck';
+import { getCurrentWorkspace } from '@/utils/workspace';
 import { refusal, refusalOf, type Refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/flow/flowDeletion');
@@ -86,6 +89,12 @@ function flowsOfAutomation({ flowId, aiGate, trigger }: PlannedExecution): strin
   return named.filter((id): id is string => Boolean(id));
 }
 
+/** Whoever deletes many agents at once asks for each of them: they share one reading. */
+const readings = new SharedFreshChecks<[Flow[], Persona[], PlannedExecution[]]>();
+const everythingThatUsesFlows = () => readings.run(getCurrentWorkspace(), () => Promise.all([
+  flowService.loadFlows(), listPersonas(), schedulerService().then((scheduler) => scheduler.listConfigs()),
+]));
+
 const personaCoreKey = (personaId: string) => `persona:${personaId}:core`;
 const personaBehaviorKey = (personaId: string, ref: string) => `persona:${personaId}:behavior:${ref}`;
 const automationKey = (executionId: string, role: FlowAutomationRole) => `automation:${executionId}:${role}`;
@@ -111,9 +120,7 @@ async function isGone(flowId: string): Promise<boolean> {
 
 /** Every place that uses a flow which is not here, for each such flow. */
 export async function findUsesOfMissingFlows(): Promise<FlowUsage[]> {
-  const [flows, personas, executions] = await Promise.all([
-    flowService.loadFlows(), listPersonas(), schedulerService().then((scheduler) => scheduler.listConfigs()),
-  ]);
+  const [flows, personas, executions] = await everythingThatUsesFlows();
   const named = new Set([
     ...flows.flatMap((flow) => flow.nodes.flatMap(subflowStepTargets)),
     ...personas.flatMap(flowsOfPersona),
@@ -128,11 +135,12 @@ export async function findUsesOfMissingFlows(): Promise<FlowUsage[]> {
 /** Every place that uses these flows, given by id and name. One walk for all of them, however many were deleted. */
 async function usagesOf(names: ReadonlyMap<string, string>): Promise<FlowUsage[]> {
   if (!names.size) return [];
+  const [flows, personas, executions] = await everythingThatUsesFlows();
   const usages = new Map([...names].map(([flowId, flowName]): [string, FlowUsage] => (
     [flowId, { flowId, flowName, uses: [], copySources: [] }]
   )));
 
-  for (const persona of await listPersonas()) for (const { flowId, uses, copySources } of usages.values()) {
+  for (const persona of personas) for (const { flowId, uses, copySources } of usages.values()) {
     const quick = personaFlowPlaces(persona, flowId, new Set());
     if (!personaUsesFlow(quick) || await getPersonaDeletionTombstone(persona.id)) continue;
     const slots = await personaRoleSlots(persona);
@@ -168,7 +176,7 @@ async function usagesOf(names: ReadonlyMap<string, string>): Promise<FlowUsage[]
     }
   }
 
-  for (const execution of await (await schedulerService()).listConfigs()) for (const flowId of new Set(flowsOfAutomation(execution))) {
+  for (const execution of executions) for (const flowId of new Set(flowsOfAutomation(execution))) {
     for (const role of automationRoles(execution, flowId)) {
       usages.get(flowId)?.uses.push({
         key: automationKey(execution.id, role),
@@ -185,7 +193,7 @@ async function usagesOf(names: ReadonlyMap<string, string>): Promise<FlowUsage[]
     }
   }
 
-  for (const parent of await flowService.loadFlows()) for (const flowId of new Set(parent.nodes.flatMap(subflowStepTargets))) {
+  for (const parent of flows) for (const flowId of new Set(parent.nodes.flatMap(subflowStepTargets))) {
     if (parent.id === flowId) continue;
     usages.get(flowId)?.uses.push({
       key: subflowKey(parent.id),

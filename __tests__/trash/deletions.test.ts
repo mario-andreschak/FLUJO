@@ -1,15 +1,22 @@
 /** @jest-environment node */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { deletionSoon, runningDeletions, startDeletion, undoDeletion, type Hands } from '@/backend/services/trash/deletions';
 import type { AccountPrincipal } from '@/shared/types/accounts';
 import type { ThingToDelete } from '@/shared/types/deletion';
+import { StorageKey } from '@/shared/types/storage';
+import { loadCollectionItem } from '@/utils/storage/backend';
+import { waitUntil } from '../helpers/waitFor';
 import { useTemporaryDataDir } from '../accounts/helpers';
 
-const things = (count: number): ThingToDelete[] => Array.from({ length: count }, (_, index) => ({ kind: 'agent', id: `a${index}`, name: `Agent ${index}` }));
+const things = (count: number, kind: ThingToDelete['kind'] = 'automation'): ThingToDelete[] =>
+  Array.from({ length: count }, (_, index) => ({ kind, id: `a${index}`, name: `Thing ${index}` }));
 const trashIdOf = ({ id }: Pick<ThingToDelete, 'id'>) => `trash-${id}`;
 const never = async () => { throw new Error('This ran twice.'); };
+const agentsTogether: Hands['agentsTogether'] = (work) => work();
+const nothing: Hands = { remove: never, restore: never, agentsTogether };
 
 /** A list and its trash. `pace`: how many steps it takes before the disk stands still. */
 function disk(count: number, pace = Infinity) {
@@ -23,6 +30,7 @@ function disk(count: number, pace = Infinity) {
     return new Promise<never>(() => {});
   };
   const hands: Hands = {
+    agentsTogether,
     async remove(thing) {
       await step();
       if (!here.includes(thing.id)) return {};
@@ -32,7 +40,7 @@ function disk(count: number, pace = Infinity) {
     },
     async restore(trashId) {
       await step();
-      if (!trash.includes(trashId)) throw new Error('Deleted item not found');
+      if (!trash.includes(trashId)) return { error: 'Deleted item not found', code: 'trash-gone' };
       trash.splice(trash.indexOf(trashId), 1);
       here.push(trashId.replace('trash-', ''));
       return undefined;
@@ -43,6 +51,8 @@ function disk(count: number, pace = Infinity) {
 
 /** What was at work is gone. What lies on the disk stays. */
 const restart = () => { globalThis.__flujoDeletions = undefined; };
+const areWrittenDown = (id: string, steps: number) => waitUntil(async () =>
+  (await loadCollectionItem<{ through: string[] } | null>(StorageKey.DELETIONS, id, null))?.through.length === steps);
 async function untilOver(id: string) {
   for (;;) {
     const now = await deletionSoon(id);
@@ -63,7 +73,7 @@ afterEach(async () => {
 
 it('goes to the end without anybody who waits, and says what stays', async () => {
   await startDeletion('all', things(4), {
-    restore: never,
+    ...nothing,
     async remove({ id }) {
       if (id === 'a1') return { reason: { error: 'It is needed.', code: 'agent-already' } };
       if (id === 'a2') throw new Error('The disk does not answer.');
@@ -80,7 +90,7 @@ it('goes to the end without anybody who waits, and says what stays', async () =>
 it('says to a page that is opened anew what is still going on, and never begins the same deletion twice', async () => {
   const { hands, isAtRest } = disk(2, 1);
   await startDeletion('twice', things(2), hands);
-  await startDeletion('twice', things(2), { remove: never, restore: never });
+  await startDeletion('twice', things(2), nothing);
   await isAtRest;
   expect(await runningDeletions()).toMatchObject([{ id: 'twice', done: 1, isDone: false, kept: [] }]);
 });
@@ -96,6 +106,7 @@ it('ends where it is when it is undone, brings back the last one first, and says
   const back: string[] = [];
   let letGo = () => {};
   const hands: Hands = {
+    agentsTogether,
     remove: async thing => {
       if (thing.id === 'a2') await undoDeletion('undone', hands);
       return { deleted: { trashId: trashIdOf(thing) } };
@@ -112,7 +123,7 @@ it('ends where it is when it is undone, brings back the last one first, and says
   letGo();
   expect(await untilOver('undone')).toMatchObject({ undo: { done: 3, isDone: true, failed: [] } });
   expect(back).toEqual(['trash-a2', 'trash-a1', 'trash-a0']);
-  await undoDeletion('undone', { remove: never, restore: never });
+  await undoDeletion('undone', nothing);
   expect(await untilOver('undone')).toMatchObject({ undo: { failed: [] } });
 });
 
@@ -120,6 +131,7 @@ it('brings back all of it when FLUJO started anew in the middle of the deletion'
   const { here, hands, isAtRest, goesOn } = disk(10, 5);
   await startDeletion('restarted', things(10), hands);
   await isAtRest;
+  await areWrittenDown('restarted', 5);
   restart();
   goesOn();
   await startDeletion('restarted', things(10), hands);
@@ -146,8 +158,8 @@ it('goes on bringing back where it was when FLUJO started anew', async () => {
 });
 
 it('never begins a deletion that was undone before FLUJO heard of it', async () => {
-  await undoDeletion('unheard', { remove: never, restore: never });
-  await startDeletion('unheard', things(1), { remove: never, restore: never });
+  await undoDeletion('unheard', nothing);
+  await startDeletion('unheard', things(1), nothing);
   expect(await untilOver('unheard')).toMatchObject({ isDone: true, deleted: [], kept: [], undo: { isDone: true } });
 });
 
@@ -157,6 +169,53 @@ it('says why something could not come back, and brings back the rest', async () 
   await untilOver('one-is-lost');
   trash.splice(1, 1);
   await undoDeletion('one-is-lost', hands);
-  expect((await untilOver('one-is-lost')).undo?.failed).toEqual([{ error: 'Deleted item not found' }]);
+  expect((await untilOver('one-is-lost')).undo?.failed).toEqual([{ error: 'Deleted item not found', code: 'trash-gone' }]);
   expect(here).toEqual(['a2', 'a0']);
+});
+
+it('lets many agents go and come back side by side, and lets others have their turn in between', async () => {
+  const { here, hands } = disk(150);
+  let inTurn = 0;
+  const turns: number[] = [];
+  const sideBySide = async <T,>(work: () => Promise<T>) => {
+    inTurn += 1;
+    turns[turns.length - 1] = Math.max(turns[turns.length - 1], inTurn);
+    await nextTurn();
+    return work().finally(() => { inTurn -= 1; });
+  };
+  const counted: Hands = {
+    remove: thing => sideBySide(() => hands.remove(thing)),
+    restore: trashId => sideBySide(() => hands.restore(trashId)),
+    agentsTogether: async (work) => {
+      turns.push(0);
+      return work();
+    },
+  };
+  await startDeletion('many', things(150, 'agent'), counted);
+  expect(await untilOver('many')).toMatchObject({ done: 150, kept: [] });
+  expect(here).toEqual([]);
+  await undoDeletion('many', counted);
+  expect((await untilOver('many')).undo).toEqual({ done: 150, isDone: true, failed: [] });
+  expect(here).toHaveLength(150);
+  expect(turns).toEqual([64, 64, 22, 64, 64, 22]);
+});
+
+it('never deletes an agent twice when FLUJO started anew while many went', async () => {
+  const { hands, isAtRest, goesOn } = disk(100, 80);
+  await startDeletion('many-restarted', things(100, 'agent'), hands);
+  await isAtRest;
+  await areWrittenDown('many-restarted', 80);
+  restart();
+  goesOn();
+  await startDeletion('many-restarted', things(100, 'agent'), hands);
+  const { done, deleted } = await untilOver('many-restarted');
+  expect(done).toBe(100);
+  expect(new Set(deleted.map(({ trashId }) => trashId)).size).toBe(100);
+});
+
+it('lets each agent go in a turn of its own when there is none for all of them', async () => {
+  const { here, hands } = disk(5);
+  await startDeletion('no-turn', things(5, 'agent'), { ...hands, agentsTogether: async () => { throw new Error('Somebody holds the lock.'); } });
+  expect(await untilOver('no-turn')).toMatchObject({ done: 5, kept: [] });
+  expect(here).toEqual([]);
 });
