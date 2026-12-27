@@ -49,10 +49,15 @@ export interface FileChange {
   isThere: boolean;
 }
 
+/** A file that was changed and differs no more. */
+export interface FileAsBefore extends Pick<FileChange, 'path' | 'shown' | 'at'> {
+  /** The person took it back, with this change. */
+  back?: number;
+}
+
 export interface FileChanges {
   files: FileChange[];
-  /** What was changed and differs no more. */
-  asBefore: Array<Pick<FileChange, 'path' | 'shown'>>;
+  asBefore: FileAsBefore[];
   /** A command or an app ran that can also have changed files FLUJO does not see. */
   isElsewhere: boolean;
   /** A program one of the calls started is still at work. */

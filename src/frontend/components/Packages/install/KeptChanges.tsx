@@ -15,6 +15,7 @@ const WORDS: Readonly<Record<string, TranslationKey>> = {
   trigger: 'packages.install.setting.trigger',
   prompt: 'packages.install.setting.prompt',
   flowId: 'packages.install.setting.flowId',
+  modelId: 'packages.install.setting.modelId',
   name: 'packages.install.setting.name',
   displayName: 'packages.install.setting.name',
   folder: 'packages.install.setting.folder',

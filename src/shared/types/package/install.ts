@@ -140,6 +140,8 @@ export interface PackageTriggerInfo {
   /** Manifest-local flow id this execution runs. */
   flowLocalId: string;
   flowName?: string;
+  /** The AI that does the work when no agent does. */
+  modelName?: string;
   /** Planned executions are always installed disabled for review. */
   enabledAfterInstall: false;
   /** Safe key/value trigger configuration (tokens and secrets excluded). */

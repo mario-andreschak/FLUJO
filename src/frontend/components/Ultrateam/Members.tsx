@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Alert, Box, Stack, Typography } from '@mui/material';
 import { Field, Fold, MainButton, QuietButton, Reason, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { closeOnEscape } from '@/frontend/utils/closeOnEscape';
 import type { UltrateamModelChoice, UltrateamView, UltrateamViewMember } from '@/shared/types/ultrateam';
 import OpenMemberChat, { machineOf } from './OpenMemberChat';
@@ -117,6 +118,7 @@ export default function Members({ team, machinesProblem, ...rest }: MembersProps
   const { t } = useI18n();
   const { machines } = rest;
   const [isAdding, setIsAdding] = useState(false);
+  const [addButton, focusAddButton] = useFocusNext();
   const [newOn, setNewOn] = useState(TEAM_MACHINE);
   const machineIds = useMemo(() => [TEAM_MACHINE, newOn, ...team.members.map(({ machineId }) => machineId ?? TEAM_MACHINE)], [team.members, newOn]);
   const { choices, problems } = useModelChoices(machineIds, machines);
@@ -130,8 +132,8 @@ export default function Members({ team, machinesProblem, ...rest }: MembersProps
         {team.members.map((member) => <Member key={member.name} team={team} member={member} choices={choices[member.machineId ?? TEAM_MACHINE] ?? []} {...rest} />)}
       </Box>
       {isLive && (isAdding
-        ? <AddBuilder {...rest} choices={choices} onMachine={setNewOn} onClose={() => setIsAdding(false)} />
-        : <div><QuietButton size="small" sx={{ ml: -1 }} onClick={() => setIsAdding(true)}>{t('ultrateam.member.add')}</QuietButton></div>)}
+        ? <AddBuilder {...rest} choices={choices} onMachine={setNewOn} onClose={() => { setIsAdding(false); focusAddButton(); }} />
+        : <div><QuietButton ref={addButton} size="small" sx={{ ml: -1 }} onClick={() => setIsAdding(true)}>{t('ultrateam.member.add')}</QuietButton></div>)}
     </Stack>
   );
 }

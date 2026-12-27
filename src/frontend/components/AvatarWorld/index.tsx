@@ -86,7 +86,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
         return undefined;
       });
   }, [tRef]);
-  useUpToDate(['agents', 'automations', 'chats', 'meetings', 'models', 'personas', 'servers'], async () => await reload() !== undefined, { apartMs: 5_000 });
+  useUpToDate(['agents', 'automations', 'chats', 'connections', 'meetings', 'models', 'personas', 'servers'], async () => await reload() !== undefined, { apartMs: 5_000 });
   const pageContext = async (): Promise<AskFlujoPageContext> => await panel.context() ?? {
     scopeId: `world:${getSelectedWorkspace()}`, pageType: 'generic', route: '/world', title: t('world.world'),
     data: { locale, avatarStyle: avatar, activeIdentity: work.target, selectedPlace: place, world: await reload() ?? snapshot,

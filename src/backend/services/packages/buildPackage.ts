@@ -223,8 +223,9 @@ export function resolveDependencies(
   for (const id of new Set(selection.plannedExecutionIds)) {
     const automation = peById.get(id);
     if (!automation) continue;
-    if (!flowById.has(automation.flowId)) {
-      notes.push({ kind: 'gone', type: 'flow', usedBy: automation.name });
+    const { flowId, modelId } = automation;
+    if (modelId ? !modelById.has(modelId) : !flowById.has(flowId)) {
+      notes.push({ kind: 'gone', type: modelId ? 'model' : 'flow', usedBy: automation.name });
       continue;
     }
     plannedExecutionIds.push(id);
