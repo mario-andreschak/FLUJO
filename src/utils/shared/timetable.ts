@@ -19,7 +19,7 @@ export function isInItsWeek({ timezone, everyWeeks }: Timetable, at: Date): bool
 
 const LAST_OF_FIELD = [59, 59, 23, 31, 12, 7];
 
-/** "1-24/2" for hours starts at 1, 3 … 23. Croner refuses the 24, so the range ends at 23. */
+/** Ranges in digits: "1-24/2" for hours starts at 1, 3 … 23. Croner refuses the 24, so the range ends at 23. */
 function withinFields(cron: string): string {
   const fields = cron.trim().split(/\s+/);
   const largest = fields.length === 5 ? LAST_OF_FIELD.slice(1) : LAST_OF_FIELD;

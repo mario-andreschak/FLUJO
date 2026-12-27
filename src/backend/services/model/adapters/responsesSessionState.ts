@@ -36,8 +36,9 @@ export interface ResponsesSessionState {
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
-// A checkpoint contains provider output, never arbitrary input instructions or
-// item references or configuration updates, which would change the tools of the next request.
+// A checkpoint contains provider output, never arbitrary input instructions, item references
+// or configuration updates. An update would change the tools of the next request, so after
+// such an answer the next request sends the normal chat history.
 // Keep this exhaustive for the installed SDK's output union.
 const outputTypes = {
   message: true, reasoning: true, compaction: true,

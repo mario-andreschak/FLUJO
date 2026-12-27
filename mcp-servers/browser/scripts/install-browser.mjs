@@ -6,6 +6,8 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const MAX_DIAGNOSTIC_CHARS = 12_000;
+/** Patchright waits some minutes for another installer and then gives up. On a slow line the other one needs longer. */
+const ANOTHER_INSTALLER_AT_WORK = /An active lockfile is found/;
 const TRUTHY = new Set(['1', 'true', 'yes', 'on']);
 
 function browserCli() {
@@ -144,13 +146,15 @@ export function runBrowserInstall({
     const cli = join(dirname(packageJson), 'cli.js');
     const childEnv = { ...env };
     delete childEnv.NODE_TLS_REJECT_UNAUTHORIZED;
-    child = spawn(process.execPath, [cli, 'install', 'chromium', '--no-progress'], {
-      cwd: resolve(dirname(packageJson)),
-      env: childEnv,
-      encoding: 'utf8',
-      maxBuffer: 4 * 1024 * 1024,
-      windowsHide: false,
-    });
+    do {
+      child = spawn(process.execPath, [cli, 'install', 'chromium', '--no-progress'], {
+        cwd: resolve(dirname(packageJson)),
+        env: childEnv,
+        encoding: 'utf8',
+        maxBuffer: 4 * 1024 * 1024,
+        windowsHide: false,
+      });
+    } while (child.status !== 0 && ANOTHER_INSTALLER_AT_WORK.test(child.stderr));
   } catch (error) {
     child = { status: 1, stdout: '', stderr: '', error };
   }
