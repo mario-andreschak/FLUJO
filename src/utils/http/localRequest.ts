@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentActor } from '../../backend/services/accounts/context';
 import { containerCallers, isCallerNoted, isPassedOnFromThisComputer } from './callers';
+import { NAMELESS_WEBSITE } from '@/shared/types/websites';
 import { getExposureMode, type ExposureMode } from './exposureMode';
 
 /**
@@ -176,6 +177,22 @@ export function isLocalRequest(host: string | null, origin: string | null): bool
     }
   }
   return true;
+}
+
+/**
+ * The other website a request comes from, or undefined for FLUJO's own page, a page of this computer and a program.
+ * Browsers name the page in Origin. They leave it out when a page only opens an address or shows a picture, and then
+ * say in Sec-Fetch-Site that another website is behind it.
+ */
+export function otherWebsiteOf({ headers }: Request, byBrowser = false): string | undefined {
+  const site = headers.get('sec-fetch-site');
+  const namesNoOther = !(byBrowser || site) || site === 'same-origin' || site === 'none';
+  const website = headers.get('origin') ?? (namesNoOther ? undefined : addressOfPage(headers.get('referer')));
+  return !website || isLocalRequest(headers.get('host'), website) ? undefined : website;
+}
+
+function addressOfPage(referer: string | null): string {
+  return referer && URL.canParse(referer) ? new URL(referer).origin : NAMELESS_WEBSITE;
 }
 
 /**

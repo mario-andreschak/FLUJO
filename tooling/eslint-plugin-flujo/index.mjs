@@ -53,6 +53,7 @@ import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
 import uiTextFromCatalogs from './rules/ui-text-from-catalogs.mjs';
 import visuallyHiddenFromMui from './rules/visually-hidden-from-mui.mjs';
+import websitesThroughDoor from './rules/websites-through-door.mjs';
 import wheelStopThroughListener from './rules/wheel-stop-through-listener.mjs';
 
 const flujoPlugin = {
@@ -111,6 +112,7 @@ const flujoPlugin = {
     'single-tool-approval-gate': singleToolApprovalGate,
     'ui-text-from-catalogs': uiTextFromCatalogs,
     'visually-hidden-from-mui': visuallyHiddenFromMui,
+    'websites-through-door': websitesThroughDoor,
     'wheel-stop-through-listener': wheelStopThroughListener,
   },
 };

@@ -53,6 +53,7 @@ import { harnessMessageRows } from './catalogs/harness';
 import { peopleMessageRows } from './catalogs/people';
 import { userAccountsMessageRows } from './catalogs/userAccounts';
 import { tourMessageRows } from './catalogs/tour';
+import { websitesMessageRows } from './catalogs/websites';
 import { worldMessageRows } from './catalogs/world';
 import { frameMessageRows } from './catalogs/frame';
 import { workspaceMessageRows } from './catalogs/workspace';
@@ -175,6 +176,7 @@ export const messageRows = {
   ...settingsPageMessageRows,
   ...settingsStartMessageRows,
   ...settingsWordsMessageRows,
+  ...websitesMessageRows,
   ...ultrateamMessageRows,
   ...ultrateamTaskMessageRows,
   ...docsMessageRows,

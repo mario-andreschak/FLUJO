@@ -26,6 +26,7 @@ import UltrateamSettings from './UltrateamSettings';
 import UpdateSettings from './UpdateSettings';
 import UsageSignalSettings from './UsageSignalSettings';
 import UserAccountsSettings from './UserAccountsSettings';
+import WebsitesSettings from './WebsitesSettings';
 import { PLACES, type PlaceId, type SettingsPlace } from './places';
 import type { Matcher } from './searching';
 
@@ -44,6 +45,7 @@ const COMPONENTS: Readonly<Record<PlaceId, ComponentType<SectionProps>>> = {
   approvals: ApprovalSettings,
   folderAccess: AccessSettings,
   network: NetworkExposureSettings,
+  websites: WebsitesSettings,
   encryption: EncryptionSettings,
   privacy: UsageSignalSettings,
   dataFolder: DataFolderSettings,

@@ -311,6 +311,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/uploads/[uploadId]': 'workspace', // parts of a file on its way into the selected workspace
   '/api/webhooks/[id]': 'protocol', // webhook secret
   '/api/webhooks/mcp/[id]': 'protocol', // signed MCP event
+  '/api/websites': 'admin', // which other websites may use the AIs and agents of this FLUJO
   '/api/worker/status': 'protocol', // worker bearer
   '/api/workflow-commands': 'workspace', // workflows saved as chat commands (#1706)
   '/api/workspaces': 'account', // the own workspace list; rename and delete check the named workspace

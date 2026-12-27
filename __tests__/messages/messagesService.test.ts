@@ -56,7 +56,6 @@ describe('POST /v1/messages', () => {
     generateChatCompletion.mockResolvedValue(completion({ content: 'Hello' }));
     const response = await post({ model: 'model-Test', system: 'Be kind', max_tokens: 1024, messages: [{ role: 'user', content: 'Hi' }] });
     expect(response.status).toBe(200);
-    expect(response.headers.get('access-control-allow-origin')).toBe('*');
     expect(await response.json()).toMatchObject({
       type: 'message', role: 'assistant', model: 'model-Test', stop_reason: 'end_turn',
       content: [{ type: 'text', text: 'Hello' }],

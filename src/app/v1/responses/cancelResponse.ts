@@ -3,7 +3,6 @@ import { stopWaitingRun } from '@/app/v1/agentRuns/waitingRuns';
 import { cancelClientToolTurn } from '@/backend/services/model/clientTools/clientToolTurns';
 import { createLogger } from '@/utils/logger';
 import { fleetAgentCaller } from './fleetAgent';
-import { responsesCorsHeaders } from './responsesService';
 import { claimWaitingResponse, forgetWaitingResponse, stopNumber } from './waitingResponses';
 
 const log = createLogger('app/v1/responses/cancelResponse');
@@ -21,12 +20,12 @@ export async function cancelWaitingResponse(request: Request, responseId: string
   if (!waiting) {
     return NextResponse.json({
       error: { message: 'FLUJO keeps no response with this id that waits: it ended, was cancelled, or waited too long.', type: 'invalid_request_error', code: 'response_not_found', param: 'response_id' },
-    }, { status: 404, headers: responsesCorsHeaders });
+    }, { status: 404 });
   }
   await forgetWaitingResponse(waiting.id);
   const releasedTurn = waiting.callIds.length ? await cancelClientToolTurn(waiting.callIds) : false;
   const conversationId = waiting.fleet?.conversationId ?? waiting.conversationId;
   const stoppedRun = conversationId ? await stopWaitingRun(conversationId) : false;
   log.info('Cancelled a response that waited for its caller', { releasedTurn, stoppedRun, fleet: Boolean(waiting.fleet) });
-  return NextResponse.json({ id: waiting.id, object: 'response', model: waiting.model, status: 'cancelled', output: [] }, { headers: responsesCorsHeaders });
+  return NextResponse.json({ id: waiting.id, object: 'response', model: waiting.model, status: 'cancelled', output: [] });
 }

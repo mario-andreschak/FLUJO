@@ -292,6 +292,13 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/backend/services/websites/door.ts'],
+    rules: {
+      'flujo/websites-through-door': 'error',
+    },
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
     ignores: ['src/utils/privateFileMode.ts'],
     rules: {
       'flujo/owner-only-mode-through-helper': 'error',

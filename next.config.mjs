@@ -132,8 +132,8 @@ const nextConfig = {
   // `Access-Control-Allow-Origin: *` for the blanket `/api` surface: even if the
   // guard were ever bypassed, a cross-origin page must not be told it may read
   // `/api` responses. The value is narrowed to the local dev origin, consistent
-  // with the `/api/env` override (#141). The public OpenAI-compatible `/v1/*`
-  // API sets its own permissive CORS in-handler and is not matched here.
+  // with the `/api/env` override (#141). For the AI and agent addresses
+  // `src/backend/services/websites/door.ts` says which website may read them.
   async headers() {
     return [
       {

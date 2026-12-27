@@ -20,9 +20,7 @@ export function leftOutToolLabels(tools: readonly LeftOutTool[]): string[] {
 /** Tells the app which of its tools, and which kinds of content blocks, were left out. */
 export function leftOutHeaders(tools: readonly string[], blocks: readonly string[] = []): Record<string, string> {
   const named = [[LEFT_OUT_TOOLS_HEADER, tools], [LEFT_OUT_BLOCKS_HEADER, blocks]] as const;
-  const headers = Object.fromEntries(named.filter(([, labels]) => labels.length > 0).map(([header, labels]) => [header, labels.join(', ')]));
-  const names = Object.keys(headers);
-  return names.length > 0 ? { ...headers, 'Access-Control-Expose-Headers': names.join(', ') } : {};
+  return Object.fromEntries(named.filter(([, labels]) => labels.length > 0).map(([header, labels]) => [header, labels.join(', ')]));
 }
 
 /** Tells the model which tools it does not have, so it does not promise their work. */

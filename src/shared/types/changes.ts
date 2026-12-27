@@ -28,6 +28,8 @@ export const CHANGE_TOPICS = [
   'usage',
   // A newer FLUJO is there, or renewing it goes on.
   'versions',
+  // Another website asked to use FLUJO, or was allowed or taken back.
+  'websites',
   // A chat made a step, so files of its project may be different.
   'work',
   'workflows',

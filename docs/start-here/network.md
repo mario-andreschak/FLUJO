@@ -25,6 +25,25 @@ no policy is selected, has no browser login flow yet, and needs installed-client
 and independent security acceptance. Keep existing browser-dependent installs on
 their current profile until a compatible login/migration path is accepted.
 
+## Use FLUJO from a web page
+
+Programs, and pages that run on this computer (`http://localhost:<port>`), can use
+`http://localhost:4200/v1` without any setting. A page of another website is turned away until
+you allow it:
+
+1. Open the page and let it ask FLUJO once. It gets the answer 403.
+2. In FLUJO open **Settings → Privacy and access → Websites that may use FLUJO**. The website
+   stands under **Turned away** with its address and the time.
+3. Press **Allow** and try again on the page. **Take back** ends it at any time.
+
+An allowed website can give your agents and AIs work, with all their tools, and read the
+answers. Where people sign in or FLUJO uses keys, the website sends a key instead
+(`Authorization: Bearer <key>`), and there is no list. Your browser may ask you as well whether
+the page may reach devices in your network. The full rules are in
+[Which websites may use FLUJO](../security/websites.md).
+
+## App views
+
 App views require no additional configuration on localhost or a plain-HTTP Local
 Network install. FLUJO discovers the browser-visible host automatically and uses
 port `4201` for the sandbox. Behind HTTPS it tries the same host name on port
