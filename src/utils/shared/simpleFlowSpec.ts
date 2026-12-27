@@ -11,7 +11,6 @@ import {
   HUMAN_FIELD_TYPES,
   HUMAN_ROUTES,
   HUMAN_STEP_MODES,
-  MAX_HUMAN_FIELDS,
   MAX_HUMAN_OPTIONS,
   MAX_HUMAN_TEXT_CHARS,
   MAX_HUMAN_TIMEOUT_MINUTES,
@@ -140,7 +139,6 @@ export const SIMPLE_FLOW_SPEC_SCHEMA = {
               fields: {
                 type: 'array',
                 minItems: 1,
-                maxItems: MAX_HUMAN_FIELDS,
                 items: {
                   type: 'object',
                   additionalProperties: false,

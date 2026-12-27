@@ -195,6 +195,15 @@ describe('Human step in a guided simple flow', () => {
     expect(validate(simple({ task: 'Check the email' }))).toBe(true);
   });
 
+  it('keeps more than 20 questions in authored and AI-built agents', () => {
+    const fields = Array.from({ length: 21 }, (_item, index) => ({ name: `answer${index}`, type: 'text' as const }));
+    const authored = specWith({ mode: 'input', prompt: 'Fill these in.', fields });
+    const guided = simple({ human: { mode: 'input', prompt: 'Fill these in.', fields } });
+    expect(compileFlowSpec(authored).errorCount).toBe(0);
+    expect(validate(guided)).toBe(true);
+    expect(compileSimpleFlowSpec(guided as never, context).errorCount).toBe(0);
+  });
+
   it('lowers a Human step to a human node in the straight line', () => {
     const lowered = lowerSimpleFlowSpec(simple({
       label: 'Check the email',
