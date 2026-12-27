@@ -1,4 +1,5 @@
-import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
+import { deleteConversations, deletionsOver } from '@/backend/execution/flow/deleteConversations';
+import { deletedChatsMoved } from '@/backend/execution/flow/conversationTrash';
 import { runFlow, type FlowRunInput, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import {
   assignPersonaWorkItem,
@@ -55,12 +56,12 @@ async function chatOf(persona: Persona, id: string) {
   });
 }
 
-const fresh = (unavailable: Unavailable, task: (persona: Persona) => Promise<void>) => runWithWorkspace(
+const fresh = (unavailable: Unavailable | 'free', task: (persona: Persona) => Promise<void>) => runWithWorkspace(
   `persona-work-ends-${process.pid}-${++sequence}`,
   async () => {
     const { persona } = await createPersonaFromRole({ name: 'Ada', idempotencyKey: 'work-ends' });
     if (unavailable === 'turned off') await updatePersonaSettings(persona.id, { lifecycleState: 'disabled' });
-    else {
+    else if (unavailable === 'busy elsewhere') {
       await submit(persona, 'something else');
       await waitUntil(() => running.length === 1);
     }
@@ -116,6 +117,18 @@ describe.each<Unavailable>(['turned off', 'busy elsewhere'])('work that waits fo
     expect(waiting).toHaveLength(1);
   }));
 });
+
+it('deletes a chat whose work ignores being stopped, and "Undo" waits until that work is put aside', () => fresh('free', async (persona) => {
+  const id = 'conversation_running';
+  await chatOf(persona, id);
+  const { dispatch } = await submit(persona, 'question', id);
+  await waitUntil(() => running.length === 1);
+  expect((await deleteConversations([id], 'with-owner-rules', 'only-these')).deleted).toEqual(new Set([id]));
+  const undone = deletionsOver([id]).then(() => getPersonaFlowDispatch(dispatch.id));
+  for (const finish of running.splice(0)) finish();
+  expect(await undone).toMatchObject({ state: 'waiting', waitingReason: 'running' });
+  await deletedChatsMoved();
+}));
 
 it('looks through the waiting work once, however many chats are deleted', () => fresh('turned off', async (persona) => {
   const ids = ['conversation_one', 'conversation_two', 'conversation_three', 'conversation_four'];

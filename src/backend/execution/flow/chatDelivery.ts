@@ -10,7 +10,7 @@ import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { abortable } from '@/utils/abortable';
 import { createLogger } from '@/utils/logger';
 import { DamagedFileError } from '@/utils/storage/backend';
-import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getCurrentWorkspace, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { bringResult, promiseResult, takeBackResult } from './bringResult';
 import { isConversationDeleted } from './cancellation';
@@ -57,14 +57,17 @@ declare global {
   var __flujoChatDelivery: {
     deliveries: Map<string, Round>;
     starts: Map<string, Start>;
+    scans?: Map<string, Promise<void>>;
     /** Work that begins for a waiting message belongs to nobody's request and to no other run. */
     onItsOwn: ReturnType<typeof AsyncLocalStorage.snapshot>;
   } | undefined;
 }
 
-const { deliveries, starts, onItsOwn } = globalThis.__flujoChatDelivery ??= {
-  deliveries: new Map(), starts: new Map(), onItsOwn: AsyncLocalStorage.snapshot(),
+const deliveryMemory = globalThis.__flujoChatDelivery ??= {
+  deliveries: new Map(), starts: new Map(), scans: new Map(), onItsOwn: AsyncLocalStorage.snapshot(),
 };
+const { deliveries, starts, onItsOwn } = deliveryMemory;
+const deliveryScans = deliveryMemory.scans ??= new Map();
 const keyOf = (chat: string) => workspaceCacheKey('chat-delivery', chat);
 
 const isStarting = (chat: string): boolean => starts.get(keyOf(chat))?.stop.signal.aborted === false;
@@ -489,11 +492,10 @@ readChatNews('delivery', (event: FollowedEvent) => {
   if (mayMatter && outboxOf(event.conversationId)?.messages.length) deliverSoon(event.conversationId);
 });
 
-/** Messages that wait and that no other FLUJO has go out, unless their chat was stopped or failed. No chat waits for another one. */
-export async function startChatDelivery(): Promise<void> {
+async function scanChatDelivery(): Promise<void> {
   const chats = await retryTransientFileOperation(chatsWithOutbox, {
     label: 'chat-outbox-list',
-    isTransient: () => true,
+    isTransient: error => isTransientFileError(error) || fileErrorCode(error) === 'EIO',
     delaysMs: pauseAfter,
     onRetry: error => log.warn('Could not look for the messages that waited. It is tried again.', error),
   });
@@ -502,4 +504,16 @@ export async function startChatDelivery(): Promise<void> {
       if ((await inOutboxLane(chat, () => openOutbox(chat))).messages.length) deliverSoon(chat);
     });
   }
+}
+
+/** Messages that wait and that no other FLUJO has go out, unless their chat was stopped or failed. No chat waits for another one. */
+export function startChatDelivery(): Promise<void> {
+  const key = workspaceCacheKey('chat-delivery-scan');
+  const underway = deliveryScans.get(key);
+  if (underway) return underway;
+  const scan = scanChatDelivery().finally(() => {
+    if (deliveryScans.get(key) === scan) deliveryScans.delete(key);
+  });
+  deliveryScans.set(key, scan);
+  return scan;
 }

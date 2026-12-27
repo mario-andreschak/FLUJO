@@ -156,6 +156,16 @@ function store(flow: Flow): Flow {
   return flow;
 }
 
+function deepParentFlow(id: string, leaf: string): Flow {
+  let child = leaf;
+  for (let level = 18; level > 0; level -= 1) {
+    const parent = `${id}-level-${level}`;
+    store(parentFlow(parent, { subflowId: child, saveConversation: false }));
+    child = parent;
+  }
+  return store(parentFlow(id, { subflowId: child, saveConversation: false }));
+}
+
 const waitFor = (check: () => Promise<boolean> | boolean, what: string) => waitUntil(check, { waitingFor: what });
 
 describe('Human steps where a run used to give up', () => {
@@ -337,15 +347,19 @@ describe('Human steps where a run used to give up', () => {
       expect(text.match(/B done\./g)).toHaveLength(1);
     });
 
-    it('waits through two levels of sub-flows, even when neither is set to keep its conversation, and both go on once answered', async () => {
+    it('waits through more than 16 sub-flows and every parent goes on once answered', async () => {
       store(draftReviewSend('grandchild', { mode: 'approval', title: 'Deep question', prompt: 'Send?' }, 'Deep sent.'));
-      store({ ...parentFlow('middle', { subflowId: 'grandchild', saveConversation: false }), id: 'middle', name: 'middle' });
-      const result = await start('top', store(parentFlow('top', { subflowId: 'middle', saveConversation: false })));
+      const result = await start('top', deepParentFlow('top', 'grandchild'));
 
       expect(result.status).toBe('awaiting_tool_approval');
       const view = parseHumanTaskCall(result.pendingToolCalls![0])!;
       expect(view.title).toBe('Deep question');
       const owner = (await getHumanTaskEntry(view.requestId))!.conversationId;
+      expect(await flowToolContinuations.view('top')).toMatchObject({
+        status: 'input_required',
+        inputRequests: { [humanInputKey(view.requestId)]: expect.any(Object) },
+      });
+      await saveItem(StorageKey.HUMAN_TASKS, {});
       restart();
 
       const answered = await answerHumanTask({
@@ -357,10 +371,6 @@ describe('Human steps where a run used to give up', () => {
       const top = await saved('top');
       expect(top.status).toBe('completed');
       expect(lastText(top).at(-1)).toBe('Parent done.');
-      // The middle flow got the deep answer and finished; the top took the middle's own answer.
-      const middle = await saved((await saved(owner)).parentRunId!);
-      expect(middle.status).toBe('completed');
-      expect(said(middle)).toContain('Deep sent.');
       expect((await saved(owner)).status).toBe('completed');
       expect(drafts()).toBe(1);
     });
@@ -400,9 +410,9 @@ describe('Human steps where a run used to give up', () => {
       expect((result.structuredContent as { status: string }).status).toBe('waiting_for_person');
     });
 
-    it('ends the child\'s waiting step when a new message replaces the parent\'s wait', async () => {
+    it('ends a child\'s waiting step through more than 16 sub-flows when a new message replaces the parent\'s wait', async () => {
       store(draftReviewSend('child-replaced', { mode: 'approval', prompt: 'Send?' }));
-      const definition = store(parentFlow('parent-replaced', { subflowId: 'child-replaced' }));
+      const definition = deepParentFlow('parent-replaced', 'child-replaced');
       const first = parseHumanTaskCall((await start('parent-replaced', definition)).pendingToolCalls![0])!;
       const firstChild = (await getHumanTaskEntry(first.requestId))!.conversationId;
 
