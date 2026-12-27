@@ -52,8 +52,15 @@ after that message (`checkpointsAfterEdit`), so the next request folds again
 from the edited text instead of quoting, summarizing and archiving the old one.
 The canonical history is never changed.
 
+A copy of a chat that begins with every message a checkpoint covers keeps the
+checkpoint, with an archive among its own files (`checkpointsForCopy.ts`). So
+nobody pays for reading a long chat again because one message was corrected, and
+the copy misses nothing when the first chat is deleted. When the archive cannot be
+copied, the next roll of the copy writes one from its messages.
+
 Code: `src/backend/execution/flow/context/` (`budget.ts`, `turns.ts`,
-`checkpoint.ts`, `archive.ts`, `turnContext.ts`, `wireContext.ts`).
+`checkpoint.ts`, `archive.ts`, `archiveFiles.ts`, `turnContext.ts`,
+`wireContext.ts`, `checkpointsForCopy.ts`).
 
 ## Building a request
 
@@ -68,7 +75,14 @@ The person's request always arrives as their own message, never only inside
 the summary block.
 
 Work per request is proportional to the messages after the boundary, never to
-the whole history.
+the whole history. `context/stepPart.ts` takes that part of the chat first,
+and everything that prepares the request (records of the wire, skills, plans,
+files, counts, the archive of the request) gets only this part. When the part
+does not fit any more, for example with a smaller model or after the messages
+of a checkpoint changed, `wireContext.ts` goes back to the whole chat. What is
+asked of a whole chat at every step, such as where a tool result stands, is
+answered from what was found before plus the new messages (`grownChat.ts`).
+The first summary of a very long chat still reads all of it once, in short turns.
 
 ## One budget, one measure
 

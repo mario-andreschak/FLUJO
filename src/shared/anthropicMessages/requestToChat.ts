@@ -3,7 +3,7 @@ import { ToolBindings } from '../openaiResponses/toolBindings';
 import { demandedToolMessage, leftOutToolLabels, withLeftOutToolsNote, type LeftOutTool } from '../leftOutTools';
 import { TOOL_ERROR_MARK, toolResultContentLabel } from '../toolResultLabels';
 import { browserStateText, providerTools } from './providerTools';
-import { MessagesRequestError } from './wire';
+import { MessagesRequestError, ThreadNotKeptError } from './wire';
 
 type ChatMessage = OpenAI.ChatCompletionMessageParam;
 type ChatFunctionTool = OpenAI.ChatCompletionFunctionTool;
@@ -295,6 +295,7 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
   if (!model) {
     throw new MessagesRequestError('model: is required. Use flow-<name>, model-<name> or policy/<name>, as listed by GET /v1/models.', 'model');
   }
+  if (isObject(body.thread) && body.thread.type === 'continue') throw new ThreadNotKeptError();
   if (!Array.isArray(body.messages)) throw new MessagesRequestError('messages: must be an array of messages.', 'messages');
 
   const bindings = new ToolBindings();

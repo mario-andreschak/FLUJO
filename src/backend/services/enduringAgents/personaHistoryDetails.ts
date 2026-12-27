@@ -31,7 +31,7 @@ export async function readPersonaHistoryDetails(personaId: string, key: string):
   const [activities, dispatches] = await Promise.all([
     whole('activities', personaId, [known]),
     whole('flow-dispatches', personaId, (await listPersonaFlowDispatches(
-      personaId, ({ activityId }) => activityId === known.id, { forPage: true },
+      personaId, ({ activityId }) => activityId === known.id, { atOnce: true },
     )).filter(({ activityId, outcome }) => (activityId ?? outcome?.activityId) === known.id)),
   ]);
   const [activity] = activities.records;

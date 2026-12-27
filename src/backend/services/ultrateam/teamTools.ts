@@ -1,6 +1,7 @@
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { addStepToolSetResolver, registerToolSet, type ToolSetOutcome } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
+import { PlacesInChats } from '@/backend/execution/flow/grownChat';
 import { createLogger } from '@/utils/logger';
 import { checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
 import { attachTeamToMeeting } from './meetingSink';
@@ -32,6 +33,8 @@ export function askedForTeam(message: { role?: string; content?: unknown; inject
     : Array.isArray(message.content) ? message.content.map((part) => (part && typeof part === 'object' && 'text' in part ? String((part as { text?: unknown }).text ?? '') : '')).join('') : '';
   return /^\s*\/ultrateam\b/i.test(text);
 }
+
+const chatsThatAskedForTeam = new PlacesInChats((message) => askedForTeam(message) ? [message.id] : []);
 
 /** After a restart: a chat that has a team keeps its team tools (a typed `/ultrateam` is in its messages anyway). */
 export function loadUltrateamChats(records: Iterable<Pick<UltrateamRecord, 'conversationId'>>): void {
@@ -250,6 +253,6 @@ export function registerUltrateamTools(): void {
   addStepToolSetResolver(({ state, ultracode }) => {
     if (ultracode === 'always') return [ULTRATEAM_TOOL_SET];
     if (state.conversationId && isUltrateamChat(state.conversationId)) return [ULTRATEAM_TOOL_SET];
-    return state.messages?.some(askedForTeam) ? [ULTRATEAM_TOOL_SET] : undefined;
+    return chatsThatAskedForTeam.of(state.messages ?? []).size > 0 ? [ULTRATEAM_TOOL_SET] : undefined;
   });
 }

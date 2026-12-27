@@ -11,6 +11,7 @@ import {
 } from './conversationFiles';
 import { flushConversationLogForRead, hasMessagesAfter, recoverConversationTranscript } from './conversationLog';
 import { withNamesOfMemoryAgents } from './chatSetup/memoryAgents';
+import { forgetOutdatedCopy } from './conversationStateCache';
 import { getConversationStates } from './conversationStateRegistry';
 import { isInterruptedRun } from './interruptedRun';
 import { loadConversationState } from './loadConversationState';
@@ -43,6 +44,7 @@ export async function readConversationPage(
 }
 
 async function readPage(conversationId: string, query?: ConversationMessagePageQuery): Promise<ConversationPage | undefined> {
+  await forgetOutdatedCopy(conversationId);
   const live = getConversationStates().get(conversationId);
   if (live) return wholeConversation(live, true, query);
 

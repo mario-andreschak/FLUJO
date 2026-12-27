@@ -95,6 +95,7 @@ export type FleetErrorCode =
   | 'ROUTE_MISMATCH'
   | 'PROGRAM_MISSING'
   | 'APP_PROGRAM_MISSING'
+  | 'APP_OFF_THERE'
   | 'KEY_STAYS'
   | 'IMAGE_NOT_PUBLISHED'
   | 'KEY_STORE_LOCKED'

@@ -76,8 +76,10 @@ such as the tickets, and the settings with which it connects an app.
 What keeps the computer awake while something works (`services/stayAwake`) looks every ten seconds, but only into memory:
 at rest it reads no file and no program of it runs.
 
-A start follows the same rule: it repairs only the Personas whose last work may not have ended, and their indexes tell
-which these are. Automations and their page wait for this step, so it must not grow with finished work.
+A start follows the same rule. Automations wait only for what is not finished: the Personas that were at work when FLUJO
+ended (each says so itself) and the dispatches that are not settled (their index says so at once, also after an update).
+Finished work is not opened for it. Whatever has to go through all that Personas have ever done, such as their goals and
+what one at rest may have left half done, comes after the automations and holds nobody up.
 
 ## One asks for all
 

@@ -5,7 +5,6 @@ import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { conversationNow } from '@/backend/execution/flow/conversationList';
-import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/humanTask';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -280,7 +279,6 @@ export async function answerMatter(
     const input = await answerMissing(id, answer, fromThisComputer);
     return input && { input };
   }
-  await forgetOutdatedCopy(conversationId);
   const state = await loadConversationState(conversationId, { throwOnReadError: true });
   const noteId = noteOfMatter(id);
   if (!fromThisComputer && (state ? isPersonaOwnedConversationState(state) : noteId !== undefined || liveInputs(conversationId).length > 0)) {

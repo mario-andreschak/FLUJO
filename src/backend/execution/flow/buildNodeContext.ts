@@ -9,6 +9,7 @@ import { propertyOf } from '@/shared/utils/records';
 import { answerEndingAt } from './conversationMessages';
 import { latestFlujoLines } from './messageClock';
 import { withFlujoLines } from '@/utils/shared/ownLines';
+import { inShortTurns } from '@/utils/shortTurn';
 import { toolResultModelText } from '@/shared/toolResultModelText';
 
 /** True when this assistant turn is mid-action (made tool calls). */
@@ -297,6 +298,12 @@ function hasTextContent(m: FlujoChatMessage): boolean {
   return false;
 }
 
+const isContinueMessage = ({ role, content }: FlujoChatMessage): boolean =>
+  role === 'user' && typeof content === 'string' && content.trim() === HANDOFF_CONTINUE_MESSAGE;
+
+const mayBePlumbing = (message: FlujoChatMessage): boolean => isContinueMessage(message) || (message.role === 'assistant'
+  && message.tool_calls?.some(call => call.type === 'function' && isHandoffToolName(call.function.name)) === true);
+
 /**
  * Filter applied to the messages sent **to the model** (the wire view), NOT to
  * the threaded history. Removes FLUJO handoff *mechanics* so a node that was
@@ -315,6 +322,10 @@ function hasTextContent(m: FlujoChatMessage): boolean {
  * System messages pass through. Never mutates the input messages.
  */
 export function stripHandoffPlumbing(messages: FlujoChatMessage[], sourceIndexes?: number[]): FlujoChatMessage[] {
+  if (!messages.some(mayBePlumbing)) {
+    if (sourceIndexes) for (let index = 0; index < messages.length; index++) sourceIndexes.push(index);
+    return messages.slice();
+  }
   const refused = new Set(messages.filter((m) => m.role === 'tool' && m.refusedHandoff).map((m) => (m as { tool_call_id: string }).tool_call_id));
   const isRouting = (tc: { type: string; id: string; function?: { name: string } }) =>
     tc.type === 'function' && isHandoffToolName(tc.function!.name) && !refused.has(tc.id);
@@ -330,7 +341,7 @@ export function stripHandoffPlumbing(messages: FlujoChatMessage[], sourceIndexes
   const out: FlujoChatMessage[] = [];
   for (let sourceIndex = 0; sourceIndex < messages.length; sourceIndex++) {
     const m = messages[sourceIndex];
-    if (m.role === 'user' && typeof m.content === 'string' && m.content.trim() === HANDOFF_CONTINUE_MESSAGE) {
+    if (isContinueMessage(m)) {
       continue;
     }
     if (m.role === 'tool' && m.tool_call_id && handoffToolCallIds.has(m.tool_call_id)) {
@@ -625,10 +636,24 @@ function provenanceOf(message: FlujoChatMessage, status: WireStatus, reason?: st
   return entry;
 }
 
-function idSet(msgs: FlujoChatMessage[]): Set<string> {
-  const s = new Set<string>();
-  for (const m of msgs) if (m.id) s.add(m.id);
-  return s;
+/** Describes messages ahead in short turns, so nobody waits while a long chat is described for the first time. */
+export function describeMessages(messages: readonly FlujoChatMessage[]): Promise<void> {
+  return inShortTurns(messages, message => { provenanceOf(message, 'sent'); });
+}
+
+/** Whether a view has a message, asked in the order of the messages. Only a view in another order is looked through. */
+function askedInOrder(view: readonly FlujoChatMessage[]): (id: string) => boolean {
+  let at = 0;
+  let ids: Set<string> | undefined;
+  return id => {
+    if (view[at]?.role === 'system') at += 1;
+    if (view[at]?.id === id) {
+      at += 1;
+      return true;
+    }
+    ids ??= new Set(view.map(message => message.id));
+    return ids.has(id);
+  };
 }
 
 /**
@@ -654,6 +679,7 @@ function idSet(msgs: FlujoChatMessage[]): Set<string> {
  * @param scopedView  After scopeMessagesForInput (inputMode narrowing). == foldedView when full-history.
  * @param systemContent The resolved system text the node used (or null).
  * @param inputMode   The node's inputMode (for reason text).
+ * @param leftOut     Messages of the chat that come before `threaded` and are not described one by one.
  */
 export function deriveModelInputView(args: {
   threaded: FlujoChatMessage[];
@@ -661,32 +687,32 @@ export function deriveModelInputView(args: {
   scopedView: FlujoChatMessage[];
   systemContent: string | null;
   inputMode?: 'full-history' | 'latest-message' | 'isolated';
+  leftOut?: number;
 }): ModelInputSnapshot {
-  const { threaded, foldedView, scopedView, systemContent, inputMode } = args;
+  const { threaded, foldedView, scopedView, systemContent, inputMode, leftOut = 0 } = args;
+  const isCovered = !inputMode || inputMode === 'full-history';
 
   // The exact final wire the model sees (before internal-field stripping, which
   // is display-irrelevant). This is the single source of truth for `sent`.
   const finalWire = stripHandoffPlumbing(scopedView);
 
-  const foldedIds = idSet(foldedView);
-  const scopedIds = idSet(scopedView);
-  const sentIds = idSet(finalWire);
+  const [isInFolded, isInScoped, isSent] = [foldedView, scopedView, finalWire].map(askedInOrder);
 
   const provenance: ModelInputProvenanceEntry[] = [];
-  let sent = 0, folded = 0, scopedOut = 0, handoffStripped = 0;
+  let sent = 0, folded = 0, scopedOut = isCovered ? 0 : leftOut, handoffStripped = 0;
 
   for (const m of threaded) {
     if (m.role === 'system') {
       provenance.push(provenanceOf(m, 'system'));
-    } else if (m.id && sentIds.has(m.id)) {
+    } else if (m.id && isSent(m.id)) {
       provenance.push(provenanceOf(m, 'sent'));
       sent++;
-    } else if (m.id && scopedIds.has(m.id)) {
+    } else if (m.id && isInScoped(m.id)) {
       // Survived fold + scope, removed at the provider boundary.
       provenance.push(provenanceOf(m, 'handoff-stripped',
         'Removed as FLUJO handoff plumbing (handoff tool-call / result, or synthetic "Continue").'));
       handoffStripped++;
-    } else if (m.id && foldedIds.has(m.id)) {
+    } else if (m.id && isInFolded(m.id)) {
       // Survived fold, dropped by inputMode narrowing.
       provenance.push(provenanceOf(m, 'scoped-out', `Outside this node's input scope (inputMode: ${inputMode ?? 'full-history'}).`));
       scopedOut++;
@@ -701,7 +727,7 @@ export function deriveModelInputView(args: {
     systemMessage: systemContent != null ? { content: systemContent } : null,
     wireMessages: finalWire,
     provenance,
-    counts: { threaded: threaded.length, sent, folded, scopedOut, handoffStripped },
+    counts: { threaded: threaded.length + leftOut, sent, folded, scopedOut, handoffStripped, ...(isCovered && leftOut ? { summarized: leftOut } : {}) },
     inputMode,
   };
 }

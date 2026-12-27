@@ -4,6 +4,7 @@
  * such a model starts it. The program is a stand-in: no real login is touched.
  */
 import {
+  claudeCodeProgram,
   isComputerClaudeLoginReady,
   reportsSubscriptionLogin,
   type ComputerClaudeLoginDependencies,
@@ -35,6 +36,20 @@ describe('reportsSubscriptionLogin', () => {
     expect(reportsSubscriptionLogin('')).toBe(false);
     expect(reportsSubscriptionLogin('Unknown command: auth')).toBe(false);
   });
+});
+
+it('asks only once for the report that stops FLUJO while it is made', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  const getReport = jest.spyOn(process.report, 'getReport').mockReturnValue({ header: { glibcVersionRuntime: '2.41' } });
+  Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
+  try {
+    await claudeCodeProgram();
+    await claudeCodeProgram();
+    expect(getReport).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    getReport.mockRestore();
+  }
 });
 
 describe('isComputerClaudeLoginReady', () => {

@@ -105,7 +105,7 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
     case 'recovery:retry': return run && { ...run, retryAt: event.retryAt, aiSaid: event.failure.message, there: event.failure.fleet };
     case 'model:status': {
       const waitsFor = waitOf(event);
-      return run && waitsFor ? { ...run, waitsFor, app: event.app, ...(event.toolCallId ? { waitingCall: event.toolCallId } : {}) } : run;
+      return run && waitsFor ? { ...run, waitsFor, app: event.app, ...(event.there ? { there: event.there } : {}), ...(event.toolCallId ? { waitingCall: event.toolCallId } : {}) } : run;
     }
     case 'tool:progress': {
       const said = event.message?.trim().split(/\r?\n/).at(-1);

@@ -4,13 +4,12 @@ import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { loadConversationFileMetadata, withConversationFile, type ConversationMetadata } from './conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
 import { SharedState } from './types';
-import { recoverMessagesFromLog, repairDanglingToolCalls, appendRawForState } from './conversationLog';
+import { recoverMessagesFromLog, repairDanglingToolCalls, appendRawForState, learnLoadedChat } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { createLogger } from '@/utils/logger';
-import { shortTurn } from '@/utils/shortTurn';
 import { isInterruptedRun, takeOverInterruptedRun } from './interruptedRun';
 import { markDanglingToolEffectsUnknown } from './recoveryCheckpoint';
-import { coalesceLoad, noteRead, noteWrite } from './conversationStateCache';
+import { coalesceLoad, forgetOutdatedCopy, noteLoaded, noteRead } from './conversationStateCache';
 import { validateContextCheckpoints } from './context/checkpoint';
 import { validateResponsesSessions } from '@/backend/services/model/adapters/responsesSessionState';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -68,6 +67,7 @@ async function readWithoutRepair<Chat extends object>(
     return undefined;
   }
 
+  await forgetOutdatedCopy(conversationId);
   const live = getConversationStates().get(conversationId);
   if (live) {
     assertGuardEligibility?.(live);
@@ -124,6 +124,7 @@ export async function loadConversationState(
     log.warn('Rejected unsafe conversationId on load', { conversationId });
     return undefined;
   }
+  await forgetOutdatedCopy(conversationId);
   if (getConversationStates().has(conversationId)) {
     await assertExecutionStateAccess(getConversationStates().get(conversationId), conversationId);
     log.debug('Loaded state from memory', { conversationId });
@@ -152,7 +153,7 @@ function keepInMemory(conversationId: string, state: SharedState): SharedState {
   if (live) return live;
   if (isConversationDeleted(conversationId)) return state;
   getConversationStates().set(conversationId, state);
-  noteWrite(conversationId, state);
+  noteLoaded(conversationId, state);
   return state;
 }
 
@@ -195,7 +196,7 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
         // synthetic results to the append-only log AND back to the snapshot so the
         // repair survives even if no runFlow follows.
         try {
-          await shortTurn();
+          await learnLoadedChat(state);
           const repaired = repairDanglingToolCalls(state);
           if (repaired.length) {
             log.info('Repaired dangling tool call(s) on load', { conversationId, count: repaired.length });

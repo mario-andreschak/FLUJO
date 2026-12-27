@@ -149,9 +149,8 @@ export async function materializeModelTurn(
   // draft id could not be reconciled. Discarding it here keeps the live view
   // identical to what gets persisted (no phantom half-sentence bubbles).
   if (liveMessageIds.size > 0) {
-    const materializedIds = new Set(finalMessages.map(message => message.id));
     for (const messageId of liveMessageIds) {
-      if (materializedIds.has(messageId)) continue;
+      if (finalMessages.findLast(({ id }) => id === messageId)) continue;
       emit?.({ type: 'model:end', messageId, discard: true, node: nodeId ? { nodeId } : undefined });
     }
   }

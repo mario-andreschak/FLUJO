@@ -48,7 +48,8 @@ The parser remains the JSON syntax authority. Malformed JSON returns a safe
 finds parsing capacity or memory full waits in arrival order and is admitted
 the moment an earlier request frees room (`src/utils/capacityWaitQueue.ts`);
 only after the wait does owner or reservation capacity return 429 and process
-headroom 503. Retryable responses include `Retry-After: 5` in the existing
+headroom 503. A request that finds too little memory has V8 clear away at once
+what nothing needs any more. Retryable responses include `Retry-After: 5` in the existing
 OpenAI error envelope.
 There is no unbounded `request.json()` fallback for incomplete test objects.
 Refusal happens before conversation loading, stream-reader admission, or

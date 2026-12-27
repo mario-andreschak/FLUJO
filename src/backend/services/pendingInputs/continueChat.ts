@@ -5,7 +5,6 @@ import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { withAskersTools } from '@/backend/execution/flow/askersTools';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
 import { isInterruptedRun, takeOverWaitingChat } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { emitErrorOnce } from '@/backend/execution/flow/normalizeError';
@@ -38,7 +37,6 @@ const log = createLogger('backend/services/pendingInputs/continueChat');
 export async function loadWaitingParents(state: SharedState): Promise<SharedState[]> {
   for (let child: SharedState | undefined = state, seen = new Set<string>(); child?.parentRunId && !seen.has(child.parentRunId);) {
     seen.add(child.parentRunId);
-    await forgetOutdatedCopy(child.parentRunId);
     child = await loadConversationState(child.parentRunId);
   }
   if (!isInterruptedRun(state) && !await isAtWorkElsewhere(state.recovery)) {

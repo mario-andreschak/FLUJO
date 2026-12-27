@@ -11,7 +11,6 @@ import { createLogger } from '@/utils/logger';
 import { loadItem } from '@/utils/storage/backend';
 import { loadConversationFile, loadConversationFileMetadata } from './conversationFiles';
 import { saveBetweenRuns } from './conversationChange';
-import { forgetOutdatedCopy } from './conversationStateCache';
 import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationLog';
 import { settleCutOffCalls } from './cutOffCalls';
 import { lendExecutionAuthority } from './executionAuthority';
@@ -88,7 +87,6 @@ const isRunning = ({ status, recovery }: SavedChat): boolean => status === 'runn
 async function takeOverWithItsChat(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
   const { conversationId, parentRunId } = state;
   const isAwaited = parentRunId !== undefined && await isExpected(state);
-  if (isAwaited) await forgetOutdatedCopy(parentRunId);
   const chat = isAwaited ? await loadConversationState(parentRunId) : undefined;
   if (!chat) return takeOver(storageKey, state);
   if (isInterruptedRun(chat)) return undefined;

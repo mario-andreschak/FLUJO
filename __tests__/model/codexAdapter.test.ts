@@ -272,6 +272,21 @@ it.each([false, true])('allows the MCP computation host while denying native ope
   expect(typeof options.onAsyncQuestion === 'function').toBe(enabled);
 });
 
+it('gives the words of a local tool to the model and the transcript as they are', async () => {
+  const words = 'first line\nsaid "yes"';
+  let read: unknown;
+  runStreamedMock.mockImplementationOnce(async () => ({ events: (async function* () {
+    read = await capturedBridgeTools[0].handler({}, undefined, undefined);
+    yield { type: 'item.completed', item: { id: 'answer', type: 'agent_message', text: 'Done.' } };
+  })() }));
+  const result = await new CodexAdapter().createCompletion(baseInput({
+    tools: [{ type: 'function', function: { name: 'remember', description: 'Keep a note', parameters: { type: 'object' } } }],
+    localToolExecutors: { remember: async () => words },
+  }));
+  expect(read).toMatchObject({ content: [{ type: 'text', text: words }] });
+  expect(result.transcript!.find(message => message.role === 'tool')).toMatchObject({ content: words });
+});
+
 it('sends an API key connection only settings the bundled Codex accepts', async () => {
   await new CodexAdapter().createCompletion(baseInput({
     model: { ...baseInput().model, baseUrl: 'https://openrouter.ai/api/v1' },

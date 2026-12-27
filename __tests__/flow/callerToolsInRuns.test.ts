@@ -37,7 +37,7 @@ import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionS
 import { handleMessagesRequest } from '@/app/v1/messages/messagesService';
 import { acquireChatIngress } from '@/utils/http/chatIngress';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { isWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
+import { callsWaitingForCaller, isWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
 import { saveItem } from '@/utils/storage/backend';
@@ -246,12 +246,13 @@ it('offers an app tool named like one of FLUJO\'s under another name, and hands 
   expect(second.choices[0].message.content).toBe('The marker says RECEIPT-13.');
 });
 
-async function postMessages(body: Record<string, unknown>): Promise<Response> {
+async function postMessages(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
   const request = new NextRequest('http://localhost/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': 'placeholder' },
     body: JSON.stringify({ model: 'flow-marker-flow', max_tokens: 1024, ...body,
       tools: [{ name: TOOL, description: 'Read the marker file', input_schema: appTool.function.parameters }] }),
+    signal,
   });
   const ingress = acquireChatIngress(request);
   try { return await handleMessagesRequest(request, ingress); } finally { ingress.release(); }
@@ -271,6 +272,43 @@ it('hands a flow\'s call to a Messages app as a tool_use block and continues the
   ] })).json();
   expect(second).toMatchObject({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'The marker says RECEIPT-14.' }] });
   expect(model.calls).toHaveLength(2);
+});
+
+it.each([false, true])('tells the app what each answer of the run used (stream: %s)', async stream => {
+  const used = async (response: Response) => (stream ? chunks(await response.text()).findLast(chunk => chunk.usage) : await response.json())?.usage;
+  const usage = { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 };
+  const messages: OpenAI.ChatCompletionMessageParam[] = [question];
+  const first = await ask(messages, stream);
+  const conversationId = first.headers.get('X-Flujo-Conversation-Id')!;
+  expect(await used(first)).toMatchObject(usage);
+  const [call] = callsWaitingForCaller(conversationId);
+  expect(await used(await ask([question,
+    { role: 'assistant', content: 'Reading the marker. ', tool_calls: [{ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }] },
+    { role: 'tool', tool_call_id: call.id, content: 'RECEIPT-17' }], stream))).toMatchObject(usage);
+});
+
+it('stops the run when the app hangs up before its answer, on its question and on its result', async () => {
+  const hangsUpAt = async (messages: unknown[]) => {
+    const app = new AbortController();
+    const asked = Promise.withResolvers<AbortSignal | undefined>();
+    const working = (input: CompletionInput) => new Promise<CompletionResult>((_answer, reject) => {
+      input.signal?.addEventListener('abort', () => reject(input.signal!.reason), { once: true });
+      asked.resolve(input.signal);
+    });
+    mockAdapter.current = { createCompletion: working, createStreamCompletion: working };
+    const pending = postMessages({ messages }, app.signal);
+    const model = await asked.promise;
+    expect(model?.aborted).toBe(false);
+    app.abort(new Error('the app hung up'));
+    await waitUntil(() => model?.aborted === true, { waitingFor: 'the model call to stop' });
+    await pending;
+  };
+  await hangsUpAt([question]);
+
+  mockAdapter.current = model.adapter;
+  const first = await (await postMessages({ messages: [question] })).json();
+  await hangsUpAt([question, { role: 'assistant', content: first.content },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: first.content[1].id, content: 'RECEIPT-16' }] }]);
 });
 
 it('streams a flow\'s call to a Messages app as a tool_use block', async () => {

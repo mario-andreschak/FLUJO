@@ -53,3 +53,8 @@ export function outsideConversationExecutionLock<T>(task: () => T): T {
 export function isConversationExecutionLocked(conversationId: string): boolean {
   return locks.has(lockKey(conversationId));
 }
+
+/** Whether others than the caller are at work in the conversation here, or wait to be. */
+export function isLockedByOthers(conversationId: string): boolean {
+  return isConversationExecutionLocked(conversationId) && !context.getStore()?.heldKeys.has(lockKey(conversationId));
+}

@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { tryAgainMs } from '@/backend/services/a2a/client';
 import type { FleetResponseOutcome } from '@/backend/services/model/adapters/fleetResponsesClient';
 import { FleetModelError, unfinishedRun } from '@/backend/services/model/adapters/fleetModelError';
-import { FLEET_ASK_NOT_KNOWN } from '@/shared/fleetModels';
+import { FLEET_ASK_NOT_KNOWN, type FleetErrorText } from '@/shared/fleetModels';
 import { fleetReachability } from './client';
 import { endsByItself } from './errors';
 import { getLink } from './links';
@@ -39,7 +39,8 @@ export interface QuestionThere {
   /** Grows with everything that was not known here before. */
   news(): number;
   onKept?(id: string): void;
-  onReachable(isReachable: boolean): void;
+  /** `why` it cannot answer: it does not have to be off, it can also be locked. Said again when that becomes another reason. */
+  onReachable(isReachable: boolean, why?: FleetErrorText): void;
   /** Throws when nobody waits any more. */
   whileAway?(): void;
 }
@@ -55,6 +56,8 @@ const isBusyThere = (error: unknown): boolean => error instanceof FleetModelErro
 /** Its person has to unlock it. */
 const isLockedThere = (error: unknown): boolean => error instanceof FleetModelError && error.status === 423;
 
+const reasonOf = (why: FleetErrorText | undefined): string | undefined => why?.code === 'fleet-problem' ? why.problem : why?.code;
+
 async function wasHeardSince(machineId: string, since: number): Promise<boolean> {
   const link = await getLink(machineId);
   const { lastSeenAt } = link ? fleetReachability(link) : {};
@@ -68,6 +71,7 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
   let lastHeard: FleetResponseOutcome | undefined;
   let failures = 0;
   let isAway = false;
+  let saidWhy: string | undefined;
   const heard = () => {
     failures = 0;
     if (isAway) question.onReachable(true);
@@ -86,6 +90,7 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
     const onlyAsksAfterIt = mayHaveArrived && !question.changesNothing;
     let isThere = false;
     let isLocked = false;
+    let why: FleetErrorText | undefined;
     try {
       const outcome = await question.send(id, onlyAsksAfterIt ? undefined : body, heard);
       if (outcome.ended) return outcome;
@@ -113,6 +118,7 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
         continue;
       }
       isLocked = isLockedThere(error);
+      if (error instanceof FleetModelError) why = error.text;
       isThere = isLocked || isBusyThere(error);
       if (!isNoAnswer(error) && !(mayHaveArrived && isThere)) throw error;
       if (!mayHaveArrived && !neverBegan(error)) mayHaveArrived = true;
@@ -120,9 +126,10 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
     }
     if (question.news() > known) continue;
     failures += 1;
-    if (failures > 1 && (!isThere || isLocked) && !isAway) {
+    if (failures > 1 && (!isThere || isLocked) && (!isAway || reasonOf(why) !== saidWhy)) {
       isAway = true;
-      question.onReachable(false);
+      saidWhy = reasonOf(why);
+      question.onReachable(false, why);
     }
     await rest(isThere);
   }
