@@ -11,7 +11,7 @@ export const PROBLEM_CODES = [
   'DEFAULT_WORKSPACE_PROTECTED', 'WORKSPACE_INVALID_ROOTS', 'folder-not-here', 'folder-not-allowed', 'DIRTY_WORKTREE',
   'INVALID_BRANCH', 'NOT_A_REPOSITORY', 'WORKTREE_EXISTS', 'NOT_A_WORKTREE', 'backup-gone', 'choose-something',
   'file-gone', 'OPTIONS_CHANGED', 'FLOW_DELETE_REFUSED', 'MCP_SERVER_DELETE_REFUSED', 'PACKAGE_UNINSTALL_REFUSED',
-  'agent-not-readable', 'ai-gone', 'ai-key-unreadable', 'ai-key-needed', 'old-token-kept', 'ai-without-tools', 'ai-is-stand-in',
+  'agent-not-readable', 'ai-gone', 'ais-not-readable', 'ai-key-unreadable', 'ai-key-needed', 'old-token-kept', 'ai-without-tools', 'ai-is-stand-in',
   'PERSONA_RUNTIME_LOCK_TIMEOUT', 'agent-deleted-chat', 'agent-keeps-chat', 'chats-of-others',
   'agent-changed-since-preview', 'app-gone', 'app-name-taken', 'app-off', 'apps-not-readable', 'app-updating',
   'app-source-unreadable', 'store-search-expired', 'automation-gone', 'automation-agent-deleted',

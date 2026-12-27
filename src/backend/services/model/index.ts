@@ -58,7 +58,7 @@ import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import { withModelCatalogEdit, type DeletedModel } from './catalogAdmission';
 import { modelApiName, withModelApiName } from '@/shared/types/model/apiName';
-import { loadStoredModels, withKeysWhereNoneIsNeeded } from './storedModels';
+import { AisNotReadableError, loadStoredModels, withKeysWhereNoneIsNeeded } from './storedModels';
 import { v4 as uuidv4 } from 'uuid';
 import { noteItemSave, sameContent } from '@/backend/services/fleet/machineChanges';
 import { newRecordId } from '@/shared/recordId';
@@ -143,7 +143,8 @@ const modelIdHeals = new Map<string, { running?: Promise<void>; retryAt: number 
  */
 class ModelService {
   /**
-   * Load all models from storage
+   * Load all models from storage. Throws `AisNotReadableError` when they cannot be read just now. A damaged file, which
+   * no waiting repairs, counts as none, so the rest of FLUJO still opens.
    */
   async loadModels(): Promise<Model[]> {
     log.debug('loadModels: Entering method');
@@ -153,6 +154,7 @@ class ModelService {
       return withKeysWhereNoneIsNeeded(models);
     } catch (error) {
       log.warn('loadModels: Failed to load models:', error);
+      if (error instanceof AisNotReadableError) throw error;
       return [];
     }
   }
@@ -190,9 +192,7 @@ class ModelService {
     return running;
   }
 
-  /**
-   * Get a specific model by ID
-   */
+  /** One model. `null` only when it is not there (any more): models that cannot be read throw `AisNotReadableError`. */
   async getModel(modelId: string): Promise<Model | null> {
     log.debug(`getModel: Looking for model with ID: ${modelId}`);
     try {
@@ -212,6 +212,7 @@ class ModelService {
       return null;
     } catch (error) {
       log.error(`getModel: Error finding model ${modelId}:`, error);
+      if (error instanceof AisNotReadableError) throw error;
       return null;
     }
   }
@@ -287,7 +288,7 @@ class ModelService {
       log.warn('addModel: Failed to add model:', error);
       return { 
         success: false, 
-        error: error instanceof Error ? error.message : 'Failed to add model' 
+        ...refusalOf(error, 'Failed to add model'),
       };
     }
   }
@@ -486,9 +487,7 @@ class ModelService {
 
       return { 
         success: false, 
-        error: error instanceof Error ? 
-          error.message : 
-          'An unexpected error occurred while updating the model' 
+        ...refusalOf(error, 'An unexpected error occurred while updating the model'),
       };
     }
   }
@@ -572,9 +571,7 @@ class ModelService {
 
       return {
         success: false,
-        error: error instanceof Error ? 
-          error.message : 
-          'An unexpected error occurred while listing models'
+        ...refusalOf(error, 'An unexpected error occurred while listing models'),
       };
     }
   }
@@ -1108,6 +1105,11 @@ class ModelService {
       if (error instanceof MediaModelToolsError) {
         return { success: false, statusCode: error.status, error: {
           message: error.message, type: 'invalid_request_error', code: error.code, param: 'tools',
+        } };
+      }
+      if (error instanceof AisNotReadableError) {
+        return { success: false, statusCode: error.status, error: {
+          message: error.message, type: 'api_error', code: 'models_not_readable', param: null,
         } };
       }
       if (error instanceof ClientToolTurnReleasedError) {

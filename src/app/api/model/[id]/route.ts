@@ -12,11 +12,14 @@ import { answersNewChats } from '@/shared/types/model/newChats';
 import { isRecord } from '@/shared/utils/records';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { deletedHeaders } from '@/shared/types/trash';
-import { refusal, refusalOf } from '@/shared/refusal';
+import { refusal, refusalOf, type Refusal } from '@/shared/refusal';
 
 const log = createLogger('app/api/model/[id]/route');
 
 type RouteContext = { params: Promise<{ id: string }> };
+
+const statusOf = ({ error, code }: Partial<Refusal>): number =>
+  code === 'ais-not-readable' ? 503 : error === 'Model not found' ? 404 : 400;
 
 /**
  * GET /api/model/{id}
@@ -32,7 +35,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
     const result = await modelAdapter.getModel(id);
     if (!result.success || !result.model) {
       return new Response(JSON.stringify(refusalOf(result, 'Model not found')), {
-        status: 404,
+        status: result.code === 'ais-not-readable' ? 503 : 404,
         headers: { 'Content-Type': 'application/json' },
       });
     }
@@ -83,7 +86,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
     const result = await modelAdapter.updateModel(model);
     if (!result.success) {
-      const status = result.error === 'Model not found' ? 404 : 400;
+      const status = statusOf(result);
       return new Response(JSON.stringify(refusalOf(result)), {
         status,
         headers: { 'Content-Type': 'application/json' },
@@ -155,7 +158,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
     const answeredBefore = moves ? answersNewChats((await modelAdapter.loadModels()).models ?? []) : undefined;
     const result = await saveChanges(id, changes);
     if (!result.success) {
-      const status = result.error === 'Model not found' ? 404 : 400;
+      const status = statusOf(result);
       return Response.json(refusalOf(result), { status });
     }
     if (moves) await followTop(id, answeredBefore);
@@ -189,7 +192,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     const before = editor ? await loadSharedItem('model', id) : null;
     const result = await modelAdapter.deleteModel(id);
     if (!result.success || !result.deleted) {
-      const status = result.error === 'Model not found' ? 404 : 400;
+      const status = statusOf(result);
       return new Response(JSON.stringify(refusalOf(result)), {
         status,
         headers: { 'Content-Type': 'application/json' },

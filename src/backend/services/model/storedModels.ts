@@ -4,7 +4,8 @@ import { asFleetModel } from '@/shared/fleetModels';
 import { StorageKey } from '@/shared/types/storage';
 import { withModelApiNames } from '@/shared/types/model/apiName';
 import { ANY_KEY, needsNoKey } from '@/shared/types/model/connection';
-import { loadItem } from '@/utils/storage/backend';
+import { RefusedError } from '@/shared/refusal';
+import { DamagedFileError, loadItem } from '@/utils/storage/backend';
 
 /** Namespace of the ids given to models that were saved without one (#1350). */
 const MISSING_MODEL_ID_NAMESPACE = '9dde3939-7b78-498c-a6d6-e0e91dc97fbc';
@@ -66,9 +67,23 @@ export function withKeysWhereNoneIsNeeded(stored: Model[]): Model[] {
   return stored.map(model => isRecord(model) && !model.ApiKey?.trim() && needsNoKey(model) ? { ...model, ApiKey: ANY_KEY } : model);
 }
 
-/** The stored models, each with an id and in its current shape. `healed` counts models not yet written back. */
+/** The saved AIs are there and could not be read just now. That says nothing about which there are. */
+export class AisNotReadableError extends RefusedError {
+  constructor(cause: unknown) {
+    super('The saved AIs could not be read just now. None was deleted, and nothing was changed. Try again in a moment.', 503, 'ais-not-readable');
+    this.cause = cause;
+  }
+}
+
+/**
+ * The stored models, each with an id and in its current shape. `healed` counts models not yet written back. Throws
+ * `AisNotReadableError` when they cannot be read, so nobody takes them for deleted.
+ */
 export async function loadStoredModels(): Promise<{ models: Model[]; healed: number }> {
-  const withIds = withStoredModelIds(await loadItem<Model[]>(StorageKey.MODELS, []));
+  const stored = await loadItem<Model[]>(StorageKey.MODELS, []).catch((error: unknown) => {
+    throw error instanceof DamagedFileError ? error : new AisNotReadableError(error);
+  });
+  const withIds = withStoredModelIds(stored);
   const current = withCurrentFleetModels(withIds.models);
   return { models: withModelApiNames(current.models), healed: withIds.healed + current.healed };
 }

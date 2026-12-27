@@ -25,7 +25,7 @@ async function GET_handler(_request: Request) {
     const result = await modelAdapter.loadModels();
     if (!result.success) {
       return new Response(JSON.stringify(refusalOf(result, 'Failed to load models')), {
-        status: 500,
+        status: 503,
         headers: { 'Content-Type': 'application/json' },
       });
     }
@@ -80,7 +80,7 @@ async function POST_handler(request: NextRequest) {
       // An id somebody else chose already is a conflict (409).
       const isDuplicate = typeof result.error === 'string' && result.error.includes('already exists');
       return new Response(JSON.stringify(refusalOf(result)), {
-        status: isDuplicate ? 409 : 400,
+        status: result.code === 'ais-not-readable' ? 503 : isDuplicate ? 409 : 400,
         headers: { 'Content-Type': 'application/json' },
       });
     }
