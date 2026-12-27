@@ -350,6 +350,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
 
   return {
     firstMessage,
+    isOnItsWay: (chatId: string) => messagesTo(chatId).some(isWanted),
     /** A message that was held back here is with the server after all: what the server has of it counts. */
     letArrivedGo() {
       for (const sending of [...onTheirWay.values()]) {

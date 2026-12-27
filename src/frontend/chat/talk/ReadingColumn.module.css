@@ -160,6 +160,9 @@
 
 .mine > .remark {
   margin-top: 4px;
+}
+
+.mine > :is(.remark, .speaker) {
   text-align: end;
 }
 
@@ -259,6 +262,10 @@
   height: 30px;
   border-radius: 8px;
   color: var(--text-2);
+}
+
+.actions button[aria-disabled]:not([aria-busy]) {
+  opacity: 0.4;
 }
 
 .versions {
@@ -553,4 +560,11 @@ button.step {
   .chevron {
     transition: none;
   }
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
 }

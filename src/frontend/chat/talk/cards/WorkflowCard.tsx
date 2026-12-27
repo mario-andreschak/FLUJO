@@ -64,7 +64,7 @@ export function WorkflowCard({ id, chatId, step, onShow }: {
       side={[t(states[run.status]), t('chat.card.helpersDone', { done, count: run.helperCount })].join(' · ')}
     >
       {run.status !== 'running' && run.pauseReason && <p className={styles.small}>{ownWords(run.pauseReason, t)}</p>}
-      {run.error && <div className={styles.problem}><Reason>{run.error}</Reason></div>}
+      {run.error && <div className={styles.problem}><Reason fold={t('chat.page.errorDetails')}>{run.error}</Reason></div>}
       {run.saveProblem && <p className={styles.problem}>{t(`storage.notSaved.${run.saveProblem}`)}</p>}
       {helpersByPhase(run).map(({ phase, helpers }) => (
         <div key={phase}>

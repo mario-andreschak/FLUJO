@@ -9,8 +9,10 @@ import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { hasNoChatHere } from '@/shared/types/chatPage';
+import { whoIAm } from '@/frontend/access/accessWatch';
 import { isFromPerson } from '@/shared/utils/talkTurns';
 import { CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
+import { workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import { ChatElsewhere } from './ChatElsewhere';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
 import { useKeyboardHeight } from './box/useKeyboardHeight';
@@ -77,12 +79,15 @@ function Problem({ chatId, own, onOpen }: Pick<Ways, 'onOpen'> & { chatId: strin
   const isLookOnly = useIsLookOnly();
   const isDeleted = useChatStore(({ rows }) => rows.get(chatId)?.deletedAt !== undefined);
   const deletedBy = useChatStore(({ rows }) => rows.get(chatId)?.deletedBy);
-  const key = useChatStore(({ problems }) => problems.get(problemId('chat', chatId))?.key)
-    ?? (isDeleted ? 'chat.page.chatDeleted' : own);
+  const problem = useChatStore(({ problems }) => problems.get(problemId('chat', chatId)));
+  const workspace = problem?.workspace;
+  useEffect(() => { if (workspace) window.location.replace(workspacePageUrl(workspace)); }, [workspace]);
+  const key = problem?.key ?? (isDeleted ? 'chat.page.chatDeleted' : own);
   if (!key) return null;
   return (
     <p className={styles.problem} role="status">
-      {key === 'chat.page.chatDeleted' && deletedBy ? t('chat.page.deletedBy', { name: deletedBy }) : t(key)}
+      {key === 'chat.page.chatDeleted' && deletedBy ? t('chat.page.deletedBy', { name: deletedBy })
+        : t(key === 'chat.page.chatNotHere' && whoIAm() ? 'chat.page.chatNotHereOrClosed' : key)}
       {key === 'chat.page.chatDeleted' && !isLookOnly && (
         <QuietButton onClick={() => void restoreChats([chatId])}>{t('chat.list.restore')}</QuietButton>
       )}

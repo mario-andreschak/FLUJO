@@ -6,16 +6,16 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { bringIntoView } from '@/frontend/utils/bringIntoView';
 import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { sourceOf } from '@/shared/types/chatPage';
 import { boxIn, withNames } from '../../store';
-import { useChatActions, useChatStore } from '../../store/react';
+import { useChatActions } from '../../store/react';
 import { useKept } from '../cards/keep';
 import { filesOf, textOf } from '../messageContent';
 import { Trouble } from '../Trouble';
 import { useDoing } from '../useDoing';
+import { useStartsNewChat } from './useStartsNewChat';
 import styles from './Places.module.css';
 
-/** Changes a message that was already answered. The chat goes on from the changed message; the version before stays. What an automation or another chat began stays as it is: there it is a new chat. */
+/** Changes a message that was already answered. The chat goes on from the changed message; the version before stays. */
 export function MessageEditor({ chatId, message, onDone, onClose }: {
   chatId: string;
   message: FlujoChatMessage;
@@ -28,10 +28,7 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
   const [text, keep, forget] = useKept(boxIn(chatId, `edit:${message.id}`), () => said);
   const { isBusy, problem, run, cancel } = useDoing();
   const files = filesOf(message);
-  const startsNewChat = useChatStore(({ rows }) => {
-    const row = rows.get(chatId);
-    return row !== undefined && Boolean(row.automation || row.parentConversationId || sourceOf(row) === 'subflow');
-  });
+  const startsNewChat = useStartsNewChat(chatId);
   const send = () => {
     if (isBusy || (!text.trim() && !files.length)) return;
     void run(async waiting => {

@@ -1,5 +1,6 @@
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { ChatSnapshot, MessagePage, SeenMessage } from '@/shared/types/chatPage';
+import { RequestError } from '@/frontend/utils/request';
 import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import { chatOfWord, contentOf, makesAnotherChat, seqOfWord, withWord, type ChatWord } from './chatWords';
 import type { Core } from './core';
@@ -28,6 +29,7 @@ interface Options {
   onFollow: () => boolean;
   /** A message that would make this chat and that the server has not taken yet. */
   firstMessage: (chatId: string) => UnsentMessage | undefined;
+  isMessageOnItsWay: (chatId: string) => boolean;
   /** Reading places and unsent messages from before a reload are known, or this device does not say. */
   deviceIsRead: () => Promise<void>;
 }
@@ -39,11 +41,13 @@ export type ChatListener = (word?: ChatWord) => void;
  * The opened chat, those shown beside it and the ones opened before. The words of the server are about the opened one.
  * Of another chat it says only that something happened in it, and whoever shows that chat reads it again.
  */
-export function createChats({ api, asking, core, list, matters, onMoved, onFollow, firstMessage, deviceIsRead }: Options) {
+export function createChats({ api, asking, core, list, matters, onMoved, onFollow, firstMessage, isMessageOnItsWay, deviceIsRead }: Options) {
   const { server } = core;
   const copies = new Map<string, NumberedCopy<ChatWord>>();
   const places = new Map<string, ReadingPlace>();
   const lastSeen = new Map<string, SeenMessage>();
+  /** The person came to the opened chat together with their message: this is no later visit. */
+  let cameWithMessage = false;
   const pageRequests = new Map<string, Promise<void>>();
   const listeners = new Map<string, Set<ChatListener>>();
   const forget = (chatId: string) => {
@@ -68,8 +72,9 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     if (firstMessage(chatId)) return;
     const row = server.row(chatId);
     if (row) server.setRow(chatId, { ...row, deletedAt: row.deletedAt ?? Date.now() });
-    const isInTrash = statusOf(error) === 410;
-    core.setProblem('chat', chatId, { key: isInTrash ? 'chat.page.chatDeleted' : 'chat.page.chatNotHere', detail: detailOf(error) });
+    const { workspace } = (error instanceof RequestError ? error.answer : {}) as { workspace?: string };
+    const elsewhere = workspace ? 'chat.page.chatInOtherWorkspace' : 'chat.page.chatNotHere';
+    core.setProblem('chat', chatId, { key: statusOf(error) === 410 ? 'chat.page.chatDeleted' : elsewhere, detail: detailOf(error), workspace });
   };
 
   /** What the server says, unless this window knows of something newer. */
@@ -182,6 +187,7 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
   return {
     copy: (chatId: string) => copies.get(chatId),
     open(chatId: string | undefined) {
+      if (chatId !== core.openedChat()) cameWithMessage = chatId !== undefined && isMessageOnItsWay(chatId);
       const content = chatId !== undefined && chatId !== core.openedChat() && server.content(chatId);
       if (content && content.setup) server.setContent(chatId, { ...content, catchingUp: true });
       core.setLocal({ openedChat: chatId });
@@ -258,8 +264,8 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     },
     /** Everything up to this number of the chat was said. */
     caughtUp,
-    /** The newest message of this chat that the person saw. */
-    lastSeen: (chatId: string) => seenIn(chatId),
+    /** The newest message of this chat that the person saw when they were here before. */
+    lastSeen: (chatId: string) => cameWithMessage && chatId === core.openedChat() ? undefined : seenIn(chatId),
     setLastSeen(chatId: string, messageId: string) {
       const { open, pages = [], outbox = [] } = core.state.getState().chats.get(chatId) ?? {};
       const at = [open, findMessage(pages, messageId)].find(message => message?.id === messageId)?.timestamp

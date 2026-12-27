@@ -3,7 +3,7 @@
  * a real one: long lists and talks come in pages, waiting messages wait, a restart loses what was not saved yet, and
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
-import { seenPartOf } from '@/shared/utils/talkTurns';
+import { isFromPerson, seenPartOf } from '@/shared/utils/talkTurns';
 import type {
   AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
   RevertPreview, SecondOpinion,
@@ -57,8 +57,8 @@ import { turnsCutBy } from '@/shared/utils/talkTurns';
 import { RequestError } from '@/frontend/utils/request';
 
 export class StandInApiError extends RequestError {
-  constructor(words: string, status: number) {
-    super({ error: words }, status);
+  constructor(words: string, status: number, workspace?: string) {
+    super({ error: words, workspace }, status);
   }
 }
 
@@ -143,7 +143,7 @@ export class StandInServer {
   meetings = new Map<string, MeetingRecord>();
   notes = new Map<string, MeetingNote[]>();
   readonly wishes: Array<[chat: string, wish: MeetingWish | { rounds?: number } | { team: string }]> = [];
-  private readonly corrections = new Map<string, { chat: string; message: string }>();
+  private readonly corrections = new Map<string, Omit<NonNullable<ChatVersion['corrected']>, 'message'>>();
   private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
   isFull = false;
@@ -266,7 +266,7 @@ export class StandInServer {
 
   private seen(chatId: string): SeenMessage | undefined {
     const row = this.rows.get(chatId)!;
-    const last = isUnread(row) ? this.chat(chatId).messages.findLast(({ timestamp }) => timestamp <= (row.seenAt ?? 0)) : undefined;
+    const last = isUnread(row) ? this.chat(chatId).messages.findLast(message => message.timestamp <= (row.seenAt ?? 0) || (isFromPerson(message) && !message.writtenBy)) : undefined;
     return last && { messageId: last.id, at: last.timestamp };
   }
 
@@ -357,7 +357,7 @@ export class StandInServer {
     return id;
   }
 
-  correctMessage(chat: string, message: string, id: string): string {
+  correctMessage(chat: string, message: string, id: string, again?: boolean): string {
     if (this.chats.has(id)) return id;
     const { messages, setup } = this.chat(chat);
     const index = messages.findIndex(known => known.id === message);
@@ -369,16 +369,16 @@ export class StandInServer {
       return id;
     }
     this.addChat({ id, title, setup, source: 'chat', messages: before });
-    this.corrections.set(id, { chat, message });
+    this.corrections.set(id, { replaces: { chat, message }, ...(again ? { again } : {}) });
     this.tellVersions([...versions, { chat: id }], chat);
     return id;
   }
 
   /** The first message in a new version of a chat stands in place of the corrected one, and the list shows this version. */
   private noteCorrection(chat: string, message: string): void {
-    const replaces = this.corrections.get(chat);
-    if (!replaces || !this.corrections.delete(chat)) return;
-    this.tellVersions(this.row(chat).versions!.map(version => version.chat === chat ? { chat, corrected: { message, replaces } } : version), chat);
+    const correction = this.corrections.get(chat);
+    if (!correction || !this.corrections.delete(chat)) return;
+    this.tellVersions(this.row(chat).versions!.map(version => version.chat === chat ? { chat, corrected: { message, ...correction } } : version), chat);
   }
 
   private tellVersions(versions: ChatVersion[], shown: string): void {
@@ -877,7 +877,7 @@ export class StandInServer {
       if (!dead) say(word);
     };
     const ping = () => {
-      const said = request.chat === undefined ? undefined : this.chats.get(request.chat)?.seq;
+      const said = request.chat === undefined ? undefined : this.chats.get(request.chat)?.seq ?? 0;
       deliver({ type: 'ping', data: { now: Date.now() + this.clockAhead, from: { list: this.listVersion, matters: this.mattersVersion, chat: said } } });
     };
     const pings = setInterval(ping, this.pingEvery);
@@ -1084,8 +1084,8 @@ export class StandInNetwork {
   constructor(readonly server: StandInServer) {}
 
   /** The next request of this kind gets a no, or finds a server that cannot answer now. */
-  refuseNext(route: Route, status: number, message = 'No'): void {
-    this.refusals.set(route, [...this.refusals.get(route) ?? [], new StandInApiError(message, status)]);
+  refuseNext(route: Route, status: number, message = 'No', workspace?: string): void {
+    this.refusals.set(route, [...this.refusals.get(route) ?? [], new StandInApiError(message, status, workspace)]);
   }
 
   /** The server does what it is asked, but the window never hears of it. */
@@ -1161,7 +1161,7 @@ export class StandInNetwork {
       undoGoBack: (id, operationId) => ask('undoGoBack', () => server.undoGoBack(id, operationId)),
       putFilesBack: (_id, _operationId, files) => ask('putFilesBack', () => server.putFilesBack(files)),
       branchChat: (id, messageId, branch) => ask('branchChat', () => server.branchChat(id, messageId, branch)),
-      correctMessage: (id, messageId, version) => ask('correctMessage', () => server.correctMessage(id, messageId, version)),
+      correctMessage: (id, messageId, version, again) => ask('correctMessage', () => server.correctMessage(id, messageId, version, again)),
       dropVersion: id => ask('dropVersion', () => server.dropVersion(id)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
       stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),

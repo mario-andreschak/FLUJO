@@ -38,5 +38,7 @@ export function useDoing() {
 
   /** The person does not want it any more. */
   const cancel = useCallback(() => current.current?.abort(), []);
-  return { ...state, run, cancel };
+  /** The person has read what went wrong. */
+  const forget = useCallback(() => setState(({ isBusy }) => ({ isBusy })), []);
+  return { ...state, run, cancel, forget };
 }

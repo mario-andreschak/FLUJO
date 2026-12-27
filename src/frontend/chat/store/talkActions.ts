@@ -187,12 +187,19 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     /**
      * The changed message stands in another version of the chat, with everything that was said before it. The version
      * before stays. What stands in the message box goes along, because for the person it is the same chat. A version that
-     * nothing is sent to must not stay, also when the server made it and its answer got lost.
+     * nothing is sent to must not stay, also when the server made it and its answer got lost. `again`: the message is the
+     * same, and gets another answer, also from another `answerer`.
      */
-    async sendCorrected(chatId: string, messageId: string, words: NewWords, waiting: Waiting = {}) {
+    async sendCorrected(
+      chatId: string, messageId: string, words: NewWords,
+      { again, answerer, ...waiting }: Waiting & { again?: boolean; answerer?: ChatSetup['answerer'] } = {},
+    ) {
+      const setup = core.server.content(chatId)?.setup;
       const id = uuid();
       try {
-        await asking.until(() => api.correctMessage(chatId, messageId, id), { isFinal: isRefusal, ...waiting });
+        await asking.until(() => api.correctMessage(chatId, messageId, id, again), { isFinal: isRefusal, ...waiting });
+        waiting.signal?.throwIfAborted();
+        if (setup && answerer) await asking.until(() => api.changeSetup(id, { ...setup, answerer }), { isFinal: isRefusal, ...waiting });
         waiting.signal?.throwIfAborted();
       } catch (error) {
         void asking.until(() => api.dropVersion(id), { isFinal: isRefusal }).catch(() => undefined);

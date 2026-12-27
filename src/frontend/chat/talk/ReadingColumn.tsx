@@ -38,9 +38,9 @@ function createTurnKeeper() {
   };
 }
 
-function makeTurnOfOwn({ clientId, text, files, acceptedAt, to }: OwnMessage): TalkTurn {
+function makeTurnOfOwn({ clientId, text, files, acceptedAt, to, writtenBy }: OwnMessage): TalkTurn {
   const request: FlujoChatMessage = {
-    id: clientId, role: 'user', content: text, timestamp: acceptedAt, meetingTo: to,
+    id: clientId, role: 'user', content: text, timestamp: acceptedAt, meetingTo: to, writtenBy,
     media: files?.map(({ name, mimeType, href, uri }) => ({
       type: mimeType?.startsWith('image/') ? 'image' as const : 'file' as const, name, mimeType, url: href ?? uri,
     })),
@@ -62,8 +62,8 @@ function turnOfOwn(message: OwnMessage): TalkTurn {
 /** The talk of one chat. The page gives every chat a column of its own with `key`. */
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
-    ref, chatId, pages, open, run, stopping = false, own, matters, seen, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
-    editor, readAloud, copied, onlyForward, versions, meeting, end, renderSlot, renderStep, onReadHelper, onOpenVersion, onUnfold, onAction,
+    ref, chatId, pages, open, run, stopping = false, own, matters, seen, openedAt, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
+    editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, end, renderSlot, renderStep, onReadHelper, onOpenVersion, onUnfold, onAction,
   } = props;
   const { t, tp } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
@@ -186,21 +186,22 @@ export function ReadingColumn(props: ReadingColumnProps) {
   }, [sentNow, sentBefore, goToEnd]);
 
   const talk = useMemo<TalkContextValue>(() => ({
-    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper, onOpenVersion, onAction,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper,
+    onOpenVersion, onAction,
     onUnfold(ids, isOpen) {
       scroll.current?.hold();
       onUnfold(ids, isOpen);
     },
   }), [
-    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper, onOpenVersion,
-    onAction, onUnfold,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper,
+    onOpenVersion, onAction, onUnfold,
   ]);
 
   const written = useMemo(
     () => hasEnd ? loaded.slice(-2).flatMap(shownMessages).filter(message => message.role === 'assistant') : undefined,
     [loaded, hasEnd],
   );
-  const news = isFollowing || lastSeen === undefined ? undefined : newMessagesAfter(loaded, lastSeen, live ? open : undefined);
+  const news = isFollowing || lastSeen === undefined ? undefined : newMessagesAfter(loaded, lastSeen, live ? open : undefined, lastVisit ? undefined : openedAt);
   const state = live && stopping ? 'stopping' : isWaiting ? 'waiting' : !live ? 'done' : run?.retryAt ? 'retry' : run?.waitsFor ?? 'working';
   const mark = useMemo(() => firstNew && {
     messageId: firstNew,

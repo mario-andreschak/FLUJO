@@ -8,7 +8,7 @@ import { useInterval } from '@/frontend/hooks/timing';
 import { useWorkspaceNames } from '@/frontend/hooks/useWorkspaceNames';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
-import { getSelectedWorkspace, getStoredWorkspacePreference, setSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
+import { getSelectedWorkspace, getStoredWorkspacePreference, pageInOtherWorkspace, setSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { accessWatch, type AccessEnd } from './accessWatch';
 import CopyTypedText from './CopyTypedText';
 import { ForOneself } from './LookOnly';
@@ -32,7 +32,7 @@ function Closed({ end: { others, deleted } }: { end: Extract<AccessEnd, { why: '
   const leave = () => {
     if (!next) return;
     setSelectedWorkspace(next);
-    window.location.assign(workspacePageUrl(next));
+    window.location.assign(pageInOtherWorkspace(next));
   };
   if (deleted) {
     return (

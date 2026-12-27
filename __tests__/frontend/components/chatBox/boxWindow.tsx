@@ -74,7 +74,7 @@ export function answerRequests(asked: Array<{ path: string; body: unknown }> = [
     if (pathname === '/api/reference-search/files') return known.files ? linesOf([{ items: known.files, more: false, done: true }]) : foundFiles(searchParams.get('q')!, known[pathname]);
     const answer = Object.entries(known).find(([path]) => pathname.endsWith(path))?.[1];
     if (answer instanceof Error) throw answer;
-    const body = (typeof answer === 'function' ? answer(JSON.parse(String(init?.body))) : answer) ?? { error: 'Nothing here' };
+    const body = (typeof answer === 'function' ? answer(JSON.parse(String(init?.body ?? '{}'))) : answer) ?? { error: 'Nothing here' };
     const { status = answer === undefined ? 404 : 200 } = body as { status?: number };
     return {
       ok: status === 200, status, headers: new Map([['content-type', 'application/json']]), json: async () => body, text: async () => JSON.stringify(body),

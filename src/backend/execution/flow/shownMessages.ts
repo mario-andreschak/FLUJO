@@ -237,6 +237,7 @@ function shownForm(message: FlujoChatMessage, logged?: FlujoChatMessage): FlujoC
     ...(logged?.changedFiles ? { changedFiles: logged.changedFiles } : {}),
     ...(logged?.answeredBy ? { answeredBy: logged.answeredBy } : {}),
     ...(logged?.standIn ? { standIn: logged.standIn } : {}),
+    ...(logged?.writtenBy ? { writtenBy: logged.writtenBy } : {}),
   };
   for (const key of Object.keys(form)) if (form[key] === undefined) delete form[key];
   const same = [logged, known?.form].find(other => other && isDeepStrictEqual(form, { ...other }));

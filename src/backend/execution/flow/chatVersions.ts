@@ -18,7 +18,7 @@ export function noteCorrection(state: SharedState, written: readonly FlujoChatMe
 /** The person took the corrected message out again. What they write next stands in its place. */
 export function forgetCorrection(state: SharedState, removed: readonly FlujoChatMessage[]): void {
   if (state.versionOf?.message !== undefined && firstOfPerson(removed) === state.versionOf.message) {
-    state.versionOf = { ...state.versionOf, message: undefined };
+    state.versionOf = { ...state.versionOf, message: undefined, again: undefined };
   }
 }
 

@@ -1,6 +1,6 @@
 import type { I18nContextValue } from '@/frontend/contexts/I18nContext';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
-import { endedWords } from '@/frontend/utils/waitingWords';
+import { endedWords, sayEnded } from '@/frontend/utils/waitingWords';
 import type {
   AutomationReason,
   FileWatchEvent,
@@ -204,12 +204,12 @@ export function reasonOf(reason: AutomationReason, { t, tp, locale }: Pick<Words
   const change: Fix = { label: t('automations.fix.edit') };
   switch (reason.kind) {
     case 'ended': {
-      const { title, help, isHelpToTryAgain, isInAgent } = endedWords({ lastError: reason.error, source: 'automation' }, { t, locale })!;
+      const ended = endedWords({ lastError: reason.error, source: 'automation' }, { t, locale })!;
       const isSignIn = ['authentication', 'authorization', 'configuration'].includes(reason.error.errorClass ?? '');
       return {
-        text: title, help, canTryAgain: isHelpToTryAgain,
+        text: sayEnded(ended), help: ended.help, canTryAgain: ended.isHelpToTryAgain,
         fix: isSignIn ? { label: t('chat.card.openAi'), href: reason.modelId ? magicLinkPath({ kind: 'model', id: reason.modelId }) : '/models' }
-          : { label: t(isInAgent ? 'chat.setup.openAgent' : 'chat.card.useOtherAi'), isAtAgent: true },
+          : { label: t(ended.isInAgent ? 'chat.setup.openAgent' : 'chat.card.useOtherAi'), isAtAgent: true },
       };
     }
     case 'ai-signed-out':
@@ -243,7 +243,7 @@ export function reasonOf(reason: AutomationReason, { t, tp, locale }: Pick<Words
   }
 }
 
-/** The best a page can say when FLUJO kept no reason; the saved text stands behind "Details". */
+/** The best a page can say when FLUJO kept no reason; the saved text stands behind "What happened". */
 export function unknownProblemOf(trigger: TriggerConfig, { t }: Pick<Words, 't'>, names: AutomationNames): Reason {
   if ('serverName' in trigger) return appReason('app-silent', trigger.serverName, names.app(trigger.serverName), t);
   return { text: t(`automations.reason.unknown.${trigger.type}`), fix: { label: t('automations.fix.edit') } };

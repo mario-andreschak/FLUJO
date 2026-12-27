@@ -1206,6 +1206,8 @@ export interface SharedState extends DebuggerStateView {
     broughtIn?: import('@/backend/services/otherChats/types').BroughtInAs;
     branchOf?: import('@/shared/types/conversationSummary').BranchOf;
     versionOf?: import('@/shared/types/conversationSummary').VersionOf;
+    /** The person who began this chat, where several people sign in. */
+    author?: import('@/shared/types/accounts').Person;
     /** The setup of the next answer. Kept apart while an answer goes on with the one it started with. */
     nextSetup?: NextSetup;
     answer?: AnswerBeingWritten;

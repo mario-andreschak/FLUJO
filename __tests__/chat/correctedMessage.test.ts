@@ -13,7 +13,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { saveBetweenRuns } from '@/backend/execution/flow/conversationChange';
 import { closeConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { chatSearchOfUrl, searchChats } from '@/backend/execution/flow/conversationSearch';
-import { versionsOfMessage, type ChatListQuery, type ConversationListItem } from '@/shared/types/chatPage';
+import { answersToMessage, versionsOfMessage, type ChatListQuery, type ConversationListItem } from '@/shared/types/chatPage';
 import { ChatsWithAis } from '../helpers/chatsWithAis';
 import { waitUntil } from '../helpers/waitFor';
 import { makeLocalRequest } from '../utils/localRequest';
@@ -94,6 +94,34 @@ it('is one chat in the list however often a message is corrected, with its own n
 
   await chats.ask('trip', 'And back?');
   expect((await rowIn(family)).map(({ id }) => id)).toEqual(['trip']);
+});
+
+it('counts the answers of a message that was asked again apart from its versions, until other words stand there', async () => {
+  const askAgain = async (chat: string, words: string, id: string) => {
+    const body = { messageId: await messageIn(chat, words), corrects: true, again: true, id };
+    expect((await FORK(makeLocalRequest({ body }), at(chat))).status).toBe(201);
+    await chats.ask(id, words);
+  };
+  const family = ['pie', 'pie-b', 'pie-c', 'pie-d'];
+  await begin('pie', 'Bake a pie');
+  await askAgain('pie', 'Bake a pie', 'pie-b');
+  await correct('pie-b', 'Bake a pie', 'Bake a cake', 'pie-c');
+  await askAgain('pie-c', 'Bake a cake', 'pie-d');
+
+  const [row, ...others] = await rowIn(family);
+  expect(others).toEqual([]);
+  const chatsWith = async (found: typeof versionsOfMessage, chat: string, words: string) =>
+    found((await rowOfVersion(chat)).versions!, await messageIn(chat, words)).map(version => version.chat);
+  expect(row.id).toBe('pie-d');
+  expect(await chatsWith(answersToMessage, 'pie', 'Bake a pie')).toEqual(['pie', 'pie-b']);
+  expect(await chatsWith(versionsOfMessage, 'pie', 'Bake a pie')).toEqual(['pie', 'pie-d']);
+  expect(await chatsWith(answersToMessage, 'pie-c', 'Bake a cake')).toEqual(['pie-c', 'pie-d']);
+  expect(await chatsWith(versionsOfMessage, 'pie-c', 'Bake a cake')).toEqual(['pie-b', 'pie-c']);
+
+  await goBackBefore('pie-d', 'Bake a cake');
+  await chats.ask('pie-d', 'Bake bread');
+  expect(await chatsWith(answersToMessage, 'pie-c', 'Bake a cake')).toEqual([]);
+  expect(await chatsWith(versionsOfMessage, 'pie-d', 'Bake bread')).toEqual(['pie-b', 'pie-c', 'pie-d']);
 });
 
 async function goBackBefore(chat: string, words: string) {

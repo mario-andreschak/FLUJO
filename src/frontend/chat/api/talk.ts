@@ -68,8 +68,8 @@ export interface TalkApi {
   putFilesBack(chatId: string, operationId: string, files: readonly string[]): Promise<readonly string[]>;
   /** A new chat with everything up to this message, and the message. Asked again with the same id it is one chat. */
   branchChat(chatId: string, messageId: string, branchId: string): Promise<string>;
-  /** Another version of this chat with everything before this message: what the person sends there stands in its place. */
-  correctMessage(chatId: string, messageId: string, versionId: string): Promise<string>;
+  /** Another version of this chat with everything before this message: what the person sends there stands in its place. `again`: it is the same message. */
+  correctMessage(chatId: string, messageId: string, versionId: string, again?: boolean): Promise<string>;
   /** Deletes one version of a chat. The others stay. */
   dropVersion(versionId: string): Promise<void>;
   leaveOut(chatId: string, messageId: string, disabled: boolean): Promise<ChangeAnswer>;
@@ -106,8 +106,8 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
     branchChat: async (chatId, messageId, id) => (await ask<{ conversationId: string }>(
       `${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', id },
     )).conversationId,
-    correctMessage: async (chatId, messageId, id) => (await ask<{ conversationId: string }>(
-      `${chat(chatId)}/fork`, 'POST', { messageId, corrects: true, id },
+    correctMessage: async (chatId, messageId, id, again) => (await ask<{ conversationId: string }>(
+      `${chat(chatId)}/fork`, 'POST', { messageId, corrects: true, id, again },
     )).conversationId,
     dropVersion: versionId => ask(chat(versionId), 'DELETE'),
     leaveOut: async (chatId, messageId, disabled) => ({

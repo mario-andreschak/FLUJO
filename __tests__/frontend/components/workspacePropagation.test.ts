@@ -9,6 +9,7 @@ import {
   isValidWorkspaceName,
   readWorkspacePageRequest,
   withWorkspaceUrl,
+  pageInOtherWorkspace,
   workspacePageUrl,
   workspaceSessionKey,
   workspaceStorageNavigationUrl,
@@ -75,6 +76,14 @@ describe('browser workspace propagation', () => {
     ]);
   });
 
+  it('leaves an open chat behind when somebody changes the workspace, and nothing else', () => {
+    const at = (href: string) => pageInOtherWorkspace('garden', `http://localhost${href}`).slice('http://localhost'.length);
+    expect(at('/chat?conversation=c1&message=m4&details=files&workspace=team-a')).toBe('/chat?workspace=garden');
+    expect(at('/chat?conversation=c1')).toBe('/chat?workspace=garden');
+    expect(at('/settings?section=people')).toBe('/settings?section=people&workspace=garden');
+    expect(at('/?list=meetings&workspace=team-a')).toBe('/?list=meetings&workspace=garden');
+  });
+
   it('treats only a top-level deep-link workspace as authoritative and rewrites it on switch', () => {
     expect(readWorkspacePageRequest('http://localhost/chat?conversation=c1&workspace=team-b'))
       .toEqual({ kind: 'valid', workspace: 'team-b' });
@@ -97,7 +106,7 @@ describe('browser workspace propagation', () => {
       'team-b',
       'team-a',
       'http://localhost/chat?conversation=c1&workspace=team-a',
-    )).toBe('http://localhost/chat?conversation=c1&workspace=team-b');
+    )).toBe('http://localhost/chat?workspace=team-b');
     expect(workspaceStorageNavigationUrl(
       'team-a',
       'team-a',

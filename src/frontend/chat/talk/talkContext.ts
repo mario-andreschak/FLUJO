@@ -4,7 +4,7 @@ import type { ReadingColumnProps } from './types';
 /** What the parts of the talk need, wherever they stand. */
 export type TalkContextValue = Pick<
   ReadingColumnProps,
-  | 'unfolded' | 'shownWork' | 'folder' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'onlyForward' | 'versions' | 'meeting' | 'renderSlot' | 'renderStep'
+  | 'unfolded' | 'shownWork' | 'folder' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'askingAgain' | 'onlyForward' | 'versions' | 'meeting' | 'renderSlot' | 'renderStep'
   | 'onReadHelper' | 'onOpenVersion' | 'onUnfold' | 'onAction'
 >;
 
