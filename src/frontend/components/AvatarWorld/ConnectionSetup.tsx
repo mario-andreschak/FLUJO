@@ -61,9 +61,10 @@ export default function ConnectionSetup({ onClose, onVerified, onOther }: { onCl
           });
           const value = await saved.json().catch(() => null);
           if (!saved.ok) {
-            if (saved.status === 409 && value?.code === 'EDIT_CONFLICT' && typeof value.currentRevision === 'string'
-              && savedDraft.current?.id === savedId) {
-              savedDraft.current = { ...savedDraft.current, revision: value.currentRevision };
+            const draft = savedDraft.current;
+            if (draft && saved.status === 409 && value?.code === 'EDIT_CONFLICT'
+              && typeof value.currentRevision === 'string' && draft.id === savedId) {
+              savedDraft.current = { signature: draft.signature, id: draft.id, revision: value.currentRevision };
             }
             throw new RequestError(value, saved.status);
           }
