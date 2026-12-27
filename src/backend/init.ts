@@ -119,6 +119,7 @@ declare global {
   // original globals, so existing callers and tests are untouched.
   var __flujo_workspace_init_promises: Map<string, Promise<void>> | undefined;
   var __flujo_workspace_secret_promises: Map<string, Promise<void>> | undefined;
+  var __flujo_workspace_starts: Map<string, Set<Promise<void>>> | undefined;
   // Issue #413: process shutdown hooks are armed once per process, and the
   // teardown itself is memoized so several signals arriving together (SIGINT then
   // SIGTERM from a supervisor) share ONE teardown instead of racing two.
@@ -570,6 +571,24 @@ export function startBackendInBackground(): void {
  * requiring a restart — and without a workspace nobody uses costing anything.
  */
 export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
+  const start = initializeWorkspace(workspace);
+  const starts = global.__flujo_workspace_starts ??= new Map<string, Set<Promise<void>>>();
+  const ofWorkspace = starts.get(workspace) ?? new Set();
+  starts.set(workspace, ofWorkspace.add(start));
+  const leave = () => {
+    ofWorkspace.delete(start);
+    if (ofWorkspace.size === 0 && starts.get(workspace) === ofWorkspace) starts.delete(workspace);
+  };
+  start.then(leave, leave);
+  return start;
+}
+
+/** What is starting in this workspace has ended, well or not. Until then it writes into its folder. */
+export async function workspaceStartsEnded(workspace: string): Promise<void> {
+  await Promise.allSettled(global.__flujo_workspace_starts?.get(workspace) ?? []);
+}
+
+function initializeWorkspace(workspace: string): Promise<void> {
   return runWithWorkspace(workspace, async () => {
     await ensureWorkspaceDirs(workspace);
     startConversationIndex();
@@ -743,8 +762,8 @@ function startSecretDependentServices(): Promise<void> {
         return;
       }
 
-      // It was deleted while it started.
-      if (await workspaceDeletedAt(getCurrentWorkspace()) !== undefined) return;
+      const wasDeletedMeanwhile = async () => await workspaceDeletedAt(getCurrentWorkspace()) !== undefined;
+      if (await wasDeletedMeanwhile()) return;
 
       log.info('Initializing MCP servers');
       try {
@@ -761,6 +780,7 @@ function startSecretDependentServices(): Promise<void> {
       // Their files may be changed only halfway: such an app starts when it is finished.
       await resumeAppInstallations();
       await followAppRenames();
+      if (await wasDeletedMeanwhile()) return;
 
       // startEnabledServers() never rejects in practice (it catches per-server
       // failures) and always clears the startup flag in its own finally, so we
@@ -802,6 +822,7 @@ function startSecretDependentServices(): Promise<void> {
       await getSchedulerService()
         .start()
         .catch(error => log.error('Failed to start scheduler:', error));
+      if (await wasDeletedMeanwhile()) return;
 
       // Both go through all that Personas have ever done, so nothing waits for them.
       void startPersonaGoalRuntime().catch(error => log.error('Failed to start ongoing Persona goals:', error));
