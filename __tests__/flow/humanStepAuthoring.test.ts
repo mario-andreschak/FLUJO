@@ -5,6 +5,7 @@
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv';
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types';
 import { compileFlowSpec, flowToSpec, type FlowSpec } from '@/utils/shared/flowSpecCompiler';
+import { FLOWSPEC_DOC } from '@/utils/shared/flowSpecDoc';
 import { validateFlow } from '@/utils/shared/flowValidation';
 import { getConnectionError, validTargetTypesFor } from '@/utils/shared/connectionRules';
 import { compileSimpleFlowSpec, lowerSimpleFlowSpec, SIMPLE_FLOW_SPEC_SCHEMA } from '@/utils/shared/simpleFlowSpec';
@@ -202,6 +203,7 @@ describe('Human step in a guided simple flow', () => {
     expect(compileFlowSpec(authored).errorCount).toBe(0);
     expect(validate(guided)).toBe(true);
     expect(compileSimpleFlowSpec(guided as never, context).errorCount).toBe(0);
+    expect(FLOWSPEC_DOC).toContain('one or more questions');
   });
 
   it('lowers a Human step to a human node in the straight line', () => {
