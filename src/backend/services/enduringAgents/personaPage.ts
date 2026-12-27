@@ -45,12 +45,14 @@ export interface PersonaPage extends PersonaSetup, Pick<PersonaBundle, 'workItem
   presentation: Pick<PersonaPresentationSummary, 'tasks' | 'current' | 'queuedInputCount'>;
 }
 
-/** What the indexes say of the work, with the records of what waits. Work that has ended is not opened. */
+/** What the indexes say of the work, with the records of what waits. Work that has ended is not opened, and a chat that is gone is not named. */
 async function readWork(personaId: string): Promise<PersonaWork> {
+  const chats = await openConversationIndex();
   const [workItems, activities, mailboxItems] = await Promise.all([
     listPersonaWorkItems(personaId),
     getActivityIndex(personaId).then(({ entries }) => (
       entries.toSorted((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id))
+        .map(({ conversationId, ...activity }) => (conversationId && chats.get(conversationId) ? { ...activity, conversationId } : activity))
     )),
     listPersonaMailboxItems(personaId, { statuses: ['queued', 'claimed', 'coalesced'] }),
   ]);

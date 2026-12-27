@@ -12,9 +12,8 @@ const HAS_ENDED = new Set(['completed', 'capped']);
 /**
  * An automation that starts many times a day would leave thousands of chats nobody ever looks at. When a run has ended,
  * the chats of the runs before it go, except those somebody opened, pinned, put away or went on in, and those that
- * failed while this one did not. An agent with memory makes its notes from a chat first, and
- * the chat it wrote while doing so goes along. What the runs came to stays in
- * the history of the automation.
+ * failed while this one did not. An agent with memory makes its notes from a chat first, and the chat it wrote while doing
+ * so goes along. What the runs came to stays in the history of the automation.
  */
 export async function letGoOfEarlierRuns({ id, saveConversations, personaId }: PlannedExecution): Promise<void> {
   if (saveConversations) return;

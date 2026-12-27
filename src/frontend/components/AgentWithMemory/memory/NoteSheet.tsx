@@ -8,7 +8,6 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { personasService } from '@/frontend/services/personas';
 import { dayInputValue } from '@/frontend/utils/dayInput';
-import { chatsOfNote } from '@/shared/utils/chatsOfNote';
 import type { MemoryItem, PersonaNotes } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import RecordLinks from '../RecordLinks';
@@ -119,7 +118,7 @@ function NoteForm({ note, typed, onClose, onWriteOn }: NoteFormProps) {
   );
 }
 
-function WhereFrom({ note, earlier }: NonNullable<PersonaNotes['opened']>) {
+function WhereFrom({ note, chat, earlier }: NonNullable<PersonaNotes['opened']>) {
   const { t, formatDate } = useI18n();
   const { id, act, offerUndo } = useAgentPage();
   const bringBack = (version: MemoryItem) => act(async () => {
@@ -128,7 +127,6 @@ function WhereFrom({ note, earlier }: NonNullable<PersonaNotes['opened']>) {
       offerUndo({ message: t('agentPage.memory.earlierBackNote'), run: () => personasService.restoreMemory(id, note.id) });
     }
   });
-  const [chat] = chatsOfNote(note);
   const at = (time: number) => formatDate(time, { dateStyle: 'medium', timeStyle: 'short' });
   return (
     <Stack useFlexGap spacing={1}>
