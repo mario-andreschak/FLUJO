@@ -8,6 +8,7 @@ import type { ProblemCode } from '@/shared/problemCodes';
 import { isMachineId, type FleetErrorText } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskCallArguments } from '@/utils/shared/humanStep';
+import type { Person } from './accounts';
 import type { BroughtIn } from './broughtChats';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { TurnFile } from './earlierFiles';
@@ -122,6 +123,8 @@ export interface ConversationListItem {
   missing?: MissingThing;
   /** It is a copy of a chat of another app. */
   broughtIn?: BroughtIn;
+  /** The person who began it, where several people sign in. Unknown for chats that are older than that. */
+  author?: { name: string; isMe?: true };
   /** It began with what another chat had said. Without `chat` that one is gone. */
   branchOf?: { chat?: string; title: string };
   /** The person corrected messages in it: all its versions, the oldest first. */
@@ -143,16 +146,21 @@ export interface ConversationListItem {
 
 /**
  * One version of a chat. `corrected`: the message in it that stands in place of another one, which stands in the version it was
- * corrected in. The first version has none, and neither has one the person wrote nothing in yet.
+ * corrected in. The first version has none, and neither has one the person wrote nothing in yet. `again`: both messages are the
+ * same, and the person wanted another answer.
  */
 export interface ChatVersion {
   chat: string;
   /** Without `replaces.chat` the version the other message stood in is gone. */
-  corrected?: { message: string; replaces: { chat?: string; message: string } };
+  corrected?: { message: string; replaces: { chat?: string; message: string }; again?: true };
 }
 
-/** The versions of one message, the oldest first, each with the chat it stands in. Nothing when it was never corrected. */
-export function versionsOfMessage(versions: readonly ChatVersion[], messageId: string): Array<{ chat: string; message: string }> {
+interface MessageVersion {
+  chat: string;
+  message: string;
+}
+
+function linkedTo(versions: readonly ChatVersion[], messageId: string): MessageVersion[] {
   const corrections = versions.flatMap(({ chat, corrected }) => corrected ? [{ chat, ...corrected }] : []);
   const found = new Set([messageId]);
   for (let known = 0; known !== found.size;) {
@@ -166,6 +174,25 @@ export function versionsOfMessage(versions: readonly ChatVersion[], messageId: s
   const isCorrection = new Set(own.map(({ message }) => message));
   const first = own.find(({ replaces }) => replaces.chat !== undefined && !isCorrection.has(replaces.message))?.replaces;
   return [...(first?.chat ? [{ chat: first.chat, message: first.message }] : []), ...own.map(({ chat, message }) => ({ chat, message }))];
+}
+
+/** Where the answers to one message stand, the oldest first: each behind that message in its own chat. Nothing when it has one. */
+export const answersToMessage = (versions: readonly ChatVersion[], messageId: string): MessageVersion[] =>
+  linkedTo(versions.filter(({ corrected }) => corrected?.again), messageId);
+
+/**
+ * The versions of one message, the oldest first, each with the chat it stands in. Nothing when it was never corrected. Of a
+ * message that was asked again there is only one: `messageId` itself, or the last one of another version.
+ */
+export function versionsOfMessage(versions: readonly ChatVersion[], messageId: string): MessageVersion[] {
+  const known = new Set(answersToMessage(versions, messageId).map(({ message }) => message));
+  known.delete(messageId);
+  const all = linkedTo(versions, messageId).toReversed().filter(({ message }) => {
+    if (known.has(message)) return false;
+    answersToMessage(versions, message).forEach(same => known.add(same.message));
+    return true;
+  });
+  return all.length > 1 ? all.reverse() : [];
 }
 
 export function chatStateOf(row: ConversationListItem): ChatState {
@@ -292,7 +319,8 @@ export function groupChats(rows: readonly ConversationListItem[]): Record<ChatGr
 export interface ChatListQuery {
   view?: 'active' | 'archived' | 'all' | 'deleted';
   state?: ChatState;
-  source?: NonNullable<ConversationListItem['source']>;
+  /** `me`, `others`: which person began it, where several people sign in. */
+  source?: NonNullable<ConversationListItem['source']> | 'me' | 'others';
   agent?: string;
   /** The tries of the agent with this id, and nothing else. */
   triesOf?: string;
@@ -346,6 +374,11 @@ function isShownRun(row: ConversationListItem, isWhole: boolean): boolean {
 export const isInChatList = (row: ConversationListItem, query: ChatListQuery): boolean =>
   fitsQuery(row, query) && (query.view === 'deleted' || query.automation !== undefined || isShownRun(row, (query.view ?? 'active') !== 'active'));
 
+const isFrom = (row: ConversationListItem, source: NonNullable<ChatListQuery['source']>): boolean =>
+  source === 'me' || source === 'others'
+    ? row.author !== undefined && (row.author.isMe ?? false) === (source === 'me')
+    : sourceOf(row) === source;
+
 /** Whether a chat fits the filters, also an earlier run of an automation, which has no row of its own in the list. */
 export function fitsQuery(row: ConversationListItem, query: ChatListQuery): boolean {
   if (row.parentConversationId || row.shownAs || row.isMemoryUpkeep) return false;
@@ -355,7 +388,7 @@ export function fitsQuery(row: ConversationListItem, query: ChatListQuery): bool
   if (view === 'active' && row.archivedAt !== undefined) return false;
   if (view === 'archived' && row.archivedAt === undefined) return false;
   if (query.state !== undefined && (query.state === 'needs-you' ? chatGroupOf(row) : chatStateOf(row)) !== query.state) return false;
-  if (query.source !== undefined && sourceOf(row) !== query.source) return false;
+  if (query.source !== undefined && !isFrom(row, query.source)) return false;
   if (query.agent !== undefined && row.agentName !== query.agent) return false;
   if (query.ai !== undefined && row.ai !== query.ai) return false;
   if (query.folder !== undefined && row.folder?.path !== query.folder) return false;
@@ -640,6 +673,7 @@ export interface OutboxEntry extends Pick<SendMessage, 'to'> {
   files?: FileReference[];
   when: 'now' | 'after';
   state: 'waiting' | 'delivered' | 'failed';
+  writtenBy?: Person;
   /** Why it failed, when nothing else in the chat says it. */
   why?: string;
   acceptedAt: number;

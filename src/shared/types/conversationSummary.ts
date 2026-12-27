@@ -1,3 +1,4 @@
+import type { Person } from './accounts';
 import type { BroughtIn } from './broughtChats';
 import type { ChatRunStatus, ConversationListItem } from './chatPage';
 import type { RecoveryRecord } from './execution/events';
@@ -24,13 +25,14 @@ export interface BranchOf {
 
 /**
  * The chat goes on where a message of `chat` was corrected. All chats with the same `first` are versions of that one
- * chat. `message`: what stands here in place of the message `replaces`.
+ * chat. `message`: what stands here in place of the message `replaces`. `again`: the same words, to get another answer.
  */
 export interface VersionOf {
   first: string;
   chat: string;
   replaces: string;
   message?: string;
+  again?: true;
 }
 
 export interface ConversationSummary {
@@ -78,6 +80,7 @@ export interface ConversationSummary {
   broughtIn?: BroughtIn;
   branchOf?: BranchOf;
   versionOf?: VersionOf;
+  author?: Person;
   /** The person it was at work for last, in a FLUJO with several people. */
   startedBy?: string;
 }

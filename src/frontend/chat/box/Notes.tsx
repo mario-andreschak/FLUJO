@@ -25,7 +25,7 @@ function NoteView({ note: { title, lines = [], reason, isBad, link }, onClose }:
       <div className={styles.noteWords}>
         <p className={styles.noteTitle}>{title}</p>
         {lines.map((line, index) => <p key={index}>{line}</p>)}
-        {reason && <div><Reason says={t('chat.slash.failed')}>{reason}</Reason></div>}
+        {reason && <div><Reason says={t('chat.slash.failed')} fold={t('chat.page.errorDetails')}>{reason}</Reason></div>}
       </div>
       {link && <QuietButton className={styles.act} href={link.href}>{link.text}</QuietButton>}
       <IconButton className={styles.icon} aria-label={t('ui.close')} title={t('ui.close')} onClick={onClose}>

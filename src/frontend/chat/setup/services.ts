@@ -1,5 +1,6 @@
 'use client';
 
+import isEmpty from 'lodash/isEmpty';
 import { createContext, useContext } from 'react';
 import { FLEET_API } from '@/frontend/components/Fleet/api';
 import { flowService } from '@/frontend/services/flow';
@@ -126,8 +127,9 @@ export function createSetupServices(): SetupServices {
   return {
     ...createConnecting(),
 
-    async newChat({ answerer, ...chosen } = {}) {
-      return jsonOf(await fetch(NEW_CHAT, post({ ...(answerer ? { answerer } : {}), ...('folder' in chosen ? { folder: chosen.folder ?? null } : {}) })));
+    async newChat({ answerer, ...others } = {}) {
+      const chosen = { ...(answerer ? { answerer } : {}), ...('folder' in others ? { folder: others.folder ?? null } : {}) };
+      return jsonOf(await (isEmpty(chosen) ? fetch(NEW_CHAT) : fetch(NEW_CHAT, post(chosen))));
     },
 
     async forgetLastAnswerer() {

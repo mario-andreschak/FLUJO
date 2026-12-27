@@ -1,3 +1,4 @@
+import type { Person } from './accounts';
 import type { UsageTotals } from './execution/events';
 import type { ModelMediaPart } from './model/media';
 import type { FleetRunInfo } from '../fleetModels';
@@ -542,6 +543,8 @@ export interface MeetingModeratorInterventionEvent extends MeetingEventBase {
   messageId?: string;
   /** The one participant who is to answer. Everybody reads it. */
   to?: string;
+  /** The person, where several people sign in. */
+  writtenBy?: Person;
   /** Set when a team of the meeting wrote it, not the person. */
   fromTeam?: { name: string; conversationId: string };
 }

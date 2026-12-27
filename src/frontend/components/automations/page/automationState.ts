@@ -32,7 +32,7 @@ export interface Shown {
   last?: string;
   fix?: Fix;
   canTryAgain?: boolean;
-  /** What a program said. The page shows it only behind "Details". */
+  /** What a program said. The page shows it only behind "What happened". */
   technical?: string;
 }
 

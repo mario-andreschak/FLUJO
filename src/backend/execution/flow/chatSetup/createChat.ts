@@ -1,5 +1,6 @@
 import { resolveEffectiveBehaviorRevision } from '@/backend/services/enduringAgents/behaviorFlowResolver';
 import { placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
+import type { Person } from '@/shared/types/accounts';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { MeetingPlan } from '@/shared/types/meeting';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
@@ -34,10 +35,10 @@ async function saveNewChat(conversationId: string, chat: SharedState): Promise<v
 }
 
 /** Makes the chat its first message belongs to. Without a folder in its setup it works in none. */
-export async function createChat(conversationId: string, setup: ChatSetup, firstText: string, begunBy?: string): Promise<void> {
+export async function createChat(conversationId: string, setup: ChatSetup, firstText: string, { author, begunBy }: Pick<SharedState, 'author' | 'begunBy'> = {}): Promise<void> {
   const firstWordsTitle = buildConversationTitle(firstText);
   const empty = emptyChat(conversationId, firstWordsTitle);
-  const chat: SharedState = { ...empty, firstWordsTitle, ...(begunBy ? { begunBy } : {}), ...setup.meeting
+  const chat: SharedState = { ...empty, firstWordsTitle, ...(author ? { author } : {}), ...(begunBy ? { begunBy } : {}), ...setup.meeting
     ? { source: 'meeting', meetingRoom: newRoom(setup.meeting), ...savedLevel(setup.level, {}) }
     : { source: 'chat', ...(setup.isTry ? { isTry: true } : {}), ...await prepareSetup(conversationId, empty, setup, { followsAgent: setup.isTry }) } };
   const folder = setup.folder ? await placeInFolder(setup.folder.path) : null;

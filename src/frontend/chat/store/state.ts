@@ -22,11 +22,13 @@ import type { WorkflowRunView } from '@/shared/types/workflow';
 import type { SecondOpinion } from '../api';
 import { findMessage } from './messagePages';
 
-/** A sentence for the person: a key of the catalogs. `detail` is technical and belongs behind "Details". */
+/** A sentence for the person: a key of the catalogs. `detail` is technical and belongs behind "What happened". */
 export interface ChatProblem {
   key: TranslationKey;
   values?: Readonly<Record<string, string>>;
   detail?: string;
+  /** The other workspace the chat lies in. */
+  workspace?: string;
   /** Where it is said when the thing it is about is gone. */
   chats?: readonly string[];
   /** What "Try again" does. */

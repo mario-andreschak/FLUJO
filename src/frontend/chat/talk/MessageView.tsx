@@ -2,6 +2,7 @@
 
 import { memo, useMemo, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
 import { visuallyHidden } from '@mui/utils';
+import { nameOfOther } from '@/frontend/access/people';
 import { Face, QuietButton } from '@/frontend/components/ui';
 import { awayWords } from '@/frontend/components/Fleet/problemWords';
 import ShowMachine from '@/frontend/components/Fleet/ShowMachine';
@@ -15,7 +16,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
 import type { AutomationMessage } from '@/shared/utils/automationMessage';
 import type { OwnMessage } from '../store';
-import { Media } from './cards/Media';
+import { Media, SentMedia } from './cards/Media';
 import { MessageActions } from './MessageActions';
 import { byAutomation, mediaOf, noteOf, remarkOf, textOf } from './messageContent';
 import { speakerOf } from './speaker';
@@ -30,10 +31,11 @@ function Content({ message }: { message: FlujoChatMessage }) {
   const note = noteOf(message);
   const remark = remarkOf(message, t);
   const text = note ? t(note) : textOf(message);
+  const media = mediaOf(message);
   return (
     <>
       {text && <RichText text={text} />}
-      {mediaOf(message).map((part, index) => <Media key={index} part={part} />)}
+      {message.role === 'user' ? <SentMedia parts={media} /> : media.map((part, index) => <Media key={index} part={part} />)}
       {remark && <p className={styles.remark}>{remark}</p>}
     </>
   );
@@ -124,6 +126,10 @@ interface MessageViewProps {
   /** Who writes it. The name stands above it where somebody else goes on, and screen readers always get it. */
   name?: string;
   isSameAsBefore?: boolean;
+  /** The own message it is the answer to. */
+  asked?: string;
+  /** Its answer is not there yet, so the way to the others stands here. */
+  isUnanswered?: boolean;
 }
 
 /** "Started by hand · Next: Mon, Dec 28, 08:00". With the date it stays true, whenever the chat is read. */
@@ -137,14 +143,15 @@ function startOf({ cause, nextRun }: AutomationMessage, i18n: Words): string {
   ].join(' · ');
 }
 
-export const MessageView = memo(function MessageView({ message, as, isOpen, own, isHeld, name, isSameAsBefore = false }: MessageViewProps) {
+export const MessageView = memo(function MessageView({ message, as, isOpen, own, isHeld, name, isSameAsBefore = false, asked, isUnanswered }: MessageViewProps) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { editor, meeting } = useTalk();
+  const { editor, meeting, askingAgain } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
   const automation = useMemo(() => byAutomation(message), [message]);
   const writer = speakerOf(message, i18n) ?? (automation ? startOf(automation, i18n) : name);
-  const speaker = isSameAsBefore && writer === name ? undefined : writer;
+  const other = writer === undefined ? nameOfOther(message.writtenBy) : undefined;
+  const speaker = other ?? (isSameAsBefore && writer === name ? undefined : writer);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && writer === undefined;
@@ -184,7 +191,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       onBlur={leave}
       onClick={takeFocus}
     >
-      <span style={visuallyHidden}>{`${isMine ? t('chat.messages.you') : writer ?? t('chat.messages.agent')}, ${when}`}</span>
+      <span style={visuallyHidden}>{`${other ?? (isMine ? t('chat.messages.you') : writer ?? t('chat.messages.agent'))}, ${when}`}</span>
       {speaker && (
         <p className={styles.speaker} aria-hidden="true">
           {isVoice && <Face name={speaker} picture={meeting?.pictureOf(speaker)} size={24} />}
@@ -198,7 +205,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       )}
       {automation && (
         <details className={styles.runInfo}>
-          <summary>{t('chat.page.errorDetails')}</summary>
+          <summary>{t('ui.details')}</summary>
           <RichText text={`\`\`\`json\n${automation.info}\n\`\`\``} />
         </details>
       )}
@@ -208,9 +215,11 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       {hasActions && (
         <div className={styles.below}>
           {isMine && <Versions messageId={message.id} />}
-          {(isActive || menuAt) && (
+          {isMine && isUnanswered && <Versions messageId={message.id} areAnswers />}
+          {asked && <Versions messageId={asked} areAnswers />}
+          {(isActive || menuAt || (asked && askingAgain === asked)) && (
             <>
-              <MessageActions message={message} isMine={isMine} menuAt={menuAt} onMenu={setMenuAt} />
+              <MessageActions message={message} isMine={isMine} asked={asked} menuAt={menuAt} onMenu={setMenuAt} />
               <time className={styles.time} dateTime={new Date(message.timestamp).toISOString()} title={when}>{time}</time>
             </>
           )}

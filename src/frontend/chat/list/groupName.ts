@@ -1,7 +1,7 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
-import type { ConversationListItem } from '@/shared/types/chatPage';
+import type { ChatListQuery } from '@/shared/types/chatPage';
 import type { ListGroup } from './listEntries';
-import { sourceName } from './rowFacts';
+import { sourceNames } from './rowFacts';
 
 /** Months of another year say their year. */
 export function groupNameOf(
@@ -26,6 +26,6 @@ export function groupNameOf(
     }
     case 'folder': return group.name ?? t('chat.list.group.noFolder');
     case 'agent': return group.name ?? t('chat.list.group.noAgent');
-    case 'source': return t(sourceName[group.name as NonNullable<ConversationListItem['source']>]);
+    case 'source': return t(sourceNames()[group.name as NonNullable<ChatListQuery['source']>]!);
   }
 }

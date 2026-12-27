@@ -68,11 +68,11 @@ async function attachmentOf(chat: string, file: FileReference): Promise<Attachme
 }
 
 /** The message as it stands in the talk: the words of the person and what the AI gets of the files. */
-export async function talkMessageOf(chat: string, waiting: Pick<WaitingMessage, 'clientId' | 'text' | 'files' | 'from' | 'timeZone'>): Promise<FlujoChatMessage> {
-  const { clientId: id, text, files, from, timeZone } = waiting;
+export async function talkMessageOf(chat: string, waiting: Pick<WaitingMessage, 'clientId' | 'text' | 'files' | 'from' | 'timeZone' | 'writtenBy'>): Promise<FlujoChatMessage> {
+  const { clientId: id, text, files, from, timeZone, writtenBy } = waiting;
   const message: FlujoChatMessage = {
     id, role: 'user', content: text, timestamp: Date.now(), ...(from ? { injected: true, agentMessage: from } : {}),
-    ...(timeZone ? { timeZone } : {}),
+    ...(timeZone ? { timeZone } : {}), ...(writtenBy ? { writtenBy } : {}),
   };
   if (!files?.length) return message;
   const attachments: Attachment[] = [];
