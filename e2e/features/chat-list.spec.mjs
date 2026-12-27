@@ -112,6 +112,25 @@ test('no chat moves away under the pointer, and it stands where it belongs when 
   }
 });
 
+test('no chat moves when FLUJO has read the last of the older ones', async ({ page }) => {
+  await page.route('**/v1/chat/conversations/list?*', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), isReading: true } });
+  });
+  await open(page);
+  const note = page.getByText(/^Older chats are still being read/);
+  await expect(note).toBeVisible();
+  const before = await rowOf(page, 'chat-3').boundingBox();
+  await change('chat-3', 'Chat 3, renamed');
+  try {
+    await expect(rowOf(page, 'chat-3')).toContainText('Chat 3, renamed');
+    await expect(note).toHaveCount(0);
+    expect(await rowOf(page, 'chat-3').boundingBox()).toEqual(before);
+  } finally {
+    await change('chat-3', 'Chat 3');
+  }
+});
+
 test('a chat stands still while its helpers open and close, however far down the list is', async ({ page }) => {
   await open(page);
   const row = rowOf(page, 'chat-60');

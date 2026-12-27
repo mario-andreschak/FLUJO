@@ -191,9 +191,14 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     copy?.reset();
     void follow(chatId);
   };
+  let looksAgain: ReturnType<typeof copies.get>;
   /** The server had said no to the opened chat, and now it stands in the list. */
   const lookAgainFor = (chatId: string) => {
-    void copies.get(chatId)?.settled().then(() => {
+    const copy = copies.get(chatId);
+    if (!copy || looksAgain === copy) return;
+    looksAgain = copy;
+    void copy.settled().then(() => {
+      looksAgain = undefined;
       if (server.row(chatId) && server.row(chatId)!.deletedAt === undefined) isThere(chatId);
     });
   };

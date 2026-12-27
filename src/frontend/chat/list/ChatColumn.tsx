@@ -13,7 +13,7 @@ import { useChatStore } from '../store/react';
 import { ChatRows } from './ChatRows';
 import { ChoosingBar } from './ChoosingBar';
 import { ListHead, ListRail } from './ListHead';
-import { FoundNote, ListProblems } from './ListNotes';
+import { FoundNote, ListProblems, StillReading } from './ListNotes';
 import { NeedsYouNews } from './NeedsYouNews';
 import { ListQuestions } from './ListQuestions';
 import type { ListView } from './listView';
@@ -110,6 +110,7 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
         below={(
           <>
             <ListProblems />
+            <StillReading />
             <ComingInLine />
             {choosing.isChoosing && <ChoosingBar choosing={choosing} actions={actions} focus={focus.handlers} />}
           </>

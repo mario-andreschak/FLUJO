@@ -11,7 +11,7 @@ import { constants, promises as fs } from 'node:fs';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
 import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from '@/utils/inParallel';
-import { FolderIndex, idsIn, markOf } from '@/utils/storage/folderIndex';
+import { FolderIndex, idsIn, markOf, type ChangedFile } from '@/utils/storage/folderIndex';
 import type { FileMark } from '@/utils/storage/storedChanges';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir } from '@/utils/workspace';
@@ -64,8 +64,8 @@ interface ConversationIndex {
   compareAgainAt: number;
   /** Nothing was known yet. Until the newest chats are there. */
   firstLook?: Promise<void>;
-  /** The chats that were there at the start without being in the list. They are read for it. */
-  unlisted: Set<string>;
+  /** The chats the list had not heard of at the start. They are read for it. */
+  notReadYet: Set<string>;
   /** Some chats could not be read; they are tried again. */
   hasUnread: boolean;
 }
@@ -102,7 +102,7 @@ function currentIndex(): ConversationIndex {
       }),
       helpers: new Map(), laterVersions: new Map(), runs: new Map(), activity: new Map(), steps: new Map(), changedAt: new Map(),
       firstVersion: version, version, listeners: new Set(),
-      loaded: false, compareAgainAt: 0, unlisted: new Set(), hasUnread: false,
+      loaded: false, compareAgainAt: 0, notReadYet: new Set(), hasUnread: false,
     };
     indexes.set(key, index = created);
     readConversationNews(bindToCurrentWorkspace(news => take(created, news)));
@@ -183,7 +183,7 @@ function store(index: ConversationIndex, id: string, summary: ConversationSummar
   const before = index.summaries.entries.get(id);
   const oldParent = parentOf(before);
   setSummary(index, id, summary, file);
-  index.unlisted.delete(id);
+  index.notReadYet.delete(id);
   index.summaries.saveSoon();
   if (oldParent && oldParent !== parentOf(summary)) changed(index, oldParent);
   if (!before) for (const helper of index.helpers.get(id) ?? []) changed(index, helper);
@@ -196,7 +196,10 @@ function forgetActivity({ activity, steps }: ConversationIndex, id: string): voi
 
 function remove(index: ConversationIndex, id: string): void {
   const summary = index.summaries.entries.get(id);
-  if (!summary) return;
+  if (!summary) {
+    index.summaries.files.delete(id);
+    return;
+  }
   const versions = versionsIn(index, id);
   setSummary(index, id, undefined);
   index.summaries.saveSoon();
@@ -235,8 +238,10 @@ function withWhatWasKnown(summary: ConversationSummary, before: ConversationSumm
 
 /** A chat that was saved or read while the index was loading is newer than what the index remembered. */
 function remember(index: ConversationIndex, id: string, summary: unknown, file: FileMark | undefined): void {
-  if (!isSummaryOf(id, summary) || isConversationDeleted(id)) return;
+  if (isConversationDeleted(id)) return;
   const newer = index.summaries.entries.get(id);
+  if (summary === undefined && !newer) index.summaries.put(id, undefined, file);
+  if (!isSummaryOf(id, summary)) return;
   if (newer) setSummary(index, id, withWhatWasKnown(newer, summary), index.summaries.files.get(id));
   else setSummary(index, id, summary, file);
 }
@@ -262,7 +267,8 @@ function load(index: ConversationIndex): Promise<void> {
       index.summaries.saveSoon();
     }
     const there = await index.summaries.forgetGone().catch(error => log.warn('Could not look which chats are still there.', error));
-    index.unlisted = new Set(there?.filter(id => !index.summaries.entries.has(id) && !isConversationDeleted(id)));
+    const { entries, files } = index.summaries;
+    index.notReadYet = new Set(there?.filter(id => !entries.has(id) && !files.has(id) && !isConversationDeleted(id)));
     index.loaded = true;
   })();
 }
@@ -328,16 +334,22 @@ async function readChat(index: ConversationIndex, id: string, earlier?: Conversa
   return () => writeSummaryFile(index, id, summary, file);
 }
 
+/** The disk gave the file, but it holds no chat. It is looked at again when it changes. */
+const isDamage = (error: unknown) => fileErrorCode(error) === undefined;
+
 /** One chat after the other, the newest first. The disk takes many summaries as fast as one, so nobody waits for each of them. */
-async function readChats(index: ConversationIndex, files: ReadonlyArray<{ id: string }>): Promise<void> {
+async function readChats(index: ConversationIndex, files: ReadonlyArray<ChangedFile>): Promise<void> {
   const missed = (id: string) => (error: unknown) => {
     if (isTransientFileError(error)) index.hasUnread = true;
     log.warn(`Could not read chat ${id} for the chat list.`, error);
   };
   let writing: Promise<void>[] = [];
-  for (const { id } of files) {
+  for (const { id, file } of files) {
     if (isConversationDeleted(id)) continue;
-    const write = await readChat(index, id).catch(missed(id));
+    const write = await readChat(index, id).catch((error: unknown) => {
+      missed(id)(error);
+      if (isDamage(error) && !index.summaries.entries.has(id)) index.summaries.set(id, undefined, file);
+    });
     if (write) writing.push(write().catch(missed(id)));
     if (writing.length < FILES_AT_ONCE_WHEN_SOMEBODY_WAITS) continue;
     await Promise.all(writing);
@@ -352,8 +364,8 @@ async function compareOnce(index: ConversationIndex): Promise<void> {
   const folder = await markOf(index.chatsDir);
   index.hasUnread = false;
   await index.summaries.compare();
-  const [unreadable] = index.unlisted;
-  index.unlisted.clear();
+  const [unreadable] = index.notReadYet;
+  index.notReadYet.clear();
   if (unreadable) changed(index, unreadable);
   index.comparedFolder = index.hasUnread ? undefined : folder?.mtimeMs ?? 0;
   index.compareAgainAt = Date.now() + 10 * (Date.now() - started);
@@ -393,6 +405,8 @@ export interface ConversationIndexView {
   version: number;
   /** More chats are there. They are being read and follow as changes. */
   isReading: boolean;
+  /** Those chats. */
+  notReadYet: ReadonlySet<string>;
   get(id: string): ConversationSummary | undefined;
   helpersOf(id: string): Iterable<string>;
   /** All versions of a chat, the oldest first. */
@@ -420,7 +434,8 @@ export async function openConversationIndex(chat?: string): Promise<Conversation
   else void lookFirst(index);
   return {
     get version() { return index.version; },
-    get isReading() { return index.unlisted.size > 0; },
+    get isReading() { return index.notReadYet.size > 0; },
+    get notReadYet() { return index.notReadYet; },
     get: id => index.summaries.entries.get(id),
     helpersOf: id => index.helpers.get(id) ?? [],
     versionsOf: id => versionsIn(index, id),

@@ -129,6 +129,30 @@ test('opening and folding work keeps the line the person pressed', async ({ page
   }
 });
 
+test('the keyboard shows the full words of a cut step, until Escape or until the step is open and says them itself', async ({ page }) => {
+  test.skip(page.viewportSize()!.width > 1000, 'No step of this talk is cut on a wide page.');
+  await open(page, 'long');
+  await page.getByRole('button', { name: /10,000 actions/ }).click();
+  await expect.poll(() => page.locator('li > button[aria-expanded]').count()).toBeGreaterThan(10);
+  await page.keyboard.press('Tab');
+  await page.evaluate(() => {
+    const steps = [...window.look.scroller().querySelectorAll<HTMLElement>('li > button[aria-expanded="false"]')];
+    steps.findLast(step => [...step.querySelectorAll('span')].some(({ scrollWidth, clientWidth }) => clientWidth > 0 && scrollWidth > clientWidth + 1))!.dataset.cut = '';
+  });
+  const step = page.locator('[data-cut]');
+  const hint = page.getByRole('tooltip');
+  await step.focus();
+  await expect(hint).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(hint).toHaveCount(0);
+  await step.blur();
+  await step.focus();
+  await expect(hint).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(step).toHaveAttribute('aria-expanded', 'true');
+  await expect(hint).toHaveCount(0);
+});
+
 test('another size of the window, like the keyboard of a phone, keeps the line and the end', async ({ page }) => {
   await open(page, 'pages');
   await isAtEnd(page);

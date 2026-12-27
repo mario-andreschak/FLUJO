@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Tooltip, type TooltipProps } from '@mui/material';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
 
@@ -25,8 +25,18 @@ export default function CutTextHint({ row, text, placement }: CutTextHintProps) 
   const [focused, setFocused] = useState<Element | null>(null);
   const rested = useDebouncedValue(pointed, HAND_RESTS_MS);
   const hinted = pointed && rested === pointed ? pointed : focused;
+  const watch = useCallback((onChange: () => void) => {
+    if (!hinted) return () => {};
+    const observer = new MutationObserver(onChange);
+    observer.observe(hinted, { attributes: true, characterData: true, childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [hinted]);
   /** Measured only now: rows that scroll by under the pointer would each cost the page a layout. */
-  const texts = useMemo(() => hinted ? cutTextsIn(hinted, text) : [], [hinted, text]);
+  const texts = JSON.parse(useSyncExternalStore(watch, () => JSON.stringify(hinted ? cutTextsIn(hinted, text) : []), () => '[]')) as string[];
+  const clear = useCallback(() => {
+    setPointed(null);
+    setFocused(null);
+  }, []);
 
   useEffect(() => {
     const list = here.current!.parentElement!;
@@ -35,10 +45,6 @@ export default function CutTextHint({ row, text, placement }: CutTextHintProps) 
       if (event.pointerType !== 'touch') setPointed(rowAt(event));
     };
     const focus = (event: FocusEvent) => setFocused((event.target as Element).matches(':focus-visible') ? rowAt(event) : null);
-    const clear = () => {
-      setPointed(null);
-      setFocused(null);
-    };
     list.addEventListener('pointerover', point);
     list.addEventListener('pointerleave', clear);
     list.addEventListener('pointerdown', clear);
@@ -51,12 +57,13 @@ export default function CutTextHint({ row, text, placement }: CutTextHintProps) 
       list.removeEventListener('focusin', focus);
       list.removeEventListener('focusout', clear);
     };
-  }, [row]);
+  }, [row, clear]);
 
   return (
     <Tooltip
       open={texts.length > 0 && hinted!.isConnected}
       title={texts.map((text, index) => <div key={index}>{text}</div>)}
+      onClose={clear}
       placement={placement}
       disableInteractive
       slotProps={{ popper: { anchorEl: hinted } }}

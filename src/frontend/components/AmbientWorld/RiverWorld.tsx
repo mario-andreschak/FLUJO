@@ -18,6 +18,8 @@ const WORLD_SCENES = Object.values(RIVER_SCENES) as RiverScene[];
 const STILL_POINTER: RiverPointer = { x: 0, y: 0 };
 const AMBIENT_FRAME_INTERVAL_MS = 100;
 const SCROLLING_ENDS_AFTER_MS = 500;
+/** So long the first picture, or one of another size or colour, waits for the end of the scrolling. An answer that is written scrolls too. */
+const NEW_PICTURE_WAITS_MS = 5_000;
 
 const clamp = (value: number, minimum: number, maximum: number) => (
   Math.min(maximum, Math.max(minimum, value))
@@ -75,6 +77,7 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
     let pixelRatio = 1;
     let lastPaint = 0;
     let lastScroll = performance.now();
+    let wantedSince: number | undefined;
     let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const finePointerQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
@@ -108,6 +111,7 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
         scenes: WORLD_SCENES,
       });
       lastPaint = now;
+      wantedSince = undefined;
     };
 
     const loop = frameLoop((now) => {
@@ -116,7 +120,8 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
       // display refresh speed while the user reads a chat wastes an entire
       // renderer core for imperceptible background motion.
       // Its first picture and all others wait while somebody scrolls: the page needs that time.
-      if (now - lastPaint >= AMBIENT_FRAME_INTERVAL_MS && now - lastScroll >= SCROLLING_ENDS_AFTER_MS) paint(now);
+      const isCalm = now - lastScroll >= SCROLLING_ENDS_AFTER_MS || (wantedSince !== undefined && now - wantedSince >= NEW_PICTURE_WAITS_MS);
+      if (now - lastPaint >= AMBIENT_FRAME_INTERVAL_MS && isCalm) paint(now);
       return true;
     });
 
@@ -125,6 +130,7 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
         paint(performance.now());
         return;
       }
+      wantedSince ??= performance.now();
       if (!document.hidden) loop.start();
     };
 

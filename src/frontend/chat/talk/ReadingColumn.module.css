@@ -382,7 +382,7 @@ button.step {
   white-space: nowrap;
 }
 
-.step[aria-expanded="true"] > .sentence {
+.step[aria-expanded="true"] .sentence {
   overflow-wrap: anywhere;
   white-space: normal;
 }

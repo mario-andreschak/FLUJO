@@ -1,15 +1,16 @@
+import { AsyncResource } from 'node:async_hooks';
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import { forgetPermissionsOf } from '@/backend/services/approvals/permissions';
 import type { ProblemCode } from '@/shared/problemCodes';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
-import { markConversationDeleted } from './cancellation';
+import { isConversationDeleted, markConversationDeleted } from './cancellation';
 import { stopStart } from './chatDelivery';
 import { isConversationExecutionLocked } from './conversationExecutionLock';
 import { loadConversationFileMetadata } from './conversationFiles';
-import { openWholeConversationIndex } from './conversationIndex';
-import { helpersBelow } from './conversationList';
+import { openConversationIndex, openWholeConversationIndex, watchConversationIndex, type ConversationIndexView } from './conversationIndex';
+import { helpersBelow, withVersions } from './conversationList';
 import { getConversationStates } from './conversationStateRegistry';
 import { putConversationsInTrash, undoFailedDeletion } from './conversationTrash';
 import { clearFlowCache } from './flowEngineRegistry';
@@ -23,6 +24,9 @@ const log = createLogger('backend/execution/flow/deleteConversations');
 
 const host = globalThis as typeof globalThis & { __flujoChatDeletions?: Map<string, Promise<unknown>> };
 const deletions = host.__flujoChatDeletions ??= new Map();
+
+type PersonaChats = 'with-owner-rules' | 'never';
+type Reach = 'only-these' | 'helpers-too' | 'versions-and-helpers';
 
 export interface ConversationDeletion {
   /** The chats that are gone. */
@@ -80,10 +84,29 @@ export async function deletionsOver(ids: readonly string[]): Promise<void> {
   await Promise.allSettled(ids.map(id => deletions.get(workspaceCacheKey(id))));
 }
 
+/** A helper or a version of these chats that is read for the list only now goes after them, unless they are back by then. */
+function deleteWhatIsReadLater(
+  chats: ConversationIndexView, asked: readonly string[], all: ReadonlySet<string>, personaChats: PersonaChats, reach: Reach, deletedAt: number,
+): void {
+  const later = new Set(chats.notReadYet);
+  const byFirst = new Map(reach === 'versions-and-helpers' ? [...all].map(id => [chats.get(id)?.versionOf?.first ?? id, id]) : []);
+  const stop = watchConversationIndex(AsyncResource.bind(async (id: string) => {
+    if (!later.delete(id)) return;
+    const { parentConversationId: parent, versionOf, personaOwned } = chats.get(id) ?? {};
+    const goesWith = parent && all.has(parent) ? parent : byFirst.get(versionOf?.first ?? id);
+    if (goesWith === undefined || personaOwned) return;
+    await deletionsOver(asked);
+    if (!isConversationDeleted(goesWith)) return;
+    await deleteConversations([id], personaChats, 'helpers-too', deletedAt)
+      .catch(error => log.warn(`Chat ${id} stays, although the chat it belongs to was deleted.`, error));
+  }));
+  void openWholeConversationIndex().finally(stop);
+}
+
 /**
- * Deletes chats, and with 'helpers-too' also their helpers: at once for whoever looks, however many they are. Then all of
- * them are stopped, and the files of each move to the trash as soon as its run has let go of it. A helper that stays
- * stands on its own afterwards, as one of a Persona always does.
+ * Deletes chats, with their helpers and their other versions as far as `reach` says: at once for whoever looks, however
+ * many they are. Then all of them are stopped, and the files of each move to the trash as soon as its run has let go of
+ * it. A helper that stays stands on its own afterwards, as one of a Persona always does.
  */
 export async function deleteConversations(...order: Parameters<typeof deleteNow>): Promise<ConversationDeletion> {
   const keys = order[0].map(id => workspaceCacheKey(id));
@@ -98,17 +121,19 @@ export async function deleteConversations(...order: Parameters<typeof deleteNow>
 
 async function deleteNow(
   ids: string[],
-  personaChats: 'with-owner-rules' | 'never',
-  reach: 'only-these' | 'helpers-too',
+  personaChats: PersonaChats,
+  reach: Reach,
+  deletedAt = Date.now(),
 ): Promise<ConversationDeletion> {
   const result: ConversationDeletion = { deleted: new Set(), kept: new Map() };
-  const asked = new Set(ids);
-  const chats = await openWholeConversationIndex();
+  const chats = await openConversationIndex(ids[0]);
+  const asked = new Set(reach === 'versions-and-helpers' ? withVersions(chats, ids) : ids);
   const stateOf = async (id: string) => getConversationStates().get(id)
     ?? (chats.get(id) ? undefined : await loadConversationFileMetadata<SharedState>(id));
-  const helpers = reach === 'helpers-too' ? helpersBelow(chats, asked) : [];
+  const all = new Set([...asked, ...reach === 'only-these' ? [] : helpersBelow(chats, asked)]);
+  if (reach !== 'only-these' && chats.isReading) deleteWhatIsReadLater(chats, ids, all, personaChats, reach, deletedAt);
   const family: string[] = [];
-  for (const id of new Set([...asked, ...helpers])) {
+  for (const id of all) {
     let state: Awaited<ReturnType<typeof stateOf>>;
     try {
       state = await stateOf(id);
@@ -132,7 +157,7 @@ async function deleteNow(
   const atWork = await keepWhatWorks(family);
   const atRest = Promise.withResolvers<void>();
   try {
-    await putConversationsInTrash(family, Date.now(), atRest.promise);
+    await putConversationsInTrash(family, deletedAt, atRest.promise);
     family.forEach(id => result.deleted.add(id));
   } catch (error) {
     log.error('Could not delete chats.', error);

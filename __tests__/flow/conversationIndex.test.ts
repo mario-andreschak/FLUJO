@@ -96,6 +96,15 @@ describe('the first start after an update', () => {
     await fs.writeFile(inDb('conversations', 'broken.json'), '{');
     const view = await server.index.openWholeConversationIndex();
     expect([[...view.ids()], view.isReading]).toEqual([['fine'], false]);
+
+    await server.indexes.saveIndexesNow();
+    server = startServer();
+    const open = jest.spyOn(fs, 'open');
+    expect((await server.index.openConversationIndex()).isReading).toBe(false);
+    await server.index.listConversationSummaries();
+    expect(open.mock.calls.filter(([file]) => String(file).endsWith('broken.json'))).toEqual([]);
+    await putChatFile('broken');
+    expect((await server.index.listConversationSummaries()).map(({ id }) => id).sort()).toEqual(['broken', 'fine']);
   });
 
   it('does not begin to ask about errors that were there before it, and asks about the next one', async () => {

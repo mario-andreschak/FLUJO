@@ -7,7 +7,7 @@ import { deletionSoon, runningDeletions, startDeletion, undoDeletion, type Hands
 import type { AccountPrincipal } from '@/shared/types/accounts';
 import type { ThingToDelete } from '@/shared/types/deletion';
 import { StorageKey } from '@/shared/types/storage';
-import { loadCollectionItem } from '@/utils/storage/backend';
+import { loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { waitUntil } from '../helpers/waitFor';
 import { useTemporaryDataDir } from '../accounts/helpers';
 
@@ -218,4 +218,13 @@ it('lets each agent go in a turn of its own when there is none for all of them',
   await startDeletion('no-turn', things(5, 'agent'), { ...hands, agentsTogether: async () => { throw new Error('Somebody holds the lock.'); } });
   expect(await untilOver('no-turn')).toMatchObject({ done: 5, kept: [] });
   expect(here).toEqual([]);
+});
+
+it('counts from the start when an older FLUJO, which did not say what is through, was in the middle', async () => {
+  const { hands } = disk(4);
+  await saveCollectionItem(StorageKey.DELETIONS, 'older', {
+    id: 'older', things: things(6), done: 3, isDone: false, deleted: [{ trashId: 'trash-gone' }], kept: [{ id: 'a9', reason: { error: 'In use' } }], startedAt: Date.now(),
+  });
+  await startDeletion('older', things(6), hands);
+  expect(await untilOver('older')).toMatchObject({ done: 6, kept: [], deleted: expect.arrayContaining([{ trashId: 'trash-gone' }]) });
 });

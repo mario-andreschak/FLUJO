@@ -137,6 +137,9 @@ function goOn(on: Work, hands: Hands): void {
 
 const notBackYet = (): Deletion['undo'] => ({ done: 0, isDone: false, failed: [] });
 
+/** An older FLUJO did not write down which steps are through, so all of them are gone through and counted again. */
+const fromTheStart = ({ undo }: Saved): Partial<Saved> => ({ done: 0, kept: [], undo: undo && notBackYet() });
+
 async function forgetOldOnes(): Promise<void> {
   const works = worksHere();
   const isOld = (on: Saved) => Date.now() - on.startedAt > TRASH_RETENTION_MS;
@@ -153,7 +156,7 @@ async function open(id: string, things: readonly ThingToDelete[], hands: Hands, 
     .catch((error: unknown) => void log.warn('Could not read how far a deletion was.', error))
     .then((saved): Work => ({
       id, things, done: 0, isDone: false, deleted: [], kept: [], through: [], agents: [], startedAt: Date.now(), by: currentAccountPrincipal()?.userId,
-      ...saved, isResumed: Boolean(saved), ended: Promise.resolve(),
+      ...saved, ...(saved && !saved.through ? fromTheStart(saved) : {}), isResumed: Boolean(saved), ended: Promise.resolve(),
     }));
   works.set(id, opened);
   const on = await opened;

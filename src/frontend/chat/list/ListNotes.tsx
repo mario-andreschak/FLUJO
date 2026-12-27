@@ -51,6 +51,13 @@ export function ListProblems() {
   );
 }
 
+/** Below the chats, where no row moves when it goes. */
+export function StillReading() {
+  const { t } = useI18n();
+  const isReading = useChatStore(state => state.list.isReading);
+  return <div role="status">{isReading && <p className={styles.stillReading}>{t('chat.list.readingRest')}</p>}</div>;
+}
+
 /** Above the chats: which ones they are, when these are not all. */
 export function FoundNote({ view, children }: { view: ListView; children: ReactNode }) {
   const { t, tp, formatDate, formatList, formatNumber } = useI18n();
@@ -68,10 +75,9 @@ export function FoundNote({ view, children }: { view: ListView; children: ReactN
   const { view: part = 'active', source, newsFrom, only } = view.filter;
 
   return (
-    <div className={view.isWhole && !list.isReading ? undefined : styles.found}>
+    <div className={view.isWhole ? undefined : styles.found}>
       <div role="status">
-        {view.isWhole && list.isReading && <span>{t('chat.list.readingRest')}</span>}
-        {!view.isWhole && <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatDate }), source && t(sourceNames()[source]!), only && t('chat.list.menu.connected'), found, (list.isReading || said?.isReading) && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>}
+        {!view.isWhole && <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatDate }), source && t(sourceNames()[source]!), only && t('chat.list.menu.connected'), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>}
       </div>
       {!view.isWhole && (
         <>
