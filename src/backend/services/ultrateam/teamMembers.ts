@@ -303,9 +303,15 @@ export async function addUltrateamTask(teamId: string, input: { name?: unknown; 
     if (member.role !== 'builder') throw new UltrateamActionError(`${member.name} does not build. Give the task to a builder.`, 409, 'team-member-not-builder', { member: member.name });
     let operation = earlier ?? { taskId: taskIdFor(problem, new Set(tasks.map((task) => task.taskId))), name: member.name, problem };
     if (operationId && !earlier) {
-      const reserved = await mutateUltrateam(teamId, (current) => current.taskAddOperations?.[operationId]
-        ? undefined
-        : { ...current, taskAddOperations: { ...current.taskAddOperations, [operationId]: operation } });
+      const reserved = await mutateUltrateam(teamId, (current) => {
+        if (current.taskAddOperations?.[operationId]) return undefined;
+        const taken = new Set([
+          ...tasks.map((task) => task.taskId),
+          ...Object.values(current.taskAddOperations ?? {}).map(({ taskId }) => taskId),
+        ]);
+        operation = { taskId: taskIdFor(problem, taken), name: member.name, problem };
+        return { ...current, taskAddOperations: { ...current.taskAddOperations, [operationId]: operation } };
+      });
       operation = reserved?.taskAddOperations?.[operationId] ?? operation;
       if (tasks.some(({ taskId }) => taskId === operation.taskId)) return undefined;
     }

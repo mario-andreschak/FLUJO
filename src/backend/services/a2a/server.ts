@@ -254,6 +254,7 @@ async function runTask(
 
   const conversationId = conversationIdForA2AContext(`${callerId}:${target.targetKey}`, contextId);
   const metadata = { conversationId, target: target.targetKey };
+  let result: Awaited<ReturnType<typeof runFlow>>;
   try {
     const working = await saveA2ATask({ ...task, metadata }, callerId);
     if (isFinishedA2AState(working.status.state)) return working;
@@ -264,7 +265,7 @@ async function runTask(
     const question: FlujoChatMessage = {
       id: userMessage.messageId, role: 'user', content: parsed.question, timestamp: Date.now(), ...processNode,
     };
-    const result = await runFlow({
+    result = await runFlow({
       ...(target.flowDefinition ? { flowDefinition: target.flowDefinition } : { flowId: target.flowId! }),
       conversationId,
       title: target.title,
@@ -280,14 +281,14 @@ async function runTask(
       source: 'api',
       abortSignal: signal,
     });
-    if (signal.aborted || result.sharedState.isCancelled) return await end('canceled', 'The task was cancelled.', metadata);
-    const { state, text } = endOfRun(result, question.id);
-    return await end(state, text, metadata);
   } catch {
     return end(signal.aborted ? 'canceled' : 'failed', signal.aborted
       ? 'The task was cancelled.'
       : 'The agent failed. FLUJO on that computer shows why.', metadata);
   }
+  if (signal.aborted || result.sharedState.isCancelled) return end('canceled', 'The task was cancelled.', metadata);
+  const { state, text } = endOfRun(result, userMessage.messageId);
+  return end(state, text, metadata);
 }
 
 /** Starts the task of a message; a message that was sent before answers the task it started then. */

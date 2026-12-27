@@ -10,6 +10,7 @@ const runFlow = jest.fn();
 const enqueueSteeringMessage = jest.fn((..._args: unknown[]) => undefined);
 const everyLineSaved = jest.fn(async (..._args: unknown[]) => undefined);
 const loadConversationState = jest.fn(async (..._args: unknown[]) => ({ messages: [] }));
+const deletedChats = new Set<string>();
 jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: (...args: unknown[]) => runFlow(...args) }));
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: (...args: unknown[]) => loadConversationState(...args) }));
@@ -20,6 +21,9 @@ jest.mock('@/backend/execution/flow/runAdmission', () => ({
 }));
 jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMessage: (...args: unknown[]) => enqueueSteeringMessage(...args) }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({ everyLineSaved: (...args: unknown[]) => everyLineSaved(...args) }));
+jest.mock('@/backend/execution/flow/conversationTrash', () => ({
+  deletedConversations: async () => new Map([...deletedChats].map((id) => [id, {}])),
+}));
 const records = new Map<string, UltrateamRecord>();
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   loadUltrateam: async (teamId: string) => records.get(teamId) ?? null,
@@ -63,6 +67,7 @@ describe('a team message that starts a chat turn', () => {
   beforeEach(() => {
     records.clear();
     conversationStates.clear();
+    deletedChats.clear();
     enqueueSteeringMessage.mockClear();
     everyLineSaved.mockClear();
     runFlow.mockReset();
@@ -89,6 +94,24 @@ describe('a team message that starts a chat turn', () => {
     expect(loadConversationState).toHaveBeenCalledWith('chat-1', { throwOnReadError: true });
     expect(runFlow).not.toHaveBeenCalled();
 
+    runFlow.mockResolvedValueOnce({ status: 'completed' });
+    await flushTeamOutbox(records.get(record.teamId)!);
+    expect(records.get(record.teamId)!.outbox).toEqual([]);
+    expect(runFlow).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a completed answer while its chat is in trash, then delivers it after restore', async () => {
+    const record = { ...team(), status: 'finished' as const, outbox: [message] };
+    records.set(record.teamId, record);
+    deletedChats.add(record.conversationId);
+    loadConversationState.mockResolvedValueOnce(undefined as never);
+
+    await flushTeamOutbox(record);
+
+    expect(records.get(record.teamId)!.outbox).toEqual([message]);
+    expect(runFlow).not.toHaveBeenCalled();
+
+    deletedChats.delete(record.conversationId);
     runFlow.mockResolvedValueOnce({ status: 'completed' });
     await flushTeamOutbox(records.get(record.teamId)!);
     expect(records.get(record.teamId)!.outbox).toEqual([]);

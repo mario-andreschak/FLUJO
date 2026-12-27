@@ -103,6 +103,8 @@ export interface UltrateamRecord {
   pausedBy?: 'person' | 'chat-stopped' | 'chat-deleted';
   /** When it last went on after a pause; tells a team resumed after a Stop from one that Stop missed. */
   resumedAt?: number;
+  /** The saved team is working again, but its board still needs the matching resume call. */
+  resumePending?: boolean;
   /** Messages to the chat that could not be delivered yet; the sweep tries again. */
   outbox?: TeamChatMessage[];
   /** The mark of the linked machine whose call started the team (#1894): its members' turns run as that machine's work. */

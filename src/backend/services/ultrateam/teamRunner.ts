@@ -828,7 +828,7 @@ export async function startUltrateam(
 }
 
 export async function pauseUltrateam(teamId: string, by: 'person' | 'chat-stopped' = 'person'): Promise<UltrateamRecord | null> {
-  const record = await mutateUltrateam(teamId, (current) => current.status === 'working' ? { ...current, status: 'paused', pausedBy: by } : undefined);
+  const record = await mutateUltrateam(teamId, (current) => current.status === 'working' ? { ...current, status: 'paused', pausedBy: by, resumePending: undefined } : undefined);
   if (record?.status === 'paused') await pauseBoard(teamId);
   return record;
 }
@@ -850,14 +850,14 @@ async function endRunningTurns(record: UltrateamRecord): Promise<void> {
 /** Pauses a team at work and ends the turns running now; resuming it starts its members again. */
 export async function holdUltrateam(teamId: string, pausedBy: 'chat-stopped' | 'chat-deleted' = 'chat-stopped'): Promise<void> {
   if ((await loadUltrateam(teamId))?.status !== 'working') return;
-  const record = await mutateUltrateam(teamId, (current) => current.status === 'working' ? { ...current, status: 'paused', pausedBy } : undefined);
+  const record = await mutateUltrateam(teamId, (current) => current.status === 'working' ? { ...current, status: 'paused', pausedBy, resumePending: undefined } : undefined);
   if (record?.status === 'paused') await endRunningTurns(record);
 }
 
 /** A paused or stopped team goes on where it was: its board has everything its members did. */
 export async function resumeUltrateam(teamId: string): Promise<UltrateamRecord | null> {
   const record = await mutateUltrateam(teamId, (current) => ['paused', 'stopped', 'failed'].includes(current.status)
-    ? { ...current, status: 'working', pausedBy: undefined, finishedAt: undefined, fleetSummary: undefined, resumedAt: Date.now() } : undefined);
+    ? { ...current, status: 'working', pausedBy: undefined, finishedAt: undefined, fleetSummary: undefined, resumedAt: Date.now(), resumePending: true } : undefined);
   if (record?.status === 'working') await afterEarlierStops(teamId, () => letTeamGoOn(record));
   return record;
 }
@@ -882,7 +882,10 @@ async function letTeamGoOn(record: UltrateamRecord): Promise<void> {
   await ensureUltrateamRunning(record);
   const live = liveTeam(record.teamId);
   if (live) {
-    await live.team.supervisor().call('factory_resume').catch(() => undefined);
+    await live.team.supervisor().call('factory_resume');
+    await mutateUltrateam(record.teamId, (current) => current.status === 'working' && current.resumePending
+      ? { ...current, resumePending: undefined }
+      : undefined);
     const gate = live.resume;
     live.resume = openGate();
     gate.open();
@@ -1014,15 +1017,25 @@ export async function sweepUltrateams(): Promise<void> {
         if (deleted.has(record.conversationId)) { await holdTeamsOfDeletedChat(record.conversationId); continue; }
         if (record.status === 'paused' && record.pausedBy === 'chat-deleted') await resumeTeamsOfRestoredChat(record.conversationId);
       }
-      const current = (await loadUltrateam(record.teamId)) ?? record;
+      let current = (await loadUltrateam(record.teamId)) ?? record;
       if (current.outbox?.length) await flushTeamOutbox(current);
       if (!['working', 'paused'].includes(current.status)) continue;
-      if (current.sink?.kind !== 'meeting') { await ensureUltrateamRunning(current); continue; }
-      if (await isMeetingGone(current.sink.meetingId)) { await stopUltrateam(current.teamId); continue; }
-      if (current.status === 'paused' && current.pausedBy === 'chat-stopped') {
-        await resumeTeamOfContinuedMeeting(current.teamId, current.sink.meetingId);
+      if (current.sink?.kind !== 'meeting') {
+        if (current.resumePending) await afterEarlierStops(current.teamId, () => letTeamGoOn(current));
+        else await ensureUltrateamRunning(current);
+        continue;
       }
-      await pauseWhenMissedByStop(current.teamId, current.sink.meetingId);
+      const meetingId = current.sink.meetingId;
+      if (await isMeetingGone(meetingId)) { await stopUltrateam(current.teamId); continue; }
+      if (current.resumePending) {
+        await pauseWhenMissedByStop(current.teamId, meetingId);
+        current = (await loadUltrateam(current.teamId)) ?? current;
+        if (current.resumePending) await afterEarlierStops(current.teamId, () => letTeamGoOn(current));
+      }
+      if (current.status === 'paused' && current.pausedBy === 'chat-stopped') {
+        await resumeTeamOfContinuedMeeting(current.teamId, meetingId);
+      }
+      await pauseWhenMissedByStop(current.teamId, meetingId);
       await ensureUltrateamRunning((await loadUltrateam(current.teamId)) ?? current);
     } catch (error) { log.warn('Could not pick up an Ultrateam; the next sweep tries again', { teamId: record.teamId, error }); }
   }

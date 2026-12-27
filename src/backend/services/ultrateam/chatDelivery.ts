@@ -4,6 +4,7 @@ import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { everyLineSaved } from '@/backend/execution/flow/conversationLog';
+import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
@@ -59,7 +60,7 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
     return 'delivered';
   }
   const state = await loadConversationState(record.conversationId, { throwOnReadError: true });
-  if (!state) return 'gone';
+  if (!state) return (await deletedConversations()).has(record.conversationId) ? 'later' : 'gone';
   if (state.messages.some((existing) => existing.id === chat.id)) return 'delivered';
   let permit;
   try {

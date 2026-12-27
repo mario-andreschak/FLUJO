@@ -18,6 +18,7 @@ import { keepForUndo } from './interruptedRun';
 import { openPersonaWork, type OpenPersonaWork } from './openPersonaWork';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { isUnderWay, stopConversationRun } from './stopConversationRun';
+import { listUltrateams } from '@/backend/services/ultrateam/teamStore';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/deleteConversations');
@@ -52,8 +53,11 @@ async function endPersonaWork(chats: ReadonlySet<string>): Promise<void> {
 }
 
 async function endTeamWork(chats: ReadonlySet<string>): Promise<void> {
+  const teamChats = new Set((await listUltrateams(({ open, conversationId }) => open && chats.has(conversationId)))
+    .map(({ conversationId }) => conversationId));
+  if (teamChats.size === 0) return;
   const { holdTeamsOfDeletedChat } = await import('@/backend/services/ultrateam');
-  await Promise.all([...chats].map(id => holdTeamsOfDeletedChat(id)
+  await Promise.all([...teamChats].map(id => holdTeamsOfDeletedChat(id)
     .catch(error => log.warn(`Could not pause a team of deleted chat ${id}; the team sweep tries again.`, error))));
 }
 

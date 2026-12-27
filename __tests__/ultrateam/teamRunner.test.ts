@@ -368,6 +368,27 @@ describe('the Ultrateam runner (#1706)', () => {
     await stopUltrateam('team-deleted');
   });
 
+  it('retries a board resume that failed after the team was marked working', async () => {
+    records.set('team-resume-retry', record('team-resume-retry'));
+    await ensureUltrateamRunning(records.get('team-resume-retry')!);
+    await pauseUltrateam('team-resume-retry');
+    let resumes = 0;
+    board.during.set('factory_resume', async () => {
+      if (resumes++ === 0) throw new Error('database is locked');
+    });
+
+    await expect(resumeUltrateam('team-resume-retry')).rejects.toThrow('database is locked');
+    expect(records.get('team-resume-retry')).toMatchObject({ status: 'working', resumePending: true });
+    expect(board.paused).toBe(true);
+
+    await sweepUltrateams();
+
+    expect(records.get('team-resume-retry')).toMatchObject({ status: 'working', resumePending: undefined });
+    expect(board.paused).toBe(false);
+    expect(board.supervisorCalls.filter(([name]) => name === 'factory_resume')).toHaveLength(2);
+    await stopUltrateam('team-resume-retry');
+  });
+
   it('heals a team left working when its chat deletion was interrupted', async () => {
     records.set('team-deleted-restart', record('team-deleted-restart'));
     deletedChats.add('chat-1');
@@ -776,6 +797,21 @@ describe('the Ultrateam runner (#1706)', () => {
     }));
   });
 
+
+  it('keeps a late accepted answer after its chat moved to trash', async () => {
+    records.set('team-late-trash-answer', record('team-late-trash-answer'));
+    await ensureUltrateamRunning(records.get('team-late-trash-answer')!);
+    await holdTeamsOfDeletedChat('chat-1');
+    board.goalStatus = 'accepted';
+
+    for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
+    await until(() => records.get('team-late-trash-answer')!.status === 'finished');
+
+    expect(records.get('team-late-trash-answer')).toMatchObject({
+      status: 'finished',
+      outbox: [expect.objectContaining({ id: 'ultrateam-result-team-late-trash-answer', kind: 'completion' })],
+    });
+  });
 
   it('finishes when the reviewer accepted the whole job and brings the lead\'s answer into the chat', async () => {
     records.set('team-c', record('team-c'));
