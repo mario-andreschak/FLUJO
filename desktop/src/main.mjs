@@ -170,6 +170,27 @@ function showState(state) {
   setTimeout(() => { if (window && shownState === title) load(t('startingSlow')); }, SLOW_START_MS);
 }
 
+let asksAboutLate = false;
+/** It goes on starting behind the question, which closes by itself once FLUJO answers or ends. */
+async function askAboutLate() {
+  if (asksAboutLate || life !== 'running') return;
+  asksAboutLate = true;
+  show();
+  const over = new AbortController();
+  const look = ({ name }) => { if (name !== 'late') over.abort(); };
+  server.on('state', look);
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'warning', title: 'FLUJO', message: t('lateTitle'), detail: t('lateDetail'),
+    buttons: [t('wait'), t('tryAgain'), t('showLog'), t('quit')], defaultId: 0, cancelId: 0, noLink: true, signal: over.signal,
+  });
+  server.off('state', look);
+  asksAboutLate = false;
+  if (over.signal.aborted) return;
+  if (response === 1) { await server.stop(); if (life === 'running') server.start(); }
+  if (response === 2) actions.showLog();
+  if (response === 3) app.quit();
+}
+
 async function explainFailure({ broken }) {
   show();
   const { response } = await dialog.showMessageBox(window, {
@@ -300,6 +321,7 @@ async function startServer() {
     note(`FLUJO: ${JSON.stringify(state)}`);
     showState(state);
     if (state.name === 'failed') void explainFailure(state);
+    if (state.name === 'late') void askAboutLate();
   });
   server.start();
   return true;
