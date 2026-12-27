@@ -1,4 +1,3 @@
-import { Cron } from 'croner';
 import {
   AutomationReason,
   PlannedExecutionState,
@@ -6,8 +5,9 @@ import {
   UrlWatchTriggerConfig,
 } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
+import { clockOf } from '@/utils/shared/timetable';
 import { ArmedTrigger } from './types';
-import { commitPendingAfterOutcome, hashResult, MAX_PENDING_DELIVERY_FAILURES } from './pollEvaluators';
+import { commitPendingAfterOutcome, hashResult, waitForNextTry } from './pollEvaluators';
 
 const log = createLogger('backend/services/scheduler/triggers/urlWatch');
 
@@ -91,13 +91,18 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
         deps.onSuccess?.();
         return;
       }
+      const wait = waitForNextTry(state, { lastHash: hash });
+      if (wait) {
+        onError(wait.message, wait.reason);
+        return;
+      }
       // Content changed → fire, but advance the baseline only once the run
       // actually processes the change (commit-after-success, issue #75).
       await deps.assertCurrent?.();
       const { status, conditionRejected } = await deps.onFire({
         summary: 'Online content changed',
         // Retain identity across ambiguous admission/crash retries, but advance
-        // generation after a known terminal failure so bounded retries can run
+        // generation after a known terminal failure so retries can run
         // as new mailbox work instead of deduplicating the same error forever.
         deliveryId: `url-watch-${hash}-attempt-${state.pendingFailures ?? 0}`,
         context: {
@@ -114,16 +119,13 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
         return; // disarmed while the run was in flight
       }
       await deps.assertCurrent?.();
-      const { giveUpError } = await commitPendingAfterOutcome({
+      await commitPendingAfterOutcome({
         status,
         conditionRejected,
         pendingState: { lastHash: hash },
         priorFailures: state.pendingFailures ?? 0,
         saveState: deps.saveState,
       });
-      if (giveUpError) {
-        onError(giveUpError, { kind: 'gave-up', tries: MAX_PENDING_DELIVERY_FAILURES });
-      }
     } catch (error) {
       const isSilent = error instanceof Error && error.name === 'TimeoutError';
       const message =
@@ -139,9 +141,9 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
     }
   };
 
-  const job = new Cron(
-    config.cron,
-    { timezone: config.timezone, unref: true },
+  const job = clockOf(
+    config,
+    { unref: true },
     () => void check()
   );
   // Baseline (or natural catch-up) right away, not only at the next cron tick.

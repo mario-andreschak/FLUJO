@@ -19,6 +19,8 @@ changed, and after a restart it was refused as unknown.
   forever. `isStillAsked` reads the file instead.
 - One chat that is held up never keeps another one waiting: `startChatDelivery` and
   `goOnAfterRestart` go on with the others.
+- Only one outbox scan retries for a workspace at a time. Later sweeps join it
+  until storage works again instead of starting more retry loops.
 - Whose turn it is decides `nextMessage` alone, also after a restart. Do not
   leave out a chat before asking it.
 - A damaged file is set aside once (`readOutbox`). What fails for a moment is
@@ -27,6 +29,9 @@ changed, and after a restart it was refused as unknown.
   tries, and its copy is made once however often the file is read.
 - Stop never says it worked while a question stays open. Where nobody works any
   more it closes the chat itself (`endStandingPersonaRun`).
+- Stop returns after the cancellation of an agent with memory is saved. Deleting
+  its chat records the deletion and lets file movement wait for the running work;
+  neither request waits for work that ignores being stopped.
 - Do not hold the right of an agent with memory to work (`commitWhileCurrent`)
   around something that saves its chat: the save takes it too and waits forever.
 - An answer is given to the chat as it is when its turn comes (`findMatter` inside
@@ -35,11 +40,15 @@ changed, and after a restart it was refused as unknown.
 - An agent with memory gets a message only when its turn has come
   (`personaChatDelivery.ts`), and the entry goes out of its inbox again when
   the message is held, changed or taken back.
+- Stop and Delete answer after `STOPPING_HOLDS_ANSWER_MS`, also when the work
+  does not stop. Whoever needs its end waits for `deletionsOver`, as "Undo" does:
+  a chat that is back before its work was put aside would count it as failed.
 - Start work of an agent with memory with `outsideConversationExecutionLock`:
   the lock is handed on to what is started inside it, and would count as held
   after it is free.
 
 Enforced by:
+- `__tests__/chat/cancelRoute.test.ts`
 - `__tests__/chat/sendingIsSafe.test.ts`
 - `__tests__/chat/sendingToMemoryAgent.test.ts`
 - `__tests__/chat/memoryAgentSwitchedOff.test.ts`
@@ -47,3 +56,6 @@ Enforced by:
 - `__tests__/chat/memoryAgentAsksAndChanges.test.ts`
 - `__tests__/chat/memoryAgentGoesOn.test.ts`
 - `__tests__/chat/agentsWriteToEachOther.test.ts`
+
+Verified by:
+- `__tests__/enduringAgents/personaWorkEnds.test.ts`

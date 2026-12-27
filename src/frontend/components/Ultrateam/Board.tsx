@@ -16,18 +16,20 @@ import type { Act } from './useTeam';
 
 function AddTask({ teamId, builders, onClose, act, busy }: { teamId: string; builders: string[]; onClose: () => void; act: Act; busy: boolean }) {
   const { t } = useI18n();
-  const [written, keep] = useKeptHere<{ text: string; name: string }>(`team/${teamId}/new-task`);
-  const { text, name: chosen } = written ?? { text: '', name: '' };
+  const [written, keep] = useKeptHere<{ text: string; name: string; operationId?: string }>(`team/${teamId}/new-task`);
+  const { text, name: chosen, operationId } = written ?? { text: '', name: '' };
   const name = builders.includes(chosen) ? chosen : builders[0] ?? '';
   const add = async () => {
-    if (!await act({ action: 'add-task', name, text: text.trim() })) return;
+    const id = operationId ?? crypto.randomUUID();
+    keep({ text, name, operationId: id });
+    if (!await act({ action: 'add-task', name, text: text.trim(), operationId: id })) return;
     keep(undefined);
     onClose();
   };
   return (
     <Stack component="form" aria-label={t('ultrateam.task.add')} spacing={1.5} sx={{ my: 1.5 }} onKeyDown={closeOnEscape(onClose)} onSubmit={(event) => { event.preventDefault(); void add(); }}>
-      <Field autoFocus size="small" multiline minRows={2} label={t('ultrateam.task.what')} help={t('ultrateam.task.addHint')} value={text} onChange={(event) => keep({ text: event.target.value, name })} />
-      <Field select size="small" label={t('ultrateam.task.who')} value={name} onChange={(event) => keep({ text, name: event.target.value })}>
+      <Field autoFocus size="small" multiline minRows={2} label={t('ultrateam.task.what')} help={t('ultrateam.task.addHint')} value={text} onChange={(event) => keep({ text: event.target.value, name, operationId })} />
+      <Field select size="small" label={t('ultrateam.task.who')} value={name} onChange={(event) => keep({ text, name: event.target.value, operationId })}>
         {builders.map((builder) => <MenuItem key={builder} value={builder}>{builder}</MenuItem>)}
       </Field>
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
