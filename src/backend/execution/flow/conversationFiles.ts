@@ -36,6 +36,7 @@ import { belongsToTalk, startsTurn, turnPartOf, turnsCutBy, withFiles } from '@/
 import { publishConversation } from './conversationPublication';
 import { getConversationStates } from './conversationStateRegistry';
 import { withConversationPublicationIntent } from './conversationPublicationIO';
+import { isWaitingForTrash, openWaitingDeletions } from './waitingDeletions';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { isNotThere, removeWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { createLogger } from '@/utils/logger';
@@ -109,11 +110,8 @@ export const conversationLogFiles = () => path.join(databaseDirectory(), LOG_FOL
 export const conversationSummaryFiles = () => path.join(databaseDirectory(), SUMMARY_FOLDER);
 /** What the search reads, and the copy it searches in. */
 export const conversationSearchFiles = () => ({
-  folders: {
-    states: conversationStateFiles(),
-    logs: conversationLogFiles(),
-    messages: path.join(databaseDirectory(), MESSAGE_FOLDER),
-  },
+  home: databaseDirectory(),
+  folders: CONVERSATION_FILE_FOLDERS,
   database: path.join(databaseDirectory(), 'search', 'chats.sqlite'),
 });
 export const portableConversationStateFiles = () => path.posix.join('db', COLLECTION);
@@ -475,7 +473,10 @@ function pageRange(totalCount: number, query: ConversationMessagePageQuery, anch
     start = Math.max(0, Math.min(start, totalCount - count));
     return [start, start + count];
   }
-  if (query.from !== undefined) return [query.from, Math.min(totalCount, query.from + query.limit)];
+  if (query.from !== undefined) {
+    const start = Math.min(query.from, totalCount);
+    return [start, Math.min(totalCount, start + query.limit)];
+  }
   return [Math.max(0, totalCount - query.limit), totalCount];
 }
 
@@ -584,10 +585,12 @@ export async function readConversationMessagePage(
 }
 
 export async function loadConversationFileMetadata<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {
+  if (await isWaitingForTrash(conversationId)) return undefined;
   return followAppNames(await loadItem<ConversationMetadata<T> | undefined>(conversationStorageKey(conversationId), undefined));
 }
 
 export async function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {
+  if (await isWaitingForTrash(conversationId)) return defaultValue;
   return withSavedMessages(conversationId, await loadItem(conversationStorageKey(conversationId), defaultValue));
 }
 
@@ -620,11 +623,14 @@ export async function findLastSavedMessage(
   return undefined;
 }
 
-export function conversationFileStats(conversationId: string) {
-  return getCollectionItemStats(COLLECTION, conversationId);
+export async function conversationFileStats(conversationId: string) {
+  return await isWaitingForTrash(conversationId) ? null : getCollectionItemStats(COLLECTION, conversationId);
 }
 
-export const listConversationIds = (): Promise<string[]> => listCollectionItemIds(COLLECTION);
+export async function listConversationIds(): Promise<string[]> {
+  const deleted = [...(await openWaitingDeletions()).values()];
+  return (await listCollectionItemIds(COLLECTION)).filter(id => !deleted.some(({ waiting }) => waiting.has(id)));
+}
 
 /** Reads `<id>.json` as it is. A damaged file is an error and stays where it is. */
 export function readSavedConversation<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {
@@ -679,10 +685,11 @@ export function restoreConversationFile(conversationId: string, conversation: Re
   });
 }
 
-export function withConversationFile<T, R>(
+export async function withConversationFile<T, R>(
   conversationId: string,
   consume: (state: T | undefined) => Promise<R>,
 ): Promise<R> {
+  if (await isWaitingForTrash(conversationId)) return consume(undefined);
   return withConversationSnapshot<T, R>(conversationId, saved => {
     const segments = segmentsOf((saved ?? {}) as SavedChat) ?? [];
     return withConversationLogReadAdmission(segments.reduce((bytes, segment) => bytes + segment.bytes, 0),

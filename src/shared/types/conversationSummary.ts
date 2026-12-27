@@ -6,11 +6,10 @@ import type { FlowInvocationSource } from './execution/invocation';
 
 /**
  * Persisted conversation-list sidecar version, shared by its writer and recovery.
- * Version 15 says in which runs of an automation a person went on, and gives each
- * of its runs a place of its own. Sidecars of other versions are shown until their chat has
+ * Version 16 says for which person a chat was at work last. Sidecars of other versions are shown until their chat has
  * been read again.
  */
-export const CONVERSATION_SUMMARY_VERSION = 15;
+export const CONVERSATION_SUMMARY_VERSION = 16;
 
 export type ConversationStatus = ChatRunStatus;
 
@@ -82,4 +81,6 @@ export interface ConversationSummary {
   branchOf?: BranchOf;
   versionOf?: VersionOf;
   beganBy?: Person;
+  /** The person it was at work for last, in a FLUJO with several people. */
+  startedBy?: string;
 }

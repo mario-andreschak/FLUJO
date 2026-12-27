@@ -405,6 +405,7 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ deleted: 2, errors: 0 });
+    await (await import('@/backend/execution/flow/conversationTrash')).deletedChatsMoved();
     await expect(fs.access(path.join(convDir, 'legacy.json'))).rejects.toThrow();
     await expect(fs.access(path.join(convDir, 'persona.json'))).rejects.toThrow();
   });
@@ -424,6 +425,7 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ deleted: 1, errors: 0 });
+    await (await import('@/backend/execution/flow/conversationTrash')).deletedChatsMoved();
     await expect(fs.access(path.join(convDir, 'persona-draft.json'))).rejects.toThrow();
   });
 

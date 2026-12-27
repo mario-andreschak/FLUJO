@@ -5,6 +5,7 @@ import { Box, IconButton, MenuItem, Stack, Tooltip, Typography } from '@mui/mate
 import Spinner from '@/frontend/components/shared/Spinner';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { RecentlyDeletedDialog, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
+import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { Field, ItemRow, LongList, PageHead, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
 import { IMPROVE_PAGE } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -19,6 +20,7 @@ import { useTests, type ImprovedStep } from './useTests';
 export default function ImproveAgents(step: Partial<ImprovedStep>) {
   const { t } = useI18n();
   const tests = useTests(step);
+  const { saysDeleted } = useDeletedNotices();
   const isWholePage = !step.nodeId;
 
   return (
@@ -26,7 +28,7 @@ export default function ImproveAgents(step: Partial<ImprovedStep>) {
       {isWholePage && <PageHead title={t('harness.title')} description={t('harness.description')} />}
       {tests.problem && <ProblemNote problem={tests.problem} onClose={tests.closeProblem} />}
       {tests.loading ? <Spinner /> : !isWholePage && !tests.option ? <Typography color="textSecondary">{t('harness.stepNotReady')}</Typography> : <TestsOfStep tests={tests} isWholePage={isWholePage} />}
-      <TrashUndoToast notices={tests.deleted.map(notice => ({ ...notice, message: t('trash.deleted') }))} onClose={tests.closeDeleted} onRestored={tests.reload} />
+      <TrashUndoToast notices={tests.deleted.map(({ trashId, name }) => ({ trashId, says: saysDeleted(name) }))} onClose={tests.closeDeleted} onRestored={tests.reload} />
     </Stack>
   );
 }

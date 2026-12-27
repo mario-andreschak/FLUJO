@@ -135,6 +135,12 @@ export interface ConversationListItem {
   archivedAt?: number;
   seenAt?: number;
   deletedAt?: number;
+  /** Until then a deleted chat can be brought back. */
+  keptUntil?: number;
+  /** The name of who deleted it, in a FLUJO with several people. */
+  deletedBy?: string;
+  /** Only an owner of the workspace may delete it for good. */
+  onlyOwnersDelete?: true;
 }
 
 /**
@@ -189,6 +195,7 @@ export function versionsOfMessage(versions: readonly ChatVersion[], messageId: s
 }
 
 export function chatStateOf(row: ConversationListItem): ChatState {
+  if (row.deletedAt !== undefined) return 'done';
   if (row.waitingFor === 'decision' && row.status !== 'awaiting_tool_approval' && (
     row.status === 'error'
     || row.recovery?.classification === 'permanent_failure'
@@ -210,7 +217,7 @@ export function chatNewsAt(row: ConversationListItem): number {
 }
 
 export function isUnread(row: ConversationListItem): boolean {
-  return chatNewsAt(row) > (row.seenAt ?? 0);
+  return row.deletedAt === undefined && chatNewsAt(row) > (row.seenAt ?? 0);
 }
 
 export type ChatGroup = 'needs-you' | 'working' | 'pinned' | 'automations' | 'others';
@@ -221,9 +228,10 @@ export const isAutomationRow = ({ id, automation }: ConversationListItem): boole
 
 /**
  * A question stands under "Needs you" until it is answered, a chat that could not finish until somebody has seen that. An
- * automation keeps its place while it works.
+ * automation keeps its place while it works. A deleted chat needs nobody.
  */
 export function chatGroupOf(row: ConversationListItem): ChatGroup {
+  if (row.deletedAt !== undefined) return 'others';
   const state = chatStateOf(row);
   if (state === 'needs-you' || row.waitingFor === 'note' || isNewFailure(row)) return 'needs-you';
   if (isAutomationRow(row)) return row.pinned ? 'pinned' : 'automations';
@@ -252,7 +260,7 @@ export const nameOfHelper = ({ title, sessionKey }: ConversationListItem) => ses
 
 /** The time a chat is sorted by, and the day it stands under in the list. */
 export function chatTimeOf(row: ConversationListItem): number {
-  return row.lastUserMessageAt ?? row.updatedAt;
+  return row.deletedAt ?? row.lastUserMessageAt ?? row.updatedAt;
 }
 
 /** Where a chat comes from. Old chats that do not say it were started by the person. */
@@ -471,6 +479,14 @@ export interface DeleteAnswer extends ChangeAnswer {
   deleted: string[];
   /** Chats that could not be deleted. When that is every chat, the request is refused. */
   kept: Array<{ id: string; reason: string }>;
+}
+
+/** What is worth knowing before chats are deleted that other people began. */
+export interface ChatsOfOthers {
+  count: number;
+  people: string[];
+  /** Those the person who asks may not delete for good. */
+  onlyForOwners: number;
 }
 
 export interface ChatHelper extends ConversationListItem {

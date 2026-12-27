@@ -2,7 +2,9 @@
 
 import React, { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
-import { useMcpAppsDiscovery, type McpDiscoveredApp, type McpServerDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
+import { appNamed, isInTrouble, nameOfApp, stateOf, type AppConfig } from '@/frontend/components/mcp/page/appFacts';
+import { useApps } from '@/frontend/components/mcp/page/useApps';
+import type { McpDiscoveredApp } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { Field, Found, ItemRow, LongList, MoreMenu, QuietButton, Section, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
@@ -18,28 +20,27 @@ const appChoice = ({ mcpServerName, enabledTools, toolParameterPresets }: Person
   { mcpServerName, enabledTools, toolParameterPresets }
 );
 
-const shownName = (server: McpServerDiscovery) => server.config?.shownName || server.name;
-
-function AppChoices({ servers, checking, onChoose }: {
-  servers: readonly McpServerDiscovery[];
+function AppChoices({ apps, checking, isBroken, onChoose }: {
+  apps: readonly AppConfig[];
   checking: boolean;
-  onChoose: (server: McpServerDiscovery) => void;
+  isBroken: (app: AppConfig) => boolean;
+  onChoose: (app: AppConfig) => void;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
   const matches = wordSearch(query);
-  const found = servers.filter((server) => matches(`${shownName(server)} ${server.name}`));
+  const found = apps.filter((app) => matches(`${nameOfApp(app)} ${app.name}`));
   return (
     <Stack spacing={2}>
       <Field autoFocus type="search" label={t('agentPage.apps.search')} value={query} onChange={({ target }) => setQuery(target.value)} />
       <Found search={query} count={found.length} />
       {found.length > 0 ? (
         <LongList items={found} itemKey={({ name }) => name}>
-          {(server) => (
+          {(app) => (
             <ItemRow
-              onSelect={() => onChoose(server)}
-              primary={shownName(server)}
-              secondary={server.error ? <StatusLabel state="failed" label={t('agentPage.apps.notWorking')} /> : undefined}
+              onSelect={() => onChoose(app)}
+              primary={nameOfApp(app)}
+              secondary={isBroken(app) ? <StatusLabel state="failed" label={t('agentPage.apps.notWorking')} /> : undefined}
             />
           )}
         </LongList>
@@ -54,25 +55,27 @@ function AppChoices({ servers, checking, onChoose }: {
 export default function Apps({ opened }: { opened?: string }) {
   const { t, tp } = useI18n();
   const { id, detail, act, hrefTo } = useAgentPage();
-  const { servers, loading, refreshing, refresh } = useMcpAppsDiscovery({ active: true, includeAllServers: true });
+  const { store, apps, statuses, starting, newNames, isLoaded } = useApps();
   /** 'new', or the id of the app another one takes the place of. */
   const [choosing, setChoosing] = useState<string | null>(null);
   const openTools = (grantId: string) => writeAddress('pushState', hrefTo({ tab: 'setup', section: grantId }));
   const grants = detail.appGrants;
-  const checking = loading || refreshing;
-  const free = servers.filter(({ name }) => !grants.some(({ mcpServerName }) => mcpServerName === name));
+  const usable = apps.filter((app) => !app.disabled);
+  const appOf = (grant?: PersonaAppGrant) => appNamed(grant?.mcpServerName, usable, newNames);
+  const stateNow = (app: AppConfig) => stateOf(app, statuses[app.name], starting.has(app.name));
+  const granted = new Set(grants.map((grant) => appOf(grant)?.name));
   const configured = grants.find((grant) => grant.id === opened);
 
   const setApp = (grantId: string, app: PersonaAppChange) => personasService.changeApp(id, grantId, app);
-  const choose = (server: McpServerDiscovery) => {
+  const choose = (app: AppConfig) => {
     const replaced = grants.find((grant) => grant.id === choosing);
     setChoosing(null);
     void (replaced
-      ? act(() => setApp(replaced.id, { mcpServerName: server.name }), {
+      ? act(() => setApp(replaced.id, { mcpServerName: app.name }), {
         message: t('agentPage.setup.changedNote'),
         run: () => setApp(replaced.id, appChoice(replaced)),
       })
-      : act(() => personasService.grantApp(id, { mcpServerName: server.name })));
+      : act(() => personasService.grantApp(id, { mcpServerName: app.name })));
   };
   const remove = (grant: PersonaAppGrant, name: string) => act(() => personasService.revokeApp(id, grant.id), {
     message: t('agentPage.removedNote', { name }),
@@ -93,30 +96,28 @@ export default function Apps({ opened }: { opened?: string }) {
       {grants.length === 0 ? <Typography color="textSecondary">{t('agentPage.can.noApps')}</Typography> : (
         <LongList items={grants} itemKey={(grant) => grant.id}>
           {(grant) => {
-            const server = servers.find(({ name }) => name === grant.mcpServerName);
-            const name = server ? shownName(server) : grant.mcpServerName;
-            const works = server !== undefined && !server.error;
+            const app = appOf(grant);
+            const state = app && stateNow(app);
+            const name = app ? nameOfApp(app) : grant.mcpServerName;
+            const works = app !== undefined && !isInTrouble(state);
             const tools = grant.enabledTools ? tp('agentPage.apps.someTools', grant.enabledTools.length) : t('agentPage.apps.allTools');
             return (
               <ItemRow
                 {...(works ? { onSelect: () => openTools(grant.id) } : {})}
                 primary={name}
-                secondary={works ? tools : !server && checking ? t('agentPage.apps.checking') : (
+                secondary={works ? tools : !app && !isLoaded ? t('agentPage.apps.checking') : (
                   <StatusLabel
                     state="failed"
                     label={t('agentPage.apps.notWorking')}
-                    detail={server?.error ?? t('agentPage.apps.gone')}
+                    detail={!app ? t('agentPage.apps.gone') : state?.kind === 'broken' ? state.reason : undefined}
                   />
                 )}
                 trailing={(
                   <>
-                    {works ? null : <QuietButton size="small" onClick={refresh}>{t('ui.tryAgain')}</QuietButton>}
+                    {state?.kind === 'broken' && <QuietButton size="small" onClick={() => void store.restart(app!.name)}>{t('ui.tryAgain')}</QuietButton>}
                     <MoreMenu
                       label={t('agentPage.more', { name })}
                       items={[
-                        ...(server?.apps ?? []).map((app) => ({
-                          key: app.uri, label: t('agentPage.apps.open', { name: app.name }), onSelect: () => void open(grant, app), onlyLooks: true,
-                        })),
                         ...(works ? [{ key: 'tools', label: t('agentPage.apps.tools'), onSelect: () => openTools(grant.id), onlyLooks: true }] : []),
                         { key: 'switch', label: t('agentPage.apps.switch'), onSelect: () => setChoosing(grant.id) },
                         { key: 'settings', label: t('agentPage.apps.manage'), href: withWorkspaceUrl('/mcp') },
@@ -131,12 +132,18 @@ export default function Apps({ opened }: { opened?: string }) {
         </LongList>
       )}
       <Sheet open={choosing !== null} title={t(choosing === 'new' ? 'agentPage.apps.add' : 'agentPage.apps.switch')} onClose={() => setChoosing(null)}>
-        <AppChoices servers={free} checking={checking} onChoose={choose} />
+        <AppChoices
+          apps={usable.filter(({ name }) => !granted.has(name))}
+          checking={!isLoaded}
+          isBroken={(app) => isInTrouble(stateNow(app))}
+          onChoose={choose}
+        />
       </Sheet>
       <AppTools
         grant={configured}
-        server={servers.find(({ name }) => name === configured?.mcpServerName)}
+        app={appOf(configured)}
         save={setApp}
+        onOpen={(grant, view) => void open(grant, view)}
         onClose={() => writeAddress('replaceState', hrefTo({ tab: 'setup' }))}
       />
     </Section>

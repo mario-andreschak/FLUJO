@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
@@ -30,18 +30,7 @@ const whyNotRestored = (cause: unknown) =>
 
 export interface DeletedNotice {
   trashId: string;
-  name: string;
-  message: string;
-}
-
-/** What stands beside "Undo". */
-export function DeletedMessage({ name, message }: Pick<DeletedNotice, 'name' | 'message'>) {
-  return (
-    <>
-      <CutText lines={2} sx={{ fontWeight: 'fontWeightMedium' }}>{name}</CutText>
-      <Typography>{message}</Typography>
-    </>
-  );
+  says: ReactNode;
 }
 
 /** Says what was deleted and offers Undo for each. Render it all the time, also with nothing to say. */
@@ -77,9 +66,9 @@ export function TrashUndoToast({
   return (
     <>
       <UndoToast
-        items={notices.map(({ trashId, name, message }) => ({
+        items={notices.map(({ trashId, says }) => ({
           id: trashId,
-          message: <DeletedMessage name={name} message={message} />,
+          message: says,
           onUndo: (id) => void undo(id),
         }))}
         onDismiss={onClose}

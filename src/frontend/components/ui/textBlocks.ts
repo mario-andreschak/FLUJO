@@ -1,7 +1,9 @@
+import { linkTargetsIn, targetsNamedIn, type LinkTargets } from './linkTargets';
+
 /** Long blocks come in pieces that do not change any more, except the last one. */
 export type TextBlock =
   | { kind: 'markdown'; text: string }
-  | { kind: 'code'; pieces: string[] }
+  | { kind: 'code'; language: string; pieces: string[] }
   /**
    * Every piece is a list of its own. An empty line between items puts the items of its piece into paragraphs,
    * not those of all pieces; both look the same. `start` is the first number of a numbered list.
@@ -10,7 +12,7 @@ export type TextBlock =
   /** Every piece is a table of its own, with the same head. */
   | { kind: 'table'; pieces: string[] };
 
-const FENCE = /^( {0,3})(`{3,}(?=[^`]*$)|~{3,})/;
+const FENCE = /^( {0,3})(`{3,}(?=[^`]*$)|~{3,})\s*([^\s`]*)/;
 const FENCE_IN_LIST = /^\s*(?:(?:[-+*]|\d{1,9}[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})/;
 const CODE_BY_INDENTING = /^(?: {4}|\t)/;
 const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:\s|$)/;
@@ -67,17 +69,27 @@ function blockOf(lines: string[]): TextBlock {
   return long ?? { kind: 'markdown', text: lines.join('\n') };
 }
 
+function withTargets(block: TextBlock, targets: LinkTargets): TextBlock {
+  const complete = (text: string) => {
+    const named = targetsNamedIn(text, targets);
+    return named ? `${text}\n\n${named}` : text;
+  };
+  if (block.kind === 'code') return block;
+  return block.kind === 'markdown' ? { ...block, text: complete(block.text) } : { ...block, pieces: block.pieces.map(complete) };
+}
+
 /**
  * Cuts Markdown where one block ends and the next one begins. Every block read alone gives the same as all of the
  * text read at once. While a text is being written only its last block changes, so only that one is read again.
+ * `targets`: where links of a part lead, when the rest of its text says that.
  */
-export function blocksOf(text: string): TextBlock[] {
+export function blocksOf(text: string, targets?: string): TextBlock[] {
   const blocks: TextBlock[] = [];
   let lines: string[] = [];
   let hasList = false;
   let afterEmptyLine = false;
   let endOfCodeInList: RegExp | undefined;
-  let code: { indent: string; end: RegExp; lines: string[] } | undefined;
+  let code: { indent: string; end: RegExp; language: string; lines: string[] } | undefined;
 
   const closeMarkdown = () => {
     if (lines.length) blocks.push(blockOf(lines));
@@ -86,7 +98,7 @@ export function blocksOf(text: string): TextBlock[] {
     endOfCodeInList = undefined;
   };
   const closeCode = () => {
-    if (code) blocks.push({ kind: 'code', pieces: piecesOf(code.lines).map(piece => `${piece.join('\n')}\n`) });
+    if (code) blocks.push({ kind: 'code', language: code.language, pieces: piecesOf(code.lines).map(piece => `${piece.join('\n')}\n`) });
     code = undefined;
   };
 
@@ -111,10 +123,10 @@ export function blocksOf(text: string): TextBlock[] {
     if (afterEmptyLine && !goesOn) closeMarkdown();
     afterEmptyLine = false;
     const fence = FENCE.exec(line);
-    if (FOR_ALL.test(line) || (fence && lines.some(before => HTML.test(before)))) return [{ kind: 'markdown', text }];
+    if ((FOR_ALL.test(line) && !(targets && linkTargetsIn(line).size)) || (fence && lines.some(before => HTML.test(before)))) return [{ kind: 'markdown', text }];
     if (fence && !(hasList && fence[1])) {
       closeMarkdown();
-      code = { indent: fence[1], end: endOf(fence[2], ' {0,3}'), lines: [] };
+      code = { indent: fence[1], end: endOf(fence[2], ' {0,3}'), language: fence[3], lines: [] };
       continue;
     }
     hasList ||= LIST_ITEM.test(line);
@@ -125,5 +137,7 @@ export function blocksOf(text: string): TextBlock[] {
   if (code?.lines.at(-1) === '') code.lines.pop();
   closeCode();
   closeMarkdown();
-  return blocks;
+  if (!targets) return blocks;
+  const known = linkTargetsIn(targets);
+  return blocks.map(block => withTargets(block, known));
 }

@@ -158,6 +158,7 @@ export type TalkTarget =
 export interface TalkHandle {
   /** Shows this message at the top, for a moment with a colour. Loads it first when it is far away. */
   goTo(messageId: string): void;
+  goToBeginning(): void;
   goToEnd(): void;
 }
 
@@ -208,6 +209,7 @@ export interface ReadingColumnProps {
   onReadBefore: (messageId: string) => void;
   onReadAfter: (messageId: string) => void;
   onReadAround: (messageId: string) => void;
+  onReadFirst: () => void;
   onReadNewest: () => void;
   onReadHelper?: (chatId: string) => void;
   /** Another version of a message stands in another version of the chat. */

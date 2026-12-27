@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { waitsForPerson } from '@/shared/chat/chatNews';
 import { hasNoChatHere } from '@/shared/types/chatPage';
-import { chatsWhereSaid } from '../store';
+import { areChatsKnown, chatsWhereSaid } from '../store';
 import { useChatStore } from '../store/react';
 import { useStartOfToday } from '../store/timeWords';
 import { chatsOf, entriesOf, foldedEntries, GROUPS_THAT_FOLD, heldEntries, isSameList, type ListEntry } from './listEntries';
@@ -60,8 +60,17 @@ export function useShownChats(view: ListView, held: boolean, openedChat?: string
 
 export type ShownChats = ReturnType<typeof useShownChats>;
 
-/** How many chats wait for the person, whatever the list shows now. */
+/** Stays so while another list or a search is read. */
+export function useWereChatsKnown(): boolean {
+  const areKnown = useChatStore(areChatsKnown);
+  const [wereKnown, setWereKnown] = useState(areKnown);
+  if (areKnown && !wereKnown) setWereKnown(true);
+  return wereKnown;
+}
+
+/** How many chats wait for the person, whatever the list shows now. None until the server has said it the first time. */
 export function useChatsThatNeedYou(): number {
   const rows = useChatStore(state => state.rows);
-  return useMemo(() => [...rows.values()].filter(waitsForPerson).length, [rows]);
+  const wereKnown = useWereChatsKnown();
+  return useMemo(() => wereKnown ? [...rows.values()].filter(waitsForPerson).length : 0, [rows, wereKnown]);
 }

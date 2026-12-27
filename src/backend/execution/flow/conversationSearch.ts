@@ -1,3 +1,4 @@
+import uniq from 'lodash/uniq';
 import { getPersona } from '@/backend/services/enduringAgents';
 import { flowService } from '@/backend/services/flow';
 import { chatTimeOf, type ChatListQuery, type ChatSearchAnswer, type ConversationListItem, type FoundChat } from '@/shared/types/chatPage';
@@ -53,7 +54,7 @@ export function chatSearchOfUrl(params: URLSearchParams): ChatSearch {
   return {
     filter, words, limit,
     inTitle: places.includes('title'),
-    inText: places.includes('text') && filter.view !== 'deleted' && areLookedForInText(words),
+    inText: places.includes('text') && areLookedForInText(words),
     withoutTitles: without === 'title',
     eachHelper: helpers === 'own',
     ...(cursor === undefined ? {} : { after: cursorOf(cursor) }),
@@ -126,6 +127,17 @@ export async function searchChats(search: ChatSearch, personas: boolean, signal:
     ...(found.indexed === undefined ? {} : { indexed: found.indexed }),
     ...(unread.size > 0 ? { unread: [...unread].map(([id, title]) => ({ id, title })) } : {}),
   };
+}
+
+/** Every chat the page shows for a query: those of the list, and behind them those in which somebody said the words. */
+export async function idsOfList(query: ChatListQuery, personas: boolean, signal: AbortSignal): Promise<string[]> {
+  const { q = '', ...filter } = query;
+  const words = searchWords(q);
+  const { rows } = await chatsInList(query, personas);
+  const { hits } = await searchChats({
+    filter, words, inTitle: true, inText: areLookedForInText(words), withoutTitles: true, eachHelper: false, limit: Infinity,
+  }, personas, signal);
+  return uniq([...rows.map(row => row.id), ...hits.map(({ chat }) => chat.id)]);
 }
 
 /** Of these chats the ones in which somebody said exactly this. The answer waits until all of them were read. */

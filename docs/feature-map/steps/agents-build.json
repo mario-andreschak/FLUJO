@@ -33,7 +33,7 @@
   { "do": "click", "role": "link", "name": "Letter writer" },
   { "do": "click", "role": "button", "name": "More for Letter writer" },
   { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
-  { "do": "expect-text", "text": "Deleted." },
+  { "do": "expect-text", "text": "” deleted" },
   { "do": "expect-no-text", "text": "Write a short answer." },
   { "do": "click", "role": "button", "name": "Undo", "exact": true },
   { "do": "wait-for", "role": "link", "name": "Letter writer" }

@@ -69,7 +69,6 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const scroll = useRef<TalkScroll>(undefined);
-  const edge = useTalkKeys(content);
   const keysId = useId();
 
   const [keepTurns] = useState(createTurnKeeper);
@@ -96,7 +95,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const [lastSeen, setLastSeen] = useState(lastVisit?.messageId);
   const told = useRef<{ place?: ReadingPlace; seen?: string }>({ place: firstPlace, seen: lastVisit?.messageId });
 
-  const latest = useLatest({ props, turns, hasEnd, order: () => [...orderOf(turns).keys(), ...(open ? [open.id] : [])] });
+  const latest = useLatest({ props, turns, hasBegin: pages[0]?.before === undefined, hasEnd, order: () => [...orderOf(turns).keys(), ...(open ? [open.id] : [])] });
   const tellNow = useCallback(() => {
     if (!scroll.current) return;
     const { props: { onPlace, onSeen }, order } = latest.current;
@@ -126,6 +125,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
       current.onLetGo(far);
     };
     const created = createTalkScroll(scroller.current!, content.current!, {
+      hasBegin: () => latest.current.hasBegin,
       hasEnd: () => latest.current.hasEnd,
       onFollowing: setFollowing,
       onMoved() {
@@ -153,11 +153,16 @@ export function ReadingColumn(props: ReadingColumnProps) {
     scroll.current?.goTo({ messageId, offset }, isShown);
     unfoldWished();
   }, [latest, unfoldWished]);
+  const goToBeginning = useCallback(() => {
+    if (!latest.current.hasBegin) latest.current.props.onReadFirst();
+    scroll.current?.goToBeginning();
+  }, [latest]);
   const goToEnd = useCallback(() => {
     if (!latest.current.hasEnd) latest.current.props.onReadNewest();
     scroll.current?.goToEnd();
   }, [latest]);
-  useImperativeHandle(ref, () => ({ goTo: messageId => goTo(messageId, ROOM_ABOVE, true), goToEnd }), [goTo, goToEnd]);
+  const edge = useTalkKeys(content, { Home: goToBeginning, End: goToEnd });
+  useImperativeHandle(ref, () => ({ goTo: messageId => goTo(messageId, ROOM_ABOVE, true), goToBeginning, goToEnd }), [goTo, goToBeginning, goToEnd]);
 
   const [cameBack] = useState(isCatchingUp);
   const [asksAtFirst] = useState(isWaiting);
@@ -207,7 +212,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
       <div className={styles.column}>
         <span id={keysId} hidden>{t('chat.talk.keys')}</span>
         {turns.length > 0 && <span {...edge.before} />}
-        <div ref={scroller} className={styles.scroller} tabIndex={-1} data-testid="talk-scroller" data-pictures>
+        <div ref={scroller} className={styles.scroller} tabIndex={-1} data-testid="talk-scroller" data-pictures onKeyDown={edge.onEdgeKey}>
           <div
             ref={content}
             className={styles.content}

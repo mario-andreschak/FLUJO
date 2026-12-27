@@ -141,7 +141,7 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     if (core.openedChat() === chatId && onFollow()) caughtUp(chatId, 0);
   };
 
-  const readPage = (chatId: string, query: { before?: string; after?: string; around?: string }) => {
+  const readPage = (chatId: string, query: { before?: string; after?: string; around?: string; from?: number }) => {
     const name = JSON.stringify([chatId, query]);
     const underWay = pageRequests.get(name);
     if (underWay) return underWay;
@@ -249,6 +249,7 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     },
     readBefore: (chatId: string, messageId: string) => readPage(chatId, { before: messageId }),
     readAfter: (chatId: string, messageId: string) => readPage(chatId, { after: messageId }),
+    readFirst: (chatId: string) => readPage(chatId, { from: 0 }),
     readNewest: (chatId: string) => readPage(chatId, {}),
     async readAround(chatId: string, messageId: string) {
       const content = server.content(chatId);

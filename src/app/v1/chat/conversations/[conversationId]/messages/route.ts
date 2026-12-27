@@ -24,6 +24,11 @@ function pageQuery(request: NextRequest): ConversationMessagePageQuery | undefin
     const value = request.nextUrl.searchParams.get(key);
     if (value !== null) query[key] = value;
   }
+  const from = request.nextUrl.searchParams.get('from');
+  if (from !== null) {
+    if (!/^\d+$/.test(from)) return undefined;
+    query.from = Number(from);
+  }
   const anchors = [query.before, query.after, query.around].filter(value => value !== undefined);
   return anchors.length <= 1 && anchors.every(Boolean) ? query : undefined;
 }

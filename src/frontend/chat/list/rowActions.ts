@@ -19,7 +19,9 @@ export function actionsFor(rows: readonly ConversationListItem[]): ReadonlySet<R
   const putAway = rows.every(isNewFailure) ? ['put-away'] as const : [];
   if (!rows.length) return new Set();
   if (!mayNow('edit') || rows.some(row => hasNoChatHere(row.id))) return new Set(putAway);
-  if (rows.some(row => row.deletedAt !== undefined)) return new Set(['restore', 'delete']);
+  if (rows.some(row => row.deletedAt !== undefined)) {
+    return new Set(rows.every(row => row.onlyOwnersDelete) ? ['restore'] : ['restore', 'delete']);
+  }
   const single = rows.length === 1;
   const stop = single && ['working', 'needs-you', 'paused'].includes(chatStateOf(rows[0])) ? ['stop'] as const : [];
   if (rows.some(row => row.parentConversationId)) return new Set(stop);

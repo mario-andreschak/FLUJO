@@ -4,7 +4,7 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
+import { deletedChatsMoved, deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { conversationStateFile, portableConversation, readSavedConversation } from '@/backend/execution/flow/conversationFiles';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
@@ -133,6 +133,7 @@ it('leaves alone what is saved while it works on a chat', async () => {
 it('never brings a deleted chat back that is erased for good right then', async () => {
   await oldChat('erased', {});
   await deleteConversations(['erased'], 'with-owner-rules', 'helpers-too');
+  await deletedChatsMoved();
   const { deletedAt } = (await deletedConversations()).get('erased')!;
   const record = path.join(getWorkspaceDataDir(), 'db', 'conversation-trash', `${deletedAt}-erased`);
   const file = path.join(record, 'conversations', 'erased.json');
@@ -150,6 +151,7 @@ it('tidies deleted chats too, and a backup never needs to wait for it', async ()
   expect(await portableConversation('kept', { ...saved }, async () => undefined)).not.toHaveProperty('responsesSessions');
 
   await deleteConversations(['deleted'], 'with-owner-rules', 'helpers-too');
+  await deletedChatsMoved();
   const { deletedAt } = (await deletedConversations()).get('deleted')!;
   const file = path.join(getWorkspaceDataDir(), 'db', 'conversation-trash', `${deletedAt}-deleted`, 'conversations', 'deleted.json');
   await fs.writeFile(file, JSON.stringify({ ...JSON.parse(await fs.readFile(file, 'utf8')), responsesSessions: old }));

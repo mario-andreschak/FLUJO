@@ -3,7 +3,12 @@ import { useId, useLayoutEffect, useSyncExternalStore, type ReactNode } from 're
 export interface UndoToastItem {
   id: string;
   message: ReactNode;
-  onUndo: (id: string) => void;
+  /** What takes longer answers once it is over: `false` when something did not come back. */
+  onUndo: (id: string) => void | Promise<boolean | void>;
+  /** Its time begins once this is over. */
+  isUnderWay?: boolean;
+  /** Undo was chosen, and goes on. */
+  isComingBack?: boolean;
 }
 
 export interface UndoToastProps {
@@ -61,4 +66,5 @@ export function useOffers({ items, onDismiss, endsByItself = false }: UndoToastP
 
 export const useUndoPile = () => useSyncExternalStore(watch, () => pile, () => nothing);
 
-export const newestOffer = () => pile.at(-1);
+/** What Undo is about now. */
+export const newestOffer = () => pile.findLast(({ isComingBack }) => !isComingBack);

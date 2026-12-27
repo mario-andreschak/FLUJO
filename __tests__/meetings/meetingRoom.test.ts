@@ -235,7 +235,7 @@ describe('the chat of a meeting', () => {
     await send(chat, 'first', 'Think for a while', { setup: setupWith(plan(['Ada', 'Ben'])) });
     await waitUntil(() => turns.length === 2);
     expect([...(await deleteConversations([chat], 'with-owner-rules', 'helpers-too')).deleted]).toEqual([chat]);
-    expect((await getMeeting(chat))!.status).toBe('cancelled');
+    await waitUntil(async () => (await getMeeting(chat))!.status === 'cancelled');
     await bringToRoom(chat);
     expect((await deletedConversations()).has(chat)).toBe(true);
     expect((await chatsInList({}, true)).rows.map(({ id }) => id)).not.toContain(chat);

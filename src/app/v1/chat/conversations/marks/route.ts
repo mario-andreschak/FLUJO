@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { matterViewer } from '@/app/api/needs-you/_viewer';
-import { areConversationIds } from '@/backend/execution/flow/conversationList';
+import { isConversationId } from '@/backend/execution/flow/conversationList';
 import { changeConversationMarks, isChatMarks } from '@/backend/execution/flow/conversationMarks';
 import { mayEditHere } from '@/backend/services/accounts/workspaceAdminStep';
 import { countSeenThere } from '@/backend/services/fleet/askForMatters';
@@ -32,13 +32,15 @@ async function PATCH_handler(request: NextRequest) {
   if (notLocal) return notLocal;
   const json = await readJsonBody(request);
   if (!json.ok) return json.response;
-  const { updates, legacyPinnedIds = [], olderFailures } = json.value as {
+  const { updates: asked, legacyPinnedIds: pinned = [], olderFailures } = json.value as {
     updates?: Array<{ id: string; marks: ChatMarks }>; legacyPinnedIds?: string[]; olderFailures?: boolean;
   };
-  if (!Array.isArray(updates) || !updates.every(update => areConversationIds([update?.id]) || isOnMachine(update?.id))
-    || !updates.every(update => isChatMarks(update.marks)) || !areConversationIds(legacyPinnedIds)) {
+  if (!Array.isArray(asked) || !asked.every(update => isChatMarks(update?.marks)) || !Array.isArray(pinned)) {
     return NextResponse.json({ error: 'Invalid chat marks.' }, { status: 400 });
   }
+  const updates = asked.filter(({ id }) => isConversationId(id) || isOnMachine(id));
+  if (asked.length && !updates.length) return NextResponse.json({ error: 'These are not chats.' }, { status: 400 });
+  const legacyPinnedIds = pinned.filter(isConversationId);
   const seen = new Map(updates.flatMap(({ id, marks: { seenAt } }) => (seenAt ? [[id, seenAt]] : [])));
   if (await mayEditHere()) {
     void noteChatsSeen(seen).catch(error => log.warn('Could not note that the person has seen what agents want to remember', error));
