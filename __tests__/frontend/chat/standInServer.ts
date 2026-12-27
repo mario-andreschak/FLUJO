@@ -560,6 +560,7 @@ export class StandInServer {
   // The routes.
 
   list({ cursor, limit = 60, ...query }: Parameters<ChatPageApi['list']>[0]) {
+    if (query.q === '') throw new StandInApiError('The filter "q" is not known or its value does not fit.', 400);
     const all = [...this.rows.values()].filter(row => isInChatList(row, query)).sort(compareChats);
     const last = cursor === undefined ? undefined : JSON.parse(cursor) as ConversationListItem;
     const needsYou = last ? [] : all.filter(row => chatGroupOf(row) === 'needs-you');

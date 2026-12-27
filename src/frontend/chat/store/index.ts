@@ -296,7 +296,7 @@ export function createChatStore(
       return found.sort((left, right) => chatTimeOf(right) - chatTimeOf(left));
     },
     async findChats(q: string): Promise<ConversationListItem[]> {
-      const { groups, rows } = await api.list({ q });
+      const { groups, rows } = await api.list(q ? { q } : {});
       return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows];
     },
     /** The newest messages of a chat and its run, for a part that shows more of them than the talk keeps. */

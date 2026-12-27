@@ -30,6 +30,14 @@ describe('names and commands', () => {
     await waitFor(() => expect(said(server)).toEqual(['Ask [@Sales report](/chat?conversation=other&workspace=default-workspace) `src/cart.ts`']));
   });
 
+  it('"@" alone already names the chats', async () => {
+    const server = openedChat();
+    server.addChat({ id: 'other', title: 'Sales report' });
+    await openBox({ server, chat: 'a' });
+    await user.type('@');
+    await option(/^Sales report ?Chat$/);
+  });
+
   it('an app named in a chat with an AI is there for it', async () => {
     const server = openedChat();
     await openBox({ server, chat: 'a' });
