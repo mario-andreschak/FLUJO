@@ -105,7 +105,7 @@ jest.mock('@/utils/storage/backend', () => ({
   loadCollectionItem: jest.fn(async (collection: string, id: string) => stored[`${collection}/${id}`]),
 }));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({
-  openWholeConversationIndex: async () => ({ get: () => undefined, helpersOf: () => [], ids: () => [] }),
+  openConversationIndex: async () => ({ get: () => undefined, helpersOf: () => [], ids: () => [] }),
   touchConversationsInIndex: () => 1,
   chatVersionsOf: (id: string) => [id],
 }));

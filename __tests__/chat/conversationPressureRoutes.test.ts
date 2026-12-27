@@ -15,7 +15,7 @@ jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMess
 jest.mock('@/backend/execution/flow/conversationLog', () => ({ repairDanglingToolCalls: jest.fn(), appendRawForState: jest.fn() }));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({}));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({
-  openWholeConversationIndex: async () => ({ get: () => undefined, helpersOf: () => [], ids: () => [] }),
+  openConversationIndex: async () => ({ get: () => undefined, helpersOf: () => [], ids: () => [] }),
 }));
 jest.mock('@/backend/execution/flow/conversationTrash', () => ({ putConversationsInTrash: jest.fn(), undoFailedDeletion: async (id: string) => unmarkConversationDeleted(id) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: {} }));
