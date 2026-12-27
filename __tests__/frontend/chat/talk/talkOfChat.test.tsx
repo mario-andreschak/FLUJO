@@ -81,6 +81,27 @@ const work = (steps: number) => [
 const newSince = () => screen.queryByText('New since your last visit');
 
 describe('the talk of a chat', () => {
+  it('keeps its place when a message is sent before the chat finishes loading', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a', messages: [asks('1'), answers('2')] });
+    const page = await openWindow(server, { chat: 'a', prepare: network => { network.held = []; } });
+    act(() => page.store.send('a', { text: 'Sent while loading', when: 'now' }));
+    await act(() => settle());
+    render(
+      <I18nProvider>
+        <ChatStoreProvider create={() => page.store}><TalkOfChat chatId="a" openedAt={0} onAction={() => {}} /></ChatStoreProvider>
+      </I18nProvider>,
+    );
+    const scroller = screen.getByTestId('talk-scroller');
+    act(() => { scroller.scrollTop = 40; });
+
+    page.network.release();
+    await act(() => settle(1000));
+
+    expect(screen.getByTestId('talk-scroller')).toBe(scroller);
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+  });
+
   it('shows the question and the answer of 10,000 steps at once and reads no page of the folded work', async () => {
     const { page, held } = await openTalk([...work(10_000), answers('20002', 'All done')]);
     expect(screen.getByText('Go through all of it')).toBeTruthy();
