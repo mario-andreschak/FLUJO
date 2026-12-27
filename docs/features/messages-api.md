@@ -56,4 +56,4 @@ Direct models and policies need **Other programs may use your AI models directly
 - **Ignored fields.** `stop_sequences`, `top_k`, `cache_control`, `context_management`, `output_config`, `service_tier` and beta headers are accepted and ignored. Claude Code may warn that it does not recognise the model name; the warning is harmless.
 - An image or video model cannot use tools: a request that offers tools to one is refused with `invalid_request_error` and a message that says to use a chat model. A flow step with such a model is offered no tools, and its answer says so when the step had some.
 
-Errors use the Anthropic shape, `{ "type": "error", "error": { "type", "message" } }`, with `invalid_request_error`, `authentication_error`, `permission_error`, `not_found_error`, `rate_limit_error`, `overloaded_error` or `api_error`.
+Errors use the Anthropic shape, `{ "type": "error", "error": { "type", "message" } }`, with `invalid_request_error`, `authentication_error`, `permission_error`, `not_found_error`, `rate_limit_error`, `overloaded_error` or `api_error`. This also applies when sign-in, permission, workspace selection or locked encryption refuses the request.

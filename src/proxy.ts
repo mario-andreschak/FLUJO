@@ -13,7 +13,7 @@ import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { checkFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { isFleetProtocolPath } from '@/backend/services/fleet/wire';
-import { compatibilityMethodError } from '@/app/v1/_errors';
+import { compatibilityErrorResponse, compatibilityMethodError } from '@/app/v1/_errors';
 
 /**
  * Fail-closed localhost / DNS-rebinding origin guard for `/api/*` and `/v1/*`
@@ -51,7 +51,7 @@ import { compatibilityMethodError } from '@/app/v1/_errors';
  * confusing browser errors; the actual (non-OPTIONS) method is still blocked for
  * non-local callers, and CORS headers are tightened in `next.config.mjs`.
  */
-export async function proxy(request: NextRequest): Promise<NextResponse> {
+async function guardedRequest(request: NextRequest): Promise<NextResponse> {
   const workload = await resolveBundledFlujoWorkloadRequest(request);
   if (workload.kind === 'denied') return new NextResponse(workload.response.body, {
     status: workload.response.status, headers: workload.response.headers,
@@ -177,6 +177,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
 
   return NextResponse.next();
+}
+
+export async function proxy(request: NextRequest): Promise<Response> {
+  return compatibilityErrorResponse(request, await guardedRequest(request));
 }
 
 /** Scope the proxy to the `/api` and `/v1` surfaces (see matcher-scope note

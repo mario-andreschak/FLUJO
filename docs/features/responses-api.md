@@ -58,4 +58,4 @@ Only the machine that asked may continue or cancel such a response.
 
 A request with `metadata.fleetAskId` goes on when its line breaks, and is kept under that number as long as its chat. The same number again begins nothing new: it streams everything the run did for this request and listens on. A number that machine does not know, sent without `input`, is refused with `404 fleet_ask_not_known`. `POST /v1/responses/{number}/cancel` stops the run.
 
-Errors use the OpenAI shape, `{ "error": { "message", "type", "code", "param" } }`.
+Errors use the OpenAI shape, `{ "error": { "message", "type", "code", "param" } }`. This also applies when sign-in, permission, workspace selection or locked encryption refuses the request.
