@@ -38,6 +38,15 @@ describe('names and commands', () => {
     await option(/^Sales report ?Chat$/);
   });
 
+  it('does not move Start when the list already fits in the window', async () => {
+    const scroll = jest.mocked(Element.prototype.scrollIntoView);
+    scroll.mockClear();
+    await openBox({ server: openedChat(), chat: 'a' });
+    await user.type('@');
+    await option(/^Sales agent/);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it('an app named in a chat with an AI is there for it', async () => {
     const server = openedChat();
     await openBox({ server, chat: 'a' });
@@ -51,7 +60,7 @@ describe('names and commands', () => {
     const server = openedChat({ apps: [{ server: 'calendar', tools: ['list_events'] }] });
     await openBox({ server, chat: 'a' });
     await user.type('Use @event');
-    await user.click(await option(/^add_event ?Tool · calendar · Writes a meeting/));
+    await user.click(await option(/^add_event ?Tool · calendar$/));
     await waitFor(() => expect(server.talk('a').setup.apps).toEqual([{ server: 'calendar', tools: ['list_events', 'add_event'] }]));
     await user.type('with @holi');
     await user.click(await option(/^Team holidays/));
@@ -85,13 +94,20 @@ describe('names and commands', () => {
       'checkout list.txtc:/work/shopping/checkout list.txt',
       'Checkout is slowChat',
       'A fast checkoutChat',
-      'payTool · calendar · Pays at the checkout',
+      'payTool · calendar',
     ]));
     await user.press('Enter');
     expect(messageField()).toHaveValue('Explain @checkout.ts ');
     await user.press('Enter');
     await waitFor(() => expect(said(server)).toEqual(['Explain `src/checkout.ts`']));
     expect(server.talk('a').setup.apps).toEqual([]);
+  });
+
+  it('shows only a file name when a chat has no folder', async () => {
+    answerRequests([], { parts: [{ kind: 'resource', id: 'file:///C:/Users/Moe/AppData/Local/FLUJO/data/draft.md', name: 'draft.md' }] });
+    await openBox({ server: openedChat(), chat: 'a' });
+    await user.type('@draft');
+    expect((await option(/draft\.md/)).textContent).toBe('draft.md');
   });
 
   it('a saved variable is named without its value', async () => {
