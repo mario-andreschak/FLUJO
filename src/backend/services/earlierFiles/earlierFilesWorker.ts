@@ -13,10 +13,10 @@ const log = createLogger('backend/services/earlierFiles/earlierFilesWorker');
 
 /** Which calls of tools a question is about. */
 export type Selection =
-  /** A chat with its helpers, or one helper. */
-  | { chat: string; since?: number; until?: number }
+  /** A chat with its helpers, or one helper. `versions`: all versions of the chat that count, this one too. */
+  | { chat: string; versions?: readonly string[]; since?: number; until?: number }
   /** Certain calls, and with `chat` only those of this chat. */
-  | { calls: number[]; chat?: string }
+  | { calls: number[]; chat?: string; versions?: readonly string[] }
   /** What linked machines changed in a folder, from this call on. */
   | { machine: true; folder: string; from: number }
   /** Calls that belong to no chat: programs outside FLUJO made them. */

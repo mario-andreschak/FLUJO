@@ -26,13 +26,13 @@ async function POST_handler(request: NextRequest, context: FilesOfChatParams) {
   if (locked) return locked;
   const asked = await chatOfFiles(request, context);
   if ('refused' in asked) return asked.refused;
-  const { chat } = asked;
+  const { chat, versions } = asked;
   const { paths, calls } = await readJsonBodyOr(request, {}) as { paths?: string[]; calls?: number[] };
   const isGiven = [paths === undefined || isList(paths, 'string'), calls === undefined || isList(calls, 'number'), Boolean(paths ?? calls)];
   if (isGiven.includes(false)) {
     return NextResponse.json({ error: 'paths, calls or both name what is brought back' }, { status: 400 });
   }
-  return NextResponse.json(await bringBackFiles({ chat, ...(calls ? { calls } : {}) }, { chat, paths }));
+  return NextResponse.json(await bringBackFiles({ chat, versions, ...(calls ? { calls } : {}) }, { chat, paths }));
 }
 
 export const GET = withWorkspaceRoute(GET_handler);
