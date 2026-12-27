@@ -54,12 +54,12 @@ export async function readTalkPage(chat: string, query: ConversationMessagePageQ
 
 /** The chat for this caller, or why there is none. */
 async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
-  let chats = await openChats(personas);
+  let chats = await openChats(personas, chat);
   if (!chats.get(chat) && !chats.isHidden(chat)) {
     await refreshConversationInIndex(chat);
     const { bringToRoom } = await import('@/backend/execution/meeting/room/meetingRoom');
     await bringToRoom(chat);
-    chats = await openChats(personas);
+    chats = await openChats(personas, chat);
   }
   if (chats.get(chat)) return chats;
   if (!chats.isHidden(chat) && (await deletedConversations()).has(chat)) throw new ChatRequestError(410, 'This chat was deleted.', 'chat-gone');
@@ -125,7 +125,7 @@ export async function readChatSnapshot(
       if (!page) throw new ChatRequestError(404, 'There is no such chat.', 'chat-gone');
       const setup = await setupOfChat(chat, page.state as SharedState);
       noteSetup(chat, setup);
-      const matters = await followMatters({ personas, machines: false });
+      const matters = await followMatters({ personas, machines: false }, chat);
       const marks = await loadConversationMarks();
       const seen = await lastSeen(chat, page.state, rowMaker(await visibleChats(chat, personas), marks)(chat), signedInPerson(marks));
       const chats = await visibleChats(chat, personas);

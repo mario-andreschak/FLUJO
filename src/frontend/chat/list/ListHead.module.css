@@ -127,6 +127,14 @@
   overflow-wrap: anywhere;
 }
 
+.stillReading {
+  margin: 0;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--font-small);
+}
+
 .problems {
   flex: none;
   max-height: 40%;

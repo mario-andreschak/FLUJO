@@ -14,7 +14,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { DamagedFileError, loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { workspaceCacheKey } from '@/utils/workspace';
-import { listConversationSummaries } from '../conversationIndex';
+import { knownConversationSummaries, listConversationSummaries } from '../conversationIndex';
 import type { SharedState } from '../types';
 
 const log = createLogger('backend/execution/flow/chatSetup/lastChoices');
@@ -46,8 +46,11 @@ const host = globalThis as typeof globalThis & { __flujoFirstLookAtChoices?: Map
 const firstLooks = host.__flujoFirstLookAtChoices ??= new Map();
 const thisWorkspace = () => workspaceCacheKey('last-choices');
 
+/** Mostly one of the newest chats says so, and nobody waits until all are read. */
+const areThereChats = async () => (await knownConversationSummaries()).some(isAPersonsChat) || (await listConversationSummaries()).some(isAPersonsChat);
+
 async function begin(): Promise<Stored> {
-  const found = firstLooks.get(thisWorkspace()) ?? { ...nothingKnown(), hadChats: (await listConversationSummaries()).some(isAPersonsChat) };
+  const found = firstLooks.get(thisWorkspace()) ?? { ...nothingKnown(), hadChats: await areThereChats() };
   firstLooks.set(thisWorkspace(), found);
   return found;
 }
