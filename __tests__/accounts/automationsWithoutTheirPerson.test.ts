@@ -12,6 +12,7 @@ import { deleteFlowAndMoveUses } from '@/backend/services/flow/flowDeletion';
 import { followMatters, listOpenMatters } from '@/backend/services/pendingInputs/matterNews';
 import { answerMatter } from '@/backend/services/pendingInputs/openMatters';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import { matterOfMissing } from '@/shared/types/chatPage';
 import { passwordHash } from './fixtures';
@@ -107,4 +108,14 @@ it('undoing "Choose another" gives an automation back to its person only when it
   expect(await as(anna, () => answerMatter(matterId, { action: 'put-back' }, false))).toMatchObject({ input: { outcome: 'answered' } });
   expect(await personOf(untouched)).toEqual({ flowId: 'report', prompt: 'Go', startedBy: ben });
   expect(await personOf(changed)).toEqual({ flowId: 'report', prompt: 'Something else', startedBy: anna });
+});
+
+it('an automation somebody else deletes and brings back is still its person\'s', async () => {
+  await mutateAccounts(() => team('member'));
+  const id = await as(ben, () => automation('Morning'));
+  await as(anna, async () => {
+    const { undoId } = await getSchedulerService().delete(id);
+    await restoreDeletedEntity(undoId!);
+  });
+  expect(await getSchedulerService().get(id)).toMatchObject({ name: 'Morning', startedBy: ben });
 });
