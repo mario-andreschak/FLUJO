@@ -28,6 +28,7 @@ import { publishConversation, publishConversationBatch, flushConversationPublica
   fenceConversationPublication, conversationPublicationIsFenced, ConversationPublicationError } from './conversationPublication';
 import { withConversationLogWriter, withConversationPublicationIntent } from './conversationPublicationIO';
 import { traceSpan } from './turnTrace';
+import { shortTurn } from '@/utils/shortTurn';
 import { isStorageError } from '@/utils/durableSave';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { freezeFinishedMessages } from './conversationMessages';
@@ -662,6 +663,61 @@ async function startsAtLine(handle: Awaited<ReturnType<typeof fs.open>>, offset:
   return around.includes(0x0a);
 }
 
+/** The log of a chat, or undefined when it has none. */
+async function openLog(conversationId: string): Promise<Awaited<ReturnType<typeof fs.open>> | undefined> {
+  if (!SAFE_ID.test(conversationId)) return undefined;
+  try {
+    return await retryTransientFileOperation(
+      () => fs.open(logFilePath(conversationId), constants.O_RDONLY | constants.O_NONBLOCK), { label: 'chat-log-open' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+/**
+ * The events of a log, the newest first, for as long as somebody asks for more: what happened lately is found without
+ * reading what was before it. A rewrite that a crash cut short is left out.
+ */
+export async function* loggedBackwards(conversationId: string): AsyncGenerator<ExecutionEvent> {
+  const handle = await openLog(conversationId);
+  if (!handle) return;
+  try {
+    let end = (await handle.stat()).size;
+    let atOnce = 256 * 1024;
+    let endOfLine: Buffer = Buffer.alloc(0);
+    let wholeRewrite: string | undefined;
+    while (end > 0) {
+      const part = Buffer.alloc(Math.min(atOnce, end));
+      const start = end - part.length;
+      const { bytesRead } = await handle.read(part, 0, part.length, start);
+      if (bytesRead < part.length) throw new Error('Conversation history changed during reading. Retry the read.');
+      end = start;
+      const bytes = Buffer.concat([part, endOfLine]);
+      const firstLine = start === 0 ? 0 : bytes.indexOf(0x0a) + 1;
+      if (!firstLine && start > 0) {
+        endOfLine = bytes;
+        atOnce *= 2;
+        continue;
+      }
+      endOfLine = bytes.subarray(0, Math.max(0, firstLine - 1));
+      for (const line of bytes.toString('utf8', firstLine).split('\n').reverse()) {
+        const event = eventOf(line);
+        if (!event) continue;
+        if (event.rewrite?.left === 0) wholeRewrite = event.rewrite.id;
+        if (event.rewrite && event.rewrite.id !== wholeRewrite) continue;
+        await shortTurn();
+        yield event;
+      }
+    }
+  } finally { await handle.close(); }
+}
+
+function eventOf(line: string): ExecutionEvent | undefined {
+  if (!line.trim()) return undefined;
+  try { return JSON.parse(line) as ExecutionEvent ?? undefined; } catch { return undefined; }
+}
+
 /**
  * Reads the log after `covered`, one event at a time, or all of it when the log has no line there.
  * A rewrite of the transcript that a crash cut short is left out: the chat is what it was before.
@@ -675,15 +731,11 @@ export async function foldConversationLog<T = LogPosition | undefined>(
   accept: (event: ExecutionEvent) => void,
   consume: (end: LogPosition | undefined) => Promise<T> = async end => end as T,
 ): Promise<T> {
-  if (!SAFE_ID.test(conversationId)) return consume(undefined);
-  let handle: Awaited<ReturnType<typeof fs.open>>;
-  try {
-    handle = await retryTransientFileOperation(
-      () => fs.open(logFilePath(conversationId), constants.O_RDONLY | constants.O_NONBLOCK), { label: 'chat-log-open' });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.error(`Error reading conversation log ${conversationId}:`, error);
-    return consume(undefined);
-  }
+  const handle = await openLog(conversationId).catch(error => {
+    log.error(`Error reading conversation log ${conversationId}:`, error);
+    return undefined;
+  });
+  if (!handle) return consume(undefined);
   let consuming = false;
   try {
     const stat = await handle.stat();

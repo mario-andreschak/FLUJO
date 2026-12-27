@@ -1,4 +1,5 @@
 /** However long a chat is, a message in it costs the same work (#2119). The work is counted, so a slow computer changes nothing. */
+import { randomUUID } from 'node:crypto';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
@@ -12,9 +13,10 @@ afterAll(() => flujo.close());
 
 const earlier = /^earlier-\d+$/;
 
-/** The earlier messages whose text somebody looks at, in the chats FLUJO loads from now on. */
+/** The earlier messages whose text somebody looks at, in the chats FLUJO loads from now on, and those it reads in a log. */
 function watchMessages() {
   const read = new Set<string>();
+  const readInLog = new Set<string>();
   const parse = JSON.parse;
   const watched = (message: FlujoChatMessage): FlujoChatMessage => {
     const { content } = message;
@@ -24,9 +26,10 @@ function watchMessages() {
     const value = parse(...given);
     const messages: unknown = Array.isArray(value) ? value : value?.messages;
     if (Array.isArray(messages)) for (const message of messages) if (earlier.test(message?.id)) watched(message);
+    if (earlier.test(value?.message?.id)) readInLog.add(value.message.id);
     return value;
   });
-  return { read, stop: () => spy.mockRestore() };
+  return { read, readInLog, stop: () => spy.mockRestore() };
 }
 
 async function send(chat: string, clientId: string): Promise<void> {
@@ -47,10 +50,12 @@ async function addMessages(chat: string, count: number): Promise<void> {
   await persistConversationState(`conversations/${chat}` as StorageKey, state);
 }
 
-async function messagesReadForOne(chat: string, earlierMessages: number): Promise<number> {
+const wordsIn = async (chat: string) => (await flujo.api().openChat(chat, {})).messages.map(({ content }) => content);
+
+async function workIn(chat: string, earlierMessages: number) {
   await send(chat, 'first');
   await addMessages(chat, earlierMessages);
-  const { read, stop } = watchMessages();
+  const { read, readInLog, stop } = watchMessages();
   try {
     await flujo.restart();
     await send(chat, 'second');
@@ -59,17 +64,34 @@ async function messagesReadForOne(chat: string, earlierMessages: number): Promis
     await send(chat, 'third');
     expect(flujo.ai.told).toHaveLength(asked + 1);
     expect(flujo.ai.told.at(-1)).toContain(`third of ${chat}`);
-    return read.size;
+    const forOneMessage = read.size;
+
+    readInLog.clear();
+    const { loadConversationState } = flujo.part<typeof import('@/backend/execution/flow/loadConversationState')>('backend/execution/flow/loadConversationState');
+    const said = await wordsIn(chat);
+    const { id } = (await loadConversationState(chat))!.messages.findLast(({ role }) => role === 'user')!;
+    const { previewId } = await flujo.api().previewGoBack(chat, id);
+    const operationId = randomUUID();
+    await flujo.api().goBack(chat, id, previewId, 'chat-only', operationId);
+    const savedForGoingBack = JSON.stringify((await loadConversationState(chat))!.revertOperations![operationId]).length;
+    expect((await wordsIn(chat)).at(-1)).toBe(said.at(-3));
+    await flujo.api().undoGoBack(chat, operationId);
+    expect(await wordsIn(chat)).toEqual(said);
+    return { forOneMessage, forGoingBack: readInLog.size, savedForGoingBack };
   } finally {
     stop();
   }
 }
 
-it('reads as many messages for a new one in a long chat as in a much longer one', async () => {
-  const inLong = await messagesReadForOne('long', 1_000);
-  expect(inLong).toBeGreaterThan(0);
-  expect(inLong).toBeLessThan(500);
-  expect(await messagesReadForOne('much-longer', 8_000)).toBe(inLong);
+it('does as much for a new message, and to go back and forth, in a long chat as in a much longer one', async () => {
+  const inLong = await workIn('long', 1_000);
+  expect(inLong.forOneMessage).toBeGreaterThan(0);
+  expect(inLong.forOneMessage).toBeLessThan(500);
+  expect(inLong.forGoingBack).toBeLessThan(500);
+  expect(inLong.savedForGoingBack).toBeLessThan(500);
+  const inMuchLonger = await workIn('much-longer', 8_000);
+  expect(inMuchLonger).toEqual({ ...inLong, savedForGoingBack: expect.any(Number) });
+  expect(inMuchLonger.savedForGoingBack).toBeLessThan(500);
 });
 
 it('is ready for the next message as soon as somebody opens it', async () => {
