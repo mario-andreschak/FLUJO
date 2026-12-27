@@ -3,7 +3,6 @@
 import { useMemo, type ReactNode } from 'react';
 import isEqual from 'lodash/isEqual';
 import uniqBy from 'lodash/uniqBy';
-import { Typography } from '@mui/material';
 import { ItemRow, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { CHATS_THAT_FAILED, CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
@@ -84,7 +83,7 @@ export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => voi
     () => newestOf({ asks, failed, work: everyWork.filter(({ id }) => !asks.some(({ chat }) => chat === id)) }),
     [asks, failed, everyWork],
   );
-  const { cards, hasMore, why, isOneForAll, work, working } = useHeld(newest, {
+  const { cards, hasMore, why, isOneForAll, working } = useHeld(newest, {
     held: pointer.isHere || focus.isHere, hold: held, isSame: isEqual,
   });
   const rows = useChatStore(state => state.rows);
@@ -119,11 +118,6 @@ export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => voi
           onSelect={() => onOpenChat(row.id)}
         />
       ))}
-      {work.length > working.length && (
-        <Typography variant="body2" color="textSecondary" className={styles.note}>
-          {tp(working.length ? 'chat.start.moreWork' : 'chat.start.atWork', work.length - working.length)}
-        </Typography>
-      )}
     </section>
   );
 }

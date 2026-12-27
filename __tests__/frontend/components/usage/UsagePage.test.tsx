@@ -56,6 +56,15 @@ it('shows what is left of each plan, what was spent, a bar per day and a row per
   expect(Object.fromEntries(asked[0].searchParams)).toMatchObject({ view: 'usage', by: 'models', from: dayAfter(TODAY, -6), to: TODAY, sort: 'tokens' });
 });
 
+it('omits a number when every row has nothing to report', async () => {
+  const notReported = { ...tokens(0), unreportedCalls: 1 };
+  answers(() => usage({ daily, rows: [row('llama', { usage: notReported }), row('qwen', { usage: notReported })] }));
+  open();
+  await screen.findByRole('link', { name: 'llama' });
+  expect(screen.queryByRole('columnheader', { name: 'Tokens' })).not.toBeInTheDocument();
+  expect(screen.queryByText('not reported')).not.toBeInTheDocument();
+});
+
 it('has a column for the cost only where something has one, and says how high the highest bar is', async () => {
   answers(address => usage({ daily, rows: address.searchParams.get('by') === 'flows'
     ? [row('news', { usage: tokens(900), cost: { usd: 0.125, calls: 1 } }), row('mail', { usage: tokens(5) })]

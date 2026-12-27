@@ -3,7 +3,6 @@ import type { MessageRow } from '../schema';
 /** The page AI models. */
 export const aiModelsMessageRows = {
   'aiModels.title': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],
-  'aiModels.lead': ['Your chats and agents use these.', 'Los usan tus chats y agentes.', 'Deine Chats und Agenten benutzen sie.', 'Vos chats et agents les utilisent.', 'Li usano le tue chat e i tuoi agenti.', 'Seus chats e agentes usam estes.', '你的聊天和智能体会使用这些模型。'],
   'aiModels.empty': [
     'No AI is connected yet.', 'Aún no hay ninguna IA conectada.', 'Noch ist keine KI verbunden.', 'Aucune IA n’est encore connectée.',
     'Nessuna IA è ancora collegata.', 'Nenhuma IA está conectada ainda.', '尚未连接任何 AI。',

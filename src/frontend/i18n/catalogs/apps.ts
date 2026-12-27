@@ -3,7 +3,6 @@ import type { MessageRow } from '../schema';
 /** The page Apps: its list and what one app can do. */
 export const appsMessageRows = {
   'apps.title': ['Apps', 'Apps', 'Apps', 'Apps', 'App', 'Apps', '应用'],
-  'apps.lead': ['What your agents work with: files, the browser, mail and more.', 'Con qué trabajan tus agentes: archivos, el navegador, el correo y más.', 'Womit deine Agenten arbeiten: Dateien, Browser, E-Mails und mehr.', 'Ce avec quoi vos agents travaillent : fichiers, navigateur, e-mails et plus.', 'Con che cosa lavorano i tuoi agenti: file, browser, posta e altro.', 'Com o que seus agentes trabalham: arquivos, navegador, e-mail e mais.', '你的智能体用来工作的东西：文件、浏览器、邮件等。'],
   'apps.shipped.filesystem': ['Files', 'Archivos', 'Dateien', 'Fichiers', 'File', 'Arquivos', '文件'],
   'apps.shipped.filesystem.about': ['Reads and writes files in the folders you allow.', 'Lee y escribe archivos en las carpetas que permites.', 'Liest und schreibt Dateien in den Ordnern, die du erlaubst.', 'Lit et écrit des fichiers dans les dossiers que vous autorisez.', 'Legge e scrive file nelle cartelle che consenti.', 'Lê e grava arquivos nas pastas que você permite.', '在你允许的文件夹中读取和写入文件。'],
   'apps.shipped.browser': ['Browser', 'Navegador', 'Browser', 'Navigateur', 'Browser', 'Navegador', '浏览器'],

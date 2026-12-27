@@ -86,7 +86,8 @@ function Rows({
   const table = useReturnTo(place.kept, !isReading);
   const names = useRowNames()(kind, shown);
   // A column that says nothing about any row only makes people look for what is missing.
-  const columns = wanted.filter(name => name !== 'cost' || shown.some(row => all.cost.text(row) !== nothing));
+  const emptyWords = new Set([nothing, t('usage.notReported')]);
+  const columns = wanted.filter(name => shown.some(row => !emptyWords.has(all[name].text(row))));
   const headOf = (field: StatisticsSortField | undefined, text: string) => {
     if (!field || !onSort) return text;
     const isSorted = sort?.field === field;

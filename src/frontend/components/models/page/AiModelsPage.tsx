@@ -114,6 +114,7 @@ export default function AiModelsPage() {
     if (hasNone && found.value?.length) void load();
   }, [hasNone, found.value, load]);
 
+  const allRunHere = models.length > 0 && models.every(model => connectionOf(model, models).kind === 'here');
   const sections = useMemo(() => {
     const wanted = search.trim().toLowerCase();
     const shown = wanted ? models.filter(model => [nameOfModel(model), model.name, connectionLine(connectionOf(model, models), { t })]
@@ -278,6 +279,7 @@ export default function AiModelsPage() {
                   ]}
                 />
                 {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('aiModels.nothingFound')}</Typography>}
+                {allRunHere && sections.length > 0 && <Typography data-models-common-fact color="textSecondary" sx={{ px: 2, py: 1 }}>{t('aiModels.line.here')}</Typography>}
                 <ModelList
                   key={view}
                   sections={sections}
@@ -288,6 +290,7 @@ export default function AiModelsPage() {
                   onFocused={onFocused}
                   chosen={chosen}
                   stateOf={stateOf}
+                  hideConnectionLine={allRunHere}
                   hrefOf={({ id }) => address.hrefOfModel(id)}
                   canMove={view === 'order' && !search.trim()}
                   onSelect={select}

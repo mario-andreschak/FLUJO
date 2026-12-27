@@ -15,7 +15,9 @@ const view = (address: URL) => address.searchParams.get('view');
 it('shows the overview: why something failed, and when FLUJO helped along', async () => {
   answers(() => aggregate({ summary: summary({ runs: 3, successes: 2, errors: 1, errorClasses: { rate_limit: 1 }, steering: { empty_reply_retry: 2 } }) }));
   open();
-  expect(within(await screen.findByRole('list', { name: 'The most important numbers' })).getByText('67%')).toBeInTheDocument();
+  const cards = within(await screen.findByRole('list', { name: 'The most important numbers' }));
+  expect(cards.getByText('67%')).toBeInTheDocument();
+  expect(cards.queryByRole('listitem', { name: 'Reused instead of read again' })).not.toBeInTheDocument();
   expect(within(screen.getByRole('table', { name: 'Why something failed' })).getByRole('row')).toHaveTextContent('Limit of the plan or key reached1');
   expect(within(screen.getByRole('table', { name: 'Times FLUJO helped along' })).getByRole('row')).toHaveTextContent('Asked again after an empty answer2');
 });

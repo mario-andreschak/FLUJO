@@ -27,6 +27,8 @@ export interface ModelListProps {
   /** Set while the person chooses several. */
   chosen?: ReadonlySet<string>;
   stateOf: (model: Model) => ModelState | undefined;
+  /** Every row shares the same connection, which is written above the list. */
+  hideConnectionLine?: boolean;
   hrefOf: (model: Model) => string;
   /** The list stands in the person's own order, so it can be changed here. */
   canMove: boolean;
@@ -36,7 +38,7 @@ export interface ModelListProps {
 }
 
 export default function ModelList({
-  sections, models, openId, answererId, focusId, onFocused, chosen, stateOf, hrefOf, canMove, onSelect, onRepair, onMove,
+  sections, models, openId, answererId, focusId, onFocused, chosen, stateOf, hideConnectionLine, hrefOf, canMove, onSelect, onRepair, onMove,
 }: ModelListProps) {
   const dragged = useRef<Model>(undefined);
   const list = useRef<HTMLDivElement>(null);
@@ -72,6 +74,7 @@ export default function ModelList({
               answersNewChats={model.id === answererId}
               connection={connectionOf(model, models)}
               state={state}
+              hideConnectionLine={hideConnectionLine}
               href={hrefOf(model)}
               isOpen={model.id === openId}
               isChosen={chosen?.has(model.id)}

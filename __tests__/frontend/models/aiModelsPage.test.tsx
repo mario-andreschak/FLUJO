@@ -54,7 +54,16 @@ it('says where one is before the AIs are read', async () => {
   renderPage(three());
   expect(screen.queryByText('Claude')).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 1, name: 'AI models' })).toBeInTheDocument();
+  expect(screen.queryByText('Your chats and agents use these.')).toBeNull();
   expect(await screen.findByRole('heading', { level: 2, name: 'Claude' })).toBeInTheDocument();
+});
+
+it('says once above the list when every AI runs here for free', async () => {
+  const local = (name: string) => model(name, { provider: 'ollama', baseUrl: 'http://localhost:11434/v1', ApiKey: 'ollama' });
+  renderPage([local('Llama'), local('Qwen')]);
+  await screen.findByRole('heading', { level: 2, name: 'Llama' });
+  expect(rows().filter(row => row.textContent?.includes('Runs on this computer, costs nothing'))).toHaveLength(0);
+  expect(screen.getByText('Runs on this computer, costs nothing', { selector: '[data-models-common-fact]' })).toBeInTheDocument();
 });
 
 it('shows one sentence and one button while there is no AI', async () => {

@@ -56,6 +56,7 @@ it('shows one sentence and one button while there is no app', async () => {
 it('shows starred apps first, then folders, and the first app beside the list', async () => {
   renderPage(three());
   expect(await heading('calendar')).toBeInTheDocument();
+  expect(screen.queryByText('What your agents work with: files, the browser, mail and more.')).toBeNull();
   expect(rowNames()).toEqual(['calendar', 'mail', 'search']);
   expect(screen.getByRole('heading', { level: 2, name: 'Work' })).toBeInTheDocument();
   expect(window.location.search).toBe('');

@@ -63,8 +63,11 @@ test('a new meeting opened from anywhere works in the folder that was chosen las
   expect(server.openChat(opened()!, {}).setup.folder).toMatchObject({ name: 'website' });
 });
 
-test('a meeting is one of the choices of who answers', async () => {
+test('a meeting is only one of the choices of who answers', async () => {
   await openAt('/');
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  expect(screen.queryByRole('menuitem', { name: 'Meeting' })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
   fireEvent.click(screen.getByRole('button', { name: /^Who answers/ }));
   fireEvent.click(await screen.findByRole('button', { name: /^Meeting/ }));
   const sheet = await panel();

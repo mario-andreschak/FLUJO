@@ -63,6 +63,15 @@ test('a message starts a chat with the best connected AI and opens it at once', 
   expect(setupOf()).toMatchObject({ answerer: { kind: 'ai', id: 'claude', name: 'Claude Sonnet' }, level: 'matters', apps: [] });
 });
 
+test('offers the whole setup only beside the choice of who answers', async () => {
+  await start();
+  fireEvent.click(screen.getByRole('button', { name: /^Who answers/ }));
+  expect(await screen.findByRole('button', { name: 'Whole setup' })).toBeTruthy();
+  fireEvent.click((await sheetOf('Who answers')).getByRole('button', { name: /Claude Sonnet/ }));
+  fireEvent.click(level());
+  expect(screen.queryByRole('button', { name: 'Whole setup' })).toBeNull();
+});
+
 test('without an AI the person types first, and one more click connects and sends', async () => {
   const { server, setupOf } = await start({ isNew: true });
   expect(screen.queryByRole('region', { name: 'Who should answer?' })).toBeNull();
@@ -879,7 +888,7 @@ test('three things that wait or go on stand on Start, the newest question first'
     expect.stringMatching(/^One.*Asked second/), expect.stringMatching(/^Three.*Asked first/),
   ]);
   expect(goesOn.getByRole('button', { name: /Reading page.tsx/ })).toBeTruthy();
-  expect(goesOn.getByText('1 more is at work')).toBeTruthy();
+  expect(goesOn.queryByText(/more.*at work/)).toBeNull();
   expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
   fireEvent.click(goesOn.getByRole('button', { name: 'Three' }));
   expect(opened()).toBe('Three');
@@ -1021,10 +1030,10 @@ test('what failed and what works stays under the hand when more of it comes, and
   expect(before.slice(0, 4)).toEqual(['One', 'What happened', 'Try again', 'Put away']);
   fireEvent.pointerMove(place);
   act(() => { fail('Two'); work('Work 4'); });
-  await waitFor(() => expect(goesOn.getByText('2 more are at work')).toBeTruthy());
+  await waitFor(() => expect(goesOn.queryByText(/more.*at work/)).toBeNull());
   expect(buttons()).toEqual(before);
   fireEvent.pointerLeave(place);
-  expect(goesOn.getByRole('region', { name: '2 chats could not finish' })).toBeTruthy();
+  await waitFor(() => expect(goesOn.getByRole('region', { name: '2 chats could not finish' })).toBeTruthy());
   fireEvent.pointerMove(place);
   const named = () => within(goesOn.getByRole('region', { name: /chats could not finish/ })).getAllByRole('button').map(button => button.textContent);
   const two = named();
@@ -1035,7 +1044,7 @@ test('what failed and what works stays under the hand when more of it comes, and
   expect(named()).toHaveLength(two.length + 1);
 });
 
-test('says how many chats are at work when there is no room for one of them', async () => {
+test('leaves working-chat totals to the chat column when Start has no room', async () => {
   const server = failedChats('Failed');
   for (const title of ['One', 'Two', 'Three']) {
     server.addChat({ id: title, title });
@@ -1044,7 +1053,7 @@ test('says how many chats are at work when there is no room for one of them', as
   server.addChat({ id: 'Works', title: 'Works' });
   server.startRun('Works');
   await start({ server });
-  expect((await region()).getByText('1 chat is at work')).toBeTruthy();
+  expect((await region()).queryByText(/chat is at work/)).toBeNull();
 });
 
 test('what goes on is the same as in the list, whatever the list shows now, and an archived chat waits quietly', async () => {
@@ -1056,13 +1065,13 @@ test('what goes on is the same as in the list, whatever the list shows now, and 
   server.ask('Put aside', 'quiet', { title: 'Put aside', text: 'Asked in the archive' });
   const { store } = await start({ server });
   const goesOn = within(await screen.findByRole('region', { name: 'Waiting or working' }));
-  const shown = () => [goesOn.getAllByRole('button').length, goesOn.getByText(/at work/).textContent];
-  expect(shown()).toEqual([3, '1 more is at work']);
+  const shown = () => goesOn.getAllByRole('button').length;
+  expect(shown()).toBe(3);
   expect(store.getState().matters.size).toBe(1);
   expect(screen.queryByText('Asked in the archive')).toBeNull();
   act(() => store.showList({ q: 'Two' }));
   await waitFor(() => expect(store.getState().list).toMatchObject({ loaded: true, total: 1 }));
-  expect(shown()).toEqual([3, '1 more is at work']);
+  expect(shown()).toBe(3);
 });
 
 test('what stands below the box comes at once when it is known, so nothing moves away under the hand', async () => {

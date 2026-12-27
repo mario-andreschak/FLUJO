@@ -61,8 +61,8 @@ export const places: Place[] = [
     icon: AccessTimeRounded,
     tour: 'nav-executions',
   },
-  { name: 'frame.apps', title: 'apps.title', lead: 'apps.lead', path: '/mcp', icon: DashboardCustomizeOutlined, tour: 'nav-mcp' },
-  { name: 'frame.models', lead: 'aiModels.lead', path: '/models', icon: AutoAwesomeOutlined, tour: 'nav-models' },
+  { name: 'frame.apps', title: 'apps.title', path: '/mcp', icon: DashboardCustomizeOutlined, tour: 'nav-mcp' },
+  { name: 'frame.models', path: '/models', icon: AutoAwesomeOutlined, tour: 'nav-models' },
   { name: 'frame.machines', path: '/fleet', icon: MonitorRounded, tour: 'nav-fleet', needs: 'installation' },
 ];
 

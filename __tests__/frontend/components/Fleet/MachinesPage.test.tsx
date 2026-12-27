@@ -28,6 +28,13 @@ describe('the list', () => {
     expect(screen.getByRole('heading', { name: t('machines.section.teams') })).toBeInTheDocument();
   });
 
+  it('offers a FACTORY connection only after this person has a FACTORY team', async () => {
+    showPage({ prepare: ({ overview }) => { overview.swarms = overview.swarms.filter(({ kind }) => kind !== 'factory-fleet'); } });
+    await row('This computer');
+    fireEvent.click(screen.getByRole('button', { name: t('ui.list.more') }));
+    expect(screen.queryByRole('menuitem', { name: t('ultrateam.fleet.connection') })).toBeNull();
+  });
+
   it('says in each row what it is and what it does or why it does not answer', async () => {
     showPage({ chats: [{ id: 'busy', title: 'Busy', flowId: null, createdAt: 1, updatedAt: 1, status: 'running' }] });
     expect(await row('This computer')).toHaveTextContent('Studio PC · Windows · FLUJO 3.51.0');
@@ -327,6 +334,7 @@ describe('what this computer says', () => {
     expect(within(working).getByRole('link', { name: /Weekly planning/ })).toHaveAttribute('href', '/meetings?meeting=mt-1');
     expect(within(working).getByRole('button', { name: /Website relaunch/ })).toBeInTheDocument();
     expect(within(here).getByText('9 AI models, 14 agents, and 11 apps')).toBeInTheDocument();
+    expect(within(here).queryByRole('button', { name: t('machines.add.invite') })).toBeNull();
   });
 
   it('is renamed in place', async () => {
@@ -456,14 +464,20 @@ describe('a computer without a key store (#1936, #1937)', () => {
     expect(screen.queryByTestId('fleet-secrets-basic')).toBeNull();
   });
 
-  it('opens, says plainly that the keys have basic protection, and still makes an invitation', async () => {
+  it('explains basic protection once, keeps the explanation in Settings, and still makes an invitation', async () => {
     showPage({ secrets: { protection: 'basic' } });
     const notice = await screen.findByTestId('fleet-secrets-basic');
     expect(notice).toHaveTextContent(t('fleet.secrets.basicTitle'));
     expect(notice).toHaveTextContent(t('fleet.secrets.basicText'));
+    expect(within(notice).getByRole('link', { name: t('settings.section.encryption') })).toHaveAttribute('href', '/settings?section=encryption');
     fireEvent.click(screen.getByRole('button', { name: t('machines.page.add') }));
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${t('machines.add.invite')}`) }));
     await waitFor(() => expect(writes('/api/fleet/invites')).toHaveLength(1));
+
+    cleanup();
+    showPage({ secrets: { protection: 'basic' } });
+    await row('This computer');
+    expect(screen.queryByTestId('fleet-secrets-basic')).toBeNull();
   });
 
   it('says it in the language of the person', async () => {
