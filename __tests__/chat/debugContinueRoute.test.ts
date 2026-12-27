@@ -45,6 +45,7 @@ const CONV_ID = 'conv-debug-continue-1';
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
 const processChatCompletionMock = processChatCompletion as jest.Mock;
 let observedStateAtResume: Partial<SharedState> | undefined;
+let statusBeforeItsTurn: SharedState['status'];
 
 const seedState = (overrides: Partial<SharedState> = {}): SharedState => {
   const state = {
@@ -80,7 +81,10 @@ beforeEach(() => {
   conversationStates.clear();
   persistMock.mockClear();
   observedStateAtResume = undefined;
-  processChatCompletionMock.mockReset().mockImplementation(async () => {
+  processChatCompletionMock.mockReset().mockImplementation(async (...given: Parameters<typeof processChatCompletion>) => {
+    statusBeforeItsTurn = conversationStates.get(CONV_ID)!.status;
+    const refused = await given.at(-1)!.first();
+    if (refused) return refused;
     const state = conversationStates.get(CONV_ID)!;
     observedStateAtResume = {
       status: state.status,
@@ -103,6 +107,7 @@ describe('debug continue route', () => {
     const response = await continueRun();
 
     expect(response.status).toBe(200);
+    expect(statusBeforeItsTurn).toBe('paused_debug');
     expect(observedStateAtResume).toEqual({
       status: 'running',
       debugMode: false,
@@ -124,7 +129,21 @@ describe('debug continue route', () => {
       false,
       CONV_ID,
       true,
+      false, undefined, undefined, undefined, undefined, { first: expect.any(Function) },
     );
+  });
+
+  it('begins no second run when something else let the work go on before its turn', async () => {
+    seedState();
+    const resume = processChatCompletionMock.getMockImplementation()!;
+    processChatCompletionMock.mockImplementation((...given) => {
+      conversationStates.get(CONV_ID)!.status = 'completed';
+      return resume(...given);
+    });
+
+    expect((await continueRun()).status).toBe(409);
+    expect(observedStateAtResume).toBeUndefined();
+    expect(persistMock).not.toHaveBeenCalled();
   });
 
   it('rejects continue when the conversation is not parked in the debugger', async () => {

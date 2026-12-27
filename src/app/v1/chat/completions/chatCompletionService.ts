@@ -12,6 +12,7 @@ import { FlujoChatMessage } from '@/shared/types/chat'; // Import FlujoChatMessa
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { reserveRunPlace, withFlowRunAdmission, isFlowRunPressureError,
   type FlowRunAdmissionPermit, type FlowRunPressureError } from '@/backend/execution/flow/runAdmission';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { prepareConversationSequence, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
 import type { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
@@ -186,8 +187,12 @@ async function processChatCompletionInternal(
   fleet?: FleetAgentRun,
   // Stops the run: a linked machine that asked for it stopped listening (#1954).
   abortSignal?: AbortSignal,
-  options: ChatRunOptions = {},
-) {
+  { first, ...options }: ChatRunOptions = {},
+): Promise<Response> {
+  if (first && conversationId) {
+    return withConversationExecutionLock(conversationId, async () => await first() ?? processChatCompletionInternal(
+      data, flujo, requireApproval, flujodebug, conversationId, continueDebug, userTurn, externalTurn, fleet, abortSignal, options));
+  }
   const startTime = Date.now();
   log.info('Processing chat completion request', {
     modelCharacters: data.model.length,
@@ -650,6 +655,8 @@ export interface ChatRunOptions {
   isKept?: boolean;
   /** The caller asks that: the answer starts with everything the run did for this request. */
   since?: KeptAsk;
+  /** Happens when it is the turn of this chat, so nothing else begins in it before the run. An answer of it takes the place of the run. */
+  first?: () => Promise<Response | undefined>;
 }
 
 // Main entry point for chat completion processing
