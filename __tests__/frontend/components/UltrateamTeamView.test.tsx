@@ -217,8 +217,37 @@ describe('the team view', () => {
       expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['ana', 'bea']);
       fireEvent.click(screen.getByRole('option', { name: 'bea' }));
       fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
-      await waitFor(() => expect(sent()).toEqual([{ action: 'add-task', name: 'bea', text: 'Check the spelling.' }]));
+      await waitFor(() => expect(sent()).toEqual([{
+        action: 'add-task', name: 'bea', text: 'Check the spelling.', operationId: expect.any(String),
+      }]));
       await waitFor(() => expect(screen.queryByRole('form', { name: 'Add task' })).toBeNull());
+    });
+
+    it('reuses the task operation when the first answer is lost', async () => {
+      const view = teamView({ tasks: [job('doing'), ...teamView().tasks] as UltrateamView['tasks'] });
+      let attempts = 0;
+      routes[`/api/ultrateam/${TEAM}`] = (init) => {
+        if (init?.method !== 'PATCH') return { body: { team: view } };
+        attempts += 1;
+        return attempts === 1
+          ? { status: 500, body: { error: 'The answer was lost.' } }
+          : { body: { team: view } };
+      };
+      render(<UltrateamTeamView teamId={TEAM} />);
+      await screen.findByText('Write part one');
+      fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
+      const form = await screen.findByRole('form', { name: 'Add task' });
+      fireEvent.change(within(form).getByLabelText('What should be done?'), { target: { value: 'Check the spelling.' } });
+
+      fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(screen.getByRole('form', { name: 'Add task' })).toBeInTheDocument();
+      await waitFor(() => expect(within(form).getByRole('button', { name: 'Add' })).toBeEnabled());
+
+      fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[0].operationId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(sent()[1].operationId).toBe(sent()[0].operationId);
     });
 
     it('closes only the small form with Escape, and keeps what was written until it is sent, also after another page', async () => {

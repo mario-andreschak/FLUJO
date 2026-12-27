@@ -170,9 +170,10 @@ The agent then names the program and the folder for that member.
 - `GET /api/ultrateam?conversationId=<id>` returns a chat's teams as the card shows
   them; `PATCH /api/ultrateam/<teamId>` with `{"action": "pause" | "resume" | "stop"}`
   or `{"action": "stop-member", "member": "<name>"}` changes one. `resume` also takes up a stopped team. `GET /api/ultrateam/<teamId>?changesOf=<taskId>` adds what was changed about one task and what was handed in for it: short files with their text; `&file=<path>` gives one file whole.
-- **Add task** on the Board is `{"action": "add-task", "name": "<builder>", "text": "<what to do>"}`:
+- **Add task** on the Board is `{"action": "add-task", "name": "<builder>", "text": "<what to do>", "operationId": "<UUID>"}`:
   a part of the team's job, given out by the board's supervisor, checked by the
-  reviewer, and told to the lead. It works until the lead hands in the whole job.
+  reviewer, and told to the lead. Retrying the same `operationId` returns the
+  first addition instead of making the task twice. It works until the lead hands in the whole job.
   A paused team takes it and starts it when it resumes. **Tell the lead about this**
   on a task is `{"action": "message", "text": "<message>", "taskId": "<task>"}`.
 - Changing a task is `{"action": "change-task", "taskId": "<task>"}` with any of `text`,
