@@ -8,6 +8,7 @@ import {
   fingerprintTrustedHostSourceAsync, readPrivateApprovalSetAsync,
   trustedHostMcpPolicyDigest, trustedHostMcpPolicySchema, verifyTrustedHostMcp,
 } from '@/backend/services/security/trustedHostMcp';
+import { untilTimesTell } from '../helpers/untilTimesTell';
 import { waitUntil } from '../helpers/waitFor';
 import { fingerprintTrustedHostExecutable, fingerprintTrustedHostSource } from './fixtures/trustedHostFingerprint';
 
@@ -191,6 +192,7 @@ describe('a package that already passed a check', () => {
     const open = jest.spyOn(fs.promises, 'open');
     return () => open.mock.calls.filter(([filename]) => String(filename) === source()).length;
   };
+  beforeEach(() => untilTimesTell(root));
   afterEach(() => { jest.restoreAllMocks(); });
 
   it('is not read again while unchanged', async () => {
@@ -221,6 +223,7 @@ describe('a program that already passed a check', () => {
   const sameSize = () => Buffer.alloc(fs.statSync(config.command).size, 'x');
   const refused = () => expect(verifyTrustedHostMcp(config)).rejects.toThrow('package revision changed');
   beforeEach(async () => {
+    await untilTimesTell(root);
     await verifyTrustedHostMcp(config);
     jest.spyOn(fs.promises, 'open');
   });
