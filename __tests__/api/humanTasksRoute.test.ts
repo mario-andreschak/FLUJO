@@ -32,7 +32,11 @@ import { runFlow } from '@/backend/execution/flow/runFlow';
 import { GET as list } from '@/app/api/human-tasks/route';
 import { GET as read, POST as answer } from '@/app/api/human-tasks/[requestId]/route';
 import { parseHumanTaskCall } from '@/utils/shared/humanStep';
-import { getHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
+import {
+  FINISHED_RETENTION_MS,
+  getHumanTaskEntry,
+  pruneHumanTaskEntries,
+} from '@/backend/services/humanTasks/humanTaskIndex';
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
@@ -163,7 +167,7 @@ describe('/api/human-tasks', () => {
     expect(after).toMatchObject({ status: 'applied', receipt: { decisionId: body.receipt.decisionId, outcome: 'submitted' } });
   });
 
-  it('returns the original receipt when the oldest of more than 20 answers is retried', async () => {
+  it('returns the oldest receipt after more than 20 answers, seven-day cleanup, and restart', async () => {
     const conversationId = 'many-answers';
     const started = await runFlow({
       conversationId, flowDefinition: manyReviewFlow(conversationId), prompt: 'Go.',
@@ -191,6 +195,14 @@ describe('/api/human-tasks', () => {
       }
     }
     expect(await runEnded(conversationId)).toBe('completed');
+    expect(FlowExecutor.conversationStates.get(conversationId)?.humanTaskLog).toHaveLength(21);
+    expect(FlowExecutor.conversationStates.get(conversationId)?.humanTaskLog?.[0]?.requestId).toBe(first.requestId);
+
+    await pruneHumanTaskEntries(new Date(Date.now() + FINISHED_RETENTION_MS + 1));
+    expect(await getHumanTaskEntry(first.requestId)).toMatchObject({ status: 'applied' });
+    expect(await getHumanTaskEntry(first.requestId)).not.toHaveProperty('decisionId');
+    FlowExecutor.clearFlowCache();
+    FlowExecutor.conversationStates.clear();
 
     const repeated = await post(first.requestId, { action: 'approve', digest: first.digest, idempotencyKey: 'tap-0' });
     expect(repeated.status).toBe(200);

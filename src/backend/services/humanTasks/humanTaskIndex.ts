@@ -17,8 +17,9 @@ const log = createLogger('backend/services/humanTasks/humanTaskIndex');
  * It holds ids, titles and times only, never the content shown to the person or the
  * answer. The conversation state is the source of truth. This list only makes waiting
  * steps easy to find without reading every conversation, and it repairs itself: the
- * list route drops an entry whose conversation no longer waits for it, and finished
- * entries are forgotten after `FINISHED_RETENTION_MS`.
+ * list route drops an entry whose conversation no longer waits for it. After
+ * `FINISHED_RETENTION_MS`, applied entries keep only the conversation pointer;
+ * their receipt remains with the conversation.
  */
 export type HumanTaskStatus = 'waiting' | 'decided' | 'applied' | 'cancelled';
 
@@ -44,7 +45,7 @@ type IndexFile = Record<string, HumanTaskIndexEntry>;
 
 const KEY = StorageKey.HUMAN_TASKS;
 const LOCK_ID = 'human_tasks_index';
-/** A receipt stays readable this long after its step finished, then the entry goes. */
+/** Finished index details are packed after this time; the conversation keeps the receipt. */
 export const FINISHED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const writeChains = new Map<string, Promise<unknown>>();
@@ -77,18 +78,30 @@ async function mutate(change: (file: IndexFile) => boolean): Promise<void> {
   await oneAfterTheOther(writeChains, getCurrentWorkspace(), write);
 }
 
+function carriesReceipt(entry: HumanTaskIndexEntry): boolean {
+  return entry.outcome !== undefined || entry.decisionId !== undefined || entry.decidedAt !== undefined;
+}
+
 export function finishedLongAgo(entry: HumanTaskIndexEntry, now: number): boolean {
   const finished = entry.finishedAt ? Date.parse(entry.finishedAt) : NaN;
-  return Number.isFinite(finished) && now - finished > FINISHED_RETENTION_MS;
+  return Number.isFinite(finished) && now - finished > FINISHED_RETENTION_MS
+    && (entry.status !== 'applied' || carriesReceipt(entry));
 }
 
 function pruneFinished(file: IndexFile, now: number): boolean {
   let changed = false;
   for (const [requestId, entry] of Object.entries(file)) {
-    if (finishedLongAgo(entry, now)) {
+    if (!finishedLongAgo(entry, now)) continue;
+    if (entry.status === 'applied') {
+      const pointer = { ...entry };
+      delete pointer.outcome;
+      delete pointer.decisionId;
+      delete pointer.decidedAt;
+      file[requestId] = pointer;
+    } else {
       delete file[requestId];
-      changed = true;
     }
+    changed = true;
   }
   return changed;
 }
@@ -134,7 +147,7 @@ export async function updateHumanTaskEntry(
   });
 }
 
-/** Forget entries whose step finished long ago. */
+/** Pack old applied entries to owner pointers and forget other long-finished entries. */
 export async function pruneHumanTaskEntries(now: Date = new Date()): Promise<void> {
   await mutate((file) => pruneFinished(file, now.getTime()));
 }
