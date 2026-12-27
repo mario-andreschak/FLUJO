@@ -947,7 +947,7 @@ export async function reconcileConversationLog(
   const logExists = await hasConversationLog(conversationId);
   const places = placesInChat(messages);
   let known = logExists ? Math.min(sameAtStart(messages, previousMessages), chatsInTheLog.count(messages)) : 0;
-  for (const id of inputMessageIds) known = Math.min(known, places.get(id) ?? known);
+  for (const id of inputMessageIds) known = Math.min(known, places.first(id) ?? known);
   const isLogged = (m: FlujoChatMessage) => m.role !== 'system' && !!m.id;
   const current = messages.slice(known).filter(isLogged);
   const baseline = logExists ? previousMessages.slice(known).filter(isLogged) : [];

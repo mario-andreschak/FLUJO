@@ -27,7 +27,8 @@
 import { createLogger } from '@/utils/logger';
 import { types } from 'node:util';
 import { getHeapStatistics } from 'node:v8';
-import { loadConversationFileMetadata } from './conversationFiles';
+import { isLockedByOthers } from './conversationExecutionLock';
+import { isAsSaved, loadConversationFileMetadata } from './conversationFiles';
 import { getConversationStates } from './conversationStateRegistry';
 import { recoveryOwnerId } from './runOwner';
 import { savedBytesOfChat } from './shownMessages';
@@ -202,7 +203,7 @@ function conversationIdFromKey(key: string): string {
  * while a recovery record still owns unresolved work — dropping either would lose
  * the only in-memory reference a resume path can reconcile against.
  */
-function isLiveOwned(state: SharedState | undefined): boolean {
+function isLiveOwned(state: Omit<SharedState, 'messages'> | undefined): boolean {
   if (!state) return false;
   if (state.status && !TERMINAL_STATUSES.has(state.status)) return true;
   if (!state.status) return true; // unknown status: treat as live, never evict
@@ -293,18 +294,25 @@ export function estimateStateBytes(state: SharedState | undefined): number {
   return Math.min(bytes, SATURATED_ESTIMATE);
 }
 
-/** With two FLUJO on one folder, the other one can have worked in the chat since this copy was read. What it saved counts then. */
-export function forgetOlderThan(conversationId: string, saved: SharedState['recovery']): void {
-  const known = getConversationStates().get(conversationId);
-  if (known && saved && saved.ownerId !== recoveryOwnerId() && saved.updatedAt > (known.recovery?.updatedAt ?? 0)) {
-    getConversationStates().delete(conversationId);
-  }
+/** A chat at rest is as it was saved, so its copy in memory can be given back at any time and is read again when it is needed. */
+export const canBeGivenBack = (state: Omit<SharedState, 'messages'>): boolean => !isLiveOwned(state);
+
+/** The run of a chat that is not at rest is the other FLUJO's now. */
+async function wentOnElsewhere(conversationId: string, known: SharedState): Promise<boolean> {
+  const saved = (await loadConversationFileMetadata<SharedState>(conversationId))?.recovery;
+  return saved !== undefined && saved.ownerId !== recoveryOwnerId() && saved.updatedAt > (known.recovery?.updatedAt ?? 0);
 }
 
-/** Call it before something is done in a chat that another FLUJO with the same folder can have worked in meanwhile. */
+/**
+ * With two FLUJO on one folder, the other one can have worked in the chat or changed it since this copy was read or saved.
+ * What is on the disk counts then. Whoever loads a chat has this done; call it before a copy is used in another way.
+ */
 export async function forgetOutdatedCopy(conversationId: string): Promise<void> {
-  if (!getConversationStates().has(conversationId)) return;
-  forgetOlderThan(conversationId, (await loadConversationFileMetadata<SharedState>(conversationId))?.recovery);
+  const states = getConversationStates();
+  const known = states.get(conversationId);
+  if (!known || known.ephemeral || await isAsSaved(conversationId, known)) return;
+  const isOutdated = (canBeGivenBack(known) && !isLockedByOthers(conversationId)) || await wentOnElsewhere(conversationId, known);
+  if (isOutdated && states.get(conversationId) === known) states.delete(conversationId);
 }
 
 /** Register/refresh a write; only a later successful persistence permits eviction. */
@@ -328,10 +336,11 @@ export function noteWrite(conversationId: string, state: SharedState): void {
   });
 }
 
-/** A chat that was only read is as it was saved, so it can be given back like one whose work has ended. */
+/** A chat that was only read can be given back like one whose work has ended. Others make room for it now. */
 export function noteLoaded(conversationId: string, state: SharedState): void {
   noteWrite(conversationId, state);
-  if (!isLiveOwned(state)) allowEviction(meta().get(cacheKey(conversationId))!, state);
+  enforceBounds();
+  if (canBeGivenBack(state)) allowEviction(meta().get(cacheKey(conversationId))!, state);
 }
 
 function allowEviction(entry: CacheEntry, state: SharedState): void {

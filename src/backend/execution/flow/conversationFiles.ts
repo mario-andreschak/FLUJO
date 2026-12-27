@@ -40,6 +40,8 @@ import { withConversationPublicationIntent } from './conversationPublicationIO';
 import { isWaitingForTrash, openWaitingDeletions } from './waitingDeletions';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { isNotThere, removeWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { markOf } from '@/utils/storage/folderIndex';
+import type { FileMark } from '@/utils/storage/storedChanges';
 import { createLogger } from '@/utils/logger';
 
 /**
@@ -319,6 +321,7 @@ export async function writeConversationFile(conversationId: string, metadata: ob
       throw error;
     }
     for (const group of groups) savedGroups.set(group.messages[0], group);
+    chat.history.file = await fileNow(conversationId);
     chat.history.savedBytes = groups.length > 0 ? sumBy(groups, 'bytes') : undefined;
     const named = new Set(groups.map(group => group.saved!.segment.file));
     await removeFiles(home, present.filter(file => !named.has(file)));
@@ -390,6 +393,12 @@ function segmentsOf(saved: SavedChat): ConversationMessageSegment[] | undefined 
   return Array.isArray(saved.messageSegments) && !saved.messages?.length ? saved.messageSegments : undefined;
 }
 
+/** Unknown while the disk does not say. The chat is read once more then. */
+const fileNow = (conversationId: string): Promise<FileMark | undefined> => markOf(conversationStateFile(conversationId)).catch(() => undefined);
+
+/** What the messages of a saved chat take in their files. */
+export const savedMessageBytes = (saved: object): number => sumBy(segmentsOf(saved as SavedChat), 'bytes');
+
 async function readSegment(home: string, conversationId: string, segment: ConversationMessageSegment): Promise<FlujoChatMessage[] | undefined> {
   let messages: FlujoChatMessage[] | undefined;
   try { messages = await loadItemForBackup<FlujoChatMessage[] | undefined>(segmentStorageKey(conversationId, segment.file), undefined); }
@@ -437,8 +446,25 @@ function withMessageIds(chat: SavedChat): SavedChat {
  * read still looked for: then the newer chat is read. When files are really gone, the rest is
  * kept and nothing counts as covered, so the log fills the gap.
  */
-export async function withSavedMessages<T>(conversationId: string, value: T): Promise<T> {
-  return value === null || typeof value !== 'object' ? value : followAppNames(await withMessagesOf(conversationId, value));
+export async function withSavedMessages<T>(conversationId: string, value: T, file?: FileMark): Promise<T> {
+  if (value === null || typeof value !== 'object') return value;
+  const chat = await followAppNames(await withMessagesOf(conversationId, value));
+  if (file) chatHistory(chat).file = file;
+  return chat;
+}
+
+/**
+ * Whether the saved chat is still the one this copy was read from or saved as. With two FLUJO on one folder, the other one
+ * can have changed it. As long as the disk does not say, the copy counts.
+ */
+export async function isAsSaved(conversationId: string, copy: object): Promise<boolean> {
+  try {
+    const { file: known } = chatHistory(copy), now = await markOf(conversationStateFile(conversationId));
+    return known?.mtimeMs === now?.mtimeMs && known?.size === now?.size;
+  } catch (error) {
+    log.warn('Could not see whether a chat was changed elsewhere', { conversationId, error });
+    return true;
+  }
 }
 
 async function withMessagesOf<T extends object>(conversationId: string, value: T): Promise<T> {
@@ -598,7 +624,8 @@ export async function loadConversationFileMetadata<T>(conversationId: string): P
 
 export async function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {
   if (await isWaitingForTrash(conversationId)) return defaultValue;
-  return withSavedMessages(conversationId, await loadItem(conversationStorageKey(conversationId), defaultValue));
+  const file = await fileNow(conversationId);
+  return withSavedMessages(conversationId, await loadItem(conversationStorageKey(conversationId), defaultValue), file);
 }
 
 /** The messages of a chat whose `<id>.json` was read already, some at a time, the newest first or last. */
@@ -697,9 +724,7 @@ export async function withConversationFile<T, R>(
   consume: (state: T | undefined) => Promise<R>,
 ): Promise<R> {
   if (await isWaitingForTrash(conversationId)) return consume(undefined);
-  return withConversationSnapshot<T, R>(conversationId, saved => {
-    const segments = segmentsOf((saved ?? {}) as SavedChat) ?? [];
-    return withConversationLogReadAdmission(sumBy(segments, 'bytes'),
-      async () => consume(await withSavedMessages(conversationId, saved)));
-  });
+  const file = await fileNow(conversationId);
+  return withConversationSnapshot<T, R>(conversationId, saved => withConversationLogReadAdmission(savedMessageBytes(saved ?? {}),
+    async () => consume(await withSavedMessages(conversationId, saved, file))));
 }

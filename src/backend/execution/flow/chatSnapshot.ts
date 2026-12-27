@@ -2,6 +2,7 @@ import { followMatters } from '@/backend/services/pendingInputs/matterNews';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isUnread, type ChatSnapshot, type ConversationListItem, type MessagePage, type SeenMessage } from '@/shared/types/chatPage';
 import { belongsToTalk } from '@/shared/utils/talkTurns';
+import { createLogger } from '@/utils/logger';
 import type { FollowedEvent } from './chatNews';
 import { openOutbox, outboxEntries } from './chatOutbox';
 import { inOutboxLane } from './chatOutboxStore';
@@ -9,22 +10,26 @@ import { ChatRequestError } from './chatRequestError';
 import { setupOfChat } from './chatSetup/setupOfChat';
 import { noteSetup } from './chatSetup/tellSetup';
 import { chatRunOf } from './chatWork';
+import { withConversationExecutionLock } from './conversationExecutionLock';
 import {
-  ConversationMessageNotFoundError, savedConversationMessages, type ConversationMessagePage, type ConversationMessagePageQuery,
+  ConversationMessageNotFoundError, savedConversationMessages, savedMessageBytes, type ConversationMessagePage, type ConversationMessagePageQuery,
 } from './conversationFiles';
 import { refreshConversationInIndex } from './conversationIndex';
 import { openChats, rowMaker, type Chats } from './conversationList';
 import { currentSequence, warmConversationSequence } from './conversationLog';
+import { hasRoomToReadAhead } from './conversationLogReadAdmission';
 import { loadConversationMarks } from './conversationMarks';
 import { readConversationPage, type ConversationPage } from './conversationPage';
+import { canBeGivenBack } from './conversationStateCache';
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
-import { isInterruptedRun } from './interruptedRun';
 import { loadConversationState } from './loadConversationState';
 import { heldRunOf } from './pausedWork';
 import { displayedMessage } from './shownMessages';
 import type { SharedState } from './types';
+
+const log = createLogger('backend/execution/flow/chatSnapshot');
 
 export function messagePageOf({ messages, hasMoreBefore, begin, hasMoreAfter, end }: ConversationMessagePage): MessagePage {
   return {
@@ -84,8 +89,10 @@ async function lastSeen(
 }
 
 /** Whoever opens a chat may write in it next. All of it is read meanwhile, so that message goes out at once. */
-function getReadyForMessage(chat: string, state: ConversationPage['state']): void {
-  if (!isInterruptedRun(state)) void loadConversationState(chat);
+function getReadyForMessage(chat: string, { live, state }: ConversationPage): void {
+  if (live || !canBeGivenBack(state) || !hasRoomToReadAhead(savedMessageBytes(state))) return;
+  void withConversationExecutionLock(chat, () => loadConversationState(chat)).catch(error =>
+    log.info('A chat is read when a message comes, because it could not be read before', { chat, error }));
 }
 
 /**
@@ -118,7 +125,7 @@ export async function readChatSnapshot(
       const run = chatRunOf(chat) ?? heldRunOf(page.state as SharedState);
       const todos = news.flatMap(event => event.type === 'todo:update' && !event.depth ? [event.todos] : []).at(-1) ?? page.state.todos;
       const talk = messagePageOf(page);
-      getReadyForMessage(chat, page.state);
+      getReadyForMessage(chat, page);
       return {
         ...talk,
         messages: page.hasMoreAfter ? talk.messages : withNewer(talk.messages, news),

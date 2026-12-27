@@ -1,4 +1,5 @@
 /** Two FLUJO use the same data, and a person writes to the same chat in both. What one of them has under way stays with it. */
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { OwnerMark } from '@/backend/execution/flow/runOwner';
@@ -33,7 +34,7 @@ const save = async (outbox: Partial<SavedOutbox> & Partial<OwnerMark>) => {
   await fs.writeFile(`${file()}.new`, JSON.stringify({ messages: [], takenBack: [], ...outbox }));
   await fs.rename(`${file()}.new`, file());
 };
-const theyGoOn = (owner: OwnerMark, change: (saved: SharedState) => void = () => undefined) => async () => {
+const theyGoOn = (owner: Partial<OwnerMark>, change: (saved: SharedState) => void = () => undefined) => async () => {
   const saved = JSON.parse(await fs.readFile(flujo.inDb('conversations', `${chat}.json`), 'utf8')) as SharedState;
   Object.assign(saved.recovery!, owner);
   change(saved);
@@ -52,6 +53,57 @@ const hasTalked = async () => {
   await isSaid('first');
   await flujo.rest();
 };
+
+const filesOfChat = () => [['conversations', `${chat}.json`], ['conversation-messages', chat], ['conversation-logs', `${chat}.jsonl`]];
+const copyFiles = async (from: (...file: string[]) => string, to: (...file: string[]) => string) => {
+  for (const file of filesOfChat()) {
+    await fs.rm(to(...file), { recursive: true, force: true });
+    await fs.cp(from(...file), to(...file), { recursive: true });
+  }
+};
+const inDb = (...file: string[]) => flujo.inDb(...file);
+const beside = (name: string) => (...file: string[]) => flujo.inDb('..', name, ...file);
+
+const openHere = async () => {
+  const { getConversationStates } = flujo.part<typeof import('@/backend/execution/flow/conversationStateRegistry')>('backend/execution/flow/conversationStateRegistry');
+  await open();
+  await waitUntil(() => getConversationStates().has(chat), { waitingFor: 'the chat to be read' });
+};
+
+it.each([
+  ['was only opened here', async () => { await flujo.restart(); await openHere(); }],
+  ['was answered here', async () => undefined],
+])('keeps the name the other one gave a chat that %s', async (_, use) => {
+  await hasTalked();
+  await use();
+  await theyGoOn({}, (saved) => { saved.title = 'Named there'; })();
+  await send('second');
+  await isSaid('first', 'second');
+  await flujo.rest();
+  expect((await open()).row.title).toBe('Named there');
+  expect(JSON.parse(await fs.readFile(flujo.inDb('conversations', `${chat}.json`), 'utf8'))).toMatchObject({ title: 'Named there' });
+});
+
+it('tells the AI nothing that was taken out at the other one while the chat was open here', async () => {
+  await hasTalked();
+  await send('taken-out');
+  await isSaid('first', 'taken-out');
+  await flujo.rest();
+  await copyFiles(inDb, beside('open-here'));
+  const { previewId } = await flujo.api().previewGoBack(chat, 'taken-out');
+  await flujo.api().goBack(chat, 'taken-out', previewId, 'chat-only', randomUUID());
+  await flujo.rest();
+  await copyFiles(inDb, beside('taken-out-there'));
+
+  await flujo.restart(() => copyFiles(beside('open-here'), inDb));
+  await openHere();
+  await copyFiles(beside('taken-out-there'), inDb);
+  await send('last');
+  await isSaid('first', 'last');
+  await flujo.rest();
+  expect(flujo.ai.told.at(-1)).toContain(`first of ${chat}`);
+  expect(flujo.ai.told.at(-1)).not.toContain(`taken-out of ${chat}`);
+});
 
 it('takes a message in a chat where the other one only remembers what was taken back', async () => {
   await hasTalked();

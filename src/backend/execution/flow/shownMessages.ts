@@ -6,7 +6,8 @@ import type { ExecutionEvent, RawExecutionEvent } from '@/shared/types/execution
 import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
 import { afterFilesBack, carriesFilesOf, withChangedFiles } from '@/shared/utils/changedFilesInTalk';
 import { inShortTurns } from '@/utils/shortTurn';
-import { placesInChat } from './grownChat';
+import type { FileMark } from '@/utils/storage/storedChanges';
+import { placesInChat, type PlacesInChat } from './grownChat';
 
 /**
  * A chat shows more than its AI is given: the steps of nested flows, and messages that were
@@ -155,6 +156,8 @@ export interface ChatHistory {
   holdsChat?: boolean;
   /** What its messages take in their files. */
   savedBytes?: number;
+  /** The file of the chat as it was when this copy was read or saved last. */
+  file?: FileMark;
   /** Message files that could not be read. Only the log can still hold their messages. */
   missing?: readonly ConversationMessageSegment[];
   /** What somebody wrote while the chat was at rest, when only the log holds it: the run that took it ended before it was saved. */
@@ -172,7 +175,8 @@ export function chatHistory(state: object): ChatHistory {
 export const savedBytesOfChat = (state: object): number | undefined => (state as ChatState)[HISTORY]?.savedBytes;
 
 export function setChatHistory(state: object, messages: readonly FlujoChatMessage[], covered?: LogPosition): void {
-  (state as ChatState)[HISTORY] = { logged: new LoggedMessages('shown', messages), covered };
+  const { file } = (state as ChatState)[HISTORY] ?? {};
+  (state as ChatState)[HISTORY] = { logged: new LoggedMessages('shown', messages), covered, file };
 }
 
 export function noteChatEvents(state: object, events: Iterable<ChatEvent>): void {
@@ -186,7 +190,7 @@ export function noteChatEvents(state: object, events: Iterable<ChatEvent>): void
 /** One message of the talk by its id. */
 export function shownMessage(state: { messages?: FlujoChatMessage[] }, id: string): FlujoChatMessage | undefined {
   const { messages = [] } = state;
-  return chatHistory(state).logged.get(id) ?? messages[placesInChat(messages).get(id) ?? -1];
+  return chatHistory(state).logged.get(id) ?? messages[placesInChat(messages).last(id) ?? -1];
 }
 
 /** Notes the events of a rewrite. The answer takes exactly these back again. */
@@ -249,7 +253,7 @@ export function mergeShownMessages(
 ): FlujoChatMessage[] {
   const merged: FlujoChatMessage[] = [];
   let next = 0;
-  let places: ReadonlyMap<string, number> | undefined;
+  let places: PlacesInChat | undefined;
   const giveUpTo = (end: number) => {
     for (; next < end; next++) {
       const message = context[next];
@@ -267,7 +271,7 @@ export function mergeShownMessages(
       merged.push(shownForm(context[next++], message));
       continue;
     }
-    const place = (places ??= placesInChat(context)).get(message.id);
+    const place = (places ??= placesInChat(context)).last(message.id);
     if (place !== undefined) giveUpTo(place + 1);
     else merged.push(message);
   }

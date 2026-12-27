@@ -15,7 +15,7 @@ import {
   type PersonaRuntimeEvent,
   type PersonaRuntimeStuckIndicator,
 } from './runtimeEvents';
-import { getPersonaLease, listPersonaBundle, listPersonas, type PersonaBundle } from './store';
+import { getPersona, getPersonaLease, listPersonaBundle, listPersonas, type PersonaBundle } from './store';
 
 const log = createLogger('backend/services/enduringAgents/runtimeObservability');
 
@@ -329,7 +329,7 @@ async function isAtRest({ id, lifecycleState }: Persona): Promise<boolean> {
     && await getPersonaLease(id).then((lease) => lease?.status !== 'active', () => false);
 }
 
-async function hasUnfinishedWork({ id }: Persona): Promise<boolean> {
+async function hasUnfinishedWork(id: string): Promise<boolean> {
   const [activities, mailbox, leases] = await Promise.all([getActivityIndex(id), getMailboxIndex(id), getLeaseHistoryIndex(id)]);
   return activities.entries.some(({ status }) => !['completed', 'cancelled', 'error'].includes(status!))
     || mailbox.entries.some(({ status }) => !['completed', 'rejected'].includes(status!))
@@ -352,8 +352,9 @@ export async function repairPersonasAtWork(): Promise<void> {
  * they list all of it, so nothing waits for this.
  */
 export async function repairPersonasAtRest(): Promise<void> {
-  for (const persona of await listPersonas()) {
-    if (await isAtRest(persona) && await hasUnfinishedWork(persona)) await repair(persona);
+  for (const { id } of await listPersonas()) {
+    const persona = await hasUnfinishedWork(id) && await getPersona(id);
+    if (persona && await isAtRest(persona)) await repair(persona);
   }
 }
 

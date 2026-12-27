@@ -171,7 +171,7 @@ export async function hydrateLazyToolPayloads(
     const message = raw as FlujoChatMessage;
     const refs = message.toolPayloads;
     if (!refs || Object.keys(refs).length === 0) return message;
-    const canonical = canonicalMessages[places.get(message.id) ?? -1];
+    const canonical = canonicalMessages[places.last(message.id) ?? -1];
 
     if (message.role === 'assistant' && Array.isArray(message.tool_calls)) {
       const canonicalCalls = canonical?.role === 'assistant' && Array.isArray(canonical.tool_calls)

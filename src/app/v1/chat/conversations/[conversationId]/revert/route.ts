@@ -74,12 +74,17 @@ function isRestoreMode(value: unknown): value is RestoreMode {
 
 const endOf = (messages: readonly FlujoChatMessage[]): ChatEnd => ({ messages: messages.length, last: messages.at(-1)?.id });
 
-/** When a message was logged first. That is after it was made, so what is older than the message is not looked at. */
+/**
+ * When a message was logged first. That is after it was made, so what is older than the message is not looked at, unless
+ * the message was taken out before or the clock of whoever made it is ahead.
+ */
 async function cameAt(conversationId: string, { id, timestamp }: FlujoChatMessage): Promise<number> {
   let at: number | undefined;
+  let wasThereBefore = false;
   for await (const event of loggedBackwards(conversationId)) {
-    if (at !== undefined && event.timestamp < timestamp) break;
-    if (event.type === 'message' && event.message.id === id) at = event.timestamp;
+    if (event.type === 'message' && event.message.id === id) [at, wasThereBefore] = [event.timestamp, false];
+    else if (event.type === 'message:removed' && event.messageId === id) wasThereBefore = true;
+    else if (at !== undefined && !wasThereBefore && event.timestamp < timestamp && timestamp <= at) break;
   }
   return at ?? timestamp;
 }

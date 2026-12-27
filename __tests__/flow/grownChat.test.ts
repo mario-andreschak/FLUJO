@@ -26,7 +26,7 @@ function change(chat: FlujoChatMessage[], number: (below: number) => number): Fl
   const at = number(chat.length + 1);
   switch (number(8)) {
     case 0: return [...chat, say({ role: 'user' })];
-    case 1: return [...chat, say({ role: 'assistant' })];
+    case 1: return [...chat, say({ role: 'assistant', ...(number(3) === 0 ? { id: `stream_codex_item_${number(2)}` } : {}) })];
     case 2: return [...chat, call(`call_${number(4)}`), result(`call_${number(4)}`)];
     case 3: return [...chat, call(`call_${number(4)}`, `call_${number(9)}`)];
     case 4: return [...chat, result(`call_${number(4)}`)];
@@ -48,10 +48,13 @@ test.each(Array.from({ length: 60 }, (_, seed) => seed))('a chat that somebody l
   for (let step = 0; step < 120; step++) {
     chat = change(chat, number);
     const places = placesInChat(chat);
-    expect(chat.map(({ id }) => places.get(id))).toEqual(chat.map((_, index) => index));
-    expect(places.size).toBe(chat.length);
+    const ids = chat.map(({ id }) => id);
+    expect(ids.map(id => places.first(id))).toEqual(ids.map(id => ids.indexOf(id)));
+    expect(ids.map(id => places.last(id))).toEqual(ids.map(id => ids.lastIndexOf(id)));
+    expect(places.size).toBe(new Set(ids).size);
     const results = [...new Set(chat.flatMap(message => answersOf(message) ?? []))];
-    expect([...resultsInChat(chat)].sort()).toEqual(results.map(id => [id, chat.findIndex(message => answersOf(message) === id)]).sort());
+    expect(resultsInChat(chat).size).toBe(results.length);
+    expect(results.map(id => resultsInChat(chat).first(id))).toEqual(results.map(id => chat.findIndex(message => answersOf(message) === id)));
     expect(questions.of(chat)).toEqual(chat.flatMap(({ role }, index) => role === 'user' ? [index] : []));
     const open = chat.findIndex(({ tool_calls: calls }) => calls?.some(({ id }) => !results.includes(id)));
     expect(answeredUpTo(chat)).toBe(open < 0 ? chat.length : open);
@@ -113,6 +116,16 @@ test('a message goes in place of the one with its id, or at the end', () => {
   upsertMessageById(chat, again);
   expect(chat).toHaveLength(3);
   expect(chat[2]).toBe(again);
+});
+
+test('answers of an old chat that share an id stay two answers', () => {
+  const [one, two] = ['One', 'Two'].map(content => say({ id: 'stream_codex_item_0', role: 'assistant', content }));
+  const chat = [one, say({ role: 'user' }), two];
+  expect(upsertMessagesById(chat, chat)).toEqual(chat);
+  const changed = { ...two, content: 'Changed' } as FlujoChatMessage;
+  expect(upsertMessagesById(chat, [changed])).toEqual([one, chat[1], changed]);
+  upsertMessageById(chat, changed);
+  expect(chat).toEqual([one, chat[1], changed]);
 });
 
 test('a chat whose log has another order than the chat is put together like one that is looked through as a whole', () => {

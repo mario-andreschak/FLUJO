@@ -27,7 +27,7 @@ export function stampTurnClock(
   for (let index = 0; index < incoming.length; index++) {
     const message = incoming[index];
     const { clock: suppliedClock, ...fields } = message;
-    const kept = previous[known.get(message.id) ?? -1]?.clock;
+    const kept = previous[known.last(message.id) ?? -1]?.clock;
     const next = isClockLine(kept) ? { ...fields, clock: kept } : isClockLine(suppliedClock) ? message : fields as FlujoChatMessage;
     incoming[index] = next;
     if (next.role === 'user' && !known.has(next.id)) newest = index;

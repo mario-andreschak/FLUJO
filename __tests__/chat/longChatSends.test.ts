@@ -94,11 +94,29 @@ it('does as much for a new message, and to go back and forth, in a long chat as 
   expect(inMuchLonger.savedForGoingBack).toBeLessThan(500);
 });
 
+const inMemory = () => flujo.part<typeof import('@/backend/execution/flow/conversationStateRegistry')>('backend/execution/flow/conversationStateRegistry')
+  .getConversationStates();
+async function open(chat: string): Promise<void> {
+  await flujo.api().openChat(chat, {});
+  await waitUntil(() => inMemory().has(chat), { waitingFor: 'the chat to be read' });
+}
+
 it('is ready for the next message as soon as somebody opens it', async () => {
   await send('opened', 'first');
   await flujo.restart();
-  const { getConversationStates } = flujo.part<typeof import('@/backend/execution/flow/conversationStateRegistry')>('backend/execution/flow/conversationStateRegistry');
-  expect(getConversationStates().has('opened')).toBe(false);
-  await flujo.api().openChat('opened', {});
-  await waitUntil(() => getConversationStates().has('opened'), { waitingFor: 'the chat to be read' });
+  expect(inMemory().has('opened')).toBe(false);
+  await open('opened');
+});
+
+it('keeps no more chats in memory than it may, however many somebody looks at', async () => {
+  const chats = ['one', 'two', 'three', 'four', 'five'];
+  for (const chat of chats) await send(chat, 'first');
+  process.env.FLUJO_CONVERSATION_CACHE_MAX_ENTRIES = '2';
+  try {
+    await flujo.restart();
+    for (const chat of chats) await open(chat);
+    expect([...inMemory().keys()]).toEqual(['four', 'five']);
+  } finally {
+    delete process.env.FLUJO_CONVERSATION_CACHE_MAX_ENTRIES;
+  }
 });

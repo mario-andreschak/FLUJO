@@ -17,6 +17,7 @@ import {
 } from '@/backend/services/enduringAgents';
 import { listPersonaRuntimeBundle } from '@/backend/services/enduringAgents/activityRuntime';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
+import { getMailboxIndex } from '@/backend/services/enduringAgents/indexing';
 import { invalidatePersonaRecordCache } from '@/backend/services/enduringAgents/personaRecordCache';
 import { dispatchesWhere } from '@/backend/services/enduringAgents/dispatchIndex';
 import { readPersonaComposition } from '@/backend/services/enduringAgents/personaComposition';
@@ -29,6 +30,10 @@ import { createPersonaFromRole } from './fixtures/personaFactory';
 jest.mock('@/backend/services/enduringAgents/activityRuntime', () => {
   const actual = jest.requireActual('@/backend/services/enduringAgents/activityRuntime');
   return { ...actual, listPersonaRuntimeBundle: jest.fn(actual.listPersonaRuntimeBundle) };
+});
+jest.mock('@/backend/services/enduringAgents/indexing', () => {
+  const actual = jest.requireActual('@/backend/services/enduringAgents/indexing');
+  return { ...actual, getMailboxIndex: jest.fn(actual.getMailboxIndex) };
 });
 const repairs = jest.mocked(listPersonaRuntimeBundle);
 
@@ -112,6 +117,17 @@ it('repairs only the Personas whose last work may not have ended', async () => {
       expect(await repairedBy(repairPersonasAtWork)).toEqual(['persona_failed', 'persona_half_released', 'persona_working']);
     });
     expect(openedAtOnce.filter((file) => (isRecord(file) || file.includes('/persona-records/')) && /persona_(done|new|asked)/.test(file))).toEqual([]);
+  });
+});
+
+it('takes no work for left behind that begins while it looks', async () => {
+  await inFreshWorkspace(async () => {
+    await createPersonaFromRole({ id: 'persona_begins', name: 'Ada' });
+    jest.mocked(getMailboxIndex).mockImplementationOnce(async (id) => {
+      await begin(id);
+      return getMailboxIndex(id);
+    });
+    expect(await repairedBy(repairPersonasAtRest)).toEqual([]);
   });
 });
 

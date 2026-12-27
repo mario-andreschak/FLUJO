@@ -26,34 +26,62 @@ export class LookedThrough {
   }
 }
 
-/** Knows of each chat where something stands in it for the first time. */
+/** Where things stand in one chat. One can stand there twice: the first Codex live-streaming release reused the ids of answers. */
+class Places {
+  private readonly lastPlaces = new Map<string, number>();
+  private readonly earlierPlaces = new Map<string, number[]>();
+
+  get size(): number { return this.lastPlaces.size; }
+  has(name: string): boolean { return this.lastPlaces.has(name); }
+  last(name: string): number | undefined { return this.lastPlaces.get(name); }
+  first(name: string): number | undefined { return this.earlierPlaces.get(name)?.[0] ?? this.lastPlaces.get(name); }
+
+  add(name: string, place: number): void {
+    const before = this.lastPlaces.get(name), earlier = this.earlierPlaces.get(name);
+    if (earlier && before !== undefined) earlier.push(before);
+    else if (before !== undefined) this.earlierPlaces.set(name, [before]);
+    this.lastPlaces.set(name, place);
+  }
+
+  /** The chat ends at `end` now. */
+  shorten(name: string, end: number): void {
+    const earlier = this.earlierPlaces.get(name) ?? [];
+    let last = this.lastPlaces.get(name);
+    while (last !== undefined && last >= end) last = earlier.pop();
+    if (last === undefined) this.lastPlaces.delete(name);
+    else this.lastPlaces.set(name, last);
+    if (earlier.length === 0) this.earlierPlaces.delete(name);
+  }
+}
+
+export type PlacesInChat = Pick<Places, 'size' | 'has' | 'first' | 'last'>;
+
+/** Knows of each chat where something stands in it. */
 export class PlacesInChats {
-  private readonly chats = new WeakMap<FlujoChatMessage, { messages: Messages; places: Map<string, number> }>();
+  private readonly chats = new WeakMap<FlujoChatMessage, { messages: Messages; places: Places }>();
 
   constructor(private readonly namesOf: (message: FlujoChatMessage) => readonly string[]) {}
 
   /** The answer follows the chat: whoever asks again later asks here again. */
-  of(messages: Messages): ReadonlyMap<string, number> {
-    if (messages.length === 0) return new Map();
-    const { messages: seen, places } = this.chats.get(messages[0]) ?? { messages: [], places: new Map<string, number>() };
+  of(messages: Messages): PlacesInChat {
+    if (messages.length === 0) return new Places();
+    const { messages: seen, places } = this.chats.get(messages[0]) ?? { messages: [], places: new Places() };
     const same = sameAtStart(messages, seen);
     if (same === messages.length && same === seen.length) return places;
-    for (const gone of seen.slice(same)) {
-      for (const name of this.namesOf(gone)) if ((places.get(name) ?? -1) >= same) places.delete(name);
-    }
+    for (const gone of seen.slice(same)) for (const name of this.namesOf(gone)) places.shorten(name, same);
     for (let index = same; index < messages.length; index++) this.note(places, messages[index], index);
     this.chats.set(messages[0], { messages: messages.slice(), places });
     return places;
   }
 
-  private note(places: Map<string, number>, message: FlujoChatMessage, index: number): void {
-    for (const name of this.namesOf(message)) if (!places.has(name)) places.set(name, index);
+  private note(places: Places, message: FlujoChatMessage, index: number): void {
+    for (const name of this.namesOf(message)) places.add(name, index);
   }
 
   /** The first question would look through a whole chat in one go. This does it in short turns. */
   async learn(messages: Messages): Promise<void> {
     if (messages.length === 0 || this.chats.has(messages[0])) return;
-    const learned = { messages: messages.slice(), places: new Map<string, number>() };
+    const learned = { messages: messages.slice(), places: new Places() };
     await inShortTurns(learned.messages, (message, index) => this.note(learned.places, message, index));
     this.chats.set(messages[0], learned);
   }
@@ -85,10 +113,10 @@ const results = new PlacesInChats((message) => message.role === 'tool' && messag
 
 const calls = new PlacesInChats((message) => message.role === 'assistant' ? (message.tool_calls ?? []).map(({ id }) => id) : []);
 
-/** Where the message with an id stands. */
+/** Where the messages with an id stand. The last one is meant when somebody names it. */
 export const placesInChat = (messages: Messages) => ids.of(messages);
 
-/** Where the result of a tool call stands, by the id of the call. */
+/** Where the results of a tool call stand, by the id of the call. */
 export const resultsInChat = (messages: Messages) => results.of(messages);
 
 /** Where a tool call stands, by its id. */

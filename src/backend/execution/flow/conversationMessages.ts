@@ -76,7 +76,7 @@ export function upsertMessageById(
   messages: FlujoChatMessage[],
   message: FlujoChatMessage
 ): FlujoChatMessage[] {
-  const idx = placesInChat(messages).get(message.id);
+  const idx = placesInChat(messages).last(message.id);
   if (idx !== undefined) {
     messages[idx] = message;
   } else {
@@ -90,7 +90,7 @@ export function upsertMessagesById(messages: readonly FlujoChatMessage[], update
   const updated = [...messages];
   const places = placesInChat(messages), added = new Map<string, number>();
   for (const update of updates) {
-    const place = places.get(update.id) ?? added.get(update.id) ?? updated.length;
+    const place = places.last(update.id) ?? added.get(update.id) ?? updated.length;
     if (place === updated.length) added.set(update.id, place);
     updated[place] = update;
   }

@@ -9,7 +9,7 @@ import { persistConversationState } from './persistConversationState';
 import { createLogger } from '@/utils/logger';
 import { isInterruptedRun, takeOverInterruptedRun } from './interruptedRun';
 import { markDanglingToolEffectsUnknown } from './recoveryCheckpoint';
-import { coalesceLoad, noteLoaded, noteRead } from './conversationStateCache';
+import { coalesceLoad, forgetOutdatedCopy, noteLoaded, noteRead } from './conversationStateCache';
 import { validateContextCheckpoints } from './context/checkpoint';
 import { validateResponsesSessions } from '@/backend/services/model/adapters/responsesSessionState';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -67,6 +67,7 @@ async function readWithoutRepair<Chat extends object>(
     return undefined;
   }
 
+  await forgetOutdatedCopy(conversationId);
   const live = getConversationStates().get(conversationId);
   if (live) {
     assertGuardEligibility?.(live);
@@ -123,6 +124,7 @@ export async function loadConversationState(
     log.warn('Rejected unsafe conversationId on load', { conversationId });
     return undefined;
   }
+  await forgetOutdatedCopy(conversationId);
   if (getConversationStates().has(conversationId)) {
     await assertExecutionStateAccess(getConversationStates().get(conversationId), conversationId);
     log.debug('Loaded state from memory', { conversationId });

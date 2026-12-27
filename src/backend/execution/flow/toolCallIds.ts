@@ -37,7 +37,7 @@ function createIdClaimer(isUsed: (id: string) => boolean) {
 /** Tells where an id stands first. Also that of a result whose call is gone: a new call with that id would look answered. */
 function placeOfCallIn(messages: readonly FlujoChatMessage[]): (id: string) => number {
   const calls = callsInChat(messages), results = resultsInChat(messages);
-  return id => Math.min(calls.get(id) ?? Infinity, results.get(id) ?? Infinity);
+  return id => Math.min(calls.first(id) ?? Infinity, results.first(id) ?? Infinity);
 }
 
 function sameCall(a: FlujoFunctionToolCall, b: FlujoFunctionToolCall): boolean {
@@ -247,7 +247,7 @@ export function answeredUpTo(messages: readonly FlujoChatMessage[]): number {
   while (index > 0 && messages[--index].role === 'tool');
   for (; index < messages.length; index++) {
     let last = far;
-    for (const id of openBelow(messages, index)) last = Math.max(last, results.get(id) ?? Infinity);
+    for (const id of openBelow(messages, index)) last = Math.max(last, results.first(id) ?? Infinity);
     if (last === Infinity) break;
     far = last;
   }

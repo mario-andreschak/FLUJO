@@ -223,6 +223,16 @@ describe('conversation revert route', () => {
     expect(state.responsesSessions).toBeDefined();
   });
 
+  it('finds the files since a message that was taken out and came back, also when the clock of its writer is ahead', async () => {
+    const ahead = { ...message('m1', 'user'), message: { ...chatMessage('m1', 'user'), timestamp: 5_000 } };
+    logged = [ahead, message('m2'), { type: 'message:removed', timestamp: 8, messageId: 'm1', fromChat: true }, { ...ahead, timestamp: 9 }];
+    loadConversationStateMock.mockResolvedValue({ conversationId: CONVERSATION_ID, messages: [ahead.message], status: 'completed' });
+    bringBackMock.mockResolvedValue(putBack(7));
+    const { previewId } = await (await preview('m1')).json();
+    await restore({ messageId: 'm1', previewId, mode: 'files-only' });
+    expect(bringBackMock).toHaveBeenCalledWith({ ...CHAT, since: 1 }, CHAT);
+  });
+
   it('restores chat and files together and can undo both immediately', async () => {
     bringBackMock.mockResolvedValueOnce(putBack(7)).mockResolvedValueOnce(putBack(8));
     const restorePreview = await (await preview('m1')).json();
