@@ -35,7 +35,8 @@ export const NEAR_IN_WORLD = 80;
 
 export interface AvatarWorldSnapshot {
   checkedAt: number;
-  workModel: { modelId: string; label: string; verifiedAt: number; ready: boolean } | null;
+  /** Who does the work there. Nobody while no AI is connected that can use apps. */
+  workModel: { modelId: string; label: string } | null;
   /** The things that stand near, some of each kind. */
   objects: AvatarWorldObject[];
   /** All there are. */

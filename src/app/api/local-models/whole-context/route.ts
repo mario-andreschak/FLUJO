@@ -1,7 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
-import { findOllama, WHOLE_CONTEXT, withWholeContext } from '@/backend/services/ollama';
+import { findOllama, withWholeContext } from '@/backend/services/ollama';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -13,7 +13,8 @@ const MODEL_NAME = /^[a-zA-Z0-9._:/-]{1,200}$/;
 
 /**
  * POST /api/local-models/whole-context { model } makes an installed model start with the whole context FLUJO works
- * with and answers with the name to use from then on. Downloads nothing.
+ * with and answers with the name to use from then on, and with `passedOnTo` when Ollama lets another host answer. Downloads
+ * nothing.
  */
 async function POST_handler(request: NextRequest) {
   const locked = await assertUnlocked();
@@ -26,7 +27,7 @@ async function POST_handler(request: NextRequest) {
   }
   try {
     const url = await findOllama();
-    return NextResponse.json({ model: await withWholeContext(url, model), contextWindow: WHOLE_CONTEXT, url });
+    return NextResponse.json({ ...await withWholeContext(url, model), url });
   } catch (error) {
     log.warn('A local model could not be prepared', error);
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });

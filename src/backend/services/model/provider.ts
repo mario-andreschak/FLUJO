@@ -2,6 +2,8 @@ import { GoogleGenAI } from '@google/genai';
 import { createLogger } from '@/utils/logger';
 import { NormalizedModel } from '@/shared/types/model';
 import { ModelAdapter, ModelProvider } from '@/shared/types/model/provider';
+import { hostBehind, listTags } from '@/backend/services/ollama';
+import { normaliseOllamaRoot } from '@/backend/services/ollama/modelRegistry';
 import { ANTHROPIC_API_VERSION } from './adapters/anthropicApiVersion';
 
 // Create a logger instance for this file
@@ -392,7 +394,10 @@ export async function fetchModelsFromProvider(
     }
 
     // For all other providers (including Ollama), use the OpenAI-compatible API.
-    return await fetchOpenAIModels(apiKey, baseUrl, { provider, adapter });
+    const listed = fetchOpenAIModels(apiKey, baseUrl, { provider, adapter });
+    if (provider !== 'ollama') return await listed;
+    const hosts = new Map((await listTags(normaliseOllamaRoot(baseUrl))).map(tag => [tag.name, hostBehind(tag)]));
+    return (await listed).map(model => ({ ...model, passedOnTo: hosts.get(model.id) }));
   } catch {
     log.warn('Provider model catalogue request failed', { provider, adapter });
     // Return empty array instead of throwing to preserve picker fallbacks.

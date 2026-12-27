@@ -16,6 +16,7 @@ import { withServerConfigTurn } from '@/backend/services/mcp/serverConfigTurn';
 import { followMatters, listOpenMatters } from '@/backend/services/pendingInputs/matterNews';
 import { answerMatter } from '@/backend/services/pendingInputs/openMatters';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { missingTargets } from '@/backend/services/scheduler/missingTargets';
 import { deleteTrashItemForGood, listTrash } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { matterOfMissing, type MatterAnswer, type MatterOptions } from '@/shared/types/chatPage';
@@ -246,6 +247,45 @@ it('an app that an automation waits for stands there, and an agent that only had
   expect(await answer(matter.id, { action: 'put-back' })).toMatchObject({ outcome: 'answered' });
   expect((await getSchedulerService().get(id))!.trigger).toMatchObject({ serverName: 'mail' });
   expect(await missing()).toHaveLength(1);
+}));
+
+const whenDone = (source: { personaId: string } | { flowId: string }) => ({ type: 'flow-event', source, on: ['completed'] }) as TriggerConfig;
+
+it('an automation that waits for a deleted agent with memory asks for another one, also when no trash has the old one any more', isolated(async () => {
+  await agent('helper', 'Mail helper');
+  const jim = (await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'jim' })).persona.id;
+  const ann = (await createPersonaFromRole({ name: 'Ann', idempotencyKey: 'ann' })).persona.id;
+  const id = await automation('After Jim', { flowId: 'helper' }, whenDone({ personaId: jim }));
+  const execution = async () => (await getSchedulerService().get(id))!;
+  const missed = async () => (await missingTargets([await execution()])).get(id);
+  expect(await missed()).toBeUndefined();
+
+  const deleted = await movePersonaToTrash(jim);
+  expect(deleted.counts).toEqual({ automations: 1 });
+  expect(await missed()).toMatchObject({ kind: 'memory', id: jim, name: 'Jim', trashId: deleted.id });
+  const [matter] = await missing();
+  expect(matter).toMatchObject({ title: 'Jim', actions: ['replace', 'bring-back', 'let-rest'] });
+  expect(optionsOf(matter)).toMatchObject({ kind: 'agent-with-memory', automations: ['After Jim'] });
+
+  expect(await answer(matter.id, { action: 'replace', value: 'gone too' })).toMatchObject({ outcome: 'refused', status: 409 });
+  expect(await answer(matter.id, { action: 'replace', value: ann })).toMatchObject({ outcome: 'answered' });
+  expect(await execution()).toMatchObject({ flowId: 'helper', enabled: true, trigger: whenDone({ personaId: ann }) });
+  expect(await execution()).not.toHaveProperty('personaId');
+  expect(await missing()).toEqual([]);
+  expect(await answer(matter.id, { action: 'put-back' })).toMatchObject({ outcome: 'answered' });
+  expect((await execution()).trigger).toEqual(whenDone({ personaId: jim }));
+
+  await deleteTrashItemForGood(deleted.id);
+  expect(await missed()).toMatchObject({ kind: 'memory', id: jim });
+  expect(await missing()).toMatchObject([{ actions: ['replace', 'let-rest'] }]);
+}));
+
+it('the page names a deleted agent that an automation waits for', isolated(async () => {
+  await agent('writer', 'Writer');
+  await agent('helper', 'Mail helper');
+  const id = await automation('After Writer', { flowId: 'helper' }, whenDone({ flowId: 'writer' }));
+  expect((await deleteFlowAndMoveUses('writer', null, null)).status).toBe('deleted');
+  expect((await missingTargets([(await getSchedulerService().get(id))!])).get(id)).toMatchObject({ kind: 'agent', id: 'writer', name: 'Writer' });
 }));
 
 it('an agent with memory stands there only for the person at this computer, and another one can do its work', isolated(async () => {

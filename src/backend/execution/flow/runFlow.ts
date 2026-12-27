@@ -80,7 +80,7 @@ import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoo
 import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { answerFromHandoffArguments, lacksFinishAnswer, markNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult, FlowRunStatus } from './runFlowContract';
-import { publishRunFlowEvent } from './runFlowEvents';
+import { isAnnounced, publishRunFlowEvent } from './runFlowEvents';
 import { unattendedDriveForward, type UnattendedProgress } from './unattendedDriveForward';
 import { waitForRetryWindow } from './retryAfter';
 import { findStagedHandoffAssistant, isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
@@ -1584,18 +1584,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       status: finalStatus,
       ...(finalStatus === 'error' && sharedState.lastError ? { error: sharedState.lastError } : {}),
     }); } catch (error) { recordTerminalSequenceFailure(error); }
-    // Flow-run event bus (issue #116): announce terminal runs so `flow-event`
-    // triggers can react to chat/API/manual runs. Scheduler-fired runs are
-    // announced by SchedulerService.fire() instead (de-dup), and subflow stages
-    // (runDepth > 0) must NOT emit or a composed flow sprays one event per stage.
-    if (
-      !getHarnessExecution() && sharedState.source !== 'schedule' &&
-      sharedState.source !== 'trigger' &&
-      sharedState.source !== 'meeting' &&
-      (sharedState.runDepth ?? 0) === 0
-    ) {
-      void publishRunFlowEvent(sharedState, finalStatus);
-    }
+    // An agent with memory that sorts its notes after its work has not done new work.
+    const isUpkeep = input.lastWord !== undefined;
+    if (!isUpkeep && isAnnounced(sharedState)) void publishRunFlowEvent(sharedState, finalStatus);
   }
 
   // Debugging is run-scoped. Once this run is terminal, do not leave a hidden

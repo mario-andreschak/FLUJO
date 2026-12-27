@@ -9,6 +9,8 @@ import type { Flow } from '@/shared/types/flow';
 import { admitCatalogModel, type ModelRun } from '@/backend/services/model/catalogAdmission';
 import { modelService } from '@/backend/services/model';
 import { flowService } from '@/backend/services/flow';
+import { missingTargets } from '@/backend/services/scheduler/missingTargets';
+import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { ProcessNode } from '@/backend/execution/flow/nodes/ProcessNode';
 import type { ProcessNodeParams, SharedState } from '@/backend/execution/flow/types';
 import { validateFlowForRun } from '@/backend/execution/flow/validateFlowForRun';
@@ -64,6 +66,24 @@ it('says who goes on with another AI and who needs one, and leaves the agents as
   expect((await flowService.getFlow('open'))!.nodes[1].data.properties!.boundModel).toBe(leaving.id);
   expect(await validateFlowForRun('open')).toMatchObject({ isRunnable: true, issues: [expect.objectContaining({ code: 'process-model-stand-in' })] });
   expect(await validateFlowForRun('private')).toMatchObject({ isRunnable: false, issues: [expect.objectContaining({ code: 'process-model-missing' })] });
+}));
+
+it('names the automations that ask it themselves, with who answers now or that they need another one', isolated(async () => {
+  const daily = { id: 'daily', name: 'Daily news', modelId: leaving.id, flowId: '', enabled: true, prompt: 'Go', trigger: { type: 'schedule', cron: '0 8 * * *' } } as unknown as PlannedExecution;
+  await saveItem(StorageKey.PLANNED_EXECUTIONS, { paused: true, executions: [daily] });
+  const { deleteItem } = await import('@/backend/services/fleet/deleteItem');
+
+  expect(await remove(leaving.id)).toMatchObject({ standIn: { name: 'Standard', agents: 0, automations: { names: ['Daily news'], more: 0 } }, needsReplacement: 0 });
+  expect(await missingTargets([daily])).toEqual(new Map([['daily', expect.objectContaining({
+    kind: 'ai', name: 'Leaving', trashId: expect.any(String), goesOnWith: { kind: 'ai', name: 'Standard' },
+  })]]));
+
+  await saveItem(StorageKey.MODELS, [leaving]);
+  expect(await missingTargets([daily])).toEqual(new Map());
+  expect(await deleteItem('model', leaving.id)).toEqual({ deleted: true, usedBy: ['Daily news'] });
+  await saveItem(StorageKey.MODELS, [leaving]);
+  expect(await remove(leaving.id)).toMatchObject({ standIn: undefined, needsReplacement: 1, needsReplacementNames: ['Daily news'] });
+  expect((await missingTargets([daily])).get('daily')).not.toHaveProperty('goesOnWith');
 }));
 
 it('lets another AI answer, but never one the agent may not use', isolated(async () => {

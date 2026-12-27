@@ -41,7 +41,7 @@ export function createInstallation({ isNew }: { isNew: boolean }): Installation 
     'GET /api/setup/ai-cli': () => ({ oneClickInstall: true }),
     'GET /api/local-models/capability': () => ({
       ollamaReachable: true, ollamaUrl: 'http://localhost:11434', isOllamaHere: true, totalRamBytes: 64e9, freeDiskBytes: 200e9,
-      installedModels: ['qwen3-coder:30b'], offers: [], leastRamBytes: 7e9, loading: [], wholeContext: ['qwen3-coder:30b', 'a-model-with-a-rather-long-name-that-runs-here:120b-instruct'],
+      installedModels: ['qwen3-coder:30b'], offers: [], leastRamBytes: 7e9, loading: [], passedOn: [], wholeContext: ['qwen3-coder:30b', 'a-model-with-a-rather-long-name-that-runs-here:120b-instruct'],
     }),
     'GET /api/flow': () => [
       agent('agent-mail', 'Mail helper', 'Sorts the mail and drafts answers', ['Read the mail', 'Draft the answers']),

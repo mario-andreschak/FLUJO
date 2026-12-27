@@ -23,7 +23,7 @@ import { clipRun, SLOT_MS, type DayRecords } from './dayRecords';
 import { dayRecords, isRoomy, readWholeDay, type ReadDays } from './days';
 import { dayName, dayNumber, listDays, monthOf, monthStamps, statisticsDir, utcToday, type DayFiles } from './files';
 import { isSaved, readMonth } from './months';
-import { describedRows, foundRows } from './names';
+import { describedRows, foundRows, rowsOfAgents, withPartsOfAgents } from './names';
 import { emptyTotals, numbersOf, round, sortValue, summaryOf } from './numbers';
 import { RangeTotals, type TotalsRow } from './rangeTotals';
 import {
@@ -151,7 +151,7 @@ export async function totalsOf(
 ): Promise<Range & { totals: RangeTotals; isPreparing: boolean }> {
   const opened = await openRange(request);
   const { directory, local, days } = opened;
-  const filters = canonicalFilters(request.filters);
+  const filters = await withPartsOfAgents(canonicalFilters(request.filters));
   const today = utcToday();
   const finished = days.filter(({ files }) => files.day < today);
   const sums = () => new RangeTotals(wanted, local.dayOf, filters);
@@ -228,7 +228,8 @@ export function rankingPage(
 export async function statisticsRanking(request: StatisticsRankingRequest): Promise<StatisticsRankingResponse> {
   assertRequest(request);
   const { totals } = await totalsOfRequest(request, [request.dimension]);
-  const rows = await foundRows(request.dimension, totals.rows(request.dimension), request.search ?? [], request.everyWorkspace);
+  const all = await rowsOfAgents(request.dimension, totals.rows(request.dimension), request.everyWorkspace);
+  const rows = await foundRows(request.dimension, all, request.search ?? [], request.everyWorkspace);
   const page = rankingPage(rows, request.dimension, request);
   return { ...page, rows: await describedRows(request.dimension, page.rows, request.everyWorkspace) };
 }
@@ -250,7 +251,7 @@ export async function aggregateStatistics(request: StatisticsAggregateRequest): 
   const wanted = request.rankings ?? FIRST_ROWS;
   const range = await totalsOf(request, wanted);
   const pages = await Promise.all(FIRST_ROWS.map(async (dimension) => {
-    const { rows, nextCursor } = rankingPage(range.totals.rows(dimension), dimension, request);
+    const { rows, nextCursor } = rankingPage(await rowsOfAgents(dimension, range.totals.rows(dimension)), dimension, request);
     return [dimension, { rows: await describedRows(dimension, rows), nextCursor }] as const;
   }));
   const cursors = pages.flatMap(([dimension, { nextCursor }]) => (nextCursor ? [[dimension, nextCursor]] : []));

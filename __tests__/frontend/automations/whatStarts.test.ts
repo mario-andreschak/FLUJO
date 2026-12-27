@@ -31,6 +31,14 @@ it('shows an agent with memory under its name and without its parts', () => {
   expect(startEachOther(map)).toBe(false);
 });
 
+it('shows an agent with memory that another one waits for, also when it has no automation itself', () => {
+  const map = whatStarts(mapOf({
+    flows: [agent('jim', [], 'p1'), agent('partOfJim', [], 'p1'), agent('then', ['2'])], executions: [runs('2', 'then')], relations: [starts('jim', 'then')],
+  }), nameOf);
+  expect(map.flows.map(({ flow }) => flow.name)).toEqual(['Jim', 'Agent then']);
+  expect(startEachOther(map)).toBe(true);
+});
+
 it('knows that calling a helper starts no automation', () => {
   const map = whatStarts(mapOf({ flows: [agent('a', ['1']), agent('b')], executions: [runs('1', 'a')], relations: [calls('a', 'b')] }), nameOf);
   expect(startEachOther(map)).toBe(false);

@@ -5,7 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { json } from '../_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { agentOfPart } from '@/backend/services/scheduler/wholeAgent';
+import { concernsAgentWithMemory } from '@/backend/services/scheduler/wholeAgent';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -79,8 +79,7 @@ async function PATCH_handler(
     const existing = await scheduler.get(id);
     if (
       isPersonaControlledPlannedExecution(existing)
-      || isPersonaControlledPlannedExecution(patch)
-      || await agentOfPart(patch?.flowId)
+      || await concernsAgentWithMemory(patch)
     ) {
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
