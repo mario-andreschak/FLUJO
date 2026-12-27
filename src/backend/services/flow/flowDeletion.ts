@@ -35,6 +35,7 @@ import {
 } from '@/shared/types/plannedExecution';
 import { subflowStepTargets } from '@/utils/shared/whereUsed';
 import { createLogger } from '@/utils/logger';
+import { refusal, refusalOf, type Refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/flow/flowDeletion');
 
@@ -51,7 +52,7 @@ export type FlowDeleteOutcome =
   | { status: 'deleted'; deleted: DeletedSummary; summary?: FlowDeleteSummary }
   | { status: 'not-found' }
   | { status: 'in-use'; usage: FlowUsage; changed: boolean }
-  | { status: 'refused'; error: string };
+  | { status: 'refused' } & Refusal;
 
 async function schedulerService() {
   return (await import('@/backend/services/scheduler')).getSchedulerService();
@@ -403,7 +404,7 @@ async function moveFlowToTrash(
     moved = await flowService.moveToTrash(flowId, trashParentId);
   } catch (error) {
     if (error instanceof BundledFlujoWorkloadError) throw error;
-    return { status: 'refused', error: error instanceof Error ? error.message : 'Failed to delete flow.' };
+    return { status: 'refused', ...refusalOf(error, 'Failed to delete flow.') };
   }
   if (!moved) return { status: 'not-found' };
   await recordChange(editor, { kind: 'flow', itemId: flowId, action: 'deleted', before: moved.flow, after: null });
@@ -519,7 +520,7 @@ export async function deleteFlowAndMoveUses(
   const mayAll = usage.uses.every((use) => use.canRemove || 'replaceWith' in (effectivePlan.choices[use.key] ?? {}));
   if (!mayAll || !planAnswersEvery(usage.uses, effectivePlan)) return { status: 'in-use', usage, changed: true };
   const replacementError = await checkReplacements(usage, effectivePlan);
-  if (replacementError) return { status: 'refused', error: replacementError };
+  if (replacementError) return { status: 'refused', ...refusal('FLOW_DELETE_REFUSED', replacementError) };
 
   const summary: FlowDeleteSummary = { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] };
 

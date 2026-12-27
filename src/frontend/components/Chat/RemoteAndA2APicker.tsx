@@ -32,6 +32,7 @@ import type { FleetDirectoryEntry, FleetProblem } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import { useChatModels } from './hooks/useChatModels';
 import { a2aPick, fleetPick, modelLabel, savedModelPick, savedModelsOf, type RemotePick } from './remotePick';
+import { reasonOf } from '@/frontend/utils/request';
 
 export interface RemoteAndA2APickerProps {
   /** `lead` picks the one that answers in this chat; `guests` picks any number for a meeting or a second opinion. */
@@ -46,8 +47,6 @@ export interface RemoteAndA2APickerProps {
 
 type Loaded<T, P> = { attempt: number; items: T[]; problem: P | null };
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 /** The outside agents and the linked machines, each shown as soon as it is there. */
 function useRemoteTargets() {
   const translate = useLatest(useI18n().t);
@@ -59,7 +58,7 @@ function useRemoteTargets() {
     let current = true;
     void a2aService.listPeers().then(
       (items) => { if (current) setPeers({ attempt, items, problem: null }); },
-      (error) => { if (current) setPeers((before) => ({ attempt, items: before.items, problem: errorText(error) })); },
+      (error) => { if (current) setPeers((before) => ({ attempt, items: before.items, problem: reasonOf(error) })); },
     );
     void fleetRequest<{ machines?: FleetDirectoryEntry[] }>(withWorkspaceUrl(FLEET_API.directory), { timeoutMs: 90_000 }, translate.current).then((result) => {
       if (!current) return;

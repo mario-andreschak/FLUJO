@@ -12,6 +12,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { isValidWorkspaceName } from '@/utils/workspace';
 import { AGENTS_SELECTION } from '@/shared/types/backup';
 import { agentsBackupRefused } from '@/backend/services/backups/agentsAccess';
+import { refusal } from '@/shared/refusal';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
@@ -52,9 +53,9 @@ async function POST_handler(request: NextRequest) {
   }
   const known: readonly string[] = isOfAgents ? [AGENTS_SELECTION] : from ? RESTORE_SELECTIONS : ORDINARY_BACKUP_SELECTIONS;
   const selections = Array.isArray(wanted) ? known.filter(selection => wanted.includes(selection)) : [];
-  if (selections.length === 0) return NextResponse.json({ error: 'Choose at least one thing.' }, { status: 400, headers: NO_STORE });
+  if (selections.length === 0) return NextResponse.json(refusal('choose-something', 'Choose at least one thing.'), { status: 400, headers: NO_STORE });
   const source = from ? await sourceOf(from) : undefined;
-  if (from && !source) return NextResponse.json({ error: 'This backup is not there any more.' }, { status: 404, headers: NO_STORE });
+  if (from && !source) return NextResponse.json(refusal('backup-gone', 'This backup is not there any more.'), { status: 404, headers: NO_STORE });
   try {
     return NextResponse.json({ backup: await startBackup(selections, source, { destination, isLookedAt: look === true }) }, { status: 202, headers: NO_STORE });
   } catch (error) {

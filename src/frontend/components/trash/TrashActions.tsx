@@ -14,19 +14,17 @@ import {
   Typography,
 } from '@mui/material';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
-import { CutText, Sheet, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import { CutText, Reason, Sheet, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { needsInvitation, TrashError, trashService } from '@/frontend/services/trash';
+import { trashService } from '@/frontend/services/trash';
+import { reasonOf } from '@/frontend/utils/request';
 import { ticketEventText } from '@/frontend/utils/ticketText';
 import { readTicketEvent } from '@/shared/types/ticket';
 import type { TrashEntry } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('frontend/components/trash/TrashActions');
-
-const whyNotRestored = (cause: unknown) =>
-  (cause instanceof TrashError && needsInvitation(cause.code) ? 'gone.needsInvitation' : 'trash.restoreFailed');
 
 export interface DeletedNotice extends Pick<UndoToastItem, 'message' | 'more'> {
   trashId: string;
@@ -44,7 +42,7 @@ export function TrashUndoToast({
 }) {
   const { t } = useI18n();
   const restoring = useRef(new Set<string>());
-  const [error, setError] = useState<ReturnType<typeof whyNotRestored>>();
+  const [error, setError] = useState<string>();
 
   const undo = async (trashId: string) => {
     if (restoring.current.has(trashId)) return;
@@ -56,7 +54,7 @@ export function TrashUndoToast({
       await onRestored();
     } catch (cause) {
       log.warn('Failed to restore', cause);
-      setError(whyNotRestored(cause));
+      setError(reasonOf(cause));
     } finally {
       restoring.current.delete(trashId);
     }
@@ -79,7 +77,7 @@ export function TrashUndoToast({
         anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
         onClose={() => setError(undefined)}
       >
-        <Alert severity="error" onClose={() => setError(undefined)}>{error && t(error)}</Alert>
+        <Alert severity="error" onClose={() => setError(undefined)}>{error !== undefined && <Reason says={t('trash.restoreFailed')}>{error}</Reason>}</Alert>
       </Snackbar>
     </>
   );
@@ -115,7 +113,7 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
   const { t, tp, formatDate } = useI18n();
   const isLookOnly = useIsLookOnly();
   const [items, setItems] = useState<TrashEntry[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ says: TranslationKey; reason: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -124,13 +122,13 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
       entries => { if (shown) setItems(entries); },
       cause => {
         log.warn('Failed to load deleted items', cause);
-        if (shown) setError(t('trash.loadFailed'));
+        if (shown) setError({ says: 'trash.loadFailed', reason: reasonOf(cause) });
       },
     );
     return () => { shown = false; };
-  }, [kinds, ownerId, t]);
+  }, [kinds, ownerId]);
 
-  const attempt = async (failed: (cause: unknown) => TranslationKey, task: () => Promise<void>) => {
+  const attempt = async (says: TranslationKey, task: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
@@ -139,7 +137,7 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
       setItems(await listDeleted(kinds, ownerId));
     } catch (cause) {
       log.warn('Failed to change what was deleted', cause);
-      setError(t(failed(cause)));
+      setError({ says, reason: reasonOf(cause) });
     } finally {
       setBusy(false);
     }
@@ -154,7 +152,7 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
 
   return (
     <>
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 2 }}><Reason says={t(error.says)}>{error.reason}</Reason></Alert>}
       {items?.length === 0 && <Typography color="text.secondary">{t('trash.none')}</Typography>}
       <Stack spacing={1.5}>
         {items?.map((item) => (
@@ -173,13 +171,13 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
               </Typography>
             </Box>
             <Box>
-              <Button disabled={busy || isLookOnly} onClick={() => void attempt(whyNotRestored, () => trashService.restore(item.id))}>
+              <Button disabled={busy || isLookOnly} onClick={() => void attempt('trash.restoreFailed', () => trashService.restore(item.id))}>
                 {t('trash.restore')}
               </Button>
               <Button
                 color="error"
                 disabled={busy || isLookOnly}
-                onClick={() => void attempt(() => 'trash.deleteFailed', () => trashService.deleteForGood(item.id))}
+                onClick={() => void attempt('trash.deleteFailed', () => trashService.deleteForGood(item.id))}
               >
                 {t('trash.deleteForGood')}
               </Button>

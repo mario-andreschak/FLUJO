@@ -4,6 +4,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { a2aService } from '@/frontend/services/a2a';
 import type { A2APeerView } from '@/shared/types/a2a';
+import { reasonOf } from '@/frontend/utils/request';
 
 const NONE: A2APeerView[] = [];
 const byName = (a: A2APeerView, b: A2APeerView) => a.name.localeCompare(b.name);
@@ -19,7 +20,7 @@ export function useOutsideAgents(say: (text: string) => void) {
       setProblem(null);
       return true;
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
+      setProblem(reasonOf(error));
       return false;
     }
   }, []);
@@ -35,7 +36,7 @@ export function useOutsideAgents(say: (text: string) => void) {
         if (modelsLeft.length > 0) say(t('fleet.outside.modelsLeft', { models: formatList(modelsLeft) }));
         return { deleted: { trashId } };
       } catch (error) {
-        return { error: error instanceof Error ? error.message : String(error) };
+        return { error: reasonOf(error) };
       }
     },
     failedText: t('trash.deleteFailed'),

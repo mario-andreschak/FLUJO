@@ -3,7 +3,7 @@ import cloneDeep from 'lodash/cloneDeep';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { deletionsService } from '@/frontend/services/deletions';
-import { UndoToast } from '@/frontend/components/ui';
+import { Reason, UndoToast } from '@/frontend/components/ui';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { DELETABLE_KINDS, type DeletableKind, type Deletion, type ThingToDelete } from '@/shared/types/deletion';
 import { standInDeletions } from '../../helpers/standInDeletions';
@@ -13,7 +13,7 @@ const names = Array.from({ length: 12 }, (_, index) => `Thing ${index + 1}`);
 /** A list like the ones of agents, automations, apps and AI models. */
 function List({ kind, read = () => names }: { kind: DeletableKind; read?: () => string[] }) {
   const [things, setThings] = useState(read);
-  const { remove, leaving, question, toasts, dismiss } = useDeletion<string>({
+  const { remove, leaving, question, toasts, dismiss, failed } = useDeletion<string>({
     kinds: [kind], kindOf: () => kind, idOf: name => name, nameOf: name => name,
     countText: count => `${count} things`, severalText: count => `${count} things deleted`, failedText: 'Not deleted', reload: () => setThings(read()),
   });
@@ -22,6 +22,7 @@ function List({ kind, read = () => names }: { kind: DeletableKind; read?: () => 
       <ul>{things.filter(name => !leaving.has(name)).map(name => <li key={name}>{name}</li>)}</ul>
       {[1, 10, 11].map(count => <button key={count} onClick={() => void remove(names.slice(0, count))}>{`Delete ${count}`}</button>)}
       {question}
+      {failed && <Reason says={failed.text}>{failed.reason}</Reason>}
       <UndoToast items={toasts} onDismiss={dismiss} />
     </>
   );
@@ -175,4 +176,30 @@ it('says what needs a replacement only while that is true, and leaves out what w
   fireEvent.click(undoButton());
   await waitFor(() => expect(screen.queryByText('Morning needs a replacement.')).toBeNull());
   expect(screen.getByText('0 of 2 are back')).toBeInTheDocument();
+});
+
+it('says in the language of the page why something stays and why something cannot come back', async () => {
+  const { remove, undo } = standInDeletions({ take: () => undefined, putBack: () => undefined });
+  const answer = (id: string, things: readonly ThingToDelete[], more: Partial<Deletion>): Deletion => ({ id, things, done: things.length, isDone: true, deleted: [], kept: [], ...more });
+  remove.mockImplementation(async function* (id, things) {
+    yield answer(id, things, {
+      deleted: [{ trashId: 'one' }], kept: [
+        { id: names[1], reason: { error: 'The program says no.', code: 'app-gone' } },
+        { id: names[2], reason: { error: 'ENOSPC', code: 'disk-full' } },
+        { id: names[3], reason: { error: 'Raw words\nin two lines' } },
+      ],
+    });
+  });
+  undo.mockImplementation(async function* (id) {
+    yield answer(id, [], { undo: { done: 1, isDone: true, failed: [{ error: 'Deleted item not found', code: 'trash-gone' }] } });
+  });
+  show('app');
+  fireEvent.click(screen.getByRole('button', { name: 'Delete 10' }));
+  expect(await screen.findByText(/This app is not connected any more/)).toHaveTextContent(/Not deleted.*not connected any more.*free space on the disk/);
+  expect(document.body).not.toHaveTextContent('The program says no.');
+  expect(document.body).not.toHaveTextContent('ENOSPC');
+  fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+  expect(screen.getByText(/Raw words/).textContent).toBe('Raw words\nin two lines');
+  fireEvent.click(undoButton());
+  expect(await screen.findByText(/This is not in the trash any more/)).toBeInTheDocument();
 });

@@ -4,6 +4,7 @@ import { Alert } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { reasonOfAll } from '@/frontend/utils/request';
 import { nameOfApp, type AppConfig } from './appFacts';
 import type { AppProblem } from './appsStore';
 
@@ -21,7 +22,7 @@ export default function SaveNotices({ apps, problems, onTryAgain, onForget }: {
     <>
       {refused.length > 0 && (
         <Failed
-          reason={[...new Set(reasons.filter(({ needsHostAccess }) => !needsHostAccess).map(({ message }) => message))].join('\n')}
+          reason={reasonOfAll(reasons.filter(({ needsHostAccess }) => !needsHostAccess).map(({ message }) => message))}
           onClose={onForget}
           action={<QuietButton onClick={onTryAgain}>{t('common.tryAgain')}</QuietButton>}
         >

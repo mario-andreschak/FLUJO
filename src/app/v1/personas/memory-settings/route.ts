@@ -7,6 +7,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/memory-settings/route');
 export const dynamic = 'force-dynamic';
@@ -35,7 +36,7 @@ async function PATCH_handler(request: NextRequest) {
     return await readSettings();
   } catch (error) {
     log.error('Failed to save memory settings', error);
-    return NextResponse.json({ error: 'Failed to save memory settings.' }, { status: 500 });
+    return brokeOff(error, 'Failed to save memory settings.');
   }
 }
 

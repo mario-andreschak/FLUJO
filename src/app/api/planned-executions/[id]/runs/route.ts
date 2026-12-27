@@ -9,6 +9,7 @@ import { json } from '../../_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { isPersonaControlledPlannedExecution, type ShownRun } from '@/shared/types/plannedExecution';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/api/planned-executions/[id]/runs/route');
 
@@ -28,7 +29,7 @@ async function GET_handler(
     const { id } = await params;
     const execution = await getSchedulerService().get(id);
     if (!execution) {
-      return json({ error: `No planned execution with id "${id}"` }, 404);
+      return json(refusal('automation-gone', `No planned execution with id "${id}"`), 404);
     }
     const before = parseHistoryCursor(new URL(request.url).searchParams.get('before'));
     if (before === null) return json({ error: '"before" must be the "older" value of a previous answer' }, 400);

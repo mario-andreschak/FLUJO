@@ -5,6 +5,7 @@ import { agentsBackupRefused } from '@/backend/services/backups/agentsAccess';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusal } from '@/shared/refusal';
 
 type Params = { params: Promise<{ backupId: string }> };
 
@@ -20,7 +21,7 @@ async function POST_handler(request: NextRequest, { params }: Params) {
   if (refusedForAgents) return refusedForAgents;
   const { confirmed, undo } = await readJsonBodyOr(request, {}) ?? {};
   const backup = await (undo === true ? undoBackup(backupId) : retryBackup(backupId, confirmed === true));
-  if (!backup) return NextResponse.json({ error: 'This backup is not there any more.' }, { status: 404 });
+  if (!backup) return NextResponse.json(refusal('backup-gone', 'This backup is not there any more.'), { status: 404 });
   return NextResponse.json({ backup }, { status: 202 });
 }
 

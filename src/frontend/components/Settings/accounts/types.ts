@@ -94,8 +94,8 @@ export interface ApiResult {
   code: string | null;
 }
 
-/** With `field`, it stands at that field. */
-export type Notice = { severity: 'error' | 'success'; text: string; field?: AccountField };
+/** `reason`: why FLUJO said no, for `Reason`. With `field`, it stands at that field. */
+export type Notice = { severity: 'error' | 'success'; field?: AccountField } & ({ text: string } | { reason: string });
 
 export type AccountField = 'name' | 'signInName' | 'password';
 

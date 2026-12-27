@@ -12,6 +12,7 @@ import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
 import { packageService } from '@/frontend/services/packages';
 import { registryService } from '@/frontend/services/registry';
 import type { RegistryPackageSummary } from '@/shared/types/package/registry';
+import { reasonOf } from '@/frontend/utils/request';
 
 const TYPING_MS = 400;
 
@@ -38,7 +39,7 @@ export default function FindPackages({ search, onSearch, onInstall }: { search: 
     const isWanted = () => turn === latest.current;
     return readMorePackages(page => packageService.searchRegistry({ q: text.trim() || undefined, page }), held).then(
       found => { if (isWanted()) { setPages(found); setFailed(undefined); setBusy(false); } },
-      (error: unknown) => { if (isWanted()) { setFailed(error instanceof Error ? error.message : String(error)); setBusy(false); } },
+      (error: unknown) => { if (isWanted()) { setFailed(reasonOf(error)); setBusy(false); } },
     );
   }, []);
   const first = useRef(search);
@@ -56,10 +57,10 @@ export default function FindPackages({ search, onSearch, onInstall }: { search: 
     setFailed(undefined);
     try {
       const answer = await registryService.deletePackage(item.id);
-      if (!answer.ok) throw new Error(answer.error);
-      find(search);
+      if (answer.ok) find(search);
+      else setFailed(answer.error);
     } catch (error) {
-      setFailed(error instanceof Error ? error.message : String(error));
+      setFailed(reasonOf(error));
     }
   };
 

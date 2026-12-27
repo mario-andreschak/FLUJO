@@ -3,13 +3,14 @@
 import { useState } from 'react';
 import { Box, FormHelperText, MenuItem, Stack, Typography } from '@mui/material';
 import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
-import { Field, Fold, QuietButton } from '@/frontend/components/ui';
+import { Field, Fold, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useServerTools } from '@/frontend/hooks/useServerTools';
 import { mcpService } from '@/frontend/services/mcp';
 import { appLabel, useAgentEditor } from '../editor';
 import { areUsableArguments, readArguments, type Patch, type ToolEntry } from './fixedEntries';
 import { CheckedField, Choice, SavedName, Toggle } from './parts';
+import { reasonOf, RequestError } from '@/frontend/utils/request';
 
 export default function FixedTool({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Patch<ToolEntry>) => void }) {
   const { t } = useI18n();
@@ -117,7 +118,7 @@ function FixedResult({ entry, onChange }: { entry: ToolEntry; onChange: (patch: 
     setState('calling');
     try {
       const answer = await mcpService.callTool(entry.serverName!, entry.toolName, readArguments(entry.argumentsJson) ?? {});
-      if (answer.error || answer.success === false) setState({ problem: answer.error || t('agentEdit.fixed.callFailed') });
+      if (answer.error || answer.success === false) setState({ problem: new RequestError(answer, answer.statusCode ?? 500).message });
       else {
         const isSameCall = ({ serverName, toolName, argumentsJson }: ToolEntry) =>
           serverName === entry.serverName && toolName === entry.toolName && argumentsJson === entry.argumentsJson;
@@ -125,7 +126,7 @@ function FixedResult({ entry, onChange }: { entry: ToolEntry; onChange: (patch: 
         setState(undefined);
       }
     } catch (cause) {
-      setState({ problem: cause instanceof Error ? cause.message : t('agentEdit.fixed.callFailed') });
+      setState({ problem: reasonOf(cause) });
     }
   };
   return (
@@ -134,7 +135,7 @@ function FixedResult({ entry, onChange }: { entry: ToolEntry; onChange: (patch: 
       {entry.serverName && entry.toolName && (
         <QuietButton changes sx={{ mt: 1 }} loading={state === 'calling'} onClick={() => void call()}>{t('agentEdit.fixed.callOnce')}</QuietButton>
       )}
-      {typeof state === 'object' && <FormHelperText error>{state.problem}</FormHelperText>}
+      {typeof state === 'object' && <FormHelperText component="div" error><Reason says={t('agentEdit.fixed.callFailed')}>{state.problem}</Reason></FormHelperText>}
     </Box>
   );
 }

@@ -6,6 +6,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { createLogger } from '@/utils/logger';
 import { failed, json } from '../../_helpers';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/flow/[id]/changes/route');
 
@@ -36,7 +37,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
 
     const outcome = await saveFlowEdit(id, edit as FlowEdit, await currentSharedEditor());
     if (outcome.status === 'not-found') return json({ error: `Flow "${id}" not found` }, 404);
-    if (outcome.status === 'refused') return json({ error: outcome.error }, 400);
+    if (outcome.status === 'refused') return json(refusalOf(outcome), 400);
     return json(outcome.flow, 200);
   } catch (error) {
     log.error('Error handling POST request', error);

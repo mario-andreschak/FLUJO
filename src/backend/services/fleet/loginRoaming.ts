@@ -1,4 +1,4 @@
-import type { FleetLoginEnvelope, FleetLoginPushResult } from '@/shared/types/fleet';
+import type { FleetCopyNote, FleetLoginEnvelope, FleetLoginPushResult } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { fleetJson } from './client';
 import { FleetError, problemFrom } from './errors';
@@ -98,7 +98,7 @@ export function noteLoginCopied(machineId: string, login: CodexLogin): Promise<v
 }
 
 /** A copy arrived from `home` (through `POST /api/fleet/receive`): store it and remember where its home is. */
-export function receiveCopiedLogin(home: string, envelope: unknown): Promise<{ notice?: string }> {
+export function receiveCopiedLogin(home: string, envelope: unknown): Promise<{ notice: string; note: FleetCopyNote }> {
   return serial(async () => {
     const login = loginFromEnvelope(envelope);
     const state = (await readRoamingState()) ?? fresh();
@@ -127,7 +127,10 @@ export function receiveCopiedLogin(home: string, envelope: unknown): Promise<{ n
       .catch(error => log.warn('Could not mark the linked machine as the home of the Codex login', problemFrom(error)));
     startLoginRoaming();
     const name = (await getLink(home).catch(() => null))?.card.name ?? 'the machine that sent it';
-    return { notice: `This machine now uses the Codex login of ${name}. When either side refreshes it, the other gets the new one within a minute.` };
+    return {
+      notice: `This machine now uses the Codex login of ${name}. When either side refreshes it, the other gets the new one within a minute.`,
+      note: { code: 'codex-shared' },
+    };
   });
 }
 

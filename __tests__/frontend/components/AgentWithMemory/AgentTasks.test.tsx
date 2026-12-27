@@ -1,10 +1,12 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { PersonasApiError, personasService } from '@/frontend/services/personas';
+import { personasService } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
 import type { PersonaVersion } from '@/shared/types/enduringAgent';
 import { agentDetail, goal, openAgent, serve, task, trashEntry, workItem } from './agentPageHarness';
+import { RequestError } from '@/frontend/utils/request';
+import { showDetails } from '../../../helpers/showDetails';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
 jest.mock('next/link', () => jest.requireActual('./addressBar').linkModule);
@@ -69,17 +71,18 @@ it('saves the fields of a task by themselves and says at the field when that did
   fireEvent.blur(within(sheet).getByLabelText('Due'));
   await waitFor(() => expect(update).toHaveBeenCalledWith('ada', 'one', { deadline: new Date('2030-07-19T23:59:59').getTime() }));
 
-  update.mockRejectedValue(new PersonasApiError(400, 'no'));
+  update.mockRejectedValue(new RequestError('no', 400));
   const name = within(sheet).getByRole('textbox', { name: /What is to be done/ });
   fireEvent.change(name, { target: { value: '' } });
   expect(within(sheet).getByText('A task needs a name.')).toBeInTheDocument();
   fireEvent.change(name, { target: { value: 'Call Ms Berg' } });
   fireEvent.blur(name);
-  expect(await within(sheet).findByText('This cannot be saved: no')).toBeInTheDocument();
+  await showDetails(sheet);
+  expect(within(sheet).getByText('no')).toBeInTheDocument();
   expect(name).toHaveValue('Call Ms Berg');
   update.mockResolvedValue(undefined as never);
   fireEvent.blur(name);
-  await waitFor(() => expect(within(sheet).queryByText('This cannot be saved: no')).not.toBeInTheDocument());
+  await waitFor(() => expect(within(sheet).queryByText('no')).not.toBeInTheDocument());
 });
 
 it('keeps a text FLUJO did not store while another part of the page is open', async () => {
@@ -180,8 +183,8 @@ it('says that a task of a paused goal goes on with the goal', async () => {
 it('turns the agent on when it is given work, and leaves the form usable when that fails', async () => {
   serve({ persona: { lifecycleState: 'disabled' } });
   const turnOn = jest.spyOn(personasService, 'update').mockResolvedValue(undefined as never);
-  const create = jest.spyOn(personasService, 'createWorkItem').mockRejectedValueOnce(new PersonasApiError(500, 'disk')).mockResolvedValue(goal('g'));
-  jest.spyOn(personasService, 'getWorkItem').mockRejectedValue(new PersonasApiError(404, 'gone'));
+  const create = jest.spyOn(personasService, 'createWorkItem').mockRejectedValueOnce(new RequestError('disk', 500)).mockResolvedValue(goal('g'));
+  jest.spyOn(personasService, 'getWorkItem').mockRejectedValue(new RequestError('gone', 404));
   const sheet = await fillGoal(true);
   fireEvent.click(within(sheet).getByRole('button', { name: 'Turn on and start' }));
   expect(await within(sheet).findByRole('alert')).toHaveTextContent('That did not work. Your text is still here.');
@@ -196,7 +199,7 @@ it('says that the agent is turned off, and turns it on and starts the task', asy
   serve({ persona: { lifecycleState: 'disabled' }, tasks: [task({ id: 'one' })] });
   jest.spyOn(personasService, 'getWorkItem').mockResolvedValue(workItem({ id: 'one' }));
   const assign = jest.spyOn(personasService, 'assignWorkItem')
-    .mockRejectedValueOnce(new PersonasApiError(409, 'off', 'PERSONA_RUNTIME_UNAVAILABLE')).mockResolvedValue(undefined as never);
+    .mockRejectedValueOnce(new RequestError({ error: 'off', code: 'PERSONA_RUNTIME_UNAVAILABLE' }, 409)).mockResolvedValue(undefined as never);
   const turnOn = jest.spyOn(personasService, 'update').mockResolvedValue(undefined as never);
   await openAgent('?area=tasks');
   fireEvent.click(await screen.findByRole('button', { name: 'Start' }));

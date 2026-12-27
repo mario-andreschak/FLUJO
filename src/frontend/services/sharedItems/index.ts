@@ -1,3 +1,5 @@
+import { answerOf, reasonOf, RequestError } from '@/frontend/utils/request';
+
 /**
  * Browser side of shared editing in team workspaces (#575): whether
  * multi-user mode is on, who else has the same thing open, and change history.
@@ -34,7 +36,7 @@ export const askForSession = async (noOlderThan = 0): Promise<SessionAnswer> =>
 
 async function readSession(): Promise<Session> {
   const { ok, status, body } = await askForSession();
-  if (!ok) throw new Error(`HTTP ${status}`);
+  if (!ok) throw new RequestError(body, status);
   isModeOn = body.mode === 'on';
   return body;
 }
@@ -148,16 +150,12 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
   }
 }
 
-function errorOf(body: Record<string, unknown>, fallback: string): string {
-  return typeof body.error === 'string' && body.error ? body.error : fallback;
-}
-
 /** Who changed the item, newest first; `older` asks for the changes before these. `enabled: false` while multi-user mode is off. */
 export async function loadHistory(kind: SharedItemKind, id: string, before?: number):
   Promise<{ enabled: boolean; entries: HistorySummary[]; older?: number; error?: string }> {
   const response = await fetch(`/api/history?${itemQuery(kind, id)}${before === undefined ? '' : `&before=${before}`}`, { credentials: 'same-origin', cache: 'no-store' });
   const body = await readJson(response);
-  if (!response.ok) return { enabled: true, entries: [], error: errorOf(body, 'Could not read the change history.') };
+  if (!response.ok) return { enabled: true, entries: [], error: new RequestError(body, response.status).message };
   if (body.enabled !== true) return { enabled: false, entries: [] };
   return {
     enabled: true,
@@ -171,7 +169,7 @@ export async function loadHistoryEntry(kind: SharedItemKind, id: string, entryId
   const response = await fetch(`/api/history?${itemQuery(kind, id)}&entry=${encodeURIComponent(entryId)}`,
     { credentials: 'same-origin', cache: 'no-store' });
   const body = await readJson(response);
-  if (!response.ok || !body.entry) return { entry: null, error: errorOf(body, 'Could not read that version.') };
+  if (!response.ok || !body.entry) return { entry: null, error: new RequestError(body, response.status).message };
   return { entry: body.entry as HistoryEntry };
 }
 
@@ -195,10 +193,10 @@ export async function restoreHistoryEntry(kind: SharedItemKind, id: string, entr
     }
     return {
       ok: false,
-      error: errorOf(body, 'Could not restore that version. Try again.'),
+      error: new RequestError(body, response.status).message,
       hostAccessRequired: body.code === 'HOST_ACCESS_REQUIRED',
     };
-  } catch {
-    return { ok: false, error: 'Could not reach FLUJO. Check that it is still running, then try again.' };
+  } catch (error) {
+    return { ok: false, error: reasonOf(error) };
   }
 }

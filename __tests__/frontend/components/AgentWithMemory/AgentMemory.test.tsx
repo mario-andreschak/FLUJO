@@ -1,9 +1,10 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { PersonasApiError, personasService } from '@/frontend/services/personas';
+import { personasService } from '@/frontend/services/personas';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { note, openAgent, serve, setNote, type FakeServer } from './agentPageHarness';
+import { RequestError } from '@/frontend/utils/request';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
 jest.mock('next/link', () => jest.requireActual('./addressBar').linkModule);
@@ -65,7 +66,7 @@ it('brings back one forgotten note, or all of them at once, and keeps the ones t
   fireEvent.click(screen.getAllByRole('button', { name: 'Bring back' })[0]);
   expect(await section(/^Remembered \(1\)/)).toBeInTheDocument();
 
-  jest.mocked(personasService.restoreMemory).mockRejectedValueOnce(new PersonasApiError(500, 'disk'));
+  jest.mocked(personasService.restoreMemory).mockRejectedValueOnce(new RequestError('disk', 500));
   fireEvent.click(screen.getAllByRole('button', { name: 'Choose all' }).at(-1)!);
   fireEvent.click(screen.getByRole('button', { name: 'Bring back (2)' }));
   expect(await section(/^Remembered \(2\)/)).toBeInTheDocument();
@@ -149,7 +150,7 @@ it('says that the agent concluded a note, and leads to the chat it comes from', 
 it('forgets several remembered notes; a second try goes on with the rest, and each part has its Undo', async () => {
   serveNotes(['a', 'b', 'c'].map((id) => note({ id })));
   const forget = jest.mocked(personasService.forgetMemory);
-  forget.mockRejectedValueOnce(new PersonasApiError(500, 'disk'));
+  forget.mockRejectedValueOnce(new RequestError('disk', 500));
   await openAgent('?area=memory');
   fireEvent.click(await screen.findByRole('button', { name: 'Choose all' }));
   fireEvent.click(screen.getByRole('button', { name: 'Forget (3)' }));
@@ -196,7 +197,7 @@ it('makes notes that say the same one note, which stays important, and undoes it
 it('forgets no copy when the note that stays could not be marked as important', async () => {
   serveNotes([note({ id: 'full', content: 'Hollmann Mill delivers flour on Tuesdays' }), note({ id: 'short', content: 'Hollmann Mill delivers flour' })], ['short']);
   jest.spyOn(personasService, 'noteCopies').mockResolvedValue([[note({ id: 'full' }), note({ id: 'short' })]]);
-  jest.spyOn(personasService, 'pinMemory').mockRejectedValue(new PersonasApiError(500, 'disk'));
+  jest.spyOn(personasService, 'pinMemory').mockRejectedValue(new RequestError('disk', 500));
   await openAgent('?area=memory');
   fireEvent.click(await screen.findByRole('button', { name: 'These say the same (1)' }));
   fireEvent.click(screen.getByRole('button', { name: 'Make it one note' }));

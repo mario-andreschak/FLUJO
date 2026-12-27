@@ -13,18 +13,17 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { refusal, type Refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/compact/route');
 
-type Refusal = { error: string; reason: 'persona_owned' | 'read_only' | 'protected' };
-
-function refusal(state: SharedState): Refusal | null {
-  if (state.personaArchived) return { error: 'This conversation is read-only.', reason: 'read_only' };
+function whyNot(state: SharedState): Refusal & { reason: 'persona_owned' | 'read_only' | 'protected' } | null {
+  if (state.personaArchived) return { ...refusal('agent-deleted-chat', 'This conversation is read-only.'), reason: 'read_only' };
   if (isAnsweredByPersona(state)) {
-    return { error: 'A Persona manages the memory of its own conversations.', reason: 'persona_owned' };
+    return { ...refusal('agent-keeps-chat', 'A Persona manages the memory of its own conversations.'), reason: 'persona_owned' };
   }
   if (isExecutionProtectedState(state)) {
-    return { error: 'This conversation is managed by its owner.', reason: 'protected' };
+    return { ...refusal('protected', 'This conversation is managed by its owner.'), reason: 'protected' };
   }
   return null;
 }
@@ -51,7 +50,7 @@ async function POST_handler(
 
   const requestedAt = Date.now();
   const respond = async (state: SharedState, running: boolean, apply: () => Promise<void>) => {
-    const denied = refusal(state);
+    const denied = whyNot(state);
     if (denied) return NextResponse.json(denied, { status: 409 });
     const notThisComputer = isPersonaOwnedConversationState(state) ? assertLocalRequest(request, { strictLoopback: true }) : null;
     if (notThisComputer) return notThisComputer;
@@ -73,7 +72,7 @@ async function POST_handler(
 
   return withConversationExecutionLock(conversationId, async () => {
     const saved = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
-    if (!saved) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    if (!saved) return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     const cached = FlowExecutor.conversationStates.get(conversationId);
     return respond(cached ?? saved, false, async () => {
       await saveConversationFile(conversationId, { ...saved, compactionRequest: { requestedAt } });

@@ -13,6 +13,7 @@ import {
   antigravityProblemReply,
   type AntigravitySignInStart,
 } from '@/shared/types/model/antigravitySignInFlow';
+import { Reason } from '@/frontend/components/ui';
 import { antigravityProblemWords, type AntigravityPanelProblem } from './antigravityProblemText';
 
 /**
@@ -257,7 +258,7 @@ export default function AntigravitySignInPanel({ status, onChanged }: Antigravit
 function ProblemText({ problem }: { problem: AntigravityPanelProblem }) {
   const { t } = useI18n();
   const words = antigravityProblemWords(problem);
-  if (!words) return <>{problem.message ?? t('models.antigravitySignIn.failed')}</>;
+  if (!words) return problem.message ? <Reason says={t('models.antigravitySignIn.failed')}>{problem.message}</Reason> : <>{t('models.antigravitySignIn.failed')}</>;
   const parts = t(words.key, words.values).split('{link}');
   const address = words.link;
   if (!address) return <>{parts.join('')}</>;

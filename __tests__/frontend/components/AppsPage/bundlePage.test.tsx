@@ -86,7 +86,7 @@ it('says what went wrong and marks the field that is at fault', async () => {
   await show();
   fetchMock.mockImplementationOnce(() => respond(400, { error: 'Fill in "API key" before installing.', code: 'missing-config', fields: ['api_key'] }));
   press('Add');
-  expect(await screen.findByText(/Fill in "API key" before installing\./)).toBeInTheDocument();
+  expect(await screen.findByText(/Fill in the marked fields, then try again\./)).toBeInTheDocument();
   expect(screen.getByLabelText(/^API key/)).toHaveAttribute('aria-invalid', 'true');
   expect(screen.getByText('The app needs this.')).toBeInTheDocument();
   expect(onAdded).not.toHaveBeenCalled();

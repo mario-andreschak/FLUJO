@@ -10,6 +10,7 @@ import type { ChatGptSignInNow } from '@/shared/types/model/chatGptSignIn';
 import type { Model } from '@/shared/types/model';
 import { heldAnswer, showPart } from './setupPage';
 import { thisComputer as here, waitingFor } from './standInServices';
+import { showDetails } from '../../../helpers/showDetails';
 
 let mockIsOpenedHere = true;
 jest.mock('@/shared/utils/elicitationUrl', () => ({ ...jest.requireActual<object>('@/shared/utils/elicitationUrl'), isLocalHost: () => mockIsOpenedHere }));
@@ -116,6 +117,7 @@ describe('ChatGPT', () => {
     await link('Sign in with ChatGPT');
     attempts[0].say({ state: 'ended', reason, details: 'In the words of Codex' });
     expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    await showDetails();
     expect(screen.getByText('In the words of Codex')).toBeInTheDocument();
     fireEvent.click(await button('Try again'));
     await link('Sign in with ChatGPT');
@@ -244,7 +246,7 @@ describe('Claude', () => {
     expect(screen.queryByText('claude auth login')).not.toBeInTheDocument();
     expect(await button('Or use a key from the Claude Console')).toBeInTheDocument();
     fireEvent.click(await button('Use a token instead'));
-    fireEvent.change(screen.getByLabelText('Token from claude setup-token'), { target: { value: 'another plan' } });
+    fireEvent.change(screen.getByLabelText('Token that “claude setup-token” gave you'), { target: { value: 'another plan' } });
     fireEvent.click(await button('Connect'));
     await waitFor(() => expect(connectWithKey).toHaveBeenCalledWith('claude-subscription', { apiKey: 'another plan' }));
   });
@@ -310,7 +312,7 @@ describe('Claude', () => {
     const { onConnected } = await open({ connectWithKey });
     fireEvent.click(await button('FLUJO runs on another computer'));
     expect(screen.getByText('claude setup-token')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Token from claude setup-token'), { target: { value: ' a token ' } });
+    fireEvent.change(screen.getByLabelText('Token that “claude setup-token” gave you'), { target: { value: ' a token ' } });
     fireEvent.click(await button('Connect'));
     await waitFor(() => expect(onConnected).toHaveBeenCalled());
     expect(connectWithKey).toHaveBeenCalledWith('claude-subscription', { apiKey: 'a token' });
@@ -322,7 +324,7 @@ describe('Claude', () => {
   ])('%s gets the token as the main way, and nothing looks for a sign-in', async (_who, more) => {
     const isSignedIn = jest.fn(async () => false);
     await open({ isSignedIn, computer: async () => ({ ...here, ...more }) });
-    expect(await screen.findByLabelText('Token from claude setup-token')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Token that “claude setup-token” gave you')).toBeInTheDocument();
     expect(await button('Connect')).toHaveClass('MuiButton-contained');
     expect(screen.queryByText('claude auth login')).not.toBeInTheDocument();
     expect(screen.queryByText(/Install Claude Code/)).not.toBeInTheDocument();

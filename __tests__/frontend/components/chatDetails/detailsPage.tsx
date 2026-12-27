@@ -55,7 +55,7 @@ export class StandInReads {
       const given = this.answers[key];
       return responseOf(200, await (typeof given === 'function' ? given(sent, searchParams) : given));
     } catch (error) {
-      if (error instanceof StandInApiError) return responseOf(error.status, { error: error.message });
+      if (error instanceof StandInApiError) return responseOf(error.status, { error: error.words });
       throw error;
     }
   };

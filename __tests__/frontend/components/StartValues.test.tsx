@@ -25,7 +25,7 @@ beforeEach(() => {
     if (init?.method !== 'PATCH') return answer(values);
     const { name, value } = JSON.parse(String(init.body));
     sent.push({ name, value });
-    if (refusal) return answer({ error: refusal }, 400);
+    if (refusal) return answer({ error: 'No.', code: `value-${refusal}` }, 400);
     values = { ...values, start: { ...values.start, leftOut: [], waiting: [name] } };
     return answer({ success: true });
   }) as never;

@@ -38,21 +38,10 @@ import type {
 } from '@/shared/types/enduringAgent';
 import type { TrashEntry } from '@/shared/types/trash';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { answerOf } from '@/frontend/utils/request';
 
 const BASE = '/v1/personas';
 const DRAFT_BASE = '/v1/persona-drafts';
-
-export class PersonasApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly code?: string,
-    readonly details?: Record<string, unknown>,
-  ) {
-    super(message);
-    this.name = 'PersonasApiError';
-  }
-}
 
 export interface PersonaRuntimeProjection {
   personaId: string;
@@ -175,27 +164,7 @@ export interface StartPersonaConversationInput {
   updatedAt: number;
 }
 
-async function parse<T>(response: Response | Promise<Response>): Promise<T> {
-  response = await response;
-  if (response.status === 204) return undefined as T;
-  const body = await response.json().catch(() => null) as {
-    error?: unknown;
-    code?: unknown;
-    details?: unknown;
-  } | null;
-  if (!response.ok) {
-    const details = body?.details;
-    throw new PersonasApiError(
-      response.status,
-      typeof body?.error === 'string' ? body.error : `Persona request failed (HTTP ${response.status}).`,
-      typeof body?.code === 'string' ? body.code : undefined,
-      details !== null && typeof details === 'object' && !Array.isArray(details)
-        ? details as Record<string, unknown>
-        : undefined,
-    );
-  }
-  return body as T;
-}
+const parse = async <T>(response: Response | Promise<Response>) => answerOf<T>(await response);
 
 function personaPath(personaId: string, suffix = ''): string {
   return `${BASE}/${encodeURIComponent(personaId)}${suffix}`;

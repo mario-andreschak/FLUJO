@@ -3,8 +3,6 @@ import type { StatusState } from '@/frontend/components/ui';
 import type { Translator } from '@/frontend/i18n/core';
 import type { UltrateamView, UltrateamViewMember, UltrateamViewTask } from '@/shared/types/ultrateam';
 
-export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 export const teamStatusText = (team: UltrateamView, t: Translator): string =>
   t(team.status === 'paused' && team.pausedBy === 'chat-stopped' ? 'ultrateam.status.pausedChat' : `ultrateam.status.${team.status}`);
 
@@ -36,9 +34,9 @@ export function checklistText(items: UltrateamViewTask['checklistItems'], t: Tra
 }
 
 /** What went wrong last for a member, on the machine its turns run on. */
-export function lastErrorWords({ lastError = '', lastProblem }: UltrateamViewMember, machine: string, t: Translator): string {
+export function lastErrorWords({ lastProblem }: UltrateamViewMember, machine: string, t: Translator): string {
   if (lastProblem === 'DISK_FULL') return t('ultrateam.member.diskFull', { machine });
-  return lastProblem ? `${machineProblem(lastProblem, machine, t)} ${t('ultrateam.member.triesAgain')}` : t('ultrateam.member.lastError', { error: lastError });
+  return lastProblem ? `${machineProblem(lastProblem, machine, t)} ${t('ultrateam.member.triesAgain')}` : t('ultrateam.member.lastError');
 }
 
 /** How many of the tasks are done: the same words wherever a team is shown. */

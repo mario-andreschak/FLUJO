@@ -49,7 +49,7 @@ function openApp(errorCode: string, consent: (init: RequestInit) => { status: nu
 const askWith = async (credential: string) => {
   fireEvent.click(await screen.findByRole('button', { name: 'Allow this app…' }));
   const dialog = await screen.findByRole('dialog');
-  fireEvent.change(within(dialog).getByLabelText('Owner credential'), { target: { value: credential } });
+  fireEvent.change(within(dialog).getByLabelText('Access code of the owner'), { target: { value: credential } });
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Show what it starts' })); });
   return dialog;
 };
@@ -68,8 +68,8 @@ it('allows an app beside the sentence that says it needs that, after showing wha
 });
 
 it.each([
-  [401, 'The credential is invalid, expired or revoked.'],
-  [503, 'Nobody can allow apps in this FLUJO, because it has no owner credentials. Delete this app and add it again to use it here.'],
+  [401, 'This access code is wrong, too old or was taken back.'],
+  [503, 'Nobody can allow apps in this FLUJO, because its owner has no access code. Delete this app and add it again to use it here.'],
 ])('says why it could not be allowed (%i)', async (status, words) => {
   openApp('HOST_SOURCE_CHANGED', () => ({ status, body: {} }));
   const dialog = await askWith('wrong');

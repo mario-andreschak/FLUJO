@@ -10,6 +10,7 @@ import {
   type HumanTaskState,
   type SharedState,
 } from '../types';
+import type { ProblemCode } from '@/shared/problemCodes';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { resolveRunVars, isValidRunVarName } from '@/utils/shared/resolveRunVars';
 import { resolveRunResourceRefs } from '../resolveRunResourceRefs';
@@ -32,6 +33,7 @@ import {
   waysAfterAnswer,
 } from '@/utils/shared/humanStep';
 import { ownStepName } from '@/utils/shared/stepNames';
+import { runRefusal } from '../runRefusal';
 import { addToolResult, latestAnswer, wordsOfPerson } from '../conversationMessages';
 import { stepBehind } from '../stepBehind';
 import { contentDigest, humanTaskCall, humanTaskDigest } from '../humanTask';
@@ -42,8 +44,8 @@ const log = createLogger('backend/flow/execution/nodes/HumanNode');
 /** How many Human step answers a conversation keeps on record. */
 const MAX_HUMAN_TASK_LOG = 20;
 
-function fail(sharedState: SharedState, message: string, code: string): string {
-  sharedState.lastResponse = { success: false, error: message, errorDetails: { message, type: 'flow_error', code } };
+function fail(sharedState: SharedState, message: string, code: ProblemCode): string {
+  sharedState.lastResponse = runRefusal(code, message);
   return ERROR_ACTION;
 }
 
@@ -87,7 +89,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
 
     const issues = humanStepIssues(properties);
     if (issues.length > 0) {
-      return fail(sharedState, `Human step "${properties.name || nodeId}": ${issues[0].message}`, issues[0].code);
+      return fail(sharedState, `Human step "${properties.name || nodeId}": ${issues[0].message}`, 'human-step-incomplete');
     }
     const task = await this.openRequest(sharedState, nodeId, node_params);
     if (typeof task === 'string') return fail(sharedState, task, 'human_step_too_long');

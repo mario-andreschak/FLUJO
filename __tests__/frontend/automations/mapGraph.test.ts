@@ -16,6 +16,9 @@ import type {
   AutomationMapSignalRelation,
   AutomationMapSubflowRelation,
 } from '@/shared/types/waves/automationMap';
+import { wordsIn } from './automations';
+
+const words = wordsIn('en');
 
 function flowNode(id: string, type: FlowNode['type'], label = id): FlowNode {
   return {
@@ -179,8 +182,8 @@ describe('simple Automation Playground graph', () => {
       entry('shared', ['Editorial'], ['wave-a', 'wave-b']),
     ]);
 
-    const simple = buildSimpleMap(data, undefined);
-    const expert = buildStepsMap(data, undefined);
+    const simple = buildSimpleMap(data, undefined, words);
+    const expert = buildStepsMap(data, undefined, words);
 
     expect(simple.flowNodeIds).toEqual(new Map([['shared', 'simple-flow:shared']]));
     expect(simple.nodes.filter((node) => node.id === 'simple-flow:shared')).toHaveLength(1);
@@ -188,7 +191,7 @@ describe('simple Automation Playground graph', () => {
   });
 
   test('gives every card its size and the places of its lines, so that only what is in view has to be drawn', () => {
-    const { nodes } = buildSimpleMap(automationMap([entry('workspace'), entry('alpha', ['Alpha'])]), undefined);
+    const { nodes } = buildSimpleMap(automationMap([entry('workspace'), entry('alpha', ['Alpha'])]), undefined, words);
     for (const node of nodes) {
       expect([node.initialWidth, node.initialHeight]).toEqual([expect.any(Number), expect.any(Number)]);
       expect(node.handles).toBeDefined();
@@ -196,7 +199,7 @@ describe('simple Automation Playground graph', () => {
   });
 
   test('puts the lines at the edges a card really has', () => {
-    const planned = buildSimpleMap(automationMap([entry('one'), entry('two')]), undefined);
+    const planned = buildSimpleMap(automationMap([entry('one'), entry('two')]), undefined, words);
     const { nodes } = withHeights(planned, new Map([['simple-flow:one', 300]]));
     const card = (id: string) => nodes.find(node => node.id === id)!;
     expect(card('simple-flow:one').handles).toContainEqual(expect.objectContaining({ id: 'relation-out-bottom', y: 300 }));
@@ -212,7 +215,7 @@ describe('simple Automation Playground graph', () => {
       entry('shared', ['Alpha', 'Beta']),
     ]);
 
-    const graph = buildSimpleMap(data, undefined);
+    const graph = buildSimpleMap(data, undefined, words);
     const packages = nodesOfType(graph, 'mapPackage');
     const packageById = new Map(packages.map((node) => [node.id, node]));
 
@@ -222,7 +225,7 @@ describe('simple Automation Playground graph', () => {
       'package:__shared__',
     ]);
     expect((packageById.get('package:__workspace__')!.data as MapPackageData).label)
-      .toBe('My workspace');
+      .toBe('Made here');
     expect((packageById.get('package:package:Alpha')!.data as MapPackageData).subtitle)
       .toBe('2 agents');
     expect((packageById.get('package:__shared__')!.data as MapPackageData).subtitle)
@@ -254,7 +257,7 @@ describe('simple Automation Playground graph', () => {
       expect(rect.bottom).toBeLessThan(packageRect.bottom);
     }
 
-    const repeated = buildSimpleMap(data, undefined);
+    const repeated = buildSimpleMap(data, undefined, words);
     for (const flowNode of alphaFlows) {
       expect(repeated.nodes.find((node) => node.id === flowNode.id)?.position).toEqual(flowNode.position);
     }
@@ -278,7 +281,7 @@ describe('simple Automation Playground graph', () => {
       completionRelation('completion-duplicate', 'b', 'c', ['wave-2'], ['error']),
     ];
 
-    const graph = buildSimpleMap(automationMap(flows, relations), { flows: new Set(['a', 'b']), relations: new Set(['signal-duplicate', 'signal-other-topic']) });
+    const graph = buildSimpleMap(automationMap(flows, relations), { flows: new Set(['a', 'b']), relations: new Set(['signal-duplicate', 'signal-other-topic']) }, words);
 
     expect(graph.edges.map((edge) => edge.id)).toEqual([
       'simple-relation:signal%3Aa%3Ab%3Aready',
@@ -289,8 +292,8 @@ describe('simple Automation Playground graph', () => {
     expect(graph.edges.map((edge) => edge.label)).toEqual([
       'ready',
       'retry',
-      'parallel subflow',
-      'completed / error',
+      'Helpers side by side',
+      'Then, either way',
     ]);
     expect(graph.edges[2].data).toEqual({
       relationIds: ['subflow-first', 'subflow-duplicate'],
@@ -327,21 +330,21 @@ describe('circles and shared helpers', () => {
   const sidesOf = ({ edges }: { edges: Edge[] }) => edges.map(({ sourceHandle, targetHandle }) => [sourceHandle, targetHandle]);
 
   test('two agents that use each other are joined by two lines that do not lie on each other', () => {
-    const graph = buildSimpleMap(automationMap([entry('a'), entry('b')], [subflowRelation('there', 'a', 'b', []), subflowRelation('back', 'b', 'a', [])]), undefined);
+    const graph = buildSimpleMap(automationMap([entry('a'), entry('b')], [subflowRelation('there', 'a', 'b', []), subflowRelation('back', 'b', 'a', [])]), undefined, words);
     expect(sidesOf(graph)).toEqual([['relation-out-right', 'relation-in-left'], ['relation-out-bottom', 'relation-in-bottom']]);
   });
 
   test('a line to an agent behind another one goes around that one', () => {
     const agents = ['a', 'b', 'c', 'd', 'e'].map((id) => entry(id));
-    const graph = buildSimpleMap(automationMap(agents, [subflowRelation('past', 'a', 'c', []), subflowRelation('beside', 'b', 'c', [])]), undefined);
+    const graph = buildSimpleMap(automationMap(agents, [subflowRelation('past', 'a', 'c', []), subflowRelation('beside', 'b', 'c', [])]), undefined, words);
     expect(sidesOf(graph)).toEqual([['relation-out-top', 'relation-in-top'], ['relation-out-right', 'relation-in-left']]);
   });
 
   test('an agent that starts itself has a line back to itself', () => {
     const data = automationMap([entry('a', [], [], undefined, undefined, ['consumer-again'])], [completionRelation('again', 'a', 'a', [])], [execution('consumer-again', 'a', [])]);
-    const simple = buildSimpleMap(data, undefined);
+    const simple = buildSimpleMap(data, undefined, words);
     expect(simple.edges).toEqual([expect.objectContaining({ source: 'simple-flow:a', target: 'simple-flow:a', sourceHandle: 'relation-out-right', targetHandle: 'relation-in-bottom' })]);
-    expect(buildStepsMap(data, undefined).edges.filter(({ id }) => id.startsWith('expert-relation:'))).toHaveLength(1);
+    expect(buildStepsMap(data, undefined, words).edges.filter(({ id }) => id.startsWith('expert-relation:'))).toHaveLength(1);
   });
 
   test('a signal of a helper is one line, however many automations reach it', () => {
@@ -351,7 +354,7 @@ describe('circles and shared helpers', () => {
       source: { kind: 'flow-node' as const, flowId: 'helper', nodeId: 'signal' },
     }));
     const data = automationMap([entry('helper', [], [], [flowNode('signal', 'signal')], []), entry('listener', [], [], [flowNode('trigger', 'trigger')], [])], relations);
-    for (const graph of [buildSimpleMap(data, undefined), buildStepsMap(data, undefined)]) {
+    for (const graph of [buildSimpleMap(data, undefined, words), buildStepsMap(data, undefined, words)]) {
       expect(graph.edges).toEqual([expect.objectContaining({ data: { relationIds: ['one', 'two'] } })]);
     }
   });
@@ -401,7 +404,7 @@ describe('expert Automation Playground graph', () => {
       [execution('consumer-execution', 'consumer', ['wave-1'], 'trigger')],
     );
 
-    const graph = buildStepsMap(data, { flows: new Set(['producer', 'consumer']), relations: new Set(['ready-link']) });
+    const graph = buildStepsMap(data, { flows: new Set(['producer', 'consumer']), relations: new Set(['ready-link']) }, words);
 
     expect(graph.nodes.some((node) => node.id === 'start')).toBe(false);
     expect(graph.nodes).toEqual(expect.arrayContaining([

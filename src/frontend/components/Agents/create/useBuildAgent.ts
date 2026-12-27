@@ -7,6 +7,7 @@ import { plannedExecutionsService } from '@/frontend/services/plannedExecutions'
 import type { Flow } from '@/shared/types/flow';
 import { DEFAULT_VISUAL_GENERATION_DEPTH, type LeftToDo, type StartOfBuiltAgent, type VisualGenerationEvent } from '@/shared/types/flow/visualGeneration';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
+import { reasonOf } from '@/frontend/utils/request';
 
 export interface AgentWish {
   text: string;
@@ -62,7 +63,7 @@ export function useBuildAgent(onBuilt: (built: Built) => void) {
       setBuilding({ isBusy: false, steps: [] });
       done.current({ agent: flow, automation, isStartMissing: start !== undefined && !automation, leftToDo, hasProblems: validation.errorCount > 0 });
     } catch (error) {
-      setBuilding(now => ({ ...now, isBusy: false, failed: stopper.signal.aborted ? undefined : error instanceof Error ? error.message : String(error) }));
+      setBuilding(now => ({ ...now, isBusy: false, failed: stopper.signal.aborted ? undefined : reasonOf(error) }));
     }
   };
   return { ...building, build, stop: () => controller?.abort() };

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { normalizeLocale } from './locale';
+import { voiceCopy } from './voiceLocale';
 
 export interface PocketResult { conversationId: string; messageId: string; locale: string; piece?: number }
 /** A host that speaks a long reply piece by piece says here how many pieces there are. */
@@ -58,7 +60,7 @@ export function usePocketSpeech(request: (result: PocketResult, signal: AbortSig
       }
     };
     owned.signal.addEventListener('abort', () => urls.forEach(release), { once: true });
-    void speakAll().catch(() => { if (active.current === owned) setError('Local speech unavailable. Your reply remains saved.'); })
+    void speakAll().catch(() => { if (active.current === owned) setError(voiceCopy(normalizeLocale(result.locale)).localSpeechUnavailable); })
       .finally(() => { if (active.current === owned) stop(); });
   }, [stop]);
   useEffect(() => () => { active.current?.abort(); active.current = null; }, []);

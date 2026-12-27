@@ -17,6 +17,7 @@ import {
 } from '@/backend/services/accounts/access';
 import { recordWorkspaceCreated } from '@/backend/services/accounts/admin';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 import type { AccountsFile, WorkspaceOwnerName, WorkspaceRight } from '@/shared/types/accounts';
 import { mutationErrorResponse, signedInPerson, waitForLayout, workspaceChangeRefused, type SignedIn } from './_access';
 

@@ -88,7 +88,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
             autoFocus
             value={view.text}
             aria-label={t('chat.list.search')}
-            placeholder={t('chat.list.search')}
+            placeholder={t('ui.list.search')}
             autoComplete="off"
             onChange={event => view.setText(event.target.value)}
             onKeyDown={event => {

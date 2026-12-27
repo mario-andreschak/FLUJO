@@ -7,6 +7,7 @@ import { standInSetup } from '../standInServer';
 import { answers, asks } from './talkFixtures';
 import { changedFile } from '../../../helpers/changedFile';
 import { stubMatchMedia } from '../../../helpers/scrollStub';
+import { showDetails } from '../../../helpers/showDetails';
 
 describe('a place in the talk', () => {
   const talkWith = (length: number) => Array.from({ length }, (_, index) =>
@@ -469,7 +470,9 @@ describe('a place in the talk', () => {
     network.refuseNext('previewGoBack', 502, 'Bad gateway');
     const sheet = await goBackTo('3');
     expect(sheet.getByRole('alert').textContent).toContain('FLUJO does not answer right now. Try again.');
-    expect(sheet.getByText('Bad gateway').closest('details')).toBeTruthy();
+    expect(sheet.queryByText('Bad gateway')).toBeNull();
+    await showDetails();
+    expect(sheet.getByText('Bad gateway')).toBeTruthy();
     await click('Try again', sheet);
     expect(sheet.getByRole('button', { name: 'Go back' })).toBeTruthy();
   });

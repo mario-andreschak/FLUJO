@@ -1,8 +1,10 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { brokeOff } from '@/app/api/_brokeOff';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { refusalOf } from '@/shared/refusal';
 import { json } from '../../_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
@@ -37,15 +39,17 @@ async function POST_handler(
     const body = await readJsonBodyOr(request, null);
     if (body?.wait === false) {
       const interrupted = typeof body.interruptedRunId === 'string' ? body.interruptedRunId : undefined;
-      const { error, runId, queuedAt } = await scheduler.queueRunNow(id, interrupted);
-      return error ? json({ error }, execution ? 400 : 404) : json({ queued: true, runId, queuedAt }, 202);
+      const result = await scheduler.queueRunNow(id, interrupted);
+      const { runId, queuedAt } = result;
+      return result.error ? json(refusalOf(result), execution ? 400 : 404) : json({ queued: true, runId, queuedAt }, 202);
     }
-    const { record, queued, error } = await scheduler.runNow(id);
+    const result = await scheduler.runNow(id);
+    const { record, queued } = result;
     if (queued) return json({ queued: true, ...queued }, 202);
-    return record ? json({ record }, 200) : json({ error }, execution ? 400 : 404);
+    return record ? json({ record }, 200) : json(refusalOf(result), execution ? 400 : 404);
   } catch (error) {
     log.error('Error handling POST request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return brokeOff(error, 'Internal server error');
   }
 }
 

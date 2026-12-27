@@ -3,8 +3,8 @@ import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:c
 import {
   PASSWORD_HASH_PATTERN, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, SCRYPT_MAXMEM_BYTES, SCRYPT_PARAMETERS,
 } from '@/shared/types/accounts';
-import type { AccountRefusal } from '@/shared/types/accountRules';
 import { freeMemoryBytes } from '@/utils/freeMemory';
+import { refusal, type ProblemCode, type Refusal } from '@/shared/refusal';
 
 /**
  * Password hashing for multi-user sign-in (#574), following the OWASP Password
@@ -134,21 +134,21 @@ function onlyOneCharacter(value: string): boolean {
 }
 
 /**
- * Why a new password is not accepted, in plain words, or `null` when it is
+ * Why a new password is not accepted, or `null` when it is
  * fine. Only length, the blocklist and the person's own name count; there are
  * no "must contain a digit" rules (NIST SP 800-63B-4).
  */
-export function passwordProblem(password: string, names: readonly string[] = []): { code: AccountRefusal; message: string } | null {
+export function passwordProblem(password: string, names: readonly string[] = []): Refusal<ProblemCode> | null {
   if (typeof password !== 'string' || password.length < PASSWORD_MIN_LENGTH) {
-    return { code: 'PASSWORD_TOO_SHORT', message: `Use at least ${PASSWORD_MIN_LENGTH} characters. A few ordinary words in a row work well.` };
+    return refusal('PASSWORD_TOO_SHORT', `Use at least ${PASSWORD_MIN_LENGTH} characters. A few ordinary words in a row work well.`, { count: PASSWORD_MIN_LENGTH });
   }
-  if (password.length > PASSWORD_MAX_LENGTH) return { code: 'PASSWORD_TOO_LONG', message: `Use at most ${PASSWORD_MAX_LENGTH} characters.` };
+  if (password.length > PASSWORD_MAX_LENGTH) return refusal('PASSWORD_TOO_LONG', `Use at most ${PASSWORD_MAX_LENGTH} characters.`, { count: PASSWORD_MAX_LENGTH });
   const folded = password.toLowerCase();
-  if (COMMON_PASSWORDS.has(folded) || onlyOneCharacter(folded)) return { code: 'PASSWORD_TOO_EASY', message: 'This password is too easy to guess. Choose another one.' };
+  if (COMMON_PASSWORDS.has(folded) || onlyOneCharacter(folded)) return refusal('PASSWORD_TOO_EASY', 'This password is too easy to guess. Choose another one.');
   for (const name of names) {
     const own = name.trim().toLowerCase();
     if (own.length >= 3 && folded.includes(own) && folded.replaceAll(own, '').length < PASSWORD_MIN_LENGTH / 2) {
-      return { code: 'PASSWORD_IS_NAME', message: 'The password must not be mostly your own name.' };
+      return refusal('PASSWORD_IS_NAME', 'The password must not be mostly your own name.');
     }
   }
   return null;

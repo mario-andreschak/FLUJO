@@ -20,7 +20,7 @@ export const chatListMessageRows = {
   'chat.list.readingOlder': ['still reading older chats', 'aún se leen chats antiguos', 'ältere Chats werden noch gelesen', 'lecture des anciens chats en cours', 'lettura delle chat più vecchie in corso', 'ainda lendo chats antigos', '仍在读取较早的聊天'],
   'chat.list.notAllRead': ['The words may also be in a chat that could not be read to its end: {chats}', 'Las palabras también pueden estar en un chat que no se pudo leer hasta el final: {chats}', 'Die Wörter können auch in einem Chat stehen, der sich nicht ganz lesen ließ: {chats}', 'Les mots peuvent aussi se trouver dans un chat qui n’a pas pu être lu jusqu’au bout : {chats}', 'Le parole possono trovarsi anche in una chat che non si è potuta leggere fino in fondo: {chats}', 'As palavras também podem estar em um chat que não pôde ser lido até o fim: {chats}', '这些词也可能出现在未能完整读取的聊天中：{chats}'],
 
-  'chat.list.showOpened': ['Show the open chat', 'Mostrar el chat abierto', 'Offenen Chat zeigen', 'Afficher la discussion ouverte', 'Mostra la chat aperta', 'Mostrar o chat aberto', '显示打开的聊天'],
+  'chat.list.showOpened': ['Show the open chat', 'Mostrar el chat abierto', 'Offenen Chat zeigen', 'Afficher le chat ouvert', 'Mostra la chat aperta', 'Mostrar o chat aberto', '显示打开的聊天'],
   'chat.list.group.needsYou': ['Needs you', 'Te necesita', 'Braucht dich', 'A besoin de vous', 'Ha bisogno di te', 'Precisa de você', '需要你'],
   'chat.list.group.working': ['Working', 'Trabajando', 'Arbeitet', 'En cours', 'Al lavoro', 'Trabalhando', '工作中'],
   'chat.list.group.workingAndPaused': ['Working and paused', 'Trabajando y en pausa', 'Arbeitet und pausiert', 'En cours et en pause', 'Al lavoro e in pausa', 'Trabalhando e em pausa', '工作中和已暂停'],
@@ -151,7 +151,6 @@ export const chatListMessageRows = {
   'chat.list.choosingAll': ['Choosing all…', 'Eligiendo todos…', 'Alle werden ausgewählt…', 'Sélection de tous…', 'Scelta di tutte…', 'Escolhendo todos…', '正在全选…'],
   'chat.list.chooseAll': ['Choose all', 'Elegir todos', 'Alle auswählen', 'Tout choisir', 'Scegli tutte', 'Escolher todos', '全选'],
   'chat.list.endChoosing': ['Stop choosing', 'Dejar de elegir', 'Auswahl beenden', 'Terminer le choix', 'Termina la scelta', 'Encerrar a escolha', '结束选择'],
-  'chat.list.details': ['Details', 'Detalles', 'Einzelheiten', 'Détails', 'Dettagli', 'Detalhes', '详细信息'],
 
   'chat.list.copying': ['Duplicating', 'Duplicando', 'Wird dupliziert', 'Duplication en cours', 'Duplicazione in corso', 'Duplicando', '正在复制'],
   'chat.page.nothingToCopy': ['This chat has no messages yet, so there is nothing to duplicate.', 'Este chat aún no tiene mensajes, así que no hay nada que duplicar.', 'Dieser Chat hat noch keine Nachrichten, es gibt also nichts zu duplizieren.', 'Ce chat n’a pas encore de messages, il n’y a donc rien à dupliquer.', 'Questa chat non ha ancora messaggi, quindi non c’è nulla da duplicare.', 'Este chat ainda não tem mensagens, então não há nada para duplicar.', '此聊天还没有消息，没有可复制的内容。'],

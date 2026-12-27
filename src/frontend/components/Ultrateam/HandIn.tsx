@@ -3,14 +3,14 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { Box, Link, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { Fold, LongList, QuietButton } from '@/frontend/components/ui';
+import { Fold, LongList, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { lazyOptional } from '@/frontend/lazy';
+import { reasonOf } from '@/frontend/utils/request';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
 import { classifyAttachment } from '@/shared/chatAttachments/formats';
 import type { UltrateamHandIn, UltrateamHandInFile } from '@/shared/types/ultrateam';
 import { readTask, type TeamPlace } from './api';
-import { errorText } from './teamText';
 
 const RichText = lazyOptional(() => import('@/frontend/components/ui/RichText').then((texts) => texts.RichText), { name: 'HandInText' });
 const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path);
@@ -52,7 +52,7 @@ function useHandIn({ teamId, taskId, place }: OfTask, file?: string) {
     let isCurrent = true;
     readTask(teamId, taskId, place, file).then(
       (task) => { if (isCurrent) setRead({ handIn: task?.handIn }); },
-      (error) => { if (isCurrent) setRead({ problem: errorText(error) }); },
+      (error) => { if (isCurrent) setRead({ problem: reasonOf(error) }); },
     );
     return () => { isCurrent = false; };
   }, [teamId, taskId, place, file]);
@@ -77,7 +77,7 @@ function Shown({ file: { path, text, base64 } }: { file: UltrateamHandInFile }) 
 function ReadWhenOpened({ path, ...task }: OfTask & { path: string }) {
   const read = useHandIn(task, path);
   if (!read) return <Spinner />;
-  if (read.problem) return <Typography variant="body2" color="error">{read.problem}</Typography>;
+  if (read.problem) return <Typography component="div" variant="body2" color="error"><Reason>{read.problem}</Reason></Typography>;
   return <Shown file={read.handIn?.files.find((file) => file.path === path) ?? { path }} />;
 }
 
@@ -90,7 +90,7 @@ export function HandIn(task: OfTask) {
     <div>
       <Typography component="h4" variant="body2" sx={{ fontWeight: 570 }}>{t('ultrateam.task.handIn')}</Typography>
       {!read && <Spinner />}
-      {read?.problem && <Typography variant="body2" color="error">{read.problem}</Typography>}
+      {read?.problem && <Typography component="div" variant="body2" color="error"><Reason>{read.problem}</Reason></Typography>}
       {read?.handIn && (
         <Stack spacing={0.5}>
           {read.handIn.summary && <Formatted>{read.handIn.summary}</Formatted>}

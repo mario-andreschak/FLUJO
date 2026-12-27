@@ -10,6 +10,7 @@ import { RUN_SIGN_HEADER, runSignOpens, signedRequest } from './runSign';
 import { AccountsDamagedError, loadAccountsState } from './store';
 import { resolveSessionPrincipal } from './sessions';
 import { hasBearerToken, resolveTokenPrincipal } from './tokens';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/accounts/requestAccess');
 
@@ -77,7 +78,7 @@ const DENIAL_MESSAGES: Readonly<Record<Exclude<AccessDenial, 'not-found'>, { err
 
 /** Exactly what `withWorkspace` answers for a workspace that does not exist, so guessing reveals nothing. */
 export function unknownWorkspaceResponse(workspace: string): Response {
-  return new Response(JSON.stringify({ error: `Unknown workspace: ${workspace}`, code: 'UNKNOWN_WORKSPACE' }), {
+  return new Response(JSON.stringify(refusal('UNKNOWN_WORKSPACE', `Unknown workspace: ${workspace}`)), {
     status: 404, headers: { 'Content-Type': 'application/json' },
   });
 }

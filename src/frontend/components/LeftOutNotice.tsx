@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Stack, Typography } from '@mui/material';
+import { Alert, Stack } from '@mui/material';
 import { useMay } from '@/frontend/access/rights';
-import { useSaveStartValue, useStartValues, type StartValues } from '@/frontend/components/Settings/useStartValues';
+import { saveStartValue, useStartValues, type StartValues } from '@/frontend/components/Settings/useStartValues';
+import NotSaved from '@/frontend/components/shared/NotSaved';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
 import type { LeftOutValue, RuntimeEnvironmentName } from '@/shared/runtimeEnvironment';
 
 const usedInstead = (name: string, { start, active }: StartValues) => ({
@@ -27,15 +27,13 @@ function useLeftOutWords() {
 function LeftOut({ left, values }: { left: LeftOutValue; values: StartValues }) {
   const { t } = useI18n();
   const wordsOf = useLeftOutWords();
-  const save = useSaveStartValue();
-  const whyNotSaved = useNotSavedWords();
   const [failure, setFailure] = useState<unknown>();
   return (
     <Alert role="note" severity="warning" sx={{ borderRadius: 0 }}>
       {wordsOf(left, values)}
-      {failure !== undefined && <Typography role="alert" color="error">{whyNotSaved(failure)}</Typography>}
+      {failure !== undefined && <NotSaved cause={failure} />}
       <Stack direction="row" sx={{ flexWrap: 'wrap', ml: -1.5 }}>
-        <QuietButton size="small" onClick={() => void save(left.name as RuntimeEnvironmentName, usedInstead(left.name, values)).catch(setFailure)}>
+        <QuietButton size="small" onClick={() => void saveStartValue(left.name as RuntimeEnvironmentName, usedInstead(left.name, values)).catch(setFailure)}>
           {t('start.left.keep')}
         </QuietButton>
         <QuietButton size="small" href={`/settings?section=${SECTIONS[left.name] ?? 'runtimeEnv'}`}>{t('start.left.look')}</QuietButton>

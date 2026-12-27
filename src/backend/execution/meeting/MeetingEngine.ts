@@ -2153,7 +2153,7 @@ export class MeetingEngine {
       const run = this.runtimeRegistry.get(key);
       const isWaitingToStart = Boolean(run && !run.cancelRequested) && (meeting.status === 'paused' || meeting.status === 'draft');
       if (meeting.status === 'running') {
-        throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409);
+        throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409, 'meeting-answering');
       }
       if (!meeting.participants.some(isThere)) {
         throw new Error(`Meeting ${meetingId} has no participants available to continue.`);
@@ -2337,7 +2337,7 @@ export class MeetingEngine {
     if (!meetingBefore) throw new Error(`Meeting ${meetingId} not found.`);
     meetingWorkCaller(meetingBefore);
     if (meetingBefore.status === 'running') {
-      throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409);
+      throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409, 'meeting-answering');
     }
 
     const needHostSeat =
@@ -2359,7 +2359,7 @@ export class MeetingEngine {
       const latest = await getMeeting(meetingId);
       if (!latest) throw new Error(`Meeting ${meetingId} not found.`);
       if (latest.participants.length < 2) {
-        throw new MeetingActionError('A meeting needs at least two participants. Add one more first.', 400);
+        throw new MeetingActionError('A meeting needs at least two participants. Add one more first.', 400, 'meeting-needs-two');
       }
       latest.mode = 'meeting';
       latest.policy.controlsMode = 'full';

@@ -1,6 +1,7 @@
 /** Agents of other programs on the page Machines: connect one, agree when it answers somewhere else, check it, remove it. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { answerOnce, choose, details, noRow, openedAt, row, showPage, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { showDetails } from '../../../helpers/showDetails';
 
 const PEERS = '/api/a2a/peers';
 const PAPERS = `${PEERS}/peer-papers`;
@@ -56,7 +57,8 @@ it('keeps what was typed and says why when the address does not work', async () 
   answerOnce(`POST ${PEERS}`, { status: 400, body: { error: 'No agent answers at this address.' } });
   type('address', 'nothing.example.test');
   connect();
-  expect(await within(sheet).findByText('No agent answers at this address.')).toBeInTheDocument();
+  await showDetails(sheet);
+  expect(within(sheet).getByText('No agent answers at this address.')).toBeInTheDocument();
   expect(field('address')).toHaveValue('nothing.example.test');
 });
 
@@ -68,7 +70,8 @@ it('says what an agent can do, and whether it answers when it is asked', async (
   answerOnce(`PATCH ${PAPERS}`, { status: 400, body: { error: 'The agent cannot be reached.' } });
   const check = () => fireEvent.click(within(papers).getByRole('button', { name: t('fleet.outside.check') }));
   check();
-  expect(await within(papers).findByText('The agent cannot be reached.')).toBeInTheDocument();
+  await showDetails(papers);
+  expect(within(papers).getByText('The agent cannot be reached.')).toBeInTheDocument();
   await waitFor(() => expect(within(papers).getByRole('button', { name: t('fleet.outside.check') })).toBeEnabled());
   check();
   expect(await within(papers).findByText(t('fleet.outside.checked', { name: 'Paper reader' }))).toBeInTheDocument();

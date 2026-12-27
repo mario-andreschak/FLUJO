@@ -6,6 +6,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/memories/[memoryId]/pin/route');
 export const dynamic = 'force-dynamic';
@@ -25,7 +26,7 @@ async function mutate(request: NextRequest, context: RouteContext, pin: boolean)
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to update Persona core memory', error);
-    return NextResponse.json({ error: 'Failed to update Persona core memory.' }, { status: 500 });
+    return brokeOff(error, 'Failed to update Persona core memory.');
   }
 }
 

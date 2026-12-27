@@ -16,7 +16,7 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
 
 ## What happens
 
-1. When the chat asks first ("When it asks you"), a card asks "Start this workflow with several helpers?" and shows the
+1. When the chat asks first ("When it asks you"), a card asks "Let several helpers do this job?" and shows the
    workflow's name, its planned phases and its script. In a chat that asks only when it matters or not at all, as in
    automations and `/v1`, it runs without asking.
 2. The workflow runs in the background, so you can keep chatting. A line above the message box says how many helpers

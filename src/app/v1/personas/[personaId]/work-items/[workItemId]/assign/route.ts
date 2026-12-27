@@ -8,6 +8,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger(
   'app/v1/personas/[personaId]/work-items/[workItemId]/assign/route',
@@ -35,7 +36,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to assign Persona Task', error);
-    return NextResponse.json({ error: 'Failed to assign Persona Task.' }, { status: 500 });
+    return brokeOff(error, 'Failed to assign Persona Task.');
   }
 }
 

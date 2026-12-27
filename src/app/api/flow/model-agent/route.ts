@@ -7,6 +7,7 @@ import { createLogger } from '@/utils/logger';
 import { NextRequest } from 'next/server';
 import { json } from '../_helpers';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/flow/model-agent/route');
 
@@ -39,7 +40,7 @@ async function POST_handler(request: NextRequest) {
       return json({ error: 'A creationId and modelId are required.' }, 400);
     }
     if (typeof body.name !== 'string' || !body.name.trim()) {
-      return json({ error: 'The agent needs a name.' }, 400);
+      return json(refusal('agent-name-needed', 'The agent needs a name.'), 400);
     }
     if (
       body.systemPrompt !== undefined
@@ -94,12 +95,12 @@ async function POST_handler(request: NextRequest) {
       options: options.data,
     });
     if (!result.success) {
-      return json({ error: result.error }, result.statusCode);
+      return json(refusalOf(result), result.statusCode);
     }
 
     return json({ flowId: result.flowId, name: result.name }, result.reused ? 200 : 201);
   } catch (error) {
-    if (error instanceof ChatSetupError) return json({ error: error.message }, error.status);
+    if (error instanceof ChatSetupError) return json(refusalOf(error), error.status);
     log.error('Error handling model-agent creation', error);
     return json({ error: 'Internal server error.' }, 500);
   }

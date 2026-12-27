@@ -4,8 +4,8 @@ import { Box, Stack } from '@mui/material';
 import { ItemRow, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
-import type { SupportedLocale } from '@/frontend/i18n/locales';
-import type { FleetCopyItem, FleetCopyResult, FleetCopyResultItem } from '@/shared/types/fleet';
+import type { TranslationKey } from '@/frontend/i18n/messages';
+import type { FleetCopyItem, FleetCopyNote, FleetCopyResult, FleetCopyResultItem } from '@/shared/types/fleet';
 import FleetProblemAlert from '../FleetProblemAlert';
 import { problemWords } from '../problemWords';
 import { secretWords } from '../secretWords';
@@ -16,17 +16,17 @@ function localItemOf(item: FleetCopyItem, items: LocalItems | null) {
   return all.find((entry) => sameItem(entry.item, item)) ?? null;
 }
 
-/**
- * The note for a copied item in the person's language when the page knows what it means (an Antigravity model, a
- * Claude login); otherwise the server's own words.
- */
-function noticeText(entry: FleetCopyResultItem, items: LocalItems | null, t: Translator, locale: SupportedLocale): string | undefined {
-  if (!entry.notice) return undefined;
-  if (locale === 'en') return entry.notice;
-  const hint = localItemOf(entry.item, items)?.hint;
-  if (entry.item.kind === 'model' && hint === 'antigravity-cli') return t('fleet.copy.antigravityModelNotice');
-  if (hint === 'claude-cli' || hint === 'claude') return t('fleet.copy.claudeNote');
-  return entry.notice;
+const NOTE_WORDS = {
+  'claude-login': 'fleet.copy.claudeNote',
+  'codex-login': 'fleet.copy.codexSignInThere',
+  'codex-shared': 'fleet.copy.codexNote',
+  'antigravity-login': 'fleet.copy.antigravityModelNotice',
+  'key-needed': 'fleet.copy.keyNeededThere',
+} as const satisfies Record<FleetCopyNote['code'], TranslationKey>;
+
+/** What a person should know about a copied item. A FLUJO without codes for it sends its own words. */
+export function noteWords({ note, notice }: Pick<FleetCopyResultItem, 'note' | 'notice'>, t: Translator): string | undefined {
+  return note && NOTE_WORDS[note.code] ? t(NOTE_WORDS[note.code], 'values' in note ? note.values : undefined) : notice;
 }
 
 /** What happened to each item that was copied to a machine. */
@@ -53,7 +53,7 @@ export default function CopyResults({ result, items, machineName, onSignIn, isOp
           const name = local?.labelKey ? itemLabel(local, t) : entry.name ?? local?.label ?? item.id;
           const about = [
             neededBy && t('fleet.copy.neededBy', { name: itemLabel(neededBy, t) }),
-            noticeText(entry, items, t, locale),
+            noteWords(entry, t),
             ok && item.kind === 'persona' && t('fleet.copy.personaStays'),
             item.kind !== 'persona' && leftOut.length > 0 && t('fleet.copy.leftOut', { list: formatList(leftOut.map((secret) => secretWords(secret, t))) }),
             needsSignIn && problem && (problemWords(problem, t, locale).action ?? problemWords(problem, t, locale).title),

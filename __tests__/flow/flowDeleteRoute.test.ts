@@ -127,12 +127,12 @@ it('refuses unreadable choices and keeps the encryption lock first', async () =>
   expect(mockFindUsage).not.toHaveBeenCalled();
 });
 
-it('says plainly why a flow could not be deleted', async () => {
+it.each([undefined, plan])('says the real reason why a flow could not be deleted, with the choices %j', async (body) => {
   mockFindUsage.mockResolvedValue(usedByPersona);
-  mockDelete.mockResolvedValue({ status: 'refused', error: 'The disk is full.' });
+  mockDelete.mockResolvedValue({ status: 'refused', error: 'The disk is full.', code: 'disk-full' });
 
-  const response = await DELETE(request(plan), ctx);
+  const response = await DELETE(request(body), ctx);
 
   expect(response.status).toBe(409);
-  await expect(response.json()).resolves.toEqual({ error: 'The disk is full.', code: 'FLOW_DELETE_REFUSED' });
+  await expect(response.json()).resolves.toEqual({ error: 'The disk is full.', code: 'disk-full' });
 });

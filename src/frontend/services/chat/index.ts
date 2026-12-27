@@ -18,6 +18,7 @@ import type { BroughtBackFiles, FileChange, FileChanges, FileStep } from '@/shar
 import type { ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { ModelTurnInspection } from './modelTurnInspection';
+import { RequestError } from '@/frontend/utils/request';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/services/chat/index');
@@ -49,14 +50,10 @@ async function getWithPressureRetry(url: string, signal?: AbortSignal): Promise<
  * or surface the server's `error` message (mirrors how the component used to
  * read `axios` error responses).
  */
-export class ChatApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
+export class ChatApiError extends RequestError {
+  constructor(readonly body: unknown, status: number) {
+    super(body, status);
     this.name = 'ChatApiError';
-    this.status = status;
-    this.body = body;
   }
 }
 
@@ -176,16 +173,7 @@ async function parse<T>(response: Response): Promise<T> {
     }
   }
   if (!response.ok) {
-    const bodyRecord = body && typeof body === 'object'
-      ? body as Record<string, unknown>
-      : undefined;
-    const errorMessage = typeof bodyRecord?.error === 'string'
-      ? bodyRecord.error
-      : typeof bodyRecord?.message === 'string'
-        ? bodyRecord.message
-        : undefined;
-    const message = errorMessage ?? `Request failed with status ${response.status}`;
-    throw new ChatApiError(message, response.status, body);
+    throw new ChatApiError(body, response.status);
   }
   // Issue #383 (gap 4): the OpenAI-compatible chat-completions envelope
   // returns HTTP 200 even on a provider/flow error, so a non-streaming
@@ -200,9 +188,8 @@ async function parse<T>(response: Response): Promise<T> {
     ? bodyRecord.error as Record<string, unknown>
     : undefined;
   if (providerError && !Array.isArray(bodyRecord?.choices)) {
-    const message = typeof providerError.message === 'string' ? providerError.message : 'Request failed.';
     const status = typeof providerError.status === 'number' ? providerError.status : response.status;
-    throw new ChatApiError(message, status, body);
+    throw new ChatApiError(body, status);
   }
   return body as T;
 }

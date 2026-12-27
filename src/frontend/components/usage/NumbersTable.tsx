@@ -20,7 +20,7 @@ import { useOwnWords, useRowNames } from './useRowNames';
 import { useUsageWords } from './useUsageWords';
 
 /** Too narrow for its columns: every row becomes a small block with the name of each number before it. */
-const narrowerThan = (columns: number) => `@container (max-width: ${180 + columns * 100}px)`;
+const narrowerThan = (columns: number) => `@container (max-width: ${180 + columns * 120}px)`;
 
 /** Between two letters a person writes. */
 const WRITING_PAUSE_MS = 250;

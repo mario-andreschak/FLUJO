@@ -1,5 +1,6 @@
 /** Shared package install DTOs. Types only; backend operations remain with their services. */
 import type { FlujoPackage, PackagedMcpTransport } from './package';
+import type { Refusal } from '@/shared/refusal';
 import type { PackageReadProblem } from './package.read';
 import type { McpSourceType } from './installOrigin';
 
@@ -11,8 +12,12 @@ export interface InstallEntityRef {
   name: string;
   /** The id the entity was persisted under, when applicable. */
   id?: string;
-  /** Why an entity was skipped or left disabled. */
+  /** Why an entity was skipped or left disabled, in words for other programs. */
   note?: string;
+  /** The same as a code of `problemCodes.ts`, where a person can do something about it. */
+  refusal?: Refusal;
+  /** The keys it waits for. */
+  needs?: string[];
 }
 
 /** Where a setting stands: its name, and the names or numbers inside it, such as `['trigger', 'cron']`. */
@@ -210,12 +215,13 @@ export interface InstallStep {
   status: InstallStepStatus;
   /** Persisted id / server name, when the step produced one. */
   id?: string;
-  /** The keys or settings an app waits for (`status: 'needs-key'`). */
+  /** The keys or settings an app or an AI waits for (`status: 'needs-key'`). */
   needs?: string[];
   /** What an update did here: it could not install the app anew, or it turned off an automation the new version dropped. Or the address of an app leads nowhere, an AI answers only where the package was made, or an app is off in the package. */
   note?: 'app-is-off' | 'old-app-stays' | 'automation-off' | 'address-gone' | 'only-there';
   /** Sanitized reason — always present for skipped/disabled/failed steps. */
   detail?: string;
+  refusal?: Refusal;
 }
 
 export interface InstallPreview {

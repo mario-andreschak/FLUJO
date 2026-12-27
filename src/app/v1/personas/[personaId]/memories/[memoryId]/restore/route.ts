@@ -7,6 +7,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/memories/[memoryId]/restore/route');
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to bring back Persona memory', error);
-    return NextResponse.json({ error: 'Failed to bring back Persona memory.' }, { status: 500 });
+    return brokeOff(error, 'Failed to bring back Persona memory.');
   }
 }
 

@@ -1,6 +1,7 @@
 import { createNativeTurns } from '@/vendor/avatar/server/native-turns.mjs';
 import { streamNativeTurn, validateNativeTurn } from '@/vendor/avatar/server/openrouter-native.mjs';
 import { transcribe, validateTranscription } from '@/vendor/avatar/server/transcription.mjs';
+import { isLocale } from '@/vendor/avatar/server/locale.mjs';
 import { PublicError } from '@/vendor/avatar/server/support.mjs';
 import { pocketPieces, synthesizePocket, validatePocketSpeech } from '@/vendor/avatar/server/pocket-speech.mjs';
 import { createHash } from 'node:crypto';
@@ -44,8 +45,6 @@ const UNSPEAKABLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g;
 /** What a listener hears of Markdown: the words, not the signs, addresses and code around them. */
 const spokenWords = (markdown: string) => markdown.replace(/^ *(`{3,}(?!.*`)|~{3,})[\s\S]*?(^ *\1[`~]* *$|$(?![\s\S]))/gm, '')
   .replace(/^[ |:-]*-{3}[ |:-]*$/gm, '').replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/^ *(?:#{1,6}|>|[-+*]) +/gm, '').replace(/[*`|]|__|~~/g, ' ').replace(/[ \t]+/g, ' ');
-/** `pocketPieces` looks again from every blank in a row, so it never gets more than one: 100,000 tabs held FLUJO for 8 seconds. */
-const singleBlanks = (text: string) => text.replace(/[^\S\n]+/g, ' ').replace(/\n[ \n]*/g, '\n');
 const FORGOTTEN_AFTER_MS = 24 * 60 * 60_000;
 
 const interrupted = () => new PublicError(499, 'voice_interrupted', 'Voice stopped.');
@@ -149,13 +148,15 @@ async function finishedReply(state: SharedState, conversationId: string, message
   return { reply, mode: 'flujo', status: state.status === 'awaiting_tool_approval' || state.status === 'paused_debug' ? 'waiting_for_input' : 'completed' };
 }
 
-export async function handleAvatarVoice(request: Request, action: string): Promise<Response> {
-  return handleVoice(request, action);
+/** What the button that looks for an AI is called on the pages. */
+type NameOfTheButton = (locale: unknown) => Promise<string>;
+export async function handleAvatarVoice(request: Request, action: string, findAiButton: NameOfTheButton): Promise<Response> {
+  return handleVoice(request, action, findAiButton);
 }
-export async function handleAuthenticatedAvatarVoice(request: Request, action: string, trusted: TrustedAvatarVoiceContext): Promise<Response> {
-  return handleVoice(request, action, trusted);
+export async function handleAuthenticatedAvatarVoice(request: Request, action: string, findAiButton: NameOfTheButton, trusted: TrustedAvatarVoiceContext): Promise<Response> {
+  return handleVoice(request, action, findAiButton, trusted);
 }
-async function handleVoice(request: Request, action: string, trusted?: TrustedAvatarVoiceContext): Promise<Response> {
+async function handleVoice(request: Request, action: string, findAiButton: NameOfTheButton, trusted?: TrustedAvatarVoiceContext): Promise<Response> {
   if (!['local-speech', 'native-turn', 'native-input', 'native-observe', 'native-played', 'native-reset', 'native-result', 'native-result-receipt'].includes(action)) return Response.json({ error: 'Unknown voice action.' }, { status: 404 });
   const owned = new AbortController();
   const abort = () => owned.abort(interrupted());
@@ -267,7 +268,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
           throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded reply.');
         const result = await abortable(canonicalVoiceResult(body.conversationId, body.messageId, owned.signal), owned.signal); await check();
         reply = { conversationId: body.conversationId, messageId: body.messageId, digest: resultDigest(result) };
-        const spoken = [spokenWords(result.reply), result.reply].map(words => pocketPieces(singleBlanks(words))).find(({ length }) => length) ?? [];
+        const spoken = [spokenWords(result.reply), result.reply].map(words => pocketPieces(words)).find(({ length }) => length) ?? [];
         pieces = spoken.length;
         speech = validatePocketSpeech({ text: spoken[Number(body.piece ?? 0)], locale: body.locale });
       } else speech = validatePocketSpeech(body);
@@ -280,7 +281,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
     const config = { openrouterKey: await abortable(avatarVoiceKey(), owned.signal), openrouterSttModel: 'openai/whisper-large-v3' }; await check();
     if (!config.openrouterKey) throw new PublicError(503, 'voice_unconfigured', 'Voice is unavailable. You can type and connect your work AI.');
     if (action === 'native-result-receipt') {
-      if (Object.keys(body).some(key => !['conversationId', 'messageId', 'locale', 'expectedResultDigest'].includes(key)) || !['es', 'pt', 'en'].includes(String(body.locale))
+      if (Object.keys(body).some(key => !['conversationId', 'messageId', 'locale', 'expectedResultDigest'].includes(key)) || !isLocale(body.locale)
         || (body.expectedResultDigest !== undefined && (typeof body.expectedResultDigest !== 'string' || !/^[a-f0-9]{64}$/.test(body.expectedResultDigest)))) throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded result.');
       const resultKey = `${body.conversationId}:${body.messageId}`;
       if (session.results.has(resultKey)) throw new PublicError(409, 'result_already_offered', 'This result has already been offered.');
@@ -328,7 +329,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       const models = await abortable(modelService.loadModels(), owned.signal); await check();
       const selected = await abortable(readAvatarWorkModel(models), owned.signal); await check();
       const discovery = !result && !selected ? await abortable(discoverAvatarConnections(models), owned.signal) : null; await checkResult();
-      const setupFacts = JSON.stringify({ findAIButton: value.locale === 'pt' ? 'Encontrar minha IA' : value.locale === 'es' ? 'Encontrar mi IA' : 'Find my AI',
+      const setupFacts = JSON.stringify({ findAIButton: await findAiButton(value.locale),
         checkedAt: Date.now(), workAI: selected ? { label: selected.label, model: models.find(model => model.id === selected.modelId)?.name } : null,
         ...(discovery ? { options: discovery.candidates.filter(candidate => candidate.kind !== 'saved-model').map(candidate => ({ label: candidate.label, runtime: candidate.runtime, login: candidate.authentication, nextAction: candidate.nextAction })) } : {}),
         instruction: result ? 'Give the answer alone, in the fewest natural words, or speak a text to listen to in full. Omit every introduction.' : selected ? 'Work is handled by the selected Flujo AI. Do not recommend models or repeat setup confirmation.' : 'Use the visible Find my AI button. No work AI is connected yet. Do not recommend a particular model.' });

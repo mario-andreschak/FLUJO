@@ -8,7 +8,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
-import { EmptyState, MainButton, PageHead, QuietButton, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import { EmptyState, MainButton, PageHead, QuietButton, Reason, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
@@ -18,7 +18,6 @@ import { copyOf, draftOf, newDraft } from './form/automationDraft';
 import type { AutomationWork } from './form/AutomationForm';
 import AutomationSheet from './form/AutomationSheet';
 import ListTab from './page/ListTab';
-import TechnicalText from './page/TechnicalText';
 import { AUTOMATION_VIEWS, useAutomationAddress } from './page/useAutomationAddress';
 import { useAutomationNames } from './page/useAutomationNames';
 import { stillWorks } from './page/StillWorks';
@@ -187,8 +186,7 @@ export default function AutomationsPage() {
             <Failed reason={clearing.failed?.reason} onClose={clearing.forgetFailure}>{clearing.failed?.text}</Failed>
             {refused !== undefined && (
               <Alert severity="error" onClose={forgetRefusal}>
-                {t('automations.page.notChanged')}
-                {refused && <TechnicalText>{refused}</TechnicalText>}
+                <Reason says={t('automations.page.notChanged')}>{refused}</Reason>
               </Alert>
             )}
             {view === 'list' && list()}

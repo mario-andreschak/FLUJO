@@ -6,7 +6,7 @@ import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useReading } from '@/frontend/hooks/useReading';
 import { isSetByAdministrator, type LiveAddressName } from '@/shared/runtimeEnvironment';
 import { TextRow } from './SavedRow';
-import { START_VALUES, useSaveStartValue } from './useStartValues';
+import { saveStartValue, START_VALUES } from './useStartValues';
 
 type Values = Record<'active' | 'configured', Record<string, string>>;
 
@@ -25,10 +25,9 @@ export default function ServerAddressField({ name, label, help, placeholder, onS
   const { t } = useI18n();
   const reading = useReading<Values>(START_VALUES);
 
-  const saveValue = useSaveStartValue();
   const save = async (typed: string) => {
     const address = typed.trim();
-    await saveValue(name, address);
+    await saveStartValue(name, address);
     reading.show(({ active, configured }) => ({ active: { ...active, [name]: address }, configured: { ...configured, [name]: address } }));
     onSaved?.();
   };

@@ -156,6 +156,8 @@ import {
   serverSupportsExternalAuthorization,
 } from "./externalAuthorization";
 import { revokeMcpAppRuntimeBrokerForServer } from '@/backend/mcpApps/runtimeBroker';
+import { appGone, appOff } from './appRefusals';
+import { refusalOf } from '@/shared/refusal';
 
 // Define a type for tool arguments
 type ToolArgs = Record<string, unknown>;
@@ -638,10 +640,7 @@ export class MCPService {
       // Disabled servers must not keep retry machinery alive either.
       this.clearRetryTimer(config.name);
       this.connectionRetryAttempts.delete(config.name);
-      return {
-        success: false,
-        error: `Server '${config.name}' is disabled. Enable it on the MCP page to use it.`,
-      };
+      return { success: false, ...appOff(config.name) };
     }
 
     const requestId = uuidv4();
@@ -1233,7 +1232,7 @@ export class MCPService {
       // Even without a live client, purge any lingering references so a stale entry
       // can never be observed by another instance after this call.
       this.deregisterClient(serverName);
-      return { success: false, error: `Server ${serverName} not found` };
+      return { success: false, ...appGone(serverName) };
     }
 
     let retirementFailure: McpRuntimeAuthorityRetirementError | undefined;
@@ -1472,9 +1471,8 @@ export class MCPService {
     // Point-of-use guard on top of the connect-time hard gate (issue #54): fail
     // loudly instead of attempting a pointless reconnect against a disabled server.
     if (executionExtensionContext ? protectedDisabled : await this.isServerDisabled(serverName)) {
-      const error = `Server '${serverName}' is disabled. Enable it on the MCP page to use it.`;
-      log.warn(`listServerTools: ${error}`);
-      return { tools: [], error };
+      log.warn(`listServerTools: ${serverName} is turned off`);
+      return { tools: [], ...appOff(serverName) };
     }
 
     if (executionExtensionContext && this.getClient(serverName) !== protectedClient) {
@@ -1511,7 +1509,7 @@ export class MCPService {
         log.warn(
           `listServerTools: Reconnect for ${serverName} failed: ${reconnect.error}`,
         );
-        return { tools: [], error: reconnect.error || result.error };
+        return { tools: [], ...refusalOf(reconnect, result.error) };
       }
 
       client = this.clients.get(serverName);
@@ -1627,9 +1625,8 @@ export class MCPService {
     // the connect-time hard gate so callers (scheduler polls, chat tool calls) get
     // a precise error instead of a pointless reconnect attempt.
     if (await this.isServerDisabled(serverName)) {
-      const error = `Server '${serverName}' is disabled. Enable it on the MCP page to use it.`;
-      log.warn(`callTool: ${error}`);
-      return { success: false, error };
+      log.warn(`callTool: ${serverName} is turned off`);
+      return { success: false, ...appOff(serverName) };
     }
 
     let client = this.getClient(serverName);
@@ -1837,7 +1834,7 @@ export class MCPService {
     if (!reconnect.success) {
       return {
         success: false,
-        error: reconnect.error || result.error,
+        ...refusalOf(reconnect, result.error),
         statusCode: result.statusCode,
       };
     }
@@ -1910,14 +1907,13 @@ export class MCPService {
   ): Promise<T> {
     // Point-of-use guard on top of the connect-time hard gate (issue #54).
     if (await this.isServerDisabled(serverName)) {
-      const error = `Server '${serverName}' is disabled. Enable it on the MCP page to use it.`;
-      log.warn(`listWithReconnect: ${error}`);
-      return { ...emptyResult, error };
+      log.warn(`listWithReconnect: ${serverName} is turned off`);
+      return { ...emptyResult, ...appOff(serverName) };
     }
 
     const listLeased = async (): Promise<{ client?: Client; result: T }> => {
       const acquired = await this.acquireServerLease(serverName);
-      if (!acquired.lease) return { result: { ...emptyResult, error: acquired.error || 'Server not connected' } };
+      if (!acquired.lease) return { result: { ...emptyResult, ...refusalOf(acquired, 'Server not connected') } };
       const lease = acquired.lease;
       try {
         const result = await lister(lease.client, serverName);
@@ -1942,7 +1938,7 @@ export class MCPService {
       log.warn(
         `listWithReconnect: Reconnect for ${serverName} failed: ${reconnect.error}`,
       );
-      return { ...emptyResult, error: reconnect.error || result.error };
+      return { ...emptyResult, ...refusalOf(reconnect, result.error) };
     }
 
     ({ client, result } = await listLeased());
@@ -2008,7 +2004,7 @@ export class MCPService {
   private async readResourceUncached(serverName: string, uri: string, source: ToolCallSource): Promise<MCPServiceResponse<MCPReadResourceResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
     const acquired = await this.acquireServerLease(serverName);
-    if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected', errorCode: acquired.errorCode };
+    if (!acquired.lease) return { success: false, errorCode: acquired.errorCode, ...refusalOf(acquired, 'Server not connected') };
     try {
       const result = await readResourceFn(acquired.lease.client, serverName, uri, source);
       log.info(`readResource: Read resource ${uri} on ${serverName}`);
@@ -2099,7 +2095,7 @@ export class MCPService {
       `getPrompt: Entering method for server ${serverName}, prompt ${promptName}`,
     );
     const acquired = await this.acquireServerLease(serverName);
-    if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected', errorCode: acquired.errorCode };
+    if (!acquired.lease) return { success: false, errorCode: acquired.errorCode, ...refusalOf(acquired, 'Server not connected') };
     try {
       const result = await getPromptFn(acquired.lease.client, serverName, promptName, args);
       log.info(`getPrompt: Got prompt ${promptName} on ${serverName}`);

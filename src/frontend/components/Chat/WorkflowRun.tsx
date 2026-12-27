@@ -5,9 +5,12 @@ import { Alert, Box, Button, IconButton, Stack, Tooltip, Typography } from '@mui
 import { Field, MainButton } from '@/frontend/components/ui';
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ownWords } from '@/frontend/i18n/ownWords';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { workflowService, type WorkflowAction } from '@/frontend/services/workflows';
 import type { WorkflowHelperView, WorkflowRunView } from '@/shared/types/workflow';
+import { reasonOf } from '@/frontend/utils/request';
+import { Reason } from '@/frontend/components/ui';
 
 /** Above these, a note says that the workflow is large (just a note). */
 export const LARGE_WORKFLOW_HELPERS = 25;
@@ -49,7 +52,7 @@ export function WorkflowRun({ run, conversationId, onOpenConversation, onChanged
 }) {
   const { t, formatNumber } = useI18n();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: React.ReactNode } | null>(null);
   const [commandName, setCommandName] = useState<string | null>(null);
   const [script, setScript] = useState<string | null>(null);
   const now = run.finishedAt ?? run.updatedAt;
@@ -63,7 +66,7 @@ export function WorkflowRun({ run, conversationId, onOpenConversation, onChanged
       if (success) setNotice({ tone: 'success', text: success });
       onChanged();
     } catch (error) {
-      setNotice({ tone: 'error', text: t('chat.workflow.failed', { error: error instanceof Error ? error.message : String(error) }) });
+      setNotice({ tone: 'error', text: <Reason says={t('chat.workflow.failed')}>{reasonOf(error)}</Reason> });
     } finally {
       setBusy(false);
     }
@@ -74,12 +77,12 @@ export function WorkflowRun({ run, conversationId, onOpenConversation, onChanged
     <>
       {run.saveProblem && <Alert severity="warning" sx={{ mt: 1 }}>{t(`storage.notSaved.${run.saveProblem}`)}</Alert>}
       {run.pauseReason && run.status !== 'running' && (
-        <Typography variant="body2" sx={{ mt: 0.5 }}>{run.pauseReason}</Typography>
+        <Typography variant="body2" sx={{ mt: 0.5 }}>{ownWords(run.pauseReason, t)}</Typography>
       )}
       {isLargeWorkflow(run) && (
         <Typography variant="caption" color="warning.main" component="p" sx={{ mt: 0.5 }}>{t('chat.workflow.large')}</Typography>
       )}
-      {run.error && <Typography variant="body2" color="error" sx={{ mt: 0.5 }}>{run.error}</Typography>}
+      {run.error && <Typography component="div" variant="body2" color="error" sx={{ mt: 0.5 }}><Reason>{run.error}</Reason></Typography>}
 
       <Box sx={{ mt: 1 }}>
         {helpersByPhase(run).map(({ phase, helpers }) => (

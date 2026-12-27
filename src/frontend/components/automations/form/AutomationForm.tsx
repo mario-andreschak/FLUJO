@@ -2,11 +2,10 @@
 
 import { useRef, useState } from 'react';
 import { Alert, Stack } from '@mui/material';
-import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
+import { Field, MainButton, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type SaveAnswer } from '@/frontend/services/plannedExecutions';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
-import TechnicalText from '../page/TechnicalText';
 import type { Agents } from '../page/useAutomationNames';
 import RunsWhileOpen from '../RunsWhileOpen';
 import { changesOf, inputOf, missingIn, patchOf, suggestedName, type AutomationDraft } from './automationDraft';
@@ -107,8 +106,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
       {isAsked && missing && missing !== 'agent' && <Alert severity="error">{t(`automations.form.missing.${missing}`)}</Alert>}
       {refused !== undefined && (
         <Alert severity="error">
-          {t('automations.form.notSaved')}
-          {refused && <TechnicalText>{refused}</TechnicalText>}
+          <Reason says={t('automations.form.notSaved')}>{refused}</Reason>
         </Alert>
       )}
       <Stack direction="row" spacing={1}>

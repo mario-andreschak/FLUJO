@@ -72,6 +72,9 @@ jest.mock('@/backend/services/accounts/store', () => ({
 
 import path from 'node:path';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
+import { leftOutHint, leftOutPlace } from '@/frontend/components/shared/leftOutWords';
+import type { Translator } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { mcpService } from '@/backend/services/mcp';
 import { appendAudit } from '@/backend/services/accounts/store';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
@@ -91,8 +94,13 @@ const editor = {
   accounts: {},
 } as unknown as SharedEditor;
 
-function copy(kind: 'flow' | 'model' | 'mcp-server', id: string, target = 'sales-ws'): Promise<TeamCopyResult> {
-  return runWithWorkspace('anna-ws', () => copySharedItem({ kind, id, targetWorkspace: target, editor }));
+const german: Translator = (key, values) => translate('de', key, values);
+
+async function copy(kind: 'flow' | 'model' | 'mcp-server', id: string, target = 'sales-ws'): Promise<TeamCopyResult> {
+  const result = await runWithWorkspace('anna-ws', () => copySharedItem({ kind, id, targetWorkspace: target, editor }));
+  const inEnglish = result.missingValues.filter(value => leftOutPlace(value.field, german) === value.field || leftOutHint(value, german) === value.hint);
+  expect(inEnglish).toEqual([]);
+  return result;
 }
 
 function saved(kind: 'flows' | 'models' | 'servers', workspace = 'sales-ws'): Array<Record<string, unknown>> {
@@ -254,7 +262,7 @@ describe('copying an MCP server', () => {
       expect(server[dropped]).toBeUndefined();
     }
     expect(result.copied.name).toBe('remote-copy');
-    expect(result.missingValues.map(item => item.field)).toEqual(expect.arrayContaining(['Header Authorization', 'OAuth client secret', 'OAuth sign-in', 'Server address']));
+    expect(result.missingValues.map(item => item.field)).toEqual(expect.arrayContaining(['Header Authorization', 'OAuth client secret', 'Sign-in of the app', 'Server address']));
   });
 });
 

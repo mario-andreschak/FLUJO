@@ -8,6 +8,7 @@ import { chatOfFiles, type FilesOfChatParams } from '../chatOfFiles';
 import { askEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { classifyAttachment } from '@/shared/chatAttachments/formats';
 import { storedFileHeaders } from '@/shared/contentDisposition';
+import { refusal } from '@/shared/refusal';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 
 /** A file the chat changed, as it is now. Other files are not served. */
@@ -19,7 +20,7 @@ async function GET_handler(request: NextRequest, context: FilesOfChatParams) {
   const file = request.nextUrl.searchParams.get('path') ?? '';
   const isOfChat = file && (await askEarlierFiles('steps', { selection: asked, file })).length > 0;
   const found = isOfChat ? await stat(file).catch(() => undefined) : undefined;
-  if (!found?.isFile()) return NextResponse.json({ error: 'File not found' }, { status: 404 });
+  if (!found?.isFile()) return NextResponse.json(refusal('file-gone', 'File not found'), { status: 404 });
   const { mimeType, family } = classifyAttachment(file);
   return new NextResponse(Readable.toWeb(createReadStream(file)) as ReadableStream, {
     headers: {

@@ -1,15 +1,15 @@
 'use client';
 
 import { Alert } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { OutsideAgentError } from '@/frontend/services/a2a';
+import { reasonOf, RequestError } from '@/frontend/utils/request';
 
 export interface Failure { text: string; otherAddress?: string }
 
 export const failureOf = (error: unknown): Failure => ({
-  text: error instanceof Error ? error.message : String(error),
-  otherAddress: error instanceof OutsideAgentError ? error.otherAddress : undefined,
+  text: reasonOf(error),
+  otherAddress: error instanceof RequestError ? (error.answer as { address?: string } | undefined)?.address : undefined,
 });
 
 /** What went wrong with an agent. When it answers at another address, the person can agree to that one. */
@@ -21,7 +21,7 @@ export default function OutsideFailure({ failure: { text, otherAddress }, isBusy
       action={otherAddress && <QuietButton size="small" disabled={isBusy} onClick={() => onAgree(otherAddress)}>{t('fleet.outside.useAddress')}</QuietButton>}
       sx={{ overflowWrap: 'anywhere' }}
     >
-      {otherAddress ? t('fleet.outside.otherAddress', { address: otherAddress }) : text}
+      {otherAddress ? t('fleet.outside.otherAddress', { address: otherAddress }) : <Reason>{text}</Reason>}
     </Alert>
   );
 }

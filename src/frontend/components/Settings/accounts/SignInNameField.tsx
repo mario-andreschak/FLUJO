@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { freeName } from '@/shared/apiNames';
@@ -16,7 +17,7 @@ export default function SignInNameField({ value, takenNames, error, disabled, on
   value: string;
   /** Of everybody else. */
   takenNames: readonly string[];
-  error?: string;
+  error?: ReactNode;
   disabled?: boolean;
   onChange: (name: string) => void;
 }) {
@@ -31,7 +32,7 @@ export default function SignInNameField({ value, takenNames, error, disabled, on
         value={value}
         disabled={disabled}
         autoComplete="off"
-        error={isTaken ? t('people.refused.signInNameTaken') : error}
+        error={isTaken ? t('problem.SIGN_IN_NAME_TAKEN') : error}
         onChange={event => onChange(event.target.value)}
       />
       {isTaken && <QuietButton size="small" onClick={() => onChange(free)}>{t('people.name.useFree', { name: free })}</QuietButton>}

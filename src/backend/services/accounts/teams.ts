@@ -59,13 +59,13 @@ function newTeamId(): string {
 
 function cleanTeamName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : '';
-  if (!name || name.length > 100) throw new AccountInputError('NAME_TOO_LONG', 'Use a team name of 1 to 100 characters.');
+  if (!name || name.length > 100) throw new AccountInputError(name ? 'NAME_TOO_LONG' : undefined, 'Use a team name of 1 to 100 characters.');
   return name;
 }
 
 function cleanRole(value: unknown, fallback: TeamRole): TeamRole {
   if (value === undefined) return fallback;
-  if (!TEAM_ROLES.includes(value as TeamRole)) throw new AccountInputError('ACCOUNTS_REFUSED', 'Choose owner, member or viewer.');
+  if (!TEAM_ROLES.includes(value as TeamRole)) throw new AccountInputError(undefined, 'Choose owner, member or viewer.');
   return value as TeamRole;
 }
 
@@ -188,7 +188,7 @@ export async function createTeam(input: CreateTeamInput, actor: AccountUser, now
     throw new AccountInputError('PERSON_GONE', 'No such person.', 404);
   }
   const again = input.again === undefined ? undefined : teamAgainSchema.safeParse(input.again);
-  if (again?.success === false) throw new AccountInputError('ACCOUNTS_REFUSED', 'Say who was in the team and which workspaces it had.');
+  if (again?.success === false) throw new AccountInputError(undefined, 'Say who was in the team and which workspaces it had.');
   const isHere = (id: string) => accounts.users.some(user => user.id === id);
   const team: AccountTeam = {
     id: newTeamId(), name, generation: 1, createdAt: now,

@@ -40,7 +40,7 @@ describe('avatar setup connects through Flujo', () => {
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ candidates: [{ ...saved, id: 'claude-subscription', kind: 'claude-subscription', modelId: undefined, label: 'Claude', authentication: 'needs-connection', nextAction: 'connect-token', modelChoices: [{ id: 'sonnet', label: 'sonnet', source: 'fallback' }] }] }) });
     renderSetup('es');
     fireEvent.click(await screen.findByRole('button', { name: /Claude/ }));
-    const token = screen.getByLabelText('Token de Claude');
+    const token = screen.getByLabelText('Código de acceso de Claude');
     expect(token).toHaveAttribute('type', 'password');
     fireEvent.change(token, { target: { value: 'PRIVATE_OAUTH_TOKEN' } });
     expect(document.body.textContent).not.toContain('PRIVATE_OAUTH_TOKEN');
@@ -50,9 +50,9 @@ describe('avatar setup connects through Flujo', () => {
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ candidates: [{ ...saved, id: 'codex-subscription', kind: 'codex-subscription', modelId: undefined, label: 'Codex', authentication: 'login-detected', modelChoices: [{ id: 'unverified-hint', label: 'unverified-hint', source: 'host-cache', updatedAt: Date.now() }] }] }) });
     renderSetup('en');
     fireEvent.click(await screen.findByRole('button', { name: /Codex/ }));
-    expect(screen.getByLabelText('Model for thinking and working')).toHaveValue('');
+    expect(screen.getByLabelText('The AI that thinks and works')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Connect and verify' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Model for thinking and working'), { target: { value: 'my-model' } });
+    fireEvent.change(screen.getByLabelText('The AI that thinks and works'), { target: { value: 'my-model' } });
     expect(screen.getByRole('button', { name: 'Connect and verify' })).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

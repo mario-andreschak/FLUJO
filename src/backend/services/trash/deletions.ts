@@ -1,4 +1,5 @@
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
+import { refusalOf, type Refusal } from '@/shared/refusal';
 import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
 import { StorageKey } from '@/shared/types/storage';
 import type { DeletedAnswer } from '@/shared/types/trash';
@@ -25,13 +26,14 @@ interface Work extends Saved {
 /** What became of one thing. Neither: it was gone already. */
 export interface ThingOutcome {
   deleted?: DeletedAnswer;
-  reason?: string;
+  reason?: Refusal;
 }
 
 /** How this caller deletes a thing, and brings one back. */
 export interface Hands {
   remove: (thing: ThingToDelete) => Promise<ThingOutcome>;
-  restore: (trashId: string) => Promise<void>;
+  /** Answers why it is still in the trash. */
+  restore: (trashId: string) => Promise<Refusal | undefined>;
 }
 
 declare global {
@@ -46,7 +48,6 @@ function worksHere(): Map<string, Promise<Work>> {
   return works;
 }
 
-const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const isOver = ({ isDone, undo }: Deletion) => isDone && undo?.isDone !== false;
 const shown = ({ id, things, done, isDone, deleted, kept, undo }: Deletion): Deletion => ({ id, things, done, isDone, deleted, kept, undo });
 
@@ -61,9 +62,9 @@ async function deleteThem(on: Work, remove: Hands['remove']): Promise<void> {
   let saved: Promise<void> | undefined;
   for (const thing of on.things.slice(on.done)) {
     if (on.undo) break;
-    const { deleted, reason } = await remove(thing).catch((error: unknown): ThingOutcome => ({ reason: reasonOf(error) }));
+    const { deleted, reason } = await remove(thing).catch((error: unknown): ThingOutcome => ({ reason: refusalOf(error) }));
     if (deleted) on.deleted.push(deleted);
-    if (reason !== undefined) on.kept.push({ id: thing.id, reason });
+    if (reason) on.kept.push({ id: thing.id, reason });
     on.done += 1;
     on.isDone = on.done === on.things.length;
     await saved;
@@ -78,10 +79,11 @@ async function bringThemBack(on: Work, undo: NonNullable<Deletion['undo']>, rest
   on.isDone = true;
   let saved: Promise<void> | undefined;
   for (const { trashId } of on.deleted.toReversed().slice(undo.done)) {
-    await restore(trashId).catch((error: unknown) => {
-      log.warn(`Could not bring back ${trashId}`, error);
-      undo.failed.push(reasonOf(error));
-    });
+    const reason = await restore(trashId).catch(refusalOf);
+    if (reason) {
+      log.warn(`Could not bring back ${trashId}`, reason);
+      undo.failed.push(reason);
+    }
     undo.done += 1;
     await saved;
     saved = save(on);

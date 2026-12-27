@@ -32,6 +32,7 @@ import ListPage from './list/ListPage';
 import AgentPage from './page/AgentPage';
 import { useAgentsAddress } from './useAgentsAddress';
 import { useAgents, useAgentsWithMemory, useAis, useApps, type FoundWithMemory } from './useAgentsData';
+import { reasonOf, ToldError } from '@/frontend/utils/request';
 
 interface Undo extends Pick<UndoToastItem, 'id' | 'message' | 'more'> {
   run: () => unknown;
@@ -39,7 +40,6 @@ interface Undo extends Pick<UndoToastItem, 'id' | 'message' | 'more'> {
 
 type Named = Pick<AgentItem, 'id' | 'name'>;
 
-const messageFrom = (error: unknown) => error instanceof Error ? error.message : String(error);
 const kindOf = (id: string, withMemory?: FoundWithMemory) => {
   if (withMemory?.agents.some(agent => agent.id === id)) return 'agent-with-memory';
   return withMemory?.unfinished.some(draft => draft.id === id) ? 'unfinished-agent' : 'agent';
@@ -88,7 +88,7 @@ export default function AgentsPage() {
     try {
       await action();
     } catch (error) {
-      setFailed({ text: sentence, reason: messageFrom(error) });
+      setFailed({ text: sentence, reason: reasonOf(error) });
     }
     await readAgain();
   };
@@ -99,7 +99,7 @@ export default function AgentsPage() {
   };
   const duplicate = (id: string) => attempt(async () => {
     const original = await flowService.readFlow(id);
-    if (!original) throw new Error(t('gone.noName.agent'));
+    if (!original) throw new ToldError(t('gone.noName.agent'));
     const { personaOwnership: _owner, apiName: _name, createdAt: _created, updatedAt: _updated, ...agent } = original;
     const copy = { ...agent, id: uuidv4(), name: t('agents.copyName', { name: agent.name }) };
     const saved = await flowService.addFlow(copy);

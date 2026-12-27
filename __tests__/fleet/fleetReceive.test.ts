@@ -138,7 +138,7 @@ describe('receiveItems', () => {
     expect((await receiveItems(principal('manage'), { items: [sent] })).results[0]).toMatchObject({ ok: false, problem: { code: 'KEY_STAYS' } });
     expect(modelService.updateModel).not.toHaveBeenCalled();
     const result = await receiveItems(principal('manage'), { items: [{ ...sent, replace: true }] });
-    expect(result.results[0]).toMatchObject({ ok: true, notice: 'The saved key belongs to api.openai.com. Enter the key to use here.' });
+    expect(result.results[0]).toMatchObject({ ok: true, note: { code: 'key-needed', values: { place: 'api.openai.com' } } });
   });
 
   it('renames a model whose display name another model here already has', async () => {

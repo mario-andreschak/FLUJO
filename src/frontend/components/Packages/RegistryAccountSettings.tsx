@@ -20,10 +20,12 @@ import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import Trans from '@/frontend/components/shared/Trans';
+import { reasonOf } from '@/frontend/utils/request';
+import { Reason } from '@/frontend/components/ui';
 
 const log = createLogger('frontend/components/Packages/RegistryAccountSettings');
 
-type Feedback = { type: 'success' | 'error' | 'info'; text: string } | null;
+type Feedback = { type: 'success' | 'error' | 'info'; text: string; reason?: string } | null;
 
 /**
  * Package-registry account settings (issue #197): sign up / log in, the
@@ -101,15 +103,15 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
         setMessage({ type: 'success', text: t('packages.account.signedIn') });
         setPassword('');
       } else if (result.status === 'confirmation_required') {
-        setMessage({ type: 'info', text: result.message || t('packages.account.checkInbox') });
+        setMessage({ type: 'info', text: t('packages.account.checkInbox') });
         setPassword('');
       } else {
-        setMessage({ type: 'error', text: result.message || t('packages.account.authFailed') });
+        setMessage({ type: 'error', text: t('packages.account.authFailed'), reason: result.message });
       }
       if (result.account) setStatus(result.account);
       else await refresh();
     } catch (err) {
-      setMessage({ type: 'error', text: err instanceof Error ? err.message : t('packages.account.authFailed') });
+      setMessage({ type: 'error', text: t('packages.account.authFailed'), reason: reasonOf(err) });
     } finally {
       setBusy(false);
     }
@@ -123,7 +125,7 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
       await refresh();
       setMessage({ type: 'success', text: t('packages.account.loggedOut') });
     } catch (err) {
-      setMessage({ type: 'error', text: err instanceof Error ? err.message : t('packages.account.logoutFailed') });
+      setMessage({ type: 'error', text: t('packages.account.logoutFailed'), reason: reasonOf(err) });
     } finally {
       setBusy(false);
     }
@@ -137,7 +139,7 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
       // Hand off to the registry's authorize page; we return here via the callback.
       window.location.assign(authorizationUrl);
     } catch (err) {
-      setMessage({ type: 'error', text: err instanceof Error ? err.message : t('packages.account.oauthStartFailed') });
+      setMessage({ type: 'error', text: t('packages.account.oauthStartFailed'), reason: reasonOf(err) });
       setBusy(false);
     }
   };
@@ -150,10 +152,10 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
       setMessage(
         result.success
           ? { type: 'success', text: t('packages.account.confirmationSent') }
-          : { type: 'error', text: result.message || t('packages.account.resendFailed') },
+          : { type: 'error', text: t('packages.account.resendFailed'), reason: result.message },
       );
-    } catch {
-      setMessage({ type: 'error', text: t('packages.account.resendFailed') });
+    } catch (err) {
+      setMessage({ type: 'error', text: t('packages.account.resendFailed'), reason: reasonOf(err) });
     } finally {
       setBusy(false);
     }
@@ -174,8 +176,8 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
         type: result.success ? 'info' : 'error',
         text: t(result.success ? 'packages.account.resetSent' : 'packages.account.resetFailed'),
       });
-    } catch {
-      setMessage({ type: 'error', text: t('packages.account.resetFailed') });
+    } catch (err) {
+      setMessage({ type: 'error', text: t('packages.account.resetFailed'), reason: reasonOf(err) });
     } finally {
       setBusy(false);
     }
@@ -189,10 +191,10 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
       setMessage(
         result.success
           ? { type: 'success', text: t('packages.account.urlSaved') }
-          : { type: 'error', text: result.message || t('packages.account.invalidUrl') },
+          : { type: 'error', text: t('packages.account.invalidUrl'), reason: result.message },
       );
-    } catch {
-      setMessage({ type: 'error', text: t('packages.account.saveFailed') });
+    } catch (err) {
+      setMessage({ type: 'error', text: t('packages.account.saveFailed'), reason: reasonOf(err) });
     } finally {
       setBusy(false);
     }
@@ -217,7 +219,7 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
 
       {message && (
         <Alert severity={message.type} sx={{ mb: 2 }} onClose={() => setMessage(null)}>
-          {message.text}
+          {message.reason ? <Reason says={message.text}>{message.reason}</Reason> : message.text}
         </Alert>
       )}
 

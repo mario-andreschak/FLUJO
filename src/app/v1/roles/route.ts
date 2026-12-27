@@ -12,6 +12,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/roles/route');
 export const dynamic = 'force-dynamic';
@@ -38,7 +39,7 @@ async function GET_handler(request: NextRequest) {
     });
   } catch (error) {
     log.error('Failed to list Roles', error);
-    return NextResponse.json({ error: 'Failed to list Roles.' }, { status: 500 });
+    return brokeOff(error, 'Failed to list Roles.');
   }
 }
 
@@ -51,7 +52,7 @@ async function POST_handler(request: NextRequest) {
   } catch (error) {
     const response = roleAdminErrorResponse(error); if (response) return response;
     log.error('Failed to create Role', error);
-    return NextResponse.json({ error: 'Failed to create Role.' }, { status: 500 });
+    return brokeOff(error, 'Failed to create Role.');
   }
 }
 

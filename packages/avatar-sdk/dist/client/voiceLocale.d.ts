@@ -7,6 +7,7 @@ declare const es: {
     unsupportedAudio: string;
     speechUnrecognized: string;
     providerUnavailable: string;
+    localSpeechUnavailable: string;
 };
 export declare function voiceCopy(locale: Locale): {
     browserRequired: string;
@@ -16,6 +17,7 @@ export declare function voiceCopy(locale: Locale): {
     unsupportedAudio: string;
     speechUnrecognized: string;
     providerUnavailable: string;
+    localSpeechUnavailable: string;
 };
 export declare class VoiceLocaleError extends Error {
     readonly key: keyof typeof es;

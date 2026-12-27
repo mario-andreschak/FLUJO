@@ -15,6 +15,7 @@ import type { FlowPlace } from '@/shared/utils/flowPlaces';
 import { withoutSameSteps } from '@/shared/utils/mergeFlows';
 import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { answerOf, reasonOf } from '@/frontend/utils/request';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/services/flow/index');
@@ -63,14 +64,14 @@ export interface CreatedModelAgent {
   name: string;
 }
 
-export class AnswerError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
-}
-
-async function readAnswer<T>(response: Response): Promise<T> {
-  const data = await response.json().catch(() => null) as (T & { error?: string; code?: string }) | null;
-  if (!response.ok || data === null) throw new AnswerError(data?.error ?? response.statusText, response.status, data?.code);
-  return data;
+export interface ImprovedFlow {
+  flow: Flow;
+  validation: { issues: Array<{ severity: string; code: string; message: string }>; errorCount: number; warningCount: number; isRunnable: boolean };
+  /** The preserved draft bundle, dependency order (descendants first). */
+  flows: Array<{ flow: Flow; validation: { issues: Array<{ severity: string; code: string; message: string }>; errorCount: number; warningCount: number; isRunnable: boolean } }>;
+  rootFlowId: string;
+  attempts: number;
+  installedServers: Array<{ name: string; tools: string[]; alreadyExisted?: boolean }>;
 }
 
 function withFlow(flows: Flow[], saved: Flow): Flow[] {
@@ -106,12 +107,7 @@ class FlowService {
       changesBefore = this.savedChanges;
       const response = await fetch('/api/flow');
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to load flows');
-      }
-
-      flows = (await response.json()) as Flow[];
+      flows = await answerOf<Flow[]>(response);
     } while (changesBefore !== this.savedChanges);
     log.debug('readFlows: Loaded flows from API', { count: flows.length });
     this.flowsCache = flows;
@@ -149,9 +145,7 @@ class FlowService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'suggest-tools', ...payload }),
     });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.error || 'Could not suggest connected tools.');
-    return data as StepToolSuggestionResult;
+    return answerOf<StepToolSuggestionResult>(response);
   }
 
   /**
@@ -171,17 +165,12 @@ class FlowService {
     // Call the API to get the flow
     const response = await fetch(`/api/flow/${encodeURIComponent(flowId)}`);
 
-    if (!response.ok) {
-      if (response.status === 404) {
-        log.debug(`getFlow: Flow ${flowId} not found`);
-        return null;
-      }
-
-      const errorData = await response.json().catch(() => null);
-      throw new Error(errorData?.error || `Failed to get flow: ${flowId}`);
+    if (response.status === 404) {
+      log.debug(`getFlow: Flow ${flowId} not found`);
+      return null;
     }
 
-    const flow = (await response.json()) as Flow;
+    const flow = await answerOf<Flow>(response);
     log.debug('getFlow: Retrieved flow from API', { flowId });
     return flow;
   }
@@ -196,10 +185,7 @@ class FlowService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(selection),
     });
-    const data = await response.json().catch(() => null);
-    if (!response.ok || typeof data?.flowId !== 'string' || typeof data?.name !== 'string') {
-      throw new Error(data?.error || 'Could not create the agent.');
-    }
+    const data = await answerOf<CreatedModelAgent>(response);
     // The endpoint persisted a new flow outside the generic addFlow path.
     // Invalidate the list cache so /flows loads the saved record after navigation.
     this.recordSavedChange(() => null);
@@ -226,15 +212,7 @@ class FlowService {
         body: JSON.stringify(flow)
       });
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        return {
-          success: false,
-          error: errorData.error || 'Failed to add flow'
-        };
-      }
-
-      const savedFlow = (await response.json()) as Flow;
+      const savedFlow = await answerOf<Flow>(response);
       if (typeof savedFlow.updatedAt === 'number') flow.updatedAt = savedFlow.updatedAt;
       if (typeof savedFlow.createdAt === 'number') flow.createdAt = savedFlow.createdAt;
 
@@ -246,7 +224,7 @@ class FlowService {
       log.warn('addFlow: Failed to add flow:', error);
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to add flow'
+        error: reasonOf(error),
       };
     }
   }
@@ -265,16 +243,7 @@ class FlowService {
     modelId: string,
     options?: { allowInstall?: boolean; relatedFlows?: Flow[] }
   ): Promise<
-    | {
-        success: true;
-        flow: Flow;
-        validation: { issues: Array<{ severity: string; code: string; message: string }>; errorCount: number; warningCount: number; isRunnable: boolean };
-        /** The preserved draft bundle, dependency order (descendants first). */
-        flows: Array<{ flow: Flow; validation: { issues: Array<{ severity: string; code: string; message: string }>; errorCount: number; warningCount: number; isRunnable: boolean } }>;
-        rootFlowId: string;
-        attempts: number;
-        installedServers: Array<{ name: string; tools: string[]; alreadyExisted?: boolean }>;
-      }
+    | (ImprovedFlow & { success: true })
     | { success: false; error: string }
   > {
     log.debug('improveFlow: Entering method', { flowId: flow?.id, modelId, allowInstall: options?.allowInstall });
@@ -293,13 +262,7 @@ class FlowService {
         })
       });
 
-      const data = await response.json().catch(() => null);
-      if (!response.ok) {
-        return {
-          success: false,
-          error: data?.error || 'Failed to improve flow'
-        };
-      }
+      const data = await answerOf<ImprovedFlow>(response);
 
       log.debug('improveFlow: Draft revised', {
         flowId: data.flow?.id,
@@ -322,7 +285,7 @@ class FlowService {
       log.warn('improveFlow: Failed to improve flow:', error);
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to improve flow'
+        error: reasonOf(error),
       };
     }
   }
@@ -330,29 +293,29 @@ class FlowService {
 
   /** What a list shows of every agent. */
   async listAgents(): Promise<AgentRow[]> {
-    return readAnswer(await fetch('/api/flow/list'));
+    return answerOf(await fetch('/api/flow/list'));
   }
 
   /** Who uses an agent, and its last chats. */
   async agentUse(flowId: string): Promise<AgentUse> {
-    return readAnswer(await fetch(`/api/flow/${encodeURIComponent(flowId)}/use`));
+    return answerOf(await fetch(`/api/flow/${encodeURIComponent(flowId)}/use`));
   }
 
   /** How somebody tried this agent, and what a step was given in its last runs. */
   async agentTries(flowId: string, step?: string): Promise<AgentTries> {
     const asked = step ? `?${new URLSearchParams({ step })}` : '';
-    return readAnswer(await fetch(`/api/flow/${encodeURIComponent(flowId)}/tries${asked}`));
+    return answerOf(await fetch(`/api/flow/${encodeURIComponent(flowId)}/tries${asked}`));
   }
 
   /** The agent as it is saved now, or nothing when it was deleted. */
   async readFlow(flowId: string, workspace?: string): Promise<Flow | null> {
     const response = await fetch(withWorkspaceUrl(`/api/flow/${encodeURIComponent(flowId)}`, workspace), { cache: 'no-store' });
-    return response.status === 404 ? null : readAnswer(response);
+    return response.status === 404 ? null : answerOf(response);
   }
 
   /** Saves what a person changed. What others saved since `base` stays. Resolves to the agent as saved. */
   async saveChanges(base: Flow, mine: Flow, { workspace, keepsVersion }: { workspace?: string; keepsVersion?: boolean } = {}): Promise<Flow> {
-    const saved = await readAnswer<Flow>(await fetchAndKeep(withWorkspaceUrl(`/api/flow/${encodeURIComponent(mine.id)}/changes`, workspace), {
+    const saved = await answerOf<Flow>(await fetchAndKeep(withWorkspaceUrl(`/api/flow/${encodeURIComponent(mine.id)}/changes`, workspace), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...withoutSameSteps(base, mine), keepsVersion }),
@@ -363,7 +326,7 @@ class FlowService {
 
   /** The instructions an AI step gets, with everything FLUJO adds to them. Reads the saved agent. */
   async previewInstructions(flowId: string, nodeId: string): Promise<string> {
-    const { prompt } = await readAnswer<{ prompt: string }>(await fetch('/api/flow/prompt-renderer', {
+    const { prompt } = await answerOf<{ prompt: string }>(await fetch('/api/flow/prompt-renderer', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ flowId, nodeId, options: { renderMode: 'rendered', includeConversationHistory: false } }),
@@ -383,13 +346,12 @@ class FlowService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(change),
       });
-      const body = await response.json().catch(() => null) as (Flow & { error?: string }) | null;
-      if (!response.ok || !body) return { success: false, error: body?.error };
+      const body = await answerOf<Flow>(response);
       this.recordSavedChange(flows => withFlow(flows, body));
       return { success: true, flow: body };
     } catch (error) {
       log.warn('setFlowLabels: Failed to update flow:', error);
-      return { success: false, error: error instanceof Error ? error.message : undefined };
+      return { success: false, error: reasonOf(error) };
     }
   }
 
@@ -398,7 +360,7 @@ class FlowService {
    * automatically each time an existing flow is overwritten on save.
    */
   async listFlowVersions(flowId: string): Promise<FlowVersionSummary[]> {
-    const { versions } = await readAnswer<{ versions: FlowVersionSummary[] }>(await fetch(`/api/flow/${encodeURIComponent(flowId)}/versions`));
+    const { versions } = await answerOf<{ versions: FlowVersionSummary[] }>(await fetch(`/api/flow/${encodeURIComponent(flowId)}/versions`));
     return versions;
   }
 
@@ -412,12 +374,7 @@ class FlowService {
       const response = await fetch(
         `/api/flow/${encodeURIComponent(flowId)}/versions/${encodeURIComponent(versionId)}?with=${encodeURIComponent(comparedWith)}`
       );
-      if (!response.ok) {
-        if (response.status === 404) return null;
-        const errorData = await response.json().catch(() => null);
-        throw new Error(errorData?.error || 'Failed to get flow version');
-      }
-      return (await response.json()) as FlowVersionRecord;
+      return response.status === 404 ? null : await answerOf<FlowVersionRecord>(response);
     } catch (error) {
       log.warn(`getFlowVersion: Failed for ${flowId}/${versionId}:`, error);
       return null;

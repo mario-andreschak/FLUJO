@@ -12,6 +12,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { NextRequest, NextResponse } from 'next/server';
+import { refusal } from '@/shared/refusal';
 
 /**
  * Takes a message and everything after it out of the chat. A run that is still going ends first.
@@ -35,10 +36,10 @@ async function POST_handler(
 
   return withConversationExecutionLock(conversationId, async () => {
     const state = await loadConversationState(conversationId);
-    if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    if (!state) return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     if (isAnsweredByPersona(state)) {
       return NextResponse.json(
-        { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+        refusal('agent-keeps-chat', 'Persona-owned conversation controls require the Persona dispatcher.'),
         { status: 409 },
       );
     }
@@ -46,7 +47,7 @@ async function POST_handler(
     if (notThisComputer) return notThisComputer;
     const messages = shownMessages(state);
     const index = messages.findIndex(message => message.id === messageId);
-    if (index < 0) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
+    if (index < 0) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
 
     await rememberTakenOut(conversationId, messages.slice(index));
     await appendAsOne(state, removeFromChat(state, messages.slice(0, index), messages.slice(index)));

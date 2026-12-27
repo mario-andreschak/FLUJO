@@ -1,19 +1,18 @@
 import { isDiskFull } from '@/utils/transientFileRetry';
 import { refusedSetup } from './chatSetup/refusedSetup';
+import { RefusedError, refusalOf, type ProblemCode, type ProblemValues } from '@/shared/refusal';
 
 /** A request about a chat that cannot be carried out, with the words for the person. */
-export class ChatRequestError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-    this.name = 'ChatRequestError';
+export class ChatRequestError extends RefusedError {
+  constructor(status: number, message: string, code?: ProblemCode, values?: ProblemValues) {
+    super(message, status, code, values);
   }
 }
 
 /** Two FLUJO with the same data folder never work on the same chat. */
 export class ChatWorksElsewhereError extends ChatRequestError {
   constructor() {
-    super(409, 'Another FLUJO that uses the same data works on this chat right now. Write or answer there, or close it and try again here.');
-    this.name = 'ChatWorksElsewhereError';
+    super(409, 'Another FLUJO that uses the same data works on this chat right now. Write or answer there, or close it and try again here.', 'chat-works-elsewhere');
   }
 }
 
@@ -22,7 +21,7 @@ export async function answerChatRequest(work: () => Promise<Response>): Promise<
   try {
     return await work();
   } catch (error) {
-    if (error instanceof ChatRequestError) return Response.json({ error: error.message }, { status: error.status });
+    if (error instanceof ChatRequestError) return Response.json(refusalOf(error), { status: error.status });
     if (isDiskFull(error)) {
       return Response.json({ error: 'The disk of the computer FLUJO runs on is full. Nothing was saved.' }, { status: 507 });
     }

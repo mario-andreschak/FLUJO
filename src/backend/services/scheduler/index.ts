@@ -168,6 +168,7 @@ import {
   recordWorkerTerminalObservation, reconcileWorkerTerminalObservation,
 } from './workerLocalRecovery';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import { refusal, refusalOf, type Refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/scheduler/index');
 
@@ -1711,7 +1712,7 @@ export class SchedulerService {
       const file = await this.loadFile();
       const index = file.executions.findIndex(e => e.id === id);
       if (index < 0) {
-        return { error: `No planned execution with id "${id}"` };
+        return refusal('automation-gone', `No planned execution with id "${id}"`);
       }
       const rawFolder = (patch as { folder?: unknown }).folder;
       if (
@@ -1725,7 +1726,7 @@ export class SchedulerService {
       if (restrictionError) return { error: restrictionError };
       const current = file.executions[index];
       if (current.personaRetired || current.personaArchived) {
-        return { error: 'A retired Persona planned execution is read-only' };
+        return refusal('automation-agent-deleted', 'A retired Persona planned execution is read-only');
       }
       const merged = omitUndefinedPersonaTargetFields(await forTheWholeAgent(withStartRestrictions({
         ...current,
@@ -1752,7 +1753,7 @@ export class SchedulerService {
       await this.saveFile({ ...file, executions });
       return { execution: merged };
     });
-    if (!mutation.execution) return mutation;
+    if (!('execution' in mutation)) return mutation;
     const merged = mutation.execution;
     if (!runtimeConfigChanged) {
       return { execution: merged };
@@ -1820,7 +1821,7 @@ export class SchedulerService {
       }
       return deleted.id;
     });
-    if (!undoId) return { success: false, error: `No planned execution with id "${id}"` };
+    if (!undoId) return { success: false, ...refusal('automation-gone', `No planned execution with id "${id}"`) };
     await this.reconcile();
     this.startProblems.delete(id);
     return { success: true, undoId };
@@ -2561,13 +2562,13 @@ export class SchedulerService {
    * "Run now": starts at once or joins the line, also while the automation is switched off or everything is paused.
    * With `interruptedRunId` it runs an interrupted run once more, with the data that run was given.
    */
-  async queueRunNow(id: string, interruptedRunId?: string): Promise<Partial<QueuedSchedulerFire> & { error?: string }> {
+  async queueRunNow(id: string, interruptedRunId?: string): Promise<Partial<QueuedSchedulerFire> & Partial<Refusal>> {
     const execution = await this.get(id);
     if (!execution) {
-      return { error: `No planned execution with id "${id}"` };
+      return refusal('automation-gone', `No planned execution with id "${id}"`);
     }
     if (execution.personaRetired || execution.personaArchived) {
-      return { error: 'A retired Persona planned execution cannot be run' };
+      return refusal('automation-agent-deleted', 'A retired Persona planned execution cannot be run');
     }
     const interrupted = interruptedRunId ? await loadSchedulerStart(interruptedRunId) : null;
     const runId = uuidv4();
@@ -2594,10 +2595,10 @@ export class SchedulerService {
   async runNow(id: string): Promise<{
     record?: RunRecord;
     queued?: { runId: string; queuedAt: string };
-    error?: string;
-  }> {
-    const { completion, waits, runId, queuedAt, error } = await this.queueRunNow(id);
-    if (!completion || !waits || !runId || !queuedAt) return { error: error ?? 'The run did not start' };
+  } & Partial<Refusal>> {
+    const started = await this.queueRunNow(id);
+    const { completion, waits, runId, queuedAt } = started;
+    if (!completion || !waits || !runId || !queuedAt) return refusalOf(started, 'The run did not start');
     return Promise.race([
       completion.then(record => ({ record })),
       waits.then(() => ({ queued: { runId, queuedAt } })),

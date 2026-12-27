@@ -4,7 +4,7 @@ import { itemByName, KIND_WORDS } from './byName';
 import { fleetJson } from './client';
 import { deleteItem } from './deleteItem';
 import { noteDescriptionChanged } from './describeFreshness';
-import { FleetError, isFleetError } from './errors';
+import { FleetError, isFleetError, sentenceOf } from './errors';
 import { recordFleetEvent } from './events';
 import { asWorkOf } from './fleetCaller';
 import type { FleetPrincipal } from './internalAuth';
@@ -42,7 +42,7 @@ export async function removeFromMachine(machineId: string, request: FleetRemoveR
     const detail = isFleetError(error) ? error.problem.detail : undefined;
     if (!detail || !UNKNOWN_THERE.test(detail)) throw error;
     throw FleetError.of('VERSION_MISMATCH', `The FLUJO on ${name} is older than this one and cannot delete things for another machine.`, {
-      detail, action: `Update FLUJO on ${name}, then try again.`,
+      detail, action: `Update FLUJO on ${name}, then try again.`, refusal: { code: 'older-flujo-delete', values: { name } },
     });
   });
   noteDescriptionChanged(machineId);
@@ -61,7 +61,7 @@ export async function removeHere(principal: FleetPrincipal | null, request: Flee
   return runWithWorkspace(DEFAULT_WORKSPACE, () => asWorkOf(principal.peerId, async () => {
     const { id, name } = await itemByName(request.kind, request.name);
     const outcome = await deleteItem(request.kind, id);
-    if (!outcome.deleted) throw FleetError.of('INVALID_REQUEST', `The ${KIND_WORDS[request.kind]} "${name}" could not be deleted.`, { detail: outcome.reason });
+    if (!outcome.deleted) throw FleetError.of('INVALID_REQUEST', `The ${KIND_WORDS[request.kind]} "${name}" could not be deleted.`, { detail: outcome.refusal.error, ...sentenceOf(outcome.refusal) });
     noteDescriptionChanged();
     return { kind: request.kind, id, name, usedBy: outcome.usedBy };
   }));

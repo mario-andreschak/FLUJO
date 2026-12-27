@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 
+import { pageWords } from '@/frontend/i18n/pageWords';
 import { Model } from '@/shared/types';
 import type { NormalizedModel } from '@/shared/types/model/response';
 import {
@@ -40,7 +41,10 @@ interface GuidedModelInput {
 interface ModelTemplate {
   name: string;
   displayName: string;
-  description: string;
+  /** What it is good for. */
+  goodFor?: 'everyday' | 'difficult' | 'strongest' | 'small' | 'free' | 'chooses' | 'azure' | 'google';
+  /** What the service says about it. */
+  description?: string;
   provider: NonNullable<Model['provider']>;
   adapter: NonNullable<Model['adapter']>;
   baseUrl?: string;
@@ -48,7 +52,7 @@ interface ModelTemplate {
   supportsTools?: boolean;
 }
 
-type Offered = Pick<ModelTemplate, 'name' | 'displayName' | 'description' | 'reasoningEffort'>;
+type Offered = Pick<ModelTemplate, 'name' | 'displayName' | 'goodFor' | 'reasoningEffort'>;
 
 const through = (connection: Pick<ModelTemplate, 'provider' | 'adapter' | 'baseUrl'>, offered: Offered[]): ModelTemplate[] =>
   offered.map(ai => ({ ...ai, ...connection, supportsTools: true }));
@@ -62,80 +66,80 @@ const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, Model
     {
       name: 'claude-sonnet-5-6',
       displayName: 'Claude Sonnet 5.6',
-      description: 'Quick and clever. For everyday work.',
+      goodFor: 'everyday',
       reasoningEffort: 'medium',
     },
     {
       name: 'claude-opus-5-6',
       displayName: 'Claude Opus 5.6',
-      description: 'For difficult work with many steps.',
+      goodFor: 'difficult',
       reasoningEffort: 'high',
     },
     {
       name: 'claude-fable-5-2',
       displayName: 'Claude Fable 5.2',
-      description: 'The strongest Claude, and the most expensive one.',
+      goodFor: 'strongest',
       reasoningEffort: 'medium',
     },
     {
       name: 'claude-haiku-5-5',
       displayName: 'Claude Haiku 5.5',
-      description: 'The quickest Claude, for small tasks.',
+      goodFor: 'small',
     },
   ]),
   openai: through({ provider: 'openai', adapter: 'openai-responses', baseUrl: 'https://api.openai.com/v1' }, [
     {
       name: 'gpt-6.2-sol',
       displayName: 'GPT-6.2 Sol',
-      description: 'For everyday work.',
+      goodFor: 'everyday',
       reasoningEffort: 'medium',
     },
     {
       name: 'gpt-6.3-astra',
       displayName: 'GPT-6.3 Astra',
-      description: 'The strongest GPT, for difficult work.',
+      goodFor: 'strongest',
       reasoningEffort: 'high',
     },
     {
       name: 'gpt-6.1-terra',
       displayName: 'GPT-6.1 Terra',
-      description: 'Quick and cheaper, for small tasks.',
+      goodFor: 'small',
     },
   ]),
   'openrouter-free': through(openRouter, [
     {
       name: 'openrouter/free',
       displayName: 'OpenRouter Free',
-      description: 'Automatically routes each request to an available free OpenRouter model.',
+      goodFor: 'free',
     },
   ]),
   'requesty-free': through(requesty, [
     {
       name: 'nvidia/nemotron-3-ultra-550b-a55b',
       displayName: 'Nemotron 3 Ultra via Requesty',
-      description: 'Costs nothing. Requesty limits how often it answers each day.',
+      goodFor: 'free',
     },
     {
       name: 'google/gemma-4-31b-it',
       displayName: 'Gemma 4 via Requesty',
-      description: 'Costs nothing and sees pictures. Requesty limits how often it answers each day.',
+      goodFor: 'free',
     },
   ]),
   'openrouter-paid': through(openRouter, [
     {
       name: 'openrouter/auto',
       displayName: 'OpenRouter Auto',
-      description: 'A balanced automatic router for everyday work.',
+      goodFor: 'chooses',
     },
     {
       name: 'deepseek/deepseek-v4.1-flash',
       displayName: 'DeepSeek V4.1 Flash',
-      description: 'A cost-conscious model for fast general-purpose work.',
+      goodFor: 'small',
     },
     {
       name: 'openai/gpt-6.2-sol',
       displayName: 'GPT-6.2 Sol via OpenRouter',
-      description: 'A high-capability model for demanding agentic work.',
+      goodFor: 'everyday',
       reasoningEffort: 'medium',
     },
   ]),
@@ -143,17 +147,17 @@ const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, Model
     {
       name: 'deepseek/deepseek-v4.1-flash',
       displayName: 'DeepSeek V4.1 Flash via Requesty',
-      description: 'A cost-conscious default routed through Requesty.',
+      goodFor: 'small',
     },
     {
       name: 'anthropic/claude-sonnet-5-6',
       displayName: 'Claude Sonnet 5.6 via Requesty',
-      description: 'A balanced model for planning, writing, and tool use.',
+      goodFor: 'everyday',
     },
     {
       name: 'openai/gpt-6.2-sol',
       displayName: 'GPT-6.2 Sol via Requesty',
-      description: 'A high-capability model for demanding agentic work.',
+      goodFor: 'everyday',
       reasoningEffort: 'medium',
     },
   ]),
@@ -161,7 +165,7 @@ const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, Model
     {
       name: 'sonnet',
       displayName: 'Claude Sonnet',
-      description: 'The balanced everyday choice through your Claude subscription.',
+      goodFor: 'everyday',
       provider: 'claude-subscription',
       adapter: 'claude-cli',
       reasoningEffort: 'medium',
@@ -170,7 +174,7 @@ const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, Model
     {
       name: 'opus',
       displayName: 'Claude Opus',
-      description: 'The strongest Claude option for complex work.',
+      goodFor: 'difficult',
       provider: 'claude-subscription',
       adapter: 'claude-cli',
       reasoningEffort: 'high',
@@ -179,7 +183,7 @@ const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, Model
     {
       name: 'fable',
       displayName: 'Claude Fable',
-      description: 'An additional Claude subscription model for flexible routing.',
+      goodFor: 'strongest',
       provider: 'claude-subscription',
       adapter: 'claude-cli',
       reasoningEffort: 'medium',
@@ -188,7 +192,7 @@ const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, Model
     {
       name: 'haiku',
       displayName: 'Claude Haiku',
-      description: 'Fast and light for small tasks through your Claude subscription.',
+      goodFor: 'small',
       provider: 'claude-subscription',
       adapter: 'claude-cli',
       supportsTools: true,
@@ -199,23 +203,23 @@ const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, Model
     {
       name: 'gemini-helium',
       displayName: 'Gemini Helium',
-      description: 'Quick and clever. For everyday work.',
+      goodFor: 'everyday',
     },
     {
       name: 'gemini-4-carbon',
       displayName: 'Gemini Carbon',
-      description: 'The strongest Gemini, for difficult work.',
+      goodFor: 'strongest',
     },
     {
       name: 'gemini-3.5-flash-lite',
       displayName: 'Gemini 3.5 Flash-Lite',
-      description: 'Quick and cheap, for small tasks.',
+      goodFor: 'small',
     },
   ]),
   'antigravity-cli': ANTIGRAVITY_CLI_GUIDED_MODELS.map((name) => ({
     name,
     displayName: name === 'default' ? getAntigravityCliModelLabel(name) : `Antigravity ${getAntigravityCliModelLabel(name)}`,
-    description: 'Uses Google\'s official Antigravity CLI on this host, with the Google sign-in made in FLUJO\'s AI models or a Gemini API key. Model availability depends on the account or key.',
+    goodFor: 'google',
     provider: 'antigravity-cli' as const,
     adapter: 'antigravity-cli' as const,
     supportsTools: true,
@@ -261,8 +265,8 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
           name: input.azureDeployment?.trim() || 'azure-deployment',
           displayName: input.azureDeployment?.trim()
             ? `Azure ${input.azureDeployment.trim()}`
-            : 'Azure OpenAI deployment',
-          description: 'An Azure OpenAI deployment connected through the deployment-aware Azure SDK.',
+            : 'Azure OpenAI',
+          goodFor: 'azure',
           provider: 'azure',
           adapter: 'azure',
           baseUrl: input.azureEndpoint?.trim().replace(/\/+$/, '') || '',
@@ -273,8 +277,7 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
     ? [
         {
           name: input.ollamaModel?.trim() || 'llama3.2:3b',
-          displayName: `Local ${input.ollamaModel?.trim() || 'Llama 3.2'}`,
-          description: 'Connected through Ollama.',
+          displayName: input.ollamaModel?.trim() || 'Llama 3.2',
           provider: 'ollama',
           adapter: 'openai',
           baseUrl: `${(input.ollamaUrl || 'http://localhost:11434').replace(/\/+$/, '')}/v1`,
@@ -283,12 +286,12 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
       ]
     : input.kind === 'codex-subscription'
       ? (input.codexModels ?? []).map(model => ({
-          name: model.id, displayName: model.name, description: model.description ?? '',
+          name: model.id, displayName: model.name, description: model.description,
           provider: 'codex' as const, adapter: 'codex-cli' as const,
         }))
     : input.kind === 'antigravity-cli'
       ? [...TEMPLATES[input.kind], ...(input.antigravityModels ?? []).filter(model => model.id !== 'default').map(model => ({
-        name: model.id, displayName: `Antigravity ${model.name}`, description: model.description ?? '',
+        name: model.id, displayName: `Antigravity ${model.name}`, description: model.description,
         provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const, supportsTools: true,
       }))]
       : asOffered(TEMPLATES[input.kind], input.offered);
@@ -297,7 +300,7 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
     id: uuidv4(),
     name: template.name,
     displayName: template.displayName,
-    description: template.description,
+    description: template.goodFor ? pageWords(`models.goodFor.${template.goodFor}`) : template.description ?? '',
     ApiKey: input.kind === 'ollama' ? 'ollama' : apiKey,
     baseUrl: template.baseUrl || '',
     provider: template.provider,

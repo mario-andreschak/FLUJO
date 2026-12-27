@@ -4,7 +4,7 @@ import { useId, type ReactNode } from 'react';
 import { Alert, Box, Button, Stack, Typography } from '@mui/material';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { DetailsHead, Fold, MoreMenu, QuietButton, Section, StatusLabel, UndoToast, type MoreMenuItem } from '@/frontend/components/ui';
+import { DetailsHead, Fold, MoreMenu, QuietButton, Reason, Section, StatusLabel, UndoToast, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { clock } from '@/frontend/components/Fleet/page/machineWords';
 import { lazyEssential } from '@/frontend/lazy';
@@ -73,9 +73,9 @@ export function UltrateamTeamView({ teamId, workspace, machineId, title, isUntit
             <Fold title={t('ui.details')}><Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{away.details}</Typography></Fold>
           </Alert>
         )}
-        {now.readProblem && !away && <Alert severity="warning">{t('ultrateam.card.readFailed', { error: now.readProblem })}</Alert>}
-        {now.actionProblem && <Alert severity="error" onClose={now.forgetActionProblem}>{now.actionProblem}</Alert>}
-        {now.historyProblem && !away && <Alert severity="warning">{t('ultrateam.view.historyFailed', { error: now.historyProblem })}</Alert>}
+        {now.readProblem && !away && <Alert severity="warning"><Reason says={t('ultrateam.card.readFailed')}>{now.readProblem}</Reason></Alert>}
+        {now.actionProblem && <Alert severity="error" onClose={now.forgetActionProblem}><Reason says={t('ultrateam.action.failed')}>{now.actionProblem}</Reason></Alert>}
+        {now.historyProblem && !away && <Alert severity="warning"><Reason says={t('ultrateam.view.historyFailed')}>{now.historyProblem}</Reason></Alert>}
         {(team || stateThen) && <Box aria-live="polite">
           {stateThen && <Typography variant="body2" color="textSecondary">{[stateThen, tasksDone].filter(Boolean).join(' · ')}</Typography>}
           {team && !stateThen && <StatusLabel state={TEAM_STATES[team.status]} label={teamStatusText(team, t)} detail={tasksDone} />}

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
+import { answerOf, reasonOf } from '@/frontend/utils/request';
 import { FACTORY_FLEET_REQUEST_FINAL, type FactoryFleetRequestKind, type FactoryFleetRequestStatus } from '@/shared/types/factoryFleets';
 
 export interface FactoryRequestFields { why?: string; text?: string; machines?: number; machine?: string; reasoningEffort?: string; issues?: number[]; taskId?: string; freshTeam?: boolean }
@@ -16,6 +17,7 @@ export interface FactoryChange {
   label: string;
   requestId: string | null;
   status: FactoryFleetRequestStatus | 'sending' | 'not-sent';
+  /** What FACTORY wrote about it, or why it was not sent. */
   text: string;
   finishedAt?: number;
 }
@@ -40,18 +42,13 @@ export function useFactoryRequests(onFinished: () => void) {
     const key = newRequestId();
     setChanges((all) => [...all, { key, fleetId, kind, fields, label, requestId: null, status: 'sending', text: '' }]);
     try {
-      const response = await fetch(FACTORY_CONTROL_URL, {
+      const { request: { id, status, text } } = await answerOf<{ request: { id: string; status: FactoryFleetRequestStatus; text: string } }>(await fetch(FACTORY_CONTROL_URL, {
         method: 'POST', cache: 'no-store', headers: OWNER_ACTION_HEADERS,
         body: JSON.stringify({ fleet: fleetId, kind, requestId: key, ...fields }),
-      });
-      const body = await response.json().catch(() => null) as { request?: { id: string; status: FactoryFleetRequestStatus; text: string }; error?: { message?: string } } | null;
-      if (!response.ok || !body?.request) {
-        update(key, { status: 'not-sent', text: body?.error?.message ?? `HTTP ${response.status}`, finishedAt: Date.now() });
-        return;
-      }
-      update(key, { requestId: body.request.id, status: body.request.status, text: body.request.text });
-    } catch {
-      update(key, { status: 'not-sent', text: '', finishedAt: Date.now() });
+      }));
+      update(key, { requestId: id, status, text });
+    } catch (error) {
+      update(key, { status: 'not-sent', text: reasonOf(error), finishedAt: Date.now() });
     }
   }, []);
 

@@ -9,7 +9,7 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
 import PriorityHighRounded from '@mui/icons-material/PriorityHighRounded';
 import RemoveRounded from '@mui/icons-material/RemoveRounded';
-import { CutText, QuietButton, Raw } from '@/frontend/components/ui';
+import { CutText, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
 import { useServerNow } from '@/frontend/services/serverClock';
@@ -102,8 +102,7 @@ export function Trouble({ says, detail, onTryAgain }: { says: string; detail?: s
   const { t } = useI18n();
   return (
     <div role="alert" className={styles.trouble}>
-      <p>{says}</p>
-      {detail && <Fold title={t('chat.details.technical')}><Raw text={detail} /></Fold>}
+      <Reason says={says}>{detail ?? ''}</Reason>
       {onTryAgain && <QuietButton size="small" onClick={onTryAgain}>{t('chat.talk.tryAgain')}</QuietButton>}
     </div>
   );

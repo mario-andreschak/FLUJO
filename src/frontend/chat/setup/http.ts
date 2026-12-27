@@ -1,9 +1,4 @@
-export async function jsonOf<Value>(response: Response): Promise<Value> {
-  const body = await response.json().catch(() => null) as (Value & { error?: unknown }) | null;
-  if (response.ok && body) return body;
-  const { status } = response;
-  throw Object.assign(new Error(typeof body?.error === 'string' ? body.error : `HTTP ${status}`), { status });
-}
+export { answerOf as jsonOf } from '@/frontend/utils/request';
 
 export const post = (body: unknown): RequestInit => ({
   method: 'POST',

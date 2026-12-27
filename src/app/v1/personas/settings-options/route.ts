@@ -5,6 +5,7 @@ import { getPersonaSettingsOptions } from '@/backend/services/enduringAgents/per
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/settings-options/route');
 export const dynamic = 'force-dynamic';
@@ -17,10 +18,7 @@ async function GET_handler(request: NextRequest) {
     return NextResponse.json(await getPersonaSettingsOptions());
   } catch (error) {
     log.error('Failed to load Persona settings options', error);
-    return NextResponse.json(
-      { error: 'Failed to load Persona settings options.' },
-      { status: 500 },
-    );
+    return brokeOff(error, 'Failed to load Persona settings options.');
   }
 }
 

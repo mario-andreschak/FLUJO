@@ -5,17 +5,17 @@ import { Alert, Box, Typography, useMediaQuery } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { EmptyState, QuietButton, TabbedContent, type UndoToastItem } from '@/frontend/components/ui';
+import { EmptyState, QuietButton, Reason, TabbedContent, type UndoToastItem } from '@/frontend/components/ui';
 import { newestOffer } from '@/frontend/components/ui/undoPile';
 import { BringItBack, GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { useGone } from '@/frontend/hooks/useGone';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import type { PartToTry } from '@/frontend/utils/chatAddresses';
 import { lazyEssential } from '@/frontend/lazy';
 import { fieldOf } from '@/frontend/utils/keyboard';
 import { trashService } from '@/frontend/services/trash';
+import { reasonOf } from '@/frontend/utils/request';
 import type { AgentRow } from '@/shared/types/agents';
 import { AgentEditorContext, type AgentEditor } from '../steps/editor';
 import { ownerOf } from '../steps/stepEdits';
@@ -94,7 +94,6 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
   const { t, formatList } = useI18n();
   const { agent, refused, isGone } = useAgentState(work);
   const { gone } = useGone('agent', isGone ? id : undefined);
-  const wordsOf = useRefusalWords();
   const { others } = useEditLease('flow', id, true);
   const [sheet, setSheet] = useState<'change' | 'check'>();
   const trying = useTry();
@@ -159,7 +158,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
             {others.length > 0 && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('agentEdit.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>}
             {built && <BuiltNote built={built} onCheck={() => setSheet('check')} onClose={onBuiltSeen} />}
             <PutAsideNote work={work} apps={apps.apps} />
-            {refused && <Alert severity="error" sx={{ mt: 1.5 }}>{t('agentEdit.refused', { reason: wordsOf(refused) })}</Alert>}
+            {refused && <Alert severity="error" sx={{ mt: 1.5 }}><Reason says={t('agentEdit.refused')}>{reasonOf(refused)}</Reason></Alert>}
             {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringItBack gone={gone ?? {}} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}
           </div>
           <Box sx={{ mt: 2 }}>

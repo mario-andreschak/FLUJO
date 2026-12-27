@@ -8,6 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { createLogger } from '@/utils/logger';
 import type { TestOutcome } from '../page/modelState';
 import ModelTestDialog, { outcomeOf } from './ModelTestDialog';
+import { reasonOf } from '@/frontend/utils/request';
 
 const log = createLogger('frontend/components/models/list/useModelTest');
 
@@ -37,7 +38,7 @@ export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> |
       onTested(model.id, outcomeOf(answer));
     } catch (testError) {
       log.error('Model test failed', { modelId: model.id, error: testError });
-      setError(testError instanceof Error ? testError.message : t('models.test.failed'));
+      setError(reasonOf(testError));
     } finally {
       setLoading(false);
     }

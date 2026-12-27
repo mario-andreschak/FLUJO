@@ -370,8 +370,23 @@ export default defineConfig([
       'flujo/no-blur-or-slow-motion': 'error',
       'flujo/no-raw-colour-in-ui': 'error',
       'flujo/dialog-through-shell': 'error',
+    },
+  },
+  {
+    files: ['src/app/**/*.ts'],
+    rules: {
+      'flujo/refusal-answered-whole': 'error',
+    },
+  },
+  {
+    // FLUJO keeps its own names for steps ("Start Node") and shows them through stepWords.ts.
+    // What Ask FLUJO reads is written for the AI, and the API reference for developers.
+    files: ['src/frontend/**/*.{ts,tsx}', 'src/app/**/*.tsx'],
+    ignores: ['src/frontend/i18n/**', 'src/frontend/**/useAskFlujo*.ts', 'src/frontend/contexts/AskFlujoContext.tsx', 'src/frontend/components/Docs/{apiEndpoints,openApi}.ts'],
+    rules: {
+      'flujo/reason-through-helper': 'error',
       'flujo/ui-text-from-catalogs': ['error', {
-        names: ['FLUJO', 'Flujo', 'flujo', 'FLUJO.COM.CO', 'MCP', 'HTTP', 'KB ·', 'SHA-256:', 'OpenRouter', 'Requesty', 'Antigravity CLI', 'Claude', 'ChatGPT / Codex', 'Azure OpenAI', 'Ollama', 'Ollama:', 'Ollama · OpenRouter · API'],
+        names: ['FLUJO', 'Flujo', 'flujo', 'FLUJO.COM.CO', 'MCP', 'HTTP', 'KB ·', 'SHA-256:', 'OpenRouter', 'Requesty', 'Antigravity CLI', 'Claude', 'ChatGPT / Codex', 'Azure OpenAI', 'Ollama', 'Ollama:', 'Ollama · OpenRouter · API', 'Claude Code', 'Google Antigravity', 'Start Node', 'Finish Node', 'Signal Node', 'Human step'],
       }],
     },
   },

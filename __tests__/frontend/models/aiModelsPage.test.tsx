@@ -206,7 +206,7 @@ it('signs the same AI in again instead of adding others', async () => {
   const sheet = await screen.findByRole('dialog', { name: 'Sign in again' });
   click(await within(sheet).findByRole('button', { name: 'FLUJO runs on another computer' }));
   expect(within(sheet).queryByRole('button', { name: /Claude Console/ })).toBeNull();
-  type(within(sheet).getByLabelText('Token from claude setup-token'), 'typed');
+  type(within(sheet).getByLabelText('Token that “claude setup-token” gave you'), 'typed');
   click(within(sheet).getByRole('button', { name: 'Connect' }));
   await waitFor(() => expect(flujo.models.map(({ id, ApiKey }) => [id, ApiKey])).toEqual([['GPT', 'saved'], ['My Opus', 'typed']]));
   expect(addModel).not.toHaveBeenCalled();

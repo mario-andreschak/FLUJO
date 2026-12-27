@@ -232,7 +232,7 @@ describe('deleting', () => {
     expect(await kept).toEqual(['chat-1']);
     expect(page.state().list.order).toEqual(['chat-2', 'chat-1']);
     expect(page.state().problems.get('delete:chat-1')).toEqual({
-      key: 'chat.page.notDeleted', detail: 'It is still at work.',
+      key: 'chat.page.notDeleted', detail: expect.stringContaining('It is still at work.'),
     });
     expect([...page.device.drafts.keys()]).toEqual(['chat-1']);
   });
