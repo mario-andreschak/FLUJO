@@ -47,6 +47,7 @@ const fragments = [
   'Title\n===',
   '***',
   '- [ ] open\n- [x] done',
+  '  - indented\n\n    with more\n  - and another',
   '<div>\n\ninside\n\n</div>',
   '<!-- a\n\nremark -->',
   'See [the page][ref] and a note[^1].',
@@ -85,10 +86,10 @@ describe('blocksOf', () => {
     expect(withoutParagraphs(blocks)).toBe(withoutParagraphs(whole));
   });
 
-  it.each(longBlocks.slice(0, 4))('changes only the last piece while a long %s grows', (kind, text) => {
+  it.each(longBlocks.slice(0, 4))('is a %s from its first lines on, and changes only the last piece while it grows', (kind, text) => {
     const lines = text.split('\n');
     let before: string[] = [];
-    for (let end = lines.slice(0, 50).join('\n').length; end <= text.length; end += 1) {
+    for (let end = lines.slice(0, 3).join('\n').length; end <= text.length; end += 1) {
       const [block] = blocksOf(text.slice(0, end));
       expect([text.slice(end - 20, end), block.kind]).toEqual([text.slice(end - 20, end), kind]);
       const pieces = 'pieces' in block ? block.pieces : [];
@@ -96,6 +97,11 @@ describe('blocksOf', () => {
       before = pieces;
     }
     expect(before.length).toBeGreaterThan(2);
+  });
+
+  it('begins the pieces of an indented list with their items', () => {
+    const [block] = blocksOf('  - one\n    more about one\n  - two');
+    expect(block).toEqual({ kind: 'list', pieces: ['- one\n  more about one\n- two'] });
   });
 
   it('reads the same block by block as all at once', () => {
@@ -106,7 +112,7 @@ describe('blocksOf', () => {
   });
 
   it('reads every beginning of a text the same, as it is while the text is being written', () => {
-    const text = fragments.slice(0, 15).join('\n\n');
+    const text = fragments.slice(0, 16).join('\n\n');
     const lines = text.split('\n');
     const texts = lines.flatMap((_, at) => {
       const written = lines.slice(0, at + 1).join('\n');
