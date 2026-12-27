@@ -81,12 +81,16 @@ export function replaceLinkedNames(text: string, change: (name: string, words: s
   return text.replace(linkedName, (words, name: string) => change(name.replace(/\\(.)/g, '$1'), words));
 }
 
+/** What a meeting on another machine asks an AI here begins with the rules of the meeting; its name is in there. */
+const meetingAsked = /^<meeting_context\b[^>]*>\s[\s\S]*?\n(Meeting: .+)/;
+
 /**
  * Build a clean, human-readable conversation title from the first user message.
  * Returns {@link DEFAULT_CONVERSATION_TITLE} when the input is empty/whitespace.
  */
 export function buildConversationTitle(firstUserMessage: string | null | undefined): string {
-  const normalized = replaceLinkedNames(firstUserMessage ?? '', name => `@${name}`).replace(/\s+/g, ' ').trim();
+  const message = firstUserMessage ?? '';
+  const normalized = replaceLinkedNames(meetingAsked.exec(message)?.[1] ?? message, name => `@${name}`).replace(/\s+/g, ' ').trim();
   if (!normalized) return DEFAULT_CONVERSATION_TITLE;
 
   let candidate = normalized;
