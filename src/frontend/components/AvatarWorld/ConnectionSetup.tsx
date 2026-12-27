@@ -80,7 +80,10 @@ export default function ConnectionSetup({ onClose, onVerified, onOther }: { onCl
       setTest(result.test);
       if (result.ready) { setToken(''); await onVerified(); onClose(); }
       else setError(reasonText(t('world.connectFailed')));
-    } catch (err) { setError(reasonOf(err)); }
+    } catch (err) {
+      if (err instanceof RequestError && err.status === 404) savedDraft.current = null;
+      setError(reasonOf(err));
+    }
     finally { setBusy(false); }
   };
   const description = (value: AvatarConnectionCandidate) => value.runtime === 'missing' ? t('world.runtimeMissing')

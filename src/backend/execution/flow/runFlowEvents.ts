@@ -10,9 +10,6 @@ import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/execution/flow/runFlowEvents');
 
-/** Cap the output carried on a runFlow-originated FlowRunEvent (issue #116). */
-const MAX_EVENT_OUTPUT_CHARS = 4096;
-
 /**
  * Whether `flow-event` triggers hear of this run (issue #116). Scheduler-fired runs are announced by
  * SchedulerService.fire() instead (de-dup), and subflow stages (runDepth > 0) must NOT emit or a composed flow
@@ -50,10 +47,6 @@ export async function publishRunFlowEvent(
     }
     // Scheduled/triggered runs are filtered out before this is ever called.
     const firedBy: FlowRunFiredBy = state.source === 'chat' ? 'chat' : 'api';
-    const trimmed =
-      outputText && outputText.length > MAX_EVENT_OUTPUT_CHARS
-        ? `${outputText.slice(0, MAX_EVENT_OUTPUT_CHARS)}…`
-        : outputText;
     // Flow-name resolution can cross an arbitrary I/O boundary. Check the
     // Activity lease / meeting generation only after it completes and directly
     // before the process-visible publication. Authority loss is caught by this
@@ -68,7 +61,7 @@ export async function publishRunFlowEvent(
       conversationId: state.conversationId || '',
       // The summary of a capped run is its output, so the flows that follow go on (issue #253).
       status: status === 'capped' ? 'completed' : status,
-      outputText: trimmed,
+      outputText,
       firedBy,
       chainDepth: state.chainDepth ?? 0,
       timestamp: new Date().toISOString(),

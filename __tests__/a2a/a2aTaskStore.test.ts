@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { A2AMessage, A2ATask } from '@/shared/types/a2a';
 import { getA2ATask, saveA2ATask, startA2ATask } from '@/backend/services/a2a/taskStore';
+import { listCollectionItems } from '@/utils/storage/backend';
+import { waitUntil } from '../helpers/waitFor';
 
 function message(index: number): A2AMessage {
   return {
@@ -90,6 +92,7 @@ describe('A2A task storage isolation and healing', () => {
       await saveA2ATask(task('completed', [message(1)]), 'caller');
       clock.mockReturnValue(now + 8 * 24 * 60 * 60 * 1000);
       await saveA2ATask({ ...task('completed'), id: 'newer-task' }, 'caller');
+      await waitUntil(async () => (await listCollectionItems('a2a_tasks')).length === 1, { waitingFor: 'the old task to be packed' });
 
       const work = jest.fn(async () => task('completed', [message(2)]));
       const retried = await startA2ATask('shared-task-id', 'caller', work);

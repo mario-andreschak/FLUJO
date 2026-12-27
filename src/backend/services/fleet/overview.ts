@@ -174,7 +174,7 @@ async function readTools(): Promise<{ tools: FleetRemoteResources['tools']; prob
 
 async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; total: number; running: number }> {
   const { chatsInList } = await import('@/backend/execution/flow/conversationList');
-  const { rows, chats } = await chatsInList({}, true);
+  const { rows, chats } = await chatsInList({ state: 'working' }, true);
   const working = new Set(rows.filter(isWorkingChat).map(({ id }) => id));
   const newest = await newestChats(chats, MAX_CHATS);
   return {

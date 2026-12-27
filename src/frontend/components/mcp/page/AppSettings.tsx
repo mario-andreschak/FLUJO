@@ -11,7 +11,7 @@ import { missingRequiredValues, withMcpValues } from '@/utils/mcp/values';
 import { nameOfApp, runsHere, type AppConfig } from './appFacts';
 import type { AppChanges, AppProblem } from './appsStore';
 import SaveFailed from './SaveFailed';
-import { useAppValueDrafts } from './useAppValueDrafts';
+import { draftIdOf, useAppValueDrafts } from './useAppValueDrafts';
 
 function NameField({ name, onRename }: { name: string; onRename: (name: string) => Promise<AppProblem | undefined> }) {
   const { t } = useI18n();
@@ -63,12 +63,12 @@ export default function AppSettings({ app, onRename, onSave }: {
   const place: ValuePlace = runsHere(app) ? 'env' : 'headers';
   const missing = missingRequiredValues(app);
   const drafts = useAppValueDrafts();
-  const draftId = `${app.name}:${place}`;
-  const previousDraftId = useRef(draftId);
+  const draftId = draftIdOf(app.name, place);
+  const lastName = useRef(app.name);
   useEffect(() => {
-    drafts.move(previousDraftId.current, draftId);
-    previousDraftId.current = draftId;
-  }, [draftId, drafts]);
+    drafts.rename(lastName.current, app.name);
+    lastName.current = app.name;
+  }, [app.name, drafts]);
   const { own, fixed } = valuesOf(app, place);
   const values = { ...Object.fromEntries(missing.map(name => [name, { value: '', metadata: { isSecret: true } }])), ...own };
 
@@ -86,6 +86,7 @@ export default function AppSettings({ app, onRename, onSave }: {
       <div>
         <Typography component="h4" sx={{ fontWeight: 570, mb: 1 }}>{t(place === 'env' ? 'apps.values' : 'apps.headers')}</Typography>
         <EnvEditor
+          key={place}
           serverName={t(place === 'env' ? 'apps.values' : 'apps.headers')}
           initialEnv={values}
           draft={drafts.get(draftId)}

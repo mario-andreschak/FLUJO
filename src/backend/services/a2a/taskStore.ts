@@ -11,6 +11,9 @@ import {
 } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { readPackedJson, writePackedJson } from '@/utils/storage/packedPages';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('backend/services/a2a/taskStore');
 
 const A2A_TASKS_COLLECTION = 'a2a_tasks';
 const PACK_FINISHED_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -38,6 +41,8 @@ const liveKey = (callerId: string, taskId: string) => workspaceCacheKey('a2a-tas
 const withTaskLock = <T>(callerId: string, taskId: string, work: () => Promise<T>) =>
   runInWriteChain(`a2a-task:${fileOf(callerId, taskId)}`, work);
 
+type RecoverA2ATask = (task: A2ATask) => Promise<A2ATask | undefined>;
+
 export function isSafeA2ATaskId(taskId: unknown): taskId is string {
   if (typeof taskId !== 'string' || !taskId.trim()) return false;
   try {
@@ -54,17 +59,21 @@ export function isFinishedA2AState(state: A2ATaskState): boolean {
 
 const packedFile = (id: string) => path.join(getWorkspaceDataDir(), 'db', 'a2a-tasks-finished', `${id}.json.gz`);
 
+/** One after the other, and nobody waits for it. */
 async function packFinishedTasks(): Promise<void> {
   const now = Date.now();
   if (now - registry().lastPackedAt < PACK_INTERVAL_MS) return;
   registry().lastPackedAt = now;
   const records = await listCollectionItemsWithStats<A2ATask>(A2A_TASKS_COLLECTION);
-  await Promise.allSettled(records
-    .filter(({ item, mtimeMs }) => isFinishedA2AState(item.status.state) && now - mtimeMs > PACK_FINISHED_AFTER_MS)
-    .map(async ({ id, item }) => {
+  for (const { id, item, mtimeMs } of records) {
+    if (!isFinishedA2AState(item.status.state) || now - mtimeMs <= PACK_FINISHED_AFTER_MS) continue;
+    try {
       await writePackedJson(packedFile(id), item);
       await deleteCollectionItem(A2A_TASKS_COLLECTION, id);
-    }));
+    } catch (error) {
+      log.warn('A finished task is packed later', { id, error });
+    }
+  }
 }
 
 async function load(callerId: string, taskId: string): Promise<A2ATask | null> {
@@ -85,14 +94,19 @@ export async function saveA2ATask(task: A2ATask, callerId: string): Promise<A2AT
     await save(callerId, task);
     return task;
   });
-  await packFinishedTasks();
+  void packFinishedTasks().catch(error => log.warn('Finished tasks are packed later', error));
   return saved;
 }
 
 /** The saved task. One that nobody works on any more, because FLUJO was restarted, is over with that reason. */
-async function loadSettled(callerId: string, taskId: string): Promise<A2ATask | null> {
+async function loadSettled(callerId: string, taskId: string, recover?: RecoverA2ATask): Promise<A2ATask | null> {
   const task = await load(callerId, taskId);
   if (!task || isFinishedA2AState(task.status.state) || registry().live.has(liveKey(callerId, taskId))) return task;
+  const recovered = await recover?.(task);
+  if (recovered) {
+    await save(callerId, recovered);
+    return recovered;
+  }
   const message: A2AMessage = {
     kind: 'message',
     messageId: `restart_${Date.now()}`,
@@ -110,9 +124,9 @@ async function loadSettled(callerId: string, taskId: string): Promise<A2ATask | 
   return ended;
 }
 
-export async function getA2ATask(taskId: string, callerId: string): Promise<A2ATask | null> {
+export async function getA2ATask(taskId: string, callerId: string, recover?: RecoverA2ATask): Promise<A2ATask | null> {
   if (!isSafeA2ATaskId(taskId)) return null;
-  return withTaskLock(callerId, taskId, () => loadSettled(callerId, taskId));
+  return withTaskLock(callerId, taskId, () => loadSettled(callerId, taskId, recover));
 }
 
 export function liveA2ATask(taskId: string, callerId: string): LiveA2ATask | undefined {
@@ -127,6 +141,7 @@ export async function startA2ATask(
   taskId: string,
   callerId: string,
   work: (signal: AbortSignal, onStarted: (task: A2ATask) => void) => Promise<A2ATask>,
+  recover?: RecoverA2ATask,
 ): Promise<{ taken: A2ATask | null; live?: LiveA2ATask }> {
   const key = liveKey(callerId, taskId);
   const controller = new AbortController();
@@ -141,7 +156,7 @@ export async function startA2ATask(
 
   const other = await withTaskLock(callerId, taskId, async () => {
     const running = liveA2ATask(taskId, callerId);
-    const taken = await loadSettled(callerId, taskId);
+    const taken = await loadSettled(callerId, taskId, recover);
     if (running || taken) return { taken, ...(running ? { live: running } : {}) };
     registry().live.set(key, live);
     return undefined;

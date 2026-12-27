@@ -91,15 +91,11 @@ async function POST_handler(
       }
     }
 
-    // Persona mailbox retries need a stable delivery identity. Only trusted
-    // headers participate; fields inside the untrusted webhook body can never
-    // select a Persona or Activity. Legacy direct-Flow webhooks retain their
-    // historical random run id even when a caller sends this header.
-    const deliveryKey = execution.personaId
-      ? request.headers.get('idempotency-key')
-        ?? request.headers.get('x-flujo-delivery-id')
-        ?? undefined
-      : undefined;
+    // Only trusted headers select a stable delivery identity. Fields inside
+    // the untrusted webhook body can never choose a run or agent.
+    const deliveryKey = request.headers.get('idempotency-key')
+      ?? request.headers.get('x-flujo-delivery-id')
+      ?? undefined;
     if (execution.personaId && deliveryKey === undefined) {
       return json({
         error: 'Persona webhooks require Idempotency-Key or X-FLUJO-Delivery-Id',
@@ -116,9 +112,7 @@ async function POST_handler(
         .update(`${execution.id}\0${execution.generationId ?? execution.createdAt}\0${deliveryKey}`)
         .digest('hex')
       : undefined;
-    const runId = execution.personaId && deliveryDigest
-      ? `delivery-${deliveryDigest.slice(0, 48)}`
-      : uuidv4();
+    const runId = deliveryDigest ? `delivery-${deliveryDigest.slice(0, 48)}` : uuidv4();
     const firePayload = {
       kind: 'webhook' as const,
       summary: 'Webhook',
@@ -129,9 +123,7 @@ async function POST_handler(
         // work under the same durable delivery key.
         ...(deliveryDigest ? {} : { receivedAt: new Date().toISOString() }),
       },
-      ...(execution.personaId && deliveryDigest
-        ? { deliveryId: `webhook-${deliveryDigest}` }
-        : {}),
+      ...(deliveryDigest ? { deliveryId: `webhook-${deliveryDigest}` } : {}),
     };
 
     // The answers below describe what this start will find, so look before it is on its way.

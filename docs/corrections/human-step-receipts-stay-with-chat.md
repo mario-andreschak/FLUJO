@@ -1,6 +1,7 @@
 # Human step receipts stay recoverable for as long as their chat
 
-An answer retry must still return its first receipt after later Human steps, index packing, and an app restart.
+Whoever sends an answer again and names its chat gets the first receipt, also after later Human steps, after the list of
+steps has forgotten this one (7 days) and after a restart. The chat keeps every receipt; the list stays small.
 
 Enforced by:
 - `__tests__/api/humanTasksRoute.test.ts`

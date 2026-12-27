@@ -15,7 +15,7 @@ const LOCK_ID = 'scheduler_file_watch_intents';
 export interface DurableFileWatchIntent {
   schemaVersion: 1;
   id: string;
-  execution: PlannedExecution & { personaId: string };
+  execution: PlannedExecution;
   payload: TriggerFirePayload & { kind: 'file'; deliveryId: string };
   createdAt: string;
 }

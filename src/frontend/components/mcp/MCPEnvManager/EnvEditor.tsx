@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Stack } from '@mui/material';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -31,7 +31,14 @@ export default function EnvEditor({ serverName, initialEnv, draft, place = 'env'
   const [isSaving, setIsSaving] = useState(false);
   const resetRows = () => { setRows(rowsOf(initialEnv, place)); setIsEdited(false); };
   const startOver = () => { resetRows(); onDraft?.(undefined); };
-  useResetOnChange(JSON.stringify(initialEnv), resetRows);
+  const saved = JSON.stringify(initialEnv);
+  useResetOnChange(saved, resetRows);
+  const lastSaved = useRef(saved);
+  useEffect(() => {
+    if (lastSaved.current === saved) return;
+    lastSaved.current = saved;
+    onDraft?.(undefined);
+  }, [saved, onDraft]);
   const canSave = rows.every(row => !problemOf(rows, row, place));
 
   const save = async () => {
