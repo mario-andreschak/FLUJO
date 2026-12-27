@@ -44,6 +44,7 @@ describe('what needs the person', () => {
   });
 
   it('leaves only an explicit outside-program tool wait out of Needs you after FLUJO restarts', async () => {
+    await rows();
     const interrupted = {
       source: 'chat' as const, modelCaller: 'outside-app' as const, status: 'error' as const, updatedAt: Date.now() + 1_000,
       recovery: { classification: 'interrupted', manualActionRequired: true } as never,
