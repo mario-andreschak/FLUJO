@@ -87,7 +87,7 @@ function chatPlan(tools, userText, results) {
     return say('The team is at work. I will write the final answer when its lead hands in the accepted guide.');
   }
   if (userText.startsWith('[Agent result from')) {
-    const answer = userText.split('\n').slice(1).join('\n').replace(/Write the final answer for the person from this\.\s*$/, '').trim();
+    const answer = userText.split('\n').slice(1).join('\n').replace(/Write the final answer for the person from this\.[^\n]*\s*$/, '').trim();
     return say(`${FINAL_PREFIX}\n\n${answer}`);
   }
   if (userText.startsWith('[Agent message from')) return say('Thank you, noted.');

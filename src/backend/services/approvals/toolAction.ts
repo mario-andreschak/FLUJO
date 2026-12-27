@@ -25,7 +25,7 @@ export interface MadeCall {
 
 export interface KnownAction {
   action: ToolAction;
-  /** Called through FLUJO's own app: it does not start in the chat's folder then. */
+  /** Called through FLUJO's own app, which makes this call for the chat in turn. */
   isForwarded?: true;
   /** It is a program on this computer, so it can change files here. */
   runsHere?: true;
