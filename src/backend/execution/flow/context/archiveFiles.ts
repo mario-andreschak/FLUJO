@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyRunResourceToConversation, readRunResourceRange, writeRunResource } from '@/backend/services/runResources';
+import { copyRunResourceToConversation, parseRunResourceUri, readRunResourceRange, writeRunResource } from '@/backend/services/runResources';
 import { commitFlowDurableMutation, type FlowDurableMutationContext } from '../executionAuthority';
 import { appendToArchive, type ArchiveNode, type ArchiveRange, type PersistArchiveNode } from './archive';
 
@@ -23,12 +23,13 @@ async function partOfNode(uri: string, end?: number): Promise<string> {
   return part.data.toString('utf8');
 }
 
-/** The archive again among the files of another chat. The files with messages are copied as they are, only what names them is written anew. */
-export async function copyArchive(ranges: readonly ArchiveRange[], conversationId: string): Promise<{ ranges: ArchiveRange[]; root?: ArchiveNode }> {
-  const persist = archiveWriter(conversationId);
+/** The archive of a chat again among the files of another. The files with messages are copied as they are, only what names them is written anew. */
+export async function copyArchive(ranges: readonly ArchiveRange[], from: string, to: string): Promise<{ ranges: ArchiveRange[]; root?: ArchiveNode }> {
+  const persist = archiveWriter(to);
   const copyNode = async ({ resourceUri: uri, sourceMessageCount }: ArchiveNode): Promise<ArchiveNode> => {
+    if (parseRunResourceUri(uri)?.conversationId !== from) throw new Error(`${uri} is no file of the chat ${from}.`);
     if (await partOfNode(uri, 0) === '[') {
-      const copy = await copyRunResourceToConversation({ uri, conversationId, idempotencyKey: uri, producedBy: { source: 'compaction-artifact' } });
+      const copy = await copyRunResourceToConversation({ uri, conversationId: to, idempotencyKey: uri, producedBy: { source: 'compaction-artifact' } });
       if (!copy || 'skipped' in copy) throw new Error(`The archive could not be copied: ${uri}.`);
       return { resourceUri: copy.uri, sourceMessageCount };
     }

@@ -6,13 +6,13 @@ import { validateContextCheckpoints, type ContextCheckpoint, type ContextCheckpo
 const log = createLogger('backend/flow/context/checkpointsForCopy');
 
 /** Without an archive of its own, the next summary of the copy writes one from the chat itself. */
-async function withArchiveIn(conversationId: string, { archiveUri: _uri, archiveRanges, archivedThroughId, ...checkpoint }: ContextCheckpoint): Promise<ContextCheckpoint> {
+async function withArchiveOf(from: string, to: string, { archiveUri: _uri, archiveRanges, archivedThroughId, ...checkpoint }: ContextCheckpoint): Promise<ContextCheckpoint> {
   if (!archiveRanges) return checkpoint;
   try {
-    const { ranges, root } = await copyArchive(archiveRanges, conversationId);
+    const { ranges, root } = await copyArchive(archiveRanges, from, to);
     return { ...checkpoint, archiveUri: root?.resourceUri, archiveRanges: ranges, archivedThroughId };
   } catch (error) {
-    log.warn('A copied chat goes on without the archive of the chat it comes from', { conversationId, error });
+    log.warn('A copied chat goes on without the archive of the chat it comes from', { conversationId: to, from, error });
     return checkpoint;
   }
 }
@@ -24,6 +24,6 @@ export async function checkpointsForCopy(source: Readonly<SharedState>, copy: Sh
   const checkpoints = Object.entries(validateContextCheckpoints(source.contextCheckpoints, common) ?? {});
   if (!checkpoints.length) return undefined;
   const copies: ContextCheckpoints = {};
-  for (const [scope, checkpoint] of checkpoints) copies[scope] = await withArchiveIn(copy.conversationId!, checkpoint);
+  for (const [scope, checkpoint] of checkpoints) copies[scope] = await withArchiveOf(source.conversationId!, copy.conversationId!, checkpoint);
   return copies;
 }

@@ -67,6 +67,16 @@ it('goes on without the files when they are gone, and writes them again with its
     .resolves.toMatchObject({ matches: [{ source_message_id: 'answer-1' }], complete: true });
 });
 
+it('takes no files of a third chat, whatever a brought in chat says', async () => {
+  await summarizedChat('third');
+  await summarizedChat('brought-in');
+  const checkpointOf = async (chat: string) => Object.values((await loadConversationState(chat))!.contextCheckpoints!)[0];
+  Object.assign(await checkpointOf('brought-in'), { archiveRanges: (await checkpointOf('third')).archiveRanges });
+  const copied = await checkpointOf(await copyOf('brought-in', { messageId: 'question-3' }));
+  expect(copied.summary).toBe('They paint the boat.');
+  expect([copied.archiveUri, copied.archiveRanges]).toEqual([undefined, undefined]);
+});
+
 it.each([
   ['begins later', { messageId: 'answer-1', half: 'tail' }],
   ['ends before what is summed up ends', { messageId: 'question-1' }],
