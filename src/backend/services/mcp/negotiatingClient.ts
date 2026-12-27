@@ -44,6 +44,7 @@ import { attachMcpIsolation } from './isolation';
 import { attachTrustedHost, trustedHostBrokerEnvironment } from './trustedHost';
 import { attachRunSigns } from '@/backend/services/accounts/runSign';
 import { attachLocalHostLaunch } from './localHost';
+import { endsWithAnswer } from './answerOrBroken';
 import { fetchFromThere } from './appsThere';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import { attachWholeServerEnd } from './stdioProcess';
@@ -335,6 +336,7 @@ export async function createNegotiatingTransport(
     } else if (machineOfAppRelayUrl(streamableConfig.serverUrl)) {
       options.fetch = fetchFromThere;
     }
+    options.fetch = endsWithAnswer(options.fetch ?? fetch);
     const transport = new V2StreamableHTTPClientTransport(
       new URL(streamableConfig.serverUrl),
       options,
