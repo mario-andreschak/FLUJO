@@ -13,7 +13,7 @@ import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { peopleOfAutomations } from '@/backend/services/accounts/automationStarter';
 import { takeOverAutomationsOf, waitingAutomationsOf } from '@/backend/services/accounts/waitingAutomations';
 import { getSchedulerService } from '@/backend/services/scheduler';
-import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
+import { loadEnabledAccounts, mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import { passwordHash } from './fixtures';
 import { useTemporaryDataDir } from './helpers';
@@ -296,6 +296,10 @@ describe('whose rights an automatic run has on the server computer (#1970)', () 
     ['taken out of the team', (current: AccountsFile) => ({ ...current, teams: current.teams.map(item => ({ ...item, members: item.members.filter(({ userId }) => userId !== ids.anna) })) })],
     ['made somebody who may only look', (current: AccountsFile) => ({ ...current, teams: current.teams.map(item => ({ ...item, members: item.members.map(member => member.userId === ids.anna ? { ...member, role: 'viewer' as const } : member) })) })],
     ['switched off', (current: AccountsFile) => ({ ...current, users: current.users.map(user => user.id === ids.anna ? { ...user, disabled: true } : user) })],
+    ['left out of a new list of people', (current: AccountsFile) => ({
+      ...current, users: current.users.filter(({ id }) => id !== ids.anna),
+      teams: current.teams.map(item => ({ ...item, members: item.members.filter(({ userId }) => userId !== ids.anna) })),
+    })],
   ])('one of a person who was %s says so, and what waited runs once after somebody took it over', async (_what, change) => {
     await mutateAccounts(() => team(ids.ben, ids.anna));
     const scheduler = new SchedulerService();
@@ -303,10 +307,13 @@ describe('whose rights an automatic run has on the server computer (#1970)', () 
     const { execution } = await runWithAccountPrincipal(session(ids.anna), () =>
       scheduler.create({ ...schedule, trigger: { type: 'webhook', token: 'token' } }));
     await mutateAccounts(current => change(current!));
+    const isStillKnown = (await loadEnabledAccounts())!.users.some(({ id }) => id === ids.anna);
     const { completion, waits } = await scheduler.queueFire(execution!, { kind: 'webhook', summary: 'Webhook' });
     await waits;
     expect(scheduler.getStatus(execution!)).toMatchObject({ running: false, waitingStarts: 1 });
-    expect(await peopleOf(ids.ben, ids.anna)).toEqual({ runsFor: 'anna', mayNotRun: { who: 'starter', name: 'anna', canTakeOver: true } });
+    expect(await peopleOf(ids.ben, ids.anna)).toEqual({
+      ...(isStillKnown ? { runsFor: 'anna' } : {}), mayNotRun: { who: 'starter', ...(isStillKnown ? { name: 'anna' } : {}), canTakeOver: true },
+    });
 
     const { execution: taken } = await runWithAccountPrincipal(session(ids.ben), () => scheduler.update(execution!.id, { enabled: true }));
     expect(await completion).toMatchObject({ status: 'completed' });
