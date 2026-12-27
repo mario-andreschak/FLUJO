@@ -86,7 +86,7 @@ async function openPage(browser, url, { viewport = DESKTOP, locale = 'en-US', co
 
 /** Opens B on A's page Machines, and the list of its meetings. */
 async function meetingsOfB(page) {
-  await page.getByRole('link', { name: new RegExp(`^${B_NAME}`) }).click({ timeout: WAIT });
+  await page.getByRole('link', { name: new RegExp(`^${B_NAME} `) }).click({ timeout: WAIT });
   const details = page.getByRole('region', { name: B_NAME, exact: true });
   const meetings = details.getByRole('button', { name: /^(Meetings|Besprechungen) \(/ });
   await meetings.click({ timeout: WAIT });

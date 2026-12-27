@@ -255,6 +255,8 @@ export async function executeToolLoadingTool(
       service: context.service,
       callThrough: context.catalog?.callThrough ?? false,
       registerLearnedTools: context.registerLearnedTools,
+      conversationId: context.conversationId,
+      signal: context.signal,
     });
   }
   else return failure(`Unknown tool "${name}".`);

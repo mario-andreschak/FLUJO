@@ -61,7 +61,8 @@ async function shootFailure(page, name) {
 
 const sheet = (page, name) => page.getByRole('dialog', { name });
 const machine = (page, name) => page.getByRole('region', { name, exact: true });
-const row = (page, name) => page.getByRole('link', { name: new RegExp(`^${name}`) });
+/** In the list and on the map the name is followed by how the machine is; other links on the page say only the name. */
+const row = (page, name) => page.getByRole('link', { name: new RegExp(`^${name}[ ,]`) });
 
 async function openAccountForm(page) {
   await page.getByRole('button', { name: 'More for this list' }).first().click();
@@ -132,9 +133,11 @@ async function choose(page, name, item) {
 }
 
 const shows = (locator) => locator.waitFor({ timeout: WAIT }).then(() => true, () => false);
+/** Text inside a line has no size of its own: the box around it is the one that can cut it off. */
 const isNotCutOff = (element) => element.evaluate((shown) => {
-  const { whiteSpace, textOverflow } = getComputedStyle(shown);
-  return whiteSpace !== 'nowrap' && textOverflow !== 'ellipsis';
+  let box = shown;
+  while (box.clientWidth === 0 && box.parentElement) box = box.parentElement;
+  return box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1;
 });
 
 async function connect(page, browser, b) {
@@ -194,7 +197,7 @@ async function usesThingsOfB(page) {
     check(`A sees the ${what} B shares`, await shows(button));
     if (name !== 'notes') await shot(page, '09-use-here-desktop');
     await button.click().catch(() => undefined);
-    check(`A uses B's ${what} here`, await shows(use.getByText(new RegExp(`^(Added here as|Brought up to date).*${name.slice(0, 5)}`)).first()));
+    check(`A uses B's ${what} here`, await shows(use.getByText(new RegExp(`^Used here as .${name.slice(0, 5)}`)).first()));
   }
   await shot(page, '09b-use-here-added-desktop');
   await closeDialog(page);
@@ -229,7 +232,7 @@ async function appFollowsTheMachineName(context, a) {
     await settle(appsPage, log);
     const setup = await openSetup(appsPage);
     await setup.getByRole('button', { name: /^Apps and tools/ }).click();
-    const nameInSetup = setup.getByText(shownToolName, { exact: true }).first();
+    const nameInSetup = setup.getByText(shownToolName).first();
     check('the setup of a chat shows the full current machine name without cutting it off', await shows(nameInSetup) && await isNotCutOff(nameInSetup));
     await shot(appsPage, '09d-chat-setup-current-machine-name');
 
