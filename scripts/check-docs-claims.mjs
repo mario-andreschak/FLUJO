@@ -1,37 +1,16 @@
-// Docs honesty check (#578). The pages a new user reads first must show every
-// experimental capability and every profile FLUJO does not support yet, keep
-// listing the features the external audit graded, and make no claim that the
-// release evidence cannot back ("production-ready", "secure by default", ...).
-//
-//   node scripts/check-docs-claims.mjs            # checks the working tree
-//
-// The release reassessment (scripts/release-reassessment.mjs) runs the same
-// check on the files of the exact release commit.
-import { readFile } from 'node:fs/promises';
+// The pages people read first must say what FLUJO does today, and every app word,
+// route, repository path and repository command they name must still exist.
+import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const README = 'README.md';
 export const PROJECT_STATUS = 'docs/project-status.md';
 export const SECURITY = 'SECURITY.md';
 export const CLAIM_FILES = Object.freeze([README, PROJECT_STATUS, SECURITY]);
 
-/** Capabilities that are still experimental. Each must be marked so in README and project status. */
-export const EXPERIMENTAL_CAPABILITIES = Object.freeze([
-  { id: 'agents-with-memory', name: 'agents with memory' },
-]);
-
-/** Ways of running FLUJO that are not supported yet. Each must be named as such in README and project status. */
-export const DEFERRED_PROFILES = Object.freeze([
-  {
-    id: 'shared-team',
-    name: 'shared or team use (several users on one FLUJO, #212)',
-    subject: /multi-user|several users|team (?:use|isolation|sharing)|shared (?:or team )?use/i,
-    limit: /\bnot\b|\bno\b|does not provide|do not provide|deferred|single[- ]owner|one owner/i,
-  },
-]);
-
-/** Features the external audit graded (#563). Dropping one from the README is a scope cut nobody announced. */
 export const AUDITED_FEATURES = Object.freeze([
   { id: 'models', name: 'model connections', pattern: /model connections|AI models/i },
   { id: 'mcp', name: 'MCP servers (Apps)', pattern: /### Apps \(MCP\)/ },
@@ -43,8 +22,35 @@ export const AUDITED_FEATURES = Object.freeze([
   { id: 'mcp-proxy', name: 'MCP proxy', pattern: /MCP (?:proxy|server endpoint)|proxy/i },
 ]);
 
-/** Claims no release evidence backs today. A line that negates the claim ("not production-ready") is fine. */
-export const UNSUPPORTED_CLAIMS = Object.freeze([
+export const USER_DOC_FILES = Object.freeze([
+  README,
+  'docs/README.md',
+  'docs/getting-started/README.md',
+  'docs/start-here/README.md',
+  'docs/start-here/capabilities.md',
+  'docs/start-here/compare.md',
+  'docs/start-here/desktop.md',
+  'docs/start-here/developers.md',
+  'docs/start-here/docker.md',
+  'docs/start-here/install.md',
+  'docs/start-here/network.md',
+  'docs/start-here/new-versions.md',
+  'docs/start-here/npm.md',
+  'docs/start-here/privacy.md',
+  'docs/start-here/proxy.md',
+  'docs/start-here/source.md',
+  'docs/start-here/unix.md',
+  'docs/start-here/using-flujo.md',
+  'docs/start-here/windows.md',
+  'docs/journeys/first-agent.md',
+  'docs/journeys/website-builder.md',
+  'docs/guides/multi-user.md',
+  'docs/features/fleet.md',
+  'docs/features/tool-approval.md',
+  'docs/features/mcp/launch-and-connect.md',
+]);
+
+const UNSUPPORTED_CLAIMS = Object.freeze([
   { id: 'production-ready', pattern: /production[- ]ready|production[- ]grade/i },
   { id: 'enterprise', pattern: /enterprise[- ](?:grade|ready)/i },
   { id: 'battle-tested', pattern: /battle[- ]tested/i },
@@ -53,48 +59,45 @@ export const UNSUPPORTED_CLAIMS = Object.freeze([
   { id: 'bug-free', pattern: /bug[- ]free|zero bugs/i },
   { id: 'unattended-weeks', pattern: /fully autonomous|(?:runs?|working) unattended for (?:days|weeks|months)|weeks of unattended/i },
 ]);
-
 const NEGATION = /\b(?:not|no|never|isn't|aren't|without|nor|cannot)\b/i;
-
+const CURRENT_MULTI_USER = /(?:several (?:people|users)|multi-user).{0,100}sign[- ]in|sign[- ]in.{0,100}(?:several (?:people|users)|multi-user)/i;
+const STALE_MULTI_USER = /(?:several users|multi-user|shared or team use).{0,120}(?:not supported|unsupported|single[- ]owner|one owner)/i;
+const STALE_EXPERIMENTAL = /(?:agents? with memory|personas?|roles?|MCP Skills).{0,100}(?:experimental|opt-in experiment)|(?:experimental|opt-in experiment).{0,100}(?:agents? with memory|personas?|roles?|MCP Skills)/i;
 const lines = (text) => String(text ?? '').split(/\r?\n/);
-const mentions = (line, name) => new RegExp(`\\b${name}\\b`, 'i').test(line);
 
-/**
- * Check the claim files. `files` maps a repository path to its text (missing
- * files are reported, not thrown). Returns one entry per problem.
- */
 export function checkDocsClaims(files) {
   const problems = [];
-  const text = (file) => files[file];
   for (const file of [README, PROJECT_STATUS]) {
-    if (typeof text(file) !== 'string') {
+    const body = files[file];
+    if (typeof body !== 'string') {
       problems.push({ id: 'missing-file', file, detail: `${file} is missing.` });
       continue;
     }
-    const fileLines = lines(text(file));
-    for (const capability of EXPERIMENTAL_CAPABILITIES) {
-      const labelled = fileLines.some((line) => mentions(line, capability.name) && /experiment/i.test(line));
-      if (!labelled) {
+    lines(body).forEach((line, index) => {
+      if (STALE_EXPERIMENTAL.test(line)) {
         problems.push({
-          id: `experimental-${capability.id}`, file,
-          detail: `${file} never marks ${capability.name} as experimental. Add it to the status table with "Experimental".`,
+          id: 'stale-experimental', file, line: index + 1,
+          detail: `${file}:${index + 1} calls a current part experimental. Describe what runs, waits and recovers instead.`,
         });
       }
-    }
-    for (const profile of DEFERRED_PROFILES) {
-      const named = fileLines.some((line) => profile.subject.test(line) && profile.limit.test(line));
-      if (!named) {
+      if (STALE_MULTI_USER.test(line)) {
         problems.push({
-          id: `deferred-${profile.id}`, file,
-          detail: `${file} does not say that ${profile.name} is not supported yet. Add one line that names the limit.`,
+          id: 'stale-multi-user', file, line: index + 1,
+          detail: `${file}:${index + 1} says several people are unsupported. Say that an administrator can turn on sign-in.`,
         });
       }
+    });
+    if (!CURRENT_MULTI_USER.test(body)) {
+      problems.push({
+        id: 'missing-multi-user', file,
+        detail: `${file} does not say that several people can use one FLUJO after an administrator turns on sign-in.`,
+      });
     }
   }
 
-  if (typeof text(README) === 'string') {
+  if (typeof files[README] === 'string') {
     for (const feature of AUDITED_FEATURES) {
-      if (!feature.pattern.test(text(README))) {
+      if (!feature.pattern.test(files[README])) {
         problems.push({
           id: `feature-${feature.id}`, file: README,
           detail: `${README} no longer mentions ${feature.name}. If it was removed, say so in the README and the changelog.`,
@@ -104,8 +107,8 @@ export function checkDocsClaims(files) {
   }
 
   for (const file of CLAIM_FILES) {
-    if (typeof text(file) !== 'string') continue;
-    lines(text(file)).forEach((line, index) => {
+    if (typeof files[file] !== 'string') continue;
+    lines(files[file]).forEach((line, index) => {
       for (const claim of UNSUPPORTED_CLAIMS) {
         if (claim.pattern.test(line) && !NEGATION.test(line)) {
           problems.push({
@@ -119,10 +122,139 @@ export function checkDocsClaims(files) {
   return problems;
 }
 
-/** Read the claim files from a folder (default: the working tree). */
+const normalizeWord = (value) => value
+  .replace(/<[^>]+>/g, '')
+  .replace(/[`*_]/g, '')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .toLocaleLowerCase('en');
+
+const hasWord = (words, value) => {
+  const wanted = normalizeWord(value);
+  return [...words].some((word) => {
+    const available = normalizeWord(word).replace(/\{[^}]+\}/g, '');
+    return wanted === available || (available && wanted.startsWith(available));
+  });
+};
+
+const hasRoute = (routes, value) => {
+  if (routes.has(value)) return true;
+  return [...routes].some((route) => {
+    if (!route.includes('[')) return false;
+    const expression = route
+      .replace(/[.*+?^$()|{}\\]/g, '\\$&')
+      .replace(/\\\[\\\[\.\.\.([^\]]+)\\\]\\\]/g, '.+')
+      .replace(/\\\[\.\.\.([^\]]+)\\\]/g, '.+')
+      .replace(/\\\[([^\]]+)\\\]/g, '[^/]+');
+    return new RegExp(`^${expression}$`).test(value);
+  });
+};
+
+const localTarget = (file, target) => {
+  const withoutFragment = target.split('#')[0].split('?')[0];
+  if (!withoutFragment) return undefined;
+  try {
+    return path.posix.normalize(path.posix.join(path.posix.dirname(file), decodeURIComponent(withoutFragment)));
+  } catch {
+    return path.posix.normalize(path.posix.join(path.posix.dirname(file), withoutFragment));
+  }
+};
+
+const lineOf = (text, offset) => text.slice(0, offset).split(/\r?\n/).length;
+const problem = (id, file, line, detail) => ({ id, file, line, detail });
+
+export function checkUserDocReferences(docs, sources) {
+  const problems = [];
+  for (const [file, body] of Object.entries(docs)) {
+    for (const match of body.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+      const target = match[1].trim().replace(/^<|>$/g, '');
+      if (/^(?:https?:|mailto:)/i.test(target) || target.startsWith('#')) continue;
+      const at = lineOf(body, match.index);
+      if (target.startsWith('/')) {
+        const route = target.split(/[?#]/)[0];
+        if (!hasRoute(sources.appRoutes, route)) {
+          problems.push(problem('missing-app-route', file, at, `${file}:${at} names app route ${route}, but no page or route provides it.`));
+        }
+        continue;
+      }
+      const resolved = localTarget(file, target);
+      if (resolved && !sources.repositoryPaths.has(resolved) && !sources.repositoryPaths.has(`${resolved}/README.md`)) {
+        problems.push(problem('missing-local-path', file, at, `${file}:${at} links to ${target}, but that repository path does not exist.`));
+      }
+    }
+
+    let fenced = false;
+    lines(body).forEach((line, index) => {
+      const fence = /^\s*```(.*)$/.exec(line);
+      if (fence) {
+        const language = fence[1].trim().toLowerCase();
+        fenced = fenced ? false : /^(?:sh|bash|shell|powershell|pwsh|console)$/.test(language);
+        return;
+      }
+      if (!fenced) return;
+      const command = line.trim().replace(/^\$\s*/, '');
+      const node = /^(?:[A-Za-z_][A-Za-z0-9_]*=.*\s+)*node\s+(?!-)([^\s'"]+)/.exec(command);
+      if (node && /^(?:\.\/)?(?:scripts|bin)\//.test(node[1])) {
+        const target = node[1].replace(/^\.\//, '');
+        if (!sources.repositoryPaths.has(target)) {
+          problems.push(problem('missing-command-path', file, index + 1, `${file}:${index + 1} runs ${target}, but that file does not exist.`));
+        }
+      }
+      const npm = /^(?:[A-Za-z_][A-Za-z0-9_]*=.*\s+)*npm\s+run\s+([^\s]+)/.exec(command);
+      if (npm && !sources.packageScripts.has(npm[1])) {
+        problems.push(problem('missing-npm-script', file, index + 1, `${file}:${index + 1} runs npm script ${npm[1]}, but package.json does not provide it.`));
+      }
+    });
+
+    for (const match of body.matchAll(/\b(Open|Choose|Select|Press|Click|Under|Go to)\s+(?:the\s+)?\*\*([^*]+)\*\*/gi)) {
+      const verb = match[1].toLowerCase();
+      const labels = match[2].split(/\s*→\s*/).filter(Boolean);
+      labels.forEach((label, part) => {
+        if (hasWord(sources.appWords, label)) return;
+        const at = lineOf(body, match.index);
+        const id = (verb === 'open' || verb === 'go to') && part === 0 ? 'missing-screen-name' : 'missing-app-word';
+        problems.push(problem(id, file, at, `${file}:${at} names "${label}", but that wording is not in the app's English catalog.`));
+      });
+    }
+  }
+  return problems;
+}
+
+async function walk(folder, relative = '', found = new Set()) {
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    const name = relative ? `${relative}/${entry.name}` : entry.name;
+    found.add(name);
+    if (entry.isDirectory()) await walk(path.join(folder, entry.name), name, found);
+  }
+  return found;
+}
+
+const decodeCatalogWord = (word) => word.replace(/\\'/g, "'").replace(/\\n/g, '\n').replace(/\\\\/g, '\\');
+
+export async function readReferenceSources(root = process.cwd()) {
+  const repositoryPaths = await walk(root);
+  const packageJson = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+  const packageScripts = new Set(Object.keys(packageJson.scripts ?? {}));
+  const appRoutes = new Set(['/']);
+  for (const file of repositoryPaths) {
+    const match = /^src\/app(?:\/(.*))?\/(?:page|route)\.tsx?$/.exec(file);
+    if (!match) continue;
+    const route = (match[1] ?? '').split('/').filter((part) => !/^\(.+\)$/.test(part) && !part.startsWith('@')).join('/');
+    appRoutes.add(`/${route}`.replace(/\/$/, '') || '/');
+  }
+
+  const appWords = new Set();
+  for (const file of repositoryPaths) {
+    if (!/^src\/frontend\/i18n\/catalogs\/.+\.ts$/.test(file)) continue;
+    const source = await readFile(path.join(root, ...file.split('/')), 'utf8');
+    for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*'((?:\\.|[^'])*)'/gm)) appWords.add(decodeCatalogWord(match[1]));
+  }
+  return { repositoryPaths, packageScripts, appRoutes, appWords, screenNames: appWords };
+}
+
 export async function readClaimFiles(root = process.cwd()) {
   const files = {};
-  for (const file of new Set([README, PROJECT_STATUS, ...CLAIM_FILES])) {
+  for (const file of CLAIM_FILES) {
     try {
       files[file] = await readFile(path.join(root, file), 'utf8');
     } catch (error) {
@@ -132,15 +264,29 @@ export async function readClaimFiles(root = process.cwd()) {
   return files;
 }
 
+export async function readUserDocFiles(root = process.cwd()) {
+  const files = {};
+  for (const file of USER_DOC_FILES) {
+    try {
+      files[file] = await readFile(path.join(root, ...file.split('/')), 'utf8');
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+    }
+  }
+  return files;
+}
+
 export async function main({ root = process.cwd(), log = console.log, error = console.error } = {}) {
-  const problems = checkDocsClaims(await readClaimFiles(root));
-  if (problems.length === 0) {
-    log(`Docs claims: ${CLAIM_FILES.join(', ')} mark ${EXPERIMENTAL_CAPABILITIES.length} experimental capabilities and `
-      + `${DEFERRED_PROFILES.length} unsupported profile, list all ${AUDITED_FEATURES.length} audited features and make no unsupported claim.`);
+  const problems = [
+    ...checkDocsClaims(await readClaimFiles(root)),
+    ...checkUserDocReferences(await readUserDocFiles(root), await readReferenceSources(root)),
+  ];
+  if (!problems.length) {
+    log(`Docs: current claims and ${USER_DOC_FILES.length} user pages agree with the app and repository.`);
     return 0;
   }
-  error(`Docs claims: ${problems.length} problem(s).`);
-  for (const problem of problems) error(`- ${problem.detail}`);
+  error(`Docs: ${problems.length} problem(s).`);
+  for (const entry of problems) error(`- ${entry.detail}`);
   return 1;
 }
 

@@ -1,19 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  AUDITED_FEATURES, PROJECT_STATUS, README, SECURITY, checkDocsClaims, readClaimFiles,
+  AUDITED_FEATURES, PROJECT_STATUS, README, SECURITY, checkDocsClaims, checkUserDocReferences, readClaimFiles,
 } from './check-docs-claims.mjs';
 
 const readme = [
   '### AI models', 'Connect model connections.', '### Apps (MCP)', '### Agent Builder', 'Debugging and tool approvals.',
   '### Automations', 'An OpenAI-compatible API and an MCP proxy.',
-  '| Agents with memory | Experimental |',
-  '| Shared or team use (several users on one FLUJO) | Not supported yet |',
+  'Several people can use one FLUJO after an administrator turns on sign-in.',
 ].join('\n');
-const status = [
-  '| Agents with memory | Experimental |',
-  '| Shared or team use (several users on one FLUJO) | Not supported |',
-].join('\n');
+const status = 'Several people can use one FLUJO after an administrator turns on sign-in.';
 const good = { [README]: readme, [PROJECT_STATUS]: status, [SECURITY]: '# Security' };
 const ids = (problems) => problems.map((problem) => `${problem.file}:${problem.id}`);
 
@@ -25,15 +21,27 @@ test('a minimal honest set of pages passes', () => {
   assert.deepEqual(checkDocsClaims(good), []);
 });
 
-test('an experimental capability without its label fails in the page that lost it', () => {
-  const problems = checkDocsClaims({ ...good, [PROJECT_STATUS]: status.replace('| Agents with memory | Experimental |', '| Agents with memory | Available |') });
-  assert.deepEqual(ids(problems), [`${PROJECT_STATUS}:experimental-agents-with-memory`]);
-  assert.match(problems[0].detail, /Add it to the status table/);
+test('a page that calls a current part experimental fails', () => {
+  const problems = checkDocsClaims({
+    ...good,
+    [PROJECT_STATUS]: `${status}\nAgents with memory are experimental.`,
+  });
+  assert.deepEqual(ids(problems), [`${PROJECT_STATUS}:stale-experimental`]);
+  assert.match(problems[0].detail, /Describe what runs, waits and recovers/);
 });
 
-test('a page that stops naming the unsupported shared profile fails', () => {
-  const problems = checkDocsClaims({ ...good, [README]: readme.replace('| Shared or team use (several users on one FLUJO) | Not supported yet |', '') });
-  assert.deepEqual(ids(problems), [`${README}:deferred-shared-team`]);
+test('a page that says several people are unsupported fails', () => {
+  const problems = checkDocsClaims({
+    ...good,
+    [README]: readme.replace(
+      'Several people can use one FLUJO after an administrator turns on sign-in.',
+      'Several users on one FLUJO are not supported yet.',
+    ),
+  });
+  assert.deepEqual(ids(problems), [
+    `${README}:stale-multi-user`,
+    `${README}:missing-multi-user`,
+  ]);
 });
 
 test('a claim without evidence fails with its line; a negated one passes', () => {
@@ -52,4 +60,59 @@ test('dropping an audited feature from the README is reported as a scope cut', (
 
 test('a missing page is a problem, not a crash', () => {
   assert.deepEqual(ids(checkDocsClaims({ [README]: readme })), [`${PROJECT_STATUS}:missing-file`]);
+});
+
+const references = {
+  repositoryPaths: new Set(['scripts/docs-pictures.mjs', 'docs/start-here/install.md']),
+  appRoutes: new Set(['/models', '/settings']),
+  packageScripts: new Set(['docs:pictures']),
+  appWords: new Set(['AI models', 'Add an AI', 'Settings']),
+  screenNames: new Set(['AI models', 'Settings']),
+};
+
+test('commands, paths, button names and screen names that exist pass', () => {
+  const docs = {
+    'docs/start.md': [
+      '# Start',
+      'Open **AI models** and choose **Add an AI**.',
+      'Open [/settings](/settings).',
+      '[Install](start-here/install.md).',
+      '```sh',
+      'node scripts/docs-pictures.mjs',
+      'npm run docs:pictures',
+      '```',
+    ].join('\n'),
+  };
+  assert.deepEqual(checkUserDocReferences(docs, references), []);
+});
+
+test('a command whose script is gone fails with the line that fixes it', () => {
+  const problems = checkUserDocReferences({
+    'docs/start.md': '```sh\nnode scripts/old-pictures.mjs\nnpm run old:pictures\n```',
+  }, references);
+  assert.deepEqual(ids(problems), [
+    'docs/start.md:missing-command-path',
+    'docs/start.md:missing-npm-script',
+  ]);
+  assert.deepEqual(problems.map(({ line }) => line), [2, 3]);
+});
+
+test('a missing local path or app address fails', () => {
+  const problems = checkUserDocReferences({
+    'docs/start.md': '[Old guide](gone.md)\nOpen [/old-page](/old-page).',
+  }, references);
+  assert.deepEqual(ids(problems), [
+    'docs/start.md:missing-local-path',
+    'docs/start.md:missing-app-route',
+  ]);
+});
+
+test('a stale button or screen name fails', () => {
+  const problems = checkUserDocReferences({
+    'docs/start.md': 'Open **AI Setup** and choose **Create Persona**.',
+  }, references);
+  assert.deepEqual(ids(problems), [
+    'docs/start.md:missing-screen-name',
+    'docs/start.md:missing-app-word',
+  ]);
 });
