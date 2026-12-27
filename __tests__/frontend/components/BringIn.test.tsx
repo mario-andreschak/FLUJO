@@ -190,7 +190,7 @@ it('says that it waits while the disk is full, and stops when the person wants i
 it('says in the details where a chat is from, and which folder is not there any more', () => {
   mockRow.broughtIn = { app: 'claude-code', at: NOW, mark: 'm', goneFolder: '/home/anna/old-shop' };
   render(<DetailsProvider chatId="c1"><Origin chatId="c1" /></DetailsProvider>);
-  expect(screen.getByText('From Claude Code, December 24, 2026')).toBeInTheDocument();
+  expect(screen.getByText('From Claude Code, Dec 24')).toBeInTheDocument();
   expect(screen.getByText('Worked in /home/anna/old-shop, which is not there any more')).toBeInTheDocument();
 });
 
@@ -212,5 +212,5 @@ it('says that it tries again when the list could not be read, and shows it then'
   expect(screen.getByText('The chats could not be read just now. FLUJO tries again.')).toBeInTheDocument();
   server.here = list([chat('a', 1), chat('b', 2, { app: 'codex' })]);
   await later(5_000);
-  expect(screen.getByText(/^Codex · .* 2026/)).toBeInTheDocument();
+  expect(screen.getByText(/^Codex · \w/)).toBeInTheDocument();
 });

@@ -289,7 +289,7 @@ it('lists chats and what the agent did, and filters the list', async () => {
   await openAgent('?area=history');
   const chats = await screen.findByRole('region', { name: 'Chats' });
   expect(within(chats).getByRole('link', { name: /^The offers of March/ })).toHaveAttribute('href', expect.stringContaining('c1'));
-  expect(within(chats).getByRole('link', { name: /^Chat of Dec 20, 2026/ })).toHaveAttribute('href', expect.stringContaining('c2'));
+  expect(within(chats).getByRole('link', { name: /^Chat of Dec 20, 12:00 PM/ })).toHaveAttribute('href', expect.stringContaining('c2'));
   expect(chats).toHaveTextContent('2 messages wait for their turn');
   const did = await screen.findByRole('region', { name: 'What it did' });
   expect(did).toHaveTextContent('Two pages');

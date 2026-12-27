@@ -129,7 +129,7 @@ describe('since the last visit', () => {
 
   it('Start says in one line what happened, and it leads to exactly these chats', async () => {
     await visitedBefore(MONDAY, weekend());
-    expect(line()).toHaveTextContent('Since Sunday: 2 finished, 1 waits for you, 1 could not go on');
+    expect(line()).toHaveTextContent('Since Sun, 12:00 PM: 2 finished, 1 waits for you, 1 could not go on');
     window.history.replaceState(null, '', line()!.getAttribute('href'));
     act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
     await pass();

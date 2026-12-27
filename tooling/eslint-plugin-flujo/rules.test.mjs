@@ -86,12 +86,12 @@ tester.run('date-time-through-helper', rules['date-time-through-helper'], {
 
 tester.run('hide-react-flow-attribution', rules['hide-react-flow-attribution'], {
   valid: [
-    'const map = <ReactFlow proOptions={{ hideAttribution: true }} />;',
-    'const other = <Canvas />;',
+    { code: 'const map = <ReactFlow proOptions={{ hideAttribution: true }} />;', filename: 'Map.tsx' },
+    { code: 'const other = <Canvas />;', filename: 'Map.tsx' },
   ],
   invalid: [
-    { code: 'const map = <ReactFlow />;', errors: [{ messageId: 'hide' }] },
-    { code: 'const map = <ReactFlow proOptions={{ hideAttribution: false }} />;', errors: [{ messageId: 'hide' }] },
+    { code: 'const map = <ReactFlow />;', filename: 'Map.tsx', errors: [{ messageId: 'hide' }] },
+    { code: 'const map = <ReactFlow proOptions={{ hideAttribution: false }} />;', filename: 'Map.tsx', errors: [{ messageId: 'hide' }] },
   ],
 });
 

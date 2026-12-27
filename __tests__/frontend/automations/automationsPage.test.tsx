@@ -838,19 +838,19 @@ describe('the other tabs', () => {
     const row = await screen.findByRole('button', { name: /Morning mail.*Somebody stopped this run/ });
     expect(screen.getByRole('button', { name: /Morning mail.*The run before was still going/ })).toBeInTheDocument();
     click(row);
-    expect(await screen.findByRole('dialog', { name: /Today/ })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /^\w+ \d+, \d+:\d+/ })).toBeInTheDocument();
   });
 
   it('offers for a run of the day what helps, and leads to its automation', async () => {
     const noCredit = run('1', { status: 'error', firedAt: minutesAgo(90), reason: { kind: 'ended', error: { message: 'x', httpStatus: 402, provider: 'openai' } as never } });
     const { runNow } = renderPage([mail({ personaId: 'jim' }), report()], { address: '/automation/triggers?view=day', map, runs: [noCredit] });
     click(await screen.findByRole('button', { name: /Morning mail.*Failed/ }));
-    const sheet = within(await screen.findByRole('dialog', { name: /Today/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: /^\w+ \d+, \d+:\d+/ }));
     expect(sheet.getByRole('link', { name: 'Use another AI' })).toHaveAttribute('href', agentHref('jim', { tab: 'setup' }));
     click(sheet.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(runNow).toHaveBeenCalledWith('mail', undefined));
     click(await screen.findByRole('button', { name: /Morning mail.*Failed/ }));
-    click(within(await screen.findByRole('dialog', { name: /Today/ })).getByRole('button', { name: 'Morning mail' }));
+    click(within(await screen.findByRole('dialog', { name: /^\w+ \d+, \d+:\d+/ })).getByRole('button', { name: 'Morning mail' }));
     expect(window.location.search).toBe('?automation=mail');
   });
 
@@ -860,7 +860,7 @@ describe('the other tabs', () => {
     await press('Run it now');
     await waitFor(() => expect(runNow).toHaveBeenCalledTimes(1));
     click(await screen.findByRole('button', { name: /Morning mail.*FLUJO was closed/ }));
-    click(within(await screen.findByRole('dialog', { name: /Today/ })).getByRole('button', { name: 'Run it now' }));
+    click(within(await screen.findByRole('dialog', { name: /^\w+ \d+, \d+:\d+/ })).getByRole('button', { name: 'Run it now' }));
     await waitFor(() => expect(runNow).toHaveBeenCalledTimes(2));
   });
 

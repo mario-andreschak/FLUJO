@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import PersonaRecoverySettings from '@/frontend/components/Settings/PersonaRecoverySettings';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import { formatDate } from '@/frontend/i18n/core';
+import { formatDayAndTime } from '@/frontend/i18n/core';
 import { translate } from '@/frontend/i18n/messages';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { LOCALE_STORAGE_KEY, SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
@@ -122,6 +122,6 @@ test.each(SUPPORTED_LOCALES)('shows what is in the file in $code', async ({ code
   await shown();
   fireEvent.click(screen.getAllByRole('button', { name: translate(code, 'settings.personaRecovery.inspect') })[0]);
   await shown();
-  const date = formatDate(code, 1, { dateStyle: 'medium', timeStyle: 'medium' });
+  const date = formatDayAndTime(code, 1);
   expect(within(screen.getByRole('dialog')).getByText(translate(code, 'settings.personaRecovery.source', { workspace: 'source-workspace', date }))).toBeInTheDocument();
 });

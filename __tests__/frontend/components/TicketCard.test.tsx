@@ -44,7 +44,7 @@ jest.mock('@/frontend/utils/openGitHubIssue', () => ({
 
 let mockTranslate: (key: string, values?: Record<string, string | number>) => string;
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: mockTranslate, formatDate: () => 'Jan 1, 2026, 9:00 AM' }),
+  useI18n: () => ({ t: mockTranslate, formatDayAndTime: () => 'Jan 1, 2026, 9:00 AM' }),
 }));
 
 jest.mock('@/utils/logger', () => ({

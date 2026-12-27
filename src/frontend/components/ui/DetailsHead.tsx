@@ -33,7 +33,7 @@ export default function DetailsHead({ id, name, about, children, menu, switcher 
       {(children || menu || switcher) && (
         <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center', mt: 1.5 }}>
           <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', minWidth: 0, '&:empty': { display: 'none' } }}>{children}</Stack>
-          {menu && <Box sx={{ flexShrink: 0 }}>{menu}</Box>}
+          {menu && <Box sx={{ flexShrink: 0, ml: children ? 0 : -1 }}>{menu}</Box>}
           {switcher && <Box sx={{ flexShrink: 0 }}>{switcher}</Box>}
         </Stack>
       )}

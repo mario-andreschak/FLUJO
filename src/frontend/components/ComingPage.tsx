@@ -15,12 +15,11 @@ export default function ComingPage({ address }: { address: Pick<URL, 'pathname' 
   if (isChatPage(address.pathname)) return <ComingChat chatId={chatOfAddress(address)} />;
   const head = headAt(address.pathname);
   if (!head) return <Box sx={WIDE_PAGE}><Spinner /></Box>;
-  const { up, title, lead, search, width } = head;
+  const { up, title, lead, search } = head;
   return (
     <PageLayout
       title={t(title)}
       description={lead && t(lead)}
-      width={width}
       back={up && { label: t(up.title), href: up.path }}
       action={search && <Box inert><HeadSearch label={t(search)} typed="" onTyped={nothing} says={undefined} /></Box>}
     >
