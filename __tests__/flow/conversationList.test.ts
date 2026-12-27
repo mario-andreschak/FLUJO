@@ -52,6 +52,7 @@ describe('what needs the person', () => {
     await saveChat(server, 'outside', { ...interrupted, recovery: { classification: 'interrupted', waitsForProgram: true, manualActionRequired: true } as never });
     await saveChat(server, 'unknown-effect', interrupted);
     server = startServer();
+    await server.index.openWholeConversationIndex();
 
     const answer = await server.list.readChatList({}, everything, true);
     const outside = await row('outside');
