@@ -77,7 +77,7 @@ export function TicketsSection({ tickets: { value, failure, readAgain }, isKnown
 
   const actions = (
     <>
-      {value && <QuietButton onClick={() => setCreating(true)}>{t('tickets.action.create')}</QuietButton>}
+      {value && <QuietButton changes onClick={() => setCreating(true)}>{t('tickets.action.create')}</QuietButton>}
       {total > 0 && <QuietButton onClick={() => setAllOpen(true)}>{t('tickets.section.seeAll', { count: total })}</QuietButton>}
       {hasDeleted && <RecentlyDeletedMenu kind="ticket" onRestored={readAgain} />}
     </>

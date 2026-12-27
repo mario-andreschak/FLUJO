@@ -142,7 +142,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
   const details = () => {
     if (goneId) return <GoneHere key={goneId} kind="agent" or="memory" id={goneId} onBack={readAgain} />;
     if (!open) return null;
-    if (open.kind === 'memory') return <MemoryDetails key={open.id} id={open.id} folders={folders} onDelete={() => actions.remove([open])} />;
+    if (open.kind === 'memory') return <MemoryDetails key={open.id} id={open.id} onDelete={() => actions.remove([open])} />;
     if (open.kind === 'unfinished') {
       return (
         <DetailsHead

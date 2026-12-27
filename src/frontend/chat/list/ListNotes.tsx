@@ -60,7 +60,7 @@ export function StillReading() {
 
 /** Above the chats: which ones they are, when these are not all. */
 export function FoundNote({ view, children }: { view: ListView; children: ReactNode }) {
-  const { t, tp, formatList, formatNearTime, formatNumber } = useI18n();
+  const { t, tp, formatDay, formatList, formatNearTime, formatNumber } = useI18n();
   const frame = useFrame();
   const list = useChatStore(state => state.list);
   const said = useChatStore(state => state.said);
@@ -77,7 +77,7 @@ export function FoundNote({ view, children }: { view: ListView; children: ReactN
   return (
     <div className={view.isWhole ? undefined : styles.found}>
       <div role="status">
-        {!view.isWhole && <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatNearTime }), source && t(sourceNames()[source]!), only && t('chat.list.menu.connected'), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>}
+        {!view.isWhole && <span>{[name[part], newsFrom !== undefined && sayDayOf(newsFrom, today, { t, formatDay, formatNearTime }), source && t(sourceNames()[source]!), only && t('chat.list.menu.connected'), found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>}
       </div>
       {!view.isWhole && (
         <>

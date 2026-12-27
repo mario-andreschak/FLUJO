@@ -122,7 +122,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
       )}
       {!goesOn && !installation?.needsInstall && <AppUpdate updating={updating} onUpdate={() => act.onInstall('update')} />}
       <AppAbilities app={app} state={state} status={status} tool={tool} onTool={act.onTool} />
-      {usedBy && usedBy.length > 0 && <UsedByList refs={usedBy} title={t('apps.usedBy')} />}
+      {usedBy && <UsedByList refs={usedBy} title={t('apps.usedBy')} />}
       {app.installedByItself && <InstalledByItself about={app.installedByItself} />}
       <Section title={t('apps.settings')}>
         <Stack spacing={2}>

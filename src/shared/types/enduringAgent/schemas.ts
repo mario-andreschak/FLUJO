@@ -533,6 +533,8 @@ export const UpdatePersonaCreationDraftInputSchema = z.object({
   before: PersonaCreationDraftPayloadSchema.optional(),
 }).strict();
 
+export const DuplicatePersonaInputSchema = z.object({ name: WrittenText }).strict();
+
 export const UpdatePersonaInputSchema = z.object({
   name: WrittenText.optional(),
   roleVersionId: EnduringAgentIdSchema.optional(),

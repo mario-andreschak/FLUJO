@@ -28,10 +28,11 @@ export function timeWords(time: number, today: number, { formatNearTime }: Pick<
   return formatNearTime(time, { now: today });
 }
 
-/** A nearby time in the words of the person's regional language. */
-export function sayDayOf(time: number, today: number, { t, formatNearTime }: Pick<I18n, 't' | 'formatNearTime'>): string {
-  const when = formatNearTime(time, { now: today });
-  return startOfDay(time) === today ? t('chat.since.time', { time: when }) : t('chat.since.date', { date: when });
+/** "Since 14:05" today, else with the day. */
+export function sayDayOf(time: number, today: number, { t, formatDay, formatNearTime }: Pick<I18n, 't' | 'formatDay' | 'formatNearTime'>): string {
+  return startOfDay(time) === today
+    ? t('chat.since.time', { time: formatNearTime(time, { now: today }) })
+    : t('chat.since.date', { date: formatDay(time, { now: today }) });
 }
 
 /** Where an answer to a linked machine is that this machine does not have yet. */

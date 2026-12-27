@@ -81,7 +81,7 @@ function CallList({ kind, filters }: { kind: StatisticsDetailKind; filters: Stat
     <Stack spacing={2}>
       <Typography variant="body2" color="textSecondary">{t('usage.all.lead')}</Typography>
       {page?.recordsFrom && (
-        <Alert severity="info">{t('usage.list.recordsFrom', { day: words.day(page.recordsFrom, { dateStyle: 'medium' }) })}</Alert>
+        <Alert severity="info">{t('usage.list.recordsFrom', { day: words.day(page.recordsFrom) })}</Alert>
       )}
       {page && rows.length === 0 && <Typography>{t('usage.table.empty')}</Typography>}
       <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>

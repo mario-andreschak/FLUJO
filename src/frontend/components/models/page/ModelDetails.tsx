@@ -146,7 +146,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
           </Fold>
         </>
       )}
-      {usedBy && <UsedByList refs={usedBy} title={tp('aiModels.usedBy', usedBy.length, { count: usedBy.length })} unused={t('whereUsed.modelUnused')} />}
+      {usedBy && <UsedByList refs={usedBy} title={tp('aiModels.usedBy', usedBy.length, { count: usedBy.length })} />}
       {hasManyPeople && (
         <>
           <QuietButton onClick={() => setIsHistoryOpen(true)} sx={{ alignSelf: 'flex-start' }}>{t('common.whoChangedWhat')}</QuietButton>

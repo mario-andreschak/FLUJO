@@ -10,6 +10,7 @@ import {
   type PersonaRuntimeLock,
   withPersonaRuntimeLock,
 } from '@/backend/services/enduringAgents/runtimeLock';
+import { personOf } from '@/backend/services/accounts/person';
 import { putInTrash, readTrashItems, updateTrashItem } from '@/backend/services/trash';
 import {
   CreateTicketInputSchema,
@@ -122,9 +123,10 @@ export class TicketService {
 
   private async createUnderLock(lock: PersonaRuntimeLock, data: CreateTicketInput, event?: TicketEvent): Promise<TicketServiceResponse> {
     const now = Date.now();
+    const person = data.source === 'person' ? await personOf() : undefined;
     const author = data.source === 'agent' && data.flowId
       ? await (await import('@/backend/services/flow')).flowService.getFlow(data.flowId).then(flow => flow?.name, () => undefined)
-      : undefined;
+      : person?.name;
     const ticket: Ticket = {
       id: uuidv4(),
       message: data.message,
@@ -139,6 +141,7 @@ export class TicketService {
       ...(data.nodeId ? { nodeId: data.nodeId } : {}),
       ...(data.source ? { source: data.source } : {}),
       ...(author ? { author } : {}),
+      ...(person ? { authorId: person.id } : {}),
       ...(event ? { event } : {}),
     };
     await lock.assertOwned();

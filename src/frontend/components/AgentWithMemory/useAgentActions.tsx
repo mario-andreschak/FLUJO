@@ -3,26 +3,30 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
+import { everyAgentWithMemory } from '@/frontend/components/Agents/useAgentsData';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { MainButton, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
+import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { copyText } from '@/frontend/utils/copyText';
 import { newMeeting } from '@/frontend/utils/chatAddresses';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { PersonaBehaviorComposition } from '@/shared/types/enduringAgent';
+import { collectFolders } from '@/utils/shared/cardGrouping';
 import { useAgentPage } from './AgentContext';
 import { agentHref } from './agentPlace';
 import { agentStatus, isTurnedOff } from './agentStatus';
 import SaveCopySheet from './SaveCopySheet';
 
-const flowRefOf = ({ binding, overrideFlowRef, sourceFlowRef }: PersonaBehaviorComposition) => (
-  binding ? binding.mode === 'shared' ? binding.sharedFlowRef : binding.personaFlowRef : overrideFlowRef ?? sourceFlowRef
-);
+async function readFolders(): Promise<string[]> {
+  const [agents, withMemory] = await Promise.all([flowService.listAgents(), everyAgentWithMemory()]);
+  return collectFolders([...agents.filter(({ personaId }) => !personaId), ...withMemory], ({ folder }) => folder);
+}
 
 /** What can be done with an agent as a whole, on its page and beside the list. */
-export function useAgentActions({ onDelete, folders = [] }: { onDelete: () => void; folders?: string[] }) {
+export function useAgentActions({ onDelete }: { onDelete: () => void }) {
   const { t } = useI18n();
   const router = useRouter();
   const { detail, act } = useAgentPage();
@@ -30,6 +34,7 @@ export function useAgentActions({ onDelete, folders = [] }: { onDelete: () => vo
   const [copying, setCopying] = useState(false);
   const [starting, setStarting] = useState(false);
   const [folderAnchor, setFolderAnchor] = useState<HTMLElement | null>(null);
+  const folders = useReading(folderAnchor && 'folders of agents', readFolders);
   const [copied, setCopied] = useState<boolean>();
   const off = isTurnedOff(detail);
 
@@ -50,35 +55,10 @@ export function useAgentActions({ onDelete, folders = [] }: { onDelete: () => vo
     setStarting(false);
   };
 
-  const duplicate = async () => {
-    try {
-      const composition = await personasService.getComposition(persona.id);
-      const presentation = persona.presentation && {
-        ...(persona.presentation.avatarUrl ? { avatarUrl: persona.presentation.avatarUrl } : {}),
-        ...(persona.presentation.language ? { language: persona.presentation.language } : {}),
-      };
-      const { persona: copy } = await personasService.create({
-        name: t('agents.copyName', { name: persona.name }),
-        roleVersionId: persona.roleVersionId,
-        ...(composition.coreFlowRef ? { coreFlowRef: composition.coreFlowRef } : {}),
-        appRefs: composition.appRefs,
-        behaviorFlowRefs: composition.behaviors.flatMap((behavior) => flowRefOf(behavior) ?? []),
-        ...(persona.mission ? { mission: persona.mission } : {}),
-        ...(presentation && Object.keys(presentation).length ? { presentation } : {}),
-        autonomyLevel: persona.autonomyLevel,
-        interruptionPolicy: persona.interruptionPolicy,
-      });
-      if (persona.favorite || persona.folder) {
-        await personasService.update(copy.id, {
-          ...(persona.favorite ? { favorite: true } : {}),
-          ...(persona.folder ? { folder: persona.folder } : {}),
-        });
-      }
-      router.push(agentHref(copy.id, { tab: 'overview' }));
-    } catch (cause) {
-      await act(() => Promise.reject(cause));
-    }
-  };
+  const duplicate = () => act(async () => {
+    const { id } = await personasService.duplicate(persona.id, t('agents.copyName', { name: persona.name }));
+    router.push(agentHref(id, { tab: 'overview' }));
+  });
 
   const more: MoreMenuItem[] = [
     ...(off || persona.provisioningState === 'pending' ? [] : [{
@@ -116,9 +96,9 @@ export function useAgentActions({ onDelete, folders = [] }: { onDelete: () => vo
       <>
         <FolderAssignMenu
           anchorEl={folderAnchor}
-          open={folderAnchor !== null}
+          open={folderAnchor !== null && (folders.value ?? folders.failure) !== undefined}
           currentFolder={persona.folder}
-          folders={folders}
+          folders={folders.value ?? []}
           onClose={() => setFolderAnchor(null)}
           onAssign={(folder) => void act(() => personasService.update(persona.id, { folder: folder ?? null }))}
         />

@@ -515,6 +515,7 @@ export const fleetMessageRows = {
   ],
   'fleet.link.nameLabel': ['Name (optional)', 'Nombre (opcional)', 'Name (optional)', 'Nom (facultatif)', 'Nome (facoltativo)', 'Nome (opcional)', '名称（可选）'],
   'fleet.link.nameHelp': ["How it is called in your list.", "Cómo se llama en tu lista.", "So heißt er in deiner Liste.", "Son nom dans votre liste.", "Come si chiama nel tuo elenco.", "O nome dela na sua lista.", "它在你的列表中的名称。"],
+  'fleet.link.wordsMatch': ["They match: connect", "Coinciden: conectar", "Sie stimmen: verbinden", "Ils correspondent : connecter", "Corrispondono: collega", "Elas conferem: conectar", "一致：连接"],
   'fleet.link.linking': ["Connecting…", "Conectando…", "Wird verbunden …", "Connexion…", "Collegamento…", "Conectando…", "正在连接…"],
 
   'fleet.joined.compare': ['The other screen showed these four words. Check that they match.', 'La otra pantalla mostró estas cuatro palabras. Comprueba que coinciden.', 'Der andere Bildschirm hat diese vier Wörter gezeigt. Prüfe, ob sie übereinstimmen.', 'L’autre écran affichait ces quatre mots. Vérifiez qu’ils correspondent.', 'L’altro schermo mostrava queste quattro parole. Controlla che coincidano.', 'A outra tela mostrou estas quatro palavras. Confira se são iguais.', '另一个屏幕显示了这四个词，请确认它们一致。'],

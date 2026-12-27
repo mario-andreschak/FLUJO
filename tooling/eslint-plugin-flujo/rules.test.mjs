@@ -79,6 +79,7 @@ tester.run('date-time-through-helper', rules['date-time-through-helper'], {
   invalid: [
     { code: "const label = formatDate(date, { dateStyle: 'medium' });", errors: [{ messageId: 'standard' }] },
     { code: 'const label = words.formatDate(date);', errors: [{ messageId: 'standard' }] },
+    { code: 'const label = date.toLocaleString();', errors: [{ messageId: 'standard' }] },
     { code: 'const label = date.toLocaleDateString();', errors: [{ messageId: 'standard' }] },
     { code: 'const formatter = new Intl.DateTimeFormat();', errors: [{ messageId: 'standard' }] },
   ],

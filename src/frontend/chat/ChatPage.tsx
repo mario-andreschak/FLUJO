@@ -143,7 +143,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
   }, [mapOf, openDetails, t]);
 
   return (
-    <div ref={page} className={styles.chat} data-new={isStart || undefined} data-full={(isStart && start.isFull) || undefined} data-chat={chatId} data-state={state}>
+    <div ref={page} className={styles.chat} data-new={isStart || undefined} data-chat={chatId} data-state={state}>
       {isStart ? <header className={styles.headOfStart}><MenuButton /></header> : (
         <ChatHead
           key={chatId}

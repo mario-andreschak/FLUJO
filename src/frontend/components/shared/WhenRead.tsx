@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { visuallyHidden } from '@mui/utils';
 import WhyNotRead from '@/frontend/components/shared/WhyNotRead';
@@ -27,36 +27,20 @@ const NAMES_ONLY = {
   '& [data-value]': { visibility: 'hidden' },
 };
 
-function KeptRoom({ children }: { children: React.ReactNode }) {
-  const room = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(0);
-  useLayoutEffect(() => {
-    const next = room.current?.getBoundingClientRect().height ?? 0;
-    if (next > height) setHeight(next);
-  });
-  return <Box ref={room} data-keeps-reading-room sx={{ minHeight: height || undefined }}>{children}</Box>;
-}
-
 /** Shows what was read, that it is on its way, or in one sentence why it is not there. */
 export default function WhenRead<Answer>({ from: { value, failure }, waiting, usually, children }: WhenReadProps<Answer>) {
   const { t } = useI18n();
-  if (value !== undefined) {
-    const shown = children(value);
-    return usually === null ? shown : <KeptRoom>{shown}</KeptRoom>;
-  }
+  if (value !== undefined) return children(value);
   const isComing = !failure || mayWorkLater(failure);
   const place = usually !== null && isComing && <Box key="place" inert sx={NAMES_ONLY}>{children(usually)}</Box>;
-  let shown: React.ReactNode;
   if (failure) {
-    shown = (
+    return (
       <>
         <Box role="alert" sx={{ color: 'text.secondary' }}><WhyNotRead cause={failure} /></Box>
         {place}
       </>
     );
-  } else {
-    const says = waiting ?? t('common.loading');
-    shown = place ? <><Box role="status" sx={visuallyHidden}>{says}</Box>{place}</> : <Typography role="status" color="textSecondary">{says}</Typography>;
   }
-  return place ? <KeptRoom>{shown}</KeptRoom> : shown;
+  const says = waiting ?? t('common.loading');
+  return place ? <><Box role="status" sx={visuallyHidden}>{says}</Box>{place}</> : <Typography role="status" color="textSecondary">{says}</Typography>;
 }

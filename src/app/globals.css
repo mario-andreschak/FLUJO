@@ -53,12 +53,11 @@
   --strip-bottom: 0px;
   --page-top: calc(var(--strip-top) + var(--global-mcp-dock-top));
   --page-bottom: calc(var(--strip-bottom) + var(--global-mcp-dock-bottom));
-  --page-height: calc(100dvh - var(--page-top) - var(--page-bottom) - var(--landscape-below, 0px));
+  --page-height: calc(100dvh - var(--page-top) - var(--page-bottom));
   --global-mcp-dock-left: 0px;
   --global-mcp-dock-right: 0px;
   --global-mcp-dock-top: 0px;
   --global-mcp-dock-bottom: 0px;
-  --page-gutter: 0px;
 }
 
 :root.dark-theme {
@@ -226,7 +225,6 @@ a {
   flex: 1 0 auto;
   min-width: 0;
   min-height: var(--page-height);
-  margin-inline: var(--page-gutter);
 }
 
 /* The head of the next page stands first. The page before stays under it until the next one is there. */

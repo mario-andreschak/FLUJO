@@ -100,7 +100,7 @@ export default function RequestDetails({ chatId, id }: ItemProps) {
           {[
             t(`chat.details.ai.outcome.${entry.outcome}`),
             ownStepName(entry.node.nodeName),
-            formatDayAndTime(entry.timestamp),
+            formatDayAndTime(entry.timestamp, { withSeconds: true }),
             entry.attempt > 1 && t('chat.details.ai.attempt', { number: formatNumber(entry.attempt) }),
           ].filter(Boolean).join(' · ')}
         </span>

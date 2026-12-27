@@ -37,14 +37,14 @@ function useNewsOf({ from, to }: Away): ChatNewsCount | undefined {
 }
 
 function News({ away }: { away: Away }) {
-  const { t, tp, formatNearTime } = useI18n();
+  const { t, tp, formatDay, formatNearTime } = useI18n();
   const today = useStartOfToday();
   const news = useNewsOf(away);
   if (!news?.unread) return null;
   const parts = PARTS.flatMap(part => news[part] ? [tp(`chat.since.${part}`, news[part])] : []);
   return (
     <QuietButton size="small" className={styles.since} href={chatsWithNews(away)}>
-      {`${sayDayOf(away.from, today, { t, formatNearTime })}: ${parts.join(', ')}`}
+      {`${sayDayOf(away.from, today, { t, formatDay, formatNearTime })}: ${parts.join(', ')}`}
     </QuietButton>
   );
 }

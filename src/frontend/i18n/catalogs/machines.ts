@@ -48,7 +48,7 @@ export const machinesMessageRows = {
   'machines.state.ready': ['Ready', 'Lista', 'Bereit', 'Prête', 'Pronta', 'Pronta', '就绪'],
   'machines.state.asking': ['Asking how it is…', 'Preguntando cómo está…', 'Wird gerade gefragt …', 'En attente de sa réponse…', 'In attesa di risposta…', 'Perguntando como está…', '正在询问状态…'],
   'machines.state.slow': ['Answers slowly', 'Responde despacio', 'Antwortet langsam', 'Répond lentement', 'Risponde lentamente', 'Responde devagar', '响应缓慢'],
-  'machines.state.asOf': ['As of {time}', 'A las {time}', 'Stand {time}', 'État à {time}', 'Situazione alle {time}', 'Situação às {time}', '截至 {time}'],
+  'machines.state.asOf': ['As of {time}', 'Último dato: {time}', 'Stand {time}', 'État : {time}', 'Ultimo dato: {time}', 'Último dado: {time}', '截至 {time}'],
   'machines.state.asleep': ['Asleep', 'Durmiendo', 'Schläft', 'En veille', 'Dorme', 'Dormindo', '休眠中'],
   'machines.state.asleepFree': ['Asleep, costs nothing now', 'Durmiendo, ahora no cuesta nada', 'Schläft, kostet gerade nichts', 'En veille, ne coûte rien', 'Dorme, ora non costa nulla', 'Dormindo, não custa nada agora', '休眠中，现在不收费'],
   'machines.state.asleepCosts': ['Asleep, {amount} a month', 'Durmiendo, {amount} al mes', 'Schläft, {amount} im Monat', 'En veille, {amount} par mois', 'Dorme, {amount} al mese', 'Dormindo, {amount} por mês', '休眠中，每月 {amount}'],

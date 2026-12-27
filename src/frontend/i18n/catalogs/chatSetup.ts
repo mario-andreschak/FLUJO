@@ -26,7 +26,6 @@ export const chatSetupMessageRows = {
   'chat.start.failed.one': ['{count} chat could not finish', '{count} chat no pudo terminar', '{count} Chat konnte nicht fertig werden', '{count} chat n’a pas pu terminer', '{count} chat non è riuscita a finire', '{count} chat não conseguiu terminar', '{count} 个聊天未能完成'],
   'chat.start.failed.other': ['{count} chats could not finish', '{count} chats no pudieron terminar', '{count} Chats konnten nicht fertig werden', '{count} chats n’ont pas pu terminer', '{count} chat non sono riuscite a finire', '{count} chats não conseguiram terminar', '{count} 个聊天未能完成'],
   'chat.since.time': ['Since {time}', 'Desde las {time}', 'Seit {time}', 'Depuis {time}', 'Dalle {time}', 'Desde as {time}', '自 {time} 起'],
-  'chat.since.day': ['Since {day}', 'Desde el {day}', 'Seit {day}', 'Depuis {day}', 'Da {day}', 'Desde {day}', '自{day}起'],
   'chat.since.date': ['Since {date}', 'Desde el {date}', 'Seit {date}', 'Depuis le {date}', 'Dal {date}', 'Desde {date}', '自{date}起'],
   'chat.since.finished.one': ['{count} finished', '{count} terminado', '{count} fertig', '{count} terminé', '{count} finita', '{count} concluído', '{count} 个已完成'],
   'chat.since.finished.other': ['{count} finished', '{count} terminados', '{count} fertig', '{count} terminés', '{count} finite', '{count} concluídos', '{count} 个已完成'],

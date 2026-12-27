@@ -50,7 +50,7 @@ function OpenForHome({ exposure }: { exposure: Reading<NetworkExposure> }) {
   };
 
   return (
-    <WhenRead from={exposure} usually={null}>
+    <WhenRead from={exposure} usually={USUAL_EXPOSURE}>
       {(now) => {
         const { chosen, active, isSignInSetUp, installMode } = now;
         if (chosen !== 'localhost' && active === 'localhost' && isSignInSetUp) {
@@ -82,9 +82,8 @@ function OpenForHome({ exposure }: { exposure: Reading<NetworkExposure> }) {
   );
 }
 
-function Closed({ exposure }: { exposure: Reading<NetworkExposure> }) {
+function Closed({ mayOpen, exposure }: { mayOpen: boolean; exposure: Reading<NetworkExposure> }) {
   const { t } = useI18n();
-  const mayOpen = useMay('installation');
   return (
     <Box sx={{ maxWidth: 720 }}>
       <Typography sx={{ fontWeight: 570, mb: 1 }}>{t('phone.closed')}</Typography>
@@ -92,7 +91,6 @@ function Closed({ exposure }: { exposure: Reading<NetworkExposure> }) {
     </Box>
   );
 }
-
 
 type Address = WayIn['addresses'][number];
 
@@ -132,9 +130,9 @@ export default function PhonePage() {
   const { t } = useI18n();
   const kind = useBrowserValue(phoneKind, undefined);
   const page = useBrowserValue(() => window.location.origin, '');
-  const mayClose = useMay('installation');
+  const mayChange = useMay('installation');
   const wayIn = useReading<WayIn>(page && !kind ? `${PHONES}/way-in?page=${encodeURIComponent(page)}` : null, request, VERSIONS);
-  const exposure = useReading<NetworkExposure>(page && !kind ? EXPOSURE : null, request, VERSIONS);
+  const exposure = useReading<NetworkExposure>(mayChange && page && !kind ? EXPOSURE : null, request, VERSIONS);
   const [address, setAddress] = useState<string>();
   const addresses = wayIn.value?.addresses ?? [];
   const chosen = addresses.find((one) => one.address === address) ?? addresses[0];
@@ -144,20 +142,16 @@ export default function PhonePage() {
       <Stack spacing={4}>
       {!kind && (
         <WhenRead from={wayIn} usually={USUAL_WAY_IN}>
-          {(shownWayIn) => {
-            const shownAddresses = shownWayIn.addresses;
-            const shownChosen = shownAddresses.find((one) => one.address === address) ?? shownAddresses[0];
-            return (
-              <WhenRead from={exposure} usually={USUAL_EXPOSURE}>
-                {(network) => !shownWayIn.isOpen ? <Closed exposure={exposure} /> : (
-                  <Stack spacing={2}>
-                    {shownChosen ? <Scan addresses={shownAddresses} chosen={shownChosen} choose={setAddress} /> : <Typography sx={{ maxWidth: 720 }}>{t('phone.address.none')}</Typography>}
-                    {mayClose && <CloseForOthers exposure={network} readAgain={exposure.readAgain} />}
-                  </Stack>
-                )}
-              </WhenRead>
-            );
-          }}
+          {({ isOpen }) => !isOpen ? <Closed mayOpen={mayChange} exposure={exposure} /> : (
+            <Stack spacing={2}>
+              {chosen ? <Scan addresses={addresses} chosen={chosen} choose={setAddress} /> : <Typography sx={{ maxWidth: 720 }}>{t('phone.address.none')}</Typography>}
+              {mayChange && (
+                <WhenRead from={exposure} usually={{ ...USUAL_EXPOSURE, active: 'network', chosen: 'network' }}>
+                  {(now) => <CloseForOthers exposure={now} readAgain={exposure.readAgain} />}
+                </WhenRead>
+              )}
+            </Stack>
+          )}
         </WhenRead>
       )}
       {wayIn.value && !isSecure && (

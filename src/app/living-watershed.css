@@ -24,14 +24,6 @@
   --living-world-opacity: 0.45;
 }
 
-:root.living-world-active {
-  --page-gutter: 0px;
-}
-
-:root.living-world-active[data-living-scene='home']:has([data-needs-room], [data-full]) {
-  --page-gutter: 0px;
-}
-
 :root.living-world-active .app-shell {
   isolation: isolate;
 }

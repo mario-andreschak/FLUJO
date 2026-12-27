@@ -160,6 +160,7 @@ export const sharedMessageRows = {
   'ui.copyCode': ['Copy code', 'Copiar código', 'Code kopieren', 'Copier le code', 'Copia codice', 'Copiar código', '复制代码'],
   'ui.close': ['Close', 'Cerrar', 'Schließen', 'Fermer', 'Chiudi', 'Fechar', '关闭'],
   'ui.showMore': ['Show more ({count})', 'Mostrar más ({count})', 'Mehr zeigen ({count})', 'Afficher plus ({count})', 'Mostra altro ({count})', 'Mostrar mais ({count})', '显示更多（{count}）'],
+  'ui.showWhole': ['Show more', 'Mostrar más', 'Mehr zeigen', 'Afficher plus', 'Mostra altro', 'Mostrar mais', '显示更多'],
   'ui.showAll': ['Show all {count}', 'Mostrar {count}', 'Alle {count} anzeigen', 'Afficher les {count}', 'Mostra tutti ({count})', 'Mostrar todos ({count})', '显示全部 {count} 项'],
   'ui.wholeNumber': ['Enter a whole number.', 'Escribe un número entero.', 'Gib eine ganze Zahl ein.', 'Saisissez un nombre entier.', 'Inserisci un numero intero.', 'Digite um número inteiro.', '请输入整数。'],
   'ui.savesLater': [

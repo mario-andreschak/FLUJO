@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, startTransition, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createContext, memo, startTransition, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import sumBy from 'lodash/sumBy';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -44,8 +44,12 @@ const pieceOfList: Components = {
   ol: ({ node, children, start }) => node?.position?.start.offset ? <ol start={start}>{children}</ol> : children,
 };
 
+const ShowsPictures = createContext(true);
+const pictureInWords: NonNullable<Components['img']> = ({ alt, src }) => alt || src;
+
 const Markdown = memo(function Markdown({ text, as = components }: { text: string; as?: Components }) {
-  return <ReactMarkdown remarkPlugins={plugins} components={as}>{text}</ReactMarkdown>;
+  const showsPictures = useContext(ShowsPictures);
+  return <ReactMarkdown remarkPlugins={plugins} components={showsPictures ? as : { ...as, img: pictureInWords }}>{text}</ReactMarkdown>;
 });
 
 function Block({ block }: { block: Exclude<TextBlock, { kind: 'code' }> }) {
@@ -109,18 +113,21 @@ const Section = memo(function Section({ text, lines, isInCode, wholeCode, target
 /**
  * Markdown, finished or still being written, of any length. Blocks that are finished stay as they are, and of a long
  * text only what is near the window is read and drawn. Its end is there at once, the rest follows between two frames.
+ * Without `pictures` nothing is loaded from the addresses in the text: a picture is named by its words.
  */
-export const RichText = memo(function RichText({ text }: { text: string }) {
+export const RichText = memo(function RichText({ text, pictures = true }: { text: string; pictures?: boolean }) {
   const sections = useMemo(() => sectionsOf(text), [text]);
   const from = useDeferredValue(0, Math.max(0, sections.length - SECTIONS_AT_ONCE));
   return (
-    <div className={styles.text}>
-      {from > 0 && (
-        <div className={`${styles.section} ${styles.follows}`} style={{ '--lines': sumBy(sections.slice(0, from), 'lines'), '--gaps': from - 1 } as CSSProperties} />
-      )}
-      {sections.map((section, at) => at >= from && (
-        <Section key={at} {...section} isOneOfMany={sections.length > 1} isLast={at === sections.length - 1} />
-      ))}
-    </div>
+    <ShowsPictures value={pictures}>
+      <div className={styles.text}>
+        {from > 0 && (
+          <div className={`${styles.section} ${styles.follows}`} style={{ '--lines': sumBy(sections.slice(0, from), 'lines'), '--gaps': from - 1 } as CSSProperties} />
+        )}
+        {sections.map((section, at) => at >= from && (
+          <Section key={at} {...section} isOneOfMany={sections.length > 1} isLast={at === sections.length - 1} />
+        ))}
+      </div>
+    </ShowsPictures>
   );
 });

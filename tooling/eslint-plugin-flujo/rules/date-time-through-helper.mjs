@@ -1,4 +1,4 @@
-const rawDateMethods = new Set(['formatDate', 'toLocaleDateString', 'toLocaleTimeString']);
+const rawDateMethods = new Set(['formatDate', 'toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']);
 
 function memberName(node) {
   if (!node || node.type !== 'MemberExpression' || node.computed) return undefined;
@@ -20,7 +20,7 @@ const dateTimeThroughHelper = {
     docs: { description: 'Keep ordinary dates and times in the three shared forms.' },
     schema: [],
     messages: {
-      standard: 'Use formatDay, formatDayAndTime, or formatNearTime. Raw date formatting is only for calendar labels.',
+      standard: 'Use formatDay, formatDayAndTime, or formatNearTime, and formatNumber for a number. Raw date formatting is only for calendar labels.',
     },
   },
   create(context) {

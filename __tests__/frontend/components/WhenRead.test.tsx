@@ -20,8 +20,6 @@ const show = (value: string | undefined, failure?: unknown) => (
 );
 
 it('keeps the place with the names that are known, and shows no value nobody has read', () => {
-  let height = 120;
-  const size = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ x: 0, y: 0, width: 300, height, top: 0, right: 300, bottom: height, left: 0, toJSON: () => ({}) }));
   const { container, rerender } = render(show(undefined));
   expect(screen.getByRole('status')).toHaveTextContent('Loading…');
   expect(isSeen('Heading')).toBe(true);
@@ -30,14 +28,10 @@ it('keeps the place with the names that are known, and shows no value nobody has
   expect(isSeen('most people')).toBe(false);
   expect(isSeen('most people and more')).toBe(false);
   expect(container.querySelector('[inert]')).toContainElement(screen.getByText('Name'));
-  expect(container.querySelector('[data-keeps-reading-room]')).toHaveStyle({ minHeight: '120px' });
-  height = 80;
   rerender(show('Ana'));
-  expect(container.querySelector('[data-keeps-reading-room]')).toHaveStyle({ minHeight: '120px' });
   expect(screen.queryByText('most people')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Ana' })).toBeVisible();
   expect(container.querySelector('[inert]')).toBeNull();
-  size.mockRestore();
 });
 
 it('keeps the place while FLUJO tries again, and gives it up when FLUJO says no', () => {
@@ -47,4 +41,12 @@ it('keeps the place while FLUJO tries again, and gives it up when FLUJO says no'
   rerender(show(undefined, new RequestError('ADMIN_REQUIRED', 403)));
   expect(screen.getByRole('alert')).toBeVisible();
   expect(screen.queryByText('Name')).not.toBeInTheDocument();
+});
+
+it('leaves no empty room behind when the answer needs less than its place did', () => {
+  const size = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ height: 300 } as DOMRect);
+  const { container, rerender } = render(show(undefined));
+  rerender(show('Ana'));
+  expect(container.innerHTML).toBe(render(show('Ana')).container.innerHTML);
+  size.mockRestore();
 });

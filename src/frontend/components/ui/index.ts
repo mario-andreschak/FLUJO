@@ -33,6 +33,7 @@ export { default as UndoToast } from './UndoToast';
 export type { UndoToastItem } from './undoPile';
 export { default as Sheet, SheetFooter } from './Sheet';
 export { default as Question } from './Question';
+export { default as FirstLines } from './FirstLines';
 export { default as Fold } from './Fold';
 export { default as Picture } from './Picture';
 export { default as MoreMenu, inMoreMenuOrder, useOffered } from './MoreMenu';

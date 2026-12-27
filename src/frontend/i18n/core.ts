@@ -88,6 +88,8 @@ export function formatDate(
 export interface HumanDateOptions {
   now?: Date | number | string;
   timeZone?: string;
+  /** Several things happened within a minute, and the time tells them apart. */
+  withSeconds?: boolean;
 }
 
 export interface NearTimeOptions extends HumanDateOptions {
@@ -104,6 +106,10 @@ function calendarParts(value: Date, timeZone?: string): { year: number; day: num
   const month = numberOf('month');
   const day = numberOf('day');
   return { year, day: Date.UTC(year, month - 1, day) / 86_400_000 };
+}
+
+function clockOptions(withSeconds: boolean): Intl.DateTimeFormatOptions {
+  return { hour: 'numeric', minute: '2-digit', ...(withSeconds ? { second: '2-digit' as const } : {}) };
 }
 
 function humanDateOptions(value: Date, now: Date, timeZone?: string): Intl.DateTimeFormatOptions {
@@ -132,13 +138,13 @@ export function formatDay(
 export function formatDayAndTime(
   locale: SupportedLocale,
   value: Date | number | string,
-  { now = new Date(), timeZone }: HumanDateOptions = {},
+  { now = new Date(), timeZone, withSeconds = false }: HumanDateOptions = {},
   systemLanguages?: readonly string[],
 ): string {
   const date = value instanceof Date ? value : new Date(value);
   const current = now instanceof Date ? now : new Date(now);
   return formatDate(locale, date, {
-    ...humanDateOptions(date, current, timeZone), hour: 'numeric', minute: '2-digit',
+    ...humanDateOptions(date, current, timeZone), ...clockOptions(withSeconds),
   }, systemLanguages);
 }
 
@@ -146,13 +152,13 @@ export function formatDayAndTime(
 export function formatNearTime(
   locale: SupportedLocale,
   value: Date | number | string,
-  { now = new Date(), timeZone, isNarrow = false }: NearTimeOptions = {},
+  { now = new Date(), timeZone, isNarrow = false, withSeconds = false }: NearTimeOptions = {},
   systemLanguages?: readonly string[],
 ): string {
   const date = value instanceof Date ? value : new Date(value);
   const current = now instanceof Date ? now : new Date(now);
   const days = calendarParts(date, timeZone).day - calendarParts(current, timeZone).day;
-  const time = formatDate(locale, date, { hour: 'numeric', minute: '2-digit', timeZone }, systemLanguages);
+  const time = formatDate(locale, date, { ...clockOptions(withSeconds), timeZone }, systemLanguages);
   if (days === 0 || (isNarrow && days === -1)) return time;
   if (Math.abs(days) === 1) return `${formatRelative(locale, days, 'day')}, ${time}`;
   if (Math.abs(days) < 7) {
@@ -160,7 +166,7 @@ export function formatNearTime(
     return isNarrow ? weekday : `${weekday}, ${time}`;
   }
   if (isNarrow) return formatDay(locale, date, { now: current, timeZone }, systemLanguages);
-  return formatDayAndTime(locale, date, { now: current, timeZone }, systemLanguages);
+  return formatDayAndTime(locale, date, { now: current, timeZone, withSeconds }, systemLanguages);
 }
 
 export function formatRelative(

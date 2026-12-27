@@ -31,8 +31,7 @@ const chatsThat = (are: (row: Row) => boolean) => ({ onTop }: ChatPageState): Ro
 export const chatsThatFailed = chatsThat(hasFailed);
 export const chatsThatWork = chatsThat(works);
 
-const isAny = (state: ChatPageState, are: (row: Row) => boolean): boolean => openMatters(state).length > 0 || [...state.onTop.values()].some(are);
-/** Something waits for the person, so Start gives it all the room it has. */
-export const hasSomethingToAnswer = (state: ChatPageState): boolean => isAny(state, hasFailed);
 /** Whether Start has something to show of the chats. */
-export const doesSomethingGoOn = (state: ChatPageState): boolean => isAny(state, row => hasFailed(row) || works(row));
+export const doesSomethingGoOn = (state: ChatPageState): boolean => (
+  openMatters(state).length > 0 || [...state.onTop.values()].some(row => hasFailed(row) || works(row))
+);

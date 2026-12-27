@@ -1,7 +1,9 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
+import { listPersonaSummaries } from '@/frontend/services/personas/summary';
 import { trashService } from '@/frontend/services/trash';
 import { meetingOfLink } from '@/frontend/utils/chatAddresses';
 import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
@@ -11,6 +13,7 @@ import { RequestError } from '@/frontend/utils/request';
 import { recentlyDeleted } from '../../../helpers/missingThings';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
+jest.mock('@/frontend/services/personas/summary', () => ({ listPersonaSummaries: jest.fn() }));
 jest.mock('next/link', () => jest.requireActual('./addressBar').linkModule);
 jest.mock('@/frontend/components/shared/AllowanceBar', () => ({ __esModule: true, default: () => null }));
 
@@ -77,29 +80,37 @@ it('gives an agent with memory the same ordered actions as every other agent', a
   ]);
 });
 
-it('duplicates the setup of an agent with memory, without copying its memory', async () => {
+it('duplicates the agent without its memory and opens the copy, or says why not', async () => {
   serve();
   await openAgent();
-  jest.spyOn(personasService, 'getComposition').mockResolvedValueOnce({
-    coreFlowRef: 'main-flow',
-    appRefs: ['calendar'],
-    behaviors: [{ ref: 'booking', name: 'Book', binding: { mode: 'shared', sharedFlowRef: 'booking-flow' } }],
-    behaviorCards: [],
-  } as never);
-  const create = jest.spyOn(personasService, 'create').mockResolvedValue({ persona: { id: 'ada-copy' } } as never);
-  fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate without its memory' }));
-  await act(async () => { await Promise.resolve(); });
+  const duplicate = jest.spyOn(personasService, 'duplicate').mockRejectedValueOnce(new RequestError('broken', 500));
+  const press = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate without its memory' }));
+  };
+  press();
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
 
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({
-    name: 'Ada copy',
-    roleVersionId: 'support-v1',
-    coreFlowRef: 'main-flow',
-    appRefs: ['calendar'],
-    behaviorFlowRefs: ['booking-flow'],
-  }));
-  expect(create.mock.calls[0][0]).not.toHaveProperty('initialMemories');
-  expect(window.location.href).toContain('ada-copy');
+  duplicate.mockResolvedValueOnce({ id: 'ada-copy' } as never);
+  press();
+  await waitFor(() => expect(window.location.href).toContain('ada-copy'));
+  expect(duplicate).toHaveBeenLastCalledWith('ada', 'Ada copy');
+});
+
+it('offers the folders that agents are in already', async () => {
+  serve();
+  jest.spyOn(flowService, 'listAgents').mockResolvedValue([
+    { id: 'report', name: 'Report', folder: 'Office' }, { id: 'part', name: 'Part', folder: 'Persona Ada', personaId: 'ada' },
+  ] as never);
+  jest.mocked(listPersonaSummaries).mockResolvedValue({ items: [{ id: 'bo', name: 'Bo', folder: 'Travel' }], hasMore: false } as never);
+  const update = jest.spyOn(personasService, 'update').mockResolvedValue(undefined as never);
+  await openAgent();
+  fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
+  expect(await screen.findByRole('menuitem', { name: 'Travel' })).toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: 'Persona Ada' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Office' }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith('ada', { folder: 'Office' }));
 });
 
 it('deletes the agent without a question and brings it back from the same page', async () => {

@@ -9,7 +9,7 @@ import type { MessageRow } from '../schema';
 export const ticketsMessageRows = {
   'tickets.section.title': ['Needs you', 'Te necesita', 'Braucht dich', 'Besoin de vous', 'Serve il tuo aiuto', 'Precisa de você', '需要你'],
   'tickets.section.seeAll': ['See all tickets', 'Ver todos los tickets', 'Alle Tickets ansehen', 'Voir tous les tickets', 'Vedi tutti i ticket', 'Ver todos os tickets', '查看所有工单'],
-  'tickets.dialog.title': ['Needs you', 'Te necesita', 'Braucht dich', 'Besoin de vous', 'Serve il tuo aiuto', 'Precisa de você', '需要你'],
+  'tickets.dialog.title': ['All tickets', 'Todos los tickets', 'Alle Tickets', 'Tous les tickets', 'Tutti i ticket', 'Todos os tickets', '所有工单'],
   'tickets.dialog.empty': ['No tickets match your filters', 'Ningún ticket coincide con tus filtros', 'Keine Tickets entsprechen deinen Filtern', 'Aucun ticket ne correspond à vos filtres', 'Nessun ticket corrisponde ai filtri', 'Nenhum ticket corresponde aos seus filtros', '没有符合筛选条件的工单'],
   'tickets.dialog.none': ['No tickets yet', 'Aún no hay tickets', 'Noch keine Tickets', 'Pas encore de tickets', 'Ancora nessun ticket', 'Ainda não há tickets', '还没有工单'],
   'tickets.action.create': ['New ticket', 'Nuevo ticket', 'Neues Ticket', 'Nouveau ticket', 'Nuovo ticket', 'Novo ticket', '新建工单'],

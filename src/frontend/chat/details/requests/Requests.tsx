@@ -118,7 +118,7 @@ export default function Requests({ chatId }: PartProps) {
                 <Card
                   state={markOfRequest[outcome]}
                   title={modelName}
-                  side={<span className={styles.when}>{formatNearTime(timestamp)}</span>}
+                  side={<span className={styles.when}>{formatNearTime(timestamp, { withSeconds: true })}</span>}
                   detail={[
                     ownStepName(node.nodeName),
                     tp('chat.details.ai.messages', wireMessageCount),
