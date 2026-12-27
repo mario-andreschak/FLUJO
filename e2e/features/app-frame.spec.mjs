@@ -371,7 +371,7 @@ test('with the keyboard alone: past the column to the page, and into the menu an
   await expect(page).toHaveURL(/\/settings/);
   if (isWide(page)) return;
 
-  const button = page.getByRole('button', { name: 'Open the menu, 1 chat needs you' });
+  const button = page.getByRole('button', { name: 'Open the menu, 1 thing needs you' });
   await button.focus();
   await page.keyboard.press('Enter');
   const menu = page.getByRole('dialog', { name: 'Left column' });
