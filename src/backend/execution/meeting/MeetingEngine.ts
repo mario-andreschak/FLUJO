@@ -11,6 +11,7 @@ import {
 } from '@/backend/execution/flow/executionAuthority';
 import { outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { goesOnAfterRestart } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { hasAllAnswers, isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import { describeToolEffects } from '@/backend/execution/flow/recoveryCheckpoint';
@@ -1335,9 +1336,12 @@ async function canGoOnByItself(seat: MeetingParticipant, round: MeetingRound): P
   return describeToolEffects(saved, calls).every(({ idempotent }) => idempotent);
 }
 
-/** Whether a seat goes on by itself after a restart: every guest of a second opinion, and in a meeting whoever waits for something. */
+/**
+ * Whether a seat goes on by itself after a restart. The setting of the person counts for whoever was at work in a meeting,
+ * not for a second opinion or whoever waits for something.
+ */
 async function goesOnByItself(meeting: MeetingRecord, seat: MeetingParticipant, round: MeetingRound): Promise<boolean> {
-  if (meeting.mode !== 'consult' && !await hasAskedThePerson(seat, round.participantTurnIds[seat.id])) return stillWorksElsewhere(seat);
+  if (meeting.mode !== 'consult' && !await hasAskedThePerson(seat, round.participantTurnIds[seat.id]) && !await goesOnAfterRestart()) return stillWorksElsewhere(seat);
   return canGoOnByItself(seat, round);
 }
 
@@ -1373,9 +1377,8 @@ function isLetGoOn(events: readonly MeetingEvent[], { roundId }: RoundStartedMee
 }
 
 /**
- * Whether a round FLUJO was restarted in can be brought to its end: a second opinion always, and a meeting when an
- * outside agent or a linked machine still works on an answer or a participant asked the person something. Nobody else in
- * a meeting is asked twice without being told to.
+ * Whether a round FLUJO was restarted in can go on by itself: a second opinion always, and a meeting when somebody who
+ * has not answered yet can go on without doing anything twice.
  */
 async function canFinishRound(meeting: MeetingRecord, events: readonly MeetingEvent[]): Promise<boolean> {
   const round = meeting.activeRound;
@@ -2134,7 +2137,8 @@ export class MeetingEngine {
 
   /**
    * Goes on with a meeting that rests: one that has ended, that was stopped, or that never got to start or waits. It
-   * keeps its id, its events, the participants' conversations and what each of them has read. Every continuation has
+   * keeps its id, its events, the participants' conversations and what each of them has read. One that already went on
+   * by itself after a restart is left at it. Every continuation has
    * its own number of rounds, so `addRounds` more rounds and a `maxRounds` of the same number are the same. When the
    * person asks for nothing new, a round that was stopped or cut off is brought to its end first. A message to a meeting
    * that is over gets one round of answers.
@@ -2160,6 +2164,7 @@ export class MeetingEngine {
       const run = this.runtimeRegistry.get(key);
       const isWaitingToStart = Boolean(run && !run.cancelRequested) && (meeting.status === 'paused' || meeting.status === 'draft');
       if (meeting.status === 'running') {
+        if (!normalizedDirection && !options.wish && options.maxRounds === undefined && options.addRounds === undefined) return 'at work';
         throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409, 'meeting-answering');
       }
       if (!meeting.participants.some(isThere)) {
@@ -2209,7 +2214,7 @@ export class MeetingEngine {
       await saveMeeting(meeting);
       return isWaitingToStart ? 'waiting' : undefined;
     });
-    if (ending === 'waiting' || ending === 'heard') return (await getMeeting(meetingId))!;
+    if (typeof ending === 'string') return (await getMeeting(meetingId))!;
     if (ending) {
       await this.waitForEndingRun(key, ending);
       return this.resume(meetingId, direction, options);
@@ -2528,9 +2533,8 @@ export class MeetingEngine {
 
   /**
    * Heals a meeting FLUJO was stopped in. One that was about to start, or waited until everybody is free, starts, unless
-   * the caller starts it itself (`startsWaiting: false`). A second opinion comes to its end; so does a round in which an
-   * outside agent still works. Any other meeting ends its round and waits for the person: its participants may already
-   * have done something, so nobody is asked twice by itself.
+   * the caller starts it itself (`startsWaiting: false`). Any other goes on where it was. It waits for the person when
+   * they do not want work to go on after a restart, or when somebody may have done something that must not happen twice.
    */
   async reconcileInterrupted(meetingId: string, { startsWaiting = true } = {}): Promise<MeetingRecord | null> {
     if (this.isRunning(meetingId)) return getMeeting(meetingId);
@@ -2561,7 +2565,7 @@ export class MeetingEngine {
         return intent ? saveMeeting(meeting) : meeting;
       }
       if (projectCommittedRound(meeting, events)) {
-        canGoOn = meeting.mode === 'consult';
+        canGoOn = meeting.mode === 'consult' || await goesOnAfterRestart();
         meeting.status = 'paused';
         meeting.error = undefined;
         meeting.errorCode = undefined;
