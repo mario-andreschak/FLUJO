@@ -12,7 +12,7 @@ import { answersNewChats } from '@/shared/types/model/newChats';
 import { isRecord } from '@/shared/utils/records';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { deletedHeaders } from '@/shared/types/trash';
-import { refusalOf } from '@/shared/refusal';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/model/[id]/route');
 
@@ -135,7 +135,7 @@ async function saveChanges(id: string, changes: ModelChanges) {
  * `null` removes a field. `before` (a model id, or `null` for the end) moves it in the
  * list, where the first one answers new chats. `forSameKey` with an `ApiKey` changes the
  * key of every AI of the service that has the same one now. Returns the saved model, and in
- * `keptOldKey` the names of those among the others that could not be changed.
+ * `keptOldKey` why and with which names some of the others could not be changed.
  */
 async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   const _lock = await assertUnlocked();
@@ -159,14 +159,14 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
       return Response.json(refusalOf(result), { status });
     }
     if (moves) await followTop(id, answeredBefore);
-    const keptOldKey: string[] = [];
+    const names: string[] = [];
     for (const other of others) {
       const { success, error } = await saveChanges(other.id, { ApiKey: changes.ApiKey }).catch((error: unknown) => ({ success: false, error }));
       if (success) continue;
       log.warn('An AI with the same key keeps the old one', { id: other.id, error });
-      keptOldKey.push(other.name);
+      names.push(other.name);
     }
-    return Response.json({ ...result.model, ...(result.keyNeeded ? { keyNeeded: result.keyNeeded } : {}), ...(keptOldKey.length ? { keptOldKey } : {}) });
+    return Response.json({ ...result.model, ...(result.keyNeeded ? { keyNeeded: result.keyNeeded } : {}), ...(names.length ? { keptOldKey: refusal('old-token-kept', 'Some AIs keep the old key.', { names }) } : {}) });
   } catch (error) {
     log.error('Error handling PATCH request', error);
     return Response.json({ error: 'Internal server error' }, { status: 500 });

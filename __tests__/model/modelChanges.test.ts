@@ -79,7 +79,7 @@ it('changes the key of all that have the same one, wherever it is kept, and of n
     return change(id, changes);
   });
   const answer = await patch('chosen', { ApiKey: '', forSameKey: true });
-  expect([answer.status, (await answer.json()).keptOldKey]).toEqual([200, ['same']]);
+  expect([answer.status, (await answer.json()).keptOldKey]).toMatchObject([200, { code: 'old-token-kept', values: { names: ['same'] } }]);
   expect((await stored()).map(({ ApiKey }) => ApiKey)).toEqual(['', again, '']);
 }));
 

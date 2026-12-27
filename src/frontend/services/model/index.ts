@@ -1,4 +1,5 @@
 import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
+import type { Refusal } from '@/shared/refusal';
 import { Model } from '@/shared/types';
 import type { ModelChangeRequest } from '@/shared/types/model/changes';
 import type { KeyAnswer, SavedKeyCheck } from '@/shared/types/model/keyCheck';
@@ -21,8 +22,8 @@ export const MODEL_CATALOG_CHANGED_EVENT = 'flujo:models-changed';
 export interface ModelResult {
   success: boolean;
   model?: Model;
-  /** The names of other AIs that should have got the same new key and could not. */
-  keptOldKey?: string[];
+  /** Other AIs should have got the same new key and could not. It says which. */
+  keptOldKey?: Refusal;
   error?: string;
   /** FLUJO answered that this cannot be saved as it is. Otherwise trying again can help. */
   refused?: boolean;
