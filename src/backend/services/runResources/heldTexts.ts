@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 import { saveUntilStored } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
-import { workspaceCacheKey } from '@/utils/workspace';
+import { getCurrentWorkspace, isWorkspaceGone, workspaceCacheKey } from '@/utils/workspace';
 
 const log = createLogger('backend/services/runResources/heldTexts');
 
@@ -15,12 +15,13 @@ const keyOf = (conversationId: string) => workspaceCacheKey('held-resource-texts
 
 /**
  * `store` writes the text under the id of `entry`; `failure` is why that did not work the first time. Only a disk or folder
- * can clear up: after any other failure the text stays readable in memory until its chat is deleted or FLUJO ends.
+ * can clear up: after any other failure the text stays readable in memory until its chat or workspace is deleted or FLUJO ends.
  */
 export function holdText(entry: RunResourceEntry, text: string, store: () => Promise<unknown>, failure: unknown): void {
   const key = keyOf(entry.conversationId);
   const held = ofChats.get(key) ?? new Map<string, HeldText>();
   const stop = new AbortController();
+  const workspace = getCurrentWorkspace();
   ofChats.set(key, held.set(entry.id, { entry, text, stop }));
   const letGo = () => {
     held.delete(entry.id);
@@ -28,7 +29,7 @@ export function holdText(entry: RunResourceEntry, text: string, store: () => Pro
   };
   saveUntilStored(store, { kind: 'chat', id: entry.conversationId, signal: stop.signal, afterFailure: failure })
     .then(letGo, error => {
-      if (stop.signal.aborted) letGo();
+      if (stop.signal.aborted || isWorkspaceGone(workspace)) letGo();
       else log.error('A text stays in memory, because it cannot be stored', { uri: entry.uri, error });
     });
 }

@@ -10,6 +10,7 @@ import { heldTextOf } from '@/backend/services/runResources/heldTexts';
 import { searchStoredTextResource } from '@/backend/services/runResources/searchStoredText';
 import { DEFAULT_RUN_RESOURCE_SETTINGS } from '@/shared/types/runResources';
 import { everythingSaved, tryWaitingSavesNow, waitingSaves } from '@/utils/durableSave';
+import { ensureWorkspaceDirs, markWorkspaceDeleted, removeWorkspace, runWithWorkspace } from '@/utils/workspace';
 
 const conversationId = 'long-result';
 const access = { at: 1, source: 'tool-read' as const };
@@ -67,4 +68,19 @@ it('writes nothing any more once the chat is deleted', async () => {
   await everythingSaved();
   expect(await readRunResource(uri!)).toBeNull();
   expect(await fs.readdir(folder)).toEqual([]);
+});
+
+it('is not kept in memory once the workspace is removed for good', async () => {
+  const workspace = `held-tool-result-${process.pid}`;
+  await runWithWorkspace(workspace, async () => {
+    await ensureWorkspaceDirs();
+    refuse('ENOSPC');
+    const id = (await bound()).uri!.split('/').at(-1)!;
+    expect(heldTextOf(conversationId, id)).toBeDefined();
+    jest.restoreAllMocks();
+    await markWorkspaceDeleted(workspace);
+    await removeWorkspace(workspace);
+    await everythingSaved();
+    expect(heldTextOf(conversationId, id)).toBeUndefined();
+  });
 });
