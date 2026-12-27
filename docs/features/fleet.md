@@ -1778,8 +1778,9 @@ like every other owner write.
   `FleetRpcRequest.background`) marks status reads such as the overview's
   describe call. They neither wake a sleeping machine nor count as use, so a
   machine that sleeps when idle is not kept awake by the page Machines.
-- Reads (`GET`, `HEAD`) are tried again twice (after 0.3 s and 1 s) when the
-  call never reached the other machine; changes are never sent twice. A
+- Reads (`GET`, `HEAD`) try another working route when a direct route times out
+  or its gateway stops waiting, and are tried again twice (after 0.3 s and 1 s)
+  when the call never reached the other machine; changes are never sent twice. A
   change that may have arrived fails with `PEER_UNREACHABLE` saying it was
   not sent again.
 - The route order is direct (checked and new addresses), then the reverse
