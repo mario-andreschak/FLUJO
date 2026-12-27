@@ -119,6 +119,8 @@ describe('armFlowEvent', () => {
     expect(contains.onFire).not.toHaveBeenCalled();
     publish({ outputText: 'step FAILED here' });
     expect(contains.onFire).toHaveBeenCalledTimes(1);
+    publish({ outputText: `${'x'.repeat(16_385)}FAILED` });
+    expect(contains.onFire).toHaveBeenCalledTimes(2);
     t1.dispose();
 
     (global as unknown as { __flujo_flow_run_event_bus?: unknown }).__flujo_flow_run_event_bus =
