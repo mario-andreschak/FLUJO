@@ -1,11 +1,14 @@
+import type { Model } from '@/shared/types/model';
 import type { TriggerConfig } from '@/shared/types/plannedExecution';
 import type { FlowSpec, FlowSpecNode } from '@/utils/shared/flowSpecCompiler';
 
 /** What a small café has in its FLUJO on the pictures of the guides. Nothing in here is a real person or company. */
 
-export const AIS = [
+export const COMPUTER = 'Café computer';
+
+export const AIS: Array<Omit<Model, 'ApiKey'>> = [
   { id: 'writing-ai', name: 'stand-in-fast', displayName: 'Writing AI', favorite: true },
-  { id: 'careful-ai', name: 'stand-in-slow', displayName: 'Careful AI' },
+  { id: 'careful-ai', name: 'careful', displayName: 'Careful AI', provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' },
   { id: 'quick-ai', name: 'stand-in-400-words-a-second', displayName: 'Quick AI' },
 ];
 
@@ -17,6 +20,8 @@ interface Agent extends FlowSpec {
   name: string;
   description: string;
   favorite?: boolean;
+  /** When an AI goes on with which step, in the words of the café. */
+  ways?: Array<{ from: string; to: string; when: string }>;
 }
 
 const start: FlowSpecNode = { key: 'start', type: 'start' };
@@ -62,6 +67,10 @@ export const AGENTS: Agent[] = [
     edges: [
       { from: 'start', to: 'read' }, { from: 'read', to: 'compare' }, { from: 'compare', to: 'finish' }, { from: 'compare', to: 'ask' },
       { from: 'ask', to: 'write' }, { from: 'write', to: 'finish' },
+    ],
+    ways: [
+      { from: 'compare', to: 'finish', when: 'If every amount matches the order' },
+      { from: 'compare', to: 'ask', when: 'If something does not match' },
     ],
   },
   {
@@ -185,30 +194,31 @@ export const CHATS: Chat[] = [
   },
 ];
 
-interface Automation {
+export interface Automation {
   name: string;
   agent: string;
   prompt: string;
   trigger: TriggerConfig;
   /** What it wrote each time, the newest first. */
   runs: string[];
-  hoursBetween: number;
+  /** For what has no timetable. */
+  hoursBetween?: number;
 }
 
 export const AUTOMATIONS: Automation[] = [
   {
     name: 'Monday website check', agent: 'website-helper', prompt: 'Check the launch guide and note anything that changed.',
-    trigger: { type: 'schedule', cron: '0 9 * * 1' }, hoursBetween: 7 * 24,
+    trigger: { type: 'schedule', cron: '0 9 * * 1' },
     runs: ['Nothing changed since last week.', 'One link moved. I corrected it in the checklist.', 'Nothing changed since last week.'],
   },
   {
     name: 'Mail of the morning', agent: 'letter-writer', prompt: 'Draft an answer to each new mail of a customer.',
-    trigger: { type: 'schedule', cron: '30 7 * * 1-5' }, hoursBetween: 24,
+    trigger: { type: 'schedule', cron: '30 7 * * 1-5' },
     runs: ['Three drafts are ready.', 'One draft is ready.', 'No new mail.', 'Five drafts are ready.'],
   },
   {
     name: 'Weekly report', agent: 'weekly-report', prompt: 'Write the report for this week.',
-    trigger: { type: 'schedule', cron: '0 16 * * 5' }, hoursBetween: 7 * 24,
+    trigger: { type: 'schedule', cron: '0 16 * * 5' },
     runs: ['Saturday was the best day.', 'A quiet week, but more guests came back.'],
   },
   {

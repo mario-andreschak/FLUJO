@@ -1,16 +1,22 @@
 import type { SharedState } from '@/backend/execution/flow/types';
 import { createPersonaFromRole, createPublicRole, saveMemoryItems } from '@/backend/services/enduringAgents';
+import { renameThisMachine } from '@/backend/services/fleet/identity';
 import { flowService } from '@/backend/services/flow';
 import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { modelService } from '@/backend/services/model';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { appendRunRecord } from '@/backend/services/scheduler/runHistory';
 import { appendStatisticsEvent, createStatisticsEvent } from '@/backend/services/statistics';
+import { createDefaultSettings } from '@/shared/config/defaultSettings';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
+import { StorageKey } from '@/shared/types/storage';
 import { compileFlowSpec } from '@/utils/shared/flowSpecCompiler';
+import { promptHandoffsForNode, readPrompt, writePrompt } from '@/utils/shared/handoffPrompt';
+import { nextStarts } from '@/utils/shared/timetable';
+import { saveItem } from '@/utils/storage/backend';
 import { openCollectionIndexes } from '@/utils/storage/collectionIndex';
 import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -18,7 +24,7 @@ import { ChatSeeder, waitsForAnswerTo } from '../lots-of-data/chats';
 import { saveFinishedWork } from '../lots-of-data/finishedWork';
 import { Dice, atMoment, idFrom, takeOverClockAndIds } from '../lots-of-data/repeatable';
 import { SIZES } from '../lots-of-data/sizes';
-import { AGENTS, AIS, AUTOMATIONS, CHATS, LEARN, PLANNER, type Line } from './cafe';
+import { AGENTS, AIS, AUTOMATIONS, CHATS, COMPUTER, LEARN, PLANNER, type Automation, type Line } from './cafe';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -35,9 +41,15 @@ const mustWork = <T extends { success?: boolean; error?: string }>(what: string,
   return result;
 };
 
+/** What the café has settled long ago, so nothing asks for it on the pictures. */
+async function seedSettings(): Promise<void> {
+  await renameThisMachine(COMPUTER);
+  await saveItem(StorageKey.SPEECH_SETTINGS, { ...createDefaultSettings(), noPasswordLine: 'gone', telemetry: { enabled: false } });
+}
+
 async function seedAis(standIns: string): Promise<Model[]> {
   const models = AIS.map((ai): Model => ({
-    ...ai, ApiKey: 'stand-in', provider: 'openai', adapter: 'openai', baseUrl: `${standIns}/v1`, contextWindow: 200_000, supportsTools: true,
+    ApiKey: 'stand-in', provider: 'openai', adapter: 'openai', baseUrl: `${standIns}/v1`, contextWindow: 200_000, supportsTools: true, ...ai,
   }));
   for (const model of models) mustWork(`AI model "${model.displayName}"`, await modelService.addModel(model));
   return models;
@@ -55,12 +67,30 @@ async function seedLearnApp(standIns: string): Promise<string[]> {
   return [...all.keys()];
 }
 
+/** The agent once a person wrote when it goes from one step to another. */
+function withWordsOfWay(agent: Flow, from: string, to: string, words: string): Flow {
+  const ways = promptHandoffsForNode(agent, from);
+  const { toolName } = ways.find(({ targetId }) => targetId === to)!;
+  return {
+    ...agent,
+    nodes: agent.nodes.map(node => {
+      if (node.id !== from) return node;
+      const { text, conditions } = readPrompt(node.data.properties?.promptTemplate, ways);
+      const promptTemplate = writePrompt({ text, conditions: new Map(conditions).set(toolName, words) });
+      return { ...node, data: { ...node.data, properties: { ...node.data.properties, promptTemplate } } };
+    }),
+  };
+}
+
 async function seedAgents(models: Model[], apps: string[]): Promise<Map<string, Flow>> {
   const agents = new Map<string, Flow>();
-  for (const { id, name, description, favorite, ...spec } of AGENTS) {
+  for (const { id, name, description, favorite, ways = [], ...spec } of AGENTS) {
     const { flow, issues } = compileFlowSpec({ name, ...spec }, { models, servers: apps.map(app => ({ name: app })), flows: [] });
     if (!flow) throw new Error(`Agent "${name}": ${JSON.stringify(issues)}`);
-    const agent = Object.assign(flow, { id, name, description, favorite });
+    const steps = flow.nodes.filter(({ type }) => type !== 'mcp');
+    const idOf = (key: string) => steps[spec.nodes.findIndex(node => node.key === key)].id;
+    const said = ways.reduce((agent, { from, to, when }) => withWordsOfWay(agent, idOf(from), idOf(to), when), flow);
+    const agent = { ...said, id, name, description, favorite };
     mustWork(`Agent "${name}"`, await flowService.saveFlow(agent));
     agents.set(id, agent);
   }
@@ -82,14 +112,23 @@ async function seedPlanner(today: number): Promise<void> {
   await saveFinishedWork(getCurrentWorkspace(), id, works.map(({ asked, answer, hoursAgo }) => ({ asked, answer, at: today - hoursAgo * HOUR, isTask: true })));
 }
 
+/** When it ran before today, the newest first. */
+function ranAt({ trigger, runs, hoursBetween = 24 }: Automation, today: number): number[] {
+  if (trigger.type !== 'schedule') return runs.map((_run, index) => today - 2 * HOUR - index * hoursBetween * HOUR);
+  const starts = nextStarts(trigger, 100, new Date(today - 60 * DAY)).map(start => start.getTime()).filter(start => start < today);
+  return starts.slice(-runs.length).reverse();
+}
+
 async function seedAutomations(today: number): Promise<void> {
   const scheduler = getSchedulerService();
   await scheduler.setPaused(true);
-  for (const { name, agent, prompt, trigger, runs, hoursBetween } of AUTOMATIONS) {
+  for (const automation of AUTOMATIONS) {
+    const { name, agent, prompt, trigger, runs } = automation;
+    const starts = ranAt(automation, today);
     const { execution, error } = await scheduler.create({ name, enabled: true, flowId: agent, prompt, trigger, saveConversations: true });
     if (!execution) throw new Error(`Automation "${name}": ${error}`);
     for (const [index, outputText] of [...runs.entries()].reverse()) {
-      const firedAt = today - 2 * HOUR - index * hoursBetween * HOUR;
+      const firedAt = starts[index];
       await appendRunRecord(execution.id, {
         runId: crypto.randomUUID(), executionGenerationId: execution.generationId, conversationId: crypto.randomUUID(), firedAt: new Date(firedAt).toISOString(),
         finishedAt: new Date(firedAt + 40_000).toISOString(), triggerSummary: trigger.type, cause: { kind: trigger.type === 'webhook' ? 'webhook' : 'schedule' },
@@ -125,8 +164,8 @@ async function seedChats(request: DocumentationRequest, today: number, agents: M
   for (const { key, title, agent, hoursAgo, lines, asks } of CHATS) {
     const seeder = new ChatSeeder({ size: SIZES.little, seed: request.seed, today, agents: [agents.get(agent)!], projects: [], automations: [] });
     chats[key] = await seeder.chat(key, title, today - hoursAgo * HOUR, lines.length, (state, dice): Partial<SharedState> => {
-      const messages = messagesOf(lines, state.updatedAt, dice, state.currentNodeId);
-      return asks ? waitsForAnswerTo(() => asks)({ ...state, messages }, dice) : { messages };
+      const talk = { messages: messagesOf(lines, state.updatedAt, dice, state.currentNodeId), requireApproval: 'matters' as const };
+      return asks ? { ...talk, ...waitsForAnswerTo(() => asks)({ ...state, ...talk }, dice) } : talk;
     });
   }
   return chats;
@@ -167,6 +206,7 @@ export async function seed(request: DocumentationRequest, log: (line: string) =>
     return made;
   };
 
+  await step('Settings', seedSettings);
   const models = await step('AI models', () => seedAis(request.standIns));
   const apps = await step('Connected apps', () => seedLearnApp(request.standIns));
   const agents = await step('Agents', () => seedAgents(models, apps));

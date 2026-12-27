@@ -112,7 +112,7 @@ export const waitsForAnswerTo = (words: (dice: Dice) => { title: string; prompt:
   const call: ToolCalls[number] = { id: `call_${uuid(dice).replaceAll('-', '')}`, type: 'function', function: { name: 'human_step', arguments: '{}' } };
   const task: NonNullable<SharedState['humanTask']> = {
     requestId: uuid(dice), toolCallId: call.id, nodeId: state.currentNodeId ?? 'process', mode: 'approval', ...words(dice), format: 'text', outputVariable: 'answer', onReject: 'stop', onTimeout: 'stop', digest: '',
-    createdAt: new Date(state.updatedAt).toISOString(), expiresAt: new Date(state.updatedAt + 400 * DAY).toISOString(),
+    createdAt: new Date(state.updatedAt).toISOString(),
   };
   return {
     status: 'awaiting_tool_approval', pendingToolCalls: [call], recovery: recoveryOf(state, 'paused'),

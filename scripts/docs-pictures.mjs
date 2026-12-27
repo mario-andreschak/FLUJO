@@ -19,7 +19,7 @@ export const PICTURES = Object.freeze([
   { name: 'automations', route: '/automation/triggers', shows: 'Monday website check' },
   { name: 'settings', route: '/settings', shows: 'Settings' },
   { name: 'usage', route: '/statistics', shows: 'Usage' },
-  { name: 'other-programs', route: '/docs', shows: 'Addresses for other programs' },
+  { name: 'other-programs', route: '/docs/api', shows: 'Addresses for other programs' },
 ]);
 
 export const pictureArguments = (picture, output = OUTPUT) => [

@@ -652,11 +652,9 @@ section { padding: 90px 0; }
 }
 .tab-row {
   display: flex;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.tab-row::-webkit-scrollbar { display: none; }
 .tab-btn {
   flex: 1;
   padding: 14px 18px;
@@ -702,6 +700,7 @@ section { padding: 90px 0; }
 }
 .integrate-card h3 { font-size: 1.05rem; margin-bottom: 8px; }
 .integrate-card p { font-size: 0.88rem; color: var(--text-dim); margin-bottom: 16px; }
+.integrate-card .codebox code { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 780px) { .integrate-grid { grid-template-columns: 1fr; } }
 
 /* ---------- lightbox ---------- */
