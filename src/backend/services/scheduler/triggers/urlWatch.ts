@@ -7,7 +7,7 @@ import {
 } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
 import { ArmedTrigger } from './types';
-import { commitPendingAfterOutcome, hashResult } from './pollEvaluators';
+import { commitPendingAfterOutcome, hashResult, waitForNextTry } from './pollEvaluators';
 
 const log = createLogger('backend/services/scheduler/triggers/urlWatch');
 
@@ -89,6 +89,11 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
       }
       if (state.lastHash === hash) {
         deps.onSuccess?.();
+        return;
+      }
+      const wait = waitForNextTry(state, { lastHash: hash });
+      if (wait) {
+        onError(wait.message, wait.reason);
         return;
       }
       // Content changed → fire, but advance the baseline only once the run

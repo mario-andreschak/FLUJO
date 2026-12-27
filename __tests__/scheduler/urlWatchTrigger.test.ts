@@ -148,18 +148,18 @@ describe('armUrlWatch', () => {
     const primedHash = getState().lastHash;
 
     fetchImpl.mockImplementation(async () => htmlResponse('v2'));
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 10; i++) {
       jest.advanceTimersByTime(1100);
       await flush();
     }
-    expect(deps.onFire).toHaveBeenCalledTimes(4);
+    expect(deps.onFire).toHaveBeenCalledTimes(3);
     expect(getState().lastHash).toBe(primedHash);
-    expect(getState().pendingFailures).toBe(4);
+    expect(deps.onError).toHaveBeenLastCalledWith(expect.stringContaining('failed 3 times'), { kind: 'keeps-failing', tries: 3 });
 
     (deps.onFire as jest.Mock).mockResolvedValue({ status: 'completed' });
-    jest.advanceTimersByTime(1100);
+    jest.advanceTimersByTime(5 * 60_000);
     await flush();
-    expect(deps.onFire).toHaveBeenCalledTimes(5);
+    expect(deps.onFire).toHaveBeenCalledTimes(4);
     expect(getState().lastHash).not.toBe(primedHash);
     expect(getState().pendingFailures).toBe(0);
     trigger.dispose();

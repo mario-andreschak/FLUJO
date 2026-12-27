@@ -10,6 +10,13 @@ import { AutomationReason, PlannedExecutionState, RunCause, RunRecordStatus } fr
 
 /** Cap how many new items are handed to the flow in one fire. */
 const MAX_NEW_ITEMS = 50;
+/** An entry that left the feed stays known: it may move back into a "newest 20" view, or the feed was empty once. */
+const MIN_REMEMBERED_DEPARTED_IDS = 10_000;
+const DEPARTED_IDS_PER_ACTIVE_ID = 4;
+/** A change whose run keeps failing is tried at the next checks first, then with growing pauses: every run may cost money. */
+const TRIES_AT_EVERY_CHECK = 3;
+const FIRST_RETRY_PAUSE_MS = 5 * 60_000;
+const LONGEST_RETRY_PAUSE_MS = 6 * 60 * 60_000;
 /** Cap the serialized result embedded into a fire's context. */
 const MAX_CONTEXT_CHARS = 8192;
 
@@ -72,7 +79,8 @@ export function hashResult(value: unknown): string {
  *   - skipped    → overlap (the run was never attempted): change nothing, so
  *                  the next poll re-fires the still-unprocessed change.
  *   - error/etc. → leave the baseline unadvanced and bump the failure counter
- *                  so the change is retried until it succeeds.
+ *                  so the change is retried until it succeeds, after a while
+ *                  with growing pauses.
  */
 export async function commitPendingAfterOutcome(params: {
   status: RunRecordStatus;
@@ -84,13 +92,37 @@ export async function commitPendingAfterOutcome(params: {
 }): Promise<void> {
   const { status, pendingState, priorFailures, saveState } = params;
   if (status === 'completed' || params.conditionRejected === true) {
-    await saveState({ ...pendingState, ...(priorFailures > 0 ? { pendingFailures: 0 } : {}) });
+    const settled = { pendingFailures: 0, pendingChange: undefined, pendingRetryAt: undefined };
+    await saveState({ ...pendingState, ...(priorFailures > 0 ? settled : {}) });
     return;
   }
   if (status === 'skipped') {
     return;
   }
-  await saveState({ pendingFailures: priorFailures + 1 });
+  const pendingFailures = priorFailures + 1;
+  await saveState({
+    pendingFailures,
+    pendingChange: hashResult(pendingState),
+    pendingRetryAt: new Date(Date.now() + retryPauseMs(pendingFailures)).toISOString(),
+  });
+}
+
+function retryPauseMs(failures: number): number {
+  if (failures < TRIES_AT_EVERY_CHECK) return 0;
+  return Math.min(FIRST_RETRY_PAUSE_MS * 2 ** (failures - TRIES_AT_EVERY_CHECK), LONGEST_RETRY_PAUSE_MS);
+}
+
+/** Says how often this change has failed while its next try still waits; null when it may run now. */
+export function waitForNextTry(
+  state: PlannedExecutionState,
+  pendingState: Partial<PlannedExecutionState>,
+): { message: string; reason: AutomationReason } | null {
+  const { pendingChange, pendingRetryAt, pendingFailures = 0 } = state;
+  if (!pendingRetryAt || Date.parse(pendingRetryAt) <= Date.now() || pendingChange !== hashResult(pendingState)) return null;
+  return {
+    message: `The run for this change failed ${pendingFailures} times. Next try at ${pendingRetryAt}`,
+    reason: { kind: 'keeps-failing', tries: pendingFailures },
+  };
 }
 
 /** Resolve a dot path ('a.b.0.c'; '' = the value itself) into a value. */
@@ -194,16 +226,17 @@ export function evaluateNewItems(
     return { fire: false, newState: { seenIds: mergeSeenIds(undefined, allIds) } };
   }
 
-  const activeIds = new Set(allIds);
-  const activeSeen = seen.filter(id => activeIds.has(id));
-  const knownIds = new Set(activeSeen);
+  const knownIds = new Set(seen);
   const fresh = withIds.filter(({ id }) => !knownIds.has(id));
   if (fresh.length === 0) {
-    return {
-      fire: false,
-      newState: activeSeen.length === seen.length ? {} : { seenIds: activeSeen },
-    };
+    return { fire: false, newState: {} };
   }
+  const activeIds = new Set(allIds);
+  const departedLimit = Math.max(MIN_REMEMBERED_DEPARTED_IDS, allIds.length * DEPARTED_IDS_PER_ACTIVE_ID);
+  const remembered = [
+    ...seen.filter(id => !activeIds.has(id)).slice(-departedLimit),
+    ...seen.filter(id => activeIds.has(id)),
+  ];
   // Deliver at most MAX_NEW_ITEMS per fire; the rest of the backlog stays unseen
   // and is drained by subsequent polls (issue #140 — no silent overflow drop).
   const delivered = fresh.slice(0, MAX_NEW_ITEMS);
@@ -220,6 +253,6 @@ export function evaluateNewItems(
     // Commit ONLY the delivered ids so overflow items (>50) stay unseen and the
     // next poll re-fires to drain them, 50 at a time (issue #140).
     newState: {},
-    pendingState: { seenIds: mergeSeenIds(activeSeen, delivered.map(({ id }) => id)) },
+    pendingState: { seenIds: mergeSeenIds(remembered, delivered.map(({ id }) => id)) },
   };
 }

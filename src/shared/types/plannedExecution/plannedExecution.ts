@@ -568,7 +568,7 @@ export type AutomationReason =
   | { kind: 'app-refused'; app: string }
   | { kind: 'events-lost' }
   | { kind: 'reconnecting' }
-  | { kind: 'gave-up'; tries: number }
+  | { kind: 'keeps-failing'; tries: number }
   | { kind: 'not-saved' }
   /** One start failed for a reason outside the automation, such as a full disk. Later ones come as before. */
   | { kind: 'goes-on' }
@@ -692,10 +692,13 @@ export interface PlannedExecutionState {
    * change (on-change / new-items / url-watch) fired a run that did NOT
    * complete (crashed/errored). The baseline (lastHash/seenIds) is only
    * advanced once a fired run completes, so the change is retried; this
-   * counter identifies each retry. Reset to 0 on the first successful delivery. Overlap
-   * skips do NOT count (the run was never attempted).
+   * counter decides how long the next try waits. Reset to 0 on the first successful
+   * delivery. Overlap skips do NOT count (the run was never attempted).
    */
   pendingFailures?: number;
+  /** Which change those failures belong to, and when it is tried again. Another change does not wait. */
+  pendingChange?: string;
+  pendingRetryAt?: string;
 }
 
 /** What a trigger hands to the scheduler when it fires. */

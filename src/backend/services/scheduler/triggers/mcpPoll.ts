@@ -15,6 +15,7 @@ import {
   evaluateOnChange,
   hashResult,
   PollEvaluation,
+  waitForNextTry,
 } from './pollEvaluators';
 
 const log = createLogger('backend/services/scheduler/triggers/mcpPoll');
@@ -119,8 +120,11 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
       if (Object.keys(evaluation.newState).length > 0) {
         await deps.saveState(evaluation.newState);
       }
+      const wait = evaluation.pendingState && waitForNextTry(state, evaluation.pendingState);
       if (evaluation.error) {
         onError(evaluation.error, evaluation.reason);
+      } else if (wait) {
+        onError(wait.message, wait.reason);
       } else if (!evaluation.fire) {
         deps.onSuccess?.();
       } else {

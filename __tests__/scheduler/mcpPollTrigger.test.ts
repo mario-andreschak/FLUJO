@@ -76,9 +76,9 @@ describe('evaluateNewItems', () => {
     expect(withNew.summary).toBe('2 new items');
     expect((withNew.context as { newItems: Array<{ id: number }> }).newItems.map(i => i.id)).toEqual([3, 4]);
     // The merged ids are held PENDING (committed only after a successful run,
-    // #75); ids that left the active feed are compacted at the same commit.
+    // #75); old ids stay remembered so a rotating feed can't re-trigger item 1.
     expect(withNew.newState.seenIds).toBeUndefined();
-    expect(withNew.pendingState?.seenIds).toEqual(['2', '3', '4']);
+    expect(withNew.pendingState?.seenIds).toEqual(['1', '2', '3', '4']);
   });
 
   it('dedups across restarts via the persisted seen-set', () => {
@@ -114,20 +114,40 @@ describe('evaluateNewItems', () => {
     }
   });
 
-  it('compacts high-churn history to the complete active feed', () => {
+  it('does not take an old entry for new when it moves back into a "newest entries" view', () => {
+    const newest = (last: number) => feed(Array.from({ length: 20 }, (_, index) => last - index));
+    const primed = evaluateNewItems(newest(20), 'items', 'id', {});
+    const added = evaluateNewItems(newest(21), 'items', 'id', { seenIds: primed.newState.seenIds });
+    expect((added.context as { newItems: Array<{ id: number }> }).newItems.map(({ id }) => id)).toEqual([21]);
+
+    expect(evaluateNewItems(newest(20), 'items', 'id', { seenIds: added.pendingState?.seenIds }).fire).toBe(false);
+  });
+
+  it('knows its entries again after a feed answered with an empty list', () => {
+    const state: PlannedExecutionState = {
+      seenIds: evaluateNewItems(feed([1, 2, 3]), 'items', 'id', {}).newState.seenIds,
+    };
+    const empty = evaluateNewItems(feed([]), 'items', 'id', state);
+    expect(empty.fire).toBe(false);
+
+    expect(evaluateNewItems(feed([1, 2, 3]), 'items', 'id', { ...state, ...empty.newState }).fire).toBe(false);
+  });
+
+  it('keeps every active id and a bounded history of a feed that changes all the time', () => {
     const size = 1_200;
     let state: PlannedExecutionState = {
       seenIds: evaluateNewItems(feed(Array.from({ length: size }, (_, index) => index)), 'items', 'id', {})
         .newState.seenIds,
     };
 
-    for (let generation = 1; generation <= 2_000; generation += 1) {
-      const current = Array.from({ length: size }, (_, index) => generation + index);
+    for (let generation = 1; generation <= 300; generation += 1) {
+      const current = Array.from({ length: size }, (_, index) => generation * 50 + index);
       const result = evaluateNewItems(feed(current), 'items', 'id', state);
       expect(result.fire).toBe(true);
       state = { seenIds: result.pendingState?.seenIds };
-      expect(state.seenIds).toHaveLength(size);
+      expect(evaluateNewItems(feed(current), 'items', 'id', state).fire).toBe(false);
     }
+    expect(state.seenIds).toHaveLength(10_000 + size);
   });
 
   it('delivers all fresh items and commits them all when ≤ 50 (no overflow)', () => {
@@ -138,10 +158,11 @@ describe('evaluateNewItems', () => {
     const ctx = result.context as { newItems: unknown[]; omitted?: number };
     expect(ctx.newItems).toHaveLength(30);
     expect(ctx.omitted).toBeUndefined();
-    // All 30 delivered ids are committed; the inactive seed is compacted.
-    expect(result.pendingState?.seenIds).toEqual(
-      Array.from({ length: 30 }, (_, i) => String(i)),
-    );
+    // All 30 delivered ids are committed alongside the prior seed.
+    expect(result.pendingState?.seenIds).toEqual([
+      'seed',
+      ...Array.from({ length: 30 }, (_, i) => String(i)),
+    ]);
   });
 
   it('caps a burst at 50 and commits ONLY the delivered ids (overflow stays unseen, #140)', () => {
@@ -154,10 +175,11 @@ describe('evaluateNewItems', () => {
     // Only 50 delivered, 70 reported as omitted (drained later, not dropped).
     expect(ctx.newItems).toHaveLength(50);
     expect(ctx.omitted).toBe(70);
-    // Seen-set gains ONLY the 50 delivered active ids (0..49).
-    expect(result.pendingState?.seenIds).toEqual(
-      Array.from({ length: 50 }, (_, i) => String(i)),
-    );
+    // Seen-set gains ONLY the 50 delivered ids (0..49) on top of the prior seed.
+    expect(result.pendingState?.seenIds).toEqual([
+      'seed',
+      ...Array.from({ length: 50 }, (_, i) => String(i)),
+    ]);
     // An overflow id (e.g. 80) is NOT marked seen — so it can still be delivered.
     expect(result.pendingState?.seenIds).not.toContain('80');
   });
@@ -430,20 +452,49 @@ describe('armMcpPoll', () => {
     await flush(); // prime on { v: 1 }
 
     (deps.callTool as jest.Mock).mockResolvedValue({ success: true, data: { v: 2 } });
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 10; i++) {
       jest.advanceTimersByTime(TICK_MS);
       await flush();
     }
-    expect(deps.onFire).toHaveBeenCalledTimes(4);
+    expect(deps.onFire).toHaveBeenCalledTimes(3);
     expect(getState().lastHash).toBe(hashResult({ v: 1 }));
-    expect(getState().pendingFailures).toBe(4);
+    expect(deps.onError).toHaveBeenLastCalledWith(expect.stringContaining('failed 3 times'), { kind: 'keeps-failing', tries: 3 });
+
+    jest.advanceTimersByTime(5 * 60_000);
+    await flush();
+    expect(deps.onFire).toHaveBeenCalledTimes(4);
+    jest.advanceTimersByTime(9 * 60_000);
+    await flush();
+    expect(deps.onFire).toHaveBeenCalledTimes(4);
 
     (deps.onFire as jest.Mock).mockResolvedValue({ status: 'completed' });
-    jest.advanceTimersByTime(TICK_MS);
+    jest.advanceTimersByTime(2 * 60_000);
     await flush();
     expect(deps.onFire).toHaveBeenCalledTimes(5);
     expect(getState().lastHash).toBe(hashResult({ v: 2 }));
     expect(getState().pendingFailures).toBe(0);
+    expect(getState().pendingRetryAt).toBeUndefined();
+    trigger.dispose();
+  });
+
+  it('tries another change at once while an earlier one waits', async () => {
+    const { deps, getState } = makeDeps();
+    (deps.onFire as jest.Mock).mockResolvedValue({ status: 'error' });
+    const trigger = armMcpPoll(config(), deps);
+    await flush();
+    (deps.callTool as jest.Mock).mockResolvedValue({ success: true, data: { v: 2 } });
+    for (let i = 0; i < 5; i++) {
+      jest.advanceTimersByTime(TICK_MS);
+      await flush();
+    }
+    expect(deps.onFire).toHaveBeenCalledTimes(3);
+
+    (deps.onFire as jest.Mock).mockResolvedValue({ status: 'completed' });
+    (deps.callTool as jest.Mock).mockResolvedValue({ success: true, data: { v: 3 } });
+    jest.advanceTimersByTime(TICK_MS);
+    await flush();
+    expect(deps.onFire).toHaveBeenCalledTimes(4);
+    expect(getState().lastHash).toBe(hashResult({ v: 3 }));
     trigger.dispose();
   });
 
