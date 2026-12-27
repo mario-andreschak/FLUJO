@@ -17,7 +17,9 @@ import { BundledFlujoWorkloadError } from '@/backend/services/security/bundledFl
 import type { HelpersChange, PutBack, Replaced } from '@/backend/services/missing/replaced';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { deletedSummary } from '@/backend/services/trash/deletedSummary';
+import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import type { Flow } from '@/shared/types/flow';
+import { StorageKey } from '@/shared/types/storage';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { planAnswersEvery } from '@/shared/types/deletePlan';
 import {
@@ -36,6 +38,7 @@ import {
 import type { Persona } from '@/shared/types/enduringAgent';
 import { subflowStepTargets } from '@/utils/shared/whereUsed';
 import { createLogger } from '@/utils/logger';
+import { saveItem } from '@/utils/storage/backend';
 import { SharedFreshChecks } from '@/utils/sharedFreshCheck';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { refusal, refusalOf, type Refusal } from '@/shared/refusal';
@@ -415,6 +418,10 @@ async function moveFlowToTrash(
     return { status: 'refused', ...refusalOf(error, 'Failed to delete flow.') };
   }
   if (!moved) return { status: 'not-found' };
+  if (flowId === DEFAULT_FLUJO_AGENT_ID) {
+    await saveItem(StorageKey.BUILT_IN_AGENT_DELETED, true)
+      .catch((error: unknown) => log.warn('The next start may make the built-in agent anew', error));
+  }
   await recordChange(editor, { kind: 'flow', itemId: flowId, action: 'deleted', before: moved.flow, after: null });
   return { status: 'deleted', deleted: { ...deleted, trashId: moved.trashId } };
 }
