@@ -10,6 +10,9 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { GET as contentOf } from '@/app/v1/chat/conversations/[conversationId]/files/content/route';
 import { GET, POST } from '@/app/v1/chat/conversations/[conversationId]/files/route';
+import { GET as LOOK_BACK, POST as GO_BACK } from '@/app/v1/chat/conversations/[conversationId]/revert/route';
+import { flushConversationLog } from '@/backend/execution/flow/conversationLog';
+import { copyConversation } from '@/backend/execution/flow/copyConversation';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import type { FileChanges } from '@/shared/types/earlierFiles';
@@ -70,4 +73,32 @@ it('brings back all of a call without naming its files', async () => {
   expect(answer.status).toBe(200);
   expect(await chat.read('Alt.txt')).toBeUndefined();
   expect(await chat.read('Notiz.txt')).toBe('neu ü\n');
+});
+
+it('takes back what every version of a chat did after the message it goes back to, and does all of it again', async () => {
+  const first = await chatInFolder('files-versions');
+  const corrected = 'files-versions-corrected';
+  await first.write('Liste.txt', 'Äpfel');
+  await first.calls('filesystem', 'write_file', { path: 'Liste.txt', content: 'Äpfel, Birnen', overwrite: true });
+  await flushConversationLog(first.id);
+  const [question, answer] = shownMessages(first.state);
+  await copyConversation(first.state, [question], { id: corrected, corrects: answer.id });
+  await loadConversationState(corrected);
+  await first.calls('filesystem', 'write_file', { path: 'Neu.txt', content: 'neu' }, corrected);
+
+  const send = (body: unknown) => GO_BACK(asks('', { method: 'POST', body: JSON.stringify(body) }), of(corrected));
+  const isTakenBack = async () => shownMessages((await loadConversationState(first.id))!).flatMap(({ changedFiles }) => changedFiles ?? []).map(({ back }) => back !== undefined);
+  const both = ['Liste.txt', 'Neu.txt'];
+  const listed = await (await GET(asks(), of(corrected))).json() as FileChanges;
+  expect(listed.files.map(({ shown }) => shown).sort()).toEqual(both);
+  const { previewId, files } = await (await LOOK_BACK(asks(`?messageId=${question.id}`), of(corrected))).json();
+  expect(files.map(({ shown }: { shown: string }) => shown).sort()).toEqual(both);
+
+  const { operationId } = await (await send({ messageId: question.id, previewId, mode: 'chat-and-files' })).json();
+  expect([await first.read('Liste.txt'), await first.read('Neu.txt')]).toEqual(['Äpfel', undefined]);
+  expect(await isTakenBack()).toEqual([true]);
+  expect((await send({ action: 'undo', operationId })).status).toBe(200);
+  expect([await first.read('Liste.txt'), await first.read('Neu.txt')]).toEqual(['Äpfel, Birnen', 'neu']);
+  expect(await isTakenBack()).toEqual([false]);
+  await fs.rm(path.dirname(first.folder), { recursive: true, force: true });
 });
