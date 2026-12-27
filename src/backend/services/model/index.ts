@@ -354,7 +354,7 @@ class ModelService {
     const models = await this.loadModels();
     const chosen = models.find(model => model.id === id);
     if (!chosen?.ApiKey) return [];
-    const readable = async ({ ApiKey }: Model) => await resolveAndDecryptApiKey(ApiKey) ?? ApiKey;
+    const readable = async ({ ApiKey }: Model) => await resolveAndDecryptApiKey(ApiKey, 'compared-here') ?? ApiKey;
     const key = await readable(chosen);
     const same = await Promise.all(models.map(async model =>
       model !== chosen && model.provider === chosen.provider && !isOwnerCredentialBoundModel(model) && Boolean(model.ApiKey) && await readable(model) === key));
@@ -853,14 +853,14 @@ class ModelService {
 
   /** Remembers the answer only for the key that is saved, not for one that was just tried. */
   private async noteKeyAnswerOf({ id, ApiKey }: Model, key: string, answer: KeyAnswer): Promise<void> {
-    const [tried, saved] = await Promise.all([key, await resolveAndDecryptApiKey(ApiKey)].map(credentialFingerprint));
+    const [tried, saved] = await Promise.all([key, await resolveAndDecryptApiKey(ApiKey, 'compared-here')].map(credentialFingerprint));
     if (tried && tried === saved) await noteKeyAnswer(id, tried, answer);
   }
 
   /** What the service of an AI says about its saved key. */
   async checkSavedKey(modelId: string, signal?: AbortSignal): Promise<KeyAnswer> {
     const model = (await this.loadModels()).find(({ id }) => id === modelId);
-    const key = model?.ApiKey && !isOwnerCredentialBoundModel(model) ? await resolveAndDecryptApiKey(model.ApiKey) : null;
+    const key = model?.ApiKey && !isOwnerCredentialBoundModel(model) ? await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model)) : null;
     if (!model || !key) return 'unknown';
     const answer = await checkKeyOf(model, key, signal);
     await this.noteKeyAnswerOf(model, key, answer);

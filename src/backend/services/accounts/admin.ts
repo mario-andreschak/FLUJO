@@ -8,7 +8,6 @@ import { signInNameFrom } from '@/shared/types/accountRules';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import type { OwnerPolicy } from '@/backend/services/security/ownerCredentials';
-import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import { mayManageAccounts, mayTransferWorkspace } from './access';
 import { hashPassword, passwordProblem } from './passwords';
 import { didPeopleSignInBefore } from './earlierSignIn';

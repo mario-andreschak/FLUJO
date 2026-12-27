@@ -12,6 +12,7 @@ import { NAMELESS_WEBSITE, PROGRAM_PAGE, type WebsitesAnswer } from '@/shared/ty
 
 const ADDRESS = '/api/websites';
 const TOPICS: readonly ChangeTopic[] = ['websites'];
+const USUALLY: WebsitesAnswer = { allowed: [], turnedAway: [], needsKey: false };
 
 /** Other websites that may use the agents and AIs, and the last ones that were turned away. */
 export default function WebsitesSettings() {
@@ -29,7 +30,7 @@ export default function WebsitesSettings() {
     change(request(`${ADDRESS}?${new URLSearchParams({ website })}`, 'DELETE'), t('websites.nowTakenBack', { website: nameOf(website) }));
 
   return (
-    <WhenRead from={reading}>
+    <WhenRead from={reading} usually={USUALLY}>
       {({ allowed, turnedAway, needsKey }) => needsKey ? <Typography>{t('websites.needsKey')}</Typography> : (
         <>
           <Typography component="h3" sx={{ fontWeight: 570 }}>{t('websites.turnedAway')}</Typography>

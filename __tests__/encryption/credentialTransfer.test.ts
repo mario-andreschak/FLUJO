@@ -140,7 +140,7 @@ test('never overwrites an existing or case-equivalent recipient workspace', asyn
 test('a deleted workspace of the same name is in nobody\'s way and stays as it is', async () => {
   await fs.mkdir(getWorkspaceDir('recipient'));
   await markWorkspaceDeleted('recipient');
-  const name = await restoreCredentialTransfer(await exported(), recipientPassword, 'recipient', localPassword);
+  const { workspace: name } = await restoreCredentialTransfer(await exported(), recipientPassword, 'recipient', localPassword);
   expect(name).not.toBe('recipient');
   expect((await listWorkspaces()).find(workspace => workspace.name === name)).toMatchObject({ title: 'recipient' });
   expect(await fs.readdir(getWorkspaceDir('recipient'))).toEqual(['.deleted']);

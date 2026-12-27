@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getExposureMode } from '@/utils/http/exposureMode';
-import { isRequestHostAllowed, otherWebsiteOf } from '@/utils/http/localRequest';
+import { isLocalRequest, isRequestHostAllowed, otherWebsiteOf } from '@/utils/http/localRequest';
 import { isAiOrAgentPath, isPublicApiPath } from '@/utils/http/publicApiAllowlist';
 import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotControlAuth';
 import { answerBrowserQuestion, letIn, turnAwayWebsite } from '@/backend/services/websites/door';
