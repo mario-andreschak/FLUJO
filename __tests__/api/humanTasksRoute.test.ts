@@ -63,6 +63,19 @@ function reviewFlow(id: string): Flow {
   } as unknown as Flow;
 }
 
+function manyReviewFlow(id: string): Flow {
+  const reviews = Array.from({ length: 21 }, (_item, index) => node(`review-${index}`, 'human', {
+    mode: 'approval', title: `Check ${index + 1}`, prompt: `Approve item ${index + 1}.`,
+  }));
+  const nodes = [node('start', 'start'), ...reviews, node('end', 'finish')];
+  return {
+    id, name: id, nodes,
+    edges: nodes.slice(0, -1).map((current, index) => ({
+      id: `edge-${index}`, source: current.id, target: nodes[index + 1].id, data: { edgeType: 'standard' },
+    })),
+  } as unknown as Flow;
+}
+
 const params = (requestId: string) => ({ params: Promise.resolve({ requestId }) });
 const post = (requestId: string, body: unknown) => answer(new Request(`http://localhost/api/human-tasks/${requestId}`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -148,6 +161,40 @@ describe('/api/human-tasks', () => {
     expect((await post(view.requestId, { action: 'decline' })).status).toBe(409);
     const after = await (await open(view.requestId)).json();
     expect(after).toMatchObject({ status: 'applied', receipt: { decisionId: body.receipt.decisionId, outcome: 'submitted' } });
+  });
+
+  it('returns the original receipt when the oldest of more than 20 answers is retried', async () => {
+    const conversationId = 'many-answers';
+    const started = await runFlow({
+      conversationId, flowDefinition: manyReviewFlow(conversationId), prompt: 'Go.',
+      source: 'api', mode: 'conversation', flujo: true, userTurn: true,
+    });
+    let view = parseHumanTaskCall(started.pendingToolCalls![0])!;
+    const first = view;
+    let firstDecisionId = '';
+    for (let index = 0; index < 21; index += 1) {
+      await waitUntil(async () => (await getHumanTaskEntry(view.requestId))?.status === 'waiting', {
+        waitingFor: `Human step ${index + 1} to be saved`,
+      });
+      const response = await post(view.requestId, {
+        action: 'approve', digest: view.digest, idempotencyKey: `tap-${index}`, conversationId,
+      });
+      const body = await response.json();
+      expect([200, 202]).toContain(response.status);
+      if (index === 0) firstDecisionId = body.receipt.decisionId;
+      if (index < 20) {
+        await waitUntil(() => {
+          const next = FlowExecutor.conversationStates.get(conversationId)?.humanTask;
+          return next?.requestId !== view.requestId ? next : undefined;
+        }, { waitingFor: `Human step ${index + 2}` });
+        view = FlowExecutor.conversationStates.get(conversationId)!.humanTask!;
+      }
+    }
+    expect(await runEnded(conversationId)).toBe('completed');
+
+    const repeated = await post(first.requestId, { action: 'approve', digest: first.digest, idempotencyKey: 'tap-0' });
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toMatchObject({ status: 'applied', repeat: true, receipt: { decisionId: firstDecisionId } });
   });
 
   it('refuses an answer without the digest, and a wrong one, and keeps waiting', async () => {

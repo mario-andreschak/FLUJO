@@ -21,7 +21,7 @@ import type { HumanTaskDecision, SharedState } from '@/backend/execution/flow/ty
 import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { isAcceptingOutcome, type HumanAnswer } from '@/utils/shared/humanStep';
 import { continueHumanTask, type HumanTaskContinuation } from './continueHumanTask';
-import { getHumanTaskEntry, syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
+import { getHumanTaskEntry, syncHumanTaskEntry, updateHumanTaskEntry, type HumanTaskIndexEntry } from './humanTaskIndex';
 import { refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/humanTasks/answerHumanTask');
@@ -83,8 +83,16 @@ export async function findHumanTaskOwner(requestId: string, hint?: string): Prom
   return conversationId;
 }
 
-function appliedRepeat(state: SharedState, conversationId: string, input: HumanTaskAnswerInput): HumanTaskAnswerResult | undefined {
-  const applied = state.humanTaskLog?.find((record) => record.requestId === input.requestId);
+function appliedRepeat(
+  state: SharedState,
+  conversationId: string,
+  input: HumanTaskAnswerInput,
+  indexed?: HumanTaskIndexEntry | null,
+): HumanTaskAnswerResult | undefined {
+  const logged = state.humanTaskLog?.find((record) => record.requestId === input.requestId);
+  const applied = logged ?? (indexed?.status === 'applied' && indexed.outcome && indexed.decisionId && indexed.decidedAt
+    ? { outcome: indexed.outcome, decisionId: indexed.decisionId, decidedAt: indexed.decidedAt }
+    : undefined);
   if (!applied) return undefined;
   const receipt = receiptOf(input, applied);
   // The step already used its answer. A client that lost the reply gets the receipt
@@ -104,7 +112,11 @@ function guard(state: SharedState, input: HumanTaskAnswerInput): HumanTaskAnswer
 }
 
 /** A Persona's step: checked, then recorded and used by its dispatcher with fresh authority. */
-async function answerThroughDispatcher(conversationId: string, input: HumanTaskAnswerInput): Promise<HumanTaskAnswerResult> {
+async function answerThroughDispatcher(
+  conversationId: string,
+  input: HumanTaskAnswerInput,
+  indexed: HumanTaskIndexEntry | null,
+): Promise<HumanTaskAnswerResult> {
   let continued: HumanTaskContinuation;
   try {
     continued = await continueHumanTask(conversationId, {
@@ -124,7 +136,7 @@ async function answerThroughDispatcher(conversationId: string, input: HumanTaskA
   if (continued.status === 'blocked') return { kind: 'refused', status: 409, error: continued.reason };
   const state = await loadConversationState(conversationId).catch(() => undefined);
   if (continued.status === 'idle' || continued.status === 'busy') {
-    return (state && appliedRepeat(state, conversationId, input)) ?? notWaiting(input.requestId);
+    return (state && appliedRepeat(state, conversationId, input, indexed)) ?? notWaiting(input.requestId);
   }
   if (!continued.receipt) return { kind: 'refused', status: 409, error: 'The Persona did not take the answer. Try again.' };
   return {
@@ -141,13 +153,14 @@ async function answerThroughDispatcher(conversationId: string, input: HumanTaskA
 export async function answerHumanTask(input: HumanTaskAnswerInput): Promise<HumanTaskAnswerResult> {
   const conversationId = await findHumanTaskOwner(input.requestId, input.conversationId);
   if (!conversationId) return { kind: 'refused', status: 404, error: `No Human step "${input.requestId}".` };
+  const indexed = await getHumanTaskEntry(input.requestId);
   const preview = await loadConversationState(conversationId);
   if (!preview) {
     return input.fromThisComputer ? notWaiting(input.requestId) : notLocal();
   }
   const refusedEarly = guard(preview, input);
   if (refusedEarly) return refusedEarly;
-  if (isAnsweredByPersona(preview)) return answerThroughDispatcher(conversationId, input);
+  if (isAnsweredByPersona(preview)) return answerThroughDispatcher(conversationId, input, indexed);
 
   return withConversationExecutionLock(conversationId, async (): Promise<HumanTaskAnswerResult> => {
     const state = await loadConversationState(conversationId);
@@ -158,7 +171,7 @@ export async function answerHumanTask(input: HumanTaskAnswerInput): Promise<Huma
       requestId: input.requestId, accept: input.accept, answer: input.answer, channel: input.channel, answeredOn: linkedMachineAtWork(),
     });
     if (result.kind === 'refused') {
-      if (result.status === 404) return appliedRepeat(state, conversationId, input) ?? notWaiting(input.requestId);
+      if (result.status === 404) return appliedRepeat(state, conversationId, input, indexed) ?? notWaiting(input.requestId);
       return result;
     }
     if (result.kind === 'recorded') {
