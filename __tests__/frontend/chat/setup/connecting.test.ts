@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { createConnecting, signingInAgain } from '@/frontend/chat/setup/connecting';
 import { modelService } from '@/frontend/services/model';
+import { refusal } from '@/shared/refusal';
 import type { Model } from '@/shared/types/model';
 
 jest.mock('@/frontend/services/model', () => ({
@@ -100,6 +101,14 @@ test('a new token counts for every AI that had the same one as the AI it brings'
   await createConnecting().connectWithKey('claude-subscription', { apiKey: 'token' });
   expect(service.changeModel.mock.calls[0]).toEqual(['known', { ApiKey: 'token', forSameKey: true }]);
   expect(saved[0]).toMatchObject({ id: 'known', displayName: 'Mine', ApiKey: 'token' });
+});
+
+test('names the AIs that keep the old token, once all of the others have the new one', async () => {
+  saved = ['sonnet', 'opus'].map(name => ({ id: name, name, displayName: name, provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: name === 'sonnet' ? 'masked' : '' }));
+  const change = service.changeModel.getMockImplementation()!;
+  service.changeModel.mockImplementation(async (id, changes) => ({ ...await change(id, changes), ...(id === 'sonnet' ? { keptOldKey: refusal('old-token-kept', 'No', { names: ['Mine', 'Yours'] }) } : {}) }));
+  await expect(signingInAgain(saved[0]).connectWithKey('claude-subscription', { apiKey: 'token' })).rejects.toMatchObject({ code: 'old-token-kept', answer: { values: { names: ['Mine', 'Yours'] } } });
+  expect(saved.map(({ ApiKey }) => ApiKey)).toEqual(['token', 'token']);
 });
 
 test('two that connect the same at once add it once', async () => {

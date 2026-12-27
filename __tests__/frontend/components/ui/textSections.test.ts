@@ -18,7 +18,7 @@ it('cuts a long text only between blocks, so the sections together read like the
   const sections = sectionsOf(text);
   expect(sections.length).toBeGreaterThan(5);
   expect(sections.map(section => section.text).join('')).toBe(text);
-  const blocks = (one: string) => blocksOf(one).map(block => block.kind === 'markdown' ? block.text.trimEnd() : block);
+  const blocks = (one: string) => blocksOf(one).map(block => block.kind === 'markdown' ? block.text.trimEnd() : { ...block, pieces: block.pieces.map(piece => piece.trimEnd()) });
   expect(sections.flatMap(section => blocks(section.text))).toEqual(blocks(text));
 });
 

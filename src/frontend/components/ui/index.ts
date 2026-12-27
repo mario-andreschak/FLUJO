@@ -26,6 +26,7 @@ export { default as SecondButton } from './SecondButton';
 export { default as ButtonRow } from './ButtonRow';
 export { default as NeedsYouCard } from './NeedsYouCard';
 export { default as CutText } from './CutText';
+export { default as CutTextHint } from './CutTextHint';
 export { default as EmptyState } from './EmptyState';
 export { default as UndoToast } from './UndoToast';
 export type { UndoToastItem } from './undoPile';

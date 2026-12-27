@@ -6,7 +6,7 @@ One page for a person who is stuck or new. At the top a question goes to FLUJO's
 
 ## Sub-features
 
-- `help-ask`: "Ask FLUJO": a message box. "Ask" or Enter starts a new chat with FLUJO's own helper and opens it; Shift+Enter makes a new line. When it does not get through, the question stays. Without an AI model that can use tools the box is not there; the page says so and leads to "Add an AI model".
+- `help-ask`: "Ask FLUJO": a message box. "Ask" or Enter starts a new chat with FLUJO's own helper and opens it; Shift+Enter makes a new line. When it does not get through, the question stays. When the person deleted this helper (the agent "FLUJO"), it stays deleted, the page says so and the button is "Bring it back and ask". Without an AI model that can use tools the box is not there; the page says so and leads to "Add an AI model".
 - `help-guides`: "Your first week" with "Connect an AI model", "Start a chat", "Connect an app", "Make an agent" and "Let it run by itself", folded. Each leads to its page and to more reading on GitHub.
 - `help-keys`: "Keys" with "All keys for your chats", folded: the same list that "?" and Ctrl+/ open on every page.
 - `help-tour`: "Tour" with "A walk through FLUJO" (the guided tour, also the one that opens by itself on the first start) and "Learn by doing", which remembers where the person stopped.

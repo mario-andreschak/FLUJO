@@ -52,21 +52,25 @@ function useNamedThings(): Thing[] {
  */
 export default function AlsoInFlujo({ text, isOnly, onOpen }: { text: string; isOnly: boolean; onOpen: () => void }) {
   const { t, locale, formatNumber } = useI18n();
-  const query = useDeferredValue(text.trim());
+  const query = useDeferredValue(text.trim(), '');
   const things = useNamedThings();
   const list = useId();
   const [isWanted, setIsWanted] = useState<boolean>();
+  const searchable = useMemo(() => searchablePlaces(t, locale), [t, locale]);
   const found = useMemo(() => {
-    const named = things.filter(({ name }) => matcherOf(query)(name));
-    const { items, isNearest } = findPlaces(query, searchablePlaces(t, locale));
+    if (!query) return [];
+    const matches = matcherOf(query);
+    const named = things.filter(({ name }) => matches(name));
+    const { items, isNearest } = findPlaces(query, searchable);
     const settings = isNearest ? [] : items.map((item): Thing => ({
       name: t(item.title),
       on: 'href' in item ? item.title : 'frame.settings',
       href: 'href' in item ? item.href : `/settings?section=${item.id}`,
     }));
     return [...named, ...settings.filter(({ href }) => !named.some(thing => thing.href === href))];
-  }, [things, query, t, locale]);
+  }, [things, query, t, searchable]);
   const isOpen = isWanted ?? isOnly;
+  if (!query) return null;
 
   return (
     <>

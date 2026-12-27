@@ -70,7 +70,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const { setup, change } = inHand;
   const mayWrite = useMay('edit');
   const canUseFolders = useCanUseFolders();
-  const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
+  const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && !list.isReading && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
   const hasToAnswer = useChatStore(hasSomethingToAnswer);
   const [isFull, setIsFull] = useKeyedState(isShown, false);
