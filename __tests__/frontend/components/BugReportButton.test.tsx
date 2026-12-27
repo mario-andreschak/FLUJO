@@ -1,189 +1,99 @@
-import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
+import { bugReportService } from '@/frontend/services/bugReport';
+import { modelService } from '@/frontend/services/model';
+import { openGitHubNewIssue } from '@/frontend/utils/openGitHubIssue';
+import type { Model } from '@/shared/types/model';
 
-jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
-}));
-
-jest.mock('@/frontend/services/model', () => ({
-  modelService: {
-    loadModels: jest.fn().mockResolvedValue([]),
-  },
-}));
-
+jest.mock('@/frontend/services/model', () => ({ modelService: { loadModels: jest.fn() } }));
+jest.mock('@/frontend/services/bugReport', () => ({ bugReportService: { enhance: jest.fn() } }));
+jest.mock('@/frontend/utils/openGitHubIssue', () => ({ openGitHubNewIssue: jest.fn() }));
 jest.mock('@/frontend/utils/bugReportContext', () => ({
   collectBugReportContext: jest.fn().mockResolvedValue({
-    appVersion: '1.0.0',
-    installMode: 'test',
-    browser: 'jest',
-    os: 'test-os',
-    page: '/test',
+    appVersion: '1.0.0', installMode: 'desktop', browser: 'Chrome 140', os: 'Windows', pageUrl: '/chat', timestamp: '2026-07-30T09:44:00Z',
   }),
 }));
 
-jest.mock('@/frontend/utils/openGitHubIssue', () => ({
-  openGitHubNewIssue: jest.fn(),
-}));
-
-jest.mock('@/frontend/services/bugReport', () => ({
-  bugReportService: {
-    enhance: jest.fn(),
-  },
-}));
-
-jest.mock('@/shared/types/bugReport', () => ({
-  formatContextBlock: jest.fn(() => '```\nenv: jest\n```'),
-}));
-
-import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
-import { openGitHubNewIssue } from '@/frontend/utils/openGitHubIssue';
-
-const openDialog = async () => {
+const opened = openGitHubNewIssue as jest.MockedFunction<typeof openGitHubNewIssue>;
+const field = () => screen.getByRole('textbox', { name: 'What went wrong?' });
+const write = (value: string) => fireEvent.change(field(), { target: { value } });
+const openForm = async (models: Partial<Model>[] = []) => {
+  jest.mocked(modelService.loadModels).mockResolvedValue(models as Model[]);
   render(<BugReportButton />);
-  fireEvent.click(screen.getByRole('button', { name: 'bugReport.action' }));
-  return {
-    titleInput: (await screen.findByLabelText('common.title')) as HTMLInputElement,
-    descriptionInput: screen.getByLabelText('common.description') as HTMLInputElement,
-  };
+  fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
+  await screen.findByRole('button', { name: 'FLUJO adds its version and your system' });
 };
 
-describe('BugReportButton', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+beforeEach(() => jest.clearAllMocks());
 
-  it('auto-focuses the title field when the dialog opens', async () => {
-    const { titleInput } = await openDialog();
-    await waitFor(() => expect(titleInput).toHaveFocus());
-  });
+it('asks one thing, with the cursor in it, and says where the report goes', async () => {
+  await openForm();
+  expect(screen.getAllByRole('textbox')).toEqual([field()]);
+  await waitFor(() => expect(field()).toHaveFocus());
+  expect(screen.getByText('The report opens on GitHub. You send it there yourself.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Improve with AI/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Open on GitHub' })).toBeDisabled();
+});
 
-  it('hides the title clear button when empty and shows it once text is typed', async () => {
-    const { titleInput } = await openDialog();
-    expect(screen.queryByRole('button', { name: 'bugReport.clearTitle' })).not.toBeInTheDocument();
+it('shows in plain words what FLUJO adds when somebody wants to know', async () => {
+  await openForm();
+  expect(screen.queryByText('Windows')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'FLUJO adds its version and your system' }));
+  for (const fact of ['FLUJO 1.0.0 (desktop)', 'Windows', 'Chrome 140', '/chat']) expect(screen.getByText(fact)).toBeInTheDocument();
+  expect(screen.queryByText(/###|```/)).not.toBeInTheDocument();
+});
 
-    fireEvent.change(titleInput, { target: { value: 'abc' } });
-    expect(await screen.findByRole('button', { name: 'bugReport.clearTitle' })).toBeInTheDocument();
-  });
+it('opens the report on GitHub, named after its first line, with what FLUJO adds', async () => {
+  await openForm();
+  write('  The chat stops\nafter the second answer ');
+  fireEvent.click(screen.getByRole('button', { name: 'Open on GitHub' }));
+  expect(opened).toHaveBeenCalledWith({ title: 'The chat stops', body: expect.stringMatching(/^The chat stops\nafter the second answer\n\n### Environment[^]*1\.0\.0/), labels: ['bug'] });
+});
 
-  it('clears the title field and returns focus to it', async () => {
-    const { titleInput } = await openDialog();
-    fireEvent.change(titleInput, { target: { value: 'abc' } });
+it('cuts a long first line between two words', async () => {
+  await openForm();
+  write('The chat stops '.repeat(10));
+  fireEvent.click(screen.getByRole('button', { name: 'Open on GitHub' }));
+  expect(opened.mock.calls[0][0].title).toMatch(/^The chat stops .* (The|chat|stops)…$/);
+});
 
-    const clearButton = await screen.findByRole('button', { name: 'bugReport.clearTitle' });
-    fireEvent.click(clearButton);
+it.each([{ ctrlKey: true }, { metaKey: true }])('opens it with the keyboard too, but not with Enter alone: %j', async (key) => {
+  await openForm();
+  fireEvent.keyDown(field(), { key: 'Enter', ...key });
+  write('It broke');
+  fireEvent.keyDown(field(), { key: 'Enter' });
+  expect(opened).not.toHaveBeenCalled();
+  fireEvent.keyDown(field(), { key: 'Enter', ...key });
+  expect(opened).toHaveBeenCalledTimes(1);
+});
 
-    expect(titleInput.value).toBe('');
-    await waitFor(() => expect(titleInput).toHaveFocus());
-  });
+it('takes the words, the name and the labels an AI suggests', async () => {
+  jest.mocked(bugReportService.enhance).mockResolvedValue({ title: 'Chat stops', body: 'Steps to see it', labels: ['frontend'], enhanced: true });
+  await openForm([{ id: 'one', name: 'one' }]);
+  write('It broke');
+  fireEvent.click(screen.getByRole('button', { name: 'Improve with AI (optional)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Improve with AI' }));
+  await waitFor(() => expect(field()).toHaveValue('Steps to see it'));
+  fireEvent.click(screen.getByRole('button', { name: 'Open on GitHub' }));
+  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ title: 'Chat stops', labels: ['frontend'] }));
+});
 
-  it('clears the description field and re-disables the submit button', async () => {
-    const { descriptionInput } = await openDialog();
-    fireEvent.change(descriptionInput, { target: { value: 'something happened' } });
+it('keeps the words of the person when the AI has no suggestion', async () => {
+  jest.mocked(bugReportService.enhance).mockResolvedValue({ title: 'x', body: 'x', labels: [], enhanced: false });
+  await openForm([{ id: 'one', name: 'one' }]);
+  write('It broke');
+  fireEvent.click(screen.getByRole('button', { name: 'Improve with AI (optional)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Improve with AI' }));
+  expect(await screen.findByText('AI improvement was unavailable; your original text is unchanged.')).toBeInTheDocument();
+  expect(field()).toHaveValue('It broke');
+});
 
-    const submitButton = screen.getByRole('button', { name: 'feedback.openGitHub' });
-    expect(submitButton).toBeEnabled();
-
-    const clearButton = await screen.findByRole('button', { name: 'bugReport.clearDescription' });
-    fireEvent.click(clearButton);
-
-    expect(descriptionInput.value).toBe('');
-    expect(submitButton).toBeDisabled();
-    await waitFor(() => expect(descriptionInput).toHaveFocus());
-  });
-
-  it('clearing the title field does not affect the description field, and vice versa', async () => {
-    const { titleInput, descriptionInput } = await openDialog();
-    fireEvent.change(titleInput, { target: { value: 'a title' } });
-    fireEvent.change(descriptionInput, { target: { value: 'a description' } });
-
-    fireEvent.click(await screen.findByRole('button', { name: 'bugReport.clearTitle' }));
-    expect(titleInput.value).toBe('');
-    expect(descriptionInput.value).toBe('a description');
-
-    fireEvent.click(await screen.findByRole('button', { name: 'bugReport.clearDescription' }));
-    expect(descriptionInput.value).toBe('');
-  });
-
-  it('submits via Ctrl+Enter from the description field', async () => {
-    const { titleInput, descriptionInput } = await openDialog();
-    fireEvent.change(titleInput, { target: { value: 'My bug' } });
-    fireEvent.change(descriptionInput, { target: { value: 'It broke' } });
-
-    fireEvent.keyDown(descriptionInput, { key: 'Enter', ctrlKey: true });
-
-    expect(openGitHubNewIssue).toHaveBeenCalledTimes(1);
-    expect(openGitHubNewIssue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'My bug',
-        body: expect.stringContaining('It broke'),
-        labels: ['bug'],
-      })
-    );
-  });
-
-  it('submits via Ctrl+Enter from the title field', async () => {
-    const { titleInput, descriptionInput } = await openDialog();
-    fireEvent.change(descriptionInput, { target: { value: 'It broke' } });
-
-    fireEvent.keyDown(titleInput, { key: 'Enter', ctrlKey: true });
-
-    expect(openGitHubNewIssue).toHaveBeenCalledTimes(1);
-  });
-
-  it('submits via Cmd+Enter (metaKey) as well', async () => {
-    const { descriptionInput } = await openDialog();
-    fireEvent.change(descriptionInput, { target: { value: 'It broke' } });
-
-    fireEvent.keyDown(descriptionInput, { key: 'Enter', metaKey: true });
-
-    expect(openGitHubNewIssue).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not submit on plain Enter in the description field', async () => {
-    const { descriptionInput } = await openDialog();
-    fireEvent.change(descriptionInput, { target: { value: 'It broke' } });
-
-    fireEvent.keyDown(descriptionInput, { key: 'Enter' });
-
-    expect(openGitHubNewIssue).not.toHaveBeenCalled();
-  });
-
-  it('does not submit on Ctrl+Enter when the description is empty', async () => {
-    const { titleInput } = await openDialog();
-    fireEvent.change(titleInput, { target: { value: 'My bug' } });
-
-    fireEvent.keyDown(titleInput, { key: 'Enter', ctrlKey: true });
-
-    expect(openGitHubNewIssue).not.toHaveBeenCalled();
-  });
-
-  it('resets the fields when the dialog is closed and reopened', async () => {
-    const { titleInput, descriptionInput } = await openDialog();
-    fireEvent.change(titleInput, { target: { value: 'My bug' } });
-    fireEvent.change(descriptionInput, { target: { value: 'It broke' } });
-
-    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }));
-
-    const reopenButton = await screen.findByRole('button', { name: 'bugReport.action' });
-    fireEvent.click(reopenButton);
-
-    const reopenedTitle = (await screen.findByLabelText('common.title')) as HTMLInputElement;
-    const reopenedDescription = (await screen.findByLabelText('common.description')) as HTMLInputElement;
-    expect(reopenedTitle.value).toBe('');
-    expect(reopenedDescription.value).toBe('');
-  });
-
-  it('still appends the safe context block to the submitted body', async () => {
-    const { descriptionInput } = await openDialog();
-    fireEvent.change(descriptionInput, { target: { value: 'It broke' } });
-
-    fireEvent.keyDown(descriptionInput, { key: 'Enter', ctrlKey: true });
-
-    expect(openGitHubNewIssue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.stringContaining('```'),
-      })
-    );
-  });
+it('begins empty again after it was closed', async () => {
+  await openForm();
+  write('It broke');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
+  expect(field()).toHaveValue('');
 });

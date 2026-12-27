@@ -26,10 +26,14 @@ function formatterOf<Options, Formatter>(
   return made;
 }
 
+/** Numbers that name something instead of counting it. */
+const NAMES_IN_DIGITS: ReadonlySet<string> = new Set(['port', 'issue', 'code', 'status']);
+
 function withValues(locale: SupportedLocale, template: string, values: TranslationValues = {}): string {
   return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => {
     const value = values[name];
-    return value === undefined ? match : typeof value === 'number' ? formatNumber(locale, value) : value;
+    if (value === undefined) return match;
+    return typeof value === 'number' && !NAMES_IN_DIGITS.has(name) ? formatNumber(locale, value) : String(value);
   });
 }
 
@@ -70,7 +74,6 @@ export function dateLanguageTag(locale: SupportedLocale, systemLanguages = brows
   const regional = systemLanguages.find(language => resolveLocale(language) === locale);
   return regional?.replace(/_/g, '-') ?? getLocaleInfo(locale).languageTag;
 }
-
 
 export function formatDate(
   locale: SupportedLocale,

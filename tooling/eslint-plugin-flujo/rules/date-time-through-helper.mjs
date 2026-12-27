@@ -14,7 +14,7 @@ function isIntlDateTimeFormat(node) {
     && node.property.name === 'DateTimeFormat';
 }
 
-export default {
+const dateTimeThroughHelper = {
   meta: {
     type: 'problem',
     docs: { description: 'Keep ordinary dates and times in the three shared forms.' },
@@ -41,3 +41,5 @@ export default {
     };
   },
 };
+
+export default dateTimeThroughHelper;

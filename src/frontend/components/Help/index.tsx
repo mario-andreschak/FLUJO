@@ -48,6 +48,9 @@ export default function Help() {
         ))}
       </Section>
       <Section title={t('keys.title')} anchor="keys"><Fold title={t('help.keysOpen')}><KeyList /></Fold></Section>
+      <Section title={t('phone.title')} description={t('help.phoneText')} anchor="phone">
+        <QuietButton href="/phone" sx={{ ml: -1.5 }}>{t('help.phoneAction')}</QuietButton>
+      </Section>
       <Section title={t('help.tour')} anchor="tour"><TourRows /></Section>
       <Section title={t('help.problem')} description={t('help.problemText')} anchor="problem">
         <Box sx={{ ml: -1.5 }}><BugReportButton /></Box>

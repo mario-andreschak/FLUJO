@@ -48,6 +48,11 @@ describe('i18n core', () => {
     }
   });
 
+  it('writes amounts the way the language does, and numbers that are names as they are', () => {
+    expect(translate('en', 'fleet.reach.listener', { port: 4200 })).toBe('Port 4200');
+    expect(translate('de', 'chat.find.count.other', { count: 4200 })).toBe('4.200 Nachrichten');
+  });
+
   it('interpolates values and formats values using the active locale', () => {
     expect(translate('es', 'chat.slash.status.agent', { name: 'Luna' })).toBe('Agente: Luna');
     expect(translate('de', 'ui.showMore', { count: 1234 })).toBe('Mehr zeigen (1.234)');

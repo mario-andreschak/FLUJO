@@ -21,6 +21,7 @@ export { default as SettingRow } from './SettingRow';
 export type { SettingRowIds, SettingRowProps } from './SettingRow';
 export { Sought, SoughtText } from './Sought';
 export { default as QuietButton } from './QuietButton';
+export { default as QuietLine } from './QuietLine';
 export { default as MainButton, MainThingIsElsewhere } from './MainButton';
 export { default as SecondButton } from './SecondButton';
 export { default as ButtonRow } from './ButtonRow';

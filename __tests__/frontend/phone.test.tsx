@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import NotificationSettings from '@/frontend/components/Settings/NotificationSettings';
+import { PhoneLine } from '@/frontend/phone/PhoneLine';
 import PhonePage from '@/frontend/phone/PhonePage';
 import { offlinePage } from '@/frontend/phone/offlinePage';
 import { installChangeStream } from '../helpers/changeStream';
@@ -251,4 +252,27 @@ it('keeps a page for the time FLUJO cannot be reached that needs nothing else an
   expect(page).toContain('A &#60;b&#62; &#38; &#34;c&#34;');
   expect(page).toContain('color-scheme: dark');
   expect(page).not.toMatch(/src=|href=/);
+});
+
+describe('the line on the start page of a computer', () => {
+  const line = () => screen.queryByRole('link', { name: 'Use FLUJO on your phone' });
+
+  it.each([
+    ['used', () => fireEvent.click(line()!)],
+    ['closed', () => fireEvent.click(screen.getByRole('button', { name: 'Close' }))],
+  ])('leads to the page once, and stays away after it was %s', (_what, settle) => {
+    browser({ userAgent: MAC, maxTouchPoints: 0 });
+    const { unmount } = render(<PhoneLine />);
+    expect(line()).toHaveAttribute('href', '/phone');
+    settle();
+    expect(line()).not.toBeInTheDocument();
+    unmount();
+    render(<PhoneLine />);
+    expect(line()).not.toBeInTheDocument();
+  });
+
+  it('is not there on a phone', () => {
+    render(<PhoneLine />);
+    expect(line()).not.toBeInTheDocument();
+  });
 });

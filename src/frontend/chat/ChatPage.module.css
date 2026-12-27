@@ -89,8 +89,9 @@
 
 .where {
   display: flex;
+  flex: none;
   overflow: hidden;
-  min-width: 0;
+  max-width: 28%;
   gap: 5px;
   align-items: center;
   color: var(--text-2);

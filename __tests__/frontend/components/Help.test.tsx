@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import Help from '@/frontend/components/Help';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn() };
@@ -87,6 +87,11 @@ it('has five guides for the first week that lead to the page they are about', ()
     fireEvent.click(screen.getByRole('button', { name }));
     expect(screen.getAllByRole('link').some((link) => link.getAttribute('href') === href)).toBe(true);
   }
+});
+
+it('leads to FLUJO on the phone', () => {
+  render(<Help />);
+  expect(within(screen.getByRole('region', { name: 'Use FLUJO on your phone' })).getByRole('link')).toHaveAttribute('href', '/phone');
 });
 
 it('starts the tour', () => {
