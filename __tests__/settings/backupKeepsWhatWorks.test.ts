@@ -8,6 +8,8 @@ import { POST as bringBack } from '@/app/api/restore/route';
 import { migrateShippedMcpServers } from '@/backend/services/mcp/shippedServerMigration';
 import { SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { mcpService } from '@/backend/services/mcp';
+import { modelService } from '@/backend/services/model';
+import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
 import { decryptApiKey, encryptApiKey } from '@/backend/services/model/encryption';
 import { putInTrash } from '@/backend/services/trash';
 import { ORDINARY_BACKUP_SELECTIONS } from '@/backend/services/workspace/backupExport';
@@ -171,6 +173,18 @@ it('says in an empty FLUJO what each AI and app needs, and starts the built-in o
   const there = await apps(EMPTY);
   expect(there.github).toMatchObject({ command: 'npx', folder: 'Work', env: { GITHUB_HOST: plain('github.example.com') } });
   for (const name of BUILT_IN) expect(there[name]).toMatchObject({ command: 'node', args: ['./dist/index.js'], env: { FLUJO_WORKSPACE: EMPTY } });
+});
+
+it('asks an AI on the own computer or network again without a key, and no AI of a service', async () => {
+  await use();
+  await restore(await backup(), EMPTY);
+  const keyOf = (id: string) => runWithWorkspace(EMPTY, async () => {
+    const { model } = await admitCatalogModel(id);
+    expect((await modelService.getModel(id))?.ApiKey).toBe(model.ApiKey);
+    return modelService.resolveAndDecryptApiKey(model.ApiKey);
+  });
+  expect(await keyOf('home')).toBeTruthy();
+  expect(await keyOf('router')).toBeNull();
 });
 
 it('puts back what was changed and deleted, and leaves what was added', async () => {

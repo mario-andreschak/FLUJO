@@ -3,6 +3,7 @@ import type { Model } from '@/shared/types/model';
 import { asFleetModel } from '@/shared/fleetModels';
 import { StorageKey } from '@/shared/types/storage';
 import { withModelApiNames } from '@/shared/types/model/apiName';
+import { ANY_KEY, needsNoKey } from '@/shared/types/model/connection';
 import { loadItem } from '@/utils/storage/backend';
 
 /** Namespace of the ids given to models that were saved without one (#1350). */
@@ -55,9 +56,18 @@ export function withCurrentFleetModels(stored: Model[]): { models: Model[]; heal
   return healed > 0 ? { models, healed } : { models: stored, healed: 0 };
 }
 
+/**
+ * An AI on the person's own computer or network that came without a key, for example from a backup or a package, is
+ * asked with any key, as if it had been added on the page.
+ */
+export function withKeysWhereNoneIsNeeded(stored: Model[]): Model[] {
+  if (!Array.isArray(stored)) return stored;
+  return stored.map(model => isRecord(model) && !model.ApiKey?.trim() && needsNoKey(model) ? { ...model, ApiKey: ANY_KEY } : model);
+}
+
 /** The stored models, each with an id and in its current shape. `healed` counts models not yet written back. */
 export async function loadStoredModels(): Promise<{ models: Model[]; healed: number }> {
   const withIds = withStoredModelIds(await loadItem<Model[]>(StorageKey.MODELS, []));
   const current = withCurrentFleetModels(withIds.models);
-  return { models: withModelApiNames(current.models), healed: withIds.healed + current.healed };
+  return { models: withModelApiNames(withKeysWhereNoneIsNeeded(current.models)), healed: withIds.healed + current.healed };
 }
