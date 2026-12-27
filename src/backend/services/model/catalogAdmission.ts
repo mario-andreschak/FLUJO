@@ -5,13 +5,11 @@ import { isOwnerCredentialBoundModel, type Model } from '@/shared/types/model';
 import { modelNotAway } from '@/shared/types/model/standIn';
 import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/model/guidance';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
-import { StorageKey } from '@/shared/types/storage';
 import { readTrashItems } from '@/backend/services/trash';
 import { harnessModelUsable } from '@/shared/harnessModelPolicy';
 import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
-import { loadItem } from '@/utils/storage/backend';
 import { isAway } from './awayModels';
-import { withCurrentFleetModels, withKeysWhereNoneIsNeeded, withStoredModelIds } from './storedModels';
+import { AisNotReadableError, loadStoredModels, withKeysWhereNoneIsNeeded } from './storedModels';
 
 /**
  * The model one step of a run works with, from its preparation to its answer.
@@ -85,12 +83,15 @@ async function askedModel(id: string, models: readonly Model[]): Promise<Model |
 
 /**
  * Read the model before any prompt, resource or app work of the step. With `run`, work whose model was deleted goes on,
- * see `answeringModel`.
+ * see `answeringModel`. When the AIs cannot be read just now, the error says what a run needs to wait and ask again.
  */
 export async function admitCatalogModel(modelId: string, run?: ModelRun): Promise<ModelCatalogAdmission> {
-  const saved = await loadItem<Model[]>(StorageKey.MODELS, []);
-  if (!Array.isArray(saved)) throw new ExecutionExtensionError('execution_model_catalog_invalid');
-  const catalog = withKeysWhereNoneIsNeeded(withCurrentFleetModels(withStoredModelIds(saved).models).models);
+  const { models: saved } = await loadStoredModels().catch((error: unknown) => {
+    if (!(error instanceof AisNotReadableError)) throw error;
+    const { message, status, code } = error;
+    throw Object.assign(error, { details: { message, status, code, modelId } });
+  });
+  const catalog = withKeysWhereNoneIsNeeded(saved);
   const test = getHarnessExecution();
   const models = test ? catalog.filter(model => model.id === modelId || harnessModelUsable(model, catalog)) : catalog;
   const stored = run ? await answeringModel(modelId, models, run) : models.find(model => model.id === modelId);

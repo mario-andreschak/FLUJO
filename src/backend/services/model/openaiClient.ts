@@ -3,6 +3,7 @@ import { Agent, fetch as undiciFetch } from 'undici';
 import { LLM_REQUEST_TIMEOUT_MS, LLM_TRANSPORT_TIMEOUT_MS } from '@/shared/config/timeouts';
 import { AZURE_OPENAI_DEFAULT_API_VERSION } from '@/shared/types/model/provider';
 import { knowingOwnCalls } from './ownRequests';
+import { noticingHalfAnswers } from './wholeAnswer';
 import type { ExecutionOwnerModelRouting } from '@/backend/execution/extensions';
 
 export { AZURE_OPENAI_DEFAULT_API_VERSION } from '@/shared/types/model/provider';
@@ -92,7 +93,7 @@ export function createOpenAIClient(opts: CreateOpenAIClientOptions): OpenAI {
   return new OpenAI({
     apiKey,
     baseURL,
-    fetch: knowingOwnCalls(openAIFetch),
+    fetch: noticingHalfAnswers(knowingOwnCalls(openAIFetch)),
     fetchOptions: { dispatcher: openAITransport },
     maxRetries,
     timeout,
@@ -110,7 +111,7 @@ export function createProtectedOpenAIClient(
   return new OpenAI({
     apiKey,
     baseURL,
-    fetch: guardedFetch,
+    fetch: noticingHalfAnswers(guardedFetch),
     fetchOptions: { dispatcher: openAITransport },
     maxRetries: 0,
     timeout,
@@ -151,7 +152,7 @@ export function createAzureOpenAIClient(opts: CreateAzureOpenAIClientOptions): A
     endpoint,
     deployment,
     apiVersion,
-    fetch: openAIFetch,
+    fetch: noticingHalfAnswers(openAIFetch),
     fetchOptions: { dispatcher: openAITransport },
     maxRetries,
     timeout,

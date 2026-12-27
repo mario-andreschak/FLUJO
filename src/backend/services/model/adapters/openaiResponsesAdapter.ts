@@ -3,6 +3,7 @@ import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { contextUsageFromCompletion } from './contextUsage';
 import { createLogger } from '@/utils/logger';
 import { createOpenAIClient, getProviderDefaultHeaders } from '../openaiClient';
+import { ANSWER_BROKE_OFF } from '../wholeAnswer';
 import { CompletionAdapter, CompletionInput, CompletionResult, observeSdkRequest, assertReadOnlyAssessmentInput } from './types';
 import { withTransientRetry } from '@/backend/utils/transientRetry';
 import { v4 as uuidv4 } from 'uuid';
@@ -979,10 +980,7 @@ export class OpenAiResponsesAdapter implements CompletionAdapter {
               }
               yield event;
             }
-            if (!terminal) throw new OpenAI.APIError(undefined, {
-              code: 'provider_stream_incomplete', type: 'provider_response_error',
-              message: 'OpenAI Responses stream ended without a terminal response',
-            }, undefined, undefined);
+            if (!terminal) throw new OpenAI.APIError(undefined, ANSWER_BROKE_OFF, undefined, undefined);
           })();
         },
       );
@@ -1031,9 +1029,7 @@ export class OpenAiResponsesAdapter implements CompletionAdapter {
           response = event.response;
         }
       }
-      if (!response) throw new OpenAI.APIError(undefined, {
-        code: 'provider_stream_incomplete', type: 'provider_response_error', message: 'OpenAI Responses stream ended without a terminal response',
-      }, 'OpenAI Responses stream ended without a terminal response', undefined);
+      if (!response) throw new OpenAI.APIError(undefined, ANSWER_BROKE_OFF, undefined, undefined);
       streamedMedia = audioChunks.length > 0
         ? [{
             type: 'audio',

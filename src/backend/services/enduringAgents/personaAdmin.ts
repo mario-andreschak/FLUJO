@@ -102,8 +102,9 @@ export async function updatePersonaSettings(
 }
 
 /** Gives a Persona the settings it had before a linked machine's work changed them (#1926). */
-export async function restorePersonaSettings(personaId: string, settings: PersonaSettings, parts?: PersonaParts): Promise<Persona> {
+export async function restorePersonaSettings(personaId: string, settings: PersonaSettings, parts?: PersonaParts, beforeChange?: () => Promise<void>): Promise<Persona> {
   return putSettingsBack(personaId, settings.roleVersionId, async (persona) => {
+    await beforeChange?.();
     if (parts) await restorePersonaParts(personaId, parts);
     const active = new Set((await listMemoryItems(personaId, { statuses: ['active'] })).map(({ id }) => id));
     const chosen = settings.composition?.memoryRefs;

@@ -7,7 +7,6 @@ import type { Model } from '@/shared/types/model';
 import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 import type { HarnessPersonaToolPolicy, HarnessRuntimeSnapshot, HarnessToolReplay } from '@/shared/types/harnessIntegration';
 import type { HarnessAnswerSource, HarnessToolTrace } from '@/shared/types/harness';
-import type { OutsideWork } from './comparisonTools';
 import { isSameTool, toolNameFromCall } from './toolAnswers';
 
 /** Which AI did not answer in one step of a test, and which one worked in its place. */
@@ -43,7 +42,6 @@ export interface HarnessExecutionScope {
   answeredBy?: Set<string>;
   /** The run does something: it has not gone quiet. */
   activity?: () => void;
-  outsideWork?: OutsideWork;
   resourceSnapshots?: Record<string, unknown>;
   resourceReads?: Map<string, Promise<unknown>>;
   kvBoards?: Record<string, import('@/shared/types/kvStore').KvRecord[]>;
@@ -178,12 +176,6 @@ export function answerHarnessTool(name: string, args: Record<string, unknown>, m
   return unanswered(current, name);
 }
 
-/** Runs a real tool or reads a document. In a test, however long that takes, it is not a silence of the AI. */
-export function withHarnessOutsideWork<T>(work: () => Promise<T>): Promise<T> {
-  const outsideWork = getHarnessExecution()?.outsideWork;
-  return outsideWork ? outsideWork(work) : work();
-}
-
 /** The same for tools that have no real side in an evaluation. */
 export function replayHarnessTool(name: string, args: Record<string, unknown>): string {
   return answerHarnessTool(name, args, false)!;
@@ -197,7 +189,7 @@ export async function harnessResourceSnapshot<T>(key: string, read: () => Promis
   if (Object.hasOwn(cache, key)) return structuredClone(cache[key]) as T;
   if (document !== undefined && current.realReads === false) unanswered(current, document);
   const pending = current.resourceReads ??= new Map();
-  if (!pending.has(key)) pending.set(key, withHarnessOutsideWork(read).then(result => (cache[key] = result)));
+  if (!pending.has(key)) pending.set(key, read().then(result => (cache[key] = result)));
   return structuredClone(await pending.get(key)) as T;
 }
 

@@ -5,7 +5,7 @@ import { authorizePersonaCoreAppAccess } from '@/backend/services/enduringAgents
 import { isUnattendedFlowInvocation } from '@/shared/types/execution/invocation';
 import type { HarnessRun, HarnessToolTrace } from '@/shared/types/harness';
 import type { HarnessOperation } from './engine';
-import { evaluationRunsToolForReal, whileActive, type QuietRecord } from './comparisonTools';
+import { evaluationRunsToolForReal } from './comparisonTools';
 import { givenToolAnswers } from './toolAnswers';
 import { harnessCandidateFlow } from './targets';
 import { getHarnessModel } from './model';
@@ -27,7 +27,8 @@ export class HarnessRealToolRan extends Error {
 }
 
 export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<HarnessOperation, { kind: 'probe' }>,
-  driver: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'asked' | 'earlier' | 'begunAt'> & { quiet: QuietRecord }) {
+  driver: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'asked' | 'earlier' | 'begunAt'>) {
+  const { signal } = driver;
   const { example } = operation;
   const invocation = run.caseInvocations?.[example.id];
   const runtime = (invocation && run.runtimeVariants?.[invocation]) || run.runtime!;
@@ -40,11 +41,11 @@ export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<Ha
   const unattended = isUnattendedFlowInvocation(source);
   const input = { flowDefinition: flow, ...run.caseInputs?.[example.id],
     ...(run.caseMessages?.[example.id] ? { messages: run.caseMessages[example.id] } : { prompt: operation.user }) };
-  const permit = await acquireFlowRunAdmissionWhenAvailable(input, { signal: driver.signal });
+  const permit = await acquireFlowRunAdmissionWhenAvailable(input, { signal });
   const started = Date.now();
   const trace: HarnessToolTrace[] = [];
-  return withFlowRunAdmission(permit, () => whileActive(driver.signal, driver.quiet, async (signal, activity, outsideWork) => {
-    const scope: HarnessExecutionScope = { signal, activity, outsideWork, beforeCall: driver.beforeCall, afterCall: driver.afterCall,
+  return withFlowRunAdmission(permit, async () => {
+    const scope: HarnessExecutionScope = { signal, beforeCall: driver.beforeCall, afterCall: driver.afterCall,
       asked: driver.asked, earlier: driver.earlier, begunAt: driver.begunAt,
       runtime, calls: 0, replayed: 0, prompts: [], trace,
       resourceSnapshots: run.resourceSnapshots ??= {},
@@ -81,7 +82,7 @@ export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<Ha
     return { output: result.outputText || evaluationFailure || '', evaluationFailure, durationMs: Date.now() - started, tokens: result.usage?.totalTokens ?? null,
       systemPrompts: scope.prompts, replayedTools: scope.replayed, toolTrace: trace,
       ...(scope.answeredBy ? { answeredBy: [...scope.answeredBy] } : {}) };
-  })).catch(error => {
+  }).catch(error => {
     throw trace.some(call => call.answeredBy === 'real') ? new HarnessRealToolRan(error) : error;
   });
 }
