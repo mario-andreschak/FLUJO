@@ -409,6 +409,17 @@ describe('one automation', () => {
     });
   });
 
+  it('takes the message back when an automation that was switched off is switched on again', async () => {
+    const { flujo } = renderPage([mail()], { address: '/automation/triggers?automation=mail' });
+    const isOn = () => screen.getByRole('switch', { name: 'Switched on' });
+    click(await screen.findByRole('switch', { name: 'Switched on' }));
+    expect(await screen.findByText('“Morning mail” is switched off.')).toBeInTheDocument();
+    await waitFor(() => expect(isOn()).not.toBeChecked());
+    click(isOn());
+    await waitFor(() => expect(flujo.entries[0].execution.enabled).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument());
+  });
+
   it('names a run that goes on when its automation is switched off or deleted, and stops it', async () => {
     const stopRun = jest.spyOn(chatService, 'cancel').mockResolvedValue(undefined as never);
     const going = () => mail({}, { now: [{ runId: '1', since: minutesAgo(2), conversationId: 'c1' }, { runId: '2', since: minutesAgo(1), conversationId: 'c2', asks: true }] });

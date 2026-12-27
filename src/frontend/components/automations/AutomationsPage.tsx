@@ -139,7 +139,7 @@ export default function AutomationsPage() {
         at={at}
         names={names}
         address={address}
-        onChange={(ids, changes) => void (changes.enabled === false ? rest.switchOff(ids) : change(ids, changes))}
+        onChange={(ids, changes) => void (changes.enabled === undefined ? change(ids, changes) : changes.enabled ? rest.switchOn(ids) : rest.switchOff(ids))}
         onPause={rest.pause}
         onDelete={remove}
         onClearStarts={entry => void clearing.remove([entry])}

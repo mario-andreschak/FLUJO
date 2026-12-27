@@ -62,7 +62,9 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
       const page = await context.newPage();
       for (const path of [...GROUPS.map(group => `/settings?section=${group}`), '/docs']) {
         await open(page, path);
-        const closedFolds = page.locator('main button[aria-expanded="false"]:not([inert] *)');
+        const placesOfWhatIsStillRead = page.locator('main [inert]');
+        await expect(placesOfWhatIsStillRead, path).toHaveCount(0);
+        const closedFolds = page.locator('main button[aria-expanded="false"]');
         while (await closedFolds.count()) await closedFolds.first().click();
         await expect.poll(() => cutOff(page), path).toEqual([]);
       }
