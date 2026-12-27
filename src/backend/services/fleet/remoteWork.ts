@@ -180,7 +180,8 @@ export function validateTeamChange(value: unknown): FleetTeamChangeRequest {
   if (change === 'add-task') {
     const [name, text] = [changeText(body.name, 'name', false), changeText(body.text, 'text', false)];
     if (!name?.trim() || !text?.trim()) throw FleetError.of('INVALID_REQUEST', 'Say what to do (text) and which builder does it (name).');
-    return { action: change, name, text };
+    const operationId = changeText(body.operationId, 'operationId', false);
+    return { action: change, name, text, ...(operationId ? { operationId } : {}) };
   }
   if (change === 'change-task') {
     const taskId = changeText(body.taskId, 'taskId', false);

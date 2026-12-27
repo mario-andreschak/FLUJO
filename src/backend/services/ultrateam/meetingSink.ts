@@ -47,7 +47,7 @@ export async function pauseTeamOfStoppedMeeting(record: UltrateamRecord, sink: M
     if (meeting?.status !== 'cancelled') return record;
     if (before?.status === 'cancelled' && before.completedAt === meeting.completedAt) return record;
     return (await mutateUltrateam(record.teamId, (current) => (current.status === 'working'
-      ? { ...current, status: 'paused', pausedBy: 'chat-stopped' }
+      ? { ...current, status: 'paused', pausedBy: 'chat-stopped', resumePending: undefined }
       : undefined))) ?? record;
   });
 }
@@ -60,7 +60,7 @@ export async function unpauseTeamOfContinuedMeeting(teamId: string, meetingId: s
     let unpaused = false;
     const record = await mutateUltrateam(teamId, (current) => {
       unpaused = current.status === 'paused' && current.pausedBy === 'chat-stopped';
-      return unpaused ? { ...current, status: 'working', pausedBy: undefined, resumedAt: Date.now() } : undefined;
+      return unpaused ? { ...current, status: 'working', pausedBy: undefined, resumedAt: Date.now(), resumePending: true } : undefined;
     });
     return unpaused ? record : null;
   });
