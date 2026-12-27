@@ -18,6 +18,12 @@ import { startA2AAgent, type A2AAgentStandIn } from '../helpers/a2aAgent';
 import { waitUntil } from '../helpers/waitFor';
 import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 
+const saveA2AChatMemoryMock = jest.fn();
+jest.mock('@/backend/services/a2a/chatMemory', () => ({
+  ...jest.requireActual('@/backend/services/a2a/chatMemory'),
+  saveA2AChatMemory: (...args: unknown[]) => saveA2AChatMemoryMock(...args),
+}));
+
 let dataDir: string;
 let agent: A2AAgentStandIn;
 let model: Model;
@@ -34,6 +40,8 @@ async function ask(messages: FlujoChatMessage[], extra: Partial<CompletionInput>
 const texts = () => agent.asked.map(({ text }) => text);
 
 beforeEach(async () => {
+  const actualMemory = jest.requireActual<typeof import('@/backend/services/a2a/chatMemory')>('@/backend/services/a2a/chatMemory');
+  saveA2AChatMemoryMock.mockReset().mockImplementation(actualMemory.saveA2AChatMemory);
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-a2a-adapter-'));
   process.env.FLUJO_DATA_DIR = dataDir;
   agent = await startA2AAgent('Reviewer');
@@ -127,6 +135,26 @@ describe('a question an outside agent works on', () => {
     await expect(Promise.all([before, afterRestart])).resolves.toEqual(['Done at last.', 'Done at last.']);
     expect(agent.asked).toHaveLength(1);
     expect(await isWaitingForA2AAnswer('chat-1')).toBe(false);
+  });
+
+  it('follows the accepted task when saving its pointer fails once', async () => {
+    const actualMemory = jest.requireActual<typeof import('@/backend/services/a2a/chatMemory')>('@/backend/services/a2a/chatMemory');
+    let failed = false;
+    saveA2AChatMemoryMock.mockImplementation((...args: Parameters<typeof actualMemory.saveA2AChatMemory>) => {
+      if (!failed && args[1].running) {
+        failed = true;
+        return Promise.reject(new Error('pointer save failed'));
+      }
+      return actualMemory.saveA2AChatMemory(...args);
+    });
+    agent.think = () => 'works';
+
+    const answer = ask(question);
+    await waitUntil(() => agent.asked.length === 1);
+    agent.finish('Done once.');
+
+    await expect(answer).resolves.toBe('Done once.');
+    expect(agent.asked).toHaveLength(1);
   });
 
   it('is asked again after a restart when the agent no longer knows it', async () => {

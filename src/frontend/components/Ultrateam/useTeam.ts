@@ -116,23 +116,38 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
   const [readProblem, setReadProblem] = useState<{ text: string; isAway: boolean } | null>(null);
   const [actionProblem, setActionProblem] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const reading = useRef(0);
   const linked = useLinkedMachines();
   const answer = read?.of === teamId ? read.answer : null;
   const team = answer?.team ?? null;
 
-  const load = useCallback(() => Promise.resolve().then(() => readTeam(teamId, place)).then(
-    (next) => { setRead({ of: teamId, answer: next, at: serverNow() }); setReadProblem(null); return true; },
-    (error) => { setReadProblem({ text: reasonOf(error), isAway: isMachineAway(error) }); return false; },
-  ), [teamId, place]);
+  const load = useCallback(() => {
+    const turn = ++reading.current;
+    return Promise.resolve().then(() => readTeam(teamId, place)).then(
+      (next) => {
+        if (turn !== reading.current) return true;
+        setRead({ of: teamId, answer: next, at: serverNow() });
+        setReadProblem(null);
+        return true;
+      },
+      (error) => {
+        if (turn === reading.current) setReadProblem({ text: reasonOf(error), isAway: isMachineAway(error) });
+        return false;
+      },
+    );
+  }, [teamId, place]);
   useTeamChanges(teamId, place, team?.status, load);
+  useEffect(() => () => { reading.current += 1; }, []);
   const { messages, problem: historyProblem } = useTeamMessages(teamId, place, team?.status);
   const machines = useMemo(() => teamMachines(place, linked, t('ultrateam.member.thisMachine'), answer?.machines), [place, linked, t, answer?.machines]);
 
   const act = useCallback<Act>(async (action) => {
+    reading.current += 1;
     setIsBusy(true);
     setActionProblem(null);
     try {
       const { team: changed, task } = await actOnTeam(teamId, action, place);
+      reading.current += 1;
       setRead((now) => ({ of: teamId, at: serverNow(), answer: { ...(now?.of === teamId ? now.answer : {}), team: changed } }));
       onChanged?.(changed);
       if (action.action === 'resume' && changed.status === 'stopped') {

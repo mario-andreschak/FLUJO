@@ -82,6 +82,7 @@ export default function UsagePage() {
         )}
         <TimeZoneNote used={answer.timeZone} />
         <PreparingNote isPreparing={answer.isPreparing} />
+        {answer.pendingEvents ? <Alert severity="warning">{tp('usage.pending', answer.pendingEvents, { count: words.count(answer.pendingEvents) })}</Alert> : null}
         {plans.failed && !plans.isRead && <Alert severity="error">{t('models.allowance.failed')}</Alert>}
         {(plans.plans.length > 0 || answer.costs.length > 0) && (
           <NumberCards label={t('usage.cards')}>

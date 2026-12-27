@@ -64,7 +64,8 @@ const history: UltrateamEvent[] = [
   { ...message(4, 'boss', 'bea', 'Thanks, everyone.', 'team'), groupId: 'g1' } as MessageEvent,
 ];
 
-type Route = (init?: RequestInit, query?: URLSearchParams) => { status?: number; body: unknown };
+type RouteAnswer = { status?: number; body: unknown };
+type Route = (init?: RequestInit, query?: URLSearchParams) => RouteAnswer | Promise<RouteAnswer>;
 let routes: Record<string, Route>;
 const calls: Array<{ url: string; init?: RequestInit }> = [];
 let stream: ReturnType<typeof installChangeStream>;
@@ -86,7 +87,7 @@ beforeEach(() => {
     const url = String(input);
     calls.push({ url, init });
     const route = routes[url.split('?')[0]];
-    const answer = route ? route(init, new URLSearchParams(url.split('?')[1])) : { status: 500, body: { error: `no route ${url}` } };
+    const answer = route ? await route(init, new URLSearchParams(url.split('?')[1])) : { status: 500, body: { error: `no route ${url}` } };
     const status = answer.status ?? 200;
     return { ok: status < 400, status, json: async () => structuredClone(answer.body) } as Response;
   }) as typeof fetch;
@@ -174,6 +175,32 @@ describe('the team view', () => {
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
   });
 
+  it('does not let an older refresh undo a newer action on screen', async () => {
+    render(<UltrateamTeamView teamId={TEAM} />);
+    expect(await screen.findByRole('button', { name: 'Pause' })).toBeInTheDocument();
+
+    let slowStarted = false;
+    let answerSlow!: () => void;
+    const slow = new Promise<{ body: { team: UltrateamView } }>((resolve) => {
+      answerSlow = () => resolve({ body: { team: teamView() } });
+    });
+    routes[`/api/ultrateam/${TEAM}`] = (init) => {
+      if (init?.method === 'PATCH') return { body: { team: teamView({ status: 'paused' }) } };
+      slowStarted = true;
+      return slow;
+    };
+
+    act(() => { void stream.changed('teams'); });
+    await waitFor(() => expect(slowStarted).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(await screen.findByRole('button', { name: 'Go on' })).toBeInTheDocument();
+
+    await act(async () => { answerSlow(); await slow; });
+
+    expect(screen.getByRole('button', { name: 'Go on' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+  });
+
   it('goes on by itself after the team could not be read, and then rests', async () => {
     jest.useFakeTimers({ advanceTimers: true });
     const [team, events] = [`/api/ultrateam/${TEAM}`, `/api/ultrateam/${TEAM}/events`].map(path => ({ path, answer: routes[path] }));
@@ -217,8 +244,37 @@ describe('the team view', () => {
       expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['ana', 'bea']);
       fireEvent.click(screen.getByRole('option', { name: 'bea' }));
       fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
-      await waitFor(() => expect(sent()).toEqual([{ action: 'add-task', name: 'bea', text: 'Check the spelling.' }]));
+      await waitFor(() => expect(sent()).toEqual([{
+        action: 'add-task', name: 'bea', text: 'Check the spelling.', operationId: expect.any(String),
+      }]));
       await waitFor(() => expect(screen.queryByRole('form', { name: 'Add task' })).toBeNull());
+    });
+
+    it('reuses the task operation when the first answer is lost', async () => {
+      const view = teamView({ tasks: [job('doing'), ...teamView().tasks] as UltrateamView['tasks'] });
+      let attempts = 0;
+      routes[`/api/ultrateam/${TEAM}`] = (init) => {
+        if (init?.method !== 'PATCH') return { body: { team: view } };
+        attempts += 1;
+        return attempts === 1
+          ? { status: 500, body: { error: 'The answer was lost.' } }
+          : { body: { team: view } };
+      };
+      render(<UltrateamTeamView teamId={TEAM} />);
+      await screen.findByText('Write part one');
+      fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
+      const form = await screen.findByRole('form', { name: 'Add task' });
+      fireEvent.change(within(form).getByLabelText('What should be done?'), { target: { value: 'Check the spelling.' } });
+
+      fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(screen.getByRole('form', { name: 'Add task' })).toBeInTheDocument();
+      await waitFor(() => expect(within(form).getByRole('button', { name: 'Add' })).toBeEnabled());
+
+      fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[0].operationId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(sent()[1].operationId).toBe(sent()[0].operationId);
     });
 
     it('closes only the small form with Escape, and keeps what was written until it is sent, also after another page', async () => {
@@ -541,8 +597,8 @@ describe('a team on another machine (#1894)', () => {
     popup.closed = false; popup.opener = {}; popup.location.href = ''; popup.close.mockClear();
     window.open = jest.fn(() => popup as unknown as Window);
     const hostAnswer = routes[`/api/ultrateam/${TEAM}`];
-    routes[fleetTeam] = (init) => {
-      const read = hostAnswer(init);
+    routes[fleetTeam] = async (init) => {
+      const read = await hostAnswer(init);
       return { ...read, body: { ...(read.body as object), machines: [{ machineId: HERE, name: 'Mario laptop' }, { machineId: 'm_gpubox', name: 'GPU Box' }] } };
     };
     routes[`${fleetTeam}/events`] = routes[`/api/ultrateam/${TEAM}/events`];

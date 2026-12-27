@@ -297,7 +297,7 @@ async function restart(): Promise<void> {
 const question = (prompt: string) => ({ name: 'question', args: { questions: [{ prompt, options: ['Blue', 'Red'] }] } });
 interface Call { name: string; args?: unknown }
 /** What the model does turn by turn, by the prompt of the step that calls it: tool calls, or its answer in words, which can depend on what it was told. */
-let script: Record<string, Array<Call[] | string | ((told: string) => string)>>;
+let script: Record<string, Array<Call[] | string | ((told: string) => Call[] | string)>>;
 /** The requests the provider refuses, counted from one: with this status, these words and this Retry-After. */
 let refusals: Record<number, { status: number; message: string; code?: string; retryAfter?: number }>;
 /** The step whose requests get no answer, as when the AI thinks for long. */
@@ -718,6 +718,19 @@ describe('a disk that is full when the answer comes', () => {
     const given = await answer(open.id, pick('Red')).finally(makeRoom);
     expect(given).toMatchObject({ input: { outcome: 'answered', answer: { value: [['Red']] } } });
     expect(resultOf(await finished('full-question'), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);
+  });
+
+  it('saves a question the disk did not take as soon as there is room, so that a restart does not lose it', async () => {
+    let makeRoom: (() => void) | undefined;
+    script = { 'Ask main.': [() => { makeRoom = fillDisk('full-asking'); return [question('Which colour?')]; }] };
+    void start('full-asking', chatFlow('full-asking', 'Ask main.'));
+    await waitUntil(() => flujo.getConversationStates().get('full-asking')?.pendingInputs?.length === 1, { waitingFor: 'the question to be asked' })
+      .finally(() => makeRoom?.());
+    await reaches('the question to be saved', async () => (await savedChat('full-asking'))?.pendingInputs?.length === 1);
+    await restart();
+    const [open] = await matters();
+    await answer(open.id, pick('Red'));
+    expect(resultOf(await finished('full-asking'), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);
   });
 
   it('asks again when the start of an approved tool cannot be saved, and then runs it once', async () => {

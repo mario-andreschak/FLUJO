@@ -837,6 +837,86 @@ describe('A2A server and connected outside agents', () => {
     expect(runFlowMock).not.toHaveBeenCalled();
   });
 
+  it('recovers an answer saved just before a server restart', async () => {
+    const { handleA2AJsonRpc } = await import('@/backend/services/a2a/server');
+    const { saveA2ATask } = await import('@/backend/services/a2a/taskStore');
+    const conversationId = 'answer-before-restart-chat';
+    const callerId = 'answer-before-restart-caller';
+    const now = Date.now();
+    const question: FlujoChatMessage = { id: 'answer-before-restart-message', role: 'user', content: 'Finish once.', timestamp: now };
+    const response: FlujoChatMessage = { id: 'answer-before-restart-response', role: 'assistant', content: 'Already finished.', timestamp: now + 1 };
+    states.set(conversationId, {
+      title: 'A2A Conversation',
+      trackingInfo: { executionId: 'answer-before-restart-run', startTime: now, nodeExecutionTracker: [] },
+      createdAt: now,
+      updatedAt: now + 1,
+      messages: [question, response],
+      conversationId,
+      flowId: 'flow-architect',
+      status: 'completed',
+      usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, costUsd: 0, byNode: {} },
+    });
+    await saveA2ATask({
+      kind: 'task',
+      id: 'answer-before-restart-task',
+      contextId: 'answer-before-restart-context',
+      status: { state: 'working', timestamp: new Date(now).toISOString() },
+      history: [{
+        kind: 'message',
+        messageId: question.id,
+        role: 'user',
+        contextId: 'answer-before-restart-context',
+        taskId: 'answer-before-restart-task',
+        parts: [{ kind: 'text', text: 'Finish once.' }],
+      }],
+      metadata: { conversationId, target: 'flow-architect' },
+    }, callerId);
+
+    const outcome = await handleA2AJsonRpc({
+      jsonrpc: '2.0', id: 'answer-before-restart-request', method: 'tasks/get', params: { id: 'answer-before-restart-task' },
+    }, { origin: 'http://localhost:4200', callerId });
+
+    expect(outcome.kind).toBe('json');
+    if (outcome.kind !== 'json') throw new Error('Expected JSON response.');
+    expect(outcome.body).toMatchObject({ result: {
+      status: { state: 'completed', message: { parts: [{ text: 'Already finished.' }] } },
+      artifacts: [{ parts: [{ text: 'Already finished.' }] }],
+    } });
+    expect(runFlowMock).not.toHaveBeenCalled();
+  });
+
+  it('recovers completed work after its first completed-state save fails', async () => {
+    const { handleA2AJsonRpc } = await import('@/backend/services/a2a/server');
+    const actualStorage = jest.requireActual<typeof import('@/utils/storage/backend')>('@/utils/storage/backend');
+    let failed = false;
+    mockSaveCollectionItem.mockImplementation(async (...args: Parameters<typeof actualStorage.saveCollectionItem>) => {
+      const task = args[2] as { status?: { state?: string } };
+      if (args[0] === 'a2a_tasks' && task.status?.state === 'completed' && !failed) {
+        failed = true;
+        throw new Error('completed save failed');
+      }
+      return actualStorage.saveCollectionItem(...args);
+    });
+    const request = {
+      jsonrpc: '2.0', id: 'completed-save-request', method: 'message/send', params: {
+        metadata: { skillId: 'flow-architect' },
+        message: {
+          kind: 'message', messageId: 'completed-save-message', role: 'user', taskId: 'completed-save-task',
+          parts: [{ kind: 'text', text: 'Finish this once.' }],
+        },
+      },
+    };
+
+    await expect(handleA2AJsonRpc(request, { origin: 'http://localhost:4200', callerId: 'completed-save-caller' }))
+      .rejects.toThrow('completed save failed');
+    const recovered = await handleA2AJsonRpc(request, { origin: 'http://localhost:4200', callerId: 'completed-save-caller' });
+
+    expect(recovered.kind).toBe('json');
+    if (recovered.kind !== 'json') throw new Error('Expected JSON response.');
+    expect(recovered.body).toMatchObject({ result: { status: { state: 'completed' } } });
+    expect(runFlowMock).toHaveBeenCalledTimes(1);
+  });
+
   it('returns an idempotent retry when the caller omitted contextId both times', async () => {
     const { handleA2AJsonRpc } = await import('@/backend/services/a2a/server');
     const { saveA2ATask } = await import('@/backend/services/a2a/taskStore');

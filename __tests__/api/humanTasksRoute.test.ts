@@ -11,6 +11,11 @@ import path from 'node:path';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
+const mockLoadConversationState = jest.fn();
+jest.mock('@/backend/execution/flow/loadConversationState', () => {
+  const actual = jest.requireActual('@/backend/execution/flow/loadConversationState');
+  return { ...actual, loadConversationState: (...args: unknown[]) => mockLoadConversationState(...args) };
+});
 const assertLocalRequestMock = jest.fn((): Response | null => null);
 jest.mock('@/utils/http/localRequest', () => ({
   assertLocalRequest: (...args: unknown[]) => assertLocalRequestMock(...(args as [])),
@@ -36,6 +41,10 @@ import { getHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex'
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
+
+const realLoadConversationState = jest.requireActual<typeof import('@/backend/execution/flow/loadConversationState')>(
+  '@/backend/execution/flow/loadConversationState',
+).loadConversationState;
 
 jest.setTimeout(30_000);
 
@@ -88,6 +97,7 @@ describe('/api/human-tasks', () => {
     FlowExecutor.clearFlowCache();
     FlowExecutor.conversationStates.clear();
     assertLocalRequestMock.mockReset().mockReturnValue(null);
+    mockLoadConversationState.mockReset().mockImplementation(realLoadConversationState);
   });
 
   afterEach(async () => {
@@ -175,6 +185,23 @@ describe('/api/human-tasks', () => {
 
     expect((await post(view.requestId, { action: 'decline' })).status).toBe(403);
     expect((await open(view.requestId)).status).toBe(403);
+  });
+
+  it('keeps a waiting step in the list after a momentary chat read error', async () => {
+    const view = await waitingStep('unreadable');
+    FlowExecutor.conversationStates.clear();
+    const readError = Object.assign(new Error('storage is busy'), { code: 'EBUSY' });
+    mockLoadConversationState.mockImplementationOnce(async (_conversationId: string, options?: { throwOnReadError?: boolean }) => {
+      if (options?.throwOnReadError) throw readError;
+      return undefined;
+    });
+
+    expect(await (await list(new Request('http://localhost/api/human-tasks') as never)).json()).toEqual({ tasks: [] });
+    expect(await getHumanTaskEntry(view.requestId)).toMatchObject({ status: 'waiting' });
+
+    expect(await (await list(new Request('http://localhost/api/human-tasks') as never)).json()).toMatchObject({
+      tasks: [expect.objectContaining({ requestId: view.requestId, status: 'waiting' })],
+    });
   });
 
   it('stops listing a step whose run ended, and remembers it as cancelled', async () => {
