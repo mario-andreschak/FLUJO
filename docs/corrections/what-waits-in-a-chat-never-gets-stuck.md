@@ -19,6 +19,8 @@ changed, and after a restart it was refused as unknown.
   forever. `isStillAsked` reads the file instead.
 - One chat that is held up never keeps another one waiting: `startChatDelivery` and
   `goOnAfterRestart` go on with the others.
+- Only one outbox scan retries for a workspace at a time. Later sweeps join it
+  until storage works again instead of starting more retry loops.
 - Whose turn it is decides `nextMessage` alone, also after a restart. Do not
   leave out a chat before asking it.
 - A damaged file is set aside once (`readOutbox`). What fails for a moment is

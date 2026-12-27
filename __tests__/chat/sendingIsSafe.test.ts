@@ -601,6 +601,31 @@ it('a file with what waits that cannot be read at this moment is tried again unt
   expect(refusals).toBe(0);
 });
 
+it('one outbox scan retries a lasting storage error while later sweeps join it', async () => {
+  const { startChatDelivery } = flujo.part<typeof import('@/backend/execution/flow/chatDelivery')>('backend/execution/flow/chatDelivery');
+  const { readdir } = fs;
+  const mayRead = Promise.withResolvers<void>();
+  let scans = 0;
+  jest.spyOn(fs, 'readdir').mockImplementation((async (...args: Parameters<typeof readdir>) => {
+    if (String(args[0]) !== flujo.inDb('chat-outbox')) return readdir(...args);
+    scans += 1;
+    if (scans === 1) throw Object.assign(new Error('EIO: i/o error, scandir'), { code: 'EIO' });
+    await mayRead.promise;
+    return [];
+  }) as typeof readdir);
+
+  const first = startChatDelivery();
+  await waitUntil(() => scans === 2, { waitingFor: 'the outbox scan to retry' });
+  const later = startChatDelivery();
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    expect(scans).toBe(2);
+  } finally {
+    mayRead.resolve();
+    await Promise.all([first, later]);
+  }
+});
+
 it('a message the agent could not take says so, and the ones behind it wait, also after a restart', async () => {
   flujo.ai.thinks = true;
   await send('first');
