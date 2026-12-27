@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import EnvEditor from '@/frontend/components/mcp/MCPEnvManager/EnvEditor';
 import type { SavedValues, ValuePlace, Values } from '@/frontend/components/shared/values/valuesInRows';
@@ -11,6 +11,7 @@ import { missingRequiredValues, withMcpValues } from '@/utils/mcp/values';
 import { nameOfApp, runsHere, type AppConfig } from './appFacts';
 import type { AppChanges, AppProblem } from './appsStore';
 import SaveFailed from './SaveFailed';
+import { useAppValueDrafts } from './useAppValueDrafts';
 
 function NameField({ name, onRename }: { name: string; onRename: (name: string) => Promise<AppProblem | undefined> }) {
   const { t } = useI18n();
@@ -61,6 +62,13 @@ export default function AppSettings({ app, onRename, onSave }: {
   const [problem, setProblem] = useState<AppProblem>();
   const place: ValuePlace = runsHere(app) ? 'env' : 'headers';
   const missing = missingRequiredValues(app);
+  const drafts = useAppValueDrafts();
+  const draftId = `${app.name}:${place}`;
+  const previousDraftId = useRef(draftId);
+  useEffect(() => {
+    drafts.move(previousDraftId.current, draftId);
+    previousDraftId.current = draftId;
+  }, [draftId, drafts]);
   const { own, fixed } = valuesOf(app, place);
   const values = { ...Object.fromEntries(missing.map(name => [name, { value: '', metadata: { isSecret: true } }])), ...own };
 
@@ -77,7 +85,15 @@ export default function AppSettings({ app, onRename, onSave }: {
       <NameField name={nameOfApp(app)} onRename={onRename} />
       <div>
         <Typography component="h4" sx={{ fontWeight: 570, mb: 1 }}>{t(place === 'env' ? 'apps.values' : 'apps.headers')}</Typography>
-        <EnvEditor serverName={t(place === 'env' ? 'apps.values' : 'apps.headers')} initialEnv={values} place={place} missing={missing} onSave={save} />
+        <EnvEditor
+          serverName={t(place === 'env' ? 'apps.values' : 'apps.headers')}
+          initialEnv={values}
+          draft={drafts.get(draftId)}
+          place={place}
+          missing={missing}
+          onDraft={rows => drafts.set(draftId, rows)}
+          onSave={save}
+        />
       </div>
       <SaveFailed problem={problem} />
     </Stack>

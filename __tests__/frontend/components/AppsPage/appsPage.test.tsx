@@ -369,6 +369,16 @@ it('shows only values a person can change, and keeps the ones FLUJO sets itself'
   });
 });
 
+it('keeps unsaved app values when another app is opened and the person comes back', async () => {
+  renderPage([app('mail', { env: { REGION: 'eu' } }), app('search')], { address: '/mcp?server=mail' });
+  type(await screen.findByLabelText('REGION'), 'us');
+  click(rows()[1]);
+  await heading('search');
+  click(rows()[0]);
+  await heading('mail');
+  expect(screen.getByLabelText('REGION')).toHaveValue('us');
+});
+
 it('saves the folders an app may use only when they are typed to the end', async () => {
   const { update } = renderPage([app('files', { roots: ['/one'] })]);
   await heading('files');
