@@ -259,10 +259,10 @@ describe('"always allow this here"', () => {
     expect(there.permissions).toEqual([]);
   });
 
-  it('is gone with a damaged file: FLUJO asks again, and the next yes is kept', async () => {
+  it('is gone when the file and its copy are damaged: FLUJO asks again, and the next yes is kept', async () => {
     const file = path.join(getWorkspaceDataDir(), 'db', 'tool_permissions.json');
     await allow(await shell('git push'));
-    await fs.writeFile(file, '{"permissions": [');
+    for (const saved of [file, `${file}.bak`]) await fs.writeFile(saved, '{"permissions": [');
     expect(await asks('mcp_files_read_file', { path: 'a.txt' })).toBeUndefined();
     expect(await shell('git push', { toolNameMap: tools })).toMatchObject({ reason: 'publish' });
     expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual({ permissions: [], atLeast: 'matters' });

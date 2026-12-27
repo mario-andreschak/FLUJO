@@ -32,7 +32,7 @@ function ElsewhereNotice({ next }: { next: string }) {
   return (
     <Alert severity="info" sx={{ borderRadius: 0 }}>
       {t('shell.workspaceElsewhere.body', { current: nameOf(getSelectedWorkspace()), next: nameOf(next) })}
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', ml: -1.5 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', ml: -1 }}>
         <QuietButton size="small" onClick={followWorkspaceSwitchedElsewhere}>
           {t('shell.workspaceElsewhere.switch')}
         </QuietButton>

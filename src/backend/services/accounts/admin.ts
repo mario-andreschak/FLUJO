@@ -8,9 +8,11 @@ import { signInNameFrom } from '@/shared/types/accountRules';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import type { OwnerPolicy } from '@/backend/services/security/ownerCredentials';
+import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import { mayManageAccounts, mayTransferWorkspace } from './access';
 import { hashPassword, passwordProblem } from './passwords';
-import { appendAudit, loadAccountsState, mutateAccounts } from './store';
+import { didPeopleSignInBefore } from './earlierSignIn';
+import { appendAudit, loadAccountsState, mutateAccounts, noteSignInIsOff, type AccountsMutation } from './store';
 import { endAllSessions, endSessionsForUser } from './sessions';
 import { DEFAULT_TOKEN_LIFETIME_MS, issueAccountToken, ownerTokensFor } from './tokens';
 import { RefusedError, type ProblemCode, type ProblemValues } from '@/shared/refusal';
@@ -92,9 +94,9 @@ function checkPassword(password: unknown, names: readonly string[]): string {
 
 /** Turn a schema refusal (for example "no active admin left") into a plain answer. */
 async function write(change: (current: AccountsFile | null) => AccountsFile | Promise<AccountsFile>,
-  expectedRevision?: number): Promise<AccountsFile> {
+  options: AccountsMutation = {}): Promise<AccountsFile> {
   try {
-    return await mutateAccounts(change, expectedRevision === undefined ? {} : { expectedRevision });
+    return await mutateAccounts(change, options);
   } catch (error) {
     if (error instanceof ZodError) {
       const issue = error.issues[0]?.message ?? 'The change is not valid.';
@@ -131,13 +133,19 @@ export interface EnableContext {
  * them every existing workspace and copies the owner policy tokens. When
  * people already exist (the mode was on before), it only switches it on again
  * and the name and password are not needed.
+ *
+ * While the list of people is not there, a name and password start a new list
+ * and no name goes on with the list that lies here now. What belonged to people
+ * of the old list stays without an owner, so an admin can give it to somebody.
  */
 export async function enableMultiUser(input: EnableInput, context: EnableContext):
   Promise<{ accounts: AccountsFile; createdAdmin: AccountUser | null }> {
   const now = context.now ?? Date.now();
   const before = await loadAccountsState();
   if (before.mode === 'on') return { accounts: before.accounts, createdAdmin: null };
-  const reuse = before.accounts?.users.some(user => user.role === 'admin' && !user.disabled) === true;
+  const isListGone = before.mode === 'damaged';
+  const reuse = isListGone ? before.problem === 'other' && input.name === undefined
+    : before.accounts?.users.some(user => user.role === 'admin' && !user.disabled) === true;
   let admin: AccountUser | null = null;
   if (!reuse) {
     const name = cleanName(input.name);
@@ -157,18 +165,19 @@ export async function enableMultiUser(input: EnableInput, context: EnableContext
       if (file.users.some(user => user.name === admin!.name)) throw new AccountInputError('SIGN_IN_NAME_TAKEN', 'That sign-in name is already taken.', 409);
       file.users.push(admin);
       const firstAdmin = admin;
-      for (const workspace of context.workspaces) {
+      for (const workspace of isListGone ? [DEFAULT_WORKSPACE] : context.workspaces) {
         if (WORKSPACE_NAME_PATTERN.test(workspace) && !Object.prototype.hasOwnProperty.call(file.workspaces, workspace)) {
           file.workspaces[workspace] = { ownerType: 'user', ownerId: firstAdmin.id, assignedAt: now };
         }
       }
       const known = new Set(file.apiTokens.flatMap(token => [token.id, token.digest]));
-      for (const token of context.ownerPolicy ? ownerTokensFor(context.ownerPolicy, firstAdmin.id) : []) {
+      for (const token of context.ownerPolicy && !isListGone ? ownerTokensFor(context.ownerPolicy, firstAdmin.id) : []) {
         if (!known.has(token.id) && !known.has(token.digest)) file.apiTokens.push(token);
       }
     }
     return file;
-  });
+  }, isListGone ? { goOnWith: reuse ? 'the-list-here' : 'a-new-list' } : {});
+  if (isListGone) await endAllSessions();
   const actor = context.actorUserId ?? null;
   if (admin) await appendAudit({ action: 'user-added', actorUserId: actor, target: { type: 'user', id: admin.id }, detail: { role: 'admin' } });
   await appendAudit({ action: 'mode-enabled', actorUserId: actor ?? admin?.id ?? null, target: { type: 'installation', id: 'accounts' } });
@@ -176,10 +185,13 @@ export async function enableMultiUser(input: EnableInput, context: EnableContext
   return { accounts: next, createdAdmin: admin };
 }
 
-/** Turn multi-user mode off. Nothing moves; everyone is signed out; the records stay for next time. */
+/** Turn multi-user mode off. Nothing moves; everyone is signed out; the records stay for next time. Where it is off already, FLUJO stops asking. */
 export async function disableMultiUser(actorUserId: string | null): Promise<void> {
   const state = await loadAccountsState();
-  if (state.mode !== 'on') return;
+  if (state.mode !== 'on') {
+    if (await didPeopleSignInBefore()) await noteSignInIsOff();
+    return;
+  }
   await write(current => ({ ...current!, enabled: false }));
   await endAllSessions();
   await appendAudit({ action: 'mode-disabled', actorUserId, target: { type: 'installation', id: 'accounts' } });
@@ -276,7 +288,7 @@ export async function changeUser(userId: string, change: UserChange, actorUserId
       return next;
     });
     return { ...current!, users };
-  }, expectedRevision);
+  }, { expectedRevision });
   if (updated && updated.generation !== existing.generation) await endSessionsForUser(userId);
   for (const audit of audits) await appendAudit(audit);
   return publicUser(updated!);

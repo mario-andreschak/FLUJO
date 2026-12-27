@@ -120,7 +120,8 @@ const PAUSE_PER_TRY = 100;
 /**
  * Puts the newest copy in place that opens what is saved here. A copy that needs the person, or a system key that does
  * not answer just now, is given back without being put in place, so the workspace asks for its password as before; an
- * older copy with another protection never gets past that. With nothing that fits the answer is null: the next secret
+ * older copy with another protection never gets past that. Where nothing is saved, a missing file only comes back when it
+ * holds the password of the person. With nothing that fits the answer is null: the next secret
  * gets a new key, and the damaged file stays under another name.
  */
 async function repairKeyFile(password: string | undefined, beforeNewKey: boolean): Promise<EncryptionMetadata | null> {
@@ -129,7 +130,6 @@ async function repairKeyFile(password: string | undefined, beforeNewKey: boolean
   const copies = await keyFileCopies();
   if (!copies.length) return null;
   const isAnythingSaved = await findStoredCiphertext({ fresh: beforeNewKey }) !== null;
-  if (now === 'missing' && !isAnythingSaved) return null;
   const pauses = global.__flujo_key_file_copies_that_do_not_fit ??= new Map();
   let closed: EncryptionMetadata | undefined;
   let openedByPerson: EncryptionMetadata | undefined;
@@ -140,6 +140,7 @@ async function repairKeyFile(password: string | undefined, beforeNewKey: boolean
     try { copy = await read(); }
     catch (error) { if (error instanceof SystemKeyError) notNow = error; continue; }
     if (!isKeyFile(copy) || (closed && protectionOf(copy) !== protectionOf(closed))) continue;
+    if (now === 'missing' && !isAnythingSaved && protectionOf(copy) !== 'passphrase') continue;
     const startedAt = Date.now();
     const ring = await openCopy(copy, password);
     if (!ring) {

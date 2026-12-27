@@ -241,6 +241,9 @@ node bin/flujo.mjs users off                  # back to a single-user FLUJO
 node bin/flujo.mjs users on                   # on again with the same people
 ```
 
+In Docker, write `docker compose exec flujo node scripts/accounts-cli.mjs`
+instead of `node bin/flujo.mjs users`.
+
 Use `--data <folder>` when FLUJO keeps its data somewhere else. The running
 server notices every change at the next request; no restart is needed.
 
@@ -254,10 +257,35 @@ Where the setting for other computers was given outside of FLUJO, change it ther
 first. FLUJO is a single-user installation again; the people and owners stay in
 `<data>/accounts/accounts.json` for the next time.
 
-If `accounts.json` gets damaged, FLUJO uses its last good copy
-(`accounts.json.bak`). If both are damaged, sign-in stops with a plain message;
-`users off` on the server moves the damaged file aside and makes FLUJO usable
-again.
+## Keep the list of people
+
+The list of people lies in `<data>/accounts/` and belongs into every copy you
+make of FLUJO's data, next to `workspaces/`. When it is missing, nobody can
+sign in until you put `accounts.json` back there, or make a new first person or
+turn sign-in off with one of the lines below; chats, agents and files are all
+still there.
+
+```sh
+npx flujo-ai users list                  # says where the list belongs
+npx flujo-ai users init anna             # a new first person, who is an admin
+npx flujo-ai users off                   # nobody signs in any more
+# Docker: docker compose exec flujo node scripts/accounts-cli.mjs list
+```
+
+- FLUJO notes in `<data>/workspaces/.sign-in.json` that people sign in here.
+  The note holds no names and no passwords.
+- `accounts.json.bak` is the last good copy. FLUJO uses it by itself when
+  `accounts.json` alone is missing or damaged.
+- FLUJO looks again at every request. As soon as the list is back, people are
+  signed in as before, without a restart.
+- What is running goes on with the rights it had. After a restart without the
+  list, everything that was at work stays as it is: chats, automations, AI
+  teams and apps. It goes on by itself once the list is back.
+- A new first person gets the first workspace. The other workspaces keep
+  everything and wait for an owner: **Settings → People**, or
+  `users assign <workspace> <name>`.
+- The page offers the same choices when you open FLUJO on the computer it runs
+  on. In Docker, use the terminal.
 
 ## Limits
 

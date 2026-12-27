@@ -1,7 +1,12 @@
 import { z } from 'zod';
-import { TEAM_ROLES, USER_NAME_PATTERN } from './accountRules';
+import {
+  ACCOUNTS_SCHEMA_VERSION, TOKEN_DIGEST_PATTERN, generationSchema, timestampSchema, userIdSchema,
+  type ACCOUNT_TOKEN_SCOPES, type INSTALLATION_ROLES, type TEAM_MEMBER_STATES,
+  type accountApiTokenSchema, type accountTeamSchema, type accountUserSchema, type accountsFileSchema, type workspaceOwnerSchema,
+} from '../../../scripts/people-list.mjs';
 
-export { HOST_ACCESS_REQUIRED, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, TEAM_ROLES, USER_NAME_PATTERN, type TeamRole } from './accountRules';
+export { HOST_ACCESS_REQUIRED, type TeamRole } from './accountRules';
+export * from '../../../scripts/people-list.mjs';
 
 /**
  * Multi-user accounts: the stored data format and the shared vocabulary (#573).
@@ -9,10 +14,11 @@ export { HOST_ACCESS_REQUIRED, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, TEAM_RO
  * The design lives in `docs/architecture/multi-user-plan.md` and the security
  * contracts (sign-in, sessions, API tokens, encryption keys) in
  * `docs/architecture/multi-user-contracts.md`. Multi-user mode is opt-in: none
- * of this is read while `<data>/accounts/accounts.json` is missing or says
- * `"enabled": false`.
+ * of this is there until somebody turns sign-in on, and it stays on until
+ * somebody turns it off (`scripts/sign-in-note.mjs`).
  *
- * Everything here is pure data. Reading and writing the files is the job of
+ * The list of people itself is in `scripts/people-list.mjs`, which the terminal
+ * command shares. Everything here is pure data. Reading and writing the files is the job of
  * `src/backend/services/accounts/store.ts` (#574); the access rules are in
  * `src/backend/services/accounts/access.ts`.
  */
@@ -21,7 +27,6 @@ export { HOST_ACCESS_REQUIRED, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, TEAM_RO
 // Files under <data>/accounts/
 // ---------------------------------------------------------------------------
 
-export const ACCOUNTS_SCHEMA_VERSION = 1 as const;
 /** Sits beside `workspaces/`, never inside it, so workspace backups and exports never include it. */
 export const ACCOUNTS_DIRECTORY = 'accounts';
 /** Mode switch, users, teams, workspace owners and API token digests. One atomic write changes them together. */
@@ -39,12 +44,7 @@ export const AUDIT_ROTATE_BYTES = 10 * 1024 * 1024;
 // Roles, actions and route kinds
 // ---------------------------------------------------------------------------
 
-/** Role of a person in the whole installation. */
-export const INSTALLATION_ROLES = ['admin', 'member'] as const;
 export type InstallationRole = typeof INSTALLATION_ROLES[number];
-
-/** Only `member` gives access. `invited` has not accepted yet; `removed` is kept for the record. */
-export const TEAM_MEMBER_STATES = ['invited', 'member', 'removed'] as const;
 export type TeamMemberState = typeof TEAM_MEMBER_STATES[number];
 
 /**
@@ -86,50 +86,17 @@ export type WorkspaceRight = WorkspaceAction | 'host' | 'installation';
 export const ROUTE_KINDS = ['workspace', 'host', 'admin', 'account', 'protocol'] as const;
 export type RouteKind = typeof ROUTE_KINDS[number];
 
-/**
- * Scopes of a personal API token. The same names as the single-owner policy
- * (`OWNER_SCOPES` in `ownerCredentials.ts`), so owner tokens copy over to the
- * first admin unchanged when multi-user mode is turned on. A token never gives
- * more than its person may do; scopes only narrow it.
- */
-export const ACCOUNT_TOKEN_SCOPES = [
-  'openai:read', 'openai:execute', 'mcp:access', 'control:admin', 'secrets:read', 'avatar:voice',
-] as const;
 export type AccountTokenScope = typeof ACCOUNT_TOKEN_SCOPES[number];
 
 // ---------------------------------------------------------------------------
 // Formats
 // ---------------------------------------------------------------------------
 
-export const USER_ID_PATTERN = /^u_[A-Za-z0-9_-]{16,64}$/;
-export const TEAM_ID_PATTERN = /^t_[A-Za-z0-9_-]{16,64}$/;
-/** Same rule as owner credential ids, so copied owner tokens keep their id. */
-export const TOKEN_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
-/** Same rule as `WORKSPACE_NAME_PATTERN` in `src/utils/workspace.ts`. */
-export const WORKSPACE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
-
-/** SHA-256 of a token, lower-case hex. The token itself is never stored. */
-export const TOKEN_DIGEST_PATTERN = /^[a-f0-9]{64}$/;
 /** Personal API token. Same format as owner tokens, so copied ones keep working. */
 export const API_TOKEN_PATTERN = /^flo_v1_[A-Za-z0-9_-]{43}$/;
 /** Browser session token (the cookie value). Distinct prefix from owner sessions (`flo_s1_`). */
 export const SESSION_TOKEN_PATTERN = /^flo_a1_[A-Za-z0-9_-]{43}$/;
-
-/**
- * scrypt settings for new password hashes (OWASP Password Storage Cheat Sheet,
- * NIST SP 800-63B-4). N = 2^logN. Needs about 128 MiB per hash, so callers pass
- * `maxmem` of at least {@link SCRYPT_MAXMEM_BYTES}.
- */
-export const SCRYPT_PARAMETERS = Object.freeze({ logN: 17, r: 8, p: 1, saltBytes: 16, keyBytes: 32 });
-export const SCRYPT_MAXMEM_BYTES = 256 * 1024 * 1024;
-/**
- * `scrypt-v1$<logN>$<r>$<p>$<salt base64url>$<hash base64url>`. Older or weaker
- * settings still verify; the next successful sign-in stores a new hash with
- * {@link SCRYPT_PARAMETERS}.
- */
-export const PASSWORD_HASH_PATTERN = /^scrypt-v1\$(1[4-9]|2[0-2])\$([1-9][0-9]?)\$([1-9][0-9]?)\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}$/;
 
 /** A browser session ends when it was not used for this long, at logout, at a password change or when rights of the person are taken away. */
 export const ACCOUNT_SESSION_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -146,140 +113,26 @@ export const SIGN_IN_DELAY_MAX_MS = 15 * 60 * 1000;
 // Schemas
 // ---------------------------------------------------------------------------
 
-const timestamp = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const generation = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
-const userId = z.string().regex(USER_ID_PATTERN);
-const teamId = z.string().regex(TEAM_ID_PATTERN);
-const displayName = z.string().trim().min(1).max(100);
-export const workspaceNameSchema = z.string().regex(WORKSPACE_NAME_PATTERN)
-  .refine(value => !WINDOWS_RESERVED_NAME.test(value), 'Reserved workspace name');
-
-/**
- * A person. `generation` goes up when the password changes or the
- * person is disabled; sessions made under an older generation stop working.
- */
-export const accountUserSchema = z.object({
-  id: userId,
-  name: z.string().regex(USER_NAME_PATTERN),
-  displayName,
-  passwordHash: z.string().regex(PASSWORD_HASH_PATTERN),
-  role: z.enum(INSTALLATION_ROLES),
-  /** Admins always have host access; for members an admin may turn it on. */
-  hostAccess: z.boolean(),
-  disabled: z.boolean(),
-  generation,
-  createdAt: timestamp,
-}).strict();
 export type AccountUser = z.infer<typeof accountUserSchema>;
-
-export const teamMemberSchema = z.object({
-  userId,
-  role: z.enum(TEAM_ROLES),
-  state: z.enum(TEAM_MEMBER_STATES),
-  /** Who asked them to come in, while they have not answered. */
-  invitedBy: userId.optional(),
-}).strict();
-
-/**
- * A team (Tier 1, #575). `generation` goes up when a member is removed or a
- * member's role changes, which cuts off that team's edit leases.
- */
-export const accountTeamSchema = z.object({
-  id: teamId,
-  name: displayName,
-  generation,
-  members: z.array(teamMemberSchema).max(10_000),
-  createdAt: timestamp,
-}).strict().superRefine((team, context) => {
-  if (new Set(team.members.map(member => member.userId)).size !== team.members.length) {
-    context.addIssue({ code: 'custom', message: 'A person is listed twice in one team' });
-  }
-});
 export type AccountTeam = z.infer<typeof accountTeamSchema>;
-
-/** Who owns a workspace. A workspace without a record is "unassigned": admins only. */
-export const workspaceOwnerSchema = z.discriminatedUnion('ownerType', [
-  z.object({ ownerType: z.literal('user'), ownerId: userId, assignedAt: timestamp }).strict(),
-  z.object({ ownerType: z.literal('team'), ownerId: teamId, assignedAt: timestamp }).strict(),
-]);
 export type WorkspaceOwner = z.infer<typeof workspaceOwnerSchema>;
-
-/**
- * A personal API token for scripts, `/v1` and MCP clients. Only the SHA-256
- * digest is stored. Same fields as an owner credential plus the person it
- * belongs to, so owner tokens copy over unchanged.
- */
-export const accountApiTokenSchema = z.object({
-  id: z.string().regex(TOKEN_ID_PATTERN),
-  userId,
-  label: z.string().trim().min(1).max(100).optional(),
-  digest: z.string().regex(TOKEN_DIGEST_PATTERN),
-  scopes: z.array(z.enum(ACCOUNT_TOKEN_SCOPES)).min(1).max(ACCOUNT_TOKEN_SCOPES.length)
-    .refine(value => new Set(value).size === value.length, 'Duplicate scope'),
-  issuedAt: timestamp,
-  expiresAt: timestamp,
-  revokedAt: timestamp.nullable(),
-  /** Limits the token to one workspace (for example a paired voice device). */
-  workspaceId: workspaceNameSchema.optional(),
-}).strict().refine(value => value.expiresAt > value.issuedAt, 'A token must expire after it was issued');
 export type AccountApiToken = z.infer<typeof accountApiTokenSchema>;
-
-/**
- * `<data>/accounts/accounts.json`.
- *
- * `revision` goes up by one on every write; the store refuses a write based on
- * an older revision (compare-and-swap inside its write queue), so two admin
- * pages cannot overwrite each other silently.
- */
-export const accountsFileSchema = z.object({
-  schemaVersion: z.literal(ACCOUNTS_SCHEMA_VERSION),
-  enabled: z.boolean(),
-  revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  users: z.array(accountUserSchema).max(10_000),
-  teams: z.array(accountTeamSchema).max(10_000),
-  workspaces: z.record(workspaceNameSchema, workspaceOwnerSchema),
-  apiTokens: z.array(accountApiTokenSchema).max(100_000),
-}).strict().superRefine((file, context) => {
-  const issue = (message: string) => context.addIssue({ code: 'custom', message });
-  const userIds = new Set(file.users.map(user => user.id));
-  const teamIds = new Set(file.teams.map(team => team.id));
-  if (userIds.size !== file.users.length) issue('Duplicate user id');
-  if (new Set(file.users.map(user => user.name.toLowerCase())).size !== file.users.length) issue('Duplicate user name');
-  if (teamIds.size !== file.teams.length) issue('Duplicate team id');
-  if (new Set(file.apiTokens.map(token => token.id)).size !== file.apiTokens.length) issue('Duplicate token id');
-  if (new Set(file.apiTokens.map(token => token.digest)).size !== file.apiTokens.length) issue('Duplicate token digest');
-  for (const team of file.teams) {
-    if (team.members.some(member => !userIds.has(member.userId))) issue(`Team ${team.id} lists an unknown person`);
-  }
-  for (const token of file.apiTokens) {
-    if (!userIds.has(token.userId)) issue(`Token ${token.id} belongs to an unknown person`);
-  }
-  const workspaceNames = Object.keys(file.workspaces);
-  if (new Set(workspaceNames.map(name => name.toLowerCase())).size !== workspaceNames.length) {
-    issue('Two workspace owner records differ only by upper and lower case');
-  }
-  for (const [workspace, owner] of Object.entries(file.workspaces)) {
-    const known = owner.ownerType === 'user' ? userIds.has(owner.ownerId) : teamIds.has(owner.ownerId);
-    if (!known) issue(`Workspace ${workspace} has an unknown owner`);
-  }
-  // Nobody could manage the installation any more. Recovery is the server CLI.
-  if (file.enabled && !file.users.some(user => user.role === 'admin' && !user.disabled)) {
-    issue('Multi-user mode needs at least one active admin');
-  }
-});
 export type AccountsFile = z.infer<typeof accountsFileSchema>;
+
+/** Why nobody can sign in although sign-in is on: the list is gone, cannot be read, or is not the one sign-in was turned on with. */
+export type PeopleListProblem = 'missing' | 'damaged' | 'other';
 
 /** One signed-in browser session. The cookie holds the token; only its digest is stored. */
 export const accountSessionSchema = z.object({
   id: z.string().regex(SESSION_ID_PATTERN),
   digest: z.string().regex(TOKEN_DIGEST_PATTERN),
-  userId,
+  userId: userIdSchema,
   /** The person's generation at sign-in. A different current generation ends the session. */
-  userGeneration: generation,
-  issuedAt: timestamp,
+  userGeneration: generationSchema,
+  issuedAt: timestampSchema,
   /** Last use, noted about once an hour. */
-  usedAt: timestamp.optional(),
-  expiresAt: timestamp,
+  usedAt: timestampSchema.optional(),
+  expiresAt: timestampSchema,
   /** System and browser, such as "Android · Chrome". */
   device: z.string().max(100).optional(),
 }).strict().refine(value => value.expiresAt > value.issuedAt
@@ -321,10 +174,10 @@ export const AUDIT_ACTIONS = [
 
 /** One line of `audit.jsonl`. Details are short facts, never passwords, tokens or secrets. */
 export const auditEventSchema = z.object({
-  at: timestamp,
+  at: timestampSchema,
   action: z.enum(AUDIT_ACTIONS),
   /** Who did it; `null` for the server command line or FLUJO itself. */
-  actorUserId: userId.nullable(),
+  actorUserId: userIdSchema.nullable(),
   target: z.object({
     type: z.enum(['installation', 'user', 'team', 'workspace', 'token', 'session']),
     id: z.string().min(1).max(128),

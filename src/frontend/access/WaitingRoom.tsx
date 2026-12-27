@@ -9,6 +9,7 @@ import { setSelectedWorkspace, workspaceLinkRecoveryUrl } from '@/frontend/utils
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import Door from './Door';
+import PeopleListGonePage from './PeopleListGone';
 import { PeopleNewsRows, usePeopleNews } from './PeopleNews';
 import SignInAsSomebodyElse from './SignInAsSomebodyElse';
 import { AccountSignIn, OwnerSignIn } from './SignInForms';
@@ -17,9 +18,8 @@ import WaysOutOfDeleted from './WaysOutOfDeleted';
 
 const SET_UP_SIGN_IN = 'node bin/flujo.mjs users init <name>';
 
-const PROBLEMS: Readonly<Record<'unavailable' | 'accounts-damaged' | 'no-sign-in' | 'owner-file-unusable', { words: TranslationKey; command?: string }>> = {
+const PROBLEMS: Readonly<Record<'unavailable' | 'no-sign-in' | 'owner-file-unusable', { words: TranslationKey; command?: string }>> = {
   unavailable: { words: 'shell.bootstrap.noAnswer' },
-  'accounts-damaged': { words: 'problem.ACCOUNTS_DAMAGED' },
   'no-sign-in': { words: 'people.start.noSignIn', command: SET_UP_SIGN_IN },
   'owner-file-unusable': { words: 'people.start.ownerFile', command: SET_UP_SIGN_IN },
 };
@@ -58,6 +58,8 @@ export default function WaitingRoom({ notInYet, isHeldBack = false, lookAgain }:
           <Fold title={t('signIn.owner.pairing.title')}><FirstOwnerPairing onPaired={lookAgain} /></Fold>
         </Door>
       );
+    case 'people-list-gone':
+      return <PeopleListGonePage gone={notInYet.gone} onBack={lookAgain} />;
     case 'no-workspace':
       return <NoWorkspace lookAgain={lookAgain} />;
     case 'link-not-found': {

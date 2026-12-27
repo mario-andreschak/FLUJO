@@ -73,11 +73,11 @@ describe('accounts store', () => {
     await fs.writeFile(accountsFilePath(), '{ broken');
     expect(await loadAccountsState()).toMatchObject({ mode: 'on', accounts: { revision: saved.revision } });
     await fs.writeFile(`${accountsFilePath()}.bak`, 'also broken');
-    expect(await loadAccountsState()).toEqual({ mode: 'damaged', accounts: null });
+    expect(await loadAccountsState()).toEqual({ mode: 'damaged', accounts: null, problem: 'damaged' });
     await expect(loadEnabledAccounts()).rejects.toBeInstanceOf(AccountsDamagedError);
     await expect(mutateAccounts(current => current!)).rejects.toBeInstanceOf(AccountsDamagedError);
-    await fs.writeFile(accountsFilePath(), JSON.stringify({ ...saved, enabled: false }));
-    expect(await loadAccountsState()).toMatchObject({ mode: 'off', accounts: { enabled: false } });
+    await fs.writeFile(accountsFilePath(), JSON.stringify(saved));
+    expect(await loadAccountsState()).toMatchObject({ mode: 'on', accounts: { enabled: true } });
   });
 
   it('notices a change made by another process without a restart', async () => {
@@ -85,7 +85,7 @@ describe('accounts store', () => {
     expect((await loadAccountsState()).mode).toBe('on');
     await fs.writeFile(accountsFilePath(), JSON.stringify({ ...saved, enabled: false, revision: 9 }, null, 1));
     expect(await loadAccountsState()).toMatchObject({ mode: 'off', accounts: { revision: 9 } });
-    await fs.rm(accountsFilePath());
+    for (const file of [accountsFilePath(), `${accountsFilePath()}.bak`]) await fs.rm(file);
     expect(await loadAccountsState()).toEqual({ mode: 'off', accounts: null });
   });
 

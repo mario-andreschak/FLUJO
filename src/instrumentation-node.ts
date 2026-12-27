@@ -17,6 +17,22 @@ import { untilItWorks } from '@/backend/startup';
 const log = createLogger('instrumentation');
 const announce = createLogger('instrumentation', LOG_LEVEL.INFO);
 
+const LOOK_FOR_PEOPLE_MS = 2_000;
+
+/**
+ * Everything FLUJO goes on with by itself has the rights of somebody. While the list of people is not there nobody can be
+ * looked up, so all of it stays as it is until the list is back. The first look also notes beside the workspaces that people sign in here.
+ */
+async function untilPeopleCanBeLookedUp(): Promise<void> {
+  const [{ isWorkerMode }, { loadAccountsState }] = await Promise.all([
+    import('@/backend/services/workspace/workerMode'), import('@/backend/services/accounts/store'),
+  ]);
+  if (isWorkerMode()) return;
+  while ((await loadAccountsState()).mode === 'damaged') {
+    await new Promise(resolve => { setTimeout(resolve, LOOK_FOR_PEOPLE_MS).unref?.(); });
+  }
+}
+
 /** A Fleet machine whose data folder cannot keep owner-only permissions finds out before any private file is read (#1942). */
 async function learnStoragePermissions(): Promise<void> {
   const [{ learnDataFolderPermissions }, { thisMachineKind }, { getDataDir }] = await Promise.all([
@@ -107,6 +123,7 @@ export async function initializeNodeRuntime(): Promise<void> {
     // Enumerating all workspaces ensures inactive workspaces still arm
     // automations; slow MCP connections do not hold Next's readiness gate open.
     return untilItWorks('workspace initialization', async () => {
+      await untilPeopleCanBeLookedUp();
       const { ensureAllWorkspacesInitialized } = await import('@/backend/init');
       await ensureAllWorkspacesInitialized();
     }).then(async () => {

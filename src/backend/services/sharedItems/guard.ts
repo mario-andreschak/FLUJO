@@ -3,7 +3,7 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import { activeUser } from '@/backend/services/accounts/access';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
-import { loadEnabledAccounts } from '@/backend/services/accounts/store';
+import { enabledAccountsOf, loadAccountsForWork } from '@/backend/services/accounts/store';
 import { SHARED_ITEM_LABELS, itemRevision, type SharedItemKind } from './kinds';
 import { changedOnlyBy, lastChangeTo, listHistory, recordHistory, type HistoryAction, type HistoryEntry } from './history';
 import { historySnapshot } from './secrets';
@@ -40,7 +40,7 @@ export function teamGeneration(accounts: AccountsFile, workspace: string): numbe
 export async function currentSharedEditor(now = Date.now()): Promise<SharedEditor | null> {
   const principal = currentAccountPrincipal();
   if (!principal) return null;
-  const accounts = await loadEnabledAccounts();
+  const accounts = enabledAccountsOf(await loadAccountsForWork());
   if (!accounts) return null;
   const user = activeUser(accounts, principal, now);
   if (!user) return null;

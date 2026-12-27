@@ -27,7 +27,7 @@ import {
   folderOfWork,
   readEffectiveChatBinding,
 } from '@/backend/services/projects/projectStore';
-import { DEFAULT_MCP_FOLDER_ACCESS, MCP_CALL_FOLDERS_CAPABILITY, mcpFolderAccessOf, type McpFolderAccess } from '@/shared/config/mcpFolderAccess';
+import { MCP_CALL_FOLDERS_CAPABILITY, mcpFolderAccessOf, type McpFolderAccess } from '@/shared/config/mcpFolderAccess';
 
 const log = createLogger('backend/services/mcp/roots');
 
@@ -53,15 +53,15 @@ export async function unrestrictedHostRoots(): Promise<Root[]> {
   return [{ uri: pathToFileURL(fallback).href, name: fallback }];
 }
 
-/** Which folders apps may use, as chosen in Settings. */
+/** Which folders apps may use, as chosen in Settings. While that cannot be read, only the configured ones. */
 export async function loadMcpFolderAccess(): Promise<McpFolderAccess> {
   try {
     const { loadItem } = await import('@/utils/storage/backend');
     const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
     return mcpFolderAccessOf(settings);
   } catch (error) {
-    log.warn(`Could not read the folder access setting; using "${DEFAULT_MCP_FOLDER_ACCESS}"`, error);
-    return DEFAULT_MCP_FOLDER_ACCESS;
+    log.warn('Could not read which folders apps may use. Until it can be read again, they use only the configured folders.', error);
+    return 'always';
   }
 }
 
