@@ -29,5 +29,6 @@
   { "do": "wait-for", "role": "heading", "name": "Late AI" },
   { "do": "click", "role": "button", "name": "More for Late AI" },
   { "do": "click", "role": "menuitem", "name": "Delete" },
-  { "do": "expect-no-text", "text": "Late AI" }
+  { "do": "expect-text", "text": "No AI is connected yet.", "within": { "role": "main" } },
+  { "do": "expect-no-text", "text": "Late AI", "within": { "role": "main" } }
 ]

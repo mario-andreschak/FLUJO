@@ -45,7 +45,10 @@ export class PlayedAi {
     for (const { answer } of this.open.splice(0)) answer('Done.');
   }
 
-  isThinkingAbout(text: string): boolean { return this.open.some(asked => asked.text.includes(text)); }
+  isThinkingAbout(text: string): boolean { return this.thinkersAbout(text) > 0; }
+
+  /** How many wait for an answer about this. Who was stopped waits no more. */
+  thinkersAbout(text: string): number { return this.open.filter(asked => asked.text.includes(text)).length; }
 
   /** The AI writes these words and thinks on. */
   async begin(text: string, words: string): Promise<void> {

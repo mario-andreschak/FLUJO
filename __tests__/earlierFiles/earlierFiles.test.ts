@@ -189,6 +189,22 @@ describe('a command', () => {
   });
 });
 
+itWithRealShell('every program that goes on is followed, also when another one of the same caller is at work already', async () => {
+  const other = path.join(path.dirname(chat.folder), 'other');
+  await fs.mkdir(other);
+  const start = (cwd: string, text: string) => chat.calls('bash', 'start', { command: `node -e "${text}"`, cwd, detached: true });
+  const wait = (file: string, then: string) => `const fs=require('fs');const wait=setInterval(()=>{if(fs.existsSync('${file}')){clearInterval(wait);${then}}},20)`;
+  await start(chat.folder, wait('../both', ''));
+  await start(other, wait('../second', `fs.writeFileSync('late.txt','b')`));
+  await fs.writeFile(path.join(path.dirname(chat.folder), 'second'), '');
+  await waitUntil(() => fs.access(path.join(other, 'late.txt')).then(() => true, () => false));
+  expect((await changedFiles({ chat: chat.id })).goesOn).toBe(true);
+  await fs.writeFile(path.join(path.dirname(chat.folder), 'both'), '');
+  await waitUntil(async () => !(await changedFiles({ chat: chat.id })).goesOn);
+  const { files } = await changedFiles({ chat: chat.id });
+  expect(files.map(({ path: file }) => file)).toEqual([path.join(other, 'late.txt')]);
+});
+
 describe('whatever way a tool is called', () => {
   it('there is one place that asks an app, and it keeps the files before', async () => {
     const all = await fs.readdir(path.join(process.cwd(), 'src'), { recursive: true });

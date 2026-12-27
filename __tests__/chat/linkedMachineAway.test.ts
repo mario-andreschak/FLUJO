@@ -225,7 +225,7 @@ it('goes on with another AI at once when the person chooses one meanwhile', asyn
   await waitUntil(() => askedAbout('other') === 2, { waitingFor: 'the other AI' });
   line.isOut = false;
   await waitUntil(() => line.stopped.length > 0, { waitingFor: 'the machine to hear that nobody waits' });
-  await server.ai.goOn('about other', 'Nobody hears this.');
+  await waitUntil(() => server.ai.thinkersAbout('about other') === 1, { waitingFor: 'the AI there to be stopped' });
   await server.ai.goOn('about other', 'From here.');
   await ended('other');
   expect(await talk('other')).toEqual(['user: about other', 'assistant: From here.']);
