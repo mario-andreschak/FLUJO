@@ -58,9 +58,16 @@ jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
 }));
 
 const cancelPersonaFlowDispatchMock = jest.fn();
-jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({
-  cancelPersonaFlowDispatch: (...args: unknown[]) => cancelPersonaFlowDispatchMock(...args),
-}));
+jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => {
+  class PersonaFlowDispatchTimeoutError extends Error {
+    readonly code = 'PERSONA_FLOW_DISPATCH_TIMEOUT';
+    constructor(readonly dispatchId: string) { super(`Timed out waiting for ${dispatchId}`); }
+  }
+  return {
+    PersonaFlowDispatchTimeoutError,
+    cancelPersonaFlowDispatch: (...args: unknown[]) => cancelPersonaFlowDispatchMock(...args),
+  };
+});
 
 const updateHumanTaskEntryMock = jest.fn(async () => undefined);
 jest.mock('@/backend/services/humanTasks/humanTaskIndex', () => ({
@@ -71,6 +78,7 @@ jest.mock('@/backend/services/humanTasks/humanTaskIndex', () => ({
 import { POST } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { PersonaFlowDispatchTimeoutError } from '@/backend/services/enduringAgents/personaDispatcher';
 import {
   registerPendingApproval,
   listPendingToolCalls,
@@ -283,6 +291,22 @@ describe('cancel route', () => {
     expect(persistAtRestMock).not.toHaveBeenCalled();
   });
 
+  it('returns after a Persona cancellation is saved when its running work does not stop', async () => {
+    seedState({ status: 'running', personaAttribution });
+    let finishRun!: () => void;
+    const liveRun = withConversationExecutionLock(CONV_ID, () => new Promise<void>((resolve) => { finishRun = resolve; }));
+    cancelPersonaFlowDispatchMock.mockRejectedValue(new PersonaFlowDispatchTimeoutError('dispatch_test'));
+
+    try {
+      const res = await cancel();
+      expect(res.status).toBe(202);
+      expect(cancelPersonaFlowDispatchMock).toHaveBeenCalledWith(expect.any(Object), { waitForCompletion: true, timeoutMs: expect.any(Number) });
+    } finally {
+      finishRun();
+      await liveRun;
+    }
+  });
+
   it('closes the chat of a Persona nobody works in at once, whatever its dispatcher still waits for', async () => {
     const state = seedState({ status: 'paused_debug', debugPendingToolCalls: [toolCall('tc-1')], personaAttribution });
     cancelPersonaFlowDispatchMock.mockReturnValue(new Promise(() => undefined));
@@ -296,7 +320,7 @@ describe('cancel route', () => {
       behaviorRevisionId: 'revision_test',
       conversationId: CONV_ID,
       reason: 'Execution was cancelled by the user.',
-    }, { waitForCompletion: true });
+    }, { waitForCompletion: true, timeoutMs: expect.any(Number) });
     expect(state).toMatchObject({ status: 'error', recovery: { classification: 'cancelled' } });
     expect(state.debugPendingToolCalls).toBeUndefined();
     expect(persistAtRestMock).toHaveBeenCalledTimes(1);

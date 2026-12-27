@@ -3,6 +3,7 @@
  * failing until someone runs the installer by hand (#1857).
  */
 import {
+  installFailure,
   installManagedChromiumOnce,
   isMissingManagedBrowser,
   launchFailureReason,
@@ -80,6 +81,22 @@ describe('managed Chromium download', () => {
 
     await expect(launchWithManagedChromium(launch, install, async () => true)).resolves.toBe('browser');
     expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes on waiting when Patchright gives up waiting for a download that still runs', async () => {
+    const gaveUp = installFailure('exit 1', 'Failed to install browsers\nError: \n╔════╗\n║ An active lockfile is found at: ║\n╚════╝\n');
+    const install = jest.fn().mockRejectedValueOnce(gaveUp).mockRejectedValueOnce(gaveUp).mockResolvedValueOnce(undefined);
+    const launch = jest.fn().mockRejectedValueOnce(MISSING).mockResolvedValueOnce('browser');
+
+    await expect(launchWithManagedChromium(launch, install, async () => true)).resolves.toBe('browser');
+    expect(install).toHaveBeenCalledTimes(3);
+  });
+
+  it('names what stopped the download, not the last line of the installer', () => {
+    const output = 'Downloading Chrome\nError: connect ECONNREFUSED 10.0.0.1:443\n    at TCPConnectWrap.afterConnect (node:net:1638:16)\n'
+      + 'Failed to install browsers\nError: Failed to download Chrome, caused by\nError: Download failure, code=1\n    at ChildProcess._handle.onexit (node:internal/child_process:293:12)\n';
+    expect(launchFailureReason(installFailure('exit 1', output))).toBe('Downloading Chromium failed: exit 1: Error: connect ECONNREFUSED 10.0.0.1:443');
+    expect(launchFailureReason(installFailure('SIGKILL', 'Downloading Chrome\n'))).toBe('Downloading Chromium failed: SIGKILL: Downloading Chrome');
   });
 
   it('shares one download between callers and tries again after a failed one', async () => {
