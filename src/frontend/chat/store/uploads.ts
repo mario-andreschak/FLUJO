@@ -66,19 +66,17 @@ export function createUploads({ api, asking, core, device, onArrived }: Options)
 
   const upload = async (file: DraftFile, signal: AbortSignal): Promise<FileReference> => {
     let share = 0;
-    let request: Promise<FileReference> | undefined;
-    const ask = async () => {
+    const ask = async (attempt: AbortSignal) => {
       signal.throwIfAborted();
       const blob = await read(file.id);
       if (!blob) throw new FileNotUploaded({ key: 'chat.file.lost' });
-      request ??= api.uploadFile(file, blob, {
-        signal,
+      return api.uploadFile(file, blob, {
+        signal: AbortSignal.any([signal, attempt]),
         onProgress(done) {
           share = done;
           show(file.id, { share });
         },
-      }).finally(() => { request = undefined; });
-      return request;
+      });
     };
     try {
       return await asking.until(ask, {

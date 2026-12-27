@@ -215,6 +215,29 @@ describe('a long talk', () => {
     expect(device.places.size).toBe(0);
   });
 
+  it('opens at its end when the person wrote something before it was there, and stays there after a reload', async () => {
+    const device = new StandInDevice();
+    const { server, page } = await longTalk(300, device);
+    page.store.setReadingPlace('a', { messageId: 'm-50', offset: 12 });
+    page.store.setLastSeen('a', 'm-250');
+    await settle();
+    page.stop();
+
+    const again = await openWindow(server, { device });
+    again.network.held = [];
+    again.store.openChat('a');
+    await settle();
+    again.store.send('a', { text: 'Now', when: 'now' });
+    expect(again.store.readingPlace('a')).toBeUndefined();
+    again.network.release();
+    await settle();
+    expect(again.texts('a').at(-1)).toBe('Now');
+    expect(pagesOf(again).at(-1)?.after).toBeUndefined();
+    expect(again.messages('a')[0].id).toBe('m-240');
+    expect(again.store.lastSeen('a')).toBeUndefined();
+    expect(device.places.size).toBe(0);
+  });
+
   it('opens at its end when this device does not say where the person was', async () => {
     const { server } = await longTalk();
     const store = createChatStore(new StandInNetwork(server).api(), {

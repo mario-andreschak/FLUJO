@@ -6,9 +6,11 @@ under a name made of the caller and the task id, and so is the conversation. The
 linked machine, else the signed-in person, else the bearer token, else the person at this
 computer.
 
-A finished task keeps its first end: a cancel that arrives late never changes it. A task that
-was running when FLUJO restarted is reported as failed instead of working forever. Starting a
-task and reading one that nobody works on any more happen under the same lock, so a caller that
+A finished task keeps its first end: a cancel that arrives late never changes it. Older
+finished tasks are packed instead of deleted, so the same id never starts its work twice. A
+task that was running when FLUJO restarted is reported as failed instead of working forever.
+Starting a task and reading one that nobody works on any more happen under the same lock, so a
+caller that
 asks at that moment cannot take a new task for a lost one.
 
 Enforced by:

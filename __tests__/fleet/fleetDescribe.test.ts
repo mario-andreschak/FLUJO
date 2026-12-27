@@ -22,6 +22,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => nu
 const mockSwarms = jest.fn();
 const mockTeamWorks = jest.fn();
 const mockSummaries = jest.fn();
+const mockSummaryRead = jest.fn();
 const mockMeetings = jest.fn();
 jest.mock('@/backend/services/fleet/swarms', () => ({
   listFleetSwarms: (...args: unknown[]) => mockSwarms(...args),
@@ -35,7 +36,7 @@ jest.mock('@/backend/execution/flow/conversationIndex', () => ({
   openConversationIndex: async () => {
     const chats = new Map<string, { id: string; parentConversationId?: string }>((await mockSummaries()).map((chat: { id: string }) => [chat.id, chat]));
     return {
-      version: 1, get: (id: string) => chats.get(id), ids: () => chats.keys(),
+      version: 1, get: (id: string) => { mockSummaryRead(); return chats.get(id); }, ids: () => chats.keys(),
       helpersOf: (id: string) => [...chats.values()].filter(({ parentConversationId }) => parentConversationId === id).map((chat) => chat.id),
       versionsOf: (id: string) => [id],
     };
@@ -116,6 +117,7 @@ beforeEach(() => {
   global.__flujo_conversation_states = undefined;
   global.__flujo_conversation_states_by_workspace = undefined;
   mockSummaries.mockReset().mockResolvedValue([{ id: 'c1', title: 'Old chat', updatedAt: 1, status: 'completed' }]);
+  mockSummaryRead.mockReset();
   mockSwarms.mockReset().mockResolvedValue([team('finished'), team('working', 'factory-fleet')]);
   mockMeetings.mockReset().mockResolvedValue([]);
   mockTeamWorks.mockReset().mockResolvedValue(false);
@@ -158,6 +160,28 @@ it('says how many chats and meetings there are besides the newest ones it lists'
   expect(resources.meetings?.[0]).toMatchObject({ title: 'No. 1999' });
   expect(resources.meetings!.length + resources.older!.meetings).toBe(2_000);
   expect(resources.chats.length + resources.older!.chats).toBe(2_500);
+});
+
+it('keeps responding while it finds the newest chats in a large collection', async () => {
+  let clock = performance.now();
+  jest.spyOn(performance, 'now').mockImplementation(() => clock);
+  mockSummaryRead.mockImplementation(() => { clock += 0.02; });
+  mockSummaries.mockResolvedValue(Array.from({ length: 5_000 }, (_item, index) => ({
+    id: `many-${index}`, title: `Chat ${index}`, status: 'completed', updatedAt: (index * 7919) % 5_000,
+  })));
+  let [longest, last] = [0, performance.now()];
+  const look = () => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+    next = setImmediate(look);
+  };
+  let next = setImmediate(look);
+  const described = await machine.run(describeThisMachine);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  clearImmediate(next);
+  expect(described.resources.chats).toHaveLength(200);
+  expect(described.resources.chats[0].updatedAt).toBe(new Date(4_999).toISOString());
+  expect(longest).toBeLessThan(20);
 });
 
 it('still describes itself when its meetings cannot be read, and says so', async () => {

@@ -74,7 +74,13 @@ export default function AiModelsPage() {
   const [tested, setTested] = useState<Record<string, TestOutcome>>({});
   const [focusId, setFocusId] = useState<string>();
   const onFocused = useCallback(() => setFocusId(undefined), []);
-  const deletion = useModelDeletion({ save, reload: load, onBack: ([first]) => setFocusId(first) });
+  const { drafts, setDraft } = useConnectionDrafts();
+  const deletion = useModelDeletion({
+    save,
+    reload: load,
+    onDelete: items => items.forEach(({ id }) => setDraft(id, undefined)),
+    onBack: ([first]) => setFocusId(first),
+  });
   const { leaving } = deletion;
   const models = useMemo(() => known.filter(({ id }) => !leaving.has(id)), [known, leaving]);
   const { ai: answerer, readAgain: readAnswererAgain } = useNewChatAi(models, flows.value ?? NO_AGENTS);
@@ -85,7 +91,6 @@ export default function AiModelsPage() {
   const view = MODEL_VIEWS.includes(savedView) ? savedView : 'order';
   const [isTechnicalOpen, setIsTechnicalOpen] = useUiPreference('flujo-ui:advanced:model-form', false);
   const [repairing, setRepairing] = useState<Repairing>();
-  const { drafts, setDraft } = useConnectionDrafts();
   const savedStateOf = useModelStates(known, found.value ?? NO_SIGN_INS, tested);
   const stateOf = (model: Model): ModelState | undefined => {
     const state = savedStateOf(model);
@@ -202,7 +207,6 @@ export default function AiModelsPage() {
     setLast({ id: next?.id });
     setFocusId(next?.id);
     setAddedId(undefined);
-    ids.forEach(id => setDraft(id, undefined));
     if (address.openId && ids.includes(address.openId)) address.leave();
     void deletion.remove(models.filter(({ id }) => ids.includes(id))).then(flows.readAgain);
   };

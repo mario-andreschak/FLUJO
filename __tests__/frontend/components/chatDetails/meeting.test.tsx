@@ -19,12 +19,12 @@ beforeEach(() => {
 
 const three = ['Ana', 'Ben', 'Cleo'].map(name => memberNamed(name));
 
-async function openMeeting(more: Partial<MeetingRecord> = {}, linked: LinkedMachine[] = []) {
+async function openMeeting(more: Partial<MeetingRecord> = {}, linked: LinkedMachine[] = [], exists = true) {
   const chat = chatWithDetails();
   chat.reads.give('/api/fleet/linked', { machines: linked });
   chat.server.addChat({ id: 'a', title: 'Launch', source: 'meeting', setup: meetingSetup(['Ana', 'Ben', 'Cleo']), messages: [asks('1', 'When?')] });
   for (const id of ['chat-of-ana', 'before']) chat.server.addChat({ id });
-  chat.server.meetings.set('a', meetingNamed('a', three, more));
+  if (exists) chat.server.meetings.set('a', meetingNamed('a', three, more));
   const openSetup = jest.fn();
   const followUp = jest.fn(async () => undefined);
   const page = await chat.show({ openSetup, followUp });
@@ -35,6 +35,16 @@ async function openMeeting(more: Partial<MeetingRecord> = {}, linked: LinkedMach
 const part = (name: string | RegExp) => within(screen.getByRole('region', { name }));
 const write = (label: string | RegExp, value: string) =>
   doing(() => fireEvent.change(screen.getByLabelText(label, { selector: 'input, textarea' }), { target: { value } }));
+
+it('explains when the meeting cannot be read and lets the person try again', async () => {
+  const { server } = await openMeeting({}, [], false);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('This is not there any more.');
+  server.meetings.set('a', meetingNamed('a', three));
+  await click(screen.getByRole('button', { name: 'Try again' }));
+
+  expect(await screen.findByRole('region', { name: 'Meeting' })).toBeTruthy();
+});
 
 it('lets a meeting that is over go on for as many rounds as the person says, or begin anew about the same', async () => {
   const { server, followUp } = await openMeeting({ roundNumber: 3 });

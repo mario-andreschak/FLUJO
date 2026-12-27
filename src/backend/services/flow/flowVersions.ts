@@ -1,8 +1,8 @@
 /**
  * Persistent flow version history: every time an EXISTING flow is overwritten
  * (builder save, update_flow, revert), the superseded definition is archived to
- * db/flow-versions/<flowId>/<versionId>.json before it is lost, capped at the
- * most recent MAX_VERSIONS_PER_FLOW entries. This is what makes update_flow's
+ * db/flow-versions/<flowId>/<versionId>.json before it is lost. This is what
+ * makes update_flow's
  * full-replace semantics safe to hand to a model: any replaced definition can
  * be inspected (read_flow_version) and restored (revert_flow) — and because a
  * revert goes through saveFlow, the reverted-away definition is archived too,
@@ -10,7 +10,8 @@
  *
  * Storage piggybacks on the collection helpers (atomic writes, safe-id guard):
  * the collection name is `flow-versions/<flowId>`, which nests one directory
- * per flow under db/. Archiving is best-effort by contract — callers must
+ * per flow under db/. Versions stay with their agent until it is deleted.
+ * Archiving is best-effort by contract — callers must
  * never fail a save because history could not be written.
  */
 import path from 'path';
@@ -82,8 +83,6 @@ export interface FlowVersionSummary {
 const personWhoMade = async (flow: Flow): Promise<string | undefined> =>
   lastChangeTo(await listHistory('flow', flow.id), itemRevision('flow', flow))?.actor.name;
 
-export const MAX_VERSIONS_PER_FLOW = 25;
-
 function versionsCollection(flowId: string): string {
   // The flowId becomes a directory segment — hold it to the same safe-id rule
   // as collection item ids (path-traversal guard).
@@ -119,27 +118,10 @@ export async function archiveFlowVersion(
       ...(replaced ? { replaced } : {}),
     };
     await saveCollectionItem(collection, versionId, record);
-    await pruneOldVersions(previous.id);
     return versionId;
   } catch (error) {
     log.warn(`Could not archive a version of flow ${previous.id}`, error);
     return null;
-  }
-}
-
-async function pruneOldVersions(flowId: string): Promise<void> {
-  const collection = versionsCollection(flowId);
-  const records = await listCollectionItems<FlowVersionRecord>(collection);
-  if (records.length <= MAX_VERSIONS_PER_FLOW) return;
-  const excess = records
-    .sort((a, b) => b.savedAt - a.savedAt)
-    .slice(MAX_VERSIONS_PER_FLOW);
-  for (const record of excess) {
-    try {
-      await deleteCollectionItem(collection, record.versionId);
-    } catch (error) {
-      log.warn(`Could not prune version ${record.versionId} of flow ${flowId}`, error);
-    }
   }
 }
 

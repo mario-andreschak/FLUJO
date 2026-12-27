@@ -18,7 +18,7 @@ function parseActionPayload(raw: string): AskFlujoUiAction[] {
         ? (parsed as { actions: unknown[] }).actions
         : [];
 
-    return candidates.slice(0, 20).flatMap((candidate, index) => {
+    return candidates.flatMap((candidate, index) => {
       if (!candidate || typeof candidate !== 'object') return [];
       const action = candidate as Record<string, unknown>;
       if (action.type !== 'highlight' && action.type !== 'set_value') return [];

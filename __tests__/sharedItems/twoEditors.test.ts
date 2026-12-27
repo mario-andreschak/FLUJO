@@ -35,7 +35,9 @@ jest.mock('@/backend/services/flow', () => {
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
-import { PUT } from '@/app/api/flow/[id]/route';
+import { PUT as saveFlowRoute } from '@/app/api/flow/[id]/route';
+import { POST as createModelRoute } from '@/app/api/model/route';
+import { PUT as updateModelRoute } from '@/app/api/model/[id]/route';
 import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { changeMember } from '@/backend/services/accounts/teams';
 import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
@@ -101,7 +103,7 @@ describe('two editors save the same flow', () => {
       headers: { host: HOST, 'content-type': 'application/json', cookie: cookies[person], ...(base ? { 'x-flujo-base-revision': base } : {}) },
       body: JSON.stringify({ id: 'f1', nodes: [], edges: [], ...body }),
     });
-    return PUT(request, { params: Promise.resolve({ id: 'f1' }) });
+    return saveFlowRoute(request, { params: Promise.resolve({ id: 'f1' }) });
   }
   const history = () => runWithWorkspace('sales-ws', () => listHistory('flow', 'f1'));
 
@@ -128,6 +130,43 @@ describe('two editors save the same flow', () => {
       ['Anna', 'saved', 'Offer flow (Anna)'],
       ['Ben', 'saved', 'Offer flow (Ben)'],
     ]);
+  });
+
+  it('protects a newly saved World connection from another editor before a corrected retry', async () => {
+    const model = (displayName: string, apiKey: string) => ({
+      id: 'world-draft', name: 'sonnet', displayName, ApiKey: apiKey,
+      provider: 'claude-subscription', adapter: 'claude-cli', supportsTools: true,
+    });
+    const request = (person: string, method: 'POST' | 'PUT', body: Record<string, unknown>, base?: string) => new NextRequest(
+      `http://${HOST}/api/model${method === 'PUT' ? '/world-draft' : ''}?workspace=sales-ws`, {
+        method,
+        headers: { host: HOST, 'content-type': 'application/json', cookie: cookies[person],
+          ...(base ? { 'x-flujo-base-revision': base } : {}) },
+        body: JSON.stringify(body),
+      },
+    );
+
+    const created = await createModelRoute(request('anna', 'POST', model('World draft', 'first-value')));
+    expect(created.status).toBe(201);
+    const base = created.headers.get('x-flujo-revision');
+    expect(base).toMatch(/^h[0-9a-f]{32}$/);
+
+    const theirs = await updateModelRoute(request('ben', 'PUT', model('Ben\'s connection', 'their-value'), base!), {
+      params: Promise.resolve({ id: 'world-draft' }),
+    });
+    expect(theirs.status).toBe(200);
+
+    const stale = await updateModelRoute(request('anna', 'PUT', model('World draft', 'corrected-value'), base!), {
+      params: Promise.resolve({ id: 'world-draft' }),
+    });
+    expect(stale.status).toBe(409);
+    const conflict = await stale.json();
+    expect(conflict).toMatchObject({ code: 'EDIT_CONFLICT', changedBy: { name: 'Ben' }, current: { displayName: "Ben's connection" } });
+
+    const retried = await updateModelRoute(request('anna', 'PUT', model('World draft', 'corrected-value'), conflict.currentRevision), {
+      params: Promise.resolve({ id: 'world-draft' }),
+    });
+    expect(retried.status).toBe(200);
   });
 
   it('lets a person save again over their own earlier save, even from an older base', async () => {
@@ -160,8 +199,8 @@ describe('two editors save the same flow', () => {
       method: 'PUT', headers: { host: HOST, 'content-type': 'application/json', 'x-flujo-base-revision': 'f1000' },
       body: JSON.stringify({ id: 'f1', name, nodes: [], edges: [] }),
     });
-    expect((await PUT(request('first'), { params: Promise.resolve({ id: 'f1' }) })).status).toBe(200);
-    expect((await PUT(request('second'), { params: Promise.resolve({ id: 'f1' }) })).status).toBe(200);
+    expect((await saveFlowRoute(request('first'), { params: Promise.resolve({ id: 'f1' }) })).status).toBe(200);
+    expect((await saveFlowRoute(request('second'), { params: Promise.resolve({ id: 'f1' }) })).status).toBe(200);
     expect(flows.get('sales-ws/f1')?.name).toBe('second');
     // History files stay byte for byte as they were.
     expect(await snapshotTree(historyDir)).toEqual(before);

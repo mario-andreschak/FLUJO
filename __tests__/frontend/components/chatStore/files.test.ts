@@ -158,6 +158,22 @@ describe('a message with files', () => {
     expect(page.device.unsent.size).toBe(0);
   });
 
+  it('retries a stuck upload when the connection comes back', async () => {
+    const { server, page } = await chatWindow();
+    page.network.held = [];
+    const files = page.store.addDraftFiles('a', [plan()]);
+    page.store.send('a', { text: 'Look', files, when: 'now' });
+    await settle();
+
+    server.restart();
+    await settle(aWhile);
+
+    expect(page.network.count('uploadFile')).toBe(2);
+    page.network.release();
+    await settle();
+    expect(server.talk('a').messages.map(({ content }) => content)).toEqual(['Look']);
+  });
+
   it('that starts a chat takes them along, also after a reload', async () => {
     const server = new StandInServer();
     const before = await openWindow(server);

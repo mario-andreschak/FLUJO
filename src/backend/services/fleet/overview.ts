@@ -28,6 +28,7 @@ import { introductionsSoon, introductionsView, leftOutOfIntroductions } from './
 import { lastingWords } from './lastingWords';
 import { getLink, linkName, listLinks, updateLink } from './links';
 import { describeManaged, recentState, toldOf } from './machines';
+import { newestChats } from './newestChats';
 import { routeViews } from './routes';
 import { fleetSecretsView } from './sealing';
 import { installState } from './store';
@@ -173,14 +174,13 @@ async function readTools(): Promise<{ tools: FleetRemoteResources['tools']; prob
 
 async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; total: number; running: number }> {
   const { chatsInList } = await import('@/backend/execution/flow/conversationList');
-  const { rows, chats } = await chatsInList({}, true);
+  const { rows, chats } = await chatsInList({ state: 'working' }, true);
   const working = new Set(rows.filter(isWorkingChat).map(({ id }) => id));
-  const summaries = [...chats.ids()].flatMap(id => chats.get(id) ?? []).filter(summary => !summary.personaOwned);
-  const sorted = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt);
+  const newest = await newestChats(chats, MAX_CHATS);
   return {
-    total: summaries.length,
+    total: newest.total,
     running: working.size,
-    chats: sorted.slice(0, MAX_CHATS).map(summary => ({
+    chats: newest.summaries.map(summary => ({
       id: summary.id,
       title: summary.title,
       updatedAt: new Date(summary.updatedAt).toISOString(),
