@@ -81,7 +81,7 @@ export function useListWindow(scroller: HTMLElement | null, { name, isWhole, lay
       const { from, to } = look(scroller, list);
       const next = { from: Math.floor((from - AHEAD) / STEP) * STEP, to: Math.ceil((to + AHEAD) / STEP) * STEP };
       const drawNext = () => setDrawn(now => isEqual(now, next) ? now : next);
-      if (from >= onScreen.current.from && to <= onScreen.current.to) drawNext();
+      if (Math.max(from, 0) >= onScreen.current.from && to <= onScreen.current.to) drawNext();
       else flushSync(drawNext);
     };
     scroller.addEventListener('scroll', draw, { passive: true });

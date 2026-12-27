@@ -17,6 +17,7 @@ import { frameLoop } from '@/frontend/hooks/timing';
 const WORLD_SCENES = Object.values(RIVER_SCENES) as RiverScene[];
 const STILL_POINTER: RiverPointer = { x: 0, y: 0 };
 const AMBIENT_FRAME_INTERVAL_MS = 100;
+const SCROLLING_ENDS_AFTER_MS = 500;
 
 const clamp = (value: number, minimum: number, maximum: number) => (
   Math.min(maximum, Math.max(minimum, value))
@@ -115,7 +116,7 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
       // display refresh speed while the user reads a chat wastes an entire
       // renderer core for imperceptible background motion.
       // Its first picture and all others wait while somebody scrolls: the page needs that time.
-      if (now - Math.max(lastPaint, lastScroll) >= AMBIENT_FRAME_INTERVAL_MS) paint(now);
+      if (now - lastPaint >= AMBIENT_FRAME_INTERVAL_MS && now - lastScroll >= SCROLLING_ENDS_AFTER_MS) paint(now);
       return true;
     });
 
