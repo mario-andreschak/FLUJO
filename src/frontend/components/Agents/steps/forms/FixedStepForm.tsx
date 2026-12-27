@@ -30,7 +30,7 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
   const [open, setOpen] = useState<number | undefined>(entries.length === 1 ? 0 : undefined);
   const store = (edit: (entries: FixedEntry[]) => FixedEntry[], field?: string) => changeData(data => withEntries(data, edit), field);
   const takeOut = (name: string, edit: (entries: FixedEntry[]) => FixedEntry[]) =>
-    changeWithUndo(agent => changeStep(agent, step.id, data => withEntries(data, edit)), name, t('agentEdit.removed'));
+    changeWithUndo(agent => changeStep(agent, step.id, data => withEntries(data, edit)), name);
 
   const titleOf = (entry: FixedEntry) => {
     if (entry.kind === 'message') return t(`agentEdit.fixed.message.${entry.role}`);

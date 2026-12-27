@@ -401,6 +401,14 @@ describe('UndoToast', () => {
     expect(onDismiss).toHaveBeenCalledTimes(2);
   });
 
+  it('says in one line what was done, and below it what else is to know', () => {
+    const show = (more?: string) => <UndoToast items={[{ id: 'one', message: '“Weekly report” deleted', more, onUndo: jest.fn() }]} onDismiss={jest.fn()} />;
+    const { rerender } = render(show('One chat keeps its copy.'));
+    expect(screen.getByText('One chat keeps its copy.').previousElementSibling).toHaveTextContent(/^“Weekly report” deleted$/);
+    rerender(show());
+    expect(screen.getByText('“Weekly report” deleted').nextElementSibling).toBeNull();
+  });
+
   it('is undone with the key it names, except where a field has its own Undo', () => {
     const { onUndo } = renderToasts();
     expect(screen.getAllByText('Ctrl+Z')).toHaveLength(2);

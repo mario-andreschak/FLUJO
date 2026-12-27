@@ -174,13 +174,16 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
     const howFar = back ? count > 1 && t('trash.back', { done: formatNumber(back.done), count: formatNumber(count) })
       : !isDone && done > 0 && t('trash.underWay', { done: formatNumber(done), count: formatNumber(things.length) });
     const meant = back ? [] : deleted;
+    const { message, more } = many && things.length > 1
+      ? saysSeveralDeleted(many.severalText(count), meant, things.map(({ name }) => name)) : saysDeleted(things[0].name, meant[0]);
     return {
       id,
       isUnderWay: !isDone || back !== undefined,
       isComingBack: back !== undefined,
-      message: (
+      message,
+      more: (more || howFar || still) && (
         <>
-          {things.length === 1 ? saysDeleted(things[0].name, meant[0]) : many && saysSeveralDeleted(many.severalText(count), meant, things.map(({ name }) => name))}
+          {more && <Typography>{more}</Typography>}
           {howFar && <Typography aria-live="off" color="textSecondary">{howFar}</Typography>}
           {still}
         </>

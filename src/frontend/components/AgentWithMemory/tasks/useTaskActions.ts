@@ -35,7 +35,7 @@ export function useTaskActions() {
       }),
       remove: (task: Named) => act(async () => {
         const entry = await personasService.deleteWorkItem(agentId, task.id);
-        offerUndo({ message: t('agentPage.task.deletedNote', { title: task.title }), run: () => bringBack(entry) });
+        offerUndo({ message: t('trash.deletedName', { name: task.title }), run: () => bringBack(entry) });
       }),
     };
   }, [act, agentId, bringBack, change, hrefTo, offerUndo, t]);

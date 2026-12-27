@@ -28,7 +28,7 @@ export default function ImproveAgents(step: Partial<ImprovedStep>) {
       {isWholePage && <PageHead title={t('harness.title')} description={t('harness.description')} />}
       {tests.problem && <ProblemNote problem={tests.problem} onClose={tests.closeProblem} />}
       {tests.loading ? <Spinner /> : !isWholePage && !tests.option ? <Typography color="textSecondary">{t('harness.stepNotReady')}</Typography> : <TestsOfStep tests={tests} isWholePage={isWholePage} />}
-      <TrashUndoToast notices={tests.deleted.map(({ trashId, name }) => ({ trashId, says: saysDeleted(name) }))} onClose={tests.closeDeleted} onRestored={tests.reload} />
+      <TrashUndoToast notices={tests.deleted.map(({ trashId, name }) => ({ trashId, ...saysDeleted(name) }))} onClose={tests.closeDeleted} onRestored={tests.reload} />
     </Stack>
   );
 }
