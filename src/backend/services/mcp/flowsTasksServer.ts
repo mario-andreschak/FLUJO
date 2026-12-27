@@ -2,7 +2,6 @@
  * SDK admission/framing stays intact; Tasks use the pinned extension schemas.
  */
 import {
-  createMcpHandler,
   ProtocolError,
   ProtocolErrorCode,
   Server,
@@ -28,6 +27,7 @@ import { runWithPassOf } from './runPass';
 import { authoringCallTool, authoringToolDefinitions, isAuthoringTool } from './flowAuthoringTools';
 import { serverTaskStore, ServerTaskError, ServerTaskHandoff, setServerTaskContinuations } from './serverTasks';
 import { flowToolContinuations } from './flowToolContinuations';
+import { answerModernRequest, callsModernTool } from './modernAnswer';
 
 // A task whose flow waits for a person follows the saved run, even after a restart (#1095).
 setServerTaskContinuations(flowToolContinuations);
@@ -105,7 +105,7 @@ export async function handleModernFlowsMcpRequest(request: Request): Promise<Res
     return auth;
   };
 
-  const handler = createMcpHandler(async () => {
+  return answerModernRequest(request, async () => {
     await assertAuthorized();
     const server = new Server({ name: 'flujo-flows', version: '3.46.3' }, {
       capabilities: { tools: {}, ...(enabled ? { extensions: { [TASKS_EXTENSION]: {} } } : {}) },
@@ -126,8 +126,7 @@ export async function handleModernFlowsMcpRequest(request: Request): Promise<Res
     // validates only synchronous results and cannot return extension task
     // types. Other requests get no fallback, so an unknown method keeps the
     // SDK's 404. The SDK rejects a routing header that disagrees with the body.
-    const callsTool = request.headers.get('mcp-method')?.trim() === 'tools/call';
-    if (callsTool) server.fallbackRequestHandler = async (rpc, ctx): Promise<Result> => {
+    if (callsModernTool(request)) server.fallbackRequestHandler = async (rpc, ctx): Promise<Result> => {
       if (rpc.method !== 'tools/call') throw new ProtocolError(ProtocolErrorCode.MethodNotFound, 'Method not found');
       await assertAuthorized();
       const parsed = await specTypeSchemas.CallToolRequestParams['~standard'].validate(rpc.params);
@@ -230,15 +229,15 @@ export async function handleModernFlowsMcpRequest(request: Request): Promise<Res
       });
     }
     return server;
-  }, { legacy: 'reject', maxRequestBodySize: 256 * 1024 });
-  try {
-    await assertAuthorized();
-    const response = await handler.fetch(request);
-    const revoked = await auth?.recheck();
-    if (revoked) { await response.body?.cancel().catch(() => undefined); return revoked; }
-    return response;
-  } finally {
+  }, {
+    maxRequestBodySize: 256 * 1024,
     // Per-request SDK state is disposable. Durable jobs own separate signals.
-    await handler.close();
-  }
+    answer: async handler => {
+      await assertAuthorized();
+      const response = await handler.fetch(request);
+      const revoked = await auth?.recheck();
+      if (revoked) { await response.body?.cancel().catch(() => undefined); return revoked; }
+      return response;
+    },
+  });
 }
