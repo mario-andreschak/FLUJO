@@ -30,6 +30,7 @@ import { _setNativeSessionPayloadRootForTests, readNativeSessionPayload } from '
 import { _setNativeSavedOriginRootForTests, assertSavedNativePublishable,
   readSavedNativeOrigin, readSavedNativeTerminal, saveNativeSessionOrigin } from '@/backend/execution/flow/handlers/nativeSavedOrigin';
 import { saveCollectionItem } from '@/utils/storage/backend';
+import { flushStatisticsEvents } from '@/backend/services/statistics';
 
 const message: FlujoChatMessage = { id: 'user-1', role: 'user', content: 'hello', timestamp: 1 };
 const completion = (terminal: boolean): CompletionResult => ({
@@ -79,6 +80,7 @@ describe('ModelHandler native SDK receipt boundary', () => {
     _setModelTurnArchiveDirForTests(priorArchiveDir);
     if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = priorDataDir;
+    await flushStatisticsEvents();
     await fs.rm(directory, { recursive: true, force: true });
   });
 

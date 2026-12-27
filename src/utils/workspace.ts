@@ -786,6 +786,8 @@ function workspaceFolderName(title: string): string {
 }
 /** Work of a workspace that is gone for good can still be on its way, so a new one gets another folder until FLUJO starts again. */
 const goneNames = (globalThis as typeof globalThis & { __flujo_gone_workspaces?: Set<string> }).__flujo_gone_workspaces ??= new Set();
+/** Removed for good while this FLUJO runs: what still comes for it is dropped and never makes its folder again. */
+export const isWorkspaceGone = (workspace: string): boolean => goneNames.has(workspace);
 /** Leaves room for `-2`, `-3`, … within the 64 characters a folder name may have. */
 const WORKSPACE_FOLDER_NAME_LENGTH = 56;
 
