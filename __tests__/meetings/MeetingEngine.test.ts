@@ -17,6 +17,8 @@ import { deleteMeeting, getMeeting, loadCopiedChat, saveMeeting } from '@/backen
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { StorageKey } from '@/shared/types/storage';
+import { saveItem } from '@/utils/storage/backend';
 import type { MeetingToolAction } from '@/shared/types/meeting';
 import { translate } from '@/frontend/i18n/messages';
 import { waitUntil } from '../helpers/waitFor';
@@ -147,7 +149,8 @@ async function createMeeting(maxRounds: number) {
 }
 
 describe('MeetingEngine', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await saveItem(StorageKey.SPEECH_SETTINGS, {});
     runFlowMock.mockReset();
     loadConversationStateMock.mockReset();
     getFlowMock.mockReset();
@@ -684,6 +687,7 @@ describe('MeetingEngine', () => {
       },
     ]);
 
+    await saveItem(StorageKey.SPEECH_SETTINGS, { goOnAfterRestart: false });
     const recovered = await meetingEngine.reconcileInterrupted(meeting.id);
     expect(recovered).toMatchObject({
       status: 'paused',
@@ -693,7 +697,8 @@ describe('MeetingEngine', () => {
       .toEqual(['idle', 'idle']);
   });
 
-  it('asks nobody twice by itself when FLUJO ended right after a round began', async () => {
+  it('asks nobody by itself when FLUJO ended right after a round began and work is not to go on after a restart', async () => {
+    await saveItem(StorageKey.SPEECH_SETTINGS, { goOnAfterRestart: false });
     const meeting = await createMeeting(1);
     const roundId = `${meeting.id}-round-1`;
     const participantTurnIds = {
