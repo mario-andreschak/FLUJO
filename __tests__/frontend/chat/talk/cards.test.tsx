@@ -768,8 +768,14 @@ describe('what is finished', () => {
       { ...says('user', '4', ''), role: 'system', setupChange: { answerer: { name: 'Gemini' }, folder: null, apps: ['Mail', 'Files'] } } as FlujoChatMessage,
     ]);
     expect(screen.getByText('From here on: Gemini answers · no folder · apps: Mail and Files')).toBeTruthy();
-    await click('Older messages were summarized for the AI');
+    await click('What came before is a summary for the AI from here on. You still see everything.');
     expect(screen.getByText('The shop has two servers.')).toBeTruthy();
+  });
+
+  it('shows an automatic summary as one quiet line that does not open', async () => {
+    await openTalk([{ ...answers('1', COMPACTION_SUMMARY_MARKER), contextSummary: { boundaryId: 'before-1' } } as FlujoChatMessage]);
+    const line = screen.getByText('What came before is a summary for the AI from here on. You still see everything.');
+    expect(line.closest('button')).toBeNull();
   });
 
   const run = (facts: Partial<WorkflowRunView>): WorkflowRunView => ({

@@ -166,6 +166,9 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   /** Saved chats only: the chat still shows this message, but the AI is no longer given it. */
   outOfContext?: true;
 
+  /** The place where earlier messages first became a summary for the AI. */
+  contextSummary?: { boundaryId: string };
+
   /** Display-only destination metadata for MCP calls, keyed by tool-call id. */
   mcpToolCalls?: Record<string, {
     serverName: string;

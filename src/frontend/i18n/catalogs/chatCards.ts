@@ -202,7 +202,7 @@ export const chatCardMessageRows = {
   'chat.card.itemDone': ['done', 'hecho', 'erledigt', 'fait', 'fatto', 'feito', '已完成'],
   'chat.card.itemLeftOut': ['left out', 'descartado', 'weggelassen', 'abandonné', 'tralasciato', 'descartado', '已略过'],
 
-  'chat.card.summarized': ['Older messages were summarized for the AI', 'Los mensajes antiguos se resumieron para la IA', 'Ältere Nachrichten wurden für die KI zusammengefasst', 'Les anciens messages ont été résumés pour l’IA', 'I messaggi più vecchi sono stati riassunti per l’IA', 'As mensagens antigas foram resumidas para a IA', '较早的消息已为 AI 做了摘要'],
+  'chat.card.summarized': ['What came before is a summary for the AI from here on. You still see everything.', 'Desde aquí, lo anterior es un resumen para la IA. Tú sigues viendo todo.', 'Ab hier ist das Vorherige eine Zusammenfassung für die KI. Du siehst weiterhin alles.', 'À partir d’ici, ce qui précède est un résumé pour l’IA. Vous voyez toujours tout.', 'Da qui in poi, ciò che precede è un riassunto per l’IA. Continui a vedere tutto.', 'A partir daqui, o que veio antes é um resumo para a IA. Você continua vendo tudo.', '从这里开始，之前的内容会作为摘要提供给 AI。你仍然能看到全部内容。'],
   'chat.card.fromHere': ['From here on: {changes}', 'A partir de aquí: {changes}', 'Ab hier: {changes}', 'À partir d’ici : {changes}', 'Da qui in poi: {changes}', 'A partir daqui: {changes}', '从这里开始：{changes}'],
   'chat.card.setupAnswerer': ['{name} answers', 'responde {name}', '{name} antwortet', '{name} répond', 'risponde {name}', '{name} responde', '由 {name} 回答'],
   'chat.card.setupFolder': ['folder {folder}', 'carpeta {folder}', 'Ordner {folder}', 'dossier {folder}', 'cartella {folder}', 'pasta {folder}', '文件夹 {folder}'],

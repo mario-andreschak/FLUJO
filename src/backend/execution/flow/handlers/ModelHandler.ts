@@ -89,6 +89,7 @@ import type { GenerateCompletionOptions } from './modelCompletionContract';
 import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
 import { buildWireContext, letRequestGoFirst, prepareNextFold, withReply, type WireContextDeps, type WireContextStep } from '../context/wireContext';
+import { showContextSummaryLine } from '../context/contextSummaryLine';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
@@ -349,6 +350,13 @@ export class ModelHandler {
     };
     const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages,
       active => onSessionEvent(contextCompactionStatus(active)));
+    if (compaction?.checkpoint && conversationId && emit) {
+      const state = getConversationStates().get(conversationId);
+      if (state) {
+        try { showContextSummaryLine(state, compaction.checkpoint.boundaryId, nodeId, emit); }
+        catch (error) { log.warn('Could not show the context summary line yet; the next model call tries again', { conversationId, error }); }
+      }
+    }
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
     });

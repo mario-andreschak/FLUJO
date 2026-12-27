@@ -104,6 +104,13 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
     case 'run:done': return undefined;
     case 'recovery:retry': return run && { ...run, retryAt: event.retryAt, aiSaid: event.failure.message, there: event.failure.fleet };
     case 'model:status': {
+      if (event.kind === 'context_compaction') {
+        const summary = withStep(run, event, `context-summary:${event.node?.nodeId ?? 'model'}`, {
+          toolName: 'context_summary', state: event.state === 'finished' ? 'done' : 'working',
+          ...(event.state === 'finished' ? { endedAt: event.timestamp } : { endedAt: undefined }),
+        });
+        return event.state === 'compacting' ? { ...summary, waitsFor: 'room' } : summary;
+      }
       const waitsFor = waitOf(event);
       return run && waitsFor ? { ...run, waitsFor, app: event.app, ...(event.there ? { there: event.there } : {}), ...(event.toolCallId ? { waitingCall: event.toolCallId } : {}) } : run;
     }

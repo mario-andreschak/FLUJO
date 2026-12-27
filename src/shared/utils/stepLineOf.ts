@@ -22,7 +22,7 @@ export interface StepSentence {
     | 'ran' | 'ranCommand' | 'waited' | 'stopped' | 'ranScript'
     | 'searched' | 'searchedFiles' | 'searchedWeb' | 'searchedWebFor' | 'looked' | 'lookedAround'
     | 'opened' | 'openedPage' | 'usedBrowser' | 'todo' | 'askedYou' | 'askedHelper' | 'askedNamedHelper'
-    | 'wentOn' | 'wentOnNext' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp' | 'usedTool' | 'thought'}`;
+    | 'wentOn' | 'wentOnNext' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp' | 'usedTool' | 'thought' | 'summarized'}`;
   values?: Record<string, string>;
 }
 
@@ -221,6 +221,7 @@ function sentenceOf(outer: StepFacts, folder: string | undefined, words: Words):
   const name = snake(tool);
   const given = argumentsOf(facts.arguments);
 
+  if (name === 'context_summary') return { key: 'chat.step.summarized' };
   if (name.startsWith(HANDOFF_TOOL_PREFIX)) {
     return withTarget(
       facts.goesTo ?? ownStepName(plain(name.slice(HANDOFF_TOOL_PREFIX.length))), 'chat.step.wentOn', 'chat.step.wentOnNext', 'step',
