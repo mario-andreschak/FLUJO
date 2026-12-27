@@ -96,11 +96,12 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   const beginMeeting = useCallback((withWhom?: Answerer, folder?: Folder) => {
     setMeeting({ folder: folder ?? setup.folder });
     void ask(() => Promise.all([everybody(services), usual ?? services.newChat()])).then(([all, first]) => {
+      if (!folder && !usual && !('folder' in chosen)) setMeeting(now => now && { folder: now.folder ?? first.folder });
       const { meeting: plan = EMPTY_PLAN } = { ...first, ...getState().drafts.get(NEW_CHAT)?.setup };
       const who = isSomebody(setup.answerer) ? setup.answerer : first.answerer;
       return change({ meeting: readyPlan(withWhom ? { ...plan, participants: [memberOf(withWhom)] } : plan, all, who) });
     }, () => undefined);
-  }, [ask, change, getState, services, setup, usual]);
+  }, [ask, change, chosen, getState, services, setup, usual]);
 
   return {
     setup,

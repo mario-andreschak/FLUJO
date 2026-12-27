@@ -21,6 +21,7 @@ import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security
 import { tellChange } from '@/utils/workspaceChanges';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { SHOWN_CHARACTERS, boardFiles, readBoardFile } from './handIn';
+import { readHandIn, readsHandIn } from './findHandIn';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
 import { isMeetingGone } from '@/backend/services/meetings/store';
@@ -148,11 +149,12 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * One board tool call of a member, here or through the relay of a member on another machine. Members who left the
  * team get no new work (#1894): giving one a task is refused in plain words, and `factory_status` shows its
  * seat as retired, so the lead does not mistake it for a builder that can take work. A task whose tests could never
- * run is refused with what to write instead (#1965).
+ * run is refused with what to write instead (#1965). A hand-in is found by its task as well as by its id.
  */
 export async function callMemberBoardTool(teamId: string, handle: Pick<BesideMember, 'call'>, toolName: string, args: Record<string, unknown>): Promise<unknown> {
   const unusable = await unusableTests(toolName, args) ?? await unusableHandIn(handle, toolName, args);
   if (unusable) throw new Error(unusable);
+  if (readsHandIn(toolName, args)) return readHandIn(handle, toolName, args);
   const givesWork = toolName === 'factory_assign' || toolName === 'factory_change_task';
   if (!givesWork && toolName !== 'factory_status') return handle.call(toolName, args);
   const retired = new Set((await loadUltrateam(teamId))?.members.filter((member) => member.retired).map((member) => member.name) ?? []);

@@ -318,7 +318,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     try {
       armed[0]({ type: 'flujo:stop' }, undefined);
       await sandbox.closed;
-      await eventually(() => !fs.existsSync(sandbox.controlDir), 'the tool server cleanup to finish');
+      await eventually(() => !global.__flujo_mcp_isolated_generations?.size, 'the tool server cleanup to finish');
       await expectCleanedUp(sandbox);
       expect(exit).not.toHaveBeenCalled();
       saved();

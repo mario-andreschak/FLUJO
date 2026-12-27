@@ -46,7 +46,7 @@ import { encodeToolName } from '@/shared/utils/toolNameForAi';
 import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
-import { refusalText } from '@/backend/services/approvals/refusalText';
+import { refusalText } from '@/shared/utils/refusalText';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGate';

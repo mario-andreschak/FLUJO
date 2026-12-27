@@ -324,14 +324,15 @@ describe('before the files of deleted chats have moved', () => {
     await removeAtOnce(...MANY);
     const back = restore(...MANY);
     await waitUntil(async () => (await live()).length >= MANY.length - 1);
+    await server.indexes.saveIndexesNow();
     letGo();
     expect(await back).toEqual(MANY);
     expect([(await live()).length, await deleted()]).toEqual([MANY.length, []]);
     await server.trash.deletedChatsMoved();
     expect(moved.filter(file => !file.endsWith('chat-0.json'))).toEqual([]);
     server = startServer();
-    await server.index.openWholeConversationIndex();
-    expect([(await live()).length, await deleted()]).toEqual([MANY.length, []]);
+    await waitUntil(async () => (await live()).length === MANY.length, { waitingFor: 'the chat the saved list did not know yet' });
+    expect(await deleted()).toEqual([]);
   });
 
   it('they stay deleted when FLUJO ends there, and the files follow after its start', async () => {

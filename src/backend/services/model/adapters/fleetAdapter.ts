@@ -27,7 +27,7 @@ import { keepLinkedAsk, letGoOfLinkedAsk, messagesSince, openLinkedAsk, stopLink
 import { ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isOtherAiChosen } from '@/backend/execution/flow/whenToAskAgain';
-import { refusalIn } from '@/backend/services/approvals/refusalText';
+import { refusalIn } from '@/shared/utils/refusalText';
 import { askUntilEnded, newAskNumber } from '@/backend/services/fleet/askUntilEnded';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
