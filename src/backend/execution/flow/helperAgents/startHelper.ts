@@ -296,6 +296,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
       ...(prepared.flowDefinition ? { flowDefinition: prepared.flowDefinition } : { flowId: prepared.flowId }),
       ...input,
       ...(request.modelOverrides !== undefined ? { modelOverrides: request.modelOverrides } : {}),
+      ...(parent.requestModelOverrides ? { requestModelOverrides: parent.requestModelOverrides } : {}),
       source: 'subflow',
       mode: 'conversation',
       conversationId: childConversationId,

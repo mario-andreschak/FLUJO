@@ -4,7 +4,8 @@
  * a team a linked machine started stays that machine's work even when the sweep delivers its message, and a team the
  * person started stays the person's own even when a member's call from another machine brought the message.
  */
-import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
+import type { TeamChatMessage, UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
+import { textOf } from '@/frontend/chat/talk/messageContent';
 
 const runFlow = jest.fn();
 const enqueueSteeringMessage = jest.fn((..._args: unknown[]) => undefined);
@@ -100,6 +101,34 @@ describe('a team message that starts a chat turn', () => {
 
   it('runs as this machine\'s own work for a team the person started, also when a member\'s machine brought it', async () => {
     expect(await chatTurnRunsAs(team(), MEMBER_MACHINE)).toBe('this machine');
+  });
+
+  it('shows the lead\'s result without the instruction that lets the chat agent finish it', () => {
+    const result = "The team's job was reviewed and accepted. The lead's answer:\n\nAll done.";
+    const completion: TeamChatMessage & { shown: string } = {
+      id: 'result-1', kind: 'completion', senderConversationId: 'c-boss', senderName: 'Boss',
+      content: `${result}\n\nWrite the final answer for the person from this.`, shown: result,
+    };
+    const chat = teamChatMessage(team(), completion);
+    expect(chat.content).toContain('Write the final answer for the person from this.');
+    expect(textOf(chat)).toBe(result);
+  });
+
+  it('hides private finishing instructions in a saved completion from before shown text was stored', () => {
+    const result = "The team's job was reviewed and accepted. The lead's answer:\n\nAll done.";
+    const completion: TeamChatMessage = {
+      id: 'result-old', kind: 'completion', senderConversationId: 'c-boss', senderName: 'Boss',
+      content: `${result}\n\nWrite the final answer for the person from this. Tell them files are kept in C:/private.`,
+    };
+    expect(textOf(teamChatMessage(team(), completion))).toBe(result);
+  });
+
+  it.each([
+    ['Which style?', '\n\nAnswer with team_message (teamId team-1, recipient ana, replyTo m1).'],
+    ['ana paused its work.', ' To go on at once, team_member {teamId:"team-1", action:"replace", name:"ana"} gives the seat a fresh agent.'],
+  ])('hides the instruction for the agent in a saved message from a member: %s', (said, instruction) => {
+    const chat = teamChatMessage(team(), { id: 'old', kind: 'message', senderConversationId: 'c-ana', senderName: 'ana', content: said + instruction });
+    expect(textOf(chat)).toBe(said);
   });
 
   it('keeps the message when reading its chat fails once, then delivers it once the read works', async () => {

@@ -12,6 +12,7 @@ import { modelService } from '@/backend/services/model';
 import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
 import { decryptApiKey, encryptApiKey } from '@/backend/services/model/encryption';
 import { placeOfModel } from '@/backend/services/sharedValues/places';
+import { ANY_KEY } from '@/shared/types/model/connection';
 import { putInTrash } from '@/backend/services/trash';
 import { ORDINARY_BACKUP_SELECTIONS } from '@/backend/services/workspace/backupExport';
 import type { RestoreResponse } from '@/shared/types/backup';
@@ -186,6 +187,21 @@ it('asks an AI on the own computer or network again without a key, and no AI of 
   });
   expect(await keyOf('home')).toBeTruthy();
   expect(await keyOf('router')).toBeNull();
+});
+
+it('names a home-network AI that lost a real key, but not one that accepted any key', async () => {
+  await runWithWorkspace(HERE, async () => saveItem(StorageKey.MODELS, [
+    { id: 'secured-lan', name: 'secured', displayName: 'Secured at home', provider: 'openai', ApiKey: await encryptApiKey(KEY), baseUrl: 'http://192.168.1.30:8000/v1' },
+    { id: 'open-lan', name: 'open', displayName: 'Open at home', provider: 'openai', ApiKey: await encryptApiKey(ANY_KEY), baseUrl: 'http://192.168.1.31:8000/v1' },
+  ]));
+
+  const answer = await restore(await backup(), EMPTY, ['models']);
+  expect(answer.stillNeeded).toEqual([{ selection: 'models', name: 'Secured at home', what: 'key' }]);
+  const restored = await models(EMPTY);
+  expect(restored).toMatchObject([
+    { id: 'secured-lan', ApiKey: '' }, { id: 'open-lan', ApiKey: '' },
+  ]);
+  for (const model of restored) expect(model).not.toHaveProperty('keyWasSet');
 });
 
 it('puts back what was changed and deleted, and leaves what was added', async () => {

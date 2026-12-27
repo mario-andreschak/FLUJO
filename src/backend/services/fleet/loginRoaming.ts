@@ -167,7 +167,10 @@ export function receiveLoginPush(principal: FleetPrincipal | null, envelope: unk
       usedRefreshTokens: remember(current.usedRefreshTokens, mine?.refreshTokenHash),
       pending: current.home ? [] : current.copies.filter(id => id !== peer),
     }));
-    recordFleetEvent({ kind: 'copy', machineId: peer, text: 'A refreshed Codex login arrived.' });
+    recordFleetEvent({
+      kind: 'copy', machineId: peer, text: 'A refreshed Codex login arrived.',
+      copy: { direction: 'from', items: [{ item: { kind: 'login', id: 'codex' }, ok: true }] },
+    });
     if (!state.home) void roamOnce().catch(error => log.warn('Sending the Codex login on failed; trying again next minute', problemFrom(error)));
     return { kept: 'sent' };
   });

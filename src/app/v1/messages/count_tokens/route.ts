@@ -3,6 +3,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { acquireChatIngressWhenAvailable, isChatIngressError, type ChatIngressPermit } from '@/utils/http/chatIngress';
 import { handleCountTokensRequest, messagesErrorResponse } from '../messagesService';
+import { compatibilityErrorResponse } from '../../_errors';
 
 async function POST_handler(request: NextRequest, ingress: ChatIngressPermit) {
   const _lock = await assertUnlocked({ openai: true });
@@ -21,7 +22,7 @@ function withChatIngress(handler: (request: NextRequest, ingress: ChatIngressPer
       return messagesErrorResponse(error.status, error.message,
         error.status === 429 || error.status === 503 ? { 'Retry-After': '5' } : {});
     }
-    try { return await inWorkspace(request, ingress); }
+    try { return await inWorkspace(request, ingress).then(response => compatibilityErrorResponse(request, response)); }
     finally { ingress.release(); }
   };
 }

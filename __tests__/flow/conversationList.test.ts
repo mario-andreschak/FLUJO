@@ -43,6 +43,27 @@ describe('what needs the person', () => {
     expect(chatStateOf(await row('chat'))).toBe('working');
   });
 
+  it('leaves only an explicit outside-program tool wait out of Needs you after FLUJO restarts', async () => {
+    await rows();
+    const interrupted = {
+      source: 'chat' as const, modelCaller: 'outside-app' as const, status: 'error' as const, updatedAt: Date.now() + 1_000,
+      recovery: { classification: 'interrupted', manualActionRequired: true } as never,
+      lastResponse: { success: false, error: 'Execution was interrupted before it reached a terminal boundary.' },
+    };
+    await saveChat(server, 'outside', { ...interrupted, recovery: { classification: 'interrupted', waitsForProgram: true, manualActionRequired: true } as never });
+    await saveChat(server, 'unknown-effect', interrupted);
+    server = startServer();
+    await server.index.openWholeConversationIndex();
+
+    const answer = await server.list.readChatList({}, everything, true);
+    const outside = await row('outside');
+    expect(answer.groups.needsYou.map(({ id }) => id)).toContain('unknown-effect');
+    expect(answer.groups.needsYou.map(({ id }) => id)).not.toContain('outside');
+    expect(outside).toMatchObject({ status: 'error', waitingFor: 'program' });
+    expect(await row('unknown-effect')).toMatchObject({ status: 'error', waitingFor: 'decision' });
+    expect([chatStateOf(outside), chatGroupOf(outside)]).toEqual(['paused', 'others']);
+  });
+
   it('still waits when one of two questions was answered', async () => {
     const questions =
       jest.requireActual<typeof import('@/backend/services/questionRegistry')>('@/backend/services/questionRegistry');

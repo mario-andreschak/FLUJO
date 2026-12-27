@@ -8,7 +8,7 @@ import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaC
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { flowService } from '@/backend/services/flow';
 import { runResourceFiles } from '@/backend/services/runResources';
-import { ordinaryBackupData, redactBackupCredentials } from '@/backend/services/workspace/backupExport';
+import { ordinaryBackupDataForWrite, redactBackupCredentials } from '@/backend/services/workspace/backupExport';
 import { WORKSPACE_LAYOUT_VERSION } from '@/backend/services/workspace/layoutVersion';
 import type { BackupContentResult, LeftOut } from '@/shared/types/backup';
 import type { RunResourceEntry } from '@/shared/types/runResources';
@@ -108,7 +108,7 @@ export async function writeBackup({ zip, selections, since = Date.now(), leftOut
     }
     if (zip.has(name)) return void written.add(selection);
     if (data === null || ((key === StorageKey.FLOWS || key === StorageKey.PLANNED_EXECUTIONS) && (data as unknown[]).length === 0)) return;
-    const text = JSON.stringify(ordinaryBackupData(selection, data), null, 2);
+    const text = JSON.stringify(await ordinaryBackupDataForWrite(selection, data), null, 2);
     if (text === undefined) return;
     await zip.file(name, Buffer.from(text));
     leftOut.forget(selection, '');

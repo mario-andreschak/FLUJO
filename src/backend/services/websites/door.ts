@@ -10,8 +10,11 @@ function readableBy(request: Request): Record<string, string> {
   return { Vary: 'Origin', ...(origin && { 'Access-Control-Allow-Origin': origin, 'Access-Control-Expose-Headers': '*' }) };
 }
 
-/** Goes on to the AI and agent addresses. */
-export const letIn = (request: Request): NextResponse => NextResponse.next({ headers: readableBy(request) });
+/** Goes on to the AI and agent addresses, or gives the answer that is there already. */
+export function letIn(request: Request, answer = NextResponse.next()): NextResponse {
+  Object.entries(readableBy(request)).forEach(([name, value]) => answer.headers.set(name, value));
+  return answer;
+}
 
 const turnAway = (error: string): NextResponse =>
   NextResponse.json({ error }, { status: 403, headers: { 'Cache-Control': 'no-store' } });

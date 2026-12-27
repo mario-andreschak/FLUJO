@@ -67,7 +67,7 @@ export class LoggedMessages {
   put(message: FlujoChatMessage): void {
     const index = this.index(), known = index.get(message.id);
     if (known !== undefined) {
-      const written = pick(this.messages[known], 'answeredBy', 'changedFiles', 'standIn');
+      const written = pick(this.messages[known], 'answeredBy', 'changedFiles', 'answerAgainFiles', 'standIn');
       this.messages[known] = Object.keys(written).length ? defaults({ ...message }, written) : message;
     }
     else { index.set(message.id, this.messages.length); this.messages.push(message); }
@@ -235,6 +235,7 @@ function shownForm(message: FlujoChatMessage, logged?: FlujoChatMessage): FlujoC
     id: message.id || crypto.randomUUID(),
     ...(logged?.executionOrigin ? { executionOrigin: logged.executionOrigin } : {}),
     ...(logged?.changedFiles ? { changedFiles: logged.changedFiles } : {}),
+    ...(logged?.answerAgainFiles ? { answerAgainFiles: logged.answerAgainFiles } : {}),
     ...(logged?.answeredBy ? { answeredBy: logged.answeredBy } : {}),
     ...(logged?.standIn ? { standIn: logged.standIn } : {}),
     ...(logged?.writtenBy ? { writtenBy: logged.writtenBy } : {}),

@@ -8,6 +8,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 }));
 
 import { fleetJson, noteLinkSeen, setFleetTransportForTests } from '@/backend/services/fleet/client';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { hasOpenInbox, stopInboxKeeper } from '@/backend/services/fleet/inbox';
 import { createInvite, linkWithInvite, listLinks, setPairingTransportForTests } from '@/backend/services/fleet/links';
@@ -18,7 +19,7 @@ import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
 import { CARD_PATH, INBOX_PATH, PAIR_PATH, REACH_CARD_PATH, REPLY_PATH, RPC_PATH } from '@/backend/services/fleet/wire';
 import { waitUntil } from '../helpers/waitFor';
-import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
+import { currentDataDir, makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
 /** A machine that only the sixth of six linked machines can reach is reached through that one. */
 
@@ -31,9 +32,11 @@ const RELAYS = 6;
 const machines: TestMachine[] = [];
 const byOrigin = new Map<string, TestMachine>();
 const offline = new Set<string>();
+const wrongClock = new Set<string>();
 const checked: string[] = [];
 let whileRelayIsAsked: ((relay: string) => Promise<void>) | undefined;
 let whileDesktopIsAsked: (() => Promise<void>) | undefined;
+let isDesktopHiddenFromHome = false;
 let directFailure: 'gateway' | 'timeout' | undefined;
 let desktopId: string;
 let ids: string[];
@@ -71,10 +74,15 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
     if (url.origin === DESKTOP) await whileDesktopIsAsked?.();
     else await whileRelayIsAsked?.(url.origin);
   }
-  if (!target || offline.has(url.origin)) {
+  const isHidden = isDesktopHiddenFromHome && url.origin === DESKTOP && currentDataDir() === machines[0].dir;
+  if (!target || offline.has(url.origin) || isHidden) {
     throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${url.origin}`), { code: 'ENOTFOUND' }) });
   }
-  return target.run(() => protocolRoute(request));
+  return target.run(async () => {
+    if (!wrongClock.has(url.origin)) return protocolRoute(request);
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => performance.timeOrigin + performance.now() + 60 * 60_000);
+    try { return await protocolRoute(request); } finally { clock.mockRestore(); }
+  });
 }) as typeof fetch;
 
 async function pair(holder: TestMachine, joiner: TestMachine, address: string): Promise<void> {
@@ -94,6 +102,13 @@ beforeAll(async () => {
   setPairingTransportForTests(route);
   setRuntimeTransportForTests(route);
   jest.spyOn(globalThis, 'fetch').mockImplementation(route);
+  const [home, desktop] = machines;
+  const last = machines[1 + RELAYS];
+  await pair(desktop, home, DESKTOP);
+  for (let index = 0; index < RELAYS; index += 1) await pair(machines[2 + index], home, relayAddress(index));
+  await pair(last, desktop, LAST_AT_HOME);
+  await desktop.run(() => reconsiderInboxes());
+  await waitUntil(() => last.run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
 });
 
 afterAll(async () => {
@@ -111,13 +126,7 @@ afterAll(async () => {
 });
 
 it('tries every linked machine as a relay', async () => {
-  const [home, desktop] = machines;
-  const last = machines[1 + RELAYS];
-  await pair(desktop, home, DESKTOP);
-  for (let index = 0; index < RELAYS; index += 1) await pair(machines[2 + index], home, relayAddress(index));
-  await pair(last, desktop, LAST_AT_HOME);
-  await desktop.run(() => reconsiderInboxes());
-  await waitUntil(() => last.run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
+  const [home] = machines;
   offline.add(DESKTOP);
   await expect(home.run(() => fleetJson(desktopId, '/v1/models', { timeoutMs: 5_000 }))).resolves.toMatchObject({ object: 'list' });
 }, 60_000);
@@ -148,6 +157,24 @@ it("reaches a machine through a relay that did not answer before the computer's 
   await waitUntil(() => machines[1 + RELAYS].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
 }, 60_000);
+
+it('names the relay whose clock refused the call, not the target machine', async () => {
+  const [home] = machines;
+  const relay = RELAYS - 1;
+  allAway();
+  offline.delete(relayAddress(relay));
+  await waitUntil(() => machines[2 + relay].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the desktop line on the relay', timeoutMs: 10_000 });
+  const before = home.run(() => recentFleetEvents(500).length);
+  wrongClock.add(relayAddress(relay));
+  try {
+    await expect(sendToDesktop()).rejects.toThrow();
+  } finally {
+    wrongClock.delete(relayAddress(relay));
+  }
+  const clockEvents = home.run(() => recentFleetEvents(500).slice(before).filter(event => event.problem?.code === 'CLOCK_SKEW'));
+  expect(clockEvents).toContainEqual(expect.objectContaining({ machineId: ids[2 + relay] }));
+  expect(clockEvents).not.toContainEqual(expect.objectContaining({ machineId: desktopId }));
+}, 30_000);
 
 it('asks no relay again that another look just missed, but asks the machine itself again, which is back meanwhile', async () => {
   const [home] = machines;
@@ -204,4 +231,26 @@ it('looks for relays already while the machine itself is silent at an address th
   whileDesktopIsAsked = () => relayAsked.promise;
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
   clock.mockRestore();
+}, 30_000);
+
+it('names the target machine when its own clock is wrong, and keeps the relay in use', async () => {
+  const [home, desktop, relay] = machines;
+  const relayId = ids[2];
+  offline.clear();
+  whileRelayIsAsked = undefined;
+  whileDesktopIsAsked = undefined;
+  await pair(desktop, relay, DESKTOP);
+  allAway();
+  offline.delete(DESKTOP);
+  offline.delete(relayAddress(0));
+  isDesktopHiddenFromHome = true;
+  const linkOfRelay = (await relay.run(() => listLinks())).find(({ machineId }) => machineId === desktopId)!;
+  await expect(relay.run(() => machineCardAnswers(linkOfRelay))).resolves.toBe(true);
+  wrongClock.add(DESKTOP);
+  const before = home.run(() => recentFleetEvents(500).length);
+  await expect(sendToDesktop()).rejects.toMatchObject({ problem: { code: 'CLOCK_SKEW', saidBy: desktopId } });
+  wrongClock.delete(DESKTOP);
+  const clockEvents = home.run(() => recentFleetEvents(500).slice(before).filter(event => event.problem?.code === 'CLOCK_SKEW'));
+  expect(clockEvents).not.toContainEqual(expect.objectContaining({ machineId: relayId }));
+  await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
 }, 30_000);

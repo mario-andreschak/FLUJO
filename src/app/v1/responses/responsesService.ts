@@ -134,7 +134,7 @@ async function toResponsesReply(chat: Response, translated: TranslatedResponsesR
   if (chat.status >= 400) return chat;
   const context = createResponseContext(translated.chat.model, translated.echo, previousResponseId, id);
   const bindings = translated.bindings;
-  const headers = leftOutHeaders(translated.ignoredTools);
+  const headers = leftOutHeaders({ tools: translated.ignoredTools, settings: translated.ignoredSettings });
   const conversationId = chat.headers.get(CONVERSATION_ID_HEADER) ?? undefined;
   const fleet = keeping.fleet;
   if (translated.chat.stream || fleet) {

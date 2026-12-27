@@ -11,7 +11,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
 import { useServerNow } from '@/frontend/services/serverClock';
 import { heldBackInWords } from '@/frontend/utils/heldBack';
-import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
+import { appNameInWords, sayStep } from '@/frontend/utils/shippedApps';
+import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { DayMark } from './DayMark';
 import { isOtherDay } from './days';
 import { GapMark } from './GapMark';
@@ -172,7 +173,7 @@ const StepsTogether = memo(function StepsTogether({ group: { steps, gaps } }: { 
           <span className={styles.sentence}>
             {'again' in said
               ? t('chat.step.many.again', { step: sayStep(said.again, t, false), count })
-              : t(said.key, { count, app: said.app ?? '' })}
+              : t(said.key, { count, app: said.app ? appNameInWords(said.app, t) : '' })}
           </span>
           {missing > 0 && <span className={styles.between}>{tp('chat.step.many.between', missing)}</span>}
         </span>

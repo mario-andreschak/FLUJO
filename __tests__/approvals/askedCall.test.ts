@@ -26,6 +26,9 @@ jest.mock('@/backend/services/projects/projectStore', () => ({
   folderOfWork: async (chat: string, root?: string) => mockFolders.get(root ?? chat),
 }));
 const mockChats = new Map<string, { title: string }>();
+jest.mock('@/backend/services/fleet/shownServerName', () => ({
+  shownAppNames: async () => new Map(), shownNameOf: async (key: string) => (key === 'notes-laptop' ? 'notes · Laptop' : key),
+}));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({ openConversationIndex: async () => mockChats }));
 
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
@@ -315,6 +318,12 @@ describe('what this computer demands', () => {
     await setAtLeast('matters');
     expect(await asks('mcp_files_write_file', { path: 'a.txt' }, 'ask')).toMatchObject({ reason: 'every' });
   });
+});
+
+it('says what the lists call an app of another machine', async () => {
+  mockTools.set('notes-laptop', [tidy()]);
+  expect(await askedAbout({ name: 'n', args: {} }, 'ask', { ...run, toolNameMap: { n: { server: 'notes-laptop', tool: 'tidy_up' } } }))
+    .toMatchObject({ tool: 'tidy_up', app: 'notes-laptop', appShownAs: 'notes · Laptop' });
 });
 
 it('asks about a tool a step always asks about, at every level, and never for good', async () => {

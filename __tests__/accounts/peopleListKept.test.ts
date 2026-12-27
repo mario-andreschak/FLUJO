@@ -272,6 +272,9 @@ describe('the disk is full', () => {
 
 describe('every address of FLUJO', () => {
   const addresses = Object.keys(ROUTE_CAPABILITIES).map(pattern => pattern.replace(/\[[^\]]+\]/g, 'sample'));
+  /** Two families of addresses name it where their programs look for it. */
+  const codeOf = ({ code, error }: { code?: string; error?: string | { code?: string; details?: { error_code?: string } } }) =>
+    code ?? (typeof error === 'object' ? error.code ?? error.details?.error_code : undefined);
   const isBehindTheFrontDoor = (address: string) => proxyConfig.matcher.some(matcher =>
     matcher.endsWith('/:path*') ? `${address}/`.startsWith(matcher.slice(0, -'/:path*'.length) + '/') : address === matcher);
 
@@ -294,8 +297,7 @@ describe('every address of FLUJO', () => {
         if (address === '/api/accounts/mode' && method === 'POST') continue;
         for (const headers of callers) {
           const answer = await proxy(request(method, address, { headers }));
-          const { code } = await answer.json().catch(() => ({})) as { code?: string };
-          if (answer.status !== 503 || code !== 'ACCOUNTS_DAMAGED') open.push(`${method} ${address}: ${answer.status}`);
+          if (answer.status !== 503 || codeOf(await answer.json().catch(() => ({}))) !== 'ACCOUNTS_DAMAGED') open.push(`${method} ${address}: ${answer.status}`);
         }
       }
     }

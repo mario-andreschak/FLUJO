@@ -392,6 +392,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/messages': 'workspace',
   '/v1/messages/count_tokens': 'workspace',
   '/v1/models': 'workspace',
+  '/v1/models/[modelId]': 'workspace',
   '/v1/responses': 'workspace',
   '/v1/responses/[responseId]/cancel': 'workspace',
   '/v1/persona-drafts': 'workspace',
@@ -450,6 +451,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/roles/[roleId]/rollback': 'workspace',
   '/v1/roles/[roleId]/versions': 'workspace',
   '/v1/tasks/[taskId]': 'workspace',
+  '/v1/[[...path]]': 'workspace',
 } as const satisfies Record<string, RouteKind>);
 
 export type RoutePattern = keyof typeof ROUTE_CAPABILITIES;
@@ -524,21 +526,35 @@ interface CompiledPattern {
 }
 
 const DYNAMIC_SEGMENT = /^\[[A-Za-z][A-Za-z0-9]*\]$/;
+const OPTIONAL_CATCH_ALL_SEGMENT = /^\[\[\.\.\.[A-Za-z][A-Za-z0-9]*\]\]$/;
 
 const COMPILED: readonly CompiledPattern[] = (Object.keys(ROUTE_CAPABILITIES) as RoutePattern[])
   .map(pattern => ({ pattern, segments: pattern.split('/').slice(1) }));
 
 function matches(candidate: CompiledPattern, segments: readonly string[]): boolean {
+  const catchAll = candidate.segments.findIndex(segment => OPTIONAL_CATCH_ALL_SEGMENT.test(segment));
+  if (catchAll >= 0) {
+    return catchAll === candidate.segments.length - 1
+      && segments.length >= catchAll
+      && candidate.segments.slice(0, catchAll)
+        .every((segment, index) => DYNAMIC_SEGMENT.test(segment) || segment === segments[index]);
+  }
   return candidate.segments.length === segments.length
     && candidate.segments.every((segment, index) => DYNAMIC_SEGMENT.test(segment) || segment === segments[index]);
 }
 
-/** Like Next.js: at the first segment where two patterns differ, a fixed name beats a `[param]`. */
+function segmentSpecificity(segment: string | undefined): number {
+  if (segment === undefined || OPTIONAL_CATCH_ALL_SEGMENT.test(segment)) return 0;
+  return DYNAMIC_SEGMENT.test(segment) ? 1 : 2;
+}
+
+/** Like Next.js: fixed names beat `[param]`, which beats an optional catch-all. */
 function moreSpecific(first: CompiledPattern, second: CompiledPattern): CompiledPattern {
-  for (let index = 0; index < first.segments.length; index++) {
-    const a = DYNAMIC_SEGMENT.test(first.segments[index]);
-    const b = DYNAMIC_SEGMENT.test(second.segments[index]);
-    if (a !== b) return a ? second : first;
+  const length = Math.max(first.segments.length, second.segments.length);
+  for (let index = 0; index < length; index++) {
+    const a = segmentSpecificity(first.segments[index]);
+    const b = segmentSpecificity(second.segments[index]);
+    if (a !== b) return a > b ? first : second;
   }
   return first;
 }

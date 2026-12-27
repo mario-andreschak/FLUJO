@@ -125,6 +125,8 @@ export interface FleetProblem {
   refusal?: { code: ProblemCode; values?: ProblemValues };
   /** CLOCK_SKEW: how far the clock of the machine that says so is ahead of the caller's; below zero, behind it. */
   clockAheadMs?: number;
+  /** CLOCK_SKEW: the machine that says so. A relay passes on what the machine behind it says. */
+  saidBy?: string;
   at: string;
 }
 
@@ -571,6 +573,11 @@ export interface FleetEvent {
   recoveredFrom?: 'away' | 'slow';
   /** For pulses on the map: the machine a call went to. */
   toMachineId?: string;
+  /** `copy`: what went in which direction, including each item that failed. */
+  copy?: {
+    direction: 'to' | 'from';
+    items: Array<Pick<FleetCopyResultItem, 'item' | 'name' | 'ok'>>;
+  };
   /** `machine.step`: the creation this step belongs to (before the new machine has a fleet id). */
   creationId?: string;
   /** `machine.step`: which step of creating a cloud machine. */

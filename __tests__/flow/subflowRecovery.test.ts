@@ -27,6 +27,7 @@ import {
   reportSubflowRunOutcome,
   acknowledgeSubflowContinuation,
   syncLaneFromPersistedChild,
+  retrySubflowRecoveryScope,
 } from '@/backend/execution/flow/subflowRecovery';
 import type { SharedState, SubflowInvocation } from '@/backend/execution/flow/types';
 import type { SubflowRunner } from '@/backend/execution/flow/subflowRecovery';
@@ -98,6 +99,28 @@ describe('subflow recovery coordinator', () => {
     expect(listConversationSummariesMock).not.toHaveBeenCalled();
   });
 
+  it('keeps the public request ceiling when it retries a failed child', async () => {
+    const failed = {
+      conversationId: 'retry-child', flowId: 'child-flow', status: 'error', source: 'subflow',
+      title: 'Retry child', createdAt: 1, updatedAt: 1, messages: [],
+      requestModelOverrides: { maxTokens: 50 },
+      recovery: { classification: 'permanent_failure' },
+      trackingInfo: { executionId: 'retry-exec', startTime: 1, nodeExecutionTracker: [] },
+    } as unknown as SharedState;
+    FlowExecutor.conversationStates.set('retry-child', failed);
+    runFlowMock.mockResolvedValue({
+      status: 'completed', conversationId: 'retry-child', outputText: 'done',
+      sharedState: { ...failed, status: 'completed' },
+    });
+
+    await retrySubflowRecoveryScope('retry-child', 'branch', runFlow);
+
+    expect(runFlowMock).toHaveBeenCalledWith(expect.objectContaining({
+      conversationId: 'retry-child', userTurn: false,
+      requestModelOverrides: { maxTokens: 50 },
+    }));
+  });
+
   it('records a recovered child result and resumes its parked parent exactly once', async () => {
     const invocation: SubflowInvocation = {
       version: 1,
@@ -125,6 +148,7 @@ describe('subflow recovery coordinator', () => {
       updatedAt: 1,
     };
     const parent = parentState(invocation);
+    parent.requestModelOverrides = { maxTokens: 50 };
     FlowExecutor.conversationStates.set('parent', parent);
     const child = {
       conversationId: 'child',
@@ -165,6 +189,7 @@ describe('subflow recovery coordinator', () => {
       conversationId: 'parent',
       userTurn: false,
       source: 'chat',
+      requestModelOverrides: { maxTokens: 50 },
     });
   });
 

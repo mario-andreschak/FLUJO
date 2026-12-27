@@ -6,6 +6,7 @@ export interface WorkStep {
   id: string;
   toolName: string;
   app?: string;
+  appShownAs?: string;
   arguments?: string;
   startedAt: number;
   endedAt?: number;

@@ -378,6 +378,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/messages` | POST | [source](../../src/app/v1/messages/route.ts) | |
 | `/v1/messages/count_tokens` | POST | [source](../../src/app/v1/messages/count_tokens/route.ts) | |
 | `/v1/models` | GET | [source](../../src/app/v1/models/route.ts) | |
+| `/v1/models/{modelId}` | GET | [source](../../src/app/v1/models/[modelId]/route.ts) | |
 | `/v1/persona-drafts` | GET, POST | [source](../../src/app/v1/persona-drafts/route.ts) | |
 | `/v1/persona-drafts/{draftId}` | DELETE, GET, PATCH | [source](../../src/app/v1/persona-drafts/[draftId]/route.ts) | |
 | `/v1/personas` | GET, POST | [source](../../src/app/v1/personas/route.ts) | |
@@ -436,3 +437,4 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/roles/{roleId}/rollback` | POST | [source](../../src/app/v1/roles/[roleId]/rollback/route.ts) | |
 | `/v1/roles/{roleId}/versions` | GET | [source](../../src/app/v1/roles/[roleId]/versions/route.ts) | |
 | `/v1/tasks/{taskId}` | DELETE, GET | [source](../../src/app/v1/tasks/[taskId]/route.ts) | |
+| `/v1/{...path}` | DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT | [source](../../src/app/v1/[[...path]]/route.ts) | |

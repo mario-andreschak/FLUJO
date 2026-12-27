@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { personOf } from '@/backend/services/accounts/person';
 import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
 import type { StorageKey } from '@/shared/types/storage';
 import { withoutWayBack } from '@/shared/utils/changedFilesInTalk';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
@@ -47,6 +48,8 @@ interface Copy {
   corrects?: string;
   /** The person asks that message again as it is. */
   again?: boolean;
+  /** Files changed by the answer that is being asked again. */
+  answerAgainFiles?: ChangedFileInTalk[];
 }
 
 /** What the person makes out of a chat is found again by its name: "Trip", "Trip 2", "Trip 3". */
@@ -60,11 +63,15 @@ async function nextName({ title, branchOf }: Readonly<SharedState>): Promise<str
 
 type Origin = Pick<SharedState, 'title' | 'firstWordsTitle' | 'branchOf' | 'versionOf' | 'isTry' | 'author'>;
 
-async function originOf(source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { title, corrects, again }: Copy): Promise<Origin> {
+async function originOf(source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { title, corrects, again, answerAgainFiles }: Copy): Promise<Origin> {
   const chat = source.conversationId!;
   if (corrects) {
     const { title: sameTitle, firstWordsTitle, branchOf, versionOf, isTry, author } = source;
-    return { title: sameTitle, firstWordsTitle, branchOf, isTry, author, versionOf: { first: versionOf?.first ?? chat, chat, replaces: corrects, ...(again ? { again } : {}) } };
+    return { title: sameTitle, firstWordsTitle, branchOf, isTry, author, versionOf: {
+      first: versionOf?.first ?? chat, chat, replaces: corrects,
+      ...(again ? { again } : {}),
+      ...(again && answerAgainFiles?.length ? { answerAgainFiles } : {}),
+    } };
   }
   const name = title ?? await nextName(source);
   const upTo = part.at(-1)?.id;

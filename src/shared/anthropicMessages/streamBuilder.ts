@@ -1,6 +1,7 @@
 import type { ChatStreamChunk, ResponsesEvent } from '../openaiResponses/streamBuilder';
 import type { SseBuilder } from '../openaiResponses/sseStream';
 import type { ToolBindings } from '../openaiResponses/toolBindings';
+import { StopSequences } from './stopSequences';
 import { newMessageId, stopReason, toolInput, toolUseName, usageFromChat, type ChatUsage } from './wire';
 
 export const MESSAGES_PING_FRAME = 'event: ping\ndata: {"type":"ping"}\n\n';
@@ -23,11 +24,15 @@ export class MessagesStreamBuilder implements SseBuilder {
   private finishReason: string | null = null;
   private usage: ChatUsage | null = null;
   private terminated = false;
+  private readonly stop: StopSequences;
 
   constructor(
     private readonly model: string,
     private readonly bindings: ToolBindings,
-  ) {}
+    stopSequences: readonly string[] = [],
+  ) {
+    this.stop = new StopSequences(stopSequences);
+  }
 
   get isTerminal(): boolean {
     return this.terminated;
@@ -50,23 +55,26 @@ export class MessagesStreamBuilder implements SseBuilder {
     const events: ResponsesEvent[] = [];
     const choice = chunk.choices?.[0];
     const content = choice?.delta?.content;
-    if (typeof content === 'string' && content.length > 0) this.appendText(content, events);
-    for (const part of choice?.delta?.tool_calls ?? []) this.appendToolPart(part, events);
+    if (typeof content === 'string') this.appendText(this.stop.push(content), events);
+    if (this.stop.reached === null) for (const part of choice?.delta?.tool_calls ?? []) this.appendToolPart(part, events);
     if (choice?.finish_reason) this.finishReason ??= choice.finish_reason;
     return events;
   }
 
   finish(): ResponsesEvent[] {
     if (this.terminated) return [];
-    if (this.finishReason === null) return this.fail({ code: 'api_error', message: STREAM_ENDED_EARLY });
-    if (this.finishReason === 'error') return this.fail({ code: 'api_error', message: 'The model reported an error before it finished.' });
+    if (this.stop.reached === null && this.finishReason === null) return this.fail({ code: 'api_error', message: STREAM_ENDED_EARLY });
+    if (this.stop.reached === null && this.finishReason === 'error') return this.fail({ code: 'api_error', message: 'The model reported an error before it finished.' });
     const events: ResponsesEvent[] = [];
     this.closeText(events);
     this.closeTools(events);
     this.terminated = true;
     events.push(
       this.emit('message_delta', {
-        delta: { stop_reason: stopReason(this.finishReason, this.toolUses > 0), stop_sequence: null },
+        delta: {
+          stop_reason: this.stop.reached !== null ? 'stop_sequence' : stopReason(this.finishReason, this.toolUses > 0),
+          stop_sequence: this.stop.reached,
+        },
         usage: usageFromChat(this.usage),
       }),
       this.emit('message_stop', {}),
@@ -85,6 +93,7 @@ export class MessagesStreamBuilder implements SseBuilder {
   }
 
   private appendText(delta: string, events: ResponsesEvent[]): void {
+    if (delta.length === 0) return;
     this.closeTools(events);
     if (this.openText === undefined) {
       this.openText = this.nextIndex++;
@@ -94,6 +103,7 @@ export class MessagesStreamBuilder implements SseBuilder {
   }
 
   private closeText(events: ResponsesEvent[]): void {
+    this.appendText(this.stop.rest(), events);
     if (this.openText === undefined) return;
     events.push(this.emit('content_block_stop', { index: this.openText }));
     this.openText = undefined;

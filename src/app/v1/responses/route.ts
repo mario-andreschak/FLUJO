@@ -4,6 +4,7 @@ import { traceMark, traceSpan, withTurnTrace } from '@/backend/execution/flow/tu
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { acquireChatIngressWhenAvailable, isChatIngressError, type ChatIngressPermit } from '@/utils/http/chatIngress';
 import { handleResponsesRequest } from './responsesService';
+import { compatibilityErrorResponse } from '../_errors';
 
 async function POST_handler(request: NextRequest, ingress: ChatIngressPermit) {
   traceMark('route.handler');
@@ -28,7 +29,7 @@ function withChatIngress(handler: (request: NextRequest, ingress: ChatIngressPer
         headers: error.status === 429 || error.status === 503 ? { 'Retry-After': '5' } : undefined,
       });
     }
-    try { return await inWorkspace(request, ingress); }
+    try { return await inWorkspace(request, ingress).then(response => compatibilityErrorResponse(request, response)); }
     finally { ingress.release(); }
   });
 }

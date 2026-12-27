@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
+import { UndoToast } from '@/frontend/components/ui';
 import { chatWithDetails, click, doing, press } from './detailsPage';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 import { standInSetup } from '../../chat/standInServer';
@@ -285,6 +286,14 @@ describe('on a phone', () => {
     await click(button());
     expect(panel()!.contains(document.activeElement)).toBe(true);
     expect(document.querySelector<HTMLElement>('button[aria-controls]')!.closest('[inert]')).not.toBeNull();
+  });
+
+  it('keeps a message with Undo reachable over the panel', async () => {
+    width = 390;
+    const { show } = openedChat();
+    await show({}, <UndoToast items={[{ id: 'changed', message: 'The task was given to Alex.', onUndo: jest.fn() }]} onDismiss={jest.fn()} />);
+    await click(button());
+    expect(panel()!.contains(screen.getByRole('button', { name: 'Undo' }))).toBe(true);
   });
 });
 

@@ -82,10 +82,10 @@ async function toMessagesReply(chat: Response, translated: TranslatedMessagesReq
     return messagesErrorResponse(chat.status, await chatErrorMessage(chat), retryAfter ? { 'Retry-After': retryAfter } : {});
   }
   const { model } = translated.chat;
-  const headers = leftOutHeaders(translated.ignoredTools, translated.ignoredBlocks);
+  const headers = leftOutHeaders({ tools: translated.ignoredTools, blocks: translated.ignoredBlocks, settings: translated.ignoredSettings });
   if (translated.chat.stream) {
     if (!chat.body) return messagesErrorResponse(502, 'The model produced no stream.');
-    const builder = new MessagesStreamBuilder(model, translated.bindings);
+    const builder = new MessagesStreamBuilder(model, translated.bindings, translated.stopSequences);
     return new NextResponse(toSse(chat.body, builder, { keepaliveFrame: MESSAGES_PING_FRAME }), {
       status: 200, headers: { ...STREAM_HEADERS, ...headers },
     });
@@ -93,7 +93,7 @@ async function toMessagesReply(chat: Response, translated: TranslatedMessagesReq
   const completion = (await chat.json()) as ChatCompletionBody;
   const finish = completion.choices?.[0]?.finish_reason;
   if (finish === 'error') return messagesErrorResponse(500, 'The model reported an error before it finished.');
-  return NextResponse.json(completionToMessage(completion, model, translated.bindings), { headers });
+  return NextResponse.json(completionToMessage(completion, model, translated.bindings, translated.stopSequences), { headers });
 }
 
 export async function handleMessagesRequest(request: NextRequest, ingress: ChatIngressPermit): Promise<Response> {

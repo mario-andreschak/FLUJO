@@ -2,9 +2,21 @@
 // text and tool calls, and the decisions of this stretch of the run.
 import type { FlowDecision } from '@/utils/shared/decisionRules';
 import { TOOL_CALL_ACTION, type ErrorDetails, type SharedState } from '@/backend/execution/flow/types';
-import { latestAssistantMedia, upsertMessageById } from './conversationMessages';
+import { latestAssistantMedia, upsertMessageById, type NewMessages } from './conversationMessages';
 import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import type { FlowRunInput } from './runFlowContract';
+
+/** What every end of a run hands back, whether it finished, paused or failed. */
+export function stateOfResult(sharedState: SharedState, conversationId: string, finalAction: string | undefined, newMessages: NewMessages) {
+  return {
+    conversationId: sharedState.conversationId || conversationId,
+    messages: sharedState.messages,
+    outputLimitReached: newMessages.sinceStart(sharedState.messages).some(({ role, cutOff }) => role === 'assistant' && cutOff === 'length'),
+    usage: sharedState.usage,
+    finalAction,
+    sharedState,
+  };
+}
 
 /** Resuming after an approval starts a new logical run, so each response reports only its own stretch. */
 export function decisionsOfThisRun(sharedState: SharedState): FlowDecision[] | undefined {

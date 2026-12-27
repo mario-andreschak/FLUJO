@@ -1,4 +1,4 @@
-import type { AppInBackup } from '@/backend/services/workspace/backupExport';
+import type { AppInBackup, ModelInBackup } from '@/backend/services/workspace/backupExport';
 import { lacksItsFiles } from '@/backend/services/mcp/appInstallations';
 import { currentAppNames } from '@/backend/services/mcp/appNames';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
@@ -8,6 +8,7 @@ import type { StillNeeded } from '@/shared/types/backup';
 import type { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import { connectionOf, missingOf } from '@/shared/types/model/connection';
+import { sameKeyDestination } from '@/shared/types/model/keyDestination';
 import { StorageKey } from '@/shared/types/storage';
 import { missingRequiredValues, missingStart } from '@/utils/mcp/values';
 import { loadItem } from '@/utils/storage/backend';
@@ -19,13 +20,17 @@ async function plansWithoutSignIn(): Promise<ReadonlySet<string>> {
   return new Set((await detectSubscriptions()).filter(({ ready, next }) => !ready && next !== 'check-sign-in').map(({ provider }) => plans[provider]));
 }
 
-async function ofModels(archived: Model[]): Promise<StillNeeded[]> {
-  const ids = new Set(withStoredModelIds(archived).models.map(({ id }) => id));
+async function ofModels(archived: ModelInBackup[]): Promise<StillNeeded[]> {
+  const described = withStoredModelIds(archived as Model[]).models;
+  const archivedById = new Map(described.map(model => [model.id, model as Model & ModelInBackup]));
+  const ids = new Set(archivedById.keys());
   const back = (await loadStoredModels()).models.filter(({ id }) => ids.has(id));
   const planOf = (model: Model) => { const connection = connectionOf(model); return connection.kind === 'plan' && !model.ApiKey ? connection.plan : undefined; };
   const signedOut = back.some(planOf) ? await plansWithoutSignIn() : new Set();
   return back.flatMap(model => {
-    const what = missingOf(model) ?? (signedOut.has(planOf(model) ?? '') ? 'sign-in' : undefined);
+    const archivedModel = archivedById.get(model.id);
+    const what = !model.ApiKey?.trim() && archivedModel?.keyWasSet && sameKeyDestination(model, archivedModel)
+      ? 'key' : missingOf(model) ?? (signedOut.has(planOf(model) ?? '') ? 'sign-in' : undefined);
     return what ? [{ selection: 'models', name: model.displayName || model.name, what }] : [];
   });
 }
@@ -53,7 +58,7 @@ async function ofValues(archived: object): Promise<StillNeeded[]> {
 export async function stillNeeded(archived: Readonly<Partial<Record<StorageKey, unknown>>>, madeAt: number): Promise<StillNeeded[]> {
   const { [StorageKey.MODELS]: models, [StorageKey.MCP_SERVERS]: apps, [StorageKey.GLOBAL_ENV_VARS]: values } = archived;
   return (await Promise.all([
-    Array.isArray(models) ? ofModels(models.filter(isRecord) as Partial<Model>[] as Model[]) : [],
+    Array.isArray(models) ? ofModels(models.filter(isRecord) as ModelInBackup[]) : [],
     isRecord(apps) ? ofApps(apps as Record<string, AppInBackup>, madeAt) : [],
     isRecord(values) ? ofValues(values) : [],
   ])).flat();

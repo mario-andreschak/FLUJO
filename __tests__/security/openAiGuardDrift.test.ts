@@ -63,7 +63,7 @@ describe('/v1 openai guard drift (#143)', () => {
   // The reviewed set of intentionally-public /v1 (OpenAI-compatible) routes.
   // Changing this array is a deliberate security decision that must show up in
   // the diff/review.
-  const EXPECTED_PUBLIC_OPENAI_ROUTES = ['/v1/a2a', '/v1/a2a/card', '/v1/chat/completions', '/v1/messages', '/v1/messages/count_tokens', '/v1/models', '/v1/responses'].sort();
+  const EXPECTED_PUBLIC_OPENAI_ROUTES = ['/v1/a2a', '/v1/a2a/card', '/v1/chat/completions', '/v1/messages', '/v1/messages/count_tokens', '/v1/models', '/v1/models/[modelId]', '/v1/responses'].sort();
 
   it('the set of public /v1 routes equals the reviewed snapshot', () => {
     const actualPublic = routePathnames.filter((p) => isPublicOpenAiPath(p)).sort();
@@ -73,6 +73,12 @@ describe('/v1 openai guard drift (#143)', () => {
   it('matches only the A2A card under /.well-known', () => {
     expect(proxyConfig.matcher).toContain('/.well-known/agent-card.json');
     expect(proxyConfig.matcher).not.toContain('/.well-known/:path*');
+  });
+
+  it('opens one model id but not a sibling or a deeper address', () => {
+    expect(isPublicOpenAiPath('/v1/models/flow-Saved%20agent')).toBe(true);
+    expect(isPublicOpenAiPath('/v1/models-evil')).toBe(false);
+    expect(isPublicOpenAiPath('/v1/models/flow-one/more')).toBe(false);
   });
 
   it('never treats a /v1/chat/conversations/** route as public', () => {

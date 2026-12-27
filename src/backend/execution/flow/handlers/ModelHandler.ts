@@ -81,9 +81,9 @@ import { isStreamedAssistantProse, removeFailedStreamedAssistantProse } from './
 import { buildRunResourceMarkers, isContextOverflowError } from './contextWindowFit';
 import { extractProviderErrorDetails, shapeCompletionError } from './providerErrorShape';
 import type { GenerateCompletionOptions } from './modelCompletionContract';
-import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
 import { buildWireContext, letRequestGoFirst, prepareNextFold, withReply, type WireContextDeps, type WireContextStep } from '../context/wireContext';
+import { contextCompactionProgress, showContextSummaryAfterCompaction } from '../context/contextSummaryLine';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
@@ -215,7 +215,7 @@ export class ModelHandler {
   }
 
   private static async callModelCore(input: ModelCallInput): Promise<Result<ModelCallResult>> {
-    const { modelId, prompt, messages, wireMessages, ephemeralWireMessages, tools, nodeName, nodeId, toolNameMap, maxTurns, maxTokens, compactionMode, compactionKeepTokens, onFinalWire, conversationId, runId, codexSession, onCodexSessionChange, approvalLevel = 'never', mcpNodes } = input; // Added nodeId
+    const { modelId, prompt, messages, wireMessages, ephemeralWireMessages, tools, nodeName, nodeId, toolNameMap, maxTurns, maxTokens, maxTokensCeiling, compactionMode, compactionKeepTokens, onFinalWire, conversationId, runId, codexSession, onCodexSessionChange, approvalLevel = 'never', mcpNodes } = input; // Added nodeId
     const durableContext: FlowDurableMutationContext = {
       executionAuthority: input.executionAuthority,
       executionExtensionContext: input.executionExtensionContext,
@@ -270,7 +270,7 @@ export class ModelHandler {
     // per-node override → bound-model maxTokens → adapter default. `undefined`
     // here means "let the adapter decide" (there is no numeric system default).
     const { maxTokens: effectiveMaxTokens, isDefault: outputCapIsDefault } = resolveOutputCap(
-      { nodeOverride: maxTokens, modelSetting: modelMaxTokens, contextWindow: modelContextWindow, adapter: modelAdapter, reasoningEffort: modelReasoningEffort, modelName: modelTechnicalName });
+      { nodeOverride: maxTokens, modelSetting: modelMaxTokens, requestCeiling: maxTokensCeiling, contextWindow: modelContextWindow, adapter: modelAdapter, reasoningEffort: modelReasoningEffort, modelName: modelTechnicalName });
 
     log.info(`callModel - Single execution`, {
       modelId,
@@ -343,8 +343,8 @@ export class ModelHandler {
       maxTokens: effectiveMaxTokens, nodeCompaction: { compactionMode, compactionKeepTokens },
       tools, modelCatalogAdmission: input.modelCatalogAdmission, durableContext, shouldAbort,
     };
-    const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages,
-      active => onSessionEvent(contextCompactionStatus(active)));
+    const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages, contextCompactionProgress(onSessionEvent));
+    showContextSummaryAfterCompaction(compaction, conversationId, nodeId, emit);
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
     });

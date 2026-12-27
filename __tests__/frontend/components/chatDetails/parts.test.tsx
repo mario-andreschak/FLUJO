@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { DetailsPart } from '@/frontend/chat/details/place';
 import { chatService } from '@/frontend/services/chat';
 import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
+import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { ChatHelper } from '@/shared/types/chatPage';
 import type { FileChanges, FileStep } from '@/shared/types/earlierFiles';
 import { ULTRATEAM_GOAL_TASK, type UltrateamView } from '@/shared/types/ultrateam';
@@ -599,6 +600,15 @@ describe('Steps', () => {
     await press('Read this chat');
     expect(await screen.findByText('Talk of helper')).toBeVisible();
     expect(chat.page.store.getState().openedChat).toBe('a');
+  });
+
+  it('keeps the summary of the older messages among the steps after the work is over', async () => {
+    await openedAt('steps', ({ server }) => {
+      server.addMessage('a', { id: '1', role: 'user', content: 'Go on', timestamp: 1_000 });
+      server.addMessage('a', { id: '2', role: 'assistant', content: COMPACTION_SUMMARY_MARKER, contextSummary: { boundaryId: '1' }, timestamp: 2_000 } as never);
+      server.addMessage('a', { id: '3', role: 'assistant', content: 'Done', timestamp: 3_000 });
+    });
+    expect(await screen.findByText('Summarized earlier messages for the AI')).toBeVisible();
   });
 
   it('keeps all work it has read, whatever the talk lets go of, and goes on with the newest', async () => {

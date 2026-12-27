@@ -322,12 +322,19 @@ function openCalls(state: SharedState): OpenAI.ChatCompletionMessageFunctionTool
   return toolCalls(state).filter((call) => !answered.has(call.id));
 }
 
+async function waitsForProgram(state: SharedState): Promise<boolean> {
+  const byCaller = new Set(state.recovery?.startedTools?.flatMap((tool) => tool.byCaller ? [tool.toolCallId] : []));
+  const open = openCalls(state);
+  return open.length > 0 && open.every(({ id }) => byCaller.has(id)) && await askOf(state) === undefined;
+}
+
 /** The run does not go on by itself. The person sees where it stopped and decides, unless it is the run of a forgotten helper. */
 async function endInterrupted(state: SharedState): Promise<[RecoveryClassification, Parameters<typeof setRecoveryTransition>[2]?]> {
   state.status = 'error';
   state.isCancelled = await isForgotten(state);
   state.lastResponse = { success: false, error: 'Execution was interrupted before it reached a terminal boundary.' };
   if (state.isCancelled) return ['cancelled'];
+  if (await waitsForProgram(state)) state.recovery!.waitsForProgram = true;
   return ['interrupted', {
     failure: { category: 'unclean_process_interruption', message: 'The process that owned this run is no longer active.', retryable: false },
     manualActionRequired: true,

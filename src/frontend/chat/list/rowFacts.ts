@@ -14,7 +14,7 @@ import {
   type MatterMachine,
   type TeamOfChat,
 } from '@/shared/types/chatPage';
-import { sayStep } from '@/shared/utils/stepLineOf';
+import { sayStep } from '@/frontend/utils/shippedApps';
 import { clock, sayAnswer, sayMachine, startOfDay, timeWords } from '../store/timeWords';
 
 type I18n = ReturnType<typeof useI18n>;
@@ -25,6 +25,7 @@ type RowFact =
   | { kind: 'asks'; row: ConversationListItem }
   | { kind: 'failed'; row: ConversationListItem }
   | { kind: 'paused'; until?: number }
+  | { kind: 'program' }
   | { kind: 'team'; team: TeamOfChat }
   | { kind: 'step'; step: ChatActivity }
   | { kind: 'answer'; text: string }
@@ -46,7 +47,7 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
   switch (state) {
     case 'needs-you': return { kind: 'asks', row };
     case 'failed': return { kind: 'failed', row };
-    case 'paused': return { kind: 'paused', until: row.resumesAt };
+    case 'paused': return row.waitingFor === 'program' ? { kind: 'program' } : { kind: 'paused', until: row.resumesAt };
     case 'working':
       if (row.waitsForAutomation) return { kind: 'held', name: row.waitsForAutomation };
       if (row.waitsForMachine) return { kind: 'away', name: row.waitsForMachine };
@@ -108,6 +109,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
     case 'paused':
       if (fact.until === undefined || fact.until <= serverNow()) return t('chat.list.state.paused');
       return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
+    case 'program': return t('chat.list.waitsForProgram');
     case 'team': return t('chat.list.team', { done: fact.team.done, count: fact.team.total });
     case 'step': return sayStep(fact.step, t, true);
     case 'answer': return fact.text;

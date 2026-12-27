@@ -321,6 +321,17 @@ describe('a Fleet run for a linked machine (#1954)', () => {
     expect(terminal.response).toMatchObject({ status: 'failed', error: { code: 'fleet_run_failed' } });
   });
 
+  it('keeps an output-token limit when a Fleet run also reports completed', () => {
+    const { terminal } = fleetRun([{
+      choices: [{ delta: { content: 'partial' }, finish_reason: 'length' }],
+      flujo_status: 'completed',
+    }]);
+    expect(terminal.response).toMatchObject({
+      status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
+      flujo_fleet_agent: { status: 'completed' },
+    });
+  });
+
   it('gives FLUJO\'s own steps no tool server', () => {
     const { terminal } = fleetRun([step([{ id: 'r2', name: 'handoff_to_finish' }]), result('r2', 'ok'), status('completed')]);
     expect(terminal.response.output[0]).toMatchObject({ server_label: '', name: 'handoff_to_finish' });

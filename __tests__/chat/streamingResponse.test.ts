@@ -542,6 +542,19 @@ describe('createStreamingResponse (event-bus driven)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('emits a length finish_reason when the last AI answer reached its limit', async () => {
+    const convId = 'stream-conv-length';
+    const res = createStreamingResponse('flow-Test', convId);
+    await Promise.resolve();
+
+    executionEventBus.emit(convId, { type: 'message', message: {
+      role: 'assistant', content: 'Partial', id: 'a1', timestamp: 1, cutOff: 'length',
+    } } as any);
+    executionEventBus.emit(convId, { type: 'run:done', status: 'completed' } as any);
+
+    expect(await readAll(res)).toContain('"finish_reason":"length"');
+  });
+
   it('emits an error finish_reason when the run ends in error', async () => {
     const convId = 'stream-conv-2';
     const res = createStreamingResponse('flow-Test', convId);

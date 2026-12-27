@@ -99,7 +99,7 @@ import { takeTurns, withoutItsAi } from './roundTurns';
 import { getStartNodeId } from '@/utils/shared/getStartNode';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
-import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import {
   cancelMeetingPersonaReservations,
   meetingPersonaReservationAttemptId,
@@ -1571,6 +1571,8 @@ async function validateMeetingPersonaBehaviorPins(
 
 export class MeetingEngine {
   private readonly runtimeRegistry: Map<string, RuntimeHandle>;
+  /** The meetings whose run from before may still be there, by the next look at them. */
+  private readonly looksAgain = new Map<string, NodeJS.Timeout>();
   private readonly failpoints: NonNullable<MeetingEngineOptions['failpoints']>;
   private readonly startIntentHeartbeatMs: number;
 
@@ -2579,6 +2581,7 @@ export class MeetingEngine {
       if (intent?.expiresAt && intent.expiresAt > Date.now()) {
         // A healthy owner in another process is authoritative even though this
         // process has no RuntimeHandle for it.
+        this.lookAgainAt(meetingId, intent.expiresAt);
         return meeting;
       }
       if (intent) {
@@ -2628,6 +2631,17 @@ export class MeetingEngine {
     await startAcceptedTeams(meetingId);
     await this.bringAnswersToChat(meetingId);
     return getMeeting(meetingId);
+  }
+
+  /** Whoever holds a meeting says so again and again. Once that time is over nobody does, and it goes on at once. */
+  private lookAgainAt(meetingId: string, at: number): void {
+    const key = runtimeKey(meetingId);
+    clearTimeout(this.looksAgain.get(key));
+    this.looksAgain.set(key, setTimeout(bindToCurrentWorkspace(() => {
+      this.looksAgain.delete(key);
+      this.reconcileInterrupted(meetingId).catch((error) =>
+        log.warn('A meeting could not go on yet; FLUJO tries again within a minute', { meetingId, error }));
+    }), Math.max(0, at - Date.now()) + 1).unref());
   }
 
   /** Heals the meetings FLUJO was stopped in, and brings answers that are still due to their chats. */

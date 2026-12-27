@@ -46,6 +46,8 @@ export interface PermissionScope {
 export interface AskedCall {
   tool: string;
   app?: string;
+  /** The name the list of apps shows for it, when that is another one than its key. */
+  appShownAs?: string;
   reason: AskReason;
   /** The path, address, program or name the reason is about. */
   about?: string;

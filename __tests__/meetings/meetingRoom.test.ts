@@ -633,6 +633,15 @@ describe('a meeting that goes on after it was stopped', () => {
       expect(await inList()).not.toContain('working');
     });
 
+    it('goes on by itself as soon as the meeting is free, also when FLUJO looked before that', async () => {
+      const chat = newChat();
+      const restarted = await justRestarted(chat);
+      await restarted.healMeetings();
+      expect(names()).toEqual([]);
+      await waitUntil(async () => (await getMeeting(chat))!.status === 'completed', { waitingFor: 'the end of the round' });
+      expect(names()).toEqual(['Ben']);
+    });
+
     it('goes on as soon as the meeting is free', async () => {
       const chat = newChat();
       const restarted = await justRestarted(chat);

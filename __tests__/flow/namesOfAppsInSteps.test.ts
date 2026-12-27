@@ -1,5 +1,7 @@
 import type { ModelCallResult } from '@/backend/execution/flow/types/modelHandler';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { stepLineOf } from '@/shared/utils/stepLineOf';
+import { withAppsOfCalls } from '@/backend/execution/flow/handlers/appsOfCalls';
 import { createLiveModelProjection } from '@/backend/execution/flow/handlers/liveModelProjection';
 import { materializeModelTurn, type ModelTurnContext } from '@/backend/execution/flow/handlers/modelTurnResult';
 
@@ -21,6 +23,16 @@ test('a call keeps the name its app was listed by, so that its step says the mac
   const turn = await materializeModelTurn(context, answer);
   const { messages } = (turn as unknown as { value: { messages: Array<{ mcpToolCalls?: object }> } }).value;
   expect(messages.at(-1)?.mcpToolCalls).toEqual(target);
+});
+
+test('a call that FLUJO passes on is named after the app it goes to', async () => {
+  const message = { id: 'm', role: 'assistant', content: '', timestamp: 1, tool_calls: [{
+    id: 'c', type: 'function', function: { name: 'flujo_call', arguments: JSON.stringify({ server: 'notes-laptop', tool: 'note', args: {} }) },
+  }] } as FlujoChatMessage;
+  const { mcpToolCalls } = await withAppsOfCalls(message, { flujo_call: { server: 'flujo', tool: 'call_mcp_tool' } });
+  const { serverName, toolName, shownAs } = mcpToolCalls!.c;
+  expect(stepLineOf({ toolName, app: serverName, appShownAs: shownAs, arguments: message.tool_calls![0].function.arguments }))
+    .toEqual({ key: 'chat.step.usedInApp', values: { tool: 'note', app: 'notes · Laptop' } });
 });
 
 test('a call of an AI with a loop of its own has that name at once, while it works', async () => {

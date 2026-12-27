@@ -56,21 +56,40 @@ describe('a step of the talk', () => {
     await wait(2 * server.pingEvery);
   });
 
-  it('says by its name to which step the work went on', async () => {
+  it('says by its name to which step the work went on, and leaves out the final handoff', async () => {
     const goesOn = (id: string, tool: string, step?: string) => [
       calls(id, `c${id}`, tool), results(`${id}r`, `c${id}`, JSON.stringify({ status: 'Handoff processed', targetNodeId: 'n', step })),
     ];
     await openTalk([asks('1'), ...goesOn('2', 'handoff_to_pr_fen', 'Prüfen'), ...goesOn('3', 'handoff_to_finish_node'), answers('4')]);
-    await click(/2 actions/);
+    await click(/1 action/);
     expect(screen.getByText('Went on to Prüfen')).toBeTruthy();
-    expect(screen.getByText('Went on to the next step')).toBeTruthy();
+    expect(screen.queryByText('Went on to the next step')).toBeNull();
   });
 
   it('says the app of another machine by the name it is listed with', async () => {
-    const call = { mcpToolCalls: { c: { serverName: 'notes-laptop', toolName: 'note', shownAs: 'notes · Laptop' } } };
-    await openTalk([asks('1'), { ...calls('2', 'c', 'notes-laptop_note'), ...call }, results('3', 'c'), answers('4')]);
+    const call = { mcpToolCalls: { c: { serverName: 'filesystem-laptop', toolName: 'note', shownAs: 'filesystem · Laptop' } } };
+    await openTalk([asks('1'), { ...calls('2', 'c', 'filesystem-laptop_note'), ...call }, results('3', 'c'), answers('4')]);
     await click(/1 action/);
-    expect(screen.getByText('Used note in notes · Laptop')).toBeTruthy();
+    expect(screen.getByText('Used note in Files · Laptop')).toBeTruthy();
+  });
+
+  it('says that name also for many steps in one line', async () => {
+    const used = (id: string) => [
+      { ...calls(id, `c${id}`, 'filesystem-laptop_note', { text: id }), mcpToolCalls: { [`c${id}`]: { serverName: 'filesystem-laptop', toolName: `note_${id}`, shownAs: 'filesystem · Laptop' } } },
+      results(`${id}r`, `c${id}`),
+    ];
+    await openTalk([asks('1'), ...used('2'), ...used('3'), answers('4')]);
+    await click(/2 actions/);
+    expect(screen.getByText('Used Files · Laptop 2 times')).toBeTruthy();
+    expect(screen.queryByText(/filesystem/)).toBeNull();
+  });
+
+  it('uses the Apps page name for a built-in app', async () => {
+    const call = { mcpToolCalls: { c: { serverName: 'filesystem', toolName: 'unpack' } } };
+    await openTalk([asks('1'), { ...calls('2', 'c', 'filesystem_unpack'), ...call }, results('3', 'c'), answers('4')]);
+    await click(/1 action/);
+    expect(screen.getByText('Used unpack in Files')).toBeTruthy();
+    expect(screen.queryByText(/filesystem/)).toBeNull();
   });
 
   it('leads to the page where its tool is tried, with what it got', async () => {

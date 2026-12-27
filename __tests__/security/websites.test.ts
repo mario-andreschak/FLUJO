@@ -22,6 +22,8 @@ import { TEST_LOG_N, useTemporaryDataDir } from '../accounts/helpers';
 
 const DOORS = [...PUBLIC_OPENAI_EXACT_PATHS, ...PUBLIC_WELL_KNOWN_EXACT_PATHS];
 const SITE = 'https://shop.example';
+const ONLY: Readonly<Record<string, string>> = { '/v1/messages': 'POST', '/v1/messages/count_tokens': 'POST', '/v1/models': 'GET', '/v1/responses': 'POST' };
+const methodsOf = (door: string) => door in ONLY ? [ONLY[door]] : ['GET', 'POST'];
 const BROWSER = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';
 type Headers = Record<string, string>;
 
@@ -68,7 +70,7 @@ describe.each(DOORS)('%s', (door) => {
     ['a page of this computer under its number', { origin: 'http://127.0.0.1:8080', 'sec-fetch-site': 'cross-site' }],
     ['a page of this computer under its other number', { origin: 'http://[::1]:3000', 'sec-fetch-site': 'cross-site' }],
   ])('lets in %s', async (_who, headers) => {
-    for (const method of ['GET', 'POST']) {
+    for (const method of methodsOf(door)) {
       const response = await ask(door, headers, method);
       expect(isLetIn(response)).toBe(true);
       expect(readableBy(response)).toBe(headers.origin ?? null);
@@ -95,7 +97,8 @@ describe.each(DOORS)('%s', (door) => {
       expect(answered.status).toBe(204);
       expect(answered.headers.get('access-control-allow-headers')).toBe('authorization, content-type');
       expect(answered.headers.get('access-control-allow-methods')).toBe('POST');
-    } else expect(isLetIn(answered)).toBe(true);
+    } else if (methodsOf(door).includes(method)) expect(isLetIn(answered)).toBe(true);
+    else expect(answered.status).toBe(405);
     expect(readableBy(answered)).toBe(headers.origin ?? null);
     expect(answered.headers.get('vary')).toBe('Origin');
     expect((await ask(door, { ...headers, origin: 'https://other.example' }, method)).status).toBe(403);
@@ -186,8 +189,8 @@ it('lets a website in with the key of a person, not because the person is signed
 it('lets no other website start a chat with an address alone, also when an older browser does not name it', async () => {
   const chat = '/v1/chat/completions?model=a&message=b';
   for (const method of ['GET', 'HEAD']) {
-    expect(isLetIn(await ask(chat, {}, method))).toBe(true);
-    expect(isLetIn(await ask(chat, { 'user-agent': BROWSER, referer: 'http://localhost:4200/chat' }, method))).toBe(true);
+    expect(isLetIn(await ask(chat, {}, method))).toBe(method === 'GET');
+    expect(isLetIn(await ask(chat, { 'user-agent': BROWSER, referer: 'http://localhost:4200/chat' }, method))).toBe(method === 'GET');
     for (const page of [{}, { referer: `${SITE}/` }] as Headers[]) {
       expect((await ask(chat, { 'user-agent': BROWSER, ...page }, method)).status).toBe(403);
     }
