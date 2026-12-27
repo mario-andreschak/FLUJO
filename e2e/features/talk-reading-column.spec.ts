@@ -108,8 +108,8 @@ test('opening and folding work keeps the line the person pressed', async ({ page
   await turnWheel(page, -700);
   await page.evaluate(() => {
     const top = window.look.scroller().getBoundingClientRect().top;
-    const lines = [...window.look.scroller().querySelectorAll<HTMLElement>('button[aria-expanded]')];
-    lines.find(line => line.getBoundingClientRect().top > top + 60)!.dataset.pressed = '';
+    const lines = [...window.look.scroller().querySelectorAll<HTMLElement>('button[aria-expanded]:not([aria-haspopup])')];
+    lines.find(line => line.getBoundingClientRect().top > top)!.dataset.pressed = '';
     lines.findLast(line => line.getBoundingClientRect().bottom < top)!.dataset.above = '';
   });
   const pressed = page.locator('[data-pressed]');
