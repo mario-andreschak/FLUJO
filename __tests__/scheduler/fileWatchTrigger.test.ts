@@ -126,6 +126,18 @@ describe('armFileWatch', () => {
     expect(fires[0].events.every(e => e.event === 'add')).toBe(true);
   });
 
+  it('delivers every file in a burst larger than one prompt batch', async () => {
+    const fires: FileWatchFire[] = [];
+    const { watched } = await arm({ debounceMs: 0 }, payload => { fires.push(payload); });
+    const listener = watched.watcher.listeners('all').at(-1) as (event: string, filePath: string) => void;
+    const files = Array.from({ length: 51 }, (_, index) => path.join(dir, `${index}.txt`));
+
+    for (const file of files) listener('add', file);
+    await waitUntil(() => fires.flatMap(fire => fire.events).length >= files.length);
+
+    expect(fires.flatMap(fire => fire.events).map(event => event.path)).toEqual(files);
+  });
+
   it('ignores events outside the configured kinds and glob', async () => {
     const fires: FileWatchFire[] = [];
     const { watched } = await arm({ events: ['unlink'], glob: '*.txt' }, payload => { fires.push(payload); });

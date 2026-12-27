@@ -15,7 +15,7 @@ export interface FileWatchFire {
 }
 
 const DEFAULT_DEBOUNCE_MS = 2000;
-/** Cap the batched event list so a mass copy can't bloat the run prompt. */
+/** Keep each run prompt bounded while later chunks drain the same burst. */
 const MAX_BATCHED_EVENTS = 50;
 
 // Convert a simple glob (`*`, `**`, `?`) into a RegExp over the path relative
@@ -78,12 +78,7 @@ export function armFileWatch(
     return { dispose: () => undefined };
   }
 
-  let pending: Array<{ event: FileWatchEvent; path: string }> = [];
-  let observedAt: string | null = null;
-  let overflowed = false;
-  let nextPending: Array<{ event: FileWatchEvent; path: string }> = [];
-  let nextObservedAt: string | null = null;
-  let nextOverflowed = false;
+  const pending: FileWatchFire[] = [];
   let flushing = false;
   let timer: NodeJS.Timeout | null = null;
   let disposed = false;
@@ -100,21 +95,12 @@ export function armFileWatch(
       return;
     }
     flushing = true;
-    const events = [...pending];
-    const batchObservedAt = observedAt ?? new Date().toISOString();
-    if (overflowed) {
-      log.info(`File-watch batch overflowed; reporting first ${MAX_BATCHED_EVENTS} events`);
-    }
+    const batch = pending[0];
     try {
       // Persona callers persist a durable batch intent here. Do not release the
       // process-local batch until that write has completed successfully.
-      await onFire({ events, observedAt: batchObservedAt });
-      pending = nextPending;
-      observedAt = nextObservedAt;
-      overflowed = nextOverflowed;
-      nextPending = [];
-      nextObservedAt = null;
-      nextOverflowed = false;
+      await onFire(batch);
+      pending.shift();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to persist file-watch batch for ${root}: ${message}`);
@@ -149,16 +135,12 @@ export function armFileWatch(
         return;
       }
     }
-    const target = flushing ? nextPending : pending;
-    if (target.length >= MAX_BATCHED_EVENTS) {
-      if (flushing) nextOverflowed = true;
-      else overflowed = true;
-    } else {
-      const now = new Date().toISOString();
-      if (flushing) nextObservedAt ??= now;
-      else observedAt ??= now;
-      target.push({ event, path: filePath });
+    let batch = pending.at(-1);
+    if (!batch || batch.events.length >= MAX_BATCHED_EVENTS || (flushing && batch === pending[0])) {
+      batch = { events: [], observedAt: new Date().toISOString() };
+      pending.push(batch);
     }
+    batch.events.push({ event, path: filePath });
     scheduleFlush();
   });
 
@@ -175,10 +157,7 @@ export function armFileWatch(
         clearTimeout(timer);
         timer = null;
       }
-      pending = [];
-      observedAt = null;
-      nextPending = [];
-      nextObservedAt = null;
+      pending.length = 0;
       void watcher.close().catch(error =>
         log.warn(`Failed to close watcher for ${root}:`, error)
       );
