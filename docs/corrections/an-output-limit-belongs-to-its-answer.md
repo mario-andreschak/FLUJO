@@ -6,4 +6,4 @@ Enforced by:
 - `__tests__/flow/clockedHistoryAppendOnly.test.ts`
 - `__tests__/flow/SubflowNode.manyJobs.test.ts`
 - `__tests__/chat/externalChatStreaming.test.ts`
-- `outputLimitReachedSince` in `src/backend/execution/flow/runFlowResult.ts`
+- `stateOfResult` in `src/backend/execution/flow/runFlowResult.ts`
