@@ -133,10 +133,7 @@ async function choose(page, name, item) {
 }
 
 const shows = (locator) => locator.waitFor({ timeout: WAIT }).then(() => true, () => false);
-const isNotCutOff = (element) => element.evaluate((shown) => {
-  const { whiteSpace, textOverflow } = getComputedStyle(shown);
-  return whiteSpace !== 'nowrap' && textOverflow !== 'ellipsis';
-});
+const isNotCutOff = (element) => element.evaluate((shown) => shown.scrollWidth <= shown.clientWidth + 1 && shown.scrollHeight <= shown.clientHeight + 1);
 
 async function connect(page, browser, b) {
   const own = await makeInvite(page);
@@ -195,7 +192,7 @@ async function usesThingsOfB(page) {
     check(`A sees the ${what} B shares`, await shows(button));
     if (name !== 'notes') await shot(page, '09-use-here-desktop');
     await button.click().catch(() => undefined);
-    check(`A uses B's ${what} here`, await shows(use.getByText(new RegExp(`^(Added here as|Brought up to date).*${name.slice(0, 5)}`)).first()));
+    check(`A uses B's ${what} here`, await shows(use.getByText(new RegExp(`^Used here as .${name.slice(0, 5)}`)).first()));
   }
   await shot(page, '09b-use-here-added-desktop');
   await closeDialog(page);
