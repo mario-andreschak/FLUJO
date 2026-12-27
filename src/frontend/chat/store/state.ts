@@ -153,11 +153,6 @@ export interface ChatDraft {
 
 export type DraftIdentity = Pick<ChatDraft, 'updatedAt' | 'revision'>;
 
-export function isSameDraftRevision(one: DraftIdentity, other: DraftIdentity): boolean {
-  return one.updatedAt === other.updatedAt
-    && (one.revision === undefined && other.revision === undefined || one.revision === other.revision);
-}
-
 /** Whether `draft` was written by the same page no later than `last`. Older versions had only their time. */
 export function isDraftRevisionIncluded(draft: DraftIdentity, last: DraftIdentity): boolean {
   return draft.updatedAt <= last.updatedAt
