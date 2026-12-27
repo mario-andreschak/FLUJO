@@ -1006,10 +1006,11 @@ async function pauseWhenMissedByStop(teamId: string, meetingId: string): Promise
 
 /** Picks up every working or paused team of the current workspace (after a restart, or a runner that ended). */
 export async function sweepUltrateams(): Promise<void> {
-  const deleted = await deletedConversations();
+  let deleted: Awaited<ReturnType<typeof deletedConversations>> | undefined;
   for (const record of await listUltrateams((team) => team.open)) {
     try {
       if (record.sink?.kind !== 'meeting') {
+        deleted ??= await deletedConversations();
         if (deleted.has(record.conversationId)) { await holdTeamsOfDeletedChat(record.conversationId); continue; }
         if (record.status === 'paused' && record.pausedBy === 'chat-deleted') await resumeTeamsOfRestoredChat(record.conversationId);
       }
