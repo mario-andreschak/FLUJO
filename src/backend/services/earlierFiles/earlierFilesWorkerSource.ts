@@ -558,8 +558,8 @@ async function look(root, news) {
   return news ? lookWhere(root, news) : lookEverywhere(root);
 }
 
-/** One folder without the ones in it. Returns these: isNew says that nobody looked into it before. */
-function lookInto({ dir, rules }, differences, number) {
+/** One folder without the ones in it. Returns these: isNew says that nobody looked into it before, isMade that it was made since the last look. */
+function lookInto({ dir, rules, isMade: isInMade = false }, differences, number) {
   let entries;
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (error) {
     if (!isGone(error)) sql('UPDATE folder SET looked=? WHERE path=? AND looked IS NOT NULL').run(number, dir);
@@ -574,9 +574,9 @@ function lookInto({ dir, rules }, differences, number) {
     const file = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (isLeftOut(file, rules)) continue;
-      const isNew = !folderRow(file);
-      if (isKnown && isNew) differences.push({ file, was: null, now: newState(anyFolder), isKnown });
-      folders.push({ dir: file, rules, isNew });
+      const isNew = !folderRow(file), isMade = isNew && (isKnown || isInMade);
+      if (isMade) differences.push({ file, was: null, now: newState(anyFolder), isKnown: true });
+      folders.push({ dir: file, rules, isNew, isMade });
       continue;
     }
     const was = before.get(entry.name);
@@ -623,7 +623,8 @@ async function lookWhere(root, names) {
   const differences = [], number = lastLook = Math.max(Date.now(), lastLook + 1);
   const places = new Set(names.flatMap(name => { const file = path.join(root, name); return [path.dirname(file), file]; }));
   const waiting = [];
-  await inSlices(places, place => {
+  // The last one is looked into first: a new folder is noted from the folder above it, as long as nobody looked into it.
+  await inSlices([...places].sort((one, other) => other.length - one.length), place => {
     const now = safely(() => standsAt(place));
     if (!now) for (const row of sql('SELECT id, path FROM folder WHERE ' + isIn('path')).all(...rangeOf(place))) folderIsGone(row, differences);
     if (now?.kind !== 'folder') return;

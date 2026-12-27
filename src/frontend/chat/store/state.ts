@@ -276,10 +276,10 @@ export function isAtWork(state: ChatPageState, chatId: string): boolean {
   return state.chats.get(chatId)?.run !== undefined || atWork.has(state.rows.get(chatId)?.status);
 }
 
-/** The work is held before its next step. Before the chat has loaded only the list says so. */
+/** The work is held before its next step. Before the chat has loaded only the list says so, and afterwards the list can be a moment behind. */
 export function isHeldBeforeStep(state: ChatPageState, chatId: string): boolean {
-  const run = state.chats.get(chatId)?.run;
-  return run ? run.waitsFor === 'test' : state.rows.get(chatId)?.status === 'paused_debug';
+  const chat = state.chats.get(chatId);
+  return chat?.setup ? chat.run?.waitsFor === 'test' : state.rows.get(chatId)?.status === 'paused_debug';
 }
 
 /** How a chat stands, also while the server does not know yet what this person just sent. */

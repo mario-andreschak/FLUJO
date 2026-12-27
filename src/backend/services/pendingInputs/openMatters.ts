@@ -5,10 +5,11 @@ import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { conversationNow } from '@/backend/execution/flow/conversationList';
+import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/humanTask';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import type { PendingApprovalInput, PendingInput, PendingPause } from '@/backend/execution/flow/pendingInputs';
+import type { PendingInput, PendingPause } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { chatAboveOf, errorOf } from '@/backend/execution/flow/summarizeConversation';
@@ -26,6 +27,7 @@ import { answerEndedChat } from './endedChat';
 import { answerMissing, isAboutMissing } from './missingThings';
 import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
 import { loadWaitingParents, rootOf } from './continueChat';
+import { heldApprovals } from './heldApprovals';
 import { decideNote, noteMatters, openWaitingNotes, waitingNotesByChat } from './waitingNotes';
 
 const log = createLogger('backend/services/pendingInputs/openMatters');
@@ -73,18 +75,6 @@ export function approvalsOf(conversationId: string, state: Pick<SharedState, 'st
   const held = state?.status === 'awaiting_tool_approval' ? state.pendingToolCalls ?? [] : [];
   const { toolCalls = [] } = openCardsOf(conversationId, state?.pendingInputs);
   return [...held, ...toolCalls.filter((asked) => !held.some((call) => call.id === asked.id))];
-}
-
-/** Calls an API model's chat holds for a person: they wait in `pendingToolCalls` alone until one is answered here. */
-function heldApprovals(state: WaitingChat, askedAt = state.updatedAt ?? 0): PendingApprovalInput[] {
-  if (state.status !== 'awaiting_tool_approval') return [];
-  const listed = new Set([
-    state.humanTask?.toolCallId, ...delegatedHumanTasks(state).map((task) => task.toolCallId), ...(state.pendingInputs ?? []).map((input) => input.id),
-  ]);
-  return (state.pendingToolCalls ?? []).filter((call) => !listed.has(call.id)).map((toolCall) => ({
-    kind: 'approval', id: toolCall.id, toolCallId: toolCall.id, toolCall, text: toolCall.function.name,
-    askedAt, askedBy: { kind: 'model' },
-  }));
 }
 
 function sourceOf(state: WaitingChat): Matter['source'] {
@@ -290,6 +280,7 @@ export async function answerMatter(
     const input = await answerMissing(id, answer, fromThisComputer);
     return input && { input };
   }
+  await forgetOutdatedCopy(conversationId);
   const state = await loadConversationState(conversationId, { throwOnReadError: true });
   const noteId = noteOfMatter(id);
   if (!fromThisComputer && (state ? isPersonaOwnedConversationState(state) : noteId !== undefined || liveInputs(conversationId).length > 0)) {
@@ -310,12 +301,8 @@ export async function answerMatter(
     if (task.kind === 'saved') continueAnsweredHumanTask(task);
     return { task };
   }
-  if (state) {
-    const held = heldApprovals(state);
-    if (held.some((input) => input.id === inputId)) state.pendingInputs = [...(state.pendingInputs ?? []), ...held];
-  }
-  const asked = [...(state?.pendingInputs ?? []).filter(isAsked), ...liveInputs(conversationId)].find((input) => input.id === inputId);
+  const asked = [...(state?.pendingInputs ?? []).filter(isAsked), ...(state ? heldApprovals(state) : []), ...liveInputs(conversationId)].find((input) => input.id === inputId);
   if (state && asked?.kind === 'approval' && asked.cutOff && answer.action === 'stop') return { input: await stopInstead(state, asked) };
   const given = personAnswerFor(asked, answer);
-  return given && { input: await answerPendingInput(conversationId, inputId, given) };
+  return given && { input: await answerPendingInput(conversationId, inputId, given, true) };
 }
