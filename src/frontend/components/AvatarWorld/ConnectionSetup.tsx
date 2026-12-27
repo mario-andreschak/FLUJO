@@ -48,15 +48,18 @@ export default function ConnectionSetup({ onClose, onVerified, onOther }: { onCl
         const signature = JSON.stringify([candidate.id, choice, token]);
         if (savedDraft.current?.signature === signature) id = savedDraft.current.id;
         else {
-          const model: Model = { id: savedDraft.current?.id ?? crypto.randomUUID(), name: choice.trim(), displayName: `${candidate.label} · ${choice.trim()}`,
+          const savedId = savedDraft.current?.id;
+          const model: Model = { id: savedId ?? crypto.randomUUID(), name: choice.trim(), displayName: `${candidate.label} · ${choice.trim()}`,
             ApiKey: candidate.kind === 'claude-subscription' ? token.trim() : '',
             provider: candidate.kind === 'claude-subscription' ? 'claude-subscription' : 'codex',
             adapter: candidate.kind === 'claude-subscription' ? 'claude-cli' : 'codex-cli', supportsTools: true };
-          const created = await fetch('/api/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(model) });
-          const value = await created.json().catch(() => null);
-          if (!created.ok) throw new RequestError(value, created.status);
-          id = value.id;
-          savedDraft.current = { signature, id: id! };
+          const saved = await fetch(savedId ? `/api/model/${encodeURIComponent(savedId)}` : '/api/model', {
+            method: savedId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(model),
+          });
+          const value = await saved.json().catch(() => null);
+          if (!saved.ok) throw new RequestError(value, saved.status);
+          id = typeof value?.id === 'string' ? value.id : model.id;
+          savedDraft.current = { signature, id };
         }
       }
       const response = await fetch('/api/avatar/work-model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modelId: id }) });

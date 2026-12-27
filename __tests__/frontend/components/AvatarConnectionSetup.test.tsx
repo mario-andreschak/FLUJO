@@ -46,6 +46,36 @@ describe('avatar setup connects through Flujo', () => {
     expect(document.body.textContent).not.toContain('PRIVATE_OAUTH_TOKEN');
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it('updates a newly saved connection before checking a corrected value again', async () => {
+    const candidate = { ...saved, id: 'claude-subscription', kind: 'claude-subscription', modelId: undefined,
+      label: 'Claude', authentication: 'needs-connection', nextAction: 'connect-token',
+      modelChoices: [{ id: 'sonnet', label: 'sonnet', source: 'fallback' }] };
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ candidates: [candidate] }) });
+    renderSetup('en');
+    fireEvent.click(await screen.findByRole('button', { name: /Claude/ }));
+    const value = screen.getByLabelText('Access code for Claude');
+    fireEvent.change(screen.getByLabelText('The AI that thinks and works'), { target: { value: 'sonnet' } });
+    fireEvent.change(value, { target: { value: 'first-value' } });
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'draft-id' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ready: false, test: { ok: false, diagnosis: 'Try again' } }) });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Connect and verify' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Connect and verify' }));
+    await screen.findByRole('alert');
+
+    fireEvent.change(value, { target: { value: 'corrected-value' } });
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'draft-id' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ready: true, test: { ok: true } }) });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Connect and verify' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Connect and verify' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/model');
+    expect(fetchMock.mock.calls[1][1].method).toBe('POST');
+    expect(fetchMock.mock.calls[3][0]).toBe('/api/model/draft-id');
+    expect(fetchMock.mock.calls[3][1].method).toBe('PUT');
+  });
   it('never preselects an unverified subscription model hint', async () => {
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ candidates: [{ ...saved, id: 'codex-subscription', kind: 'codex-subscription', modelId: undefined, label: 'Codex', authentication: 'login-detected', modelChoices: [{ id: 'unverified-hint', label: 'unverified-hint', source: 'host-cache', updatedAt: Date.now() }] }] }) });
     renderSetup('en');
