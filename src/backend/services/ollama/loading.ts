@@ -1,8 +1,15 @@
+import { busyRetryDelayMs, planAutomaticRetry, waitForRetryWindow } from '@/backend/execution/flow/retryAfter';
 import { createLogger } from '@/utils/logger';
 import type { LocalAiLoading } from '@/shared/types/model/localAis';
 import { pull, type OllamaPullProgress } from './index';
 
 const log = createLogger('backend/services/ollama/loading');
+
+/** How Ollama itself says that it did not reach its library, or lost it. */
+const LOST_CONNECTION = /no such host|no route to host|network is unreachable|time-?out|EOF|without a success status/i;
+const mayPass = (error: unknown) => LOST_CONNECTION.test(String(error)) || planAutomaticRetry(error) !== undefined;
+/** So often in a row without a byte in between, a good minute in all. Then the person hears why, and can load it again. */
+const TRIES_WITHOUT_PROGRESS = 4;
 
 type Listener = (now: LocalAiLoading, line: OllamaPullProgress) => void;
 
@@ -38,12 +45,16 @@ async function load({ now, listeners }: Pick<Loading, 'now' | 'listeners'>, sign
     }, signal);
     if (refusal) throw new Error(refusal);
   };
+  let tries = 0;
   for (;;) {
     const before = now.loadedBytes;
     try {
       return await loadOnce();
     } catch (error) {
-      if (signal.aborted || now.loadedBytes <= before) throw error;
+      if (now.loadedBytes > before) tries = 0;
+      else if (tries === TRIES_WITHOUT_PROGRESS || !mayPass(error)) throw error;
+      else await waitForRetryWindow(busyRetryDelayMs(tries++), { signal });
+      if (signal.aborted) throw error;
       log.warn(`Loading ${now.model} broke off and goes on`, error);
     }
   }

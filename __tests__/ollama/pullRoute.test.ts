@@ -5,6 +5,10 @@
  * with a reader. Ollama itself is a stand-in: what it says comes out as lines, as how much has
  * arrived, and as one result at the end.
  */
+jest.mock('@/backend/execution/flow/retryAfter', () => ({
+  ...jest.requireActual('@/backend/execution/flow/retryAfter'), waitForRetryWindow: jest.fn(async () => 'ready'),
+}));
+import { waitForRetryWindow } from '@/backend/execution/flow/retryAfter';
 import type { NextRequest } from 'next/server';
 import type { CommandStreamEvent } from '@/shared/types/streaming';
 
@@ -124,11 +128,34 @@ describe('POST /api/local-models/pull', () => {
     const events = await drain(await POST(postRequest({ model: 'qwen3.5:2b' })));
     expect(events.at(-1)).toMatchObject({ type: 'result', success: true });
     expect(pull).toHaveBeenCalledTimes(2);
+  });
 
-    pull.mockReset().mockRejectedValue(new Error('no route to host'));
-    expect((await drain(await POST(postRequest({ model: 'qwen3.5:2b' })))).at(-1))
-      .toEqual({ type: 'result', success: false, error: 'no route to host' });
-    expect(pull).toHaveBeenCalledTimes(1);
+  describe('when the connection breaks before anything arrives', () => {
+    const waited = jest.mocked(waitForRetryWindow);
+    beforeEach(() => waited.mockClear());
+    const lastOf = async () => (await drain(await POST(postRequest({ model: 'qwen3.5:2b' })))).at(-1);
+
+    it.each(['fetch failed', 'dial tcp: lookup registry.ollama.ai: no such host', 'read: connection reset by peer', 'unexpected EOF'])('tries again by itself: %s', async (reason) => {
+      const pull = (ollama.pull as jest.Mock).mockReset()
+        .mockRejectedValueOnce(new Error(reason))
+        .mockImplementationOnce(async (_model: string, onProgress: (p: unknown) => void) => onProgress({ error: reason }))
+        .mockImplementationOnce(async (_model: string, onProgress: (p: unknown) => void) => onProgress({ status: 'success' }));
+      expect(await lastOf()).toMatchObject({ type: 'result', success: true });
+      expect(pull).toHaveBeenCalledTimes(3);
+      expect(waited).toHaveBeenCalledTimes(2);
+    });
+
+    it('says why when it stays broken', async () => {
+      (ollama.pull as jest.Mock).mockReset().mockRejectedValue(new Error('no route to host'));
+      expect(await lastOf()).toEqual({ type: 'result', success: false, error: 'no route to host' });
+      expect(waited.mock.calls.length).toBeGreaterThan(1);
+    });
+
+    it('does not ask again for an AI that is not in the library', async () => {
+      const pull = (ollama.pull as jest.Mock).mockReset().mockRejectedValue(new Error('pull model manifest: file does not exist'));
+      expect(await lastOf()).toMatchObject({ success: false });
+      expect(pull).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('keeps loading when the page is closed, and the page finds it again', async () => {
