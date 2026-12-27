@@ -11,7 +11,6 @@ import { createLogger } from '@/utils/logger';
 import { loadItem } from '@/utils/storage/backend';
 import { loadConversationFile, loadConversationFileMetadata } from './conversationFiles';
 import { saveBetweenRuns } from './conversationChange';
-import { forgetOutdatedCopy } from './conversationStateCache';
 import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationLog';
 import { settleCutOffCalls } from './cutOffCalls';
 import { lendExecutionAuthority } from './executionAuthority';
@@ -51,10 +50,18 @@ export function isInterruptedRun(
 /**
  * Settles a run that another FLUJO left behind, and returns the chat as it is then. Only one process does that, and it
  * takes a chat together with the helpers that chat waits for. While another one still works on it, or when the chat was
- * deleted meanwhile, there is nothing to settle: undefined.
+ * deleted meanwhile, there is nothing to settle: undefined. The chat of a meeting hears from its meeting how it goes on.
  */
 export async function takeOverInterruptedRun(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
-  return isInterruptedRun(state) ? takeOverWithItsChat(storageKey, state) : state;
+  if (!isInterruptedRun(state)) return state;
+  return await isLeftToItsMeeting(state) ? undefined : takeOverWithItsChat(storageKey, state);
+}
+
+/** A meeting that was cut off goes on or ends by itself a little later (`healMeetings`). */
+async function isLeftToItsMeeting({ conversationId, meetingRoom }: SharedState): Promise<boolean> {
+  if (!meetingRoom) return false;
+  const { getMeeting } = await import('@/backend/services/meetings/store');
+  return (await getMeeting(conversationId!))?.status === 'running';
 }
 
 /**
@@ -80,7 +87,6 @@ const isRunning = ({ status, recovery }: SavedChat): boolean => status === 'runn
 async function takeOverWithItsChat(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
   const { conversationId, parentRunId } = state;
   const isAwaited = parentRunId !== undefined && await isExpected(state);
-  if (isAwaited) await forgetOutdatedCopy(parentRunId);
   const chat = isAwaited ? await loadConversationState(parentRunId) : undefined;
   if (!chat) return takeOver(storageKey, state);
   if (isInterruptedRun(chat)) return undefined;

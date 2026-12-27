@@ -3,7 +3,7 @@ import { COMPACTION_SUMMARY_MARKER } from '../handlers/summarizingCompaction';
 import type { ArchiveRange } from './archive';
 import type { ContextBudget } from './budget';
 import { charactersForShare } from './charactersForShare';
-import { clip } from './turns';
+import { clip, type TurnTally } from './turns';
 
 export const CONTEXT_CHECKPOINT_VERSION = 1 as const;
 
@@ -45,8 +45,8 @@ export interface ContextCheckpoint {
   rules: StandingRule[];
   /** One line per folded turn, oldest first. */
   turns: string[];
-  /** The request of the turn the boundary falls inside, and what it already did. */
-  open?: { id: string; request: string; receipts: string[]; olderReceipts?: number };
+  /** The request of the turn the boundary falls inside, and what it already did. `done` is absent in checkpoints saved before it existed. */
+  open?: { id: string; request: string; receipts: string[]; olderReceipts?: number; done?: TurnTally };
   /** Searchable archive of every folded message. */
   archiveUri?: string;
   /** The archive's subtrees, so the next fold only adds to it. */
@@ -57,6 +57,11 @@ export interface ContextCheckpoint {
    * before it existed, whose archive is taken to reach the boundary.
    */
   archivedThroughId?: string;
+  /**
+   * The window the model reported about itself before the boundary, null when it reported none. Absent in checkpoints
+   * saved before it existed.
+   */
+  runtimeWindow?: number | null;
   /**
    * Layer sizes fixed when the checkpoint was made, so it is sent byte for
    * byte the same until the next fold while the budget moves a little.
@@ -114,6 +119,13 @@ function isLayerCharacters(value: unknown): value is LayerCharacters {
     });
 }
 
+function isTally(value: unknown): value is TurnTally {
+  const tally = value as Partial<TurnTally> | null;
+  return Boolean(tally) && typeof tally === 'object' && Number.isSafeInteger(tally!.failed)
+    && (tally!.reply === undefined || isText(tally!.reply))
+    && Array.isArray(tally!.calls) && tally!.calls.every(call => Array.isArray(call) && isText(call[0]) && Number.isSafeInteger(call[1]));
+}
+
 function isCheckpoint(value: unknown): value is ContextCheckpoint {
   const checkpoint = value as Partial<ContextCheckpoint> | null;
   return Boolean(checkpoint) && typeof checkpoint === 'object'
@@ -127,8 +139,10 @@ function isCheckpoint(value: unknown): value is ContextCheckpoint {
     && (checkpoint!.open === undefined || (isText(checkpoint!.open.id, 512) && isText(checkpoint!.open.request)
       && Array.isArray(checkpoint!.open.receipts) && checkpoint!.open.receipts.every(receipt => isText(receipt))))
     && (checkpoint!.open?.olderReceipts === undefined || Number.isSafeInteger(checkpoint!.open.olderReceipts))
+    && (checkpoint!.open?.done === undefined || isTally(checkpoint!.open.done))
     && (checkpoint!.archiveUri === undefined || isText(checkpoint!.archiveUri, 2_048))
     && (checkpoint!.archivedThroughId === undefined || isText(checkpoint!.archivedThroughId, 512))
+    && (checkpoint!.runtimeWindow === undefined || checkpoint!.runtimeWindow === null || Number.isSafeInteger(checkpoint!.runtimeWindow))
     && (checkpoint!.archiveRanges === undefined || (Array.isArray(checkpoint!.archiveRanges)
       && checkpoint!.archiveRanges.length <= 1_024 && checkpoint!.archiveRanges.every(isArchiveRange)))
     && (checkpoint!.layerChars === undefined || isLayerCharacters(checkpoint!.layerChars))
@@ -218,7 +232,7 @@ export function archiveReachesBoundary(checkpoint: Pick<ContextCheckpoint, 'boun
 }
 
 /** Whether the summary knows every folded turn, or a failed one left the newest out. */
-function summaryReachesBoundary(checkpoint: Pick<ContextCheckpoint, 'boundaryId' | 'summary' | 'summarizedThroughId'>): boolean {
+export function summaryReachesBoundary(checkpoint: Pick<ContextCheckpoint, 'boundaryId' | 'summary' | 'summarizedThroughId'>): boolean {
   return Boolean(checkpoint.summary.trim()) && (checkpoint.summarizedThroughId ?? checkpoint.boundaryId) === checkpoint.boundaryId;
 }
 

@@ -91,6 +91,7 @@ import { __resetLearnedContextLimits } from '@/backend/execution/flow/handlers/c
 import { getCompactionGlobalSettings } from '@/backend/execution/flow/handlers/modelHandlerSettings';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { foldsWritten } from '../helpers/foldsWritten';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
 
@@ -161,7 +162,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(async () => {
+  await foldsWritten();
+  jest.restoreAllMocks();
+});
 
 describe('compaction settings', () => {
   it('loads a saved percentage and falls back to the defaults after a settings error', async () => {

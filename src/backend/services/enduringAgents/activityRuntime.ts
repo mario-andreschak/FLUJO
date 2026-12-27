@@ -837,20 +837,23 @@ function sortEligibleMailboxItems(
     });
 }
 
+const activityIds = new WeakMap<PersonaMailboxItem, string>();
+
+/** Worked out once for each item: a Persona keeps those of all its finished work. */
+function activityIdOf(item: PersonaMailboxItem): string {
+  let id = activityIds.get(item);
+  if (id === undefined) activityIds.set(item, id = activityIdForMailbox(item.id));
+  return id;
+}
+
 function findMailboxForActivity(
   personaId: string,
   items: PersonaMailboxItem[],
   activityId: string,
 ): PersonaMailboxItem | null {
-  const mismatchedClaim = items.find((item) => {
-    const deterministicActivityId = activityIdForMailbox(item.id);
-    return item.status === 'claimed'
-      && item.claimedActivityId !== deterministicActivityId
-      && (
-        item.claimedActivityId === activityId
-        || deterministicActivityId === activityId
-      );
-  });
+  const mismatchedClaim = items.find((item) => item.status === 'claimed'
+    && item.claimedActivityId !== activityIdOf(item)
+    && (item.claimedActivityId === activityId || activityIdOf(item) === activityId));
   if (mismatchedClaim) {
     throw new PersonaRuntimeCorruptionError(
       personaId,
@@ -859,9 +862,7 @@ function findMailboxForActivity(
       + `Activity ${JSON.stringify(activityIdForMailbox(mismatchedClaim.id))}.`,
     );
   }
-  const matches = items.filter(
-    (item) => activityIdForMailbox(item.id) === activityId,
-  );
+  const matches = items.filter((item) => activityIdOf(item) === activityId);
   if (matches.length > 1) {
     throw new PersonaRuntimeCorruptionError(
       personaId,

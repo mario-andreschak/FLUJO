@@ -26,9 +26,12 @@
  */
 import { createLogger } from '@/utils/logger';
 import { types } from 'node:util';
-import { loadConversationFileMetadata } from './conversationFiles';
+import { getHeapStatistics } from 'node:v8';
+import { isLockedByOthers } from './conversationExecutionLock';
+import { isChangedElsewhere, loadConversationFileMetadata } from './conversationFiles';
 import { getConversationStates } from './conversationStateRegistry';
 import { recoveryOwnerId } from './runOwner';
+import { savedBytesOfChat } from './shownMessages';
 import { SharedState } from './types';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { testSetting } from '@/shared/testSetting';
@@ -39,8 +42,8 @@ const log = createLogger('backend/execution/flow/conversationStateCache');
 const DEFAULT_TTL_MS = 30 * 60_000;
 /** Maximum number of cached conversations (live + terminal). */
 const DEFAULT_MAX_ENTRIES = 200;
-/** Approximate retained-payload budget (protected entries also count). */
-const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
+/** Approximate retained-payload budget, as a part of the heap (protected entries also count). A run that finds no memory gets it back. */
+const KEPT_PART_OF_HEAP = 1 / 4;
 /** Bound estimator work without serializing or copying transcript/media data. */
 const MAX_ESTIMATE_VALUES = 100_000;
 const SATURATED_ESTIMATE = Number.MAX_SAFE_INTEGER;
@@ -94,7 +97,7 @@ function maxEntries(): number {
 }
 
 function maxBytes(): number {
-  return numberFromEnv('FLUJO_CONVERSATION_CACHE_MAX_BYTES', DEFAULT_MAX_BYTES);
+  return numberFromEnv('FLUJO_CONVERSATION_CACHE_MAX_BYTES', getHeapStatistics().heap_size_limit * KEPT_PART_OF_HEAP);
 }
 
 interface CacheEntry {
@@ -200,7 +203,7 @@ function conversationIdFromKey(key: string): string {
  * while a recovery record still owns unresolved work — dropping either would lose
  * the only in-memory reference a resume path can reconcile against.
  */
-function isLiveOwned(state: SharedState | undefined): boolean {
+function isLiveOwned(state: Omit<SharedState, 'messages'> | undefined): boolean {
   if (!state) return false;
   if (state.status && !TERMINAL_STATUSES.has(state.status)) return true;
   if (!state.status) return true; // unknown status: treat as live, never evict
@@ -224,6 +227,7 @@ function isLiveOwned(state: SharedState | undefined): boolean {
 /**
  * Conservative payload estimate, not a measurement of V8 heap/RSS. Includes
  * canonical messages, media, tool arguments, debug snapshots and subflow data.
+ * The messages of a saved chat count with what their files take, however many they are.
  * Walk ordinary own data properties without invoking accessors or toJSON, and
  * count shared objects/backing stores once. Runtime capabilities/clients and
  * opaque class instances are excluded; closures/SDK allocations need separate
@@ -236,6 +240,7 @@ export function estimateStateBytes(state: SharedState | undefined): number {
   let inspected = 0;
   const seen = new WeakSet<object>();
   const pending: object[] = [];
+  const savedBytes = savedBytesOfChat(state);
   const add = (value: unknown): boolean => {
     if (++inspected > MAX_ESTIMATE_VALUES) return false;
     if (typeof value === 'string') bytes += 24 + value.length * 2;
@@ -278,6 +283,10 @@ export function estimateStateBytes(state: SharedState | undefined): number {
     for (const key in value) {
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor?.enumerable || (value === state && RUNTIME_STATE_FIELDS.has(key))) continue;
+      if (savedBytes !== undefined && value === state && key === 'messages') {
+        bytes += savedBytes * 2 + state.messages.length * 64;
+        continue;
+      }
       bytes += 8 + key.length * 2;
       if (!add('value' in descriptor ? descriptor.value : undefined)) return SATURATED_ESTIMATE;
     }
@@ -285,18 +294,27 @@ export function estimateStateBytes(state: SharedState | undefined): number {
   return Math.min(bytes, SATURATED_ESTIMATE);
 }
 
-/** With two FLUJO on one folder, the other one can have worked in the chat since this copy was read. What it saved counts then. */
-export function forgetOlderThan(conversationId: string, saved: SharedState['recovery']): void {
-  const known = getConversationStates().get(conversationId);
-  if (known && saved && saved.ownerId !== recoveryOwnerId() && saved.updatedAt > (known.recovery?.updatedAt ?? 0)) {
-    getConversationStates().delete(conversationId);
-  }
+/** A chat at rest is as it was saved, so its copy in memory can be given back at any time and is read again when it is needed. */
+export const canBeGivenBack = (state: Omit<SharedState, 'messages'>): boolean => !isLiveOwned(state);
+
+/** The run of a chat that is not at rest is the other FLUJO's now. */
+async function wentOnElsewhere(conversationId: string, known: SharedState): Promise<boolean> {
+  const saved = (await loadConversationFileMetadata<SharedState>(conversationId))?.recovery;
+  return saved !== undefined && saved.ownerId !== recoveryOwnerId() && saved.updatedAt > (known.recovery?.updatedAt ?? 0);
 }
 
-/** Call it before something is done in a chat that another FLUJO with the same folder can have worked in meanwhile. */
+/**
+ * With two FLUJO on one folder, the other one can have worked in the chat or changed it since this copy was read or saved.
+ * What is on the disk counts then. Whoever loads a chat has this done; call it before a copy is used in another way.
+ */
 export async function forgetOutdatedCopy(conversationId: string): Promise<void> {
-  if (!getConversationStates().has(conversationId)) return;
-  forgetOlderThan(conversationId, (await loadConversationFileMetadata<SharedState>(conversationId))?.recovery);
+  const states = getConversationStates();
+  const known = states.get(conversationId);
+  if (!known || known.ephemeral) return;
+  const isChanged = await isChangedElsewhere(conversationId, known);
+  if (isChanged === false) return;
+  const isOutdated = (isChanged && canBeGivenBack(known) && !isLockedByOthers(conversationId)) || await wentOnElsewhere(conversationId, known);
+  if (isOutdated && states.get(conversationId) === known) states.delete(conversationId);
 }
 
 /** Register/refresh a write; only a later successful persistence permits eviction. */
@@ -317,6 +335,24 @@ export function noteWrite(conversationId: string, state: SharedState): void {
     lastAccessAt: Date.now(),
     bytes: estimateStateBytes(state),
     revision: 1,
+  });
+}
+
+/** A chat that was only read can be given back like one whose work has ended. Others make room for it now. */
+export function noteLoaded(conversationId: string, state: SharedState): void {
+  noteWrite(conversationId, state);
+  enforceBounds();
+  if (canBeGivenBack(state)) allowEviction(meta().get(cacheKey(conversationId))!, state);
+}
+
+function allowEviction(entry: CacheEntry, state: SharedState): void {
+  Object.assign(entry, {
+    evictable: true,
+    lastAccessAt: Date.now(),
+    terminalAt: Date.now(),
+    persistedState: new WeakRef(state),
+    persistedUpdatedAt: state.updatedAt,
+    persistedRunId: state.logicalRunId,
   });
 }
 
@@ -372,15 +408,8 @@ export async function markTerminal(
   if (map.get(conversationId) !== state || meta().get(key) !== entry || entry.revision !== revision ||
       isLiveOwned(state) || state.updatedAt !== updatedAt || state.logicalRunId !== logicalRunId ||
       estimateStateBytes(state) !== bytes) return;
-  Object.assign(entry, {
-    evictable: true,
-    lastAccessAt: Date.now(),
-    terminalAt: Date.now(),
-    bytes,
-    persistedState: new WeakRef(state),
-    persistedUpdatedAt: updatedAt,
-    persistedRunId: logicalRunId,
-  });
+  entry.bytes = bytes;
+  allowEviction(entry, state);
   enforceBounds();
 }
 
@@ -419,7 +448,7 @@ function refreshEntries(): Array<[string, CacheEntry]> {
  * re-validated against the live state before removal, so a conversation that
  * became live again between marking and sweeping is left alone.
  */
-export function enforceBounds(): number {
+export function enforceBounds(budget = maxBytes()): number {
   const map = getConversationStates();
   const now = Date.now();
   const ttl = ttlMs();
@@ -468,7 +497,6 @@ export function enforceBounds(): number {
   }
 
   // 3) Approximate byte budget.
-  const budget = maxBytes();
   let total = 0;
   for (const [, entry] of entriesForCurrentWorkspace()) total += entry.bytes;
   if (total > budget) {

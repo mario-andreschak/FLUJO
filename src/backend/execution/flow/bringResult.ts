@@ -4,7 +4,6 @@ import { continueWorkOf } from '@/backend/services/accounts/context';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { createLogger } from '@/utils/logger';
 import { ChatRequestError } from './chatRequestError';
-import { forgetOutdatedCopy } from './conversationStateCache';
 import { loadConversationState } from './loadConversationState';
 import { saveChats } from './pendingInputs';
 import { describeRunError } from './runFlowResult';
@@ -76,7 +75,6 @@ export async function bringResult(conversationId: string): Promise<void> {
         log.info('Nobody waits for the result of a chat any more', { conversationId, error: error.message });
       });
     }
-    await forgetOutdatedCopy(conversationId);
     const now = await loadConversationState(conversationId);
     if (!now) return;
     for (const { messageId } of receivers) takeBackResult(now, messageId);

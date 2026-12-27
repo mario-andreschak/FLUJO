@@ -3,6 +3,7 @@
  * The route only records the person's request (with the usual unlock and
  * local-request checks) and previews what the fold will summarize and keep.
  */
+import { promises as fs } from 'node:fs';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { makeLocalRequest } from '../utils/localRequest';
 
@@ -10,25 +11,16 @@ const assertUnlockedMock = jest.fn(async () => undefined as unknown);
 jest.mock('@/utils/encryption/lockGate', () => ({
   assertUnlocked: (...a: unknown[]) => assertUnlockedMock(...(a as [])),
 }));
-jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
-  FlowExecutor: { conversationStates: new Map() },
-}));
-const loadItemMock = jest.fn();
-const saveItemMock = jest.fn(async () => undefined);
-jest.mock('@/utils/storage/backend', () => ({
-  loadItem: (...a: unknown[]) => loadItemMock(...a),
-  saveItem: (...a: unknown[]) => saveItemMock(...(a as [])),
-  assertSafeCollectionId: (id: string) => { if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('Unsafe id'); },
-}));
 jest.mock('@/backend/execution/flow/conversationContextInfo', () => ({
   buildContextInfo: jest.fn(async () => ({ contextWindow: 128_000 })),
 }));
 
 import { POST } from '@/app/v1/chat/conversations/[conversationId]/compact/route';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 
-const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
+const conversationStates = getConversationStates();
 const ID = 'conv-compact-1';
 
 const messages: SharedState['messages'] = [
@@ -44,17 +36,15 @@ const state = (overrides: Partial<SharedState> = {}): SharedState => ({
   ...overrides,
 } as unknown as SharedState);
 
-const settings = (experimental: Record<string, unknown>) => (key: string, fallback: unknown) =>
-  Promise.resolve(key === 'speech_settings' ? { experimental } : key === `conversations/${ID}` ? state() : fallback);
+const saved = () => loadConversationFile<SharedState | undefined>(ID, undefined);
 
 const compact = (conversationId = ID) =>
   POST(makeLocalRequest() as never, { params: Promise.resolve({ conversationId }) });
 
-beforeEach(() => {
+beforeEach(async () => {
   conversationStates.clear();
   assertUnlockedMock.mockReset().mockResolvedValue(undefined);
-  loadItemMock.mockReset().mockImplementation(settings({}));
-  saveItemMock.mockClear();
+  await saveConversationFile(ID, state());
 });
 
 describe('POST /v1/chat/conversations/:id/compact', () => {
@@ -67,17 +57,21 @@ describe('POST /v1/chat/conversations/:id/compact', () => {
       running: false,
       preview: { summarizedMessages: 3, keptRecentMessages: 1, standingInstructions: 1 },
     });
-    expect(saveItemMock).toHaveBeenCalledWith(`conversations/${ID}`, expect.objectContaining({
-      compactionRequest: { requestedAt: expect.any(Number) },
-      messages,
-    }));
+    expect(await saved()).toMatchObject({ compactionRequest: { requestedAt: expect.any(Number) }, messages });
   });
 
-  it('updates the cached state that the next run will use', async () => {
-    const cached = state();
-    conversationStates.set(ID, cached);
+  it('notes the request in the chat in memory, and does not read its messages again', async () => {
     await compact();
+    const cached = conversationStates.get(ID)!;
+    delete cached.compactionRequest;
+    const opened = jest.spyOn(fs, 'open');
+    const read = jest.spyOn(fs, 'readFile');
+    await compact();
+    const files = [...opened.mock.calls, ...read.mock.calls].map(([file]) => String(file));
+    [opened, read].forEach(spy => spy.mockRestore());
+    expect(files.filter(file => file.includes('conversation-messages') && !file.includes('.tmp.'))).toEqual([]);
     expect(cached.compactionRequest).toEqual({ requestedAt: expect.any(Number) });
+    expect(await saved()).toMatchObject({ compactionRequest: cached.compactionRequest });
   });
 
   it('hands the request to a running reply without waiting for it to finish', async () => {
@@ -88,18 +82,9 @@ describe('POST /v1/chat/conversations/:id/compact', () => {
     const response = await compact();
     expect(await response.json()).toMatchObject({ status: 'requested', running: true });
     expect(live.compactionRequest).toEqual({ requestedAt: expect.any(Number) });
-    expect(saveItemMock).not.toHaveBeenCalled();
+    expect(await saved()).not.toHaveProperty('compactionRequest');
     release();
     await running;
-  });
-
-  it('ignores the retired switch that turned summaries off (#1449)', async () => {
-    loadItemMock.mockImplementation(settings({ compactionEnabled: false }));
-    const response = await compact();
-    expect(await response.json()).toMatchObject({ status: 'requested', running: false });
-    expect(saveItemMock).toHaveBeenCalledWith(`conversations/${ID}`, expect.objectContaining({
-      compactionRequest: { requestedAt: expect.any(Number) },
-    }));
   });
 
   it('leaves Persona chats, archives and protected chats to their owners', async () => {
@@ -113,14 +98,13 @@ describe('POST /v1/chat/conversations/:id/compact', () => {
       expect(response.status).toBe(409);
       expect(await response.json()).toMatchObject({ reason });
     }
-    expect(saveItemMock).not.toHaveBeenCalled();
+    expect(await saved()).not.toHaveProperty('compactionRequest');
   });
 
   it('keeps the usual unlock check, rejects unsafe ids and unknown chats', async () => {
     assertUnlockedMock.mockResolvedValueOnce(new Response('locked', { status: 423 }));
     expect((await compact()).status).toBe(423);
     expect((await compact('../secrets')).status).toBe(400);
-    loadItemMock.mockImplementation(settings({}));
     expect((await compact('missing-chat')).status).toBe(404);
   });
 });

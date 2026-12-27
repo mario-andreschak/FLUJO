@@ -94,18 +94,19 @@ it.each(['completed', 'error', 'capped'] as const)('rejects orphaned inputs from
   });
   try {
     const terminal = { conversationId: 'input-one', status, messages: [] } as unknown as SharedState;
+    loadConversationState.mockResolvedValue(terminal);
     for (const body of [
       { action: 'question-answer', questionId: 'orphan-question', answers: [['A']] },
       { action: 'question-decline', questionId: 'orphan-question' },
       { action: 'elicitation-submit', elicitationId: 'orphan-form', content: {} },
       { action: 'elicitation-cancel', elicitationId: 'orphan-form' },
     ]) {
-      loadConversationState.mockResolvedValueOnce(terminal).mockResolvedValueOnce(terminal);
       expect((await respond('input-one', body)).status).toBe(404);
     }
     expect(listPendingQuestions('input-one')).toHaveLength(1);
     expect(listPendingElicitations('input-one')).toHaveLength(1);
   } finally {
+    loadConversationState.mockImplementation(async (conversationId: string) => ({ conversationId, status: 'running', messages: [] } as unknown as SharedState));
     clearPendingQuestions('input-one'); clearAllElicitations();
     await Promise.all([question, form]);
   }

@@ -2,6 +2,7 @@ import { getHeapStatistics } from 'node:v8';
 import { pendingAllocationBytes, setAllocationReservation } from '@/backend/execution/flow/allocationReservations';
 import { getProcessRssLimitBytes } from '@/backend/execution/flow/runAdmission';
 import { CapacityWaitQueue } from '@/utils/capacityWaitQueue';
+import { clearUnusedMemory } from '@/utils/freeMemory';
 import { testSetting } from '@/shared/testSetting';
 
 const MiB = 1024 * 1024;
@@ -56,7 +57,10 @@ setAllocationReservation('ingress', runtime.bytes);
 export function refuseChatInput(code: Code): never {
   if (code === 'CHAT_INPUT_TOO_LARGE') runtime.rejectedSize++;
   if (code === 'CHAT_INPUT_BUSY') runtime.rejectedBusy++;
-  if (code === 'CHAT_INPUT_MEMORY') runtime.rejectedMemory++;
+  if (code === 'CHAT_INPUT_MEMORY') {
+    runtime.rejectedMemory++;
+    clearUnusedMemory();
+  }
   throw new ChatIngressError(code);
 }
 function releaseOwner(record: Reservation): () => void {

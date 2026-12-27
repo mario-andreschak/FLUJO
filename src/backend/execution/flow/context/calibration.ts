@@ -27,15 +27,19 @@ export function lastReportedUsage(messages: readonly FlujoChatMessage[], nodeId?
   return undefined;
 }
 
-/**
- * The window the model reported about itself, when it did: a CLI knows its
- * model's window better than a catalogue default. A configured window still
- * wins when it is smaller, since the person may have set it on purpose.
- */
-export function reportedWindow(configured: number | undefined, messages: readonly FlujoChatMessage[], nodeId?: string): number | undefined {
+/** The window the model reported about itself with its newest count: null when it named none, undefined without a count. */
+export function runtimeWindow(messages: readonly FlujoChatMessage[], nodeId?: string): number | null | undefined {
   const usage = lastReportedUsage(messages, nodeId)?.usage;
-  const runtime = usage?.contextWindowSource === 'runtime' && Number.isSafeInteger(usage.contextWindow) && usage.contextWindow! > 0
-    ? usage.contextWindow : undefined;
+  if (!usage) return undefined;
+  return usage.contextWindowSource === 'runtime' && Number.isSafeInteger(usage.contextWindow) && usage.contextWindow! > 0
+    ? usage.contextWindow! : null;
+}
+
+/**
+ * A CLI knows its model's window better than a catalogue default. A configured
+ * window still wins when it is smaller, since the person may have set it on purpose.
+ */
+export function windowOf(configured: number | undefined, runtime: number | null | undefined): number | undefined {
   if (!runtime) return configured;
   return configured ? Math.min(configured, runtime) : runtime;
 }

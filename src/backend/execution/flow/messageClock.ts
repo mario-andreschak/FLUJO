@@ -9,6 +9,7 @@
  * append-only. Older messages without a line are sent as they always were.
  */
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { PlacesInChats, placesInChat } from './grownChat';
 import { AFTER_CUT_OFF_LINE, FOLDER_LINE, FOLDER_THERE_LINE, OWN_LINES, clockLine, isClockLine, withoutOwnLines } from '@/utils/shared/ownLines';
 
 /**
@@ -21,13 +22,12 @@ export function stampTurnClock(
   previous: readonly FlujoChatMessage[],
   now: Date = new Date(Date.now()),
 ): FlujoChatMessage[] {
-  const ids = new Set(incoming.map((message) => message.id));
-  const known = new Map(previous.filter((message) => ids.has(message.id)).map((message) => [message.id, message.clock]));
+  const known = placesInChat(previous);
   let newest = -1;
   for (let index = 0; index < incoming.length; index++) {
     const message = incoming[index];
     const { clock: suppliedClock, ...fields } = message;
-    const kept = message.id ? known.get(message.id) : undefined;
+    const kept = previous[known.last(message.id) ?? -1]?.clock;
     const next = isClockLine(kept) ? { ...fields, clock: kept } : isClockLine(suppliedClock) ? message : fields as FlujoChatMessage;
     incoming[index] = next;
     if (next.role === 'user' && !known.has(next.id)) newest = index;
@@ -43,6 +43,8 @@ export function stampTurnClock(
   return incoming;
 }
 
+const chatsWithFolder = new PlacesInChats(({ workingFolder }) => workingFolder ? [workingFolder] : []);
+
 /**
  * Writes the chat's folder on the message sent now: the last one, when nothing answered it
  * yet. The others keep the folder `previous` has for them, like their time.
@@ -56,7 +58,7 @@ export function stampWorkingFolder(
   const changed = messages.findIndex((message, index) => message !== previous[index]);
   const unchanged = changed < 0 ? last : changed;
   const told = new Map(previous.slice(unchanged).map((message) => [message.id, message.workingFolder]));
-  const lost = folder === undefined && previous.some((message) => message.workingFolder) ? '' : undefined;
+  const lost = folder === undefined && chatsWithFolder.of(previous).size > 0 ? '' : undefined;
   for (let index = Math.max(0, unchanged); index <= last; index++) {
     const { workingFolder, ...message } = messages[index];
     const saved = told.get(message.id);

@@ -4,6 +4,7 @@ import { requestFill, type ContextBudget } from '@/backend/execution/flow/contex
 import { appendToArchive, MAX_CHILDREN, MAX_LEAF_BYTES, writeArchiveTree, type ArchiveEntry, type ArchiveNode, type PersistArchiveNode } from '@/backend/execution/flow/context/archive';
 import { validateContextCheckpoints, type ContextCheckpoint, type PreparedFold } from '@/backend/execution/flow/context/checkpoint';
 import { buildTurnContext, CONTEXT_CHECKPOINT_ID, prepareFold, type TurnContextDeps } from '@/backend/execution/flow/context/turnContext';
+import { oneLine } from '@/backend/execution/flow/context/turns';
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 
 let sequence = 0;
@@ -534,6 +535,13 @@ describe('turn-based context', () => {
     const rebuilt = await buildTurnContext({ messages: restored, budget, previous: first.checkpoint });
     expect(rebuilt.wire).toBe(restored);
   });
+});
+
+it('puts a text in one line whatever its words stand apart by', () => {
+  const pieces = [' ', '\n', '\t', '\r\n', '\u00a0', '\u2028', 'word'];
+  let texts = [''];
+  for (let length = 0; length < 5; length++) texts = texts.flatMap(text => pieces.map(piece => text + piece));
+  expect(texts.filter(text => oneLine(text) !== text.split(/\s+/).filter(Boolean).join(' '))).toEqual([]);
 });
 
 describe('conversation archive', () => {

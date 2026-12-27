@@ -1006,6 +1006,9 @@ export interface PersonaActivityMutationContext {
 }
 
 // Shared state (minimized)
+/** Where a chat ends: after so many messages, with this one. */
+export interface ChatEnd { messages: number; last?: string }
+
 export interface SharedState extends DebuggerStateView {
     executionExtensionOwned?: boolean;
     /** Run-scoped repeated tool-call/result counters. */
@@ -1153,7 +1156,11 @@ export interface SharedState extends DebuggerStateView {
         undo?: number;
         /** Files another program held, so they did not go back: as the chat names them, and where they are. */
         held?: Record<string, string>;
-        /** Projection ids before/after a suffix restore; content stays in the log. */
+        /** What the chat still showed afterwards. While that is so, the restore can be undone. */
+        chatHead?: ChatEnd;
+        /** What was taken out: so many messages, beginning with this one. The log has them. */
+        chatTail?: { first: string; messages: number };
+        /** The same as every message, in chats of older FLUJO. */
         chatHeadMessageIds?: string[];
         chatTailMessageIds?: string[];
         createdAt: number;
@@ -1810,6 +1817,8 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     toolsLeftOut?: true;
     mcpContext?: MCPContext;
     messages: FlujoChatMessage[]; // Use timestamped type
+    /** Runtime-only: what stands for the messages of the chat that are not in `messages`, and where they are. */
+    history?: import('./context/wireContext').StepHistory;
     /** The scoped view actually sent to the model when `inputMode` is not
      *  'full-history'. `messages` above stays the lossless threaded history (it
      *  is written back to SharedState by post); this narrows only what the

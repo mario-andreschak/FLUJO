@@ -7,6 +7,7 @@ import type { Model } from '@/shared/types/model';
 import type { ModelAdapter, ModelProvider } from '@/shared/types/model/provider';
 import type { StorageKey } from '@/shared/types/storage/storage';
 import { createLogger } from '@/utils/logger';
+import { shortTurn } from '@/utils/shortTurn';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { listRunResources, writeRunResource } from '@/backend/services/runResources';
 import type { ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
@@ -21,17 +22,18 @@ import { ownServerOf } from '../backgroundPlaces';
 import { isConversationDeleted } from '../cancellation';
 import { saveBetweenRuns } from '../conversationChange';
 import { getConversationStates } from '../conversationStateRegistry';
-import { toApiMessages } from '../buildNodeContext';
 import { isManualCompactionPending, markManualCompactionAttempted } from '../compaction/manualRequest';
 import { resolveEffectiveCompaction, type EffectiveCompaction } from '../handlers/resolveEffectiveCompaction';
 import { getCompactionGlobalSettings } from '../handlers/modelHandlerSettings';
 import type { GenerateCompletion } from '../handlers/modelCompletionContract';
 import type { WireCompactionResult } from '../handlers/wireCompaction';
 import type { SharedState } from '../types';
-import { appendToArchive, writeArchiveTree, type PersistArchiveNode } from './archive';
+import { appendToArchive, writeArchiveTree } from './archive';
+import { archiveWriter } from './archiveFiles';
 import { resolveContextBudget, type ContextBudget } from './budget';
-import { reportedWindow } from './calibration';
+import { runtimeWindow, windowOf } from './calibration';
 import { checkpointScope, isPreparedFold, type ContextCheckpoint, type PreparedFold, type SummaryCost } from './checkpoint';
+import type { StepPart } from './stepPart';
 import { buildTurnContext, KEEP_FILL, prepareFold, ROLL_AT_FILL, type TurnContextDeps } from './turnContext';
 import { isTurnStart, toolCalls } from './turns';
 
@@ -73,13 +75,22 @@ export type WireContextModel = {
   compactionThresholdPercent?: number;
 };
 
+/** A step that was given only its part of the chat, and where the rest is. */
+export interface StepHistory extends Pick<StepPart, 'view' | 'checkpoint' | 'leftOut'> {
+  /** What the AI would get of the chat without the checkpoint. */
+  whole: () => Promise<FlujoChatMessage[]>;
+  /** Every message of the chat. */
+  chat: readonly FlujoChatMessage[];
+}
+
 /** The model step a request is built for. */
 export type WireContextStep = {
   conversationId: string | undefined;
   runId: string | undefined;
   nodeId: string | undefined;
   /** What the step sees of the chat; each view has a checkpoint of its own. */
-  view: 'node-projected' | 'full-history';
+  view: StepPart['view'];
+  history?: StepHistory;
   model: WireContextModel;
   maxTokens?: number;
   nodeCompaction?: { compactionMode?: 'auto' | 'off'; compactionKeepTokens?: number };
@@ -109,12 +120,22 @@ function foldPoints(
   return { rollAtFill, keepFill };
 }
 
+/** The window the model reported about itself, also when that was before the step's part of the chat. */
+function toldWindow({ nodeId, history }: WireContextStep, source: FlujoChatMessage[]): number | null {
+  const told = runtimeWindow(source, nodeId);
+  if (told !== undefined || !history?.checkpoint) return told ?? null;
+  const { runtimeWindow: before } = history.checkpoint;
+  return before === undefined ? runtimeWindow(history.chat, nodeId) ?? null : before;
+}
+
 /** How this step's requests are measured and folded; undefined when the step never folds. */
-async function foldSettings({ nodeId, model, maxTokens, nodeCompaction, tools }: WireContextStep, source: FlujoChatMessage[]) {
+async function foldSettings(step: WireContextStep, source: FlujoChatMessage[]) {
+  const { nodeId, model, maxTokens, nodeCompaction, tools } = step;
   const settings = resolveEffectiveCompaction(nodeCompaction, model, await getCompactionGlobalSettings());
   if (!settings.enabled) return undefined;
-  const budget = resolveContextBudget({ ...model, contextWindow: reportedWindow(model.contextWindow, source, nodeId) }, tools, maxTokens);
-  return { budget, reportedBy: nodeId, ...foldPoints(budget, model, settings) };
+  const told = toldWindow(step, source);
+  const budget = resolveContextBudget({ ...model, contextWindow: windowOf(model.contextWindow, told) }, tools, maxTokens);
+  return { told, input: { budget, reportedBy: nodeId, ...foldPoints(budget, model, settings) } };
 }
 
 /** Does one part of a fold; a failure is logged and leaves that part undone. */
@@ -232,6 +253,7 @@ export function letRequestGoFirst(model: Model | undefined): void {
  */
 export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, source: FlujoChatMessage[]): void {
   const { conversationId, nodeId, view, model, modelCatalogAdmission, durableContext = {} } = step;
+  const { history } = step;
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   if (!conversationId || !state || isManualCompactionPending(state.compactionRequest)) return;
   const last = source.at(-1);
@@ -242,7 +264,9 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
   const scope = checkpointScope(nodeId, view);
   const key = preparationKey(conversationId, scope);
   if (foldsInPreparation.has(key)) return;
-  const previous = currentCheckpoint(state, scope, source);
+  const previous = history ? state.contextCheckpoints?.[scope] : currentCheckpoint(state, scope, source);
+  const goesOn = previous?.boundaryId === history?.checkpoint?.boundaryId;
+  if (history && !goesOn && !source.some(message => message.id === previous?.boundaryId)) return;
 
   const write = async (): Promise<PreparedFold | undefined> => {
     const settings = await foldSettings(step, source);
@@ -253,7 +277,7 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
     const endsAt = Date.now() + SUMMARY_DEADLINE_MS;
     const cost: SummaryCost = { calls: 0, latencyMs: 0 };
     const existing = state.preparedFolds?.[scope];
-    const prepared = await prepareFold({ messages: source, previous, ...settings },
+    const prepared = await prepareFold({ messages: source, previous, whole: history?.whole, ...settings.input },
       isPreparedFold(existing) ? existing : undefined,
       { summarize: summaryWriter(deps, step, cost, cancelled, () => endsAt) });
     if (!prepared || (!prepared.summary && cancelled())) return undefined;
@@ -272,6 +296,11 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
     .then(fold => (fold && !savedByItsRunOnly
       ? saveBetweenRuns(conversationId, saved => keepPreparedFold(saved, scope, fold)) : undefined))
     .catch(error => log.warn('Could not prepare the next fold; the request that needs it writes its own summary', { conversationId, nodeId, error }));
+}
+
+/** The history of a step whose AI has answered. */
+export function withReply(history: StepHistory | undefined, reply: FlujoChatMessage[]): StepHistory | undefined {
+  return history && { ...history, whole: async () => [...await history.whole(), ...reply] };
 }
 
 /** Puts a prepared fold into the chat unless its checkpoint moved on meanwhile. */
@@ -293,7 +322,7 @@ export async function buildWireContext(
   source: FlujoChatMessage[],
   onCompacting?: (active: boolean) => void,
 ): Promise<WireContextResult | null> {
-  const { conversationId, nodeId, view, durableContext = {}, shouldAbort } = step;
+  const { conversationId, nodeId, view, history, durableContext = {}, shouldAbort } = step;
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   const request = state?.compactionRequest;
   const forced = isManualCompactionPending(request);
@@ -301,9 +330,10 @@ export async function buildWireContext(
 
   const settings = await foldSettings(step, source);
   if (!settings) return null;
-  const { budget } = settings;
+  const { told, input } = settings;
+  const { budget } = input;
   const scope = checkpointScope(nodeId, view);
-  const previous = currentCheckpoint(state, scope, source);
+  const previous = history ? history.checkpoint : currentCheckpoint(state, scope, source);
   const preparation = conversationId ? foldsInPreparation.get(preparationKey(conversationId, scope)) : undefined;
   if (forced && preparation) preparation.abandoned = () => true;
 
@@ -321,18 +351,9 @@ export async function buildWireContext(
   };
   const cancelled = () => Boolean(shouldAbort?.() || (conversationId && deps.isConversationCancelled(conversationId)));
 
-  const persist: PersistArchiveNode = async (payload, sourceMessageCount) => {
-    const text = JSON.stringify(payload);
-    const name = 'context-archive-' + createHash('sha256').update(JSON.stringify([nodeId ?? null])).update(text).digest('hex');
-    const written = await commitFlowDurableMutation(durableContext, () => writeRunResource({
-      conversationId: conversationId!, name, idempotencyKey: name, mimeType: 'application/json', kind: 'text',
-      data: { text }, producedBy: { source: 'compaction-artifact', nodeId },
-    }));
-    if ('skipped' in written) throw new Error('The conversation archive could not be stored.');
-    return { resourceUri: written.uri, sourceMessageCount };
-  };
+  const persist = conversationId ? archiveWriter(conversationId, nodeId, durableContext) : undefined;
 
-  const foldDeps: TurnContextDeps = conversationId ? {
+  const foldDeps: TurnContextDeps = persist ? {
     prepared: async () => {
       if (preparation) {
         waitForSummary();
@@ -368,10 +389,13 @@ export async function buildWireContext(
 
   const startedAt = Date.now();
   try {
-    const result = await buildTurnContext({ messages: source, previous, force: forced, ...settings }, foldDeps);
+    const result = await buildTurnContext({ messages: source, previous, whole: history?.whole, force: forced, ...input }, foldDeps);
+    await shortTurn();
     if (result.adopted) addCost(cost, result.adopted.cost);
+    if (result.rolled && result.checkpoint) result.checkpoint = { ...result.checkpoint, runtimeWindow: told };
 
-    if (result.checkpointChanged && state && result.checkpoint) {
+    const isStillTrue = state?.contextCheckpoints?.[scope]?.boundaryId === previous?.boundaryId;
+    if (result.checkpointChanged && state && result.checkpoint && isStillTrue) {
       state.contextCheckpoints = { ...state.contextCheckpoints, [scope]: result.checkpoint };
       if (result.rolled) state.preparedFolds = withoutScope(state.preparedFolds, scope);
       try {
@@ -385,27 +409,27 @@ export async function buildWireContext(
     if (result.wire === source) return null;
 
     const window = budget.limits.find(limit => limit.name === 'model-window')!;
-    const tokensOf = (messages: FlujoChatMessage[]) => Math.round(window.measure(toApiMessages(messages)));
+    const tokensAt = (fill: number) => Math.round(fill * window.limit);
     const checkpoint = result.checkpoint;
     const boundary = checkpoint ? source.findLastIndex(message => message.id === checkpoint.boundaryId) : -1;
-    const folded = boundary >= 0 ? source.slice(0, boundary + 1).filter(message => message.role !== 'system' && message.role !== 'developer') : [];
+    const folded = source.slice(0, boundary + 1).filter(message => message.role !== 'system' && message.role !== 'developer');
     const event: ContextCompactionEvent = checkpoint ? {
       kind: 'summary',
       reason: result.rolled
         ? 'Earlier turns were folded into the conversation checkpoint before this model call.'
         : 'The conversation checkpoint was sent again with the messages after it.',
-      before: source.length,
+      before: source.length + (history?.leftOut ?? 0),
       after: result.wire.length,
       unit: 'messages',
-      omittedMessages: folded.length,
+      omittedMessages: checkpoint.foldedMessages,
       ...(result.rolled ? { measurement: {
         engine: 'flujo' as const,
         reused: false,
         latencyMs: cost.latencyMs,
         summarizerCalls: cost.calls,
         ...(cost.usage ? { usage: cost.usage } : {}),
-        estimatedTokensBefore: tokensOf(source),
-        estimatedTokensAfter: tokensOf(result.wire),
+        estimatedTokensBefore: tokensAt(result.fillBefore),
+        estimatedTokensAfter: tokensAt(result.fillAfter),
         retainedUserTurns: source.slice(boundary + 1).filter(isTurnStart).length,
         receipts: checkpoint.open?.receipts.length ?? 0,
         appVersion: applicationPackage.version,
@@ -415,8 +439,8 @@ export async function buildWireContext(
     } : {
       kind: 'content-truncation',
       reason: 'A message too large for any request was shortened; the whole of it is stored.',
-      before: Math.round(result.fillBefore * window.limit),
-      after: Math.round(result.fillAfter * window.limit),
+      before: tokensAt(result.fillBefore),
+      after: tokensAt(result.fillAfter),
       unit: 'tokens',
       truncatedMessages: result.clippedIds.length,
     };

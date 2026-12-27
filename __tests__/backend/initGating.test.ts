@@ -34,9 +34,9 @@ const hasUnlockStepMock = jest.fn();
 const getEncryptionStatusMock = jest.fn();
 const describeWorkerEncryptionLockMock = jest.fn();
 const ensureDefaultFlujoAgentMock = jest.fn();
-const listPersonasMock = jest.fn();
 const reconcilePersonaRoleBehaviorsMock = jest.fn();
-const inspectPersonaRuntimeMock = jest.fn();
+const repairAtWorkMock = jest.fn();
+const repairAtRestMock = jest.fn();
 const startPersonaFlowDispatcherMock = jest.fn();
 const startPersonaGoalRuntimeMock = jest.fn();
 const mockResumeHarnessRuns = jest.fn(async () => undefined);
@@ -133,9 +133,9 @@ jest.mock('@/backend/services/model/subscriptionAutoSetup', () => ({
 jest.mock('@/backend/services/harness/worker', () => ({ startHarnessWorker: jest.fn() }));
 jest.mock('@/backend/services/harness/driver', () => ({ resumeHarnessRuns: () => mockResumeHarnessRuns() }));
 jest.mock('@/backend/services/enduringAgents', () => ({
-  listPersonasToReconcile: (...a: unknown[]) => listPersonasMock(...a),
   reconcilePersonaRoleBehaviors: (...a: unknown[]) => reconcilePersonaRoleBehaviorsMock(...a),
-  inspectAndReconcilePersonaRuntime: (...a: unknown[]) => inspectPersonaRuntimeMock(...a),
+  repairPersonasAtWork: (...a: unknown[]) => repairAtWorkMock(...a),
+  repairPersonasAtRest: (...a: unknown[]) => repairAtRestMock(...a),
   startPersonaFlowDispatcher: (...a: unknown[]) => startPersonaFlowDispatcherMock(...a),
   startPersonaGoalRuntime: (...a: unknown[]) => startPersonaGoalRuntimeMock(...a),
   stopPersonaGoalRuntime: jest.fn(),
@@ -174,9 +174,9 @@ describe('backend init startup gating (#78)', () => {
     migrateWorkspaceLayoutMock.mockResolvedValue(undefined);
     migrateEnduringAgentDirectoryShardsMock.mockResolvedValue(undefined);
     ensureDefaultFlujoAgentMock.mockResolvedValue(undefined);
-    listPersonasMock.mockResolvedValue([{ id: 'persona_startup' }]);
     reconcilePersonaRoleBehaviorsMock.mockResolvedValue(undefined);
-    inspectPersonaRuntimeMock.mockResolvedValue(undefined);
+    repairAtWorkMock.mockResolvedValue(undefined);
+    repairAtRestMock.mockResolvedValue(undefined);
     startPersonaFlowDispatcherMock.mockResolvedValue(undefined);
     startPersonaGoalRuntimeMock.mockResolvedValue(undefined);
     reconcilePersonaSchedulerProjectionsMock.mockResolvedValue(undefined);
@@ -394,15 +394,12 @@ describe('backend init startup gating (#78)', () => {
     expect(schedulerStartMock).toHaveBeenCalledTimes(1);
     // MCP before scheduler here too.
     expect(startEnabledServersMock.mock.invocationCallOrder[0]).toBeLessThan(
-      inspectPersonaRuntimeMock.mock.invocationCallOrder[0]
+      repairAtWorkMock.mock.invocationCallOrder[0]
     );
-    expect(inspectPersonaRuntimeMock.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(repairAtWorkMock.mock.invocationCallOrder[0]).toBeLessThan(
       startPersonaFlowDispatcherMock.mock.invocationCallOrder[0]
     );
     expect(startPersonaFlowDispatcherMock.mock.invocationCallOrder[0]).toBeLessThan(
-      startPersonaGoalRuntimeMock.mock.invocationCallOrder[0]
-    );
-    expect(startPersonaGoalRuntimeMock.mock.invocationCallOrder[0]).toBeLessThan(
       schedulerStartMock.mock.invocationCallOrder[0]
     );
 
@@ -414,6 +411,16 @@ describe('backend init startup gating (#78)', () => {
     expect(startPersonaFlowDispatcherMock).toHaveBeenCalledTimes(2);
     expect(startPersonaGoalRuntimeMock).toHaveBeenCalledTimes(2);
     expect(reconcilePersonaSchedulerProjectionsMock).toHaveBeenCalledWith(false);
+  });
+
+  it('arms automations while it still looks through what Personas did long ago', async () => {
+    startPersonaGoalRuntimeMock.mockReturnValue(new Promise(() => undefined));
+    repairAtRestMock.mockReturnValue(new Promise(() => undefined));
+
+    await ensureBackendInitialized();
+    expect(schedulerStartMock).toHaveBeenCalledTimes(1);
+    expect(startPersonaGoalRuntimeMock).toHaveBeenCalledTimes(1);
+    expect(repairAtRestMock).toHaveBeenCalledTimes(1);
   });
 
   it('onUnlocked in DEFAULT mode is a no-op (boot already started everything)', async () => {

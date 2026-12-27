@@ -16,6 +16,7 @@ import {
   appendFromBus,
   appendRawForState,
   readConversationLog,
+  loggedBackwards,
   deleteConversationLog,
   hasConversationLog,
   flushConversationLog,
@@ -268,6 +269,35 @@ describe('conversation log store', () => {
 
     const events = await readConversationLog(convId);
     expect(events?.map((e) => (e as MessageEvent).message.id)).toEqual(['m1', 'm2']);
+  });
+
+  it('reads the same events from the end, as far as somebody asks', async () => {
+    const convId = 'conv-store-backwards';
+    const said = (id: string, words: string, more = {}) => JSON.stringify({ type: 'message', message: { ...msg(id, 'user'), content: words }, ...more });
+    const lines = [
+      said('begins', 'ü'.repeat(300_001)),
+      said('huge', 'ß'.repeat(700_000)),
+      '',
+      ...Array.from({ length: 3_000 }, (_, index) => said(`m${index}`, '€'.repeat(index % 200))),
+      said('lost-1', 'never whole', { rewrite: { id: 'cut', left: 2 } }),
+      said('lost-2', 'never whole', { rewrite: { id: 'cut', left: 1 } }),
+      said('again-1', 'whole', { rewrite: { id: 'whole', left: 1 } }),
+      said('again-2', 'whole', { rewrite: { id: 'whole', left: 0 } }),
+      '{"type":"mess',
+    ];
+    const file = path.join(tmpDir, `${convId}.jsonl`);
+    await fs.writeFile(file, lines.join('\n'));
+
+    const backwards: ExecutionEvent[] = [];
+    for await (const event of loggedBackwards(convId)) backwards.push(event);
+    expect(backwards).toHaveLength(3_004);
+    expect(backwards.reverse()).toEqual(await readConversationLog(convId));
+
+    for await (const event of loggedBackwards(convId)) {
+      expect((event as MessageEvent).message.id).toBe('again-2');
+      break;
+    }
+    for await (const event of loggedBackwards('conv-never-logged')) expect(event).toBeUndefined();
   });
 
   it('returns undefined for a conversation with no log (legacy fallback signal)', async () => {

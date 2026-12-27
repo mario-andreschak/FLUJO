@@ -127,8 +127,8 @@ const ask = async (chat: string, answerer = 'far') => {
   await waitUntil(() => server.ai.isThinkingAbout(`about ${chat}`), { waitingFor: 'the AI there to be asked' });
 };
 const saysItWaits = (chat: string) => waitUntil(async () => {
-  const { run } = await open(chat);
-  return run?.waitsFor === 'machine' && run.app === 'Box';
+  const { run, row } = await open(chat);
+  return run?.waitsFor === 'machine' && run.app === 'Box' && row.waitsForMachine === 'Box';
 }, { waitingFor: 'the chat to say which machine is away' });
 const ended = (chat: string, status = 'completed') => waitUntil(async () => {
   const { row } = await open(chat);

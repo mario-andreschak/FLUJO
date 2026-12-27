@@ -88,7 +88,7 @@ import { extractProviderErrorDetails, shapeCompletionError } from './providerErr
 import type { GenerateCompletionOptions } from './modelCompletionContract';
 import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
-import { buildWireContext, letRequestGoFirst, prepareNextFold, type WireContextDeps, type WireContextStep } from '../context/wireContext';
+import { buildWireContext, letRequestGoFirst, prepareNextFold, withReply, type WireContextDeps, type WireContextStep } from '../context/wireContext';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
@@ -341,7 +341,7 @@ export class ModelHandler {
     const projectedMessages = stripHandoffPlumbing(wireMessages ?? messages);
     const onSessionEvent = live.modelStatusSink({ nodeId, nodeName }, shouldAbort);
     const wireStep: WireContextStep | undefined = input.executionExtensionContext ? undefined : {
-      conversationId, runId, nodeId, view: wireMessages ? 'node-projected' : 'full-history',
+      conversationId, runId, nodeId, view: input.history?.view ?? (wireMessages ? 'node-projected' : 'full-history'), history: input.history,
       model: { id: modelId, name: modelTechnicalName, provider: modelCompactionProvider, adapter: modelAdapter, contextWindow: modelContextWindow,
         compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent },
       maxTokens: effectiveMaxTokens, nodeCompaction: { compactionMode, compactionKeepTokens },
@@ -394,7 +394,7 @@ export class ModelHandler {
       onSessionEvent,
       onFinalWire,
       archiveModelTurns: input.archiveModelTurns,
-      canonicalMessages: messages,
+      canonicalMessages: messages, chatMessages: input.history?.chat,
       modelInputForArchive: effectiveModelInput,
       wireMessageIds: effectiveMessages.map(message => message.id),
       nodeName,
@@ -454,8 +454,8 @@ export class ModelHandler {
       modelId, conversationId, nodeId, messages, toolNameMap, durableContext, emit, liveMessageIds, effectiveMaxTurns,
     }, response.value);
     if (wireStep && turn.success) {
-      prepareNextFold(ModelHandler.wireContextDeps, wireStep,
-        [...projectedMessages, ...stripHandoffPlumbing(turn.value.messages.slice(messages.length))]);
+      const reply = stripHandoffPlumbing(turn.value.messages.slice(messages.length));
+      prepareNextFold(ModelHandler.wireContextDeps, { ...wireStep, history: withReply(input.history, reply) }, [...projectedMessages, ...reply]);
     }
     return turn;
   }
@@ -753,7 +753,7 @@ export class ModelHandler {
         // Same guard for streamed deltas and for virtual tools executed in-loop
         // by self-orchestrating adapters: a side effect (or user-visible text)
         // means the call must fail terminally instead of being replayed.
-        const { onModelDelta, finishedToolCalls } = createAttemptDeltas(canonicalSource, {
+        const { onModelDelta, finishedToolCalls } = createAttemptDeltas(opts?.chatMessages ?? canonicalSource, {
           started: () => attemptProducedOutput, start: () => { attemptProducedOutput = true; },
         }, opts?.onModelDelta);
         const onToolProgress = opts?.onToolProgress

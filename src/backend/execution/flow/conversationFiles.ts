@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { setImmediate as nextTurn } from 'node:timers/promises';
+import sumBy from 'lodash/sumBy';
 import { withoutOldSessions } from '@/backend/services/model/adapters/responsesSessionState';
 import { followAppNames } from './appNamesInChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
-import { inShortTurns } from '@/utils/shortTurn';
+import { KindInChats } from './grownChat';
+import { inShortTurns, shortTurn } from '@/utils/shortTurn';
 import {
   chatHistory,
   isInModelContext,
@@ -39,6 +40,8 @@ import { withConversationPublicationIntent } from './conversationPublicationIO';
 import { isWaitingForTrash, openWaitingDeletions } from './waitingDeletions';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { isNotThere, removeWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { markOf } from '@/utils/storage/folderIndex';
+import type { FileMark } from '@/utils/storage/storedChanges';
 import { createLogger } from '@/utils/logger';
 
 /**
@@ -203,7 +206,7 @@ function mayHoldMessage(segment: ConversationMessageSegment, id: string): boolea
 
 /**
  * Keeps every group that is saved unchanged. New messages can no longer change in place, and join
- * the group before them while it has room. Other work runs after each new group.
+ * the group before them while it has room. Other work runs in between.
  */
 async function groupMessages(home: string, messages: readonly FlujoChatMessage[], present: ReadonlySet<string>): Promise<MessageGroup[]> {
   const groups: MessageGroup[] = [];
@@ -217,6 +220,7 @@ async function groupMessages(home: string, messages: readonly FlujoChatMessage[]
       at += saved.messages.length;
       continue;
     }
+    await shortTurn();
     const message = freezeFinishedMessage(messages[at++]), bytes = jsonBytes(message);
     const last = groups.at(-1);
     if (last && last.messages.length < SEGMENT_MESSAGES && last.bytes + bytes <= SEGMENT_BYTES) {
@@ -224,7 +228,6 @@ async function groupMessages(home: string, messages: readonly FlujoChatMessage[]
       open.messages.push(message);
       open.bytes += bytes;
     } else {
-      if (open) await nextTurn();
       groups.push(open = { messages: [message], bytes });
     }
   }
@@ -276,9 +279,14 @@ export function captureChat(state: object): CapturedChat {
   return { messages: ((state as SavedChat).messages ?? []).slice(), logged: history.logged.list().slice(), history };
 }
 
-function holdsEvery(logged: readonly FlujoChatMessage[], messages: readonly FlujoChatMessage[]): boolean {
-  const ids = new Set(logged.map(message => message.id));
-  return messages.every(message => message.role === 'system' || ids.has(message.id));
+const messagesForAiOnly = new KindInChats(({ role }) => role === 'system');
+
+async function holdsEvery(logged: readonly FlujoChatMessage[], messages: readonly FlujoChatMessage[]): Promise<boolean> {
+  const ids = new Set<string>();
+  await inShortTurns(logged, message => { ids.add(message.id); });
+  let holds = true;
+  await inShortTurns(messages, message => { holds &&= message.role === 'system' || ids.has(message.id); });
+  return holds;
 }
 
 /**
@@ -291,14 +299,14 @@ export async function writeConversationFile(conversationId: string, metadata: ob
   await withWorkspaceMutation(() => withConversationPublicationIntent(conversationId, async () => {
     const present = await filesOf(home);
     const { covered } = chat.history;
-    chat.history.holdsChat ||= holdsEvery(chat.logged, chat.messages);
+    chat.history.holdsChat ||= await holdsEvery(chat.logged, chat.messages);
     const groups: MessageGroup[] = [];
     let saved: SavedChat = { ...state, messages: chat.messages as FlujoChatMessage[] };
     try {
       if (covered && covered.offset > 0 && chat.history.holdsChat) {
-        groups.push(...await groupMessages(home, mergeShownMessages(chat.logged, chat.messages), new Set(present)));
+        groups.push(...await groupMessages(home, mergeShownMessages(chat.logged, chat.messages, id => chat.history.logged.get(id)), new Set(present)));
         await eachAtOnce(groups, (group, index) => saveGroup(conversationId, home, index, group));
-        const systemMessages = chat.messages.flatMap((message, index) => message.role === 'system' ? [{ index, message }] : []);
+        const systemMessages = messagesForAiOnly.of(chat.messages).map(index => ({ index, message: chat.messages[index] }));
         saved = {
           ...state,
           messages: [],
@@ -313,6 +321,8 @@ export async function writeConversationFile(conversationId: string, metadata: ob
       throw error;
     }
     for (const group of groups) savedGroups.set(group.messages[0], group);
+    chat.history.file = await fileNow(conversationId);
+    chat.history.savedBytes = groups.length > 0 ? sumBy(groups, 'bytes') : undefined;
     const named = new Set(groups.map(group => group.saved!.segment.file));
     await removeFiles(home, present.filter(file => !named.has(file)));
   }));
@@ -383,6 +393,12 @@ function segmentsOf(saved: SavedChat): ConversationMessageSegment[] | undefined 
   return Array.isArray(saved.messageSegments) && !saved.messages?.length ? saved.messageSegments : undefined;
 }
 
+/** Unknown while the disk does not say. */
+const fileNow = (conversationId: string): Promise<FileMark | undefined> => markOf(conversationStateFile(conversationId)).catch(() => undefined);
+
+/** What the messages of a saved chat take in their files. */
+export const savedMessageBytes = (saved: object): number => sumBy(segmentsOf(saved as SavedChat), 'bytes');
+
 async function readSegment(home: string, conversationId: string, segment: ConversationMessageSegment): Promise<FlujoChatMessage[] | undefined> {
   let messages: FlujoChatMessage[] | undefined;
   try { messages = await loadItemForBackup<FlujoChatMessage[] | undefined>(segmentStorageKey(conversationId, segment.file), undefined); }
@@ -430,8 +446,28 @@ function withMessageIds(chat: SavedChat): SavedChat {
  * read still looked for: then the newer chat is read. When files are really gone, the rest is
  * kept and nothing counts as covered, so the log fills the gap.
  */
-export async function withSavedMessages<T>(conversationId: string, value: T): Promise<T> {
-  return value === null || typeof value !== 'object' ? value : followAppNames(await withMessagesOf(conversationId, value));
+export async function withSavedMessages<T>(conversationId: string, value: T, file?: FileMark): Promise<T> {
+  if (value === null || typeof value !== 'object') return value;
+  const chat = await followAppNames(await withMessagesOf(conversationId, value));
+  if (file) chatHistory(chat).file = file;
+  return chat;
+}
+
+/**
+ * Whether the saved chat is another one than this copy was read from or saved as: with two FLUJO on one folder, the other
+ * one can have changed it. Unknown when the copy was never saved and there is a file. As long as the disk does not say, the
+ * copy counts.
+ */
+export async function isChangedElsewhere(conversationId: string, copy: object): Promise<boolean | undefined> {
+  const { file } = chatHistory(copy);
+  try {
+    const now = await markOf(conversationStateFile(conversationId));
+    if (now && !file) return undefined;
+    return now?.mtimeMs !== file?.mtimeMs || now?.size !== file?.size;
+  } catch (error) {
+    log.warn('Could not see whether a chat was changed elsewhere', { conversationId, error });
+    return false;
+  }
 }
 
 async function withMessagesOf<T extends object>(conversationId: string, value: T): Promise<T> {
@@ -448,7 +484,7 @@ async function withMessagesOf<T extends object>(conversationId: string, value: T
     }
     const state = await withMessages(saved, messages);
     setChatHistory(state, messages, missing.length > 0 ? undefined : saved.coveredLogPosition);
-    Object.assign(chatHistory(state), { holdsChat: missing.length === 0, missing });
+    Object.assign(chatHistory(state), { holdsChat: missing.length === 0, missing, savedBytes: sumBy(segments, 'bytes') });
     await chatHistory(state).logged.learnPlaces();
     return state as T;
   }
@@ -591,7 +627,8 @@ export async function loadConversationFileMetadata<T>(conversationId: string): P
 
 export async function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {
   if (await isWaitingForTrash(conversationId)) return defaultValue;
-  return withSavedMessages(conversationId, await loadItem(conversationStorageKey(conversationId), defaultValue));
+  const file = await fileNow(conversationId);
+  return withSavedMessages(conversationId, await loadItem(conversationStorageKey(conversationId), defaultValue), file);
 }
 
 /** The messages of a chat whose `<id>.json` was read already, some at a time, the newest first or last. */
@@ -690,9 +727,7 @@ export async function withConversationFile<T, R>(
   consume: (state: T | undefined) => Promise<R>,
 ): Promise<R> {
   if (await isWaitingForTrash(conversationId)) return consume(undefined);
-  return withConversationSnapshot<T, R>(conversationId, saved => {
-    const segments = segmentsOf((saved ?? {}) as SavedChat) ?? [];
-    return withConversationLogReadAdmission(segments.reduce((bytes, segment) => bytes + segment.bytes, 0),
-      async () => consume(await withSavedMessages(conversationId, saved)));
-  });
+  const file = await fileNow(conversationId);
+  return withConversationSnapshot<T, R>(conversationId, saved => withConversationLogReadAdmission(savedMessageBytes(saved ?? {}),
+    async () => consume(await withSavedMessages(conversationId, saved, file))));
 }

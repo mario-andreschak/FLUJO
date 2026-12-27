@@ -9,7 +9,6 @@ import { isConversationExecutionLocked, withConversationExecutionLock } from '@/
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { isAllowed, questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace';
-import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
 import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
@@ -217,7 +216,6 @@ async function chatStillTakenOver(root: SharedState | undefined): Promise<Shared
  * looked up here each time, because another FLUJO can have saved the chat since and then its copy is read anew.
  */
 async function findMatter(conversationId: string, inputId: string, isFromList: boolean) {
-  await forgetOutdatedCopy(conversationId);
   const shown = isFromList ? await loadConversationState(conversationId, { throwOnReadError: true }) : undefined;
   if (shown) openHeldApprovals(shown, inputId);
   const state = await askingChat(conversationId, inputId);

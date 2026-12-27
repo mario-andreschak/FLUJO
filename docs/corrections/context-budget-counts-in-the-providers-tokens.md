@@ -2,5 +2,5 @@
 
 Enforced by:
 - `calibrateBudget` in `src/backend/execution/flow/context/calibration.ts`
-- `reportedWindow` in `src/backend/execution/flow/context/calibration.ts`
+- `runtimeWindow` in `src/backend/execution/flow/context/calibration.ts`
 - `__tests__/model/contextCalibration.test.ts`

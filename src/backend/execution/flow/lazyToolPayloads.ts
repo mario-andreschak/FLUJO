@@ -12,6 +12,7 @@ import {
   commitFlowDurableMutation,
   type FlowDurableMutationContext,
 } from './executionAuthority';
+import { placesInChat } from './grownChat';
 import { resolveNodeToolResultLimit } from './stepToolResults';
 import type { SharedState } from './types';
 
@@ -163,15 +164,14 @@ export async function hydrateLazyToolPayloads(
   targetConversationId: string,
   durableContext: FlowDurableMutationContext & Partial<Pick<SharedState, 'flowId' | 'flowSnapshot'>> = {},
 ): Promise<unknown[]> {
-  const previews = new Set((messages as Array<FlujoChatMessage | undefined>).flatMap(message => message?.toolPayloads ? [message.id] : []));
-  const canonicalById = new Map(canonicalMessages.filter(message => previews.has(message.id)).map((message) => [message.id, message]));
+  const places = placesInChat(canonicalMessages);
 
   return Promise.all(messages.map(async (raw) => {
     if (!raw || typeof raw !== 'object') return raw;
     const message = raw as FlujoChatMessage;
     const refs = message.toolPayloads;
     if (!refs || Object.keys(refs).length === 0) return message;
-    const canonical = canonicalById.get(message.id);
+    const canonical = canonicalMessages[places.last(message.id) ?? -1];
 
     if (message.role === 'assistant' && Array.isArray(message.tool_calls)) {
       const canonicalCalls = canonical?.role === 'assistant' && Array.isArray(canonical.tool_calls)

@@ -5,7 +5,6 @@ import { mayReachOthers } from '@/backend/services/approvals/askedCall';
 import { asksAtLeast } from '@/backend/services/approvals/permissions';
 import { askEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { stricterLevel } from '@/shared/types/approval';
-import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { CutOffCall } from '@/shared/types/chatPage';
 import type { RecoveryToolEffect } from '@/shared/types/execution/events';
 import { createLogger } from '@/utils/logger';
@@ -40,8 +39,8 @@ function lookFirst({ output, files = [], fileCount = files.length }: CutOffCall)
 
 async function mustPersonSay(state: SharedState, calls: Call[]): Promise<Set<string>> {
   if (calls.length === 0 || stricterLevel(levelForBatch(state), await asksAtLeast()) === 'never') return new Set();
-  const madeTo = Object.assign({}, ...state.messages.map(({ mcpToolCalls }) => mcpToolCalls)) as NonNullable<FlujoChatMessage['mcpToolCalls']>;
-  const reach = await Promise.all(calls.map((call) => mayReachOthers(call.function, state, madeTo[call.id]).catch((error) => {
+  const madeTo = ({ id }: Call) => state.messages.findLast(({ mcpToolCalls }) => mcpToolCalls?.[id])?.mcpToolCalls![id];
+  const reach = await Promise.all(calls.map((call) => mayReachOthers(call.function, state, madeTo(call)).catch((error) => {
     log.warn('Could not tell what a call does that was cut off; the person is asked', { conversationId: state.conversationId, error });
     return true;
   })));
