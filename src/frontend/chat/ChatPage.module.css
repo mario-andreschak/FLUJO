@@ -39,7 +39,13 @@
   flex-basis: 0;
 }
 
-.chat[data-new] > * {
+/* Named, so that the browser does not look at the whole talk again when a message comes. */
+.belowTalk {
+  display: contents;
+}
+
+.chat[data-new] > *,
+.chat[data-new] > .belowTalk > * {
   flex-shrink: 0;
 }
 
@@ -139,7 +145,7 @@
   width: min(420px, calc(100% - 16px));
 }
 
-.chat[data-new] > .messages {
+.chat[data-new] > .belowTalk > .messages {
   position: sticky;
   bottom: 8px;
   order: 1;
@@ -254,7 +260,7 @@
 
 /* On a small window whoever answers a question needs the room of the message box. */
 @media (max-width: 599.95px), (max-height: 599.95px) {
-  .chat:has([data-asks]:focus-within :is(input, textarea, [role="combobox"])) > .talk ~ * {
+  .chat:has([data-asks]:focus-within :is(input, textarea, [role="combobox"])) > .talk ~ .belowTalk {
     display: none;
   }
 }

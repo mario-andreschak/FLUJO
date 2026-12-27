@@ -142,50 +142,52 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
           <TalkHere ref={setTalk} chatId={chatId} onOpen={onOpen} onFollowUp={onFollowUp} onMoved={onBecome} onWriteOn={writeOn} />
         </div>
       )}
-      <div ref={offerToastPlace} className={styles.messages} />
-      {state === 'done' && <div className={styles.notice}><CountingNotice /></div>}
-      {inHand?.missing && (
-        <MissingInChatLine
-          className={styles.problem}
-          missing={inHand.missing}
-          onChoose={() => (isStart ? start.openSetup : setSetupAt)(inHand.missing!.kind === 'app' ? 'apps' : 'who')}
-        />
-      )}
-      {inHandOfChat && <VersionNote className={styles.problem} inHand={inHandOfChat} />}
-      {inHand?.setup.folder && (
-        <FolderNote
-          className={styles.problem}
-          folder={inHand.setup.folder}
-          onChoose={() => (isStart ? start.openSetup : setSetupAt)('folder')}
-        />
-      )}
-      <MessageBox
-        ref={box}
-        chatId={chatId}
-        setup={inHand?.setup}
-        isFolderOutOfReach={folderThere === 'not-reached'}
-        onChange={change => void inHand?.change(change)}
-        renderChoices={(choice, onDone) => inHand && (
-          <ChoicesOfBox
-            choice={choice}
-            inHand={inHand}
-            onDone={onDone}
-            onOpenSetup={isStart ? start.openSetup : setSetupAt}
-            onMeeting={isStart ? start.openMeeting : undefined}
+      <div className={styles.belowTalk}>
+        <div ref={offerToastPlace} className={styles.messages} />
+        {state === 'done' && <div className={styles.notice}><CountingNotice /></div>}
+        {inHand?.missing && (
+          <MissingInChatLine
+            className={styles.problem}
+            missing={inHand.missing}
+            onChoose={() => (isStart ? start.openSetup : setSetupAt)(inHand.missing!.kind === 'app' ? 'apps' : 'who')}
           />
         )}
-        isLooking={isStart && start.isLooking}
-        onStarted={started => {
-          emitBigTutorialEvent({ type: 'conversation-created', conversationId: started });
-          start.onStarted(started);
-        }}
-        onOpenChat={onOpen}
-        onMoved={onBecome}
-        onMeeting={isStart ? start.openMeeting : undefined}
-        onNoAnswerer={start.onNoAnswerer}
-        onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
-      />
-      {isStart ? start.below : <SetupSheetOfChat chatId={chatId} at={setupAt} onClose={() => setSetupAt(undefined)} />}
+        {inHandOfChat && <VersionNote className={styles.problem} inHand={inHandOfChat} />}
+        {inHand?.setup.folder && (
+          <FolderNote
+            className={styles.problem}
+            folder={inHand.setup.folder}
+            onChoose={() => (isStart ? start.openSetup : setSetupAt)('folder')}
+          />
+        )}
+        <MessageBox
+          ref={box}
+          chatId={chatId}
+          setup={inHand?.setup}
+          isFolderOutOfReach={folderThere === 'not-reached'}
+          onChange={change => void inHand?.change(change)}
+          renderChoices={(choice, onDone) => inHand && (
+            <ChoicesOfBox
+              choice={choice}
+              inHand={inHand}
+              onDone={onDone}
+              onOpenSetup={isStart ? start.openSetup : setSetupAt}
+              onMeeting={isStart ? start.openMeeting : undefined}
+            />
+          )}
+          isLooking={isStart && start.isLooking}
+          onStarted={started => {
+            emitBigTutorialEvent({ type: 'conversation-created', conversationId: started });
+            start.onStarted(started);
+          }}
+          onOpenChat={onOpen}
+          onMoved={onBecome}
+          onMeeting={isStart ? start.openMeeting : undefined}
+          onNoAnswerer={start.onNoAnswerer}
+          onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
+        />
+        {isStart ? start.below : <SetupSheetOfChat chatId={chatId} at={setupAt} onClose={() => setSetupAt(undefined)} />}
+      </div>
     </div>
   );
 }

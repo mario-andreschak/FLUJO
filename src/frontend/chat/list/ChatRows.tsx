@@ -1,12 +1,12 @@
 import without from 'lodash/without';
 import { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '@mui/material';
+import { CutTextHint } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatGroupOf, hasNoChatHere, isNewFailure, isUnread } from '@/shared/types/chatPage';
 import { useChatActions, useChatStore } from '../store/react';
 import { ChatRow } from './ChatRow';
-import { CutNameHint } from './CutNameHint';
 import { groupNameOf } from './groupName';
 import { canFold, chatsOf, type GroupShows, type ListGroup } from './listEntries';
 import { layoutOf, rowsBetween, type PlacedRow } from './listLayout';
@@ -262,7 +262,7 @@ export function ChatRows(props: ChatRowsProps) {
           </section>
         );
       })}
-      <CutNameHint list={list} />
+      <CutTextHint row="[data-chat]" text='[data-part="title"], [data-part="second"]' placement="right" />
     </div>
   );
 }

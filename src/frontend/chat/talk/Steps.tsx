@@ -2,8 +2,6 @@
 
 import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { visuallyHidden } from '@mui/utils';
-import CheckRounded from '@mui/icons-material/CheckRounded';
-import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
 import RemoveRounded from '@mui/icons-material/RemoveRounded';
@@ -26,6 +24,18 @@ import styles from './ReadingColumn.module.css';
 const LAST_STEPS = 3;
 const SECOND = 1000;
 
+/** An icon of MUI in each of so many lines makes scrolling slow. */
+const check = (
+  <svg viewBox="0 0 24 24">
+    <path d="M9 16.17 5.53 12.7a.996.996 0 0 0-1.41 0c-.39.39-.39 1.02 0 1.41l4.18 4.18c.39.39 1.02.39 1.41 0L20.29 7.71c.39-.39.39-1.02 0-1.41a.996.996 0 0 0-1.41 0z" />
+  </svg>
+);
+const chevron = (
+  <svg viewBox="0 0 24 24" className={styles.chevron} aria-hidden="true">
+    <path d="M9.29 6.71c-.39.39-.39 1.02 0 1.41L13.17 12l-3.88 3.88c-.39.39-.39 1.02 0 1.41s1.02.39 1.41 0l4.59-4.59c.39-.39.39-1.02 0-1.41L10.7 6.7c-.38-.38-1.02-.38-1.41.01" />
+  </svg>
+);
+
 function Took({ step }: { step: TalkStep }) {
   const duration = useDuration();
   const isWorking = step.state === 'working';
@@ -36,7 +46,7 @@ function Took({ step }: { step: TalkStep }) {
 
 const marks = {
   working: <span className={styles.ring} />,
-  done: <CheckRounded />,
+  done: check,
   failed: <CloseRounded className={styles.bad} />,
   stopped: <RemoveRounded />,
   paused: <PauseRounded />,
@@ -63,12 +73,12 @@ const StepRow = memo(function StepRow({ step, onStay }: StepRowProps) {
   const line = (
     <>
       <span className={styles.mark} aria-hidden="true">{marks[step.state]}</span>
-      <CutText className={styles.sentence}>{sayStep(sentence, t, step.state === 'working' || step.state === 'paused')}</CutText>
+      <span className={styles.sentence}>{sayStep(sentence, t, step.state === 'working' || step.state === 'paused')}</span>
       {step.state === 'working' && step.said && <CutText className={styles.lastLine}>{step.said}</CutText>}
       {step.state === 'working' && <span style={visuallyHidden}>{t('chat.talk.stepWorking')}</span>}
       {step.state in wordOf && <span className={styles.took}>{t(wordOf[step.state as keyof typeof wordOf])}</span>}
       {step.state !== 'paused' && <Took step={step} />}
-      {canOpen && <ChevronRightRounded className={styles.chevron} />}
+      {canOpen && chevron}
     </>
   );
   const className = step.state === 'working' ? `${styles.step} ${styles.now}` : styles.step;
@@ -156,15 +166,15 @@ const StepsTogether = memo(function StepsTogether({ group: { steps, gaps } }: { 
       <button type="button" className={styles.step} aria-expanded={isOpen} onClick={toggle}>
         <span className={styles.mark} aria-hidden="true">{marks.done}</span>
         <span className={styles.together}>
-          <CutText className={styles.sentence}>
+          <span className={styles.sentence}>
             {'again' in said
               ? t('chat.step.many.again', { step: sayStep(said.again, t, false), count })
               : t(said.key, { count, app: said.app ?? '' })}
-          </CutText>
+          </span>
           {missing > 0 && <span className={styles.between}>{tp('chat.step.many.between', missing)}</span>}
         </span>
         <Took step={{ ...last, startedAt: steps[0].startedAt }} />
-        <ChevronRightRounded className={styles.chevron} />
+        {chevron}
       </button>
       {isOpen && (
         <ul className={`${styles.steps} ${styles.inside}`}>
@@ -234,7 +244,7 @@ export function Steps({ steps, gaps = noGaps, since }: StepsProps & { since?: nu
 export function FoldLine({ isOpen, onToggle, children }: { isOpen: boolean; onToggle: () => void; children: ReactNode }) {
   return (
     <button type="button" className={styles.foldLine} aria-expanded={isOpen} onClick={onToggle}>
-      <ChevronRightRounded className={styles.chevron} />
+      {chevron}
       {children}
     </button>
   );
