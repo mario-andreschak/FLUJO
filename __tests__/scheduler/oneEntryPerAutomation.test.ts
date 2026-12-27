@@ -11,8 +11,10 @@ jest.setTimeout(120_000);
 
 const jim = chatWithJim();
 const scheduler = () => jim.flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService();
-const everyDay = { type: 'schedule', cron: '0 9 * * *' } as const;
-const everyFiveMinutes = { type: 'schedule', cron: '*/5 * * * *' } as const;
+/** Half a day away: the clock of FLUJO runs in here too, and only the test may start them. */
+const hour = (new Date().getHours() + 12) % 24;
+const everyDay = { type: 'schedule', cron: `0 ${hour} * * *` } as const;
+const everyFiveMinutes = { type: 'schedule', cron: `*/5 ${hour} * * *` } as const;
 
 const create = async (name: string, more: Partial<PlannedExecution> = {}): Promise<PlannedExecution> => {
   const { execution, error } = await scheduler().create({
