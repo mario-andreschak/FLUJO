@@ -31,11 +31,12 @@ import {
   resetWorkspaceMigrationProgress,
 } from './migrationProgress';
 import { canonicalRealpath } from '@/utils/realpath';
-import { newFolder } from '@/utils/newFolder';
 
 const log = createLogger('backend/services/workspace/migration');
 const MARKER_FILE = '.workspace-layout.json';
 const LOCK_DIR = '.workspace-layout.lock';
+const LOCK_WAIT_MS = 5_000;
+const LOCK_RETRY_MS = 100;
 const JOURNAL_FILE = '.workspace-layout.transaction.json';
 const FAST_JOURNAL_FILE = '.workspace-layout.fast-transaction.json';
 const TRANSACTIONS_DIR = '.workspace-migrations';
@@ -239,33 +240,57 @@ async function lockOwner(): Promise<{ pid: number } & Partial<RuntimeProcessIden
   try { return { ...JSON.parse(text.slice(text.indexOf('\n'))) as RuntimeProcessIdentity, pid }; } catch { return { pid }; }
 }
 
+async function reclaimUnpublishedLock(): Promise<boolean> {
+  const before = await lstatOptional(lockPath());
+  if (!before || Date.now() - before.mtimeMs < LOCK_WAIT_MS || await lockOwner()) return false;
+  const after = await lstatOptional(lockPath());
+  if (
+    !after
+    || after.dev !== before.dev
+    || after.ino !== before.ino
+    || Date.now() - after.mtimeMs < LOCK_WAIT_MS
+  ) return false;
+  try {
+    await fs.rmdir(lockPath());
+    return true;
+  } catch (error) {
+    if (['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
+    throw error;
+  }
+}
+
 async function acquireLock(): Promise<() => Promise<void>> {
   await fs.mkdir(getWorkspacesDir(), { recursive: true });
   const self = await getRuntimeProcessIdentity();
-  const prepared = await newFolder(`${lockPath()}.`);
-  let published = false;
-  try {
-    await fs.writeFile(path.join(prepared, 'pid'), `${self.pid}\n${JSON.stringify(self)}`, 'utf8');
-    for (let attempt = 0; attempt < 50; attempt++) {
-      try {
-        await fs.rename(prepared, lockPath());
-        published = true;
-        return async () => {
-          if ((await lockOwner())?.processInstanceId === self.processInstanceId) await fs.rm(lockPath(), { recursive: true, force: true });
-        };
-      } catch (error) {
-        if (!await lstatOptional(lockPath())) throw error;
-        const owner = await lockOwner();
-        if (owner && !await isRuntimeProcessIdentityAlive(owner)) {
-          await fs.rm(lockPath(), { recursive: true, force: true });
-          continue;
-        }
-        await new Promise(resolve => setTimeout(resolve, 100));
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      await fs.mkdir(lockPath());
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      const owner = await lockOwner();
+      if (owner && !await isRuntimeProcessIdentityAlive(owner)) {
+        await fs.rm(lockPath(), { recursive: true, force: true });
+        continue;
       }
+      if (!owner && await reclaimUnpublishedLock()) continue;
+      if (Date.now() >= deadline) {
+        throw new WorkspaceMigrationLockedError('Another FLUJO process is moving the workspace folders.');
+      }
+      await new Promise(resolve => setTimeout(resolve, Math.min(LOCK_RETRY_MS, deadline - Date.now())));
+      continue;
     }
-    throw new WorkspaceMigrationLockedError('Another FLUJO process is moving the workspace folders.');
-  } finally {
-    if (!published) await fs.rm(prepared, { recursive: true, force: true });
+    try {
+      await fs.writeFile(ownerPath(), `${self.pid}\n${JSON.stringify(self)}`, 'utf8');
+    } catch (error) {
+      await fs.rm(lockPath(), { recursive: true, force: true });
+      throw error;
+    }
+    return async () => {
+      if ((await lockOwner())?.processInstanceId === self.processInstanceId) {
+        await fs.rm(lockPath(), { recursive: true, force: true });
+      }
+    };
   }
 }
 

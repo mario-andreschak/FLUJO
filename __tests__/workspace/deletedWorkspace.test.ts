@@ -186,11 +186,23 @@ it('stays back when Undo starts as soon as the deleted mark is saved', async () 
       await goOn.promise;
     }
   }) as typeof fs.writeFile);
+  const starts = globalThis as typeof globalThis & {
+    __flujo_workspace_init_promises?: Map<string, Promise<void>>;
+  };
+  const startedBeforeUndo = starts.__flujo_workspace_init_promises?.get(side);
   const removing = deletion().deleteWorkspace(side);
   await marked.promise;
   const restoring = deletion().restoreWorkspace(side);
   goOn.resolve();
   await Promise.all([removing, restoring]);
+  let startedAfterUndo: Promise<void> | undefined;
+  await waitUntil(() => {
+    startedAfterUndo = starts.__flujo_workspace_init_promises?.get(side);
+    return Boolean(startedAfterUndo && startedAfterUndo !== startedBeforeUndo);
+  }, { waitingFor: 'the restored workspace to start again' });
+  await startedAfterUndo;
+  await workspaces().runWithWorkspace(side, () =>
+    flujo.part<typeof import('@/backend/services/spotlight')>('backend/services/spotlight').refreshSpotlightServers());
   await atRest();
   writing.mockRestore();
   expect(await workspaces().workspaceDeletedAt(side)).toBeUndefined();
