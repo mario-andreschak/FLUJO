@@ -9,14 +9,14 @@
 // answer and started again: every finished turn must still be there and that chat must go on. Then it is killed
 // ten times at different moments of its start and must open each time. What belongs to the person at this computer works
 // through the passed-on port, and is refused to a second container and to a foreign page. Finally a second container starts the way a
-// plain `docker run` or `docker compose` user starts it (no sealing secret, no key store): its
-// Fleet must work and say that its keys have basic protection. No account, key or outside service
+// plain `docker run` or `docker compose` user starts it (no sealing secret, no key store, the empty
+// folders docker-compose.yml mounts): its Fleet must work and say that its keys have basic protection. No account, key or outside service
 // is used beyond the registry the image was built from.
 //
 // Usage: node scripts/smoke-container-image.mjs --image <image id or reference> [--report <file>] [--keep]
 import { spawn } from 'node:child_process';
 import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto';
-import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
@@ -42,6 +42,13 @@ export function parseOptions(argv) {
   if (!values.image || !/^[\w./:@-]+$/.test(values.image)) throw new Error(`--image needs an image id or reference.\n${USAGE}`);
   if (values.report !== undefined && !path.isAbsolute(values.report)) throw new Error(`--report needs an absolute path.\n${USAGE}`);
   return { image: values.image, report: values.report, keep: Boolean(values.keep) };
+}
+
+/** The folders docker-compose.yml keeps, each as an empty one of Docker's own that goes away with its container. */
+export function mountedFolders(compose) {
+  const folders = [...compose.matchAll(/^ +- [\w-]+:(\/app\/data\S*)$/gm)].map(([, folder]) => folder);
+  if (folders.length === 0) throw new Error('docker-compose.yml keeps no folder of /app/data.');
+  return folders.flatMap((folder) => ['--volume', folder]);
 }
 
 /**
@@ -365,6 +372,7 @@ export async function main(argv = process.argv.slice(2)) {
       const plainLogs = async () => (await docker(['logs', '--tail', '150', plain])).stdout.slice(-12_000);
       try {
         await dockerOk(['run', '--detach', '--name', plain, '--label', `${LABEL}=1`, '--cpus', MACHINE.cpus, '--memory', MACHINE.memory,
+          ...mountedFolders(await readFile(new URL('../docker-compose.yml', import.meta.url), 'utf8')),
           '--env', 'DISABLE_AUTOUPDATER=1', ...UNCOUNTED_CONTAINER, report.imageId]);
         const healthyAfterMs = await waitHealthy(plain, plainLogs);
         const result = await docker(['exec', plain, 'node', '-e', READ_FLEET], { timeoutMs: 60_000 });
@@ -378,7 +386,7 @@ export async function main(argv = process.argv.slice(2)) {
         if (exitCode === '137') throw new Error(`FLUJO did not end by itself within the 30 seconds docker-compose.yml gives it.\n${await plainLogs()}`);
         return { healthyAfterMs, secrets: answer.overview.body.secrets, endedAfterMs: Date.now() - stopped };
       } finally {
-        await docker(['rm', '--force', plain]);
+        await docker(['rm', '--force', '--volumes', plain]);
       }
     });
     report.result = 'passed';
