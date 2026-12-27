@@ -104,7 +104,7 @@ import {
   isOAuthAuthenticationError,
   isTransientStreamError,
 } from "@/utils/mcp/utils";
-import { probeOAuthSupport } from "@/utils/mcp/oauthProbe";
+import { hasSignInPage } from "./signInPage";
 import {
   createNewClient,
   createTransport,
@@ -1051,9 +1051,11 @@ export class MCPService {
         const serverUrl = (config as MCPStreamableConfig | MCPSSEConfig)
           .serverUrl;
         if (serverUrl) {
-          oauthCapable = (await probeOAuthSupport(serverUrl)).oauthCapable;
+          oauthCapable = await hasSignInPage(serverUrl);
         }
       }
+
+      if (requiresAuthentication) this.lastConnectionError.set(config.name, errorMessage);
 
       if (oauthProviderError || oauthCapable) {
         log.info(
