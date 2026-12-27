@@ -7,6 +7,7 @@ import { Model } from '@/shared/types/model';
 import { supportsMcpModelRiskAssessment } from '@/shared/mcpModelRiskAssessment';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { RunResourceEntry } from '@/shared/types/runResources';
+import type { FleetErrorText } from '@/shared/fleetModels';
 import type { CodexSessionMetadata, ToolReferenceContext } from '@/backend/execution/flow/types';
 import type { CallOnMachine } from '@/backend/execution/flow/pendingInputs';
 import type { ModelMediaPart } from '@/shared/types/model/media';
@@ -197,7 +198,7 @@ export interface CompletionInput {
   /** Only per-turn permits changed system text across a compatible Claude resume. */
   systemPromptPolicy?: 'stable' | 'per-turn';
   /** Provider lifecycle metadata, excluding prompts, credentials and raw errors. */
-  onSessionEvent?: (event: { kind: string; state?: string; app?: string; attempt?: number; retryDelayMs?: number; terminalReason?: string;
+  onSessionEvent?: (event: { kind: string; state?: string; app?: string; there?: FleetErrorText; attempt?: number; retryDelayMs?: number; terminalReason?: string;
     runtimeVersion?: string; accounting?: { scope: 'completion'; costBasis: 'sdk-estimate'; estimatedCostUsd?: number;
       partial?: boolean; usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } } }) => void;
   /** Persisted Codex thread metadata supplied by the conversation owner. */

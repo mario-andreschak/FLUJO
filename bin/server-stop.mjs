@@ -86,6 +86,8 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
   });
 
   function stop() {
+    // The FLUJO that started again in its place is told by whoever started it, and says so itself.
+    if (child.exitCode === START_AGAIN) return;
     if (!wasAsked) console.log(terminalText('closing'));
     wasAsked = true;
     onStop();

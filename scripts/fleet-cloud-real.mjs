@@ -847,7 +847,7 @@ async function proof(check) {
     for (const key of ['runpod', 'modal']) {
       const machine = state.machines?.[key];
       if (!machine) continue;
-      const row = page.getByRole('link', { name: new RegExp(`^${machine.name}`) });
+      const row = page.getByRole('link', { name: new RegExp(`^${machine.name} `) });
       if (await row.count()) {
         await row.first().click();
         await page.waitForTimeout(3000);

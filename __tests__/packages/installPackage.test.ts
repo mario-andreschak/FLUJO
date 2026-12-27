@@ -515,6 +515,15 @@ describe('installPackage — missing required secret is fail-soft', () => {
     expect(addModelMock.mock.calls[0][0]).toEqual(expect.objectContaining({ displayName: 'My GPT', ApiKey: '' }));
     expect(summary.disabled.some((d) => d.type === 'model' && d.name === 'My GPT')).toBe(true);
   });
+
+  it('does not wait for the key of an AI on the own computer, which needs none', async () => {
+    const full = manifest();
+    fetchPackageManifestMock.mockResolvedValue({ ...full, models: [{ ...full.models[0], baseUrl: 'http://localhost:11434/v1' }] });
+    const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: {}, consentGranted: true });
+
+    expect(summary.created).toContainEqual(expect.objectContaining({ type: 'model', name: 'My GPT' }));
+    expect(summary.disabled.filter(({ type }) => type === 'model')).toEqual([]);
+  });
 });
 
 describe('installPackage — an update of an installed package', () => {

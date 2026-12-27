@@ -170,7 +170,7 @@ async function photographs(a, b) {
       return page;
     };
     const onB = await open(b);
-    await onB.getByRole('link', { name: new RegExp(`^${NAMES.renamed}`) }).click({ timeout: WAIT });
+    await onB.getByRole('link', { name: new RegExp(`^${NAMES.renamed} `) }).click({ timeout: WAIT });
     const details = onB.getByRole('region', { name: NAMES.renamed, exact: true });
     await details.getByRole('button', { name: 'About this machine' }).click({ timeout: WAIT });
     const mark = details.getByText('Introduced by', { exact: true }).locator('xpath=following-sibling::*[1]');
