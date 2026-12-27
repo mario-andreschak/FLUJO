@@ -2,6 +2,7 @@ import { openPersonaWork } from '@/backend/execution/flow/openPersonaWork';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { putInTrash, type TrashEntry } from '@/backend/services/trash';
 import { EnduringAgentIdSchema, type Persona } from '@/shared/types/enduringAgent';
+import { agentsWithMemoryOf } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 
@@ -42,7 +43,7 @@ export async function movePersonaToTrash(personaId: string): Promise<TrashEntry>
     if (!persona) throw new PersonaDeletionNotFoundError(personaId);
     await quiescePersonaForDeletionWithinRuntimeLock(personaId, lock);
     const keptOff = persona.lifecycleState === 'disabled' || persona.lifecycleState === 'sleeping';
-    const automations = (await scheduler.listConfigs()).filter(({ personaId: id, enabled }) => id === personaId && enabled).length;
+    const automations = (await scheduler.listConfigs()).filter((execution) => execution.enabled && agentsWithMemoryOf(execution).includes(personaId)).length;
     const entry = await putInTrash<Persona>({
       kind: 'persona',
       itemId: personaId,

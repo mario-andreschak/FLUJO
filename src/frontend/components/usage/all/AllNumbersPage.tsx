@@ -27,7 +27,7 @@ import SingleCalls from './SingleCalls';
 import { FILTER_FIELDS, ROWS_OF } from './words';
 
 interface Table {
-  rows: 'people' | 'flows' | 'personas' | 'plannedExecutions' | 'models' | 'providers' | 'credentials' | 'nodes' | 'tools' | 'subflows' | 'apps' | 'machines';
+  rows: 'people' | 'flows' | 'plannedExecutions' | 'models' | 'providers' | 'credentials' | 'nodes' | 'tools' | 'subflows' | 'apps' | 'machines';
   field: StatisticsArrayFilterKey;
   columns: NumbersColumnName[];
 }
@@ -39,7 +39,7 @@ const USES: NumbersColumnName[] = ['uses', 'usesWorked', 'usesFailed', 'useTime'
 const VIEWS = {
   overview: [],
   models: [{ rows: 'models', field: 'modelIds', columns: REQUESTS }],
-  flows: [{ rows: 'flows', field: 'flowIds', columns: RUNS }, { rows: 'personas', field: 'personaIds', columns: RUNS }],
+  flows: [{ rows: 'flows', field: 'flowIds', columns: RUNS }],
   automations: [{ rows: 'plannedExecutions', field: 'plannedExecutionIds', columns: ['runs', 'worked', 'failed', 'skipped', 'tokens', 'cost', 'runTime'] }],
   people: [{ rows: 'people', field: 'personIds', columns: RUNS }],
   apps: [{ rows: 'apps', field: 'appIds', columns: USES }, { rows: 'tools', field: 'toolIds', columns: USES }],

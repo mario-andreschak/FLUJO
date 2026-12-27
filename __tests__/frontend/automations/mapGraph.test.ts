@@ -1,6 +1,7 @@
 import type { Edge, Node } from '@xyflow/react';
 import {
   buildStepsMap,
+  withHeights,
   buildSimpleMap,
   type MapPackageData,
   type MapAgentData,
@@ -194,6 +195,15 @@ describe('simple Automation Playground graph', () => {
     }
   });
 
+  test('puts the lines at the edges a card really has', () => {
+    const planned = buildSimpleMap(automationMap([entry('one'), entry('two')]), undefined);
+    const { nodes } = withHeights(planned, new Map([['simple-flow:one', 300]]));
+    const card = (id: string) => nodes.find(node => node.id === id)!;
+    expect(card('simple-flow:one').handles).toContainEqual(expect.objectContaining({ id: 'relation-out-bottom', y: 300 }));
+    expect(card('simple-flow:one').handles).toContainEqual(expect.objectContaining({ id: 'relation-in-left', y: 150 }));
+    expect(card('simple-flow:two')).toBe(planned.nodes.find(node => node.id === 'simple-flow:two'));
+  });
+
   test('groups workspace, single-package, and multi-package Flows into stable non-overlapping grids', () => {
     const data = automationMap([
       entry('workspace'),
@@ -226,7 +236,7 @@ describe('simple Automation Playground graph', () => {
       left: node.position.x,
       top: node.position.y,
       right: node.position.x + Number(node.style?.width ?? node.width ?? 0),
-      bottom: node.position.y + Number(node.style?.height ?? node.height ?? 0),
+      bottom: node.position.y + Number(node.style?.height ?? node.initialHeight),
     });
     const [firstRect, secondRect] = alphaFlows.map(rectOf);
     const overlaps = firstRect.left < secondRect.right

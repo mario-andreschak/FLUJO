@@ -52,7 +52,7 @@ export function useAutomationNames(entries: readonly PlannedExecutionListEntry[]
   const { value: ais } = aiList;
   const { value: withMemory } = memoryList;
   const names = useMemo<PageNames>(() => ({
-    agent: id => nameIn(withMemory, flows?.find(flow => flow.id === id)?.personaOwnership?.personaId) ?? nameIn(flows, id),
+    agent: id => nameIn(withMemory, flows?.find(flow => flow.id === id)?.personaOwnership?.personaId ?? id) ?? nameIn(flows, id),
     automation: id => entries?.find(({ execution }) => execution.id === id)?.execution.name,
     app: name => shownServerName(apps ?? [], name),
     timezone,

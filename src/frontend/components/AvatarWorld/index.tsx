@@ -92,8 +92,8 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
       destinations: Object.entries(PLACE_ROUTES).map(([id, href]) => ({ id, href })) },
     capabilities: { notes: ['The world is a passive projection of Flujo entities. It names only the things that stand near; counts says how many there are of each kind, and tools or the destinations show the others. Setup secrets are excluded. Open a real Flujo panel for precise edits.'] },
   };
-  const work = useAvatarWork({ modelId: snapshot?.workModel?.ready ? snapshot.workModel.modelId : null, context: pageContext });
-  const ready = Boolean(snapshot?.workModel?.ready);
+  const work = useAvatarWork({ modelId: snapshot?.workModel?.modelId ?? null, context: pageContext });
+  const ready = Boolean(snapshot?.workModel);
   const canWork = ready || work.target.kind !== 'guide' || Boolean(work.conversation);
   const selectedTarget = work.target;
   const actor = selectedTarget.kind === 'guide' ? t('world.guideIdentity') : snapshot?.objects.find(object => object.kind === selectedTarget.kind && object.id === selectedTarget.id)?.name || selectedTarget.name;
@@ -203,7 +203,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
     <section className={`${styles.companion} ${exploring ? styles.companionAside : ''}`} style={exploring && place ? { left: `${LANDMARK_POSITIONS[place][0]}%`, '--arrival-y': `${LANDMARK_POSITIONS[place][1] - 22}%` } as CSSProperties : undefined}>
       <div className={styles.presence}><span className={styles.presenceDot} />{t(PHASE_LABELS[phase])}</div>
       <div className={styles.character}><Eyes phase={phase} avatar={avatar} level={voice.audioLevel} small={exploring} /><div className={styles.characterShadow} /></div>
-      {!work.messages.length && <div className={styles.welcome}><h1>{work.target.kind !== 'guide' ? actor : canWork ? t('world.ready') : t('world.hello')}</h1><p aria-live="polite">{voiceMessages.at(-1)?.text || (work.target.kind !== 'guide' ? t('world.identityNote') : snapshot?.workModel && !ready ? t('world.stale') : canWork ? t('world.readyBody') : t('world.guide'))}</p>
+      {!work.messages.length && <div className={styles.welcome}><h1>{work.target.kind !== 'guide' ? actor : canWork ? t('world.ready') : t('world.hello')}</h1><p aria-live="polite">{voiceMessages.at(-1)?.text || (work.target.kind !== 'guide' ? t('world.identityNote') : canWork ? t('world.readyBody') : t('world.guide'))}</p>
         {!canWork && <button className={styles.primary} onClick={() => setSetup(true)}>{t('world.discover')}<span>↗</span></button>}
         {canWork && <button className={styles.textButton} onClick={() => setExploring(true)}>{t('world.world')} ↗</button>}
       </div>}

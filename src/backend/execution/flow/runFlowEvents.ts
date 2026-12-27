@@ -1,5 +1,6 @@
 // Tells flow-event triggers that a chat, API or manual run finished.
 import { getFlowRunEventBus, type FlowRunFiredBy } from '@/backend/services/scheduler/flowRunEventBus';
+import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { assertFlowExecutionCurrent } from '@/backend/execution/flow/executionAuthority';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { flowService } from '@/backend/services/flow/index';
@@ -11,6 +12,15 @@ const log = createLogger('backend/execution/flow/runFlowEvents');
 
 /** Cap the output carried on a runFlow-originated FlowRunEvent (issue #116). */
 const MAX_EVENT_OUTPUT_CHARS = 4096;
+
+/**
+ * Whether `flow-event` triggers hear of this run (issue #116). Scheduler-fired runs are announced by
+ * SchedulerService.fire() instead (de-dup), and subflow stages (runDepth > 0) must NOT emit or a composed flow
+ * sprays one event per stage.
+ */
+export const isAnnounced = ({ source, runDepth = 0 }: SharedState): boolean => (
+  !getHarnessExecution() && source !== 'schedule' && source !== 'trigger' && source !== 'meeting' && runDepth === 0
+);
 
 /**
  * Announce a terminal run on the process-global FlowRunEvent bus (issue #116)
@@ -52,6 +62,7 @@ export async function publishRunFlowEvent(
     getFlowRunEventBus().publish({
       flowId,
       flowName,
+      personaId: state.personaAttribution?.personaId,
       executionId: state.plannedExecutionId,
       runId: state.conversationId || '',
       conversationId: state.conversationId || '',

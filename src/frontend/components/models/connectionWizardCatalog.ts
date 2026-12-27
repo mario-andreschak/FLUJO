@@ -274,7 +274,7 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
         {
           name: input.ollamaModel?.trim() || 'llama3.2:3b',
           displayName: `Local ${input.ollamaModel?.trim() || 'Llama 3.2'}`,
-          description: 'Runs privately on this machine through Ollama.',
+          description: 'Connected through Ollama.',
           provider: 'ollama',
           adapter: 'openai',
           baseUrl: `${(input.ollamaUrl || 'http://localhost:11434').replace(/\/+$/, '')}/v1`,

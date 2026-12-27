@@ -1,5 +1,7 @@
 import { ollamaAddresses } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
+import type { LocalAiCapability } from '@/shared/types/model/localAis';
+import { passedOnTo } from '@/shared/types/model/passedOn';
 import { createNdjsonParser } from '@/shared/utils/ndjson';
 
 const log = createLogger('backend/services/ollama');
@@ -15,6 +17,8 @@ const log = createLogger('backend/services/ollama');
 /** A model already present on the Ollama server (subset of the /api/tags shape). */
 export interface OllamaTag {
   name: string;
+  /** Set on a model this Ollama does not run itself: the address that answers instead. */
+  remote_host?: string;
   size?: number;
 }
 
@@ -65,36 +69,47 @@ export async function listTags(url: string): Promise<OllamaTag[]> {
 /** What FLUJO needs at least, so that an agent keeps its instructions, its apps and the chat in mind. */
 export const WHOLE_CONTEXT = 200_000;
 
-/** How many tokens this installed model can hold at most, as Ollama says it. */
-async function longestContextOf(url: string, model: string): Promise<number> {
+/** Where Ollama passes the questions to this model on to. Nothing for one that runs where that Ollama runs. */
+export const hostBehind = ({ name, remote_host: address }: OllamaTag): string | undefined =>
+  passedOnTo({ name, passedOnTo: address && (URL.canParse(address) ? new URL(address).hostname : address) });
+
+/** What Ollama says about one of its models, and how many tokens it can hold at most. */
+async function describe(url: string, model: string): Promise<{ longest: number; passedOnTo?: string }> {
   const res = await fetch(`${url}/api/show`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model }),
   });
   if (!res.ok) throw new Error(`Ollama could not describe "${model}" (HTTP ${res.status})`);
-  const { model_info: info = {} } = (await res.json()) as { model_info?: Record<string, unknown> };
-  const length = Object.entries(info).find(([key]) => key.endsWith('.context_length'))?.[1];
-  return typeof length === 'number' ? length : 0;
+  const { model_info, remote_host } = (await res.json()) as { model_info?: Record<string, unknown>; remote_host?: string };
+  const length = Object.entries(model_info ?? {}).find(([key]) => key.endsWith('.context_length'))?.[1];
+  return { longest: typeof length === 'number' ? length : 0, passedOnTo: hostBehind({ name: model, remote_host }) };
 }
 
 const WHOLE_CONTEXT_COPY = '-flujo';
 
-/** The installed models that can hold the whole context. */
-export async function listWholeContextModels(url: string): Promise<string[]> {
-  const names = (await listTags(url)).map(({ name }) => name).filter(name => !name.endsWith(WHOLE_CONTEXT_COPY));
-  const lengths = await Promise.all(names.map(name => longestContextOf(url, name).catch(() => 0)));
-  return names.filter((_, index) => lengths[index] >= WHOLE_CONTEXT);
+/** What this Ollama has: the models that run there, those of them that can hold the whole context, and what it only passes questions on to. */
+export async function listAis(url: string): Promise<Pick<LocalAiCapability, 'installedModels' | 'wholeContext' | 'passedOn'>> {
+  const tags = (await listTags(url)).map(tag => ({ name: tag.name, host: hostBehind(tag) }));
+  const originals = tags.filter(({ name }) => !name.endsWith(WHOLE_CONTEXT_COPY));
+  const lengths = await Promise.all(originals.map(({ name }) => describe(url, name).then(({ longest }) => longest, () => 0)));
+  const able = originals.filter((_, index) => lengths[index] >= WHOLE_CONTEXT);
+  return {
+    installedModels: tags.flatMap(({ name, host }) => host ? [] : [name]),
+    wholeContext: able.flatMap(({ name, host }) => host ? [] : [name]),
+    passedOn: able.flatMap(({ name, host }) => host ? [{ name, host }] : []),
+  };
 }
 
 /**
  * Ollama starts a model with a few thousand tokens whatever it can hold, and a chat request cannot change that. So the
- * model gets a second name with the whole context as its setting. It shares its files with the first one.
+ * model gets a second name with the whole context as its setting. It shares its files with the first one. A model that
+ * answers somewhere else has its whole context there.
  */
-export async function withWholeContext(url: string, model: string): Promise<string> {
-  if (await longestContextOf(url, model) < WHOLE_CONTEXT) {
-    throw new Error(`"${model}" cannot hold ${WHOLE_CONTEXT} tokens`);
-  }
+export async function withWholeContext(url: string, model: string): Promise<{ model: string; contextWindow: number; passedOnTo?: string }> {
+  const { longest, passedOnTo: host } = await describe(url, model);
+  if (longest < WHOLE_CONTEXT) throw new Error(`"${model}" cannot hold ${WHOLE_CONTEXT} tokens`);
+  if (host) return { model, contextWindow: longest, passedOnTo: host };
   const name = `${model}${model.includes(':') ? '' : ':latest'}${WHOLE_CONTEXT_COPY}`;
   const res = await fetch(`${url}/api/create`, {
     method: 'POST',
@@ -103,7 +118,7 @@ export async function withWholeContext(url: string, model: string): Promise<stri
   });
   if (!res.ok) throw new Error(`Ollama could not prepare "${model}" (HTTP ${res.status})`);
   await res.text();
-  return name;
+  return { model: name, contextWindow: WHOLE_CONTEXT };
 }
 
 /**

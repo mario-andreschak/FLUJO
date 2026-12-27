@@ -8,6 +8,7 @@ import { getModelService } from '@/frontend/services/model';
 import { reach } from '@/frontend/services/reach';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { installChangeStream } from '../../helpers/changeStream';
+import { entry } from '../automations/automations';
 import { model, renderPage, rowNames, rows, startAfresh } from './aiModelsPage';
 import { recentlyDeleted } from '../../helpers/missingThings';
 
@@ -82,6 +83,12 @@ it('opens the AI an old address names, and says so when it is gone', async () =>
   renderPage(three(), { address: '/models?edit=gone' });
   expect(await screen.findByRole('heading', { level: 2, name: 'This AI does not exist any more.' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Bring it back' })).not.toBeInTheDocument();
+});
+
+it('leads to the automations that ask an AI without an agent', async () => {
+  renderPage(three(), { address: '/models?edit=GPT', automations: [entry('news', { name: 'Daily news', modelId: 'GPT', flowId: '' })] });
+  expect(await screen.findByRole('link', { name: 'Daily news' })).toHaveAttribute('href', '/automation/triggers?automation=news');
+  expect(screen.getByText('Used in 1 place')).toBeInTheDocument();
 });
 
 it('saves a new name by itself, also one that another AI has', async () => {

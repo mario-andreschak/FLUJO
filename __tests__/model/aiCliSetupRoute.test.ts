@@ -31,6 +31,20 @@ describe('AI CLI setup route', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ platform: process.platform, oneClickInstall: process.platform === 'win32' });
   });
+  it('names the other computer where Ollama should be at once, without asking it', async () => {
+    const { FLUJO_OLLAMA_URL: before } = process.env;
+    const asked = jest.spyOn(global, 'fetch');
+    const at = async (address: string) => {
+      process.env.FLUJO_OLLAMA_URL = address;
+      return (await (await GET(new Request('http://localhost:4200/api/setup/ai-cli') as unknown as NextRequest)).json()).ollamaElsewhere;
+    };
+    expect(await at('http://192.168.1.20:11434/')).toBe('http://192.168.1.20:11434');
+    expect(await at('http://127.0.0.1:11434')).toBeUndefined();
+    expect(asked).not.toHaveBeenCalled();
+    asked.mockRestore();
+    if (before === undefined) delete process.env.FLUJO_OLLAMA_URL;
+    else process.env.FLUJO_OLLAMA_URL = before;
+  });
   it('builds a non-shell WinGet invocation from an allow-listed package', () => {
     expect(AI_CLI_PACKAGES.codex.id).toBe('OpenAI.Codex');
     expect(buildWingetArgs('claude')).toEqual([

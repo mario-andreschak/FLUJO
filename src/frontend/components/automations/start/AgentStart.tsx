@@ -2,10 +2,12 @@
 
 import { useMemo } from 'react';
 import { Autocomplete, Checkbox, FormControlLabel, FormGroup, FormLabel, MenuItem, Stack, Typography } from '@mui/material';
+import isEqual from 'lodash/isEqual';
 import { Field, Fold, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import type { Flow } from '@/frontend/types/flow/flow';
+import type { Persona } from '@/shared/types/enduringAgent';
 import type { AgentToChoose } from '@/shared/utils/agentsToChoose';
 import type { FlowEventTriggerConfig } from '@/shared/types/plannedExecution';
 import { distinctFlowNames } from '@/utils/shared/distinctNames';
@@ -15,12 +17,15 @@ import { useOtherAutomations } from './useOtherAutomations';
 
 type Watched = 'flowId' | 'executionId' | 'topic';
 
+interface Choice { id: string; name: string; source: FlowEventTriggerConfig['source']; group?: string }
+
 const ENDS = ['completed', 'error'] as const;
 const CHAIN_LIMIT = 100;
 
 const EMPTY: Record<Watched, FlowEventTriggerConfig['source']> = { flowId: { flowId: '' }, executionId: { executionId: '' }, topic: { topic: '' } };
 
 const NO_FLOWS: readonly AgentToChoose<Flow>[] = [];
+const NOBODY: readonly Persona[] = [];
 
 const watchedOf = ({ source }: FlowEventTriggerConfig): Watched =>
   source.topic !== undefined ? 'topic' : source.executionId !== undefined ? 'executionId' : 'flowId';
@@ -30,6 +35,7 @@ interface AgentStartProps {
   onChange: (config: FlowEventTriggerConfig) => void;
   /** Missing until they are read. */
   flows?: readonly AgentToChoose<Flow>[];
+  withMemory?: readonly Persona[];
   /** The automation being changed: it cannot wait for itself. */
   currentExecutionId?: string;
 }
@@ -71,19 +77,17 @@ function SignalField({ topic, flows, others, onPick }: {
 }
 
 /** Which other agent, automation or signal to wait for. */
-export default function AgentStart({ config, onChange, flows = NO_FLOWS, currentExecutionId }: AgentStartProps) {
+export default function AgentStart({ config, onChange, flows = NO_FLOWS, withMemory = NOBODY, currentExecutionId }: AgentStartProps) {
   const { t } = useI18n();
   const { others, isLoading, isFailed, readAgain } = useOtherAutomations(currentExecutionId);
   const watched = watchedOf(config);
   const { source, on = [] } = config;
-  const agents = useMemo(() => {
-    const names = distinctFlowNames(flows.filter(({ id }) => id));
-    return [...names].map(([id, name]) => ({ id, name }));
-  }, [flows]);
-  const choices = watched === 'executionId' ? others.map(({ execution: { id, name } }) => ({ id, name })) : agents;
-  const chosen = watched === 'executionId'
-    ? choices.find(({ id }) => id === source.executionId)
-    : choices.find(({ id }) => id === source.flowId) ?? agents.find(({ name }) => name === source.flowName);
+  const agents = useMemo<Choice[]>(() => [
+    ...[...distinctFlowNames(flows.filter(({ id }) => id))].map(([id, name]) => ({ id, name, source: { flowId: id }, group: t('automations.form.agents') })),
+    ...withMemory.map(({ id, name }) => ({ id, name, source: { personaId: id }, group: t('automations.form.withMemory') })),
+  ], [flows, withMemory, t]);
+  const choices: Choice[] = watched === 'executionId' ? others.map(({ execution: { id, name } }) => ({ id, name, source: { executionId: id } })) : agents;
+  const chosen = choices.find(choice => isEqual(choice.source, source)) ?? agents.find(({ name }) => name === source.flowName);
 
   return (
     <Stack useFlexGap spacing={1.5}>
@@ -102,11 +106,12 @@ export default function AgentStart({ config, onChange, flows = NO_FLOWS, current
             loadingText={t('common.loading')}
             noOptionsText={t(watched === 'executionId' && isFailed ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
             options={choices}
+            groupBy={watched === 'flowId' && withMemory.length > 0 ? ({ group = '' }) => group : undefined}
             value={chosen ?? null}
             getOptionKey={({ id }) => id}
             getOptionLabel={({ name }) => name}
             isOptionEqualToValue={(option, value) => option.id === value.id}
-            onChange={(_event, picked) => onChange({ ...config, source: { [watched]: picked?.id ?? '' } })}
+            onChange={(_event, picked) => onChange({ ...config, source: picked?.source ?? EMPTY[watched] })}
             renderInput={params => <Field {...params} label={t(watched === 'executionId' ? 'automations.start.otherAutomation' : 'automations.start.otherAgent')} />}
           />
           {watched === 'executionId' && isFailed && <NotRead onAgain={readAgain}>{t('automations.page.notRead')}</NotRead>}

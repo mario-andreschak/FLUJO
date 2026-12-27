@@ -55,6 +55,7 @@ export default function AutomationList({ sections, at, names, openId, chosen, hr
             execution={execution}
             sentence={sentenceOf(execution)}
             shown={automationState(line.entry, at, i18n, names)}
+            missing={line.entry.missing}
             href={hrefOf(execution.id)}
             isOpen={execution.id === openId}
             isChosen={chosen?.has(execution.id)}

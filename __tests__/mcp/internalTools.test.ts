@@ -356,11 +356,11 @@ describe('list_flows', () => {
     expect(payload[0]).not.toHaveProperty('description');
   });
 
-  it('says which ones are only a part of an agent with memory', async () => {
-    jest.mocked(listPersonas).mockResolvedValueOnce([{ id: 'mia', name: 'Mia' }] as never);
+  it('names an agent with memory once, without its inner parts', async () => {
+    jest.mocked(listPersonas).mockResolvedValueOnce([{ id: 'mia', name: 'Mia', mission: 'Reads the mail.' }] as never);
     flows.loadFlows.mockResolvedValue([{ id: 'flow-1', name: 'Alpha', nodes: [] }, { id: 'mia-core', name: 'Mia_Core', nodes: [], personaOwnership: { personaId: 'mia', kind: 'core' } }]);
-    const listed = JSON.parse(text(await internalCallTool(makeService(), 'list_flows', {})));
-    expect(listed).toEqual([{ id: 'flow-1', name: 'Alpha', nodeCount: 0 }, { id: 'mia-core', name: 'Mia_Core', innerPartOf: 'Mia', nodeCount: 0 }]);
+    const listed = JSON.parse(text(await internalCallTool(makeService(), 'list_flows', {}, 'host', undefined, undefined, true)));
+    expect(listed).toEqual([{ id: 'flow-1', name: 'Alpha', nodeCount: 0 }, { id: 'mia', name: 'Mia', hasMemory: true, description: 'Reads the mail.' }]);
   });
 
   it('returns an empty array when there are no flows', async () => {

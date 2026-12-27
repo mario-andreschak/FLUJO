@@ -903,8 +903,9 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
               height,
               minHeight: height === undefined ? editorMinHeight : height,
               maxHeight: height === undefined ? editorMaxHeight : height,
-              overflowY: height !== undefined || editorMaxHeight ? 'auto' : undefined,
-              whiteSpace: multiline ? 'pre-wrap' : 'nowrap',
+              ...(multiline
+                ? { overflowY: height !== undefined || editorMaxHeight ? 'auto' : undefined, whiteSpace: 'pre-wrap' }
+                : { overflow: 'hidden', whiteSpace: 'nowrap' }),
             }}
           />
         </Slate>

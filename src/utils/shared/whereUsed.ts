@@ -1,8 +1,11 @@
 /**
  * Where-used lookups for the Models and Agents pages (#1278): which agents
- * (flows) bind a model, which other AIs it stands in for, and which agents
- * call a flow as a subflow. Pure functions over already-loaded data.
+ * (flows) bind a model, which other AIs it stands in for, which automations ask
+ * it, and which agents call a flow as a subflow. Pure functions over
+ * already-loaded data.
  */
+import { aisOfAutomation, type PlannedExecution } from '@/shared/types/plannedExecution';
+
 export interface WhereUsedRef {
   kind: 'flow' | 'policy' | 'persona' | 'automation';
   /** Empty, like the name, when the one who asks may only know that there is one. */
@@ -34,8 +37,10 @@ function add(map: WhereUsed, key: string, ref: WhereUsedRef): void {
   if (!list.some(existing => existing.kind === ref.kind && existing.id === ref.id)) list.push(ref);
 }
 
-/** Model id -> agents that bind it on a node, and fallback policies that list it. An inner part of an agent with memory counts as that agent. */
-export function modelUsage(flows: readonly FlowLike[], models: readonly ModelLike[] = [], withMemory: readonly { id: string; name: string }[] = []): WhereUsed {
+/** Model id -> agents that bind it on a node, fallback policies that list it and automations that ask it. An inner part of an agent with memory counts as that agent. */
+export function modelUsage(
+  flows: readonly FlowLike[], models: readonly ModelLike[] = [], withMemory: readonly { id: string; name: string }[] = [], automations: readonly PlannedExecution[] = [],
+): WhereUsed {
   const namesWithMemory = new Map(withMemory.map(({ id, name }) => [id, name]));
   const usage: WhereUsed = {};
   for (const flow of flows) {
@@ -51,6 +56,9 @@ export function modelUsage(flows: readonly FlowLike[], models: readonly ModelLik
     for (const member of [...(model.fallbackPolicy?.modelIds ?? []), ...(model.standInId ? [model.standInId] : [])]) {
       add(usage, member, { kind: 'policy', id: model.id, name: model.displayName || model.name || model.id });
     }
+  }
+  for (const automation of automations) {
+    for (const ai of aisOfAutomation(automation)) add(usage, ai, { kind: 'automation', id: automation.id, name: automation.name });
   }
   for (const list of Object.values(usage)) list.sort(byName);
   return usage;

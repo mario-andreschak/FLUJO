@@ -1,3 +1,4 @@
+import sortBy from 'lodash/sortBy';
 import type { Flow, FlowNode } from '@/shared/types/flow/flow';
 import type {
   PlannedExecution,
@@ -219,6 +220,7 @@ function publicTriggerOf(trigger: TriggerConfig): AutomationMapTrigger {
         source: {
           ...(trigger.source.flowId ? { flowId: trigger.source.flowId } : {}),
           ...(trigger.source.flowName ? { flowName: trigger.source.flowName } : {}),
+          ...(trigger.source.personaId ? { personaId: trigger.source.personaId } : {}),
           ...(trigger.source.executionId ? { executionId: trigger.source.executionId } : {}),
           ...(trigger.source.topic ? { topic: trigger.source.topic } : {}),
         },
@@ -422,6 +424,11 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
   // root-driven Wave edges with structural Flow -> listener relations. This is
   // what lets the Playground show a signal/completion link even when the
   // producer only exists as a Flow definition.
+  /** The parts of an agent with memory, first the one that stands for it on the map. */
+  const partsOf = (personaId: string): string[] => sortBy(
+    definitions.filter(({ personaOwnership }) => personaOwnership?.personaId === personaId),
+    ({ id }) => !executions.some(({ flowId }) => flowId === id), ({ personaOwnership }) => personaOwnership?.kind !== 'core',
+  ).map(({ id }) => id);
   const linkKey = (consumerExecutionId: string, flowId: string, nodeId = '') => `${consumerExecutionId}\0${flowId}\0${nodeId}`;
   const linked = new Set(relations.flatMap((relation) => {
     if (relation.kind === 'subflow') return [];
@@ -466,6 +473,8 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
 
     const producerFlows = source.executionId
       ? [executionById.get(source.executionId)?.flowId].filter((id): id is string => Boolean(id))
+      : source.personaId
+        ? partsOf(source.personaId).slice(0, 1)
       : source.flowId
         ? (flowsById.has(source.flowId) ? [source.flowId] : [])
         : source.flowName

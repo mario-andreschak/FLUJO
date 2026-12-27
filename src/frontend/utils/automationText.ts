@@ -123,7 +123,7 @@ function websiteOf(url: string): string | undefined {
 
 function otherAgentText({ source, on = [] }: FlowEventTriggerConfig, { t }: Pick<Words, 't'>, names: AutomationNames): string {
   if (source.topic !== undefined) return t('automations.when.signal', { topic: source.topic });
-  const agent = (source.executionId ? names.automation(source.executionId) : source.flowName ?? names.agent(source.flowId ?? ''))
+  const agent = (source.executionId ? names.automation(source.executionId) : source.flowName ?? names.agent(source.personaId ?? source.flowId ?? ''))
     ?? t('automations.when.someAgent');
   const ends = on.length === 1 ? { completed: 'done', error: 'failed' }[on[0]] as 'done' | 'failed' : 'ended';
   return t(`automations.when.${ends}`, { agent });

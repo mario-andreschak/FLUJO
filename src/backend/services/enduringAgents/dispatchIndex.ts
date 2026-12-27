@@ -49,6 +49,20 @@ export async function dispatchesWhere(
   };
 }
 
+/** The chats where a Persona still works or which it still has to read for its notes, and for each chat those in which it made its notes from it. */
+export async function readingOfPersona(personaId: string): Promise<{ needed: Set<string>; notesFrom: Map<string, string[]> }> {
+  const all = [...(await dispatchFacts.checked()).values()].filter((facts) => facts.personaId === personaId);
+  const chatsOfWork = new Map(all.filter(({ maintains }) => maintains === undefined).map(({ activityId, chats }) => [activityId, chats]));
+  const needed = new Set<string>();
+  const notesFrom = new Map<string, string[]>();
+  for (const { state, chats, maintains } of all) {
+    const read = (maintains !== undefined && chatsOfWork.get(maintains)) || [];
+    if (state !== 'settled') [...chats, ...read].forEach((chat) => needed.add(chat));
+    for (const chat of read) notesFrom.set(chat, [...notesFrom.get(chat) ?? [], ...chats]);
+  }
+  return { needed, notesFrom };
+}
+
 const lastCompletion = (all: readonly DispatchFacts[]) => all.reduce((last, { completedAt = -1 }) => Math.max(last, completedAt), -1);
 
 /**
