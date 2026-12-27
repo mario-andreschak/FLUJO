@@ -38,15 +38,21 @@ async function realPlace(candidate: string): Promise<string> {
   }
 }
 
+const placeOrNone = (candidate: string) => path.isAbsolute(candidate) ? realPlace(candidate).catch(() => undefined) : undefined;
+
+/** Those of these paths that lie in one of the folders, also behind links. */
+export async function whichAreInFolders(candidates: readonly string[], folders: readonly string[]): Promise<ReadonlySet<string>> {
+  const real = (await Promise.all(folders.map(placeOrNone))).filter(folder => folder !== undefined);
+  const places = await Promise.all(candidates.map(placeOrNone));
+  return new Set(candidates.filter((_, index) => {
+    const place = places[index];
+    return place !== undefined && real.some(folder => isInside(folder, place));
+  }));
+}
+
 /** Whether a path lies in one of the folders, also behind links. */
 export async function isInFolders(candidate: string, folders: readonly string[]): Promise<boolean> {
-  if (!path.isAbsolute(candidate)) return false;
-  try {
-    const [place, ...real] = await Promise.all([candidate, ...folders].map(realPlace));
-    return real.some(folder => isInside(folder, place));
-  } catch {
-    return false;
-  }
+  return (await whichAreInFolders([candidate], folders)).has(candidate);
 }
 
 /** Whether the person this work is for may look at a folder of the computer: with the right at all of them, else at the workspace's own. */

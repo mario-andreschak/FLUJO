@@ -91,7 +91,9 @@ async function withRestoreContext<T>(conversationId: string, messageId: string, 
 }
 
 async function buildPlan(conversationId: string, context: RestoreContext): Promise<RestorePlan> {
-  const { files, isElsewhere } = await changedFiles({ chat: conversationId, since: context.since });
+  const changes = await changedFiles({ chat: conversationId, since: context.since });
+  const files = changes.files.filter(({ isOutOfReach }) => !isOutOfReach);
+  const isElsewhere = changes.isElsewhere || files.length < changes.files.length;
   const chatHeadMessageIds = context.messages.slice(0, context.selectedIndex).map(message => message.id);
   const chatTailMessageIds = context.messages.slice(context.selectedIndex).map(message => message.id);
   const previewId = crypto

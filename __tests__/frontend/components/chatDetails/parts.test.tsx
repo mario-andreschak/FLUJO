@@ -489,6 +489,24 @@ describe('Files', () => {
     expect(asked).toEqual([{ paths: [price.path] }, { calls: [9] }]);
   });
 
+  it('names a file outside the project, and says why somebody without the right cannot look at it', async () => {
+    const theirs = changedFile('/home/ana/letter.txt', { isOutOfReach: true, canComeBack: false, isThere: false });
+    const askedFor: string[] = [];
+    await openedAt('files', ({ reads }) => {
+      reads.give('resources', { resources: [] });
+      reads.give('files', (_sent: unknown, asks: URLSearchParams) => {
+        if (asks.has('path')) askedFor.push(asks.get('path')!);
+        return changesOf([theirs]);
+      });
+    });
+    await press(/letter\.txt/);
+    expect(await screen.findByText(/^This file lies outside the project\. Only somebody who may use the computer/)).toBeVisible();
+    expect(screen.queryByText('FLUJO does not keep how it was before.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open' })).toBeNull();
+    expect(askedFor).toEqual([]);
+  });
+
   it('says when the person had changed the file since, and where the earlier one lies', async () => {
     const mine = { ...price, isChangedSince: true };
     await openedAt('files', ({ reads }) => {

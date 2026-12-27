@@ -160,6 +160,10 @@ the work is for. What that means depends on the app:
 | flujo | Works, with what the person may do in FLUJO |
 | Programs an admin or somebody with host access added | The whole team can use them. Their page says so |
 
+The files a chat changed follow the filesystem app: without host access their
+differences, "Undo" and "Go back to here" are there for files in the project of
+the chat and in the workspace. A file elsewhere is only named.
+
 An admin can open bash, the browser or the filesystem for everybody in one
 workspace: open the app and switch on "Let everybody here use it". Everybody
 there can then read all files on that computer. Switching it off counts from the

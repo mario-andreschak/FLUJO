@@ -24,8 +24,9 @@ interface FileOfChat {
 }
 
 /** What of a file a person wants to know before they take changes back. */
-function Notes({ of: { canComeBack, isChangedSince, isUnsure } }: { of: FileChange }) {
+function Notes({ of: { canComeBack, isChangedSince, isUnsure, isOutOfReach } }: { of: FileChange }) {
   const { t } = useI18n();
+  if (isOutOfReach) return <Quiet>{t('files.outOfReach')}</Quiet>;
   return (
     <>
       {isChangedSince && <Quiet>{t('files.changedSince')}</Quiet>}
@@ -42,7 +43,7 @@ export default function FileChanges({ chatId, id }: ItemProps) {
     const { files, asBefore } = await chatService.getChangedFiles(chatId);
     const isIt = ({ path, shown }: Pick<FileChange, 'path' | 'shown'>) => path === id || shown === id;
     const file = files.find(isIt);
-    return { file, asBefore: asBefore.find(isIt), steps: file ? await chatService.getStepsOfFile(chatId, file.path) : [] };
+    return { file, asBefore: asBefore.find(isIt), steps: file && !file.isOutOfReach ? await chatService.getStepsOfFile(chatId, file.path) : [] };
   }, [chatId, id]);
   const copy = useServerCopy(read, useChangesOf(chatId, 'files'));
   const { isBusy, problem, start } = useDoing();

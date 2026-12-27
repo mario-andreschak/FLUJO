@@ -73,6 +73,16 @@ async function appUse(config: MCPServerConfig, chatFolders: () => Promise<ToolCa
   return folders.length > 0 ? { kind: 'own-files', folders } : { kind: 'refused' };
 }
 
+/**
+ * The only folders whose files the person this work is for may read and change without an app, or nothing for somebody
+ * who may go everywhere. What FLUJO shows of files follows the file app: the workspace's own and the project at hand.
+ */
+export async function onlyFoldersFor(project: string | undefined): Promise<string[] | undefined> {
+  const fileApp = SHIPPED_MCP_SERVERS.find(({ reaches }) => reaches === 'chosen-folders')!;
+  if (await mayStartHostProgram() || (await appForEverybody(fileApp.packageId))?.openedBy) return undefined;
+  return [...(project ? [project] : []), ...await ownFolders()];
+}
+
 export interface AppLease extends AcquireResult {
   /** The answer in place of the app's own, for somebody who may not use it. */
   refusal?: MCPServiceResponse & { error: string };
