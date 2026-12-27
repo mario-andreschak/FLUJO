@@ -8,14 +8,13 @@ import { visuallyHidden } from '@mui/utils';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { goesOnWorking, isAppleDevice, isUndoKey } from '@/frontend/utils/keyboard';
-import CutText from './CutText';
 import QuietButton from './QuietButton';
 import { useToastPlace } from './toastPlace';
 import { useOffers, useUndoPile, type UndoOffer, type UndoToastProps } from './undoPile';
 
 const UNDO_TIME_MS = 10_000;
 
-function Toast({ offer: { id, name, message, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
+function Toast({ offer: { id, message, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
   const { t } = useI18n();
   const toast = useRef<HTMLDivElement>(null);
   const cameFrom = useRef<Element>(null);
@@ -75,10 +74,7 @@ function Toast({ offer: { id, name, message, onDismiss, endsByItself }, onUndo }
         boxShadow: 'var(--overlay-shadow)',
       }}
     >
-      <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
-        {name && <CutText lines={2} sx={{ fontWeight: 'fontWeightMedium' }}>{name}</CutText>}
-        <Typography component="div">{message}</Typography>
-      </Box>
+      <Typography component="div" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>{message}</Typography>
       <QuietButton onClick={() => goBackAnd(onUndo)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
       <Typography component="kbd" variant="body2" color="textSecondary" sx={{ flexShrink: 0, fontFamily: 'inherit', '@media (pointer: coarse)': { display: 'none' } }}>
         {isAppleDevice() ? '⌘Z' : t('ui.undoKey')}

@@ -514,7 +514,7 @@ describe('disconnecting', () => {
       await details('Travel laptop');
       fireEvent.click(screen.getByRole('button', { name: t('machines.more', { name: 'Travel laptop' }) }));
       fireEvent.click(await screen.findByRole('menuitem', { name: t('fleet.control.unlink') }));
-      expect(await screen.findByText(t('machines.unlinkedNote'))).toBeInTheDocument();
+      expect(await screen.findByText(t('machines.unlinked', { name: 'Travel laptop' }))).toBeInTheDocument();
     };
     await disconnect();
     expect(noRow('Travel laptop')).toBeNull();

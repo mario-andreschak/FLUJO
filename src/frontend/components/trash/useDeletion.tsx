@@ -3,11 +3,11 @@ import type { UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { trashService } from '@/frontend/services/trash';
 import type { DeletedSummary } from '@/shared/types/trash';
+import { DeletedMessage } from './TrashActions';
 import { useDeletedNotices } from './useDeletedNotices';
 
 interface Deleted {
   id: string;
-  name?: string;
   message: ReactNode;
   trashIds: string[];
   itemIds: string[];
@@ -59,7 +59,7 @@ export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, stillO
     if (!summaries.length) return;
     setDeleted(all => [...all, {
       id: summaries[0].trashId,
-      ...(items.length === 1 ? { name: nameOf(items[0]), message: messageOf(summaries[0]) } : { message: severalText?.(summaries) }),
+      message: items.length === 1 ? <DeletedMessage name={nameOf(items[0])} message={messageOf(summaries[0])} /> : severalText?.(summaries),
       trashIds: summaries.map(({ trashId }) => trashId),
       itemIds,
       still,
@@ -78,7 +78,6 @@ export function useDeletion<Item>({ idOf, nameOf, deleteOne, severalText, stillO
   };
   const toasts: UndoToastItem[] = deleted.map(item => ({
     id: item.id,
-    name: item.name,
     message: item.still ? <>{item.message} {item.still}</> : item.message,
     onUndo: () => void undo(item),
   }));

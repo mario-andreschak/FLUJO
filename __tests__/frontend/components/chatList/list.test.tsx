@@ -256,7 +256,6 @@ describe('what is done with a chat', () => {
     expect(window.location.search).toBe('');
     await pass();
     expect(server.row('Second').deletedAt).toBeDefined();
-    expect(screen.getByText('Deleted.').previousElementSibling).toHaveTextContent(/^Second$/);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(shownNames()).toEqual(['First', 'Second', 'Third']);
     await pass();

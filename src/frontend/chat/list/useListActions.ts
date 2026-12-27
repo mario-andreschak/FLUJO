@@ -50,8 +50,7 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         if (left !== undefined && window.location.href === address) latest.current.onOpen(left);
       };
       const offer = (deleted: readonly string[]) => ({
-        name: deleted.length === 1 ? names.get(deleted[0]) : undefined,
-        says: ({ tp }: Pick<I18nContextValue, 'tp'>) => tp('chat.list.deleted', deleted.length),
+        says: ({ tp }: Pick<I18nContextValue, 'tp'>) => tp('chat.list.deleted', deleted.length, { name: names.get(deleted[0]) ?? '' }),
         undo() {
           void store.restoreChats(deleted);
           goBack();
@@ -77,12 +76,11 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
       async archive(chosen: readonly string[]) {
         const { rows } = store.getState();
         const ids = chosen.filter(id => rows.get(id)?.archivedAt === undefined);
-        const name = ids.length === 1 ? nameOf(ids[0]) : undefined;
+        const name = ids.length ? nameOf(ids[0]) : '';
         const answer = store.markChats(ids, { archivedAt: Date.now() });
         done(chosen);
         const change = store.offerUndo({
-          name,
-          says: ({ tp }) => tp('chat.list.archived', ids.length),
+          says: ({ tp }) => tp('chat.list.archived', ids.length, { name }),
           undo: () => void store.markChats(ids, { archivedAt: null }),
         });
         if ((await answer).length) change();
@@ -153,7 +151,7 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
           if (!success) say({ says: ({ t }) => t('automations.tell.notSaved'), undo: again });
         };
         const undo = () => void save(run.tell, problem => { if (problem) store.offerUndo(problem); }, undo);
-        const change = store.offerUndo({ name, says: ({ t }) => t(`automations.tell.now.${tell}`), undo });
+        const change = store.offerUndo({ says: ({ t }) => t(`automations.tell.now.${tell}`, { name }), undo });
         done([id]);
         await save(tell, change, () => void this.tell(id, tell));
       },

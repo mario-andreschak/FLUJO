@@ -17,6 +17,7 @@ import { lazyEssential } from '@/frontend/lazy';
 import { fieldOf } from '@/frontend/utils/keyboard';
 import { trashService } from '@/frontend/services/trash';
 import type { AgentRow } from '@/shared/types/agents';
+import { DeletedMessage } from '@/frontend/components/trash/TrashActions';
 import { AgentEditorContext, type AgentEditor } from '../steps/editor';
 import { ownerOf } from '../steps/stepEdits';
 import { AGENT_TABS, type AgentsNavigation, type AgentTab } from '../useAgentsAddress';
@@ -52,7 +53,7 @@ export interface AgentPageProps {
   onDuplicate: (id: string) => void;
   /** With its name as it is now. */
   onDelete: (name: string) => void;
-  offerUndo: (message: string, undo: () => void, name?: string) => void;
+  offerUndo: (message: ReactNode, undo: () => void) => void;
   onFailed: (text: string, reason: string) => void;
   /** Set right after an AI built this agent. */
   built: Built | undefined;
@@ -118,7 +119,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
     change: work.change,
     changeWithUndo: (edit, name, says) => {
       const undo = work.replace(edit);
-      if (undo) offerUndo(says, undo, name);
+      if (undo) offerUndo(<DeletedMessage name={name} message={says} />, undo);
       return undo !== undefined;
     },
     tellFailure: onFailed,

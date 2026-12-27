@@ -12,7 +12,6 @@ import type { AutomationChanges } from './useAutomations';
 
 interface Rested {
   id: string;
-  name?: string;
   message: string;
   still?: ReactNode;
   undo: () => void;
@@ -34,8 +33,7 @@ export function useRest(
     if (!on.length) return;
     const theirs = on.map(({ execution }) => execution.id);
     say({
-      name: on.length === 1 ? on[0].execution.name : undefined,
-      message: tp('automations.page.isOff', on.length),
+      message: tp('automations.page.isOff', on.length, { name: on[0].execution.name }),
       still: stillWorks(on),
       undo: () => void change(theirs, { enabled: true }),
     });
@@ -49,17 +47,15 @@ export function useRest(
     const isSkip = Boolean(start) && until === rightAfter(start!);
     const when = until && dayAndTime(isSkip ? start! : until, serverNow(), i18n);
     say({
-      name,
-      message: when ? t(isSkip ? 'automations.pause.skipped' : 'automations.pause.paused', { when }) : t('automations.pause.goesOn'),
+      message: when ? t(isSkip ? 'automations.pause.skipped' : 'automations.pause.paused', { name, when }) : t('automations.pause.goesOn', { name }),
       still: until && entry && !isSkip ? stillWorks([entry]) : undefined,
       undo: () => void change([id], { pausedUntil }),
     });
     void change([id], { pausedUntil: until ?? null });
   };
 
-  const toasts: UndoToastItem[] = rested.map(({ id, name, message, still, undo }) => ({
+  const toasts: UndoToastItem[] = rested.map(({ id, message, still, undo }) => ({
     id,
-    name,
     message: <>{message} {still}</>,
     onUndo: () => { dismiss(id); undo(); },
   }));

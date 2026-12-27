@@ -17,8 +17,7 @@ export function useTaskActions() {
     const control = (task: Named, action: PersonaWorkItemControlAction) => act(
       () => personasService.controlWorkItem(agentId, task.id, action),
       action === 'stop' ? {
-        name: task.title,
-        message: t('agentPage.task.stoppedNote'),
+        message: t('agentPage.task.stoppedNote', { title: task.title }),
         run: () => personasService.controlWorkItem(agentId, task.id, 'retry'),
       } : undefined,
     );
@@ -31,13 +30,12 @@ export function useTaskActions() {
       openHref: (taskId: string) => hrefTo({ tab: 'tasks', section: taskId }),
       start: (task: Named) => act(() => personasService.assignWorkItem(agentId, task.id, { idempotencyKey: uuidv4() })),
       complete: (task: Named & Pick<PersonaTaskSummary, 'paused'>) => act(() => personasService.updateWorkItem(agentId, task.id, { status: 'completed' }), {
-        name: task.title,
-        message: t('agentPage.task.doneNote'),
+        message: t('agentPage.task.doneNote', { title: task.title }),
         run: () => personasService.updateWorkItem(agentId, task.id, { status: task.paused ? 'blocked' : 'open' }),
       }),
       remove: (task: Named) => act(async () => {
         const entry = await personasService.deleteWorkItem(agentId, task.id);
-        offerUndo({ name: task.title, message: t('trash.deleted'), run: () => bringBack(entry) });
+        offerUndo({ message: t('agentPage.task.deletedNote', { title: task.title }), run: () => bringBack(entry) });
       }),
     };
   }, [act, agentId, bringBack, change, hrefTo, offerUndo, t]);

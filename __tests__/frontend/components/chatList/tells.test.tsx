@@ -22,7 +22,7 @@ it('says of which automation a person hears no more, and does not hide when taki
   fireEvent.click(screen.getByRole('menuitemradio', { name: 'Never' }));
   await pass();
   expect(update).toHaveBeenLastCalledWith('mail', { tell: 'never' });
-  expect(screen.getByText('You no longer hear from it. It keeps running under Automations.')).toBeInTheDocument();
+  expect(screen.getByText('You no longer hear from “Open invoices”. It keeps running under Automations.')).toBeInTheDocument();
 
   update.mockResolvedValue({ success: false });
   await click('Undo');

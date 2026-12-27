@@ -10,7 +10,6 @@ import { agentHref, type AgentPlace } from './agentPlace';
 import type { LoadedAgent } from './useAgent';
 
 export interface UndoOffer {
-  name?: string;
   message: string;
   run: () => Promise<unknown>;
 }
@@ -65,9 +64,8 @@ export function useAgentFeedback(change: LoadedAgent['change']): AgentFeedback {
       return false;
     }
   }, [change, offerUndo]);
-  const undoItems = useMemo(() => offers.map(({ id, name, message, run }) => ({
+  const undoItems = useMemo(() => offers.map(({ id, message, run }) => ({
     id,
-    name,
     message,
     onUndo: () => {
       dismissUndo(id);

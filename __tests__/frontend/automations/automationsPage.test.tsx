@@ -400,7 +400,7 @@ describe('one automation', () => {
       await press('Skip or pause “Morning mail”');
       click(await screen.findByRole('menuitem', { name: /^Skip the next start/ }));
       await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: '2026-12-25T09:00:01.000Z' }));
-      expect(await screen.findByText(/^Leaves out this start: tomorrow/)).toBeInTheDocument();
+      expect(await screen.findByText(/“Morning mail” leaves out this start: tomorrow/)).toBeInTheDocument();
       await press('Undo');
       await waitFor(() => expect(update).toHaveBeenLastCalledWith('mail', { pausedUntil: null }));
     });
@@ -423,7 +423,7 @@ describe('one automation', () => {
     const going = () => mail({}, { now: [{ runId: '1', since: minutesAgo(2), conversationId: 'c1' }, { runId: '2', since: minutesAgo(1), conversationId: 'c2', asks: true }] });
     renderPage([going(), report()], { address: '/automation/triggers?automation=mail' });
     click(await screen.findByRole('switch', { name: 'Switched on' }));
-    expect(await screen.findByText('Switched off. A run still works: Morning mail.')).toBeInTheDocument();
+    expect(await screen.findByText('“Morning mail” is switched off. A run still works: Morning mail.')).toBeInTheDocument();
     stopRun.mockRejectedValueOnce(new Error('offline'));
     await press('Stop it');
     expect(await screen.findByRole('alert')).toHaveTextContent('It could not be stopped and still works. Please try again.');

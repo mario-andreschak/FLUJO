@@ -34,6 +34,16 @@ export interface DeletedNotice {
   message: string;
 }
 
+/** What stands beside "Undo". */
+export function DeletedMessage({ name, message }: Pick<DeletedNotice, 'name' | 'message'>) {
+  return (
+    <>
+      <CutText lines={2} sx={{ fontWeight: 'fontWeightMedium' }}>{name}</CutText>
+      <Typography>{message}</Typography>
+    </>
+  );
+}
+
 /** Says what was deleted and offers Undo for each. Render it all the time, also with nothing to say. */
 export function TrashUndoToast({
   notices,
@@ -69,8 +79,7 @@ export function TrashUndoToast({
       <UndoToast
         items={notices.map(({ trashId, name, message }) => ({
           id: trashId,
-          name,
-          message,
+          message: <DeletedMessage name={name} message={message} />,
           onUndo: (id) => void undo(id),
         }))}
         onDismiss={onClose}
