@@ -2,14 +2,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { forgetLockedFile } from './storage/lockedFiles';
+import { isTooYoungToTell } from './youngFile';
 
 const host = globalThis as typeof globalThis & { __flujoFilesOfAnswer?: AsyncLocalStorage<Set<string>>; __flujoAnswersOfFile?: Map<string, Set<Seen>> };
 const filesOfAnswer = host.__flujoFilesOfAnswer ??= new AsyncLocalStorage<Set<string>>();
 /** The last look at the files of an answer, and the lock it was made under. */
 interface Seen { seen?: { under: unknown; isSame: Promise<boolean> } }
 const answersOfFile = host.__flujoAnswersOfFile ??= new Map<string, Set<Seen>>();
-/** A file that changed this recently may change again without its times telling: they move in steps of up to 16 ms. */
-const TOO_YOUNG_MS = 50;
 
 /** Everything that reads a stored file, or finds that it is not there, says so here before it looks. */
 export function noteFileOfAnswer(file: string): void {
@@ -43,7 +42,7 @@ async function marksOf(files: readonly string[]): Promise<{ marks: string; isYou
     const [seen, folders] = await Promise.all([lookAtAll(files), lookAtAll([...new Set(files.map(file => path.dirname(file)))])]);
     return {
       marks: [...seen.map(markOfFile), ...folders.map(folder => folder ? nameOf(folder) : '-')].join('|'),
-      isYoung: seen.some(file => file && Math.abs(now - Number(file.ctimeNs / BigInt(1_000_000))) <= TOO_YOUNG_MS),
+      isYoung: seen.some(file => file && isTooYoungToTell(file, now)),
     };
   } catch {
     return undefined;
