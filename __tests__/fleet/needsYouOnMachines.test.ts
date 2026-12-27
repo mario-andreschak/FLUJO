@@ -489,15 +489,17 @@ it('tells a machine what was seen here of its chats, also when it was away and a
 
   forgetWhatIsInMemory();
   mockFleetFetch.mockReset().mockImplementation(async () => Response.json({ at: {} }));
+  const before = mockFleetJson.mock.calls.length;
   await list();
-  await waitUntil(() => mockFleetFetch.mock.calls.length === 2, { waitingFor: 'the machine to be told again' });
+  // It is asked for its list only once it knows all of them.
+  await waitUntil(() => mockFleetJson.mock.calls.length > before, { waitingFor: 'the machine to be told again' });
   expect(mockFleetFetch.mock.calls.map(([machine, address, { method, body, background }]) => [machine, address, method, JSON.parse(body), background]).toSorted()).toEqual([
     [machineId(1), '/v1/chat/conversations/marks', 'PATCH', { updates: [{ id: 'chat-9', marks: { seenAt: 50 } }], olderFailures: true }, true],
     [machineId(1), '/v1/chat/conversations/marks?workspace=shop', 'PATCH', { updates: [{ id: 'chat-8', marks: { seenAt: 51 } }], olderFailures: true }, true],
   ].toSorted());
+  await listsAreSaved();
   const asked = mockFleetJson.mock.calls.length;
   forgetWhatIsInMemory();
-  await listsAreSaved();
   await list();
   await waitUntil(() => mockFleetJson.mock.calls.length > asked, { waitingFor: 'the next question' });
   expect(mockFleetFetch).toHaveBeenCalledTimes(2);

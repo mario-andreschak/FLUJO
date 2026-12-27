@@ -1,7 +1,8 @@
 [
   { "do": "goto", "route": "/automation/waves" },
-  { "do": "wait-for", "role": "heading", "name": "Starts on this day" },
+  { "do": "wait-for", "role": "heading", "name": "Today" },
   { "do": "click", "role": "button", "name": "Next day", "exact": true },
+  { "do": "wait-for", "role": "heading", "name": "Starts on this day" },
   { "do": "wait-for", "role": "button", "name": "Morning news", "within": {"role": "main"} },
   { "do": "shot", "out": "automations/day.png" },
   { "do": "aria", "out": "automations/day.yml" },
