@@ -16,14 +16,16 @@ function Part({ part }: { part: StepPart }) {
     case 'text':
       return part.text.trim()
         ? <TextBlock text={part.text} label={part.name ?? t('chat.step.did.answer')} scrolls />
-        : <p className={styles.quiet}>{t('chat.step.did.nothing')}</p>;
+        : <p className={styles.quiet}>{part.code ? t('chat.step.did.nothingButCode', { code: String(part.code) }) : t('chat.step.did.nothing')}</p>;
     case 'lines':
       return part.lines.length > 0 && <FileLines of={part} />;
     case 'fields':
       return (
-        <dl className={styles.fields}>
-          {part.fields.map(({ name, text }) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}
-        </dl>
+        <div className={styles.fields} role="group" aria-label={t(`chat.details.steps.${part.of}`)} tabIndex={0}>
+          <dl>
+            {part.fields.map(({ name, text }, index) => <div key={index}><dt>{name}</dt><dd>{text}</dd></div>)}
+          </dl>
+        </div>
       );
   }
 }

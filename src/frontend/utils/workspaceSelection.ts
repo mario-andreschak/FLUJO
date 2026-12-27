@@ -152,6 +152,18 @@ export function workspacePageUrl(
   return url.toString();
 }
 
+/**
+ * Where somebody lands who changes the workspace: this page there. An open chat stays behind, because its address leads
+ * back to the workspace it lies in.
+ */
+export function pageInOtherWorkspace(
+  workspace: string,
+  href: string = typeof window !== 'undefined' ? window.location.href : 'http://localhost/',
+): string {
+  const { pathname, searchParams } = new URL(href, 'http://localhost');
+  return workspacePageUrl(workspace, searchParams.has('conversation') ? new URL(pathname, href).href : href);
+}
+
 /** The workspace the next page load opens, ignoring the one this tab is frozen on. */
 export function getStoredWorkspacePreference(): string | null {
   if (typeof window === 'undefined') return null;
@@ -336,7 +348,7 @@ export function workspaceStorageNavigationUrl(
     : DEFAULT_WORKSPACE;
   return nextWorkspace === currentWorkspace
     ? null
-    : workspacePageUrl(nextWorkspace, href);
+    : pageInOtherWorkspace(nextWorkspace, href);
 }
 
 /**

@@ -78,6 +78,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
   const { helpers, onReadHelper } = useHelperTalks();
   const { messageId: readAloud, read, stop } = useReadAloud();
   const again = useDoing();
+  const [askedAgain, setAskedAgain] = useState<string>();
   const isFinding = words !== undefined;
 
   useTimeout(() => setCopied(undefined), copied === undefined ? null : SAYS_COPIED, copied);
@@ -129,7 +130,9 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
   ), [store, chatId]);
   const { isBusy: isAskingAgain, run: runAgain } = again;
   const askAgain = useCallback((message: FlujoChatMessage) => {
-    if (!isAskingAgain) void runAgain(waiting => sendAgain(message, waiting), goToBranch);
+    if (isAskingAgain) return;
+    setAskedAgain(message.id);
+    void runAgain(waiting => sendAgain(message, waiting), goToBranch);
   }, [isAskingAgain, runAgain, sendAgain, goToBranch]);
 
   const act = useCallback((action: MessageAction, messageId: string) => {
@@ -205,6 +208,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
           editor={editor}
           readAloud={readAloud}
           copied={copied}
+          askingAgain={isAskingAgain ? askedAgain : undefined}
           helpers={helpers}
           renderSlot={renderSlot}
           renderStep={renderStep}

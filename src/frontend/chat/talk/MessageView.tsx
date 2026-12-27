@@ -146,7 +146,7 @@ function startOf({ cause, nextRun }: AutomationMessage, i18n: Words): string {
 export const MessageView = memo(function MessageView({ message, as, isOpen, own, isHeld, name, isSameAsBefore = false, asked, isUnanswered }: MessageViewProps) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { editor, meeting } = useTalk();
+  const { editor, meeting, askingAgain } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
   const automation = useMemo(() => byAutomation(message), [message]);
   const writer = speakerOf(message, t) ?? (automation ? startOf(automation, i18n) : name);
@@ -212,7 +212,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
           {isMine && <Versions messageId={message.id} />}
           {isMine && isUnanswered && <Versions messageId={message.id} areAnswers />}
           {asked && <Versions messageId={asked} areAnswers />}
-          {(isActive || menuAt) && (
+          {(isActive || menuAt || (asked && askingAgain === asked)) && (
             <>
               <MessageActions message={message} isMine={isMine} asked={asked} menuAt={menuAt} onMenu={setMenuAt} />
               <time className={styles.time} dateTime={new Date(message.timestamp).toISOString()} title={when}>{time}</time>

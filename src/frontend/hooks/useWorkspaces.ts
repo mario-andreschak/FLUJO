@@ -10,9 +10,9 @@ import {
   isTabApartFromSharedWorkspace,
   isValidWorkspaceName,
   onWorkspaceChanged,
+  pageInOtherWorkspace,
   readWorkspacePageRequest,
   setSelectedWorkspace,
-  workspacePageUrl,
 } from '@/frontend/utils/workspaceSelection';
 
 /**
@@ -80,7 +80,7 @@ export function useWorkspaces(): {
     // workspace. A full reload is the only way to guarantee not a single stale
     // record survives the switch — cheap, and it happens once per switch.
     if (typeof window !== 'undefined') {
-      window.location.assign(workspacePageUrl(workspace));
+      window.location.assign(pageInOtherWorkspace(workspace));
     }
   }, []);
 

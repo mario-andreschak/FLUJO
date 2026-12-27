@@ -39,6 +39,8 @@ describe('the number of new messages below', () => {
   it('leaves out what stood there before the person came', () => {
     expect(newMessagesAfter(turnsIn(pagesOf(talk)), '1', undefined, talk[1].timestamp)).toBe(1);
     expect(newMessagesAfter(turnsIn(pagesOf(talk)), '1', undefined, talk.at(-1)!.timestamp)).toBe(0);
+    expect(newMessagesAfter(turnsIn(pagesOf(talk)), '1', answers('8', 'And'), answers('8').timestamp)).toBe(0);
+    expect(newMessagesAfter(turnsIn(pagesOf(talk)), '1', answers('9', 'And'), answers('8').timestamp)).toBe(1);
   });
 
   it('counts every text while the agent works, and the one being written once it says something', () => {

@@ -77,7 +77,8 @@ function withNewer(messages: FlujoChatMessage[], news: FollowedEvent[]): FlujoCh
 async function lastSeen(
   chat: string, state: ConversationPage['state'], row: ConversationListItem, me: string | undefined,
 ): Promise<SeenMessage | undefined> {
-  if (!isUnread(row)) return undefined;
+  const wasNeverOpened = row.seenAt === undefined && row.beganBy !== undefined && !row.beganBy.isMe;
+  if (!isUnread(row) || wasNeverOpened) return undefined;
   const { branchOf, versionOf } = state as SharedState;
   const until = Math.max(row.seenAt ?? 0, branchOf || versionOf ? row.createdAt : 0);
   const wrote = sourceOf(row) === 'chat' ? row.lastUserMessageAt ?? 0 : 0;

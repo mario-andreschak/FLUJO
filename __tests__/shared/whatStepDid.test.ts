@@ -40,6 +40,17 @@ describe('a command', () => {
     expect(seen(did('Bash', { command: 'cat a.json' }, '{"message":"hi"}')).at(-1)).toBe('{"message":"hi"}');
   });
 
+  it('that writes data with a field called error keeps all of it', () => {
+    const text = '{"error":"not_found","code":404,"hint":"use /v2"}';
+    expect(seen(did('Bash', { command: 'curl a.example' }, text)).at(-1)).toBe(text);
+    expect(seen(did('bash__run', { command: 'curl a.example' }, wrapped({ exitCode: 0, output: text }))).at(-1)).toBe(text);
+  });
+
+  it('that failed without a word says with which number', () => {
+    expect(did('bash__run', { command: 'false' }, wrapped({ exitCode: 1, output: '' })).at(-1)).toEqual({ kind: 'text', text: '', code: 1 });
+    expect(did('shell', { command: 'false' }, { output: '', metadata: { exit_code: 2 } }).at(-1)).toEqual({ kind: 'text', text: '', code: 2 });
+  });
+
   it('that goes on has no output yet', () => {
     expect(seen(did('bash__run', { command: 'npm test' }))).toEqual(['npm test']);
   });
@@ -95,6 +106,33 @@ describe('what was read or found', () => {
   it('is the text of each file, or why there is none', () => {
     const files = [{ path: '/a', content: 'one' }, { requestedPath: 'b', error: 'File not found' }];
     expect(seen(did('filesystem__read_file', { paths: ['a', 'b'] }, wrapped({ files })))).toEqual(['[/a]\none', '[b]\nFile not found']);
+  });
+
+  it.each([
+    ['package.json', { name: 'tea', files: ['dist', 'README.md'] }],
+    ['tsconfig.json', { compilerOptions: { strict: true }, files: [] }],
+    ['a page', { title: 'Tea', content: 'Hello', draft: false }],
+    ['a list', [1, { a: null, _id: 7 }]],
+  ])('is the whole text of %s, whatever stands in it', (_what, file) => {
+    const text = JSON.stringify(file, null, 2);
+    const parts = [{ kind: 'text', text }];
+    expect(did('filesystem__read_text_file', { path: 'a.json' }, wrapped(text))).toEqual(parts);
+    expect(did('Read', { file_path: 'a.json' }, text)).toEqual(parts);
+    expect(did('filesystem__read_file', { path: 'a.json' }, wrapped({ path: '/a.json', content: text }))).toEqual(parts);
+  });
+
+  it('is what is known of a picture that was read beside a text', () => {
+    const files = [{ path: '/a', content: 'one' }, { path: '/b.png', mimeType: 'image/png' }];
+    expect(seen(did('filesystem__read_file', { paths: ['a', 'b.png'] }, wrapped({ files })))).toEqual(['[/a]\none', '[/b.png]\nmime type: image/png']);
+  });
+
+  it('is only the reason when it could not be read', () => {
+    expect(seen(did('filesystem__read_file', { path: 'a' }, wrapped({ error: 'File not found' }), { failed: true }))).toEqual(['File not found']);
+  });
+
+  it('is a name in a line where a search has only names', () => {
+    expect(seen(did('filesystem__search', { path: '.' }, wrapped({ files: ['a.ts', 'b.ts'], count: 2 })))).toEqual(['a.ts\nb.ts']);
+    expect(seen(did('filesystem__list_directory', { path: '.' }, wrapped({ entries: ['a.ts', 'b.ts'] })))).toEqual(['a.ts\nb.ts']);
   });
 
   it('is one place in a line', () => {

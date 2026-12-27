@@ -8,6 +8,7 @@ import { useChatStore } from '../../store/react';
 import { AnswererField, useAnswerers, type Answerer } from '../cards/AnswererField';
 import { Trouble } from '../Trouble';
 import { useDoing } from '../useDoing';
+import { useStartsNewChat } from './useStartsNewChat';
 import styles from './Places.module.css';
 
 const words = {
@@ -26,6 +27,7 @@ export function BranchSheet({ as, chatId, start, onDone, onClose }: {
 }) {
   const { t } = useI18n();
   const here = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.name);
+  const startsNewChat = useStartsNewChat(chatId);
   const offered = useAnswerers();
   const [answerer, setAnswerer] = useState<Answerer>();
   const { isBusy, problem, run, cancel } = useDoing();
@@ -36,7 +38,7 @@ export function BranchSheet({ as, chatId, start, onDone, onClose }: {
   return (
     <Sheet open title={t(words[as].title)} onClose={close}>
       <div className={styles.sheet}>
-        <p>{t(words[as].help)}</p>
+        <p>{t(as === 'again' && startsNewChat ? 'chat.again.helpNew' : words[as].help)}</p>
         <AnswererField
           offered={offered}
           label={t(words[as].who)}

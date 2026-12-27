@@ -12,14 +12,21 @@
 
 .fields {
   max-height: 40vh;
-  margin: 0;
   overflow: auto;
   color: var(--text-2);
   font-size: var(--font-small);
   line-height: 20px;
 }
 
-.fields > div {
+.fields:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.fields dl {
+  margin: 0;
+}
+
+.fields dl > div {
   display: flex;
   gap: 8px;
 }

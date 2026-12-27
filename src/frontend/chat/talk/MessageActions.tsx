@@ -52,7 +52,8 @@ interface MessageActionsProps {
 
 export function MessageActions({ message, isMine, asked, menuAt, onMenu }: MessageActionsProps) {
   const { t } = useI18n();
-  const { onAction, readAloud, copied, onlyForward, meeting } = useTalk();
+  const { onAction, readAloud, copied, askingAgain, onlyForward, meeting } = useTalk();
+  const isAskingAgain = asked !== undefined && askingAgain === asked;
   const shown = (Object.keys(icons) as Array<keyof typeof icons>)
     .filter(action => {
       if (action === 'copy') return true;
@@ -69,16 +70,23 @@ export function MessageActions({ message, isMine, asked, menuAt, onMenu }: Messa
     <div className={styles.actions} role="toolbar" aria-label={t('chat.talk.actions')}>
       {shown.map(action => {
         const isCopied = action === 'copy' && copied === message.id;
+        const isBusy = action === 'again' && isAskingAgain;
+        const isOff = isAgain(action) && askingAgain !== undefined;
         const Icon = isCopied ? CheckRounded : icons[action];
         return (
-          <Tooltip key={action} disableInteractive title={t(isCopied ? 'chat.talk.copied' : names[action])}>
-            <IconButton aria-label={t(names[action])} onClick={() => onAction(action, isAgain(action) ? asked! : message.id)}>
-              <Icon />
+          <Tooltip key={action} disableInteractive title={t(isCopied ? 'chat.talk.copied' : isBusy ? 'chat.talk.askingAgain' : names[action])}>
+            <IconButton
+              aria-label={t(names[action])}
+              aria-busy={isBusy || undefined}
+              aria-disabled={isOff || undefined}
+              onClick={() => { if (!isOff) onAction(action, isAgain(action) ? asked! : message.id); }}
+            >
+              {isBusy ? <span className={styles.ring} /> : <Icon />}
             </IconButton>
           </Tooltip>
         );
       })}
-      <span role="status" style={visuallyHidden}>{copied === message.id && t('chat.talk.copied')}</span>
+      <span role="status" style={visuallyHidden}>{isAskingAgain ? t('chat.talk.askingAgain') : copied === message.id && t('chat.talk.copied')}</span>
       <Tooltip disableInteractive title={t('chat.talk.more')}>
         <IconButton
           aria-label={t('chat.talk.more')}

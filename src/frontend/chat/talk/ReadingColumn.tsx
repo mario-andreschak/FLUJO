@@ -63,7 +63,7 @@ function turnOfOwn(message: OwnMessage): TalkTurn {
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
     ref, chatId, pages, open, run, stopping = false, own, matters, seen, openedAt, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
-    editor, readAloud, copied, onlyForward, versions, meeting, end, renderSlot, renderStep, onReadHelper, onOpenVersion, onUnfold, onAction,
+    editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, end, renderSlot, renderStep, onReadHelper, onOpenVersion, onUnfold, onAction,
   } = props;
   const { t, tp } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
@@ -186,14 +186,15 @@ export function ReadingColumn(props: ReadingColumnProps) {
   }, [sentNow, sentBefore, goToEnd]);
 
   const talk = useMemo<TalkContextValue>(() => ({
-    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper, onOpenVersion, onAction,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper,
+    onOpenVersion, onAction,
     onUnfold(ids, isOpen) {
       scroll.current?.hold();
       onUnfold(ids, isOpen);
     },
   }), [
-    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper, onOpenVersion,
-    onAction, onUnfold,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper,
+    onOpenVersion, onAction, onUnfold,
   ]);
 
   const written = useMemo(

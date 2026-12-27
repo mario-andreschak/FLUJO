@@ -44,6 +44,15 @@ const hasNoCredit = ({ httpStatus, code = '', providerType = '', message }: NonN
 const isNoSuchAi = ({ httpStatus, code = '', message }: NonNullable<Ended['lastError']>): boolean =>
   code === 'model_not_found' || code === 'flow_not_found' || (httpStatus === 404 && !/\bsupport|\bpolicy\b|\ballowed providers\b/i.test(message));
 
+const PLACE_IN_CODE = /^\s*at .+(?::\d+|\([^)]*)\)?$/;
+
+/** The last line with words in it that a program said, before the places in its code. */
+function lastLineOf(message: string): string | undefined {
+  const lines = message.trim().split(/\r?\n/);
+  const places = lines.findIndex(line => PLACE_IN_CODE.test(line));
+  return lineOf(lines.slice(0, places < 0 ? undefined : places).findLast(line => /\p{L}/u.test(line)) ?? lines[0]);
+}
+
 /** What helps with these is no new try. */
 const HELPED_OTHERWISE = new Set(['authorization', 'context_limit']);
 
@@ -83,7 +92,7 @@ export function endedWords({ lastError, recovery, source }: Ended, { t, locale }
   const kind = lastError.errorClass ?? 'unknown';
   if (kind !== 'unknown') return words(t(`chat.card.error.${kind}`), t(`chat.card.errorHelp.${kind}`), undefined, !HELPED_OTHERWISE.has(kind));
   const isFoundByFlujo = lastError.providerType === 'flow_error';
-  const said = lineOf(lastError.message.trim().split('\n').at(-1));
+  const said = lastLineOf(lastError.message);
   const title = t(isFoundByFlujo ? 'chat.card.error.agent' : 'chat.card.error.unknown');
   return { ...words(title, t('chat.card.errorHelp.unknown'), said ?? t('chat.list.notDone')), said };
 }

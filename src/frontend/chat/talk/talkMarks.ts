@@ -62,5 +62,5 @@ export function newMessagesAfter(
   const isNew = (message: FlujoChatMessage) =>
     order.get(message.id)! > from && message.timestamp > since && (message.role === 'assistant' || message.agentMessage !== undefined);
   return turns.slice(at).flatMap(shownMessages).filter(isNew).length
-    + (open && !order.has(open.id) && saysSomething(open) ? 1 : 0);
+    + (open && !order.has(open.id) && open.timestamp > since && saysSomething(open) ? 1 : 0);
 }

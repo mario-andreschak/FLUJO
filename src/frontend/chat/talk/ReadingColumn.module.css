@@ -254,6 +254,10 @@
   color: var(--text-2);
 }
 
+.actions button[aria-disabled]:not([aria-busy]) {
+  opacity: 0.4;
+}
+
 .versions {
   align-items: center;
   color: var(--text-2);

@@ -239,6 +239,32 @@ describe('a place in the talk', () => {
     expect(opened()).toBe('chat');
   });
 
+  it('shows that another answer is on its way for as long as the server needs, and takes no second wish meanwhile', async () => {
+    const { network, onOpenChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
+    const at = (id: string, name: string) => within(messageWith(id)).getByRole('button', { name });
+    network.held = [];
+    await click('Answer again', await actionsOf('4'));
+    const other = await actionsOf('2');
+    expect(at('4', 'Answer again').getAttribute('aria-busy')).toBe('true');
+    expect(within(messageWith('4')).getByRole('status').textContent).toBe('Asking for another answer');
+    for (const button of [at('4', 'Answer again'), at('4', 'Answer again with another AI'), other.getByRole('button', { name: 'Answer again' })]) {
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(button);
+    }
+    await wait();
+    expect(network.count('correctMessage')).toBe(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => network.release());
+    await wait();
+    expect(onOpenChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('in the run of an automation is answered again in a new chat, and says so', async () => {
+    await openTalk([asks('1', 'First'), answers('2')], on => on.changeRow('chat', { source: 'schedule', automation: { tell: 'always', newest: 'chat' } }));
+    await click('Answer again with another AI', await actionsOf('2'));
+    expect(screen.getByText('Your message is answered again in a new chat. This chat stays as it is.')).toBeTruthy();
+  });
+
   it.each([
     ['stays in the chat', {}, /^The chat goes on from the changed message/, 'Shop'],
     ['in the run of an automation begins a new chat, and says so', { source: 'schedule', automation: { tell: 'always', newest: 'chat' } } as const,

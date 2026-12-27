@@ -58,9 +58,7 @@ video.picture,
 
 .sent .tile {
   display: block;
-  width: auto;
-  min-width: 48px;
-  max-width: 160px;
+  width: 96px;
   height: 96px;
   border: 1px solid var(--line);
   border-radius: 10px;

@@ -2,11 +2,11 @@ import type { ChangedLine } from '@/shared/types/earlierFiles';
 import { changedLines } from './changedLines';
 import { argumentsOf, fieldsOf, first, innerCall, plain, stepLineOf, type StepFacts, type StepSentence } from './stepLineOf';
 
-/** One thing to read of a step. `name`: the file or the field it belongs to. */
+/** One thing to read of a step. `name`: the file or the field it belongs to. `code`: the number a command failed with. */
 export type StepPart =
-  | { kind: 'asked' | 'text'; text: string; name?: string }
+  | { kind: 'asked' | 'text'; text: string; name?: string; code?: number }
   | { kind: 'lines'; lines: ChangedLine[]; name?: string }
-  | { kind: 'fields'; fields: Array<{ name: string; text: string }> };
+  | { kind: 'fields'; of: 'sent' | 'answer'; fields: Array<{ name: string; text: string }> };
 
 type Fields = Record<string, unknown>;
 type Word = StepSentence['key'] extends `chat.step.${infer Name}` ? Name : never;
@@ -61,28 +61,36 @@ function pathLine({ path, file, line, text }: Fields): string {
 }
 
 function treeLines(entries: unknown[], indent = ''): string[] {
-  return entries.filter(isObject).flatMap(({ name, type, children }) => [
-    `${indent}${String(name)}${type === 'directory' ? '/' : ''}`,
-    ...(Array.isArray(children) ? treeLines(children, `${indent}  `) : []),
-  ]);
+  return entries.flatMap(entry => {
+    if (!isObject(entry)) return [`${indent}${String(entry)}`];
+    const { name, type, children } = entry;
+    return [`${indent}${String(name)}${type === 'directory' ? '/' : ''}`, ...(Array.isArray(children) ? treeLines(children, `${indent}  `) : [])];
+  });
 }
 
 /** What a tool found, or a folder it looked into, one in a line. */
-function found({ matches, entries, tree }: Fields): string | undefined {
-  if (Array.isArray(matches)) return matches.map(match => isObject(match) ? pathLine(match) : readable(match)).join('\n');
+function found({ matches, files, entries, tree }: Fields): string | undefined {
+  const places = matches ?? files;
+  if (Array.isArray(places)) return places.map(match => isObject(match) ? pathLine(match) : readable(match)).join('\n');
   const listed = entries ?? tree;
   return Array.isArray(listed) ? treeLines(listed).join('\n') : undefined;
 }
 
 /** What a command wrote. It may be data itself: then it stays as it is. */
-function writtenBy(result: string): string {
+function writtenBy(result: string): StepPart {
   const { text, data } = answerIn(result);
-  const { output, stdout, stderr, error } = fieldsOf(data);
-  const written = [stdout, stderr, output, error].filter(part => typeof part === 'string');
-  return written.length ? written.filter(Boolean).join('\n') : text;
+  const fields = fieldsOf(data);
+  const { exit_code: code, cwd, stdout, stderr, output, error } = { ...fieldsOf(fields.metadata), ...fields };
+  const isOfApp = [code, cwd, stdout].some(field => field !== undefined);
+  const written = isOfApp ? [stdout, stderr, output, error].filter(part => typeof part === 'string') : [];
+  return {
+    kind: 'text',
+    text: written.length ? written.filter(Boolean).join('\n') : text,
+    ...(typeof code === 'number' && code !== 0 ? { code } : {}),
+  };
 }
 
-/** What a tool found or read, without what only programs need. */
+/** What a tool found, without what only programs need. */
 function foundIn(result: string): string {
   const { text, data } = answerIn(result);
   if (!isObject(data)) return data === undefined ? text : readable(data);
@@ -144,21 +152,33 @@ function changesIn(given: Fields): StepPart[] {
   return text === undefined ? [] : [{ kind: 'text', text }];
 }
 
-/** The files a tool read at once, each with its text or why it could not be read. */
-function filesRead(result: string): StepPart[] | undefined {
-  const { data } = answerIn(result);
-  if (!isObject(data) || !Array.isArray(data.files)) return undefined;
-  return data.files.map(fieldsOf).map(({ path, requested_path: asked, content, error }) => (
-    { kind: 'text', name: readable(path ?? asked ?? ''), text: readable(content ?? error ?? '') }));
+/** A file the way apps answer with it: its path, and its text or why there is none. A picture has only facts. */
+function fileIn(value: unknown): { name: string; text: string; isText: boolean } | undefined {
+  const { path, requested_path: asked, content, error, ...facts } = fieldsOf(value);
+  const [name, text] = [path ?? asked, content ?? error];
+  if (typeof name !== 'string') return undefined;
+  return typeof text === 'string' ? { name, text, isText: true } : { name, text: readable(facts), isText: false };
+}
+
+/** What a tool read. A file may look like the answer of an app itself: what is not surely one stays as it came. */
+function filesRead(result: string): StepPart[] {
+  const { text, data } = answerIn(result);
+  const one = fileIn(data);
+  if (one?.isText) return [{ kind: 'text', text: one.text }];
+  const several = isObject(data) && Array.isArray(data.files) ? data.files.map(fileIn) : [];
+  return several.length && several.every(file => file !== undefined)
+    ? several.map(({ name, text: said }) => ({ kind: 'text', name, text: said }))
+    : [{ kind: 'text', text }];
 }
 
 const runs = new Set<Word>(['ran', 'ranCommand', 'ranScript', 'waited', 'stopped']);
 const changes = new Set<Word>(['wrote', 'changed', 'changedFiles']);
-const finds = new Set<Word>(['read', 'readFiles', 'searched', 'searchedFiles', 'searchedWeb', 'searchedWebFor', 'looked', 'lookedAround']);
+const reads = new Set<Word>(['read', 'readFiles']);
+const finds = new Set<Word>(['searched', 'searchedFiles', 'searchedWeb', 'searchedWebFor', 'looked', 'lookedAround']);
 
-function everythingIn(value: unknown): StepPart[] {
+function everythingIn(value: unknown, of: 'sent' | 'answer'): StepPart[] {
   if (isEmpty(value)) return [];
-  return isObject(value) ? [{ kind: 'fields', fields: shownFields(value) }] : [{ kind: 'text', text: readable(value) }];
+  return isObject(value) ? [{ kind: 'fields', of, fields: shownFields(value) }] : [{ kind: 'text', text: readable(value) }];
 }
 
 /**
@@ -170,18 +190,19 @@ export function whatStepDid(step: StepFacts & { result?: string; failed?: boolea
   const facts = innerCall(step);
   const word = stepLineOf(facts).key.slice('chat.step.'.length) as Word;
   const { result } = step;
-  const said = (wordsOf: (result: string) => string): StepPart[] => result === undefined ? [] : [{ kind: 'text', text: wordsOf(result) }];
+  const found: StepPart[] = result === undefined ? [] : [{ kind: 'text', text: foundIn(result) }];
 
   if (runs.has(word)) {
     const command = first(argumentsOf(facts.arguments), 'command', 'cmd', 'command_line', 'script', 'code', 'input');
-    return [...(command ? [{ kind: 'asked' as const, text: command }] : []), ...said(writtenBy)];
+    return [...(command ? [{ kind: 'asked' as const, text: command }] : []), ...(result === undefined ? [] : [writtenBy(result)])];
   }
-  if (finds.has(word)) return (result && filesRead(result)) || said(foundIn);
+  if (reads.has(word) && result !== undefined && !step.failed) return filesRead(result);
+  if (reads.has(word) || finds.has(word)) return found;
   const given = parsed(facts.arguments ?? '') ?? facts.arguments;
   if (changes.has(word)) {
     const parts = changesIn(isObject(given) ? fieldsOf(given) : { input: given });
-    if (parts.length) return step.failed ? [...parts, ...said(foundIn)] : parts;
+    if (parts.length) return step.failed ? [...parts, ...found] : parts;
   }
   const answer = result === undefined ? undefined : answerIn(result);
-  return [...everythingIn(given), ...everythingIn(answer && (typeof answer.data === 'object' ? answer.data : answer.text))];
+  return [...everythingIn(given, 'sent'), ...everythingIn(answer && (typeof answer.data === 'object' ? answer.data : answer.text), 'answer')];
 }
