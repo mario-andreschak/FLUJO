@@ -5,7 +5,9 @@ changed their own copy and wrote all of them, so one was lost while both read
 "Saved". The settings page did the same with a whole copy of the settings.
 
 `inItemTurn` reads, changes and saves while everybody else who saves the same
-file waits. A page sends only what the person changed. When a shared value
+file waits, also in another FLUJO with the same folder. A disk without room for
+the mark of such a turn, or another FLUJO that never gives its turn back, keeps
+nobody from saving. A page sends only what the person changed. When a shared value
 looks different by now than the person saw it, they are asked, because an older
 value cannot be brought back. A setting is a choice everybody sees, so there
 the last one counts.
