@@ -76,6 +76,7 @@ export interface TeamChatMessage {
   senderConversationId: string;
   senderName: string;
   content: string;
+  shown?: string;
 }
 
 export type TestAnswer = 'yes' | 'no' | 'nobody to ask';

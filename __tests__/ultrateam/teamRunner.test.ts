@@ -725,6 +725,7 @@ describe('the Ultrateam runner (#1706)', () => {
     expect(records.get('team-c')!.result).toMatch(/The guide\.[\s\S]*guide\.md[\s\S]*# Guide/);
     expect(deliverTeamMessageToChat).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'team-c' }), expect.objectContaining({
       id: 'ultrateam-result-team-c', kind: 'completion', senderConversationId: 'c-boss', content: expect.stringContaining('# Guide'),
+      shown: expect.stringContaining('# Guide'),
     }));
     // Saved with the team's end, so a restart before the delivery still brings it.
     expect(records.get('team-c')!.outbox).toEqual([expect.objectContaining({ id: 'ultrateam-result-team-c', kind: 'completion' })]);

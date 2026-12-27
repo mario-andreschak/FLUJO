@@ -39,7 +39,7 @@ export function teamChatMessage(record: Pick<UltrateamRecord, 'conversationId'>,
     timestamp: Date.now(),
     injected: true,
     content: `[Agent ${message.kind === 'completion' ? 'result' : 'message'} from ${message.senderName} (${message.senderConversationId})]\n${message.content}`,
-    agentMessage: { senderConversationId: message.senderConversationId, senderName: message.senderName, recipientConversationId: record.conversationId, kind: message.kind },
+    agentMessage: { senderConversationId: message.senderConversationId, senderName: message.senderName, recipientConversationId: record.conversationId, kind: message.kind, shown: message.shown },
   };
 }
 

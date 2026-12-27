@@ -29,7 +29,7 @@ export function byAutomation(message: FlujoChatMessage): AutomationMessage | und
 
 export function textOf(message: FlujoChatMessage): string {
   const text = byAutomation(message)?.told ?? writtenIn(message);
-  if (message.agentMessage) return text.replace(SENDER_LINE, '');
+  if (message.agentMessage) return message.agentMessage.shown ?? text.replace(SENDER_LINE, '');
   return message.role === 'assistant' ? withoutHelperNotes(text) : text;
 }
 

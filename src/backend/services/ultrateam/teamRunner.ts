@@ -553,6 +553,7 @@ function completionOf(record: UltrateamRecord, result: string, aboutFiles: strin
     senderConversationId: lead.childConversationId,
     senderName: lead.name,
     content: record.sink?.kind === 'meeting' ? answer : `${answer}\n\nWrite the final answer for the person from this.${aboutFiles}`,
+    shown: answer,
   };
 }
 

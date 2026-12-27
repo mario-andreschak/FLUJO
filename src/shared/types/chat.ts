@@ -350,6 +350,8 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     kind: 'message' | 'completion' | 'voice' | 'asked' | 'opinion';
     /** The names of those who were `asked`. */
     asked?: string[];
+    /** What the person sees when the AI needs more words than the talk does. */
+    shown?: string;
   };
 
   /**
