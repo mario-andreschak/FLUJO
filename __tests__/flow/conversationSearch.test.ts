@@ -10,7 +10,7 @@ import { appendRawForState, replaceConversationTranscript } from '@/backend/exec
 import { chatSearchOfUrl, searchChats, searchInChat } from '@/backend/execution/flow/conversationSearch';
 import { askForChats, closeConversationSearch, pauseConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { CONVERSATION_SEARCH_WORKER_SOURCE } from '@/backend/execution/flow/conversationSearchWorkerSource';
-import { restoreConversations } from '@/backend/execution/flow/conversationTrash';
+import { deletedChatsMoved, emptyConversationTrash, restoreConversations } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
@@ -59,6 +59,11 @@ async function addChat(id: string, contents: unknown[], more: Partial<SharedStat
   const state = chat(id, more.title ?? id, more);
   await addAndSave(state, contents.map((content, index) => says(`${id}-${index}`, content)));
   return state;
+}
+
+async function deleteForGood(ids: string[]): Promise<void> {
+  await deleteConversations(ids, 'never', 'only-these');
+  await emptyConversationTrash(({ id }) => ids.includes(id));
 }
 
 async function wholeAnswer<Answer extends { indexed?: number }>(ask: () => Promise<Answer>): Promise<Answer> {
@@ -259,16 +264,24 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     expect(await found('okapi')).toEqual([]);
   });
 
-  it('never finds a chat in the trash, and finds it again when it is brought back', async () => {
+  it('finds a deleted chat only among the deleted ones, by its name and by what was said, until it is brought back', async () => {
     const gone = `gone-${++lastGone}`;
-    await addChat(gone, ['The secret is pelican'], { title: 'Pelican' });
+    await addChat(gone, ['The secret is pelican'], { title: 'Birds' });
     expect(await found('pelican')).toEqual([gone]);
     await deleteConversations([gone], 'never', 'only-these');
-    expect(await found('pelican')).toEqual([]);
-    expect(await searchInChat(gone, 'pelican', true, nobodyStops)).toBeUndefined();
-    expect(await found('pelican', { view: 'deleted' })).toEqual([gone]);
-    expect(await found('pelican', { view: 'deleted', in: 'text' })).toEqual([]);
+    const isOnlyAmongDeleted = async () => {
+      expect(await found('pelican')).toEqual([]);
+      expect(await searchInChat(gone, 'pelican', true, nobodyStops)).toBeUndefined();
+      for (const word of ['pelican', 'birds']) expect(await found(word, { view: 'deleted' })).toEqual([gone]);
+    };
+    await isOnlyAmongDeleted();
+    await deletedChatsMoved();
+    await isOnlyAmongDeleted();
+    await closeConversationSearch();
+    await fs.rm(conversationSearchFiles().database, { force: true });
+    await isOnlyAmongDeleted();
     await restoreConversations([gone], () => true);
+    expect(await found('pelican', { view: 'deleted' })).toEqual([]);
     expect(await found('pelican', { in: 'text' })).toEqual([gone]);
   });
 
@@ -320,7 +333,7 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
   });
 
   it('finds the messages of a lost or damaged message file in the log', async () => {
-    const files = (state: SharedState) => path.join(conversationSearchFiles().folders.messages, state.conversationId!);
+    const files = (state: SharedState) => path.join(conversationSearchFiles().home, conversationSearchFiles().folders.messages, state.conversationId!);
     const lost = await addChat('lost', ['The lost platypus']);
     const damaged = await addChat('damaged', ['The damaged platypus']);
     await fs.rm(path.join(files(lost), (await messageFiles('lost'))[0]));
@@ -390,7 +403,7 @@ describe.each(waysToSearch)('a chat much larger than the memory of the thread, %
     await addAndSave(state, [says('first', 'Hello')]);
     const lines = long('logged').map(message => JSON.stringify({ type: 'message', message }));
     const again = long('logged').map((message, at) => JSON.stringify({ type: 'message', message, rewrite: { id: 'r', left: PARTS - 1 - at } }));
-    await fs.appendFile(path.join(conversationSearchFiles().folders.logs, 'logged.jsonl'), [...lines, ...again, ''].join('\n'));
+    await fs.appendFile(path.join(conversationSearchFiles().home, conversationSearchFiles().folders.logs, 'logged.jsonl'), [...lines, ...again, ''].join('\n'));
     expect(await found('walrus')).toEqual(['logged']);
     expect(await placesIn('logged', 'walrus')).toEqual([`logged-${PARTS - 1}`]);
     expect(mockWorkers.started).toHaveLength(1);
@@ -473,24 +486,24 @@ describe('the index', () => {
     expect(await rows("SELECT count(*) AS chats FROM chat WHERE id='chat-4'")).toEqual([{ chats: 0 }]);
   });
 
-  it('holds nothing of a chat any more that was deleted', async () => {
+  it('holds nothing of a chat any more that was deleted for good', async () => {
     const gone = `gone-${++lastGone}`;
     await addChat(gone, ['Password: hunter2-pelican']);
     expect(await found('hunter2-pelican')).toEqual([gone]);
-    await deleteConversations([gone], 'never', 'only-these');
+    await deleteForGood([gone]);
     await found('hunter2-pelican');
     await closeConversationSearch();
     expect(await rows('SELECT count(*) AS messages FROM message')).toEqual([{ messages: 0 }]);
     expect((await fs.readFile(file())).includes('hunter2-pelican')).toBe(false);
   });
 
-  it('gives the room of deleted chats back to the disk', async () => {
+  it('gives the room of chats that were deleted for good back to the disk', async () => {
     const gone = Array.from({ length: 20 }, () => `gone-${++lastGone}`);
     for (const id of gone) await addChat(id, [`${id} ${'The walrus sleeps on the ice. '.repeat(5_000)}`]);
     await addChat('stays', ['The walrus wakes up']);
     expect(await found('walrus')).toHaveLength(21);
     const [{ page_count: full }] = await rows('PRAGMA page_count');
-    await deleteConversations(gone, 'never', 'only-these');
+    await deleteForGood(gone);
     expect(await found('walrus')).toEqual(['stays']);
     await waitUntil(async () => Number((await rows('PRAGMA page_count'))[0].page_count) < Number(full) / 5);
     expect(await found('walrus')).toEqual(['stays']);
@@ -564,7 +577,7 @@ describe('the index', () => {
     await appendRawForState(state, removeFromChat(state, [], [says('step-50', '')]));
     expect(await placesIn('long', 'step')).not.toContain('step-50');
     const line = JSON.stringify({ type: 'message', message: says('halfway', 'A step that took long') });
-    const logFile = path.join(conversationSearchFiles().folders.logs, 'long.jsonl');
+    const logFile = path.join(conversationSearchFiles().home, conversationSearchFiles().folders.logs, 'long.jsonl');
     await fs.appendFile(logFile, line.slice(0, 60));
     expect(await placesIn('long', 'step')).toHaveLength(109);
     await fs.appendFile(logFile, `${line.slice(60)}\n`);
@@ -609,7 +622,7 @@ describe('the index', () => {
     await addChat(gone, ['More penguins']);
     expect(await found('penguins')).toHaveLength(31);
     expect(await asFirst(() => found('penguins'))).toHaveLength(31);
-    await deleteConversations([gone], 'never', 'only-these');
+    await deleteForGood([gone]);
     expect(await asFirst(() => found('penguins'))).toHaveLength(30);
     expect(await found('penguins')).toHaveLength(30);
     expect(mockWorkers.started).toHaveLength(2);

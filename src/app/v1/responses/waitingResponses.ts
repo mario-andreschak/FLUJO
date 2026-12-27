@@ -108,7 +108,11 @@ const claimKey = (id: string) => path.join(directory(), id);
 const nameOf = (expiresAt: number, id: string, conversationId = '') => `${expiresAt}-${digest(id)}-${digest(conversationId)}${FILE_END}`;
 const isExpired = (name: string) => !(Number(name.split('-', 1)[0]) > Date.now());
 const isResponse = (id: string) => (name: string) => name.split('-')[1] === digest(id);
-const isOfConversation = (id: string) => (name: string) => name.split('-')[2]?.startsWith(digest(id)) ?? false;
+const isOfConversations = (ids: Iterable<string>) => {
+  const digests = new Set([...ids].map(id => `${digest(id)}${FILE_END}`));
+  return (name: string) => digests.has(name.split('-')[2]);
+};
+const isOfConversation = (id: string) => isOfConversations([id]);
 
 async function fileNames(): Promise<string[]> {
   try {
@@ -317,9 +321,9 @@ export async function forgetWaitingResponse(id: string): Promise<void> {
   claimed.delete(claimKey(id));
 }
 
-/** The chat is gone, so nobody continues what waits in it. */
-export function forgetWaitingResponsesOf(conversationId: string): Promise<void> {
-  return forget(isOfConversation(conversationId));
+/** The chats are gone, so nobody continues what waits in them. */
+export function forgetWaitingResponsesOf(conversationIds: Iterable<string>): Promise<void> {
+  return forget(isOfConversations(conversationIds));
 }
 
 /** The request input as Responses items: a plain string is one message of the person. */

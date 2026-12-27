@@ -173,6 +173,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     ...(machine ? { machine } : {}),
     ...(state.broughtIn ? { broughtIn: pick(state.broughtIn, 'app', 'at', 'goneFolder', 'mark') } : {}),
     ...pick(state, 'branchOf', 'versionOf'),
+    ...(state.startedBy ? { startedBy: state.startedBy } : {}),
     ...(error ? { lastError: pick(error, END_REASON) } : {}),
   };
 }

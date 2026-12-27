@@ -124,6 +124,15 @@ describe('the groups on top', () => {
     expect(shown([], 'failed 30').slice(0, 7)).toEqual(['failed 0', 'failed 1', 'failed 2', 'failed 3', 'failed 4', 'failed 30', 'all 40']);
   });
 
+  it('show the last one instead of a line that says there is one more', () => {
+    const rowsOf = (count: number) => foldedEntries(
+      entriesFor(Array.from({ length: count }, (_, index) => chat(`works ${index}`, now - index, { status: 'running' }))), () => 'first', 'works 4',
+    ).map(({ id, all }) => all === undefined ? id : `all ${all}`);
+    expect(rowsOf(4)).toEqual(['works 0', 'works 1', 'works 2', 'works 3']);
+    expect(rowsOf(5)).toEqual(['works 0', 'works 1', 'works 2', 'works 3', 'works 4']);
+    expect(rowsOf(6)).toEqual(['works 0', 'works 1', 'works 2', 'works 4', 'all 6']);
+  });
+
   it('are no longer than before when there is nothing to fold', () => {
     const few = entriesFor(many.slice(35));
     expect(foldedEntries(few.filter(({ group }) => group.key === 'needs-you'), () => 'first')).toHaveLength(5);

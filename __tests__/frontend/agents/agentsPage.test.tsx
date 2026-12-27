@@ -128,19 +128,67 @@ describe('the list', () => {
     await waitFor(() => expect(flujo.agents.map(({ name }) => name)).toContain('Read my mail'));
   });
 
+  const many = (count: number) => Array.from({ length: count }, (_, index) => report(`agent-${index}`, `Agent ${index}`));
+  const chooseAll = async () => {
+    click(await screen.findByRole('button', { name: 'More for this list' }));
+    click(screen.getByRole('menuitem', { name: 'Choose several' }));
+    click(button('Choose all'));
+    click(button('Delete'));
+  };
+
+  it('deletes ten without a question and asks once before more', async () => {
+    const { flujo, unmount } = renderAgents({ agents: many(10) });
+    await chooseAll();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(flujo.agents).toEqual([]));
+    unmount();
+
+    const eleven = renderAgents({ agents: many(11) });
+    await chooseAll();
+    expect(within(await screen.findByRole('dialog', { name: 'Delete 11 agents?' })).getByText(/For 30 days you can get them back/)).toBeInTheDocument();
+    click(button('Keep them'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(eleven.flujo.agents).toHaveLength(11);
+    expect(screen.getByText('Agent 7')).toBeInTheDocument();
+  });
+
+  it('takes many away at once with one request, and brings all of them back while it is still at it', async () => {
+    const { flujo, deletions } = renderAgents({ agents: many(12) });
+    deletions.pace = 5;
+    await chooseAll();
+    click(button('Delete 12 agents'));
+    expect(await screen.findByText('12 agents deleted')).toBeInTheDocument();
+    expect(screen.queryByText('Agent 7')).not.toBeInTheDocument();
+    expect(await screen.findByText('5 of 12 are done')).toBeInTheDocument();
+    click(button(/^Undo/));
+    await waitFor(() => expect(flujo.agents).toHaveLength(12));
+    expect(await screen.findByText('Agent 7')).toBeInTheDocument();
+    expect([deletions.remove.mock.calls.length, deletions.undo.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('goes on with what a page before this one began to delete', async () => {
+    const agents = many(12);
+    const things = agents.map(({ id, name }) => ({ kind: 'agent' as const, id, name }));
+    const { flujo } = renderAgents({ agents: [...agents, report()], running: [{ id: 'before', things, done: 0, isDone: false, deleted: [], kept: [] }] });
+    expect(await screen.findByText('12 agents deleted')).toBeInTheDocument();
+    await waitFor(() => expect(flujo.agents.map(({ name }) => name)).toEqual(['Weekly report']));
+    click(button(/^Undo/));
+    await waitFor(() => expect(flujo.agents).toHaveLength(13));
+  });
+
   it('says which automations rest while an agent with memory is deleted', async () => {
     mockWithMemory = [{ id: 'mina', name: 'Mina', mission: 'Remembers', status: 'up-next', updatedAt: 1 }];
-    const remove = jest.spyOn(personasService, 'delete').mockImplementation(async () => {
+    const takeMemory = () => {
       mockWithMemory = [];
-      return { id: 'gone', kind: 'persona', itemId: 'mina', label: 'Mina', deletedAt: 1, expiresAt: 2, counts: { automations: 2 } };
-    });
-    renderAgents({ agents: [report()] });
+      return { restingAutomations: 2 };
+    };
+    const { deletions } = renderAgents({ agents: [report()], takeMemory });
     click(await screen.findByRole('button', { name: 'More for this list' }));
     click(screen.getByRole('menuitem', { name: 'Choose several' }));
     click(screen.getByRole('checkbox', { name: /^Mina/ }));
     click(button('Delete'));
     expect(await screen.findByText(/2 automations are paused until it is back\./)).toBeInTheDocument();
-    expect(remove).toHaveBeenCalledWith('mina');
+    expect(deletions.remove).toHaveBeenCalledWith(expect.any(String), [{ kind: 'agent-with-memory', id: 'mina', name: 'Mina' }]);
   });
 
   it('changes the AI of the agents among all that were chosen', async () => {

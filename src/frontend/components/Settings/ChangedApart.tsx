@@ -10,28 +10,33 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { request } from '@/frontend/utils/request';
-import type { BroughtBackFiles, FileChanges } from '@/shared/types/earlierFiles';
+import type { BroughtBackFiles, FileAsBefore, FileChange, FileChanges } from '@/shared/types/earlierFiles';
+
+/** What one press took back is one row, and comes again with one press. */
+function rowsOf({ files, asBefore }: FileChanges): Array<FileChange | FileAsBefore> {
+  const undone = new Map(asBefore.filter(({ back }) => back !== undefined).map(file => [file.back, file]));
+  return [...files, ...undone.values()].sort((left, right) => right.at - left.at);
+}
 
 /** Files that programs outside FLUJO changed with its apps. No chat shows them, so they come back from here. */
 export default function ChangedApart() {
   const { t, formatDate } = useI18n();
   const reading = useReading<FileChanges>('/api/snapshots?apart');
   const wordsOf = useRefusalWords();
-  const [working, setWorking] = useState<string>();
+  const [isWorking, setIsWorking] = useState(false);
   const [notes, setNotes] = useState<string[]>([]);
-  const isEmpty = !reading.value?.files.length;
-  if (isEmpty && !reading.failure && notes.length === 0) return null;
+  if (!(reading.value && rowsOf(reading.value).length) && !reading.failure && notes.length === 0) return null;
 
-  const bringBack = async (path: string) => {
-    setWorking(path);
+  const change = async (wanted: { bringBack: [string] } | { redo: number }) => {
+    setIsWorking(true);
     try {
-      const { files } = await request<BroughtBackFiles>('/api/snapshots', 'PATCH', { bringBack: [path] });
+      const { files } = await request<BroughtBackFiles>('/api/snapshots', 'PATCH', wanted);
       setNotes(backWords(files, t));
       await reading.readAgain();
     } catch (error) {
       setNotes([wordsOf(error, t('chat.details.notDone'))]);
     } finally {
-      setWorking(undefined);
+      setIsWorking(false);
     }
   };
   return (
@@ -40,26 +45,31 @@ export default function ChangedApart() {
       <Typography variant="body2" color="textSecondary">{t('settings.fileStates.apartHelp')}</Typography>
       {notes.map(note => <Alert key={note} severity="info" sx={{ mt: 1 }}>{note}</Alert>)}
       <WhenRead from={reading} usually={null}>
-        {({ files }) => (
-          <LongList items={files} itemKey={({ path }) => path} label={t('settings.fileStates.apart')}>
-            {file => (
-              <ItemRow
-                primary={file.shown}
-                secondary={[file.kind !== 'changed' && t(`files.${file.kind}`), formatDate(file.at, { dateStyle: 'short', timeStyle: 'short' })].filter(Boolean).join(' · ')}
-                state={<Counts of={file} />}
-                trailing={file.canComeBack && (
-                  <QuietButton
-                    size="small"
-                    changes
-                    aria-label={`${t('ui.undo')}: ${file.shown}`}
-                    disabled={working !== undefined}
-                    onClick={() => void bringBack(file.path)}
-                  >
-                    {t('ui.undo')}
-                  </QuietButton>
-                )}
-              />
-            )}
+        {changes => (
+          <LongList items={rowsOf(changes)} itemKey={({ path }) => path} label={t('settings.fileStates.apart')}>
+            {file => {
+              const isUndone = !('kind' in file);
+              const words = isUndone ? t('files.takenBack') : file.kind !== 'changed' && t(`files.${file.kind}`);
+              const action = t(isUndone ? 'ui.redo' : 'ui.undo');
+              return (
+                <ItemRow
+                  primary={file.shown}
+                  secondary={[words, formatDate(file.at, { dateStyle: 'short', timeStyle: 'short' })].filter(Boolean).join(' · ')}
+                  state={isUndone ? undefined : <Counts of={file} />}
+                  trailing={(isUndone || file.canComeBack) && (
+                    <QuietButton
+                      size="small"
+                      changes
+                      aria-label={`${action}: ${file.shown}`}
+                      disabled={isWorking}
+                      onClick={() => void change(isUndone ? { redo: file.back! } : { bringBack: [file.path] })}
+                    >
+                      {action}
+                    </QuietButton>
+                  )}
+                />
+              );
+            }}
           </LongList>
         )}
       </WhenRead>

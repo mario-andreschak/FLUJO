@@ -1,4 +1,5 @@
 /** What waits while one automation works alone, what does not, and what the person sees of it. Real routes, runs and files. */
+import { CALL_HEADER } from '@/backend/services/model/ownRequests';
 import type { ConversationListItem } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { PlannedExecution, PlannedExecutionStatus } from '@/shared/types/plannedExecution';
@@ -85,7 +86,7 @@ describe('work of the automation itself that comes back over the web address of 
   });
 
   it('waits with a made-up mark, and with the mark of a run that ended', async () => {
-    const { PASS_HEADER, passOfThisWork, runWithPass } = jim.flujo.part<typeof import('@/backend/execution/flow/runBarrier')>('backend/execution/flow/runBarrier');
+    const { passOfThisWork, runWithPass } = jim.flujo.part<typeof import('@/backend/execution/flow/runBarrier')>('backend/execution/flow/runBarrier');
     expect(runWithPass('made-up', passOfThisWork)).toBeUndefined();
     const { withWorkspaceRunAdmission } = jim.flujo.part<typeof import('@/backend/execution/flow/runTurn')>('backend/execution/flow/runTurn');
     const old = await withWorkspaceRunAdmission({ runId: 'ended', superExclusive: true }, async () => passOfThisWork()!);
@@ -94,7 +95,7 @@ describe('work of the automation itself that comes back over the web address of 
     const running = start(await automation('not-by-others', alone));
     await isAskedAbout('work of not-by-others');
     const answers = ['made-up', old].map((mark, index) =>
-      ask({ messages: [{ role: 'user', content: `stranger ${index}` }] }, { [PASS_HEADER]: mark }));
+      ask({ messages: [{ role: 'user', content: `stranger ${index}` }] }, { [CALL_HEADER]: mark }));
     const tool = fetch('/mcp-flows', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'helper', arguments: { input: 'stranger 2' }, _meta: { flujo: { runPass: old } } } }),

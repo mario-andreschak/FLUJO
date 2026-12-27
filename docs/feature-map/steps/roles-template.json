@@ -15,7 +15,7 @@
   { "do": "click", "role": "button", "name": "Reader" },
   { "do": "click", "role": "button", "name": "More for Reader" },
   { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
-  { "do": "expect-text", "text": "Deleted." },
+  { "do": "expect-text", "text": "” deleted" },
   { "do": "click", "role": "button", "name": "Undo", "exact": true },
   { "do": "wait-for", "role": "button", "name": "Reader" }
 ]

@@ -36,7 +36,7 @@ export interface FleetOverviewState {
 const KEEP_EVENTS = 200;
 const REFRESH_AFTER_MS = 600;
 /** What the picture shows of this machine, and what the others said. */
-const SHOWN: readonly ChangeTopic[] = ['agents', 'chats', 'fleet', 'meetings', 'models', 'personas', 'servers', 'teams'];
+const SHOWN: readonly ChangeTopic[] = ['agents', 'chats', 'connections', 'fleet', 'meetings', 'models', 'personas', 'servers', 'teams'];
 const OVERVIEW_TIMEOUT_MS = 20_000;
 /** While the server reads a provider account again (#1976), the overview is read this often to show the answer. */
 const ACCOUNT_READING_POLL_MS = 5_000;

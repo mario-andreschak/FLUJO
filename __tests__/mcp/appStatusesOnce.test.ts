@@ -44,9 +44,9 @@ it('tells the pages when an app starts, stops or was counted, and nothing while 
     const svc = new MCPService();
     listToolsMock.mockResolvedValue({ tools: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] });
     global.__mcp_clients?.set('srv', makeClient() as never);
-    expect(heard).toEqual(['servers']);
+    expect(heard).toEqual(['connections']);
     await svc.listServerTools('srv');
-    expect(heard).toEqual(['servers', 'servers']);
+    expect(heard).toEqual(['connections', 'connections']);
     await svc.listServerTools('srv');
     await svc.getAllServerStatuses();
     await svc.getAllServerStatuses();

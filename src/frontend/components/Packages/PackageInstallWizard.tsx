@@ -1,5 +1,6 @@
 'use client';
 
+import countBy from 'lodash/countBy';
 import { Alert, AlertTitle, Box, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { Loaded } from '@/frontend/components/shared/Loaded';
@@ -55,7 +56,7 @@ export default function PackageInstallWizard({ from, packageName, version, updat
         {leftOut.length > 0 && (
           <Alert severity="warning">
             {t('packages.install.leftOut')}
-            {leftOut.map(({ of, setting }) => <div key={`${of}:${setting}`}>{of ? `${of}: ${setting}` : setting}</div>)}
+            {Object.entries(countBy(leftOut, 'of')).map(([of, count]) => <div key={of}>{tp('packages.install.leftOutSettings', count, { name: of || t('packages.install.leftOutPackage') })}</div>)}
           </Alert>
         )}
         {missingApps.length > 0 && <Alert severity="info">{t('packages.install.missingApps', { names: formatList(missingApps) })}</Alert>}

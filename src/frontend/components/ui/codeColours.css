@@ -1,0 +1,15 @@
+::highlight(code-comment) {
+  color: var(--text-3);
+}
+
+::highlight(code-text) {
+  color: var(--good);
+}
+
+::highlight(code-word) {
+  color: var(--accent-text);
+}
+
+::highlight(code-number) {
+  color: var(--wait);
+}

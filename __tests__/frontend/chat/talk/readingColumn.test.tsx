@@ -34,6 +34,7 @@ function show(props: Partial<ReadingColumnProps>) {
         onReadBefore={() => {}}
         onReadAfter={() => {}}
         onReadAround={() => {}}
+        onReadFirst={() => {}}
         onReadNewest={() => {}}
         onLetGo={() => {}}
         onPlace={() => {}}

@@ -18,7 +18,7 @@ jest.mock('@/backend/services/trash/expiration', () => ({
 }));
 
 const put = (itemId: string, now = Date.now(), parentId?: string) =>
-  putInTrash({ kind: 'ticket', itemId, label: itemId, payload: { secret: itemId }, parentId }, { now });
+  putInTrash({ kind: 'package', itemId, label: itemId, payload: { secret: itemId }, parentId }, { now });
 
 beforeEach(() => {
   store.clear();
@@ -29,7 +29,7 @@ it('keeps one file per item and lists the newest first without its content', asy
   await put('first', Date.now() - 1000);
   const second = await put('second');
   expect(store.size).toBe(2);
-  const listed = await listTrash({ kind: 'ticket' });
+  const listed = await listTrash({ kind: 'package' });
   expect(listed.map(entry => entry.itemId)).toEqual(['second', 'first']);
   expect(listed[0]).toEqual(second);
   expect(JSON.stringify(listed)).not.toContain('secret');

@@ -75,11 +75,7 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
   loadAll = async (): Promise<boolean> => await this.load() && this.look();
 
   /** Reads what FLUJO says is different. The answer to a save on its way comes first: it says which name the app has then. */
-  refresh = async (): Promise<boolean> => {
-    if (!this.isSaving) return this.loadAll();
-    await this.look();
-    return false;
-  };
+  refresh = async (): Promise<boolean> => !this.isSaving && this.load();
 
   /** Asks how all apps are doing. Without an answer the last one stays. */
   look = async (): Promise<boolean> => {

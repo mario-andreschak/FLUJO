@@ -112,6 +112,24 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
     expect(view.tasks.find(({ taskId }) => taskId === 'fix-it')!.handIn).toEqual({
       summary: 'It is fixed.', files: [{ path: 'guide.md', text: '# Guide\nFirst this.' }, { path: 'page.png' }],
     });
+    await addHandIn(view, team, 'fix-it', 'page.png');
+    expect(view.tasks.find(({ taskId }) => taskId === 'fix-it')!.handIn!.files).toEqual([{ path: 'page.png', base64: Buffer.from('PNG\0\0\0').toString('base64') }]);
+  });
+
+  it('show a long file whole once it is opened, and read no other one for that', async () => {
+    await addUltrateamTask('team-1', { name: 'ana', text: 'Fix it' });
+    await team.member('ana').call('factory_workflow', { action: 'claim', taskId: 'fix-it' });
+    const long = 'All about it. '.repeat(10_000);
+    await team.member('ana').call('factory_submit_workspace', {
+      taskId: 'fix-it', submissionId: 'fix-it-v1', summary: 'Done.', files: [{ path: 'long.md', content: long }, { path: 'short.md', content: 'Short.' }],
+    });
+    const { view } = await readUltrateamSummaryView(record, team, new Set(), () => 'waiting');
+    const files = async (file?: string) => {
+      await addHandIn(view, team, 'fix-it', file);
+      return view.tasks.find(({ taskId }) => taskId === 'fix-it')!.handIn!.files;
+    };
+    expect(await files()).toEqual([{ path: 'long.md' }, { path: 'short.md', text: 'Short.' }]);
+    expect(await files('long.md')).toEqual([{ path: 'long.md', text: long }]);
   });
 
   it('shows the task of a member at work under Doing, also before the member took it on the board', async () => {

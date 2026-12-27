@@ -4,14 +4,17 @@ import { appCalled } from '@/backend/services/mcp/appNames';
 import type { Flow } from '@/shared/types/flow';
 import type { PackagedModelExtras } from '@/shared/types/package/fileFields';
 import type { FlujoPackage, PackagedPlannedExecution, PackagedTrigger } from '@/shared/types/package/package';
-import { collectFlowReferences } from '@/shared/types/package/package.serialize';
+import { collectAutomationReferences, collectFlowReferences } from '@/shared/types/package/package.serialize';
 import { deterministicExecutionId } from './packageFlowIdentity';
 
-/** The apps the agents name that neither the package brings nor this FLUJO has. */
+/** The apps the agents and automations name that neither the package brings nor this FLUJO has. */
 export async function appsNotHere(manifest: FlujoPackage): Promise<string[]> {
   const configs = await mcpService.loadServerConfigs().catch(() => []);
   const here = Array.isArray(configs) ? configs : [];
-  const named = manifest.flows.flatMap(({ flow, references }) => references?.mcpServerNames ?? collectFlowReferences(flow as Flow).mcpServerNames ?? []);
+  const named = [
+    ...manifest.flows.flatMap(({ flow, references }) => references?.mcpServerNames ?? collectFlowReferences(flow as Flow).mcpServerNames ?? []),
+    ...manifest.plannedExecutions.flatMap((automation) => collectAutomationReferences(automation).mcpServerNames ?? []),
+  ];
   return [...new Set(named)].filter((name) => !manifest.mcpServers.some((server) => server.name === name) && !appCalled(here, name));
 }
 
@@ -56,6 +59,7 @@ export function automationHere(
   return {
     ...automation,
     flowId: flowIds[automation.flowId] ?? automation.flowId,
+    ...(automation.modelId ? { modelId: modelIds.get(automation.modelId) ?? automation.modelId } : {}),
     ...(automation.aiGate ? { aiGate: checkHere(automation.aiGate) } : {}),
     trigger: triggerHere(automation.trigger),
   };

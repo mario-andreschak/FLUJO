@@ -30,6 +30,14 @@ describe('what a row says', () => {
     expect(say({ status: 'running' })).toBe('');
   });
 
+  it('says of a deleted chat only when it goes for good, and who deleted it', () => {
+    const deleted = { deletedAt: now, keptUntil: new Date(2027, 0, 22, 15).getTime(), status: 'awaiting_tool_approval', waitingFor: 'approval' } as const;
+    expect(say(deleted)).toBe('Kept until January 22');
+    expect(sayWhole(deleted)).toBe('Deleted: 3:00 PM · Kept until January 22');
+    expect(say({ ...deleted, deletedBy: 'Tom' }, nothing, 'de')).toBe('Gelöscht von Tom · Wird bis 22. Januar aufbewahrt');
+    expect(signOf(chat(deleted))).toBeUndefined();
+  });
+
   it('counts the tasks of its AI team, at work and paused', () => {
     const team = { isPaused: false, done: 2, total: 4 };
     expect(say({ team })).toBe('AI team: 2 of 4 tasks done');
@@ -55,8 +63,8 @@ describe('what a row says', () => {
     [{ status: 'error', lastError: { message: 'Insufficient credits', httpStatus: 402, provider: 'openrouter' } }, 'No credit left at OpenRouter', 'failed'],
     [{ status: 'error', lastError: { message: 'Quota.', code: 'insufficient_quota', httpStatus: 429, provider: 'openai', errorClass: 'rate_limit' } }, 'No credit left at OpenAI', 'failed'],
     [{ status: 'error', lastError: { message: 'Your credit balance is too low to access the API.', httpStatus: 400 } }, 'No credit left for this AI', 'failed'],
-    [{ status: 'error', lastError: { message: '404 page not found', httpStatus: 404 } }, 'There is no such AI at this address', 'failed'],
-    [{ status: 'error', lastError: { message: 'No such model.', code: 'model_not_found', httpStatus: 400, errorClass: 'configuration' } }, 'There is no such AI at this address', 'failed'],
+    [{ status: 'error', lastError: { message: '404 page not found', httpStatus: 404 } }, 'AI not found', 'failed'],
+    [{ status: 'error', lastError: { message: 'No such model.', code: 'model_not_found', httpStatus: 400, errorClass: 'configuration' } }, 'AI not found', 'failed'],
     [{ status: 'error', lastError: { message: 'No endpoints found that support tool use', httpStatus: 404, errorClass: 'provider' } }, 'The AI had a problem', 'failed'],
     [{ status: 'error', lastError: { message: 'No endpoints found matching your data policy (Paid model training)', httpStatus: 404, errorClass: 'provider' } }, 'The AI had a problem', 'failed'],
     [{ status: 'error', lastError: { message: 'No allowed providers are available for the selected model.', httpStatus: 404, errorClass: 'provider' } }, 'The AI had a problem', 'failed'],
@@ -78,6 +86,7 @@ describe('what a row says', () => {
   it('says why a chat could not finish in a few words, and as a whole sentence to whoever wants it', () => {
     expect(sayWhole({ status: 'error', recovery: { classification: 'interrupted' } as never })).toBe('Could not finish: FLUJO was closed while this chat worked');
     expect(sayWhole({ status: 'error', source: 'meeting', recovery: { classification: 'interrupted' } as never, lastError: { message: 'x', code: 'rests' } })).toBe('Could not finish: The meeting rests until you let it go on');
+    expect(sayWhole({ status: 'error', source: 'meeting', recovery: { classification: 'interrupted' } as never, lastError: { message: 'The plan has no goal.' } })).toBe('Could not finish: The plan has no goal.');
     expect(sayWhole({ status: 'error', lastError: { message: 'E_RAW' } })).toBe('Could not finish: Something went wrong');
     expect(sayWhole({ status: 'error' })).toBe('Could not finish');
     expect(say({ status: 'error', lastError: { message: 'x', httpStatus: 402, provider: 'openrouter' } }, nothing, 'de')).toBe('Kein Guthaben mehr bei OpenRouter');

@@ -14,10 +14,12 @@ export interface FaceProps {
   size?: number;
   /** An app or another thing has corners, a person is round. */
   isThing?: boolean;
+  /** The computer they are on cannot be reached. */
+  isAway?: boolean;
 }
 
 /** Somebody beside their name, in a list or a talk. The name says who it is, so this is only for the eyes. */
-export default function Face({ name, picture, size = 28, isThing }: FaceProps) {
+export default function Face({ name, picture, size = 28, isThing, isAway }: FaceProps) {
   return (
     <Avatar
       component="span"
@@ -27,6 +29,7 @@ export default function Face({ name, picture, size = 28, isThing }: FaceProps) {
       className={styles.face}
       data-picture={picture ? true : undefined}
       data-thing={isThing || undefined}
+      data-away={isAway || undefined}
       style={{ '--size': `${size}px`, '--turn': turnOf(name) } as CSSProperties}
     >
       {[...name.trim()][0]?.toLocaleUpperCase()}

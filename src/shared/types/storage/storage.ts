@@ -18,8 +18,12 @@ export enum StorageKey {
   SCHEDULER_STARTS = 'scheduler-starts',
   /** Deleted things that can still be brought back, one file each. */
   TRASH = 'trash',
+  /** How far each deletion of several things is, and its Undo, one file each. */
+  DELETIONS = 'deletions',
   /** Deleted things that something still needs, although the person said that it may rest: which places rest, by thing. */
   MISSING_THINGS_AT_REST = 'missing_things_at_rest',
+  /** What took the place of missing things, until that is undone. */
+  MISSING_THINGS_REPLACED = 'missing_things_replaced',
   /** After how much money in a month the person wants to be told. */
   MONTH_AMOUNT = 'month_amount',
   MISSING_THINGS_SINCE = 'missing_things_since',

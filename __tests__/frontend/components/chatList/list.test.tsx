@@ -77,6 +77,21 @@ describe('the chats in the left column', () => {
     expect(shownNames()).toEqual(['First', 'Second, renamed', 'Third']);
   });
 
+  it('are counted only once the server has said how many there are', async () => {
+    const asks = (count: number) => serverWith(...Array.from({ length: count }, (_, index) => ({ id: `Asks ${index}`, waitingFor: 'question' as const, waitingSince: 1_000 + index })));
+    const first = await openPage(asks(8));
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    first.view.unmount();
+    const next = await openPage(asks(30), { device: first.device, prepare: network => { network.held = []; } });
+    const heading = () => screen.getByRole('heading', { name: /^Needs you/ }).textContent;
+    expect(heading()).toBe('Needs you');
+    expect(screen.getByRole('button', { name: 'Show all' })).toBeInTheDocument();
+    act(() => next.network.release());
+    await pass();
+    expect(heading()).toBe('Needs you· 30');
+    expect(screen.getByRole('button', { name: 'Show all 30' })).toBeInTheDocument();
+  });
+
   it('go away when the person has to sign in first', async () => {
     const server = threeChats();
     const first = await openPage(server);
@@ -334,8 +349,24 @@ describe('the trash', () => {
     await pass();
     expect(server.wholeList({ view: 'deleted' })).toEqual([]);
     expect(shownNames()).toEqual([]);
+    expect(screen.getByText('Nothing is deleted.')).toBeInTheDocument();
     more();
     expect(screen.getByRole('menuitem', { name: 'Delete all for good…' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('in a team says whose chats are among them, and offers only owners to delete those of others for good', async () => {
+    const { server } = await openPage(serverWith({ id: 'Of Sara', deletedAt: 5, onlyOwnersDelete: true, deletedBy: 'Tom', keptUntil: 10 }, { id: 'Mine', deletedAt: 5 }));
+    server.ofOthers = { count: 1, people: ['Sara'], onlyForOwners: 1 };
+    await chooseMore('Deleted chats');
+    expect(rowOf('Of Sara')).toHaveTextContent('Deleted by Tom');
+    await menuOf('Of Sara');
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Restore']);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await pass();
+    await chooseMore('Delete all for good…');
+    await pass();
+    expect(screen.getByRole('dialog', { name: 'Delete 2 chats for good?' }))
+      .toHaveTextContent('1 of them is from Sara. Chats that are not yours stay: only an owner of this workspace can delete them for good.');
   });
 
   it('with a search deletes only what is shown for good, and says how many', async () => {
@@ -363,6 +394,7 @@ describe('the trash', () => {
     expect(server.wholeList().sort()).toEqual(['One', 'Two']);
     fireEvent.click(chooseTwo('Three', 'Four').getByRole('button', { name: 'Delete for good' }));
     expect(server.wholeList({ view: 'deleted' })).toHaveLength(2);
+    await pass();
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete 2 chats for good?' })).getByRole('button', { name: 'Delete for good' }));
     await pass();
     expect(server.wholeList({ view: 'deleted' })).toEqual([]);
@@ -432,11 +464,33 @@ describe('several chats at once', () => {
     expect(server.row('Plan 2').archivedAt).toBeUndefined();
   });
 
-  it('more than ten are asked about first', async () => {
-    const { server } = await openPage(ten());
+  it('asks about all chats at once, and lets nobody agree before it knows which and whose they are', async () => {
+    const { server, network } = await openPage(ten());
+    server.ofOthers = { count: 7, people: ['Ravi', 'Sara'], onlyForOwners: 7 };
+    network.held = [];
     fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
     await choose('Delete all…');
     const question = screen.getByRole('dialog', { name: 'Delete 12 chats?' });
+    const agree = () => within(question).getByRole('button', { name: /Delete 12 chats/ });
+    expect(agree()).toBeDisabled();
+    act(() => network.release());
+    network.held = [];
+    await pass();
+    expect(agree()).toBeDisabled();
+    act(() => network.release());
+    await pass();
+    expect(question).toHaveTextContent('7 of them are from Ravi and Sara.');
+    expect(agree()).toBeEnabled();
+  });
+
+  it('more than ten are asked about first', async () => {
+    const { server } = await openPage(ten());
+    server.ofOthers = { count: 7, people: ['Ravi', 'Sara'], onlyForOwners: 7 };
+    fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
+    await choose('Delete all…');
+    const question = screen.getByRole('dialog', { name: 'Delete 12 chats?' });
+    await pass();
+    expect(question).toHaveTextContent('7 of them are from Ravi and Sara. Chats that are working are stopped.');
     expect(shownNames()).toHaveLength(12);
     fireEvent.click(within(question).getByRole('button', { name: 'Delete 12 chats' }));
     await pass();
@@ -579,8 +633,9 @@ describe('the search in what was said', () => {
     expect(screen.getByText(/^More than \d+ chats$/)).toBeInTheDocument();
     expect(network.calls.searchChats).toBeLessThan(3);
     fireEvent.keyDown(linkOf('Chat 0'), { key: 'a', ctrlKey: true });
+    expect(screen.getByText('Choosing all…')).toBeInTheDocument();
     await pass(aMoment);
-    expect(screen.getByText('150 chosen')).toBeInTheDocument();
+    expect(screen.getByText('All 150 found are chosen')).toBeInTheDocument();
   });
 });
 

@@ -5,6 +5,7 @@ import { MenuItem, Stack, Typography } from '@mui/material';
 import { Field, MainButton, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useKeptHere } from '@/frontend/hooks/useKeptHere';
+import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { closeOnEscape } from '@/frontend/utils/closeOnEscape';
 import { ULTRATEAM_GOAL_TASK } from '@/shared/types/ultrateam';
 import BoardColumns from './BoardColumns';
@@ -42,14 +43,15 @@ export default function Board({ team, act, busy, machines }: TaskChangesProps) {
   const { t } = useI18n();
   const changes = useTaskChanges({ team, act, busy, machines });
   const [isAdding, setIsAdding] = useState(false);
+  const [addButton, focusAddButton] = useFocusNext();
   const [openTasks, setOpenTasks] = useState<Partial<Record<string, boolean>>>({});
   const isLive = isTeamLive(team);
   const wholeJob = team.tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK);
   const builders = team.members.filter(({ role, state }) => role === 'builder' && state !== 'retired' && state !== 'stopped').map(({ name }) => name);
   const takesTasks = isLive && builders.length > 0 && (wholeJob?.column === 'todo' || wholeJob?.column === 'doing');
   return (
-    <Section title={t('ultrateam.tab.board')} action={takesTasks && !isAdding && <QuietButton onClick={() => setIsAdding(true)}>{t('ultrateam.task.add')}</QuietButton>}>
-      {takesTasks && isAdding && <AddTask teamId={team.teamId} builders={builders} onClose={() => setIsAdding(false)} act={act} busy={busy} />}
+    <Section title={t('ultrateam.tab.board')} action={takesTasks && !isAdding && <QuietButton ref={addButton} onClick={() => setIsAdding(true)}>{t('ultrateam.task.add')}</QuietButton>}>
+      {takesTasks && isAdding && <AddTask teamId={team.teamId} builders={builders} onClose={() => { setIsAdding(false); focusAddButton(); }} act={act} busy={busy} />}
       {team.tasks.length === 0 && <Typography variant="body2" color="textSecondary">{t('ultrateam.column.empty')}</Typography>}
       <BoardColumns items={(column) => team.tasks.filter((task) => task.column === column)}>
         {(task) => (

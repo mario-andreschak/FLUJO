@@ -22,7 +22,7 @@ import { matterOfMissing, type MatterAnswer, type MatterOptions } from '@/shared
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { TriggerConfig } from '@/shared/types/plannedExecution';
-import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -122,6 +122,24 @@ describe('an agent that three automations use is deleted', () => {
     expect(optionsOf(matter).automations.toSorted()).toEqual(['Evening', 'Morning']);
     // The same Undo again, because its reply was lost on the way.
     expect(await answer(REPORT, { action: 'put-back' })).toMatchObject({ outcome: 'answered' });
+  }));
+
+  it('can be undone after a restart of FLUJO', isolated(async () => {
+    const [morning] = await threeAutomationsLoseTheirAgent();
+    await answer(REPORT, { action: 'replace', value: 'other' });
+    const workspace = getCurrentWorkspace();
+    const inMemory = Object.entries(globalThis).filter(([name]) => name.startsWith('__flujo'));
+    for (const [name] of inMemory) Reflect.deleteProperty(globalThis, name);
+    await jest.isolateModulesAsync(async () => {
+      const [matters, workspaces, scheduler] = await Promise.all([
+        import('@/backend/services/pendingInputs/openMatters'), import('@/utils/workspace'), import('@/backend/services/scheduler'),
+      ]);
+      await workspaces.runWithWorkspace(workspace, async () => {
+        expect(await matters.answerMatter(REPORT, { action: 'put-back' }, true)).toMatchObject({ input: { outcome: 'answered' } });
+        expect(await scheduler.getSchedulerService().get(morning)).toMatchObject({ flowId: 'report' });
+      });
+    });
+    Object.assign(globalThis, Object.fromEntries(inMemory));
   }));
 
   it('can be undone again after an Undo that did not work just then', isolated(async () => {
