@@ -350,14 +350,14 @@ export const SETUPS = {
     },
   },
   'automations-day-and-map.json': {
-    provides: 'the local stand-in model and an automation "Morning news" that asks the built-in FLUJO agent every day at 08:00',
+    provides: 'the local stand-in model, an automation "Morning news" that asks the built-in FLUJO agent every day at 08:00, and "Evening letter", which starts when it has finished',
     async before({ baseUrl, stub }) {
       await connectStubModel({ baseUrl, stub });
       const flows = await api(baseUrl, '/api/flow');
       const flujo = (Array.isArray(flows) ? flows : flows.flows).find(({ name }) => name === 'FLUJO');
-      await api(baseUrl, '/api/planned-executions', {
-        name: 'Morning news', enabled: true, flowId: flujo.id, prompt: 'Say good morning.', trigger: { type: 'schedule', cron: '0 8 * * *' },
-      });
+      const add = (name, prompt, trigger) => api(baseUrl, '/api/planned-executions', { name, enabled: true, flowId: flujo.id, prompt, trigger });
+      const { execution: news } = await add('Morning news', 'Say good morning.', { type: 'schedule', cron: '0 8 * * *' });
+      await add('Evening letter', 'Write a letter about it.', { type: 'flow-event', source: { executionId: news.id }, on: ['completed'] });
       return {};
     },
   },
