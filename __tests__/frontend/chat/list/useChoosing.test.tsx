@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 
 import { act, renderHook } from '@testing-library/react';
 import { useChoosing } from '@/frontend/chat/list/useChoosing';

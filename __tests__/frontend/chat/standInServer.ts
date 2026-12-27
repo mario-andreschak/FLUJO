@@ -1364,7 +1364,7 @@ export class StandInDevice {
         }
         this.drafts.delete(draftOf.chat);
         this.clearedDrafts.set(draftOf.chat, draftOf.updatedAt);
-        dropFiles(saved.files);
+        dropFiles(saved?.files);
         tell({ draft: { chat: draftOf.chat, text: '', files: [], updatedAt: draftOf.updatedAt } });
         return undefined;
       }),
