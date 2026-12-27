@@ -20,6 +20,19 @@ function groups(chats: ConversationListItem[], by: GroupBy = 'day') {
   return found;
 }
 
+it('looks only at the chat that changed, however many there are', () => {
+  const chats = Array.from({ length: 1_000 }, (_, index) => chat(`chat ${index}`, now - index));
+  const looked: string[] = [];
+  const placeOf = createPlacing({ by: 'day', startOfToday: today, hasTwoLines: ({ id }) => looked.push(id) > 0 });
+  const place = (list: ConversationListItem[]) =>
+    entriesOf({ order: list.map(({ id }) => id), foundIn: [], rows: new Map(list.map(row => [row.id, row])), by: 'day', placeOf });
+  const before = place(chats);
+  expect(looked).toHaveLength(1_000);
+  const after = place(chats.with(500, { ...chats[500], title: 'Renamed' }));
+  expect(looked.slice(1_000)).toEqual(['chat 500']);
+  expect(after.filter((entry, index) => entry !== before[index]).map(({ id }) => id)).toEqual(['chat 500']);
+});
+
 describe('the groups of the list', () => {
   it('are what needs you, what works, what is pinned, then the days and the months', () => {
     expect(groups([

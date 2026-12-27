@@ -23,7 +23,8 @@ const TABLE_HEAD_END = /^ {0,3}\|(?:\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?\s*$/;
 const FOR_ALL = /^ {0,3}(?:\[[^\]]+\]:|<(?:script|pre|style|textarea|!|\?))/i;
 /** A fence right behind it, without an empty line, may be a part of the HTML. */
 const HTML = /^ {0,3}<\/?[a-z]/i;
-const LINES_OF_A_PIECE = 40;
+/** The last piece is read again with every word that comes. */
+const LINES_OF_A_PIECE = 20;
 
 function endOf(fence: string, indent: string): RegExp {
   return new RegExp(`^${indent}${fence[0]}{${fence.length},}\\s*$`);

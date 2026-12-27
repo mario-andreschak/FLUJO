@@ -126,6 +126,6 @@ describe('blocksOf', () => {
       before = now;
     }
     const code = before.find(block => block.kind === 'code');
-    expect(code?.kind === 'code' && code.pieces.length).toBe(9);
+    expect(code?.kind === 'code' && code.pieces.length).toBe(18);
   });
 });
