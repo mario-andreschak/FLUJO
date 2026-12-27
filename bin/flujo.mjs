@@ -37,7 +37,7 @@ import nextEnv from '@next/env';
 import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
 import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { isKept, keep } from './keeper.mjs';
-import { isPortFree, launcherPort, nextFreePort } from './launcher-port.mjs';
+import { launcherPort, nextFreePort, portProblem } from './launcher-port.mjs';
 import { OWN_MARK } from './process-tree.mjs';
 import { loadSaved, leaveOutWhatFailed, whereToStart } from './start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
@@ -176,7 +176,8 @@ const tellDesktop = (message) => new Promise((resolve) => {
   if (!process.connected) resolve();
   else process.send(message, () => resolve());
 });
-if (desktop || !await isPortFree(port)) {
+const problem = await portProblem(port);
+if (desktop || problem) {
   const running = await findLocalInstance({ dataRoot: process.env.FLUJO_DATA_DIR });
   if (running) {
     const url = `http://localhost:${running.port}`;
@@ -185,12 +186,12 @@ if (desktop || !await isPortFree(port)) {
     process.exit(0);
   }
   const wanted = port;
-  port = await nextFreePort(wanted);
+  port = problem ? await nextFreePort(wanted) : wanted;
   if (!desktop) {
-    console.error(terminalText('portTaken', { port: wanted, free: port }));
+    console.error(terminalText(problem === 'notAllowed' ? 'portNotAllowed' : 'portTaken', { port: wanted, free: port }));
     process.exit(1);
   }
-  if (port !== wanted) console.log(`[FLUJO] Port ${wanted} is in use by another program; using ${port}.`);
+  if (port !== wanted) console.log(`[FLUJO] Port ${wanted} ${problem === 'notAllowed' ? 'is kept for the administrator' : 'is in use by another program'}; using ${port}.`);
 }
 
 // Tell the running server it was installed via npm so it reports the right update mode. A Git copy that renewed itself
