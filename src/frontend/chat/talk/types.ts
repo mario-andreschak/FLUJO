@@ -195,7 +195,7 @@ export interface ReadingColumnProps {
   readAloud?: string;
   /** The message that was copied just now. */
   copied?: string;
-  /** The own message another answer is being asked for now. */
+  /** The own message that is being answered again. */
   askingAgain?: string;
   /** The past of this chat cannot be changed or branched: its agent remembers it. */
   onlyForward?: boolean;
