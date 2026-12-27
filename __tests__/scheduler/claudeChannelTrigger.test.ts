@@ -75,9 +75,13 @@ describe('parseClaudeChannelNotification', () => {
     ['no params', undefined],
     ['no content', { meta: {} }],
     ['content that is not text', { content: 42 }],
-    ['an oversized message', { content: 'x'.repeat(256 * 1024 + 1) }],
   ])('drops %s', (_name, params) => {
     expect(parseClaudeChannelNotification('chat', params)).toBeNull();
+  });
+
+  it('keeps a message larger than the former fixed byte limit', () => {
+    const content = 'x'.repeat(256 * 1024 + 1);
+    expect(parseClaudeChannelNotification('chat', { content })?.content).toHaveLength(content.length);
   });
 });
 
