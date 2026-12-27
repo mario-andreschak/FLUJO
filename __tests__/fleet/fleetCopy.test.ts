@@ -313,7 +313,10 @@ describe('copyToMachine', () => {
     jest.mocked(fleetJson).mockResolvedValue({ results: [{ item: { kind: 'model', id: 'haiku' }, ok: true, name: 'Haiku' }] });
     const before = recentFleetEvents(500).length;
     await copyToMachine(MACHINE, { items: [{ kind: 'model', id: 'haiku' }], withSecrets: false });
-    expect(recentFleetEvents(500).slice(before).map(event => event.text)).toEqual(['Copied 1 item to Machine B.']);
+    expect(recentFleetEvents(500).slice(before)).toEqual([expect.objectContaining({
+      text: 'Copied 1 item to Machine B.',
+      copy: { direction: 'to', items: [{ item: { kind: 'model', id: 'haiku' }, name: 'Haiku', ok: true }] },
+    })]);
   });
 
   it('refuses before reading anything when the other machine does not allow it', async () => {

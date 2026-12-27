@@ -571,6 +571,11 @@ export interface FleetEvent {
   recoveredFrom?: 'away' | 'slow';
   /** For pulses on the map: the machine a call went to. */
   toMachineId?: string;
+  /** `copy`: what went in which direction, including each item that failed. */
+  copy?: {
+    direction: 'to' | 'from';
+    items: Array<Pick<FleetCopyResultItem, 'item' | 'name' | 'ok'>>;
+  };
   /** `machine.step`: the creation this step belongs to (before the new machine has a fleet id). */
   creationId?: string;
   /** `machine.step`: which step of creating a cloud machine. */

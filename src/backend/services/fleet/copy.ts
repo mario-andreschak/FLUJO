@@ -374,6 +374,7 @@ export async function copyToMachine(
   const failedCount = results.filter(result => !result.ok).length;
   recordFleetEvent({
     kind: 'copy', toMachineId: machineId,
+    copy: { direction: 'to', items: results.map(({ item, name: itemName, ok }) => ({ item, name: itemName, ok })) },
     text: failedCount
       ? `Copied ${results.length - failedCount} of ${results.length} items to ${name}.`
       : `Copied ${results.length} ${results.length === 1 ? 'item' : 'items'} to ${name}.`,
