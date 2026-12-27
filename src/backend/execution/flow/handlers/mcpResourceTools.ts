@@ -586,11 +586,9 @@ export async function executeNativeReadResource(
         log.warn('executeNativeReadResource: auto-capture skipped', {
           server: owningServer, uri, reason: written.skipped,
         });
-        // Fall back to inline truncated text
-        const fallback = hasBinary
-          ? `[binary resource ${mimeType ?? 'unknown'} from ${owningServer} — too large to store]`
-          : fullText;
-        return { success: true, data: { uri, server: owningServer, content: fallback } };
+        return { success: true, data: {
+          uri, server: owningServer, content: `[binary resource ${mimeType ?? 'unknown'} from ${owningServer} — the disk is full, so it could not be stored]`,
+        } };
       }
 
       ctx.emit?.({

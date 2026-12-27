@@ -16,7 +16,7 @@ const log = createLogger('backend/services/ollama');
 
 /** An Ollama that is there says at once what it has. One that takes the question and says nothing counts as not there. */
 const LISTS_WITHIN_MS = 10_000;
-/** What it says about one model comes from the disk, which may have to wake up first. */
+/** What it says about one model, and the second name it gives one, go through the disk, which may have to wake up first. */
 const DESCRIBES_WITHIN_MS = 60_000;
 
 /** A model already present on the Ollama server (subset of the /api/tags shape). */
@@ -154,6 +154,7 @@ export async function withWholeContext(url: string, model: string, room?: RoomFo
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: name, from: model, parameters: { num_ctx: contextWindow }, stream: false }),
+    signal: AbortSignal.timeout(DESCRIBES_WITHIN_MS),
   });
   if (!res.ok) throw new Error(`Ollama could not prepare "${model}" (HTTP ${res.status})`);
   await res.text();

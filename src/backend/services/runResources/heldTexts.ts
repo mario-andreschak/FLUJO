@@ -13,7 +13,10 @@ const host = globalThis as typeof globalThis & { __flujoHeldResourceTexts?: Map<
 const ofChats = host.__flujoHeldResourceTexts ??= new Map();
 const keyOf = (conversationId: string) => workspaceCacheKey('held-resource-texts', conversationId);
 
-/** `store` writes the text under the id of `entry`; `failure` is why that did not work the first time. */
+/**
+ * `store` writes the text under the id of `entry`; `failure` is why that did not work the first time. Only a disk or folder
+ * can clear up: after any other failure the text stays readable in memory until its chat is deleted or FLUJO ends.
+ */
 export function holdText(entry: RunResourceEntry, text: string, store: () => Promise<unknown>, failure: unknown): void {
   const key = keyOf(entry.conversationId);
   const held = ofChats.get(key) ?? new Map<string, HeldText>();
