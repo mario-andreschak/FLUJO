@@ -83,6 +83,24 @@ describe('A2A task storage isolation and healing', () => {
     });
   });
 
+  it('keeps a finished task and its settled id after seven days', async () => {
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await saveA2ATask(task('completed', [message(1)]), 'caller');
+      clock.mockReturnValue(now + 8 * 24 * 60 * 60 * 1000);
+      await saveA2ATask({ ...task('completed'), id: 'newer-task' }, 'caller');
+
+      const work = jest.fn(async () => task('completed', [message(2)]));
+      const retried = await startA2ATask('shared-task-id', 'caller', work);
+      if (retried.live) await retried.live.finished;
+      expect(retried.taken).toMatchObject({ status: { state: 'completed' }, history: [{ messageId: 'message-1' }] });
+      expect(work).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it.each(['submitted', 'working'] as const)('says that a %s task ended with the restart of FLUJO', async (state) => {
     await saveA2ATask(task(state, [message(0)]), 'caller');
     await expect(getA2ATask('shared-task-id', 'caller')).resolves.toMatchObject({
