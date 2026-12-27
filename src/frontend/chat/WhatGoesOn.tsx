@@ -3,10 +3,9 @@
 import { useMemo, type ReactNode } from 'react';
 import isEqual from 'lodash/isEqual';
 import uniqBy from 'lodash/uniqBy';
-import { Typography } from '@mui/material';
 import { ItemRow, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { CHATS_THAT_FAILED, CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
+import { CHATS_AT_WORK, CHATS_THAT_FAILED, CHATS_THAT_NEED_YOU } from '@/frontend/utils/chatAddresses';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import { chatNameOf, matterOfEnd, troubleOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
 import { FailedChats } from './FailedChats';
@@ -120,9 +119,9 @@ export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => voi
         />
       ))}
       {work.length > working.length && (
-        <Typography variant="body2" color="textSecondary" className={styles.note}>
+        <QuietButton size="small" href={CHATS_AT_WORK}>
           {tp(working.length ? 'chat.start.moreWork' : 'chat.start.atWork', work.length - working.length)}
-        </Typography>
+        </QuietButton>
       )}
     </section>
   );
