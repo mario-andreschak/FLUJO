@@ -84,10 +84,12 @@ later, leaves that chat alone and goes on with the others.
    same rules. A call that was cut off counts there as one that did not work. The step goes on
    with "nobody knows" as the result, which the AI after it reads, or ends when it shall end then.
 
-**Two FLUJO that use the same data** see what the other one saved. A copy in memory that
-is older than the work of another FLUJO is dropped (`forgetOlderThan` in
-`conversationStateCache.ts`): when the list looks at the files, and before a run, a
-delivery, a change or an answer. An answer is given in the FLUJO where it was clicked. When a
+**Two FLUJO that use the same data** see what the other one saved. A copy in memory
+remembers the time and size of its file. When the file is another one, the chat is read
+again (`forgetOutdatedCopy` in `conversationStateCache.ts`): when the list looks at the
+files, when somebody opens the chat, and before a run, a delivery, a change or an answer.
+A chat that works or waits for a person here is only given up when a run of the other
+FLUJO went on with it. An answer is given in the FLUJO where it was clicked. When a
 run of that chat has not come to its rest in the other one, or that one holds the work of the
 agent with memory, the answer waits until it is free (`whenWorkIsFree` in
 `answerPendingInput.ts`): saved earlier, it would be written over there. It also waits while

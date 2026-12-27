@@ -22,8 +22,12 @@ export function shortTurn(): Promise<void> | undefined {
 
 /** Goes through a long list in short turns. */
 export async function inShortTurns<T>(items: readonly T[], step: (item: T, index: number) => void): Promise<void> {
+  let begun = -Infinity;
   for (let index = 0; index < items.length; index++) {
-    if (index % 500 === 0) await shortTurn();
+    if (performance.now() - begun >= TURN_MS) {
+      await shortTurn();
+      begun = performance.now();
+    }
     step(items[index], index);
   }
 }

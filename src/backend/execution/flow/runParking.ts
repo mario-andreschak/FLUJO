@@ -5,6 +5,7 @@ import { runWithWorkspace } from '@/utils/workspace';
 import { isWaitingForApp } from '@/backend/services/mcp/untilAppIsReady';
 import { RunParkedError } from './cancellation';
 import { abortConversationRuns } from './cancellationCoordinator';
+import { enforceBounds } from './conversationStateCache';
 import { getConversationStates, workspacesWithConversations } from './conversationStateRegistry';
 import { ancestorsOf, isWaitingForPerson, waitingParentOf } from './pendingInputs';
 import { onRunSlotsFull } from './runAdmission';
@@ -88,6 +89,11 @@ function parkLongestWaitingRun(): boolean {
   parkRun(longest?.conversationId);
   return Boolean(longest);
 }
+
+onRunSlotsFull(({ reason }) => {
+  if (reason === 'memory') for (const workspace of workspacesWithConversations()) runWithWorkspace(workspace, () => enforceBounds(0));
+  return false;
+});
 
 // Another workspace's chat only gives way when that helps.
 onRunSlotsFull(({ processFull, reason }) => parkLongestWaitingRun()

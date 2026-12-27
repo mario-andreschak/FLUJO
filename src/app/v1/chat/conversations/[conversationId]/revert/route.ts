@@ -5,21 +5,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import {
-  appendAsOne,
-  projectModelContextMessages,
-  projectMessages,
-  withConversationLogEvents,
-} from '@/backend/execution/flow/conversationLog';
+import { appendAsOne, loggedBackwards, withLoggedMessages } from '@/backend/execution/flow/conversationLog';
+import { placesInChat } from '@/backend/execution/flow/grownChat';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
-import type { SharedState } from '@/backend/execution/flow/types';
+import { shownMessages } from '@/backend/execution/flow/shownMessages';
+import type { ChatEnd, SharedState } from '@/backend/execution/flow/types';
 import { noteCorrection } from '@/backend/execution/flow/chatVersions';
-import { messageText } from '@/utils/shared/edgeConditions';
 import { bringBackFiles, changedFiles, differencesOf } from '@/backend/services/earlierFiles/changedFiles';
 import type { BroughtBackFiles, FileChange } from '@/shared/types/earlierFiles';
 import { StorageKey } from '@/shared/types/storage';
@@ -45,25 +41,23 @@ interface RestoreRequest {
   mode?: RestoreMode;
 }
 
+/** What a restore leaves and takes out. */
 interface RestoreContext {
-  events: ExecutionEvent[];
-  messages: FlujoChatMessage[];
-  selectedIndex: number;
-  /** When the selected message came. */
+  head: FlujoChatMessage[];
+  tail: FlujoChatMessage[];
+  /** When the selected message, the first of the tail, came. */
   since: number;
 }
 
-interface RestorePlan {
-  preview: {
-    messageId: string;
-    previewId: string;
-    files: FileChange[];
-    /** A command or an app can have changed files FLUJO does not see. */
-    isElsewhere: boolean;
-    seen: SeenPart;
-  };
-  chatHeadMessageIds: string[];
-  chatTailMessageIds: string[];
+type LoggedMessage = Pick<Extract<ExecutionEvent, { type: 'message' }>, 'message' | 'depth'>;
+
+interface RestorePreview {
+  messageId: string;
+  previewId: string;
+  files: FileChange[];
+  /** A command or an app can have changed files FLUJO does not see. */
+  isElsewhere: boolean;
+  seen: SeenPart;
 }
 
 function restoresFiles(mode: RestoreMode): boolean {
@@ -78,63 +72,70 @@ function isRestoreMode(value: unknown): value is RestoreMode {
   return value === 'chat-and-files' || value === 'files-only' || value === 'chat-only';
 }
 
-async function withRestoreContext<T>(conversationId: string, messageId: string, consume: (context: RestoreContext | null) => Promise<T>): Promise<T> {
-  return withConversationLogEvents(conversationId, async events => {
-    if (!events) return consume(null);
-    const messages = projectMessages(events);
-    const selectedIndex = messages.findIndex(message => message.id === messageId);
-    if (selectedIndex < 0) return consume(null);
-    const since = events.find(event => event.type === 'message' && event.message.id === messageId)?.timestamp
-      ?? messages[selectedIndex].timestamp;
-    return consume({ events, messages, selectedIndex, since });
-  });
+const endOf = (messages: readonly FlujoChatMessage[]): ChatEnd => ({ messages: messages.length, last: messages.at(-1)?.id });
+
+/**
+ * When a message was logged first. That is after it was made, so what is older than the message is not looked at, unless
+ * the message was taken out before or the clock of whoever made it is ahead.
+ */
+async function cameAt(conversationId: string, { id, timestamp }: FlujoChatMessage): Promise<number> {
+  let at: number | undefined;
+  let wasThereBefore = false;
+  for await (const event of loggedBackwards(conversationId)) {
+    if (event.type === 'message' && event.message.id === id) [at, wasThereBefore] = [event.timestamp, false];
+    else if (event.type === 'message:removed' && event.messageId === id) wasThereBefore = true;
+    else if (at !== undefined && !wasThereBefore && event.timestamp < timestamp && timestamp <= at) break;
+  }
+  return at ?? timestamp;
 }
 
-async function buildPlan(conversationId: string, context: RestoreContext): Promise<RestorePlan> {
-  const { files, isElsewhere } = await changedFiles({ chat: conversationId, since: context.since });
-  const chatHeadMessageIds = context.messages.slice(0, context.selectedIndex).map(message => message.id);
-  const chatTailMessageIds = context.messages.slice(context.selectedIndex).map(message => message.id);
+async function restoreContextOf(conversationId: string, state: SharedState, messageId: string): Promise<RestoreContext | undefined> {
+  const messages = shownMessages(await withLoggedMessages(state));
+  const selected = messages.findIndex(message => message.id === messageId);
+  if (selected < 0) return undefined;
+  return { head: messages.slice(0, selected), tail: messages.slice(selected), since: await cameAt(conversationId, messages[selected]) };
+}
+
+async function previewOf(conversationId: string, { head, tail, since }: RestoreContext): Promise<RestorePreview> {
+  const { files, isElsewhere } = await changedFiles({ chat: conversationId, since });
   const previewId = crypto
     .createHash('sha256')
     .update(JSON.stringify([
       conversationId,
-      context.messages[context.selectedIndex].id,
-      chatHeadMessageIds,
-      chatTailMessageIds,
+      endOf(head),
+      tail.map(message => message.id),
       files.map(({ path, kind, at, isChangedSince, isThere }) => [path, kind, at, isChangedSince, isThere]),
     ]))
     .digest('hex');
-
-  return {
-    preview: {
-      messageId: context.messages[context.selectedIndex].id,
-      previewId,
-      files,
-      isElsewhere,
-      seen: seenPartOf(context.messages.slice(context.selectedIndex)),
-    },
-    chatHeadMessageIds,
-    chatTailMessageIds,
-  };
+  return { messageId: tail[0].id, previewId, files, isElsewhere, seen: seenPartOf(tail) };
 }
 
-function latestMessageEvents(
-  events: ExecutionEvent[],
-  orderedIds: string[],
-): Array<{ message: FlujoChatMessage; depth?: number }> | null {
-  const wanted = new Set(orderedIds);
-  const latest = new Map<string, { message: FlujoChatMessage; depth?: number }>();
-  for (const event of events) {
-    if (event.type !== 'message' || !wanted.has(event.message.id)) continue;
-    latest.set(event.message.id, {
-      message: event.message,
-      ...(event.depth ? { depth: event.depth } : {}),
-    });
+/** The chat did not go on after the restore, as the person sees it or as its AI does. */
+function isAsRestored(state: SharedState, { chatHead, chatHeadMessageIds = [] }: RestoreOperation): boolean {
+  const { messages, last } = chatHead ?? { messages: chatHeadMessageIds.length, last: chatHeadMessageIds.at(-1) };
+  return [shownMessages(state), state.messages.filter(({ role }) => role !== 'system')]
+    .some(now => now.length === messages && now.at(-1)?.id === last);
+}
+
+/** What a restore took out, as it was logged last. Undefined when something of it is not in the log. */
+async function takenOut(conversationId: string, { chatTail, chatTailMessageIds }: RestoreOperation): Promise<LoggedMessage[] | undefined> {
+  const removed: string[] = [];
+  let ids = chatTailMessageIds;
+  let missing = new Set(ids);
+  const found = new Map<string, LoggedMessage>();
+  for await (const event of loggedBackwards(conversationId)) {
+    if (ids && missing.size === 0) break;
+    if (!ids && event.type === 'message:removed') {
+      removed.push(event.messageId);
+      if (event.messageId !== chatTail?.first || removed.length < chatTail.messages) continue;
+      ids = removed.slice(-chatTail.messages).reverse();
+      missing = new Set(ids);
+    } else if (event.type === 'message' && missing.delete(event.message.id)) {
+      found.set(event.message.id, { message: event.message, ...(event.depth ? { depth: event.depth } : {}) });
+    }
   }
-  const restored = orderedIds.map(id => latest.get(id));
-  return restored.every(Boolean)
-    ? restored as Array<{ message: FlujoChatMessage; depth?: number }>
-    : null;
+  const messages = ids?.flatMap(id => found.get(id) ?? []);
+  return messages?.length === ids?.length ? messages : undefined;
 }
 
 function runningConflict() {
@@ -206,67 +207,51 @@ async function GET_handler(
   const refused = refusedForMemoryAgent(request, state);
   if (refused) return refused;
   if (state.status && ACTIVE_STATUSES.has(state.status)) return runningConflict();
-  return withRestoreContext(conversationId, messageId, async context => {
-    if (!context) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
-    if (path) return NextResponse.json((await differencesOf({ chat: conversationId, since: context.since }, [path])).get(path) ?? { added: 0, removed: 0, lines: [] });
-    return NextResponse.json((await buildPlan(conversationId, context)).preview);
-  });
+  const context = await restoreContextOf(conversationId, state, messageId);
+  if (!context) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
+  if (path) return NextResponse.json((await differencesOf({ chat: conversationId, since: context.since }, [path])).get(path) ?? { added: 0, removed: 0, lines: [] });
+  return NextResponse.json(await previewOf(conversationId, context));
 }
 
 async function undoRestore(conversationId: string, state: SharedState, operation: RestoreOperation): Promise<NextResponse> {
   const mode = operation.mode ?? 'files-only';
-  const executeUndo = async (events: ExecutionEvent[] | undefined) => {
-    let restoredMessages: Array<{ message: FlujoChatMessage; depth?: number }> | null = null;
-    if (restoresChat(mode)) {
-      if (!events || !operation.chatHeadMessageIds || !operation.chatTailMessageIds) {
-        return NextResponse.json(refusal('files-not-restorable', 'Chat undo data is unavailable'), { status: 409 });
-      }
-      const head = JSON.stringify(operation.chatHeadMessageIds);
-      const unchanged = [projectMessages, projectModelContextMessages]
-        .some(project => JSON.stringify(project(events).map(message => message.id)) === head);
-      if (!unchanged) return cannotBeUndoneAnyMore();
-      restoredMessages = latestMessageEvents(events, operation.chatTailMessageIds);
-      if (!restoredMessages) {
-        return NextResponse.json(refusal('files-not-restorable', 'Original chat messages are unavailable'), { status: 409 });
-      }
+  let restoredMessages: LoggedMessage[] | undefined;
+  if (restoresChat(mode)) {
+    if (!isAsRestored(state, operation)) return cannotBeUndoneAnyMore();
+    restoredMessages = await takenOut(conversationId, operation);
+    if (!restoredMessages) {
+      return NextResponse.json(refusal('files-not-restorable', 'Original chat messages are unavailable'), { status: 409 });
     }
+  }
 
-    if (restoresFiles(mode)) {
-      if (operation.back === undefined) return NextResponse.json(refusal('files-not-restorable', 'File undo data is unavailable'), { status: 409 });
-      const files = await bringBackFiles({ chat: conversationId, calls: [operation.back] }, { chat: conversationId });
-      operation.undo = files.id;
-      operation.held = heldOf(files);
-    }
+  if (restoresFiles(mode)) {
+    if (operation.back === undefined) return NextResponse.json(refusal('files-not-restorable', 'File undo data is unavailable'), { status: 409 });
+    const files = await bringBackFiles({ chat: conversationId, calls: [operation.back] }, { chat: conversationId });
+    operation.undo = files.id;
+    operation.held = heldOf(files);
+  }
 
-    if (restoredMessages) {
-      const rawMessages: RawExecutionEvent[] = restoredMessages.map(({ message, depth }) => ({
-        type: 'message',
-        message,
-        ...(depth ? { depth } : {}),
-      }));
-      await appendAsOne(state, rawMessages);
-      const existingIds = new Set(state.messages.map(message => message.id));
-      state.messages.push(...restoredMessages
-        .filter(({ message, depth }) => !depth && !existingIds.has(message.id))
-        .map(({ message }) => message));
-      state.currentNodeId = [...restoredMessages]
-        .reverse()
-        .find(({ message, depth }) => !depth && message.processNodeId)
-        ?.message.processNodeId ?? state.currentNodeId;
-      const lastUser = [...state.messages].reverse().find(message => message.role === 'user');
-      state.lastUserMessageAt = lastUser?.timestamp;
-      noteCorrection(state, restoredMessages.filter(({ depth }) => !depth).map(({ message }) => message));
-    }
+  if (restoredMessages) {
+    const rawMessages: RawExecutionEvent[] = restoredMessages.map(({ message, depth }) => ({
+      type: 'message',
+      message,
+      ...(depth ? { depth } : {}),
+    }));
+    await appendAsOne(state, rawMessages);
+    const inChat = placesInChat(state.messages);
+    const own = restoredMessages.flatMap(({ message, depth }) => (depth ? [] : [message]));
+    const back = own.filter(message => !inChat.has(message.id));
+    state.messages = [...state.messages, ...back];
+    state.currentNodeId = own.findLast(message => message.processNodeId)?.processNodeId ?? state.currentNodeId;
+    state.lastUserMessageAt = state.messages.findLast(message => message.role === 'user')?.timestamp;
+    noteCorrection(state, own);
+  }
 
-    operation.undoneAt = Date.now();
-    state.updatedAt = Date.now();
-    FlowExecutor.conversationStates.set(conversationId, state);
-    await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
-    return NextResponse.json({ filesLeft: namesOf(operation.held) });
-  };
-  return restoresChat(mode)
-    ? withConversationLogEvents(conversationId, executeUndo)
-    : executeUndo(undefined);
+  operation.undoneAt = Date.now();
+  state.updatedAt = Date.now();
+  FlowExecutor.conversationStates.set(conversationId, state);
+  await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+  return NextResponse.json({ filesLeft: namesOf(operation.held) });
 }
 
 async function restore(conversationId: string, state: SharedState, body: RestoreRequest): Promise<NextResponse> {
@@ -278,51 +263,44 @@ async function restore(conversationId: string, state: SharedState, body: Restore
   }
   const mode = body.mode;
   const messageId = body.messageId;
-  return withRestoreContext(conversationId, messageId, async context => {
-    if (!context) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
-    const plan = await buildPlan(conversationId, context);
-    if (plan.preview.previewId !== body.previewId) {
-      return NextResponse.json(
-        refusal('OPTIONS_CHANGED', 'The chat or its files changed after preview; refresh and review again'),
-        { status: 409 },
-      );
-    }
-    if (restoresFiles(mode) && plan.preview.files.length === 0) {
-      return NextResponse.json(refusal('files-not-restorable', 'No file changed after this message'), { status: 409 });
-    }
+  const context = await restoreContextOf(conversationId, state, messageId);
+  if (!context) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
+  const { head, tail, since } = context;
+  const preview = await previewOf(conversationId, context);
+  if (preview.previewId !== body.previewId) {
+    return NextResponse.json(
+      refusal('OPTIONS_CHANGED', 'The chat or its files changed after preview; refresh and review again'),
+      { status: 409 },
+    );
+  }
+  if (restoresFiles(mode) && preview.files.length === 0) {
+    return NextResponse.json(refusal('files-not-restorable', 'No file changed after this message'), { status: 409 });
+  }
 
-    let files: Pick<RestoreOperation, 'since' | 'back' | 'held'> = {};
-    if (restoresFiles(mode)) {
-      const { since } = context;
-      const done = await bringBackFiles({ chat: conversationId, since }, { chat: conversationId });
-      files = { since, back: done.id, held: heldOf(done) };
-    }
+  let files: Pick<RestoreOperation, 'since' | 'back' | 'held'> = {};
+  if (restoresFiles(mode)) {
+    const done = await bringBackFiles({ chat: conversationId, since }, { chat: conversationId });
+    files = { since, back: done.id, held: heldOf(done) };
+  }
 
-    if (restoresChat(mode)) {
-      const { messages, selectedIndex } = context;
-      await rememberTakenOut(conversationId, messages.slice(selectedIndex));
-      await appendAsOne(state, removeFromChat(state, messages.slice(0, selectedIndex), messages.slice(selectedIndex)));
-    }
+  if (restoresChat(mode)) {
+    await rememberTakenOut(conversationId, tail);
+    await appendAsOne(state, removeFromChat(state, head, tail));
+  }
 
-    const operationId = body.operationId ?? crypto.randomUUID();
-    const operation: RestoreOperation = {
-      messageId,
-      mode,
-      ...files,
-      ...(restoresChat(mode)
-        ? {
-            chatHeadMessageIds: plan.chatHeadMessageIds,
-            chatTailMessageIds: plan.chatTailMessageIds,
-          }
-        : {}),
-      createdAt: Date.now(),
-    };
-    state.revertOperations = { ...state.revertOperations, [operationId]: operation };
-    state.updatedAt = Date.now();
-    FlowExecutor.conversationStates.set(conversationId, state);
-    await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
-    return restored(operationId, operation);
-  });
+  const operationId = body.operationId ?? crypto.randomUUID();
+  const operation: RestoreOperation = {
+    messageId,
+    mode,
+    ...files,
+    ...(restoresChat(mode) ? { chatHead: endOf(head), chatTail: { first: messageId, messages: tail.length } } : {}),
+    createdAt: Date.now(),
+  };
+  state.revertOperations = { ...state.revertOperations, [operationId]: operation };
+  state.updatedAt = Date.now();
+  FlowExecutor.conversationStates.set(conversationId, state);
+  await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+  return restored(operationId, operation);
 }
 
 async function POST_handler(

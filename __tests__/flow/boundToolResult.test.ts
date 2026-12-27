@@ -163,6 +163,28 @@ describe('boundToolResult FLUJO boundary', () => {
     expect(writeRunResourceMock).toHaveBeenCalledWith(expect.objectContaining({ data: { text: JSON.stringify(big, null, 2) } }));
   });
 
+  it('shows both ends of a result to the byte, wherever its lines and characters end', async () => {
+    const pieces = ['\n', '\n\n', 'a', 'ab ', 'ä', '✓', '😀', 'one line of words'];
+    let seed = 1;
+    const next = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+    for (let round = 0; round < 300; round++) {
+      const content = Array.from({ length: 40 + next(60) }, () => pieces[next(pieces.length)]).join('');
+      const [maxBytes, maxLines] = [1 + next(90), next(12)];
+      const lines = content.split('\n');
+      const each = maxLines > 0 ? Math.max(1, Math.floor(maxLines / 2)) : lines.length;
+      const halfBytes = Math.max(1, Math.floor(maxBytes / 2));
+      const [first, last] = [lines.slice(0, each), lines.slice(-each)].map(part => Buffer.from(part.join('\n')));
+
+      const { content: shown } = await boundToolResult({
+        ...baseInput(content),
+        settings: { ...DEFAULT_RUN_RESOURCE_SETTINGS, toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: maxBytes, toolResultMaxLines: maxLines },
+      });
+      expect(shown.slice(0, shown.indexOf('\n…\n[tool result'))).toBe(first.subarray(0, halfBytes).toString().replace(/\ufffd+$/, ''));
+      expect(shown.slice(shown.indexOf(']\n…\n') + 4)).toBe(last.subarray(Math.max(0, last.length - halfBytes)).toString().replace(/^\ufffd+/, ''));
+      expect(shown).toContain(`${Buffer.byteLength(content)}-byte (${lines.length}-line)`);
+    }
+  });
+
   it.each(['stored', 'refused'])('still moves a result too big for the model when the limit is off (%s spill)', async (spill) => {
     // Unknown window ⇒ 128K tokens ⇒ a 262,144-byte safety ceiling.
     const content = `START${'x'.repeat(300_000)}END`;

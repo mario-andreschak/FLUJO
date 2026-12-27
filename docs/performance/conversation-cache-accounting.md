@@ -1,9 +1,14 @@
 # Conversation cache payload accounting
 
 The conversation-state cache keeps active ownership in memory and may remove a
-terminal state only after the caller's durable persistence succeeds. Its default
-limits remain 200 entries, 64 MiB of estimated payload and 30 minutes of terminal
-age, independently per workspace. Count and byte pressure select persisted
+terminal state only after the caller's durable persistence succeeds. A chat that was
+only read is as it was saved, so it may be removed too, and reading one makes others
+go that exceed the limits (`noteLoaded`). A chat that somebody looks at is read before
+they write in it only when it may be removed again and a run still finds enough free
+memory (`hasRoomToReadAhead`). The default
+limits are 200 entries, a quarter of the heap for the estimated payload and 30 minutes
+of terminal age, independently per workspace. When a run finds no free memory, every
+state that may go is removed at once (`runParking.ts`). Count and byte pressure select persisted
 terminal entries by least recent access. TTL is enforced on the next sweep;
 reads do not extend the terminal-age cutoff. There is no periodic sweep timer.
 
@@ -19,7 +24,8 @@ estimated separately, so shared data across states may be counted twice.
 The estimator does not stringify a state, copy media, invoke accessors or call
 `toJSON`. It excludes runtime authority, abort signals, execution-extension
 contexts, MCP client graphs and opaque class instances. Object/array overhead is
-an approximation. A graph exceeding 100,000 inspected values saturates at
+an approximation. The messages of a saved chat are not walked: they count with the
+size of their files (`savedBytesOfChat`), however many they are. Any other graph exceeding 100,000 inspected values saturates at
 `Number.MAX_SAFE_INTEGER`, making its uncertainty visible and keeping estimator
 work bounded. This is a cache payload estimate, not measured V8 heap, external
 memory or RSS, and not a hard process-memory limit.

@@ -52,9 +52,11 @@ import {
   createBehaviorBindingIfAbsent,
   createBehaviorRevision,
   getMemoryItem,
+  getPersonaSetup,
   getRoleDefinition,
-  listPersonaBundle,
-  type PersonaBundle,
+  listMemoryItems,
+  listPersonaAppGrants,
+  type PersonaSetup,
 } from './store';
 
 function missing(recordKind: string, recordId: string): never {
@@ -209,7 +211,7 @@ function memoryProjection(
 }
 
 async function legacyBehaviorProjection(
-  bundle: PersonaBundle,
+  bundle: PersonaSetup,
 ): Promise<PersonaBehaviorComposition[]> {
   return Promise.all(bundle.behaviorBindings.map(async (binding) => {
     const revision = bundle.behaviorRevisions.find(
@@ -238,7 +240,7 @@ async function legacyBehaviorProjection(
 }
 
 async function ensureBehaviorAuthoringFlow(
-  bundle: PersonaBundle,
+  bundle: PersonaSetup,
   behavior: PersonaBehaviorComposition,
 ): Promise<PersonaBehaviorComposition> {
   if (normalizeBehaviorBinding(behavior)) return behavior;
@@ -290,7 +292,7 @@ async function ensureBehaviorAuthoringFlow(
   };
 }
 
-async function projectBundle(bundle: PersonaBundle): Promise<PersonaComposition> {
+async function projectBundle(bundle: PersonaSetup): Promise<PersonaComposition> {
   const { persona, roleVersion } = bundle;
   const preferences = persona.composition;
   const selectedRole = preferences?.role ?? {
@@ -312,7 +314,8 @@ async function projectBundle(bundle: PersonaBundle): Promise<PersonaComposition>
     ? await projectFlowCard(persona.id, coreBinding)
     : undefined;
 
-  const appRefs = preferences?.appRefs ?? bundle.appGrants.map((grant) => grant.mcpServerName);
+  const appRefs = preferences?.appRefs ?? (await listPersonaAppGrants(persona.id)).map((grant) => grant.mcpServerName)
+    .sort((left, right) => left.localeCompare(right));
   const unavailableApps = await appIssues(appRefs);
 
   const memoryRefs = persona.coreMemoryItemIds ?? preferences?.memoryRefs ?? [];
@@ -359,7 +362,7 @@ async function projectBundle(bundle: PersonaBundle): Promise<PersonaComposition>
     ...(core ? { coreFlowRef: core.effectiveFlowRef, core } : {}),
     appRefs,
     ...(unavailableApps.length > 0 ? { appIssues: unavailableApps } : {}),
-    memories: memoryProjection(memoryRefs, bundle.memoryItems),
+    memories: memoryProjection(memoryRefs, await listMemoryItems(persona.id, { ids: memoryRefs })),
     behaviors,
     behaviorCards,
     expectedUpdatedAt: persona.updatedAt,
@@ -370,7 +373,7 @@ export async function readPersonaComposition(
   personaId: string,
 ): Promise<PersonaComposition | null> {
   await reconcilePersonaRoleBehaviors(personaId);
-  let bundle = await listPersonaBundle(personaId);
+  let bundle = await getPersonaSetup(personaId);
   if (!bundle) return null;
 
   const configured = bundle.persona.composition?.behaviors;
@@ -378,7 +381,7 @@ export async function readPersonaComposition(
     || configured.some((behavior) => !normalizeBehaviorBinding(behavior));
   if (needsMigration) {
     await withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
-      const currentBundle = await listPersonaBundle(personaId);
+      const currentBundle = await getPersonaSetup(personaId);
       if (!currentBundle) missing('Persona', personaId);
       const currentBehaviors = currentBundle.persona.composition?.behaviors
         ?? await legacyBehaviorProjection(currentBundle);
@@ -397,7 +400,7 @@ export async function readPersonaComposition(
         updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
       }));
     });
-    bundle = await listPersonaBundle(personaId);
+    bundle = await getPersonaSetup(personaId);
     if (!bundle) return null;
   }
 
@@ -416,7 +419,7 @@ function bindingOfInput(behavior: UpdatePersonaBehaviorComposition): PersonaFlow
 
 async function validateUpdate(
   persona: Persona,
-  bundle: PersonaBundle,
+  bundle: PersonaSetup,
   input: UpdatePersonaCompositionInput,
   base: PersonaCompositionPreferences,
 ): Promise<void> {
@@ -493,7 +496,7 @@ function nextPreferences(
 
 /** The durable binding of one Behavior. A new one starts with a first revision made from `source`. */
 export async function bindBehavior(
-  { persona, behaviorBindings, behaviorRevisions }: PersonaBundle,
+  { persona, behaviorBindings, behaviorRevisions }: PersonaSetup,
   behavior: { id: string; slotKey: string },
   source: Flow,
 ): Promise<BehaviorBinding> {
@@ -538,7 +541,7 @@ export async function addPersonaCompositionBehavior(
   let copiedFlow: Flow | undefined;
   try {
     await withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
-      const bundle = await listPersonaBundle(personaId);
+      const bundle = await getPersonaSetup(personaId);
       if (!bundle) missing('Persona', personaId);
       const behaviors = persona.composition?.behaviors ?? await legacyBehaviorProjection(bundle);
       const source = await flowService.getFlow(input.sourceFlowRef);
@@ -717,7 +720,7 @@ export async function updatePersonaComposition(
   const input = UpdatePersonaCompositionInputSchema.parse(value) as UpdatePersonaCompositionInput;
 
   await withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
-    const bundle = await listPersonaBundle(personaId);
+    const bundle = await getPersonaSetup(personaId);
     if (!bundle) missing('Persona', personaId);
     const base = withBindings(await compositionAt(persona, input.expectedUpdatedAt));
     await validateUpdate(persona, bundle, input, base);

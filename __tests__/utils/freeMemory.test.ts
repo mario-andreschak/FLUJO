@@ -1,4 +1,6 @@
 import os from 'node:os';
+import vm from 'node:vm';
+import { nextTurn } from '../helpers/waitFor';
 
 const mockVmStat = jest.fn();
 jest.mock('node:child_process', () => {
@@ -60,5 +62,32 @@ describe('memory a program can have now', () => {
       await expect(load().measuredFreeMemoryBytes()).resolves.toBe(110_000_000);
     }
     expect(mockVmStat).not.toHaveBeenCalled();
+  });
+});
+
+describe('memory that nothing needs any more', () => {
+  const unused = new FinalizationRegistry((tell: (value?: unknown) => void) => tell());
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('is cleared away when somebody finds too little', async () => {
+    const cleared = new Promise(resolve => { unused.register({}, resolve); });
+    load().clearUnusedMemory();
+    await cleared;
+  });
+
+  it('is looked for once at a time, and again after a pause that is long against the work', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    let end!: () => void;
+    const clearing = jest.spyOn(vm, 'measureMemory').mockImplementation(() => new Promise<never>((_resolve, reject) => { end = () => reject(new Error('stopped')); }));
+    const { clearUnusedMemory } = load();
+    const callsAt = (time: number) => {
+      now.mockReturnValue(time);
+      clearUnusedMemory();
+      return clearing.mock.calls.length;
+    };
+    expect([callsAt(1_000), callsAt(1_100)]).toEqual([1, 1]);
+    end();
+    await nextTurn();
+    expect([callsAt(1_200), callsAt(3_000)]).toEqual([1, 2]);
   });
 });

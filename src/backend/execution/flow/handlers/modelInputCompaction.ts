@@ -37,7 +37,8 @@ export function markModelInputMessages(
   if (ids.size === 0) return;
 
   let changed = 0;
-  for (const [index, entry] of snapshot.provenance.entries()) {
+  for (let index = 0; index < snapshot.provenance.length; index++) {
+    const entry = snapshot.provenance[index];
     if (!entry.id || !ids.has(entry.id) || entry.status === 'system') continue;
     snapshot.provenance[index] = { ...entry, status, reason };
     if (entry.status === status) continue;

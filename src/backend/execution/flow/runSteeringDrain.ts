@@ -10,6 +10,8 @@ import {
 } from '@/backend/execution/flow/steeringInbox';
 import { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { placesInChat } from './grownChat';
+import { hasUnansweredToolCalls } from './toolCallIds';
 import { resumeSubflowOrchestrator } from './subflowCommunication';
 import { keepAppsOfRun } from './appsOfRun';
 import { tellAboutRestart } from './interruptedRun';
@@ -30,21 +32,6 @@ const log = createLogger('backend/execution/flow/runSteeringDrain');
 // messages in the inbox and try again on the next iteration, which is at most
 // one tool batch away. This is also what defers a drain past the debug
 // pending-tool-calls step below.
-export const hasUnansweredToolCalls = (sharedState: SharedState): boolean => {
-  const answered = new Set<string>();
-  for (const m of sharedState.messages) {
-    if (m.role === 'tool') {
-      const id = (m as { tool_call_id?: string }).tool_call_id;
-      if (id) answered.add(id);
-    }
-  }
-  return sharedState.messages.some(
-    (m) =>
-      m.role === 'assistant' &&
-      Array.isArray(m.tool_calls) &&
-      m.tool_calls.some((tc) => tc.id && !answered.has(tc.id)),
-  );
-};
 
 /**
  * Fold any waiting steering messages into the live transcript. Returns true
@@ -75,11 +62,9 @@ export const drainSteering = async (sharedState: SharedState, effectiveConvId: s
       processNodeId: message.processNodeId || sharedState.currentNodeId || undefined,
     } as FlujoChatMessage;
   });
-  const existingIds = new Set(sharedState.messages
-    .map((message) => message.id)
-    .filter((id): id is string => typeof id === 'string' && id.length > 0));
+  const places = placesInChat(sharedState.messages);
   const newlyFolded = await tellWorkingFolder(
-    prepared.filter((message) => !existingIds.has(message.id)), effectiveConvId, { previous: sharedState.messages });
+    prepared.filter((message) => !places.has(message.id)), effectiveConvId, { previous: sharedState.messages });
   let foldedDurably = newlyFolded.length === 0;
   try {
     if (newlyFolded.length > 0) {

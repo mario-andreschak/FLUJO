@@ -1,3 +1,4 @@
+import { inShortTurns } from '@/utils/shortTurn';
 import { collectionIndex } from '@/utils/storage/collectionIndex';
 
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
@@ -32,17 +33,17 @@ const dispatchFacts = collectionIndex(ENDURING_AGENT_COLLECTIONS.flowDispatches,
     passedOver: record.maintenancePlan?.read?.passedOver ? true : undefined,
     state: !ENDED.has(record.state!) ? 'open' : terminalProjectionsSettledAt === undefined ? 'ended' : 'settled',
   };
-});
+}, { outlivesUpdate: true });
 
 /**
  * Tells by the id whether a dispatch has to be opened to answer a question. One that says nothing about itself, because
- * it is damaged, is opened too, so a strict read still stops at it. A page does not wait until every file was looked at
- * after a start.
+ * it is damaged, is opened too, so a strict read still stops at it. `atOnce`: without waiting until every file was looked
+ * at after a start, for a page and for whoever leaves out only what is settled and so never changes again.
  */
 export async function dispatchesWhere(
-  isWanted: (facts: DispatchFacts) => boolean, { forPage = false } = {},
+  isWanted: (facts: DispatchFacts) => boolean, { atOnce = false } = {},
 ): Promise<(id: string) => boolean> {
-  const known = await (forPage ? dispatchFacts.known() : dispatchFacts.checked());
+  const known = await (atOnce ? dispatchFacts.known() : dispatchFacts.checked());
   return (id) => {
     const facts = known.get(id);
     return !facts || isWanted(facts);
@@ -70,12 +71,14 @@ const lastCompletion = (all: readonly DispatchFacts[]) => all.reduce((last, { co
  * read the chat. Of those that went well only the last ones and their work, so it is as few after 10,000 messages as after 10.
  */
 export async function dispatchesOfUpkeep(personaId: string, conversationId: string): Promise<(id: string) => boolean> {
-  const all = [...(await dispatchFacts.checked()).values()];
-  const works = all.filter((facts) => facts.personaId === personaId && facts.maintains === undefined && facts.completedAt !== undefined
-    && facts.chats.includes(conversationId));
+  const [works, everyRun]: [DispatchFacts[], DispatchFacts[]] = [[], []];
+  await inShortTurns([...(await dispatchFacts.checked()).values()], (facts) => {
+    if (facts.maintains !== undefined) everyRun.push(facts);
+    else if (facts.personaId === personaId && facts.completedAt !== undefined && facts.chats.includes(conversationId)) works.push(facts);
+  });
   const activities = new Set(works.map(({ activityId }) => activityId));
   const isRunThere = ({ maintains }: DispatchFacts) => maintains !== undefined && activities.has(maintains);
-  const runs = all.filter(isRunThere);
+  const runs = everyRun.filter(isRunThere);
   const [lastWork, lastRun, lastPassedOver] = [works, runs, runs.filter(({ passedOver }) => passedOver)].map(lastCompletion);
   const saysMore = ({ completedAt, passedOver }: DispatchFacts) =>
     completedAt === undefined || completedAt >= lastRun || (passedOver === true && completedAt >= lastPassedOver);

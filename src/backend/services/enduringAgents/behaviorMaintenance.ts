@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import maxBy from 'lodash/maxBy';
 
 import {
   BEHAVIOR_MAINTENANCE_RUN_SCHEMA_VERSION,
@@ -21,9 +22,11 @@ import {
   getBehaviorMaintenanceRun,
   getBehaviorRevision,
   getPersona,
+  getPersonaActivity,
   listBehaviorMaintenanceRunsIn,
   listBehaviorOutcomeMetrics,
   listPersonaActivities,
+  listPersonas,
   saveBehaviorMaintenanceRun,
 } from './store';
 
@@ -244,6 +247,22 @@ export async function admitBehaviorMaintenanceRun(
 ): Promise<BehaviorMaintenanceRun | null> {
   if (!isEligibleBehaviorMaintenanceActivity(sourceActivity, now)) return null;
   return withPersonaRuntimeLock(sourceActivity.personaId, (lock) => admitWithinRuntimeLock(lock, sourceActivity, now));
+}
+
+/**
+ * For work that ended right before FLUJO did. A run looks at everything its Persona did lately, so the last work of each is
+ * enough.
+ */
+export async function admitMissedBehaviorMaintenanceRuns(now = Date.now()): Promise<void> {
+  for (const { id } of await listPersonas()) {
+    try {
+      const last = maxBy((await getActivityIndex(id)).entries.filter((entry) => isEligibleBehaviorMaintenanceActivity(entry, now)), 'completedAt');
+      const activity = last && await getPersonaActivity(id, last.id);
+      if (activity) await admitBehaviorMaintenanceRun(activity, now);
+    } catch (error) {
+      log.warn(`Failed to reconcile Behavior maintenance admission for ${id}:`, error);
+    }
+  }
 }
 
 /**

@@ -12,14 +12,18 @@ jest.mock('@/utils/http/localRequest', () => ({
   assertLocalRequest: (request: unknown, options?: unknown) => assertLocalRequestMock(request, options),
 }));
 
-const readConversationLogMock = jest.fn();
-const projectMessagesMock = jest.fn();
-const appendAsOneMock = jest.fn(async (_state: unknown, _raws: unknown[]) => undefined);
+/** What the log of the chat holds. An error instead: it cannot be read. */
+let logged: object[] | Error = [];
+const appendAsOneMock = jest.fn(async (_state: unknown, raws: object[]) => {
+  if (Array.isArray(logged)) logged.push(...raws.map(raw => ({ timestamp: 9, ...raw })));
+});
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
-  withConversationLogEvents: async (id: string, consume: (events: unknown) => unknown) => jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission').withConversationLogReadAdmission(100, async () => consume(await readConversationLogMock(id))),
-  projectMessages: (...args: unknown[]) => projectMessagesMock(...args),
-  projectModelContextMessages: (...args: unknown[]) => projectMessagesMock(...args),
-  appendAsOne: (state: unknown, raws: unknown[]) => appendAsOneMock(state, raws),
+  async* loggedBackwards() {
+    if (logged instanceof Error) throw logged;
+    yield* logged.toReversed();
+  },
+  withLoggedMessages: async (state: unknown) => state,
+  appendAsOne: (state: unknown, raws: object[]) => appendAsOneMock(state, raws),
 }));
 
 jest.mock('@/backend/execution/flow/chatOutbox', () => ({ rememberTakenOut: jest.fn(async () => undefined) }));
@@ -53,7 +57,6 @@ jest.mock('@/backend/services/earlierFiles/changedFiles', () => ({
 
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { getConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { GET, POST } from '@/app/v1/chat/conversations/[conversationId]/revert/route';
 
@@ -96,9 +99,8 @@ beforeEach(() => {
   FlowExecutor.conversationStates.clear();
   assertUnlockedMock.mockClear();
   assertLocalRequestMock.mockReset().mockReturnValue(null);
-  readConversationLogMock.mockReset();
-  projectMessagesMock.mockReset();
-  appendAsOneMock.mockReset();
+  logged = [message('m1', 'user'), message('m2')];
+  appendAsOneMock.mockClear();
   jest.mocked(persistConversationState).mockClear();
   loadConversationStateMock.mockReset();
   changedMock.mockReset().mockResolvedValue(changed('file.ts'));
@@ -110,7 +112,6 @@ beforeEach(() => {
     status: 'completed',
     responsesSessions: { process: { checkpoint: 'must be discarded on chat rewind' } },
   });
-  projectMessagesMock.mockReturnValue([chatMessage('m1', 'user'), chatMessage('m2')]);
 });
 
 describe('conversation revert route', () => {
@@ -124,8 +125,7 @@ describe('conversation revert route', () => {
     const state = { conversationId: CONVERSATION_ID, messages, status: 'completed',
       codexSessions: { process: metadata, legacy: { ...metadata, checkpoints: undefined } } };
     loadConversationStateMock.mockResolvedValue(state);
-    projectMessagesMock.mockReturnValue(messages);
-    readConversationLogMock.mockResolvedValue(messages.map(message => ({ type: 'message', message })));
+    logged = messages.map(message => ({ type: 'message', timestamp: message.timestamp, message }));
     const reviewed = await (await preview('m3')).json();
     expect((await restore({ messageId: 'm3', previewId: reviewed.previewId, mode: 'chat-only' })).status).toBe(200);
     expect(state.messages.map(message => message.id)).toEqual(['m1', 'm2']);
@@ -136,7 +136,7 @@ describe('conversation revert route', () => {
     ]);
   });
 
-  it('guards Persona previews before reading the event log or the files', async () => {
+  it('guards Persona previews before reading the files', async () => {
     loadConversationStateMock.mockResolvedValue({
       conversationId: CONVERSATION_ID,
       personaAttribution: {
@@ -150,25 +150,23 @@ describe('conversation revert route', () => {
     const response = await preview('m1');
 
     expect(response.status).toBe(403);
-    expect(readConversationLogMock).not.toHaveBeenCalled();
     expect(changedMock).not.toHaveBeenCalled();
   });
 
   it('shows what changed since the chosen message, and that a command may have changed more', async () => {
-    readConversationLogMock.mockResolvedValue([message('m1'), message('m2')]);
-    projectMessagesMock.mockReturnValue([chatMessage('m1'), chatMessage('m2', 'user'),
-      { ...chatMessage('step'), content: '' }, { ...chatMessage('result'), role: 'tool' }, chatMessage('m3')]);
+    loadConversationStateMock.mockResolvedValue({ conversationId: CONVERSATION_ID, messages: [chatMessage('m1'), chatMessage('m2', 'user'),
+      { ...chatMessage('step'), content: '' }, { ...chatMessage('result'), role: 'tool' }, chatMessage('m3')] });
+    logged = [message('m1'), { ...message('m2'), timestamp: 3 }, message('m3'), { ...message('m2'), timestamp: 5 }];
     changedMock.mockResolvedValue({ ...changed('second.ts'), isElsewhere: true });
 
     const response = await preview('m2');
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ files: [{ shown: 'second.ts', kind: 'changed' }], isElsewhere: true, seen: { own: 1, others: 0, answers: 1, steps: 0 } });
-    expect(changedMock).toHaveBeenCalledWith({ ...CHAT, since: 2 });
+    expect(changedMock).toHaveBeenCalledWith({ ...CHAT, since: 3 });
   });
 
   it('shows the lines of one file that would come back', async () => {
-    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
     const lines = { added: 1, removed: 0, lines: [{ kind: 'added', text: 'neu', number: 1 }] };
     differencesMock.mockResolvedValue(new Map([['/work/file.ts', lines]]));
     expect(await (await preview('m1', '&path=/work/file.ts')).json()).toEqual(lines);
@@ -177,7 +175,6 @@ describe('conversation revert route', () => {
   });
 
   it('asks to look again when a file changed after the person looked', async () => {
-    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
     const { previewId } = await (await preview('m1')).json();
     changedMock.mockResolvedValue(changed('file.ts', 'another.ts'));
     expect((await restore({ messageId: 'm1', previewId, mode: 'chat-and-files' })).status).toBe(409);
@@ -185,7 +182,6 @@ describe('conversation revert route', () => {
   });
 
   it('restores only chat without touching files', async () => {
-    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
     const previewResponse = await preview('m1');
     const restorePreview = await previewResponse.json();
 
@@ -209,7 +205,6 @@ describe('conversation revert route', () => {
   });
 
   it('restores only files while leaving chat messages intact', async () => {
-    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
     bringBackMock.mockResolvedValue(putBack(7));
     const restorePreview = await (await preview('m1')).json();
     const state = await loadConversationStateMock.mock.results[0]?.value;
@@ -228,9 +223,17 @@ describe('conversation revert route', () => {
     expect(state.responsesSessions).toBeDefined();
   });
 
+  it('finds the files since a message that was taken out and came back, also when the clock of its writer is ahead', async () => {
+    const ahead = { ...message('m1', 'user'), message: { ...chatMessage('m1', 'user'), timestamp: 5_000 } };
+    logged = [ahead, message('m2'), { type: 'message:removed', timestamp: 8, messageId: 'm1', fromChat: true }, { ...ahead, timestamp: 9 }];
+    loadConversationStateMock.mockResolvedValue({ conversationId: CONVERSATION_ID, messages: [ahead.message], status: 'completed' });
+    bringBackMock.mockResolvedValue(putBack(7));
+    const { previewId } = await (await preview('m1')).json();
+    await restore({ messageId: 'm1', previewId, mode: 'files-only' });
+    expect(bringBackMock).toHaveBeenCalledWith({ ...CHAT, since: 1 }, CHAT);
+  });
+
   it('restores chat and files together and can undo both immediately', async () => {
-    const events = [message('m1', 'user'), message('m2')];
-    readConversationLogMock.mockResolvedValue(events);
     bringBackMock.mockResolvedValueOnce(putBack(7)).mockResolvedValueOnce(putBack(8));
     const restorePreview = await (await preview('m1')).json();
 
@@ -242,8 +245,6 @@ describe('conversation revert route', () => {
     const result = await response.json();
     expect(result).toMatchObject({ restoredChat: true, restoredFiles: true });
 
-    // Undo is allowed only while the projected chat still equals the restored head.
-    projectMessagesMock.mockReturnValueOnce([]);
     const undoResponse = await restore({ action: 'undo', operationId: result.operationId });
 
     expect(undoResponse.status).toBe(200);
@@ -258,7 +259,6 @@ describe('conversation revert route', () => {
   });
 
   it('names the files that could not be put back, and tries only these again, also while an agent works in the chat', async () => {
-    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
     bringBackMock.mockResolvedValueOnce(putBack(7, ['a.ts', 'b.ts'])).mockResolvedValueOnce(putBack(7, ['b.ts']))
       .mockResolvedValueOnce(putBack(8, ['c.ts'])).mockResolvedValue(putBack(8));
     const { previewId } = await (await preview('m1')).json();
@@ -284,7 +284,6 @@ describe('conversation revert route', () => {
   });
 
   it('does the same request once when it is made again because its answer was lost', async () => {
-    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
     bringBackMock.mockResolvedValueOnce(putBack(7)).mockResolvedValueOnce(putBack(8));
     const { previewId } = await (await preview('m1')).json();
     const operationId = '7b0f6b0e-3a0e-4d0c-9d5e-2f6a4b1c8d90';
@@ -299,7 +298,6 @@ describe('conversation revert route', () => {
     expect(appendAsOneMock).toHaveBeenCalledTimes(1);
 
     (await loadConversationStateMock()).status = 'completed';
-    projectMessagesMock.mockReturnValueOnce([]);
     expect((await restore({ action: 'undo', operationId })).status).toBe(200);
     expect((await restore({ action: 'undo', operationId })).status).toBe(200);
     expect(bringBackMock).toHaveBeenCalledTimes(2);
@@ -307,17 +305,12 @@ describe('conversation revert route', () => {
   });
 
   it('does the same request once when it is made twice at the same time, and undoes what is still being done', async () => {
-    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
     const ids = [7, 8];
     let goOn = () => {};
     const held = new Promise<void>(resolve => { goOn = resolve; });
     bringBackMock.mockImplementation(() => held.then(() => putBack(ids.shift() ?? 0)));
     const { previewId } = await (await preview('m1')).json();
     const operationId = '7b0f6b0e-3a0e-4d0c-9d5e-2f6a4b1c8d90';
-    appendAsOneMock.mockImplementation(async (_state, raws) => {
-      projectMessagesMock.mockReturnValue((raws as Array<{ type: string; message: unknown }>)
-        .flatMap(raw => raw.type === 'message' ? [raw.message] : []));
-    });
     const goBack = { messageId: 'm1', previewId, mode: 'chat-and-files', operationId };
     const undo = { action: 'undo', operationId };
 
@@ -334,10 +327,9 @@ describe('conversation revert route', () => {
   });
 
   it('says that a restore can no longer be undone once the chat went on, also while the agent works', async () => {
-    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
     const { previewId } = await (await preview('m1')).json();
     const { operationId } = await (await restore({ messageId: 'm1', previewId, mode: 'chat-only' })).json();
-    projectMessagesMock.mockReturnValue([chatMessage('m3', 'user')]);
+    (await loadConversationStateMock()).messages = [chatMessage('m3', 'user')];
     expect((await restore({ action: 'undo', operationId })).status).toBe(410);
     (await loadConversationStateMock()).status = 'running';
     expect((await restore({ action: 'undo', operationId })).status).toBe(410);
@@ -351,44 +343,36 @@ describe('conversation revert route', () => {
 });
 
 
-describe('restore history admission', () => {
-  it('retains reservation through preview and file/chat mutation persistence', async () => {
-    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
-    changedMock.mockImplementation(async () => { expect(getConversationLogReadAdmission().active).toBe(1); return changed('file.ts'); });
-    bringBackMock.mockImplementation(async () => { expect(getConversationLogReadAdmission().active).toBe(1); return putBack(7); });
-    appendAsOneMock.mockImplementationOnce(async () => { expect(getConversationLogReadAdmission().active).toBe(1); });
-    jest.mocked(persistConversationState).mockImplementationOnce(async () => { expect(getConversationLogReadAdmission().active).toBe(1); });
-    const plan = await (await preview('m1')).json();
-    const response = await restore({ messageId: 'm1', previewId: plan.previewId, mode: 'chat-and-files' });
-    expect(response.status).toBe(200);
-    expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 });
-  });
-
+describe('a chat an older FLUJO went back in, and a disk with trouble', () => {
   it('changes neither chat nor files when the history cannot be read', async () => {
     const state = await loadConversationStateMock();
     const before = JSON.stringify(state);
-    readConversationLogMock.mockRejectedValueOnce(new Error('disk trouble'));
+    logged = new Error('disk trouble');
     await expect(restore({ messageId: 'm1', previewId: 'unused', mode: 'chat-and-files' })).rejects.toThrow('disk trouble');
     expect(JSON.stringify(state)).toBe(before);
     expect(changedMock).not.toHaveBeenCalled(); expect(bringBackMock).not.toHaveBeenCalled();
     expect(appendAsOneMock).not.toHaveBeenCalled(); expect(persistConversationState).not.toHaveBeenCalled();
-    expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 });
   });
 
-  it('holds undo admission through restored message append and undoes no file when the history cannot be read', async () => {
+  it('undoes no file when the history cannot be read, and everything once it can', async () => {
     const state = await loadConversationStateMock();
     state.messages = [];
     state.revertOperations = { op: { mode: 'chat-and-files', since: 1, back: 7, chatHeadMessageIds: [], chatTailMessageIds: ['m1'] } };
-    projectMessagesMock.mockReturnValue([]);
-    readConversationLogMock.mockRejectedValueOnce(new Error('disk trouble'));
+    logged = new Error('disk trouble');
     await expect(restore({ action: 'undo', operationId: 'op' })).rejects.toThrow('disk trouble');
     expect(bringBackMock).not.toHaveBeenCalled(); expect(appendAsOneMock).not.toHaveBeenCalled();
     expect(state.revertOperations.op.undoneAt).toBeUndefined();
-    readConversationLogMock.mockResolvedValueOnce([message('m1', 'user')]);
-    bringBackMock.mockImplementationOnce(async () => { expect(getConversationLogReadAdmission().active).toBe(1); return putBack(8); });
-    appendAsOneMock.mockImplementationOnce(async () => { expect(getConversationLogReadAdmission().active).toBe(1); });
+    logged = [message('m1', 'user')];
+    bringBackMock.mockResolvedValueOnce(putBack(8));
     expect((await restore({ action: 'undo', operationId: 'op' })).status).toBe(200);
     expect(state.messages.map((m: { id: string }) => m.id)).toEqual(['m1']);
-    expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 });
+  });
+
+  it('undoes nothing when a message it took out is not in the history', async () => {
+    const state = await loadConversationStateMock();
+    state.messages = [];
+    state.revertOperations = { op: { mode: 'chat-only', chatHeadMessageIds: [], chatTailMessageIds: ['m1', 'lost'] } };
+    expect((await restore({ action: 'undo', operationId: 'op' })).status).toBe(409);
+    expect(appendAsOneMock).not.toHaveBeenCalled();
   });
 });

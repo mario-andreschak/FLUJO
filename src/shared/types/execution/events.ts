@@ -92,7 +92,6 @@ export interface RecoveryCheckpointRef {
   nodeId?: string;
   turnEntryNodeId?: string;
   attempt: number;
-  inputFingerprint: string;
   safe: boolean;
   effectStatus: 'none' | 'pending' | 'completed' | 'unknown';
   parentRunId?: string;

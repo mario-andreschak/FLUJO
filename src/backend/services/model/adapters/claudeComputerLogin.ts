@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import * as nodeModule from 'node:module';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import once from 'lodash/once';
 import { assertHostAccess, mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import { prepareClaudeRuntimeEnvironment } from './claudeRuntimeHome';
 
@@ -16,6 +17,12 @@ export interface ClaudeCodeProgram {
   command: string;
   args: string[];
 }
+
+/** Only the report about the whole process tells this, and FLUJO stands still while it is made. */
+const hasGlibc = once(() => {
+  const report = process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined;
+  return Boolean(report?.header?.glibcVersionRuntime);
+});
 
 const isFile = (file: string) => fs.stat(file).then(stat => stat.isFile(), () => false);
 
@@ -32,10 +39,7 @@ export async function claudeCodeProgram(): Promise<ClaudeCodeProgram | undefined
     const cli = path.join(path.dirname(sdk), 'cli.js');
     if (await isFile(cli)) return { command: process.execPath, args: [cli] };
     let suffix = `${process.platform}-${process.arch}`;
-    if (process.platform === 'linux') {
-      const report = process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined;
-      if (!report?.header?.glibcVersionRuntime) suffix += '-musl';
-    }
+    if (process.platform === 'linux' && !hasGlibc()) suffix += '-musl';
     const pkg = sdkResolver.resolve(`@anthropic-ai/claude-agent-sdk-${suffix}/package.json`);
     const executable = path.join(path.dirname(pkg), process.platform === 'win32' ? 'claude.exe' : 'claude');
     return await isFile(executable) ? { command: executable, args: [] } : undefined;

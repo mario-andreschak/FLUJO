@@ -22,7 +22,7 @@ async function chatThatOwesItsResult(id: string): Promise<void> {
 it('keeps what another FLUJO did in the chat while its result was on the way', async () => {
   await chatThatOwesItsResult('renamed');
   mockArrives = async () => {
-    const theirs = { ...(await loadConversationState('renamed'))!, title: 'A new name', recovery: undefined };
+    const theirs = { ...structuredClone((await loadConversationState('renamed'))!), title: 'A new name', recovery: undefined };
     initializeRecovery(theirs, 'their run').ownerId = 'another FLUJO';
     await saveChat(theirs);
   };

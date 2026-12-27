@@ -17,6 +17,7 @@ import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { hasAllAnswers, pausedUntil, plainToolName, shownStatus } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { KindInChats } from './grownChat';
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
 
@@ -82,8 +83,10 @@ export const hasEnded = ({ status }: Pick<SharedState, 'status'>): boolean => st
 /** It has ended, and an agent has not heard yet what it came to. */
 export const owesResult = (state: Pick<SharedState, 'status' | 'resultFor'>): boolean => hasEnded(state) && Boolean(state.resultFor?.length);
 
-function machineOf(state: SharedState): string | undefined {
-  return state.messages?.findLast(tellsMachine)?.fleetRun?.machineName;
+const tellingMachines = new KindInChats(tellsMachine);
+
+function machineOf({ messages = [] }: SharedState): string | undefined {
+  return messages[tellingMachines.of(messages).at(-1) ?? -1]?.fleetRun?.machineName;
 }
 
 export function chatFolderOf(binding: ChatProjectBinding): NonNullable<ConversationSummary['folder']> {
