@@ -91,7 +91,7 @@ jest.mock('@/utils/storage/backend', () => ({
 
 import { installPackage, getLastInstallSummary, inspectPackageUninstall, uninstallPackage } from '@/backend/services/packages/installPackage';
 import { takePackageChange } from '@/backend/services/packages/takePackageChange';
-import { saveItem } from '@/utils/storage/backend';
+import { loadItem, saveItem } from '@/utils/storage/backend';
 
 // Independent fixed vectors for newly installed flows. Existing ledger IDs
 // deliberately keep their legacy strings in the compatibility cases below.
@@ -264,6 +264,51 @@ describe('installPackage — happy path', () => {
     await Promise.all([first, second]);
 
     expect(overlapped).toBe(false);
+  });
+
+  it('reserves a different final name when another worker cannot see an overlapping file reservation', async () => {
+    const file = (localId: string, name: string) => ({
+      schemaVersion: 1,
+      id: `pkg-${localId}`,
+      name: 'Shared file',
+      version: '1.0.0',
+      publisher: 'acme',
+      secrets: [],
+      mcpServers: [],
+      models: [],
+      flows: [{ flow: { id: localId, name, nodes: [], edges: [] } }],
+      plannedExecutions: [],
+    });
+    let releaseFirst!: () => void;
+    let noteFirst!: () => void;
+    const firstMayFinish = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const firstReachedFlow = new Promise<void>(resolve => { noteFirst = resolve; });
+    saveFlowMock.mockImplementation(async (flow: { name: string }) => {
+      if (flow.name === 'First') {
+        noteFirst();
+        await firstMayFinish;
+      }
+      return { success: true };
+    });
+
+    const first = installPackage({ source: 'file', manifest: file('first', 'First'), consentGranted: true });
+    await firstReachedFlow;
+    const processLocalReservations = globalThis as typeof globalThis & {
+      __flujo_file_package_name_reservations?: Map<string, Map<string, Set<unknown>>>;
+    };
+    processLocalReservations.__flujo_file_package_name_reservations?.clear();
+    const second = installPackage({ source: 'file', manifest: file('second', 'Second'), consentGranted: true });
+    while (![...processLocalReservations.__flujo_file_package_name_reservations?.values() ?? []]
+      .some(names => names.size > 0)) {
+      await new Promise(resolve => { setImmediate(resolve); });
+    }
+    releaseFirst();
+    await Promise.all([first, second]);
+
+    expect(Object.keys(store.get('package_installs') as Record<string, unknown>).sort()).toEqual([
+      'Shared file',
+      'Shared file 2',
+    ]);
   });
 
   it('remaps a subflow reference to the freshly-installed child flow id', async () => {

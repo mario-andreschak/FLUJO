@@ -191,7 +191,7 @@ describe('closing tool servers nobody uses', () => {
     useServers('pinned', 'held', 'leased');
     for (const name of ['pinned', 'held', 'leased']) expect(await call(name)).toMatchObject({ success: true });
     service.pinServer('pinned', 'always-on');
-    const releaseTurn = holdServers(['held'], 'model-turn');
+    const releaseTurn = await holdServers(['held'], 'model-turn');
     const lease = await service.acquireServerLease('leased');
     for (const name of ['pinned', 'held', 'leased']) age(name, 60);
 

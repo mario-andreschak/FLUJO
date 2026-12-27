@@ -565,14 +565,30 @@ function forwardedHeaders(
   return outgoing;
 }
 
-function forwardHttp(
+async function forwardHttp(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   registration: RuntimeRegistration,
-): void {
+  options: RuntimeBrokerHttpOptions,
+  pathname: string,
+): Promise<void> {
+  const release = await holdRuntime(registration.serverName, 'mcp-app-request', {
+    workspace: registration.workspace,
+  });
+  if (res.destroyed) {
+    release();
+    return;
+  }
+  const current = findRegistration(options, pathname, 'http', req.method);
+  if (!current || current.serverName !== registration.serverName) {
+    release();
+    json(res, 502, { error: 'runtime_gateway_unavailable' });
+    return;
+  }
+
   // An open App talks to its server directly, so the server must not close for being idle meanwhile.
-  res.once('close', holdRuntime(registration.serverName, 'mcp-app-request', registration.workspace));
-  const target = new URL(registration.targetOrigin);
+  res.once('close', release);
+  const target = new URL(current.targetOrigin);
   const upstream = http.request({
     protocol: target.protocol,
     hostname: target.hostname,
@@ -589,7 +605,7 @@ function forwardHttp(
     upstreamResponse.pipe(res);
   });
   upstream.once('error', (error) => {
-    log.warn(`MCP App runtime HTTP proxy failed for ${registration.serverName}`, error);
+    log.warn(`MCP App runtime HTTP proxy failed for ${current.serverName}`, error);
     if (!res.headersSent) json(res, 502, { error: 'runtime_gateway_unavailable' });
     else res.destroy(error);
   });
@@ -622,7 +638,11 @@ export function handleMcpAppRuntimeHttpRequest(
 
   const registration = findRegistration(options, requestUrl.pathname, 'http', req.method);
   if (!registration) return false;
-  forwardHttp(req, res, registration);
+  void forwardHttp(req, res, registration, options, requestUrl.pathname).catch(error => {
+    log.warn(`MCP App runtime HTTP proxy failed for ${registration.serverName}`, error);
+    if (!res.headersSent) json(res, 502, { error: 'runtime_gateway_unavailable' });
+    else res.destroy(error instanceof Error ? error : undefined);
+  });
   return true;
 }
 
@@ -642,20 +662,31 @@ function writeUpgradeResponse(
  * Proxy one registered WebSocket upgrade. Returns false when no manifest entry
  * authorizes the path, allowing the sandbox listener to destroy it fail-closed.
  */
-export function handleMcpAppRuntimeUpgrade(
+async function forwardUpgrade(
   req: http.IncomingMessage,
   socket: Duplex,
   head: Buffer,
   scope: RuntimeRequestScope,
-): boolean {
-  const requestUrl = new URL(req.url || '/', 'http://runtime.invalid');
-  const registration = findRegistration(scope, requestUrl.pathname, 'websocket');
-  if (!registration) return false;
+  pathname: string,
+  registration: RuntimeRegistration,
+): Promise<void> {
+  const release = await holdRuntime(registration.serverName, 'mcp-app-socket', {
+    workspace: registration.workspace,
+  });
+  if (socket.destroyed) {
+    release();
+    return;
+  }
+  const current = findRegistration(scope, pathname, 'websocket');
+  if (!current || current.serverName !== registration.serverName) {
+    release();
+    socket.destroy();
+    return;
+  }
 
   // The server stays running while the App's socket is open, until either side closes it.
-  const release = holdRuntime(registration.serverName, 'mcp-app-socket', registration.workspace);
   socket.once('close', release);
-  const target = new URL(registration.targetOrigin);
+  const target = new URL(current.targetOrigin);
   const upstream = http.request({
     protocol: target.protocol,
     hostname: target.hostname,
@@ -677,12 +708,27 @@ export function handleMcpAppRuntimeUpgrade(
     response.once('end', () => socket.end());
   });
   upstream.once('error', (error) => {
-    log.warn(`MCP App runtime WebSocket proxy failed for ${registration.serverName}`, error);
+    log.warn(`MCP App runtime WebSocket proxy failed for ${current.serverName}`, error);
     socket.destroy();
   });
   socket.once('error', () => upstream.destroy());
   socket.once('close', () => upstream.destroy());
   upstream.end();
+}
+
+export function handleMcpAppRuntimeUpgrade(
+  req: http.IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  scope: RuntimeRequestScope,
+): boolean {
+  const requestUrl = new URL(req.url || '/', 'http://runtime.invalid');
+  const registration = findRegistration(scope, requestUrl.pathname, 'websocket');
+  if (!registration) return false;
+  void forwardUpgrade(req, socket, head, scope, requestUrl.pathname, registration).catch(error => {
+    log.warn(`MCP App runtime WebSocket proxy failed for ${registration.serverName}`, error);
+    socket.destroy();
+  });
   return true;
 }
 

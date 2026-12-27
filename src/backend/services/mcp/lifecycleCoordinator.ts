@@ -24,8 +24,10 @@
  *    place that knows a server is still in demand while an idle sweep runs.
  */
 import { createLogger } from '@/utils/logger';
+import { abortable } from '@/utils/abortable';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { connectionName, newestName } from './connectionNames';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { MCPShutdownObservation, MCPShutdownReceipt } from '@/shared/types/mcp/shutdown';
@@ -39,6 +41,12 @@ export type McpRuntimeState =
   | 'warm'
   | 'stopping'
   | 'error';
+
+interface McpRuntimeDrain {
+  over: Promise<void>;
+  end(): void;
+  owners: number;
+}
 
 export interface McpRuntimeRecord {
   /** `${workspace}\0${serverName}` — the canonical runtime identity. */
@@ -76,6 +84,8 @@ export interface McpRuntimeRecord {
   lastTeardownMs?: number;
   /** Active leases (see mcpLeasePool). Zero means idle-eligible. */
   leases: number;
+  /** An App update fences new work here while the old connection drains. */
+  drain?: McpRuntimeDrain;
   /** Named pins: subscriptions, MCP App sessions, tasks, always-on config. */
   pins: Set<string>;
   /** The pins that only keep the server from closing while a turn, proxy request or App uses it. */
@@ -89,7 +99,10 @@ export interface McpRuntimeRecord {
 
 declare global {
   var __flujo_mcp_lifecycle: Map<string, McpRuntimeRecord> | undefined;
+  var __flujo_mcp_runtime_admissions: AsyncLocalStorage<Set<string>> | undefined;
 }
+
+const admissions = global.__flujo_mcp_runtime_admissions ??= new AsyncLocalStorage<Set<string>>();
 
 function registry(): Map<string, McpRuntimeRecord> {
   if (!global.__flujo_mcp_lifecycle) {
@@ -350,16 +363,12 @@ export function touchRuntime(serverName: string, workspace = getCurrentWorkspace
   if (record) record.lastUsedAt = Date.now();
 }
 
-/**
- * Pin a server of an explicit workspace under a fresh name and return the
- * release. The release holds the record itself, so it works from any context
- * and restarts the idle clock: the server was in use until that moment.
- */
-export function holdRuntime(serverName: string, holder: string, workspace = getCurrentWorkspace()): () => void {
-  const record = runtimeIn(workspace, serverName);
-  const pin = `${holder}:${randomUUID()}`;
-  record.pins.add(pin);
-  record.holds.add(pin);
+interface RuntimeHoldOptions {
+  workspace?: string;
+  signal?: AbortSignal;
+}
+
+function releaseOf(record: McpRuntimeRecord, pin: string): () => void {
   let released = false;
   return () => {
     if (released) return;
@@ -367,6 +376,90 @@ export function holdRuntime(serverName: string, holder: string, workspace = getC
     record.pins.delete(pin);
     record.holds.delete(pin);
     record.lastUsedAt = Date.now();
+  };
+}
+
+/**
+ * Pin servers under fresh names once no update is draining their current
+ * connections. The admission check and all pin inserts are one synchronous
+ * turn, so a drain cannot begin between them.
+ */
+export async function holdRuntimes(
+  serverNames: Iterable<string>,
+  holder: string,
+  { workspace = getCurrentWorkspace(), signal }: RuntimeHoldOptions = {},
+): Promise<() => void> {
+  const names = [...new Set(serverNames)];
+  for (;;) {
+    signal?.throwIfAborted();
+    const records = new Map(names.map(name => {
+      const record = runtimeIn(workspace, name);
+      return [record.key, record] as const;
+    }));
+    const drains = [...records.values()].flatMap(record => record.drain ? [record.drain.over] : []);
+    if (drains.length > 0) {
+      await abortable(Promise.race(drains), signal);
+      continue;
+    }
+    const releases = [...records.values()].map(record => {
+      const pin = `${holder}:${randomUUID()}`;
+      record.pins.add(pin);
+      record.holds.add(pin);
+      return releaseOf(record, pin);
+    });
+    return () => { for (const release of releases) release(); };
+  }
+}
+
+export function holdRuntime(
+  serverName: string,
+  holder: string,
+  options?: RuntimeHoldOptions,
+): Promise<() => void> {
+  return holdRuntimes([serverName], holder, options);
+}
+
+export function hasRuntimeAdmission(
+  serverName: string,
+  workspace = getCurrentWorkspace(),
+): boolean {
+  return admissions.getStore()?.has(runtimeKey(serverName, workspace)) ?? false;
+}
+
+export function runWithRuntimeAdmission<T>(
+  serverNames: Iterable<string>,
+  task: () => T,
+  workspace = getCurrentWorkspace(),
+): T {
+  const admitted = new Set(admissions.getStore());
+  for (const serverName of serverNames) admitted.add(runtimeKey(serverName, workspace));
+  return admissions.run(admitted, task);
+}
+
+/**
+ * Stop admitting new work to this runtime until the returned release is called.
+ * Existing borrowers remain counted and drain normally.
+ */
+export function beginRuntimeDrain(
+  serverName: string,
+  workspace = getCurrentWorkspace(),
+): () => void {
+  const record = runtimeIn(workspace, serverName);
+  let drain = record.drain;
+  if (!drain) {
+    let end = () => {};
+    drain = { over: new Promise<void>(resolve => { end = resolve; }), end, owners: 0 };
+    record.drain = drain;
+  }
+  drain.owners += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    drain!.owners -= 1;
+    if (drain!.owners > 0 || record.drain !== drain) return;
+    record.drain = undefined;
+    drain!.end();
   };
 }
 
@@ -435,6 +528,7 @@ export interface McpRuntimeDiagnostics {
   lastTeardownMs?: number;
   lastError?: string;
   shutdownReceipt?: MCPShutdownReceipt;
+  draining: boolean;
 }
 
 /**
@@ -458,10 +552,16 @@ export function getLifecycleDiagnostics(allWorkspaces = false): McpRuntimeDiagno
     lastTeardownMs: record.lastTeardownMs,
     lastError: record.lastError,
     shutdownReceipt: record.connectPromise ? undefined : record.shutdownReceipt,
+    draining: record.drain !== undefined,
   }));
 }
 
 /** Test-only: drop every runtime record. */
 export function _resetLifecycleForTests(): void {
+  for (const record of registry().values()) {
+    const drain = record.drain;
+    record.drain = undefined;
+    drain?.end();
+  }
   global.__flujo_mcp_lifecycle = undefined;
 }

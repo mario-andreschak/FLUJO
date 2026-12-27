@@ -110,25 +110,14 @@ import { remapFlowModelBindings } from '@/utils/shared/flowModelReplacement';
 import { stepUsesApp } from '@/utils/shared/whereUsed';
 import { deterministicExecutionId, hasConflictingFlowClaim, resolvePackageFlowIds } from './packageFlowIdentity';
 import { appsNotHere, automationHere, extrasHere } from './idsHere';
-import { manifestOfFile, versionHere, withNameOfItsOwn } from './packageFromFile';
+import { manifestOfFile, versionHere, withNameOfItsOwn, withReservedFilePackageName } from './packageFromFile';
 import { propertyOf } from '@/shared/utils/records';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { putInTrash } from '@/backend/services/trash';
 import { deletedSummary } from '@/backend/services/trash/deletedSummary';
-import { PersonaRuntimeLockTimeoutError, withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
+import { withPackageOperation } from './packageOperations';
 
 const log = createLogger('backend/services/packages/installPackage');
-
-async function withPackageOperation<T>(packageName: string, task: () => Promise<T>): Promise<T> {
-  const lockName = `package-${createHash('sha256').update(packageName).digest('hex').slice(0, 40)}`;
-  for (;;) {
-    try {
-      return await withWorkspaceRuntimeLock(lockName, task);
-    } catch (error) {
-      if (!(error instanceof PersonaRuntimeLockTimeoutError)) throw error;
-    }
-  }
-}
 
 export interface InstallPackageInput {
   /** A package of the directory, or one that came as a file. */
@@ -578,11 +567,29 @@ export function buildInstallSteps(
 // Orchestrator
 // ---------------------------------------------------------------------------
 
-export function installPackage(input: InstallPackageInput): Promise<InstallSummary> {
-  return installPackageInTurn(input, false);
+async function installFilePackage(
+  input: InstallPackageInput,
+  manifest: FlujoPackage,
+): Promise<InstallSummary> {
+  return withReservedFilePackageName(manifest, async ({ name: reservedName }) => {
+    let operationName = reservedName;
+    for (;;) {
+      const outcome = await withPackageOperation(operationName, async () => {
+        const currentName = (await withNameOfItsOwn(manifest)).name;
+        if (currentName !== operationName) return { done: false, next: currentName } as const;
+        return { done: true, summary: await installPackageInTurn(input, operationName) } as const;
+      });
+      if (outcome.done) return outcome.summary;
+      operationName = outcome.next;
+    }
+  });
 }
 
-async function installPackageInTurn(input: InstallPackageInput, hasTurn: boolean): Promise<InstallSummary> {
+export function installPackage(input: InstallPackageInput): Promise<InstallSummary> {
+  return installPackageInTurn(input);
+}
+
+async function installPackageInTurn(input: InstallPackageInput, operationName?: string): Promise<InstallSummary> {
   const empty = (): InstallSummary => ({
     ok: false,
     dryRun: input.consentGranted !== true,
@@ -625,7 +632,9 @@ async function installPackageInTurn(input: InstallPackageInput, hasTurn: boolean
     return s;
   }
   const reviewDigest = packageReviewDigest(read.package);
-  const named = input.source === 'file' ? await withNameOfItsOwn(read.package) : read.package;
+  const named = input.source === 'file'
+    ? operationName ? { ...read.package, name: operationName } : await withNameOfItsOwn(read.package)
+    : read.package;
   const manifest = await withAppNamesHere(named);
 
   const secrets = input.secrets ?? {};
@@ -666,7 +675,10 @@ async function installPackageInTurn(input: InstallPackageInput, hasTurn: boolean
     };
   }
 
-  if (!hasTurn) return withPackageOperation(manifest.name, () => installPackageInTurn(input, true));
+  if (!operationName) {
+    if (input.source === 'file') return installFilePackage(input, read.package);
+    return withPackageOperation(manifest.name, () => installPackageInTurn(input, manifest.name));
+  }
 
   // The registry is fetched again for the install. A package that changed after
   // the review could run install or build commands the person never saw, so
@@ -1235,10 +1247,14 @@ async function uninstallPackageInTurn(
   return summary;
 }
 
+/** Brings the record of a deleted package back inside its package-operation turn. */
+export function restoreInstalledPackageInTurn(record: DeletedPackage): Promise<void> {
+  return changeInstallRecords((records) => { records[record.packageName] ??= record; });
+}
+
 /** Brings the record of a deleted package back, unless the package was installed again. */
 export function restoreInstalledPackage(record: DeletedPackage): Promise<void> {
-  return withPackageOperation(record.packageName, () =>
-    changeInstallRecords((records) => { records[record.packageName] ??= record; }));
+  return withPackageOperation(record.packageName, () => restoreInstalledPackageInTurn(record));
 }
 
 // ---------------------------------------------------------------------------

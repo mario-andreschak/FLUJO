@@ -141,10 +141,10 @@ it('installs an app from a link and starts it, without a page that waits', async
   expect(await config()).toMatchObject({ command: 'node', args: ['app.js'], source: { type: 'github', repositoryUrl: 'https://github.com/acme/notes' } });
 }, 90_000);
 
-it('waits for a live App request before updating its server', async () => {
+it('drains the current App work while later requests, sockets and tool leases wait for the new version', async () => {
   await installed();
   await publish('second');
-  const releaseRequest = holdServers(['notes'], 'app-request');
+  const releaseCurrentRequest = await holdServers(['notes'], 'app-request');
   const disconnect = mcpService.disconnectServer.bind(mcpService);
   let noteDisconnect!: () => void;
   const disconnected = new Promise<void>(resolve => { noteDisconnect = resolve; });
@@ -152,21 +152,48 @@ it('waits for a live App request before updating its server', async () => {
     noteDisconnect();
     return disconnect(name);
   });
+  let releasedCurrent = false;
+  let lateReleases: Array<() => void> = [];
 
-  let disconnectedWhileHeld = false;
   try {
     expect(await start('update')).toBe(202);
-    disconnectedWhileHeld = await Promise.race([
+    await waitUntil(async () => {
+      const current = await installation();
+      if (!current) return false;
+      const saved = await fs.readFile(path.join(
+        fixture.root, 'workspaces', 'default-workspace', 'app-installations', current.id, 'job.json',
+      ), 'utf8').then(text => JSON.parse(text) as { changing?: string }, () => undefined);
+      return Boolean(saved?.changing);
+    });
+    const late = [
+      Promise.resolve(holdServers(['notes'], 'mcp-app-request')),
+      Promise.resolve(holdServers(['notes'], 'mcp-app-socket')),
+      Promise.resolve(holdServers(['notes'], 'mcp-proxy')),
+      mcpService.acquireServerLease('notes').then(result => () => {
+        if (result.success) result.lease?.release();
+      }),
+    ];
+    releaseCurrentRequest();
+    releasedCurrent = true;
+
+    const disconnectedBeforeLateWork = await Promise.race([
       disconnected.then(() => true),
-      new Promise<false>(resolve => { setTimeout(() => resolve(false), 10_000); }),
+      new Promise<false>(resolve => { setTimeout(() => resolve(false), 2_000); }),
     ]);
+    if (!disconnectedBeforeLateWork) {
+      lateReleases = await Promise.all(late);
+      for (const release of lateReleases) release();
+      lateReleases = [];
+    }
+    await ended();
+    lateReleases = await Promise.all(late);
+    expect(disconnectedBeforeLateWork).toBe(true);
   } finally {
-    releaseRequest();
+    if (!releasedCurrent) releaseCurrentRequest();
+    for (const release of lateReleases) release();
     disconnecting.mockRestore();
   }
-  await ended();
 
-  expect(disconnectedWhileHeld).toBe(false);
   expect(await tools()).toEqual(['second']);
 }, 90_000);
 

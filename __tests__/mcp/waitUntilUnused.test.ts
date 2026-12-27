@@ -33,7 +33,7 @@ describe('waiting for other borrowers of a server', () => {
   });
 
   it('does not wait for a hold, such as the proxy request that reconnects', async () => {
-    const release = holdRuntime('flujo', 'mcp-proxy');
+    const release = await holdRuntime('flujo', 'mcp-proxy');
     await expect(waitUntilUnused('flujo', 300)).resolves.toBe(true);
     addLease('flujo');
     await expect(waitUntilUnused('flujo', 300)).resolves.toBe(false);
