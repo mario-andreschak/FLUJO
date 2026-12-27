@@ -90,7 +90,7 @@ const saved = async (id: string) => JSON.parse(await fs.readFile(jim.flujo.inDb(
 const write = (chat: SharedState) => fs.writeFile(jim.flujo.inDb('conversations', `${chat.conversationId}.json`), JSON.stringify(chat));
 
 /** He waits for a helper, and that one asks the person. */
-async function hisHelperAsks(name: string): Promise<{ asked: string; helper: string }> {
+async function hisHelperAsks(name: string): Promise<{ matter: string; asked: string; helper: string }> {
   const { flujo } = jim;
   const step = (id: string, type: string, properties: object) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
   const line = (source: string, target: string) => ({ id: `${source}-${target}`, source, target, data: { edgeType: 'standard' } });
@@ -107,8 +107,8 @@ async function hisHelperAsks(name: string): Promise<{ asked: string; helper: str
   await flujo.ai.goOn(`first for ${name}`, [{ name: 'call_subflow_helper_step', args: { task: 'Look at the garden.' } }]);
   await flujo.ai.goOn('Look at the garden.', [{ name: 'question', args: { questions: [{ prompt: 'Which one?', options: ['Mine'] }] } }]);
   await waitUntil(async () => (await saved(jim.chat)).pendingInputs?.length === 1, { waitingFor: 'the question of the helper in the chat' });
-  const [{ id: asked, helper }] = (await saved(jim.chat)).pendingInputs!;
-  return { asked, helper: helper!.conversationId };
+  const { matters: [{ id: matter, helper }] } = await flujo.api().needsYou();
+  return { matter, asked: matter.slice(`${helper}~`.length), helper: helper! };
 }
 
 const heGoesOnWithTheAnswer = async (told: string) => {
@@ -133,10 +133,10 @@ it('goes on with a helper that has its answer when FLUJO was killed before he wa
 
 it('takes the answer to a helper that asks before the chat that waits for it was taken over', async () => {
   const { flujo } = jim;
-  const { asked, helper } = await hisHelperAsks('is-taken-over');
+  const { matter } = await hisHelperAsks('is-taken-over');
   jest.spyOn(flujo, 'goOnWithLeftWork').mockResolvedValueOnce(undefined);
   await flujo.restart(async () => write({ ...await saved(jim.chat), status: 'running', pendingInputs: undefined }));
-  const answer = flujo.api().answerMatter(`${helper}~${asked}`, { action: 'answer', answers: [['Mine']] });
+  const answer = flujo.api().answerMatter(matter, { action: 'answer', answers: [['Mine']] });
   const looksWhetherItIsFree = jest.spyOn(jim.dispatcher().PersonaFlowDispatcher.prototype, 'pump');
   await Promise.race([answer, waitUntil(() => looksWhetherItIsFree.mock.calls.length > 0, { waitingFor: 'the answer to wait' })]);
   await flujo.goOnWithLeftWork({ full: true });
@@ -146,7 +146,7 @@ it('takes the answer to a helper that asks before the chat that waits for it was
 
 it('takes the answer to a helper whose chat was read again while the answer waited for the work', async () => {
   const { flujo } = jim;
-  const { asked, helper } = await hisHelperAsks('is-read-again');
+  const { matter } = await hisHelperAsks('is-read-again');
   await flujo.restart();
   await waitUntil(async () => (await flujo.api().needsYou()).matters.length === 1 && (await saved(jim.chat)).status === 'awaiting_tool_approval',
     { waitingFor: 'the question after the restart' });
@@ -157,7 +157,7 @@ it('takes the answer to a helper whose chat was read again while the answer wait
     getConversationStates().delete(jim.chat);
     return resume.apply(this, input);
   });
-  await flujo.api().answerMatter(`${helper}~${asked}`, { action: 'answer', answers: [['Mine']] });
+  await flujo.api().answerMatter(matter, { action: 'answer', answers: [['Mine']] });
   await heGoesOnWithTheAnswer('User has answered your questions');
 });
 
