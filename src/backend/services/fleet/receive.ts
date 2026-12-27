@@ -15,6 +15,7 @@ import { modelService } from '@/backend/services/model';
 import { keyNeededAt } from '@/backend/services/model/storedKey';
 import { mcpService } from '@/backend/services/mcp';
 import { noteDescriptionChanged } from './describeFreshness';
+import { onePerCopyItem } from './copyResults';
 import { FleetError, fleetProblem, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { asWorkOf } from './fleetCaller';
@@ -49,12 +50,18 @@ function validate(body: unknown): FleetReceiveRequest {
       throw FleetError.of('INVALID_REQUEST', 'The items to copy did not arrive complete.');
     }
   }
-  return { withSecrets: body.withSecrets === true, byAgent: body.byAgent === true, items: body.items as FleetTransferItem[] };
-}
-
-/** Another batch of what an agent with memory remembers; the first part already has its line in the activity list. */
-function isFurtherPart({ item, data }: FleetTransferItem): boolean {
-  return item.kind === 'persona' && isRecord(data) && data.persona === undefined;
+  const progress = body.progress;
+  if (progress !== undefined && (!isRecord(progress) || typeof progress.continues !== 'boolean' || !Array.isArray(progress.results)
+      || progress.results.some(result => !isRecord(result) || !isRecord(result.item)
+        || typeof result.item.kind !== 'string' || typeof result.item.id !== 'string' || typeof result.ok !== 'boolean'))) {
+    throw FleetError.of('INVALID_REQUEST', 'The results of the earlier copy parts did not arrive complete.');
+  }
+  return {
+    withSecrets: body.withSecrets === true,
+    byAgent: body.byAgent === true,
+    items: body.items as FleetTransferItem[],
+    ...(progress ? { progress: progress as FleetReceiveRequest['progress'] } : {}),
+  };
 }
 
 interface Outcome {
@@ -93,10 +100,10 @@ export async function receiveItems(sender: FleetPrincipal | null, body: unknown)
     return out;
   };
   const results = await runWithWorkspace(DEFAULT_WORKSPACE, () => request.byAgent ? asWorkOf(principal.peerId, receiveAll) : receiveAll());
-  const copied = results.filter((_, index) => !isFurtherPart(request.items[index]));
+  const copied = onePerCopyItem([...(request.progress?.results ?? []), ...results]);
   const stored = copied.filter(result => result.ok).length;
   if (results.length > 0) noteDescriptionChanged();
-  if (copied.length > 0) recordFleetEvent({
+  if (!request.progress?.continues && copied.length > 0) recordFleetEvent({
     kind: 'copy', machineId: principal.peerId,
     copy: { direction: 'from', items: copied.map(({ item, name, ok }) => ({ item, name, ok })) },
     text: `Received ${stored} of ${copied.length} items from ${from}.`,

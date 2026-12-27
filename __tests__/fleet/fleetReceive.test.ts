@@ -211,6 +211,18 @@ describe('receiveItems', () => {
     ]);
   });
 
+  it('records the final failure when a later part of a Persona does not arrive', async () => {
+    const before = recentFleetEvents(500).length;
+    const item = { kind: 'persona' as const, id: 'writer' };
+    await receiveItems(principal('manage'), {
+      items: [transfer('persona', 'writer', { memory: 'broken' })],
+      progress: { continues: false, results: [{ item, name: 'Writer', ok: true }] },
+    });
+    expect(recentFleetEvents(500).slice(before)).toEqual([expect.objectContaining({
+      copy: { direction: 'from', items: [{ item, name: 'Writer', ok: false }] },
+    })]);
+  });
+
   it('refuses a broken request as a whole', async () => {
     await expect(receiveItems(principal('manage'), { items: [{ item: { kind: 'model' } }] }))
       .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'INVALID_REQUEST' }) });

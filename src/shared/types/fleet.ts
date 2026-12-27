@@ -880,6 +880,8 @@ export interface FleetReceiveRequest {
   withSecrets: boolean;
   /** An agent on the sending machine made this copy, so it belongs in the list of changes made by other machines. */
   byAgent?: boolean;
+  /** Earlier part results and whether another request follows, so the receiver records one final outcome. */
+  progress?: { continues: boolean; results: FleetCopyResultItem[] };
   items: FleetTransferItem[];
 }
 
