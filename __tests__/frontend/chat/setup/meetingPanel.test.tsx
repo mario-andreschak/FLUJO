@@ -54,6 +54,15 @@ test('a sentence is enough: two take part already, and the meeting opens as a ch
   expect(server.openChat(opened()!, {}).setup.answerer.kind).toBe('meeting');
 });
 
+test('a new meeting opened from anywhere works in the folder that was chosen last', async () => {
+  const { server, sheet } = await openPanel({}, { folder: { path: '/home/person/projects/website', name: 'website' } });
+  await waitFor(() => expect(sheet.getByRole('button', { name: /^Folder and branch/ }).textContent).toContain('website'));
+  about(sheet, 'Which plan do we take?');
+  fireEvent.click(sheet.getByRole('button', { name: 'Start the meeting' }));
+  await waitFor(() => expect(opened()).not.toBeNull());
+  expect(server.openChat(opened()!, {}).setup.folder).toMatchObject({ name: 'website' });
+});
+
 test('a meeting is one of the choices of who answers', async () => {
   await openAt('/');
   fireEvent.click(screen.getByRole('button', { name: /^Who answers/ }));

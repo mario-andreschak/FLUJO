@@ -565,7 +565,7 @@ describe('Steps', () => {
       server.addMessage('helper', { id: 'h1', role: 'user', content: 'Smaller, please', timestamp: 1_000 });
       server.addMessage('helper', { id: 'h2', role: 'assistant', content: '', timestamp: 2_000, tool_calls: [call('look', 'read_file', { path: 'start.png' })] } as never);
       server.addMessage('helper', { id: 'h3', role: 'tool', tool_call_id: 'look', content: 'a picture', timestamp: 5_000 } as never);
-      server.addMessage('a', { id: '1', role: 'user', content: 'Make it fast', timestamp: 1_000 });
+      server.addMessage('a', { id: '1', role: 'user', content: 'Make [@Shop](/flows?flow=shop&workspace=default-workspace) fast', timestamp: 1_000 });
       server.addMessage('a', { id: '2', role: 'assistant', content: '', timestamp: 2_000, tool_calls: [call('sub', 'call_subflow_pictures', { prompt: 'Smaller, please' })] } as never);
       server.addMessage('a', {
         id: '3', role: 'tool', tool_call_id: 'sub', timestamp: 62_000,
@@ -575,7 +575,7 @@ describe('Steps', () => {
       reads.give('', { id: 'helper', messages: [], usage: { promptTokens: 300, completionTokens: 0, totalTokens: 300 } }, 'helper');
     });
     expect(await screen.findByText('1,200 tokens · $0.50')).toBeVisible();
-    expect(screen.getByText('Make it fast')).toBeVisible();
+    expect(screen.getByText('Make @Shop fast')).toBeVisible();
     await click(screen.getByText('Asked helper Pictures'));
     expect(await screen.findByText('Read start.png')).toBeVisible();
     expect(await screen.findByText('300 tokens')).toBeVisible();
