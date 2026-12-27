@@ -33,7 +33,7 @@ function FileText({ path, text }: { path: string; text: string }) {
   if (parts.length < 2) return isMarkdown(path) ? <Formatted>{text}</Formatted> : <Words>{text}</Words>;
   return (
     <>
-      <QuietButton size="small" onClick={() => saveAsFile(new Blob([text]), fileName(path))}>{t('ui.picture.download')}</QuietButton>
+      <QuietButton size="small" sx={{ ml: -1.25 }} onClick={() => saveAsFile(new Blob([text]), fileName(path))}>{t('ui.picture.download')}</QuietButton>
       <LongList main first={1} items={parts} itemKey={({ id }) => id}>{({ words }) => <Words>{words}</Words>}</LongList>
     </>
   );
