@@ -97,6 +97,26 @@ describe('direct workspace layout migration', () => {
     await expect(exists(path.join(dataRoot, 'userdata'))).resolves.toBe(false);
   });
 
+  it('starts when the empty workspace database is a folder that Docker mounts', async () => {
+    const mounted = path.join(workspaceRoot(), 'db');
+    await write('db/flows/one.json', 'one');
+    await fs.mkdir(mounted, { recursive: true });
+    const removed = fs.rmdir;
+    const rmdir = jest.spyOn(fs, 'rmdir').mockImplementation(async (folder, options) => {
+      if (path.resolve(String(folder)) === mounted) throw Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' });
+      await removed(folder, options);
+    });
+
+    try {
+      await expect(migrateWorkspaceLayout()).resolves.toMatchObject({ subtrees: { db: 'reconciled' } });
+    } finally {
+      rmdir.mockRestore();
+    }
+
+    await expect(fs.readFile(path.join(mounted, 'flows', 'one.json'), 'utf8')).resolves.toBe('one');
+    await expect(exists(path.join(dataRoot, 'db'))).resolves.toBe(false);
+  });
+
   it('merges all legacy database roots directly into the workspace database', async () => {
     await Promise.all([
       write('db/root.json', 'root-db'),
