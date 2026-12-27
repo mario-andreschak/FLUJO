@@ -48,7 +48,7 @@ import type { ExternalChatTurn } from './externalChatContinuity';
 import { fleetAgentMark, fleetAgentStatus, fleetAgentStep, fleetApprovalCalls, type FleetAgentRun } from '@/app/v1/agentRuns/fleetRun';
 import { holdTurnTrace, traceSpan } from '@/backend/execution/flow/turnTrace';
 import { holdRunStop, stopWaitingRun } from '@/app/v1/agentRuns/runStops';
-import { answerAtCallerTools, offerToRun, textStreamedBefore, waitingRunFor } from '@/app/v1/agentRuns/callerToolRuns';
+import { answerAtCallerTools, chatUsageOf, offerToRun, textStreamedBefore, waitingRunFor } from '@/app/v1/agentRuns/callerToolRuns';
 import { approvalsOf, endsWithAnswer, standOf, turnOf } from '@/app/v1/agentRuns/askedRuns';
 import { callsWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
 import { asksWhetherItHappened } from '@/backend/execution/flow/pendingInputs';
@@ -751,7 +751,7 @@ async function processAdmittedChatCompletion(
       return streamAdmission
         ? createStreamingResponse(data.model, waiting.conversationId, undefined, fromSeq, streamAdmission, undefined, externalTurn, fleet,
           () => { void stopWaitingRun(waiting.conversationId); }, { ...options, callerTools: true })
-        : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet, onAnswerEnd: options.onAnswerEnd });
+        : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet, onAnswerEnd: options.onAnswerEnd, callerSignal });
     }
   }
   const admissionInput = (id: string | undefined) => ({ modelName: data.model, messages: data.messages,
@@ -865,7 +865,7 @@ async function processAdmittedChatCompletion(
       // A run that offers its app's tools answers when it hands that app a call, and goes on (#1975).
       if (!offered || !effectiveConvId) return await run;
       return await answerAtCallerTools({ conversationId: effectiveConvId, model: data.model, fromSeq, run: offered.follow(run), fleet,
-        onAnswerEnd: options.onAnswerEnd });
+        onAnswerEnd: options.onAnswerEnd, callerSignal });
     } catch (error) {
       if (isConversationDurabilityError(error)) return conversationDurabilityResponse(error);
       if (isFlowRunPressureError(error)) return flowRunPressureResponse(error);
@@ -1131,6 +1131,7 @@ export function createStreamingResponse(
           });
 
           let endedTurn: FlujoChatMessage[] | undefined;
+          let latestUsage: ReturnType<typeof chatUsageOf>;
           const isCallersTool = (name: string) => isCallerToolOffered(name, conversationId)
             || Boolean(since && isAskersTool(name, since, initialState?.toolNameMap));
           const sendAssistant = (msg: FlujoChatMessage) => {
@@ -1142,6 +1143,7 @@ export function createStreamingResponse(
             if (msg && msg.role === 'assistant') {
               if (sentFinalMessages.has(msg.id)) return;
               sentFinalMessages.add(msg.id);
+              latestUsage = chatUsageOf(msg) ?? latestUsage;
               // Content chunks carry ONLY the delta. The full conversation state
               // (the non-standard `conversation` field) is attached once, on the
               // final chunk in finish() — embedding it per chunk serialized the
@@ -1223,6 +1225,7 @@ export function createStreamingResponse(
                 const failed = status === 'error' && currentState ? describeRunError(currentState) : undefined;
                 send({
                   ...baseChunk({ content: '', conversation: currentState }, finishReason),
+                  ...(latestUsage ? { usage: latestUsage } : {}),
                   ...(failed ? { error: runFailure(currentState, failed.errorMessage, failed.errorDetails, failed.statusCode) } : {}),
                 });
               }

@@ -281,7 +281,7 @@ test.each([
   expect(result.transcript![1].toolFailed).toBe(toolFailed);
 });
 
-test.each(['nonce', 42, false, null, ['nonce', 42]].map(value => [value]))('normalizes local JSON result %j for Gemini MCP without changing transcript', async value => {
+test.each([42, false, null, ['nonce', 42]].map(value => [value]))('normalizes local JSON result %j for Gemini MCP without changing transcript', async value => {
   mockScript.mockImplementation(async prompt => {
     expect(await prompt.callTool('local')).toMatchObject({
       content: [{ type: 'text', text: JSON.stringify(value) }],
@@ -291,6 +291,16 @@ test.each(['nonce', 42, false, null, ['nonce', 42]].map(value => [value]))('norm
   });
   const result = await new AntigravityCliAdapter().createCompletion(input({ tools: [fnTool('local')], localToolExecutors: { local: async () => value } }));
   expect(result.transcript![1]).toMatchObject({ role: 'tool', content: JSON.stringify(value) });
+});
+
+test('gives the words of a local tool to the model and the transcript as they are', async () => {
+  const words = 'first line\nsaid "yes"';
+  mockScript.mockImplementation(async prompt => {
+    expect((await prompt.callTool('local')).content).toEqual([{ type: 'text', text: words }]);
+    return finish(prompt);
+  });
+  const result = await new AntigravityCliAdapter().createCompletion(input({ tools: [fnTool('local')], localToolExecutors: { local: async () => words } }));
+  expect(result.transcript![1]).toMatchObject({ role: 'tool', content: words });
 });
 
 test('MCP JSON primitive normalization preserves media and existing structured records', async () => {

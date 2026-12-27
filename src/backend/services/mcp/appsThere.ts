@@ -42,6 +42,8 @@ export const fetchFromThere: typeof fetch = async (input, init) => {
   if (response.status === 423) throw lockedThere();
   const problem = problemInBody(await response.clone().json().catch(() => null));
   if (problem) throw new FleetError(problem);
+  // Every FLUJO answers like this for an app it does not share: there is no such app, or it is switched off.
+  if (response.status === 404) throw FleetError.of('APP_OFF_THERE', 'This app is switched off there, or it is no longer there.', { action: 'Switch it on there under Apps, or remove it here.' });
   return response;
 };
 
