@@ -3,6 +3,7 @@
 import { CutText, QuietButton, Raw } from '@/frontend/components/ui';
 import { WhatStepDid } from '@/frontend/components/WhatStepDid/WhatStepDid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { appNameInWords } from '@/frontend/utils/shippedApps';
 import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
 import { isHeldBeforeStep, withNames } from '../../store';
 import { useChatStore } from '../../store/react';
@@ -42,7 +43,10 @@ function HelperWork({ chatId, name, ...rest }: TreeProps & { chatId: string; nam
 function Step({ step, ...rest }: TreeProps & { step: WorkStep }) {
   const { t } = useI18n();
   const folder = useChatStore(state => state.chats.get(rest.openedChatId)?.setup?.folder?.path);
-  const sentence = stepLineOf({ ...step, helperName: step.helpers[0]?.name }, folder);
+  const shownApp = step.appShownAs ?? step.app;
+  const sentence = stepLineOf({
+    ...step, helperName: step.helpers[0]?.name, appShownAs: shownApp && appNameInWords(shownApp, t),
+  }, folder);
   return (
     <li>
       <Fold

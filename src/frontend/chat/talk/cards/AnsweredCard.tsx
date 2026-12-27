@@ -15,7 +15,7 @@ export function AnsweredCard({ id, step, answered: { kind, said, instead } }: { 
   const { t, tp } = useI18n();
   const [first] = said;
   const inWords = (answer: string | boolean = '') => typeof answer === 'string' ? answer : t(answer ? 'chat.card.yes' : 'chat.card.no');
-  const request = kind === 'no' && !first ? toolRequestOf({ ...step, tool: step.toolName }) : undefined;
+  const request = kind === 'no' && !first ? toolRequestOf({ ...step, tool: step.toolName }, t) : undefined;
   const { whole = '', plan } = request ?? {};
   const what = plan?.name ?? plan?.about ?? (whole.split('\n')[0] || step.toolName);
   const words = {

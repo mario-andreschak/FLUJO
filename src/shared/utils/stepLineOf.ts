@@ -18,7 +18,7 @@ export interface StepFacts {
 /** A sentence of the catalogs: its key and what goes into it. */
 export interface StepSentence {
   key: `chat.step.${
-    | 'read' | 'readFiles' | 'wrote' | 'changed' | 'changedFiles' | 'deleted' | 'deletedFiles'
+    | 'read' | 'readFiles' | 'wrote' | 'changed' | 'changedFiles' | 'createdFolder' | 'createdFolders' | 'deleted' | 'deletedFiles'
     | 'ran' | 'ranCommand' | 'waited' | 'stopped' | 'ranScript'
     | 'searched' | 'searchedFiles' | 'searchedWeb' | 'searchedWebFor' | 'looked' | 'lookedAround'
     | 'opened' | 'openedPage' | 'usedBrowser' | 'todo' | 'askedYou' | 'askedHelper' | 'askedNamedHelper'
@@ -39,7 +39,7 @@ export function sayStep(
 }
 
 type Kind =
-  | 'read' | 'write' | 'change' | 'delete' | 'run' | 'wait' | 'stop' | 'script' | 'search' | 'look' | 'web' | 'page'
+  | 'read' | 'write' | 'change' | 'folder' | 'delete' | 'run' | 'wait' | 'stop' | 'script' | 'search' | 'look' | 'web' | 'page'
   | 'todo' | 'ask' | 'helper' | 'workflow' | 'team' | 'tools';
 
 const toolsOfKind: Record<Kind, string> = {
@@ -48,6 +48,7 @@ const toolsOfKind: Record<Kind, string> = {
   write: 'write write_file write_to_file create_file write_resource',
   change: 'edit edit_file multi_edit notebook_edit replace replace_in_file replace_file_content '
     + 'multi_replace_file_content str_replace str_replace_editor apply_patch patch file_change move move_file rename_file',
+  folder: 'create_directory create_dir make_directory mkdir new_directory',
   delete: 'delete delete_file remove_file',
   run: 'bash shell powershell terminal exec exec_command run run_command run_shell_command command_execution '
     + 'local_shell local_shell_call unified_exec start',
@@ -79,6 +80,7 @@ const homes: Partial<Record<Kind, RegExp>> = {
   read: /file|git|bash|flujo/,
   write: /file|git|bash|flujo/,
   change: /file|git|bash|flujo/,
+  folder: /file|git|bash|flujo/,
   delete: /file|git|bash|flujo/,
   look: /file|git|bash|flujo/,
   helper: /flujo/,
@@ -253,6 +255,8 @@ function sentenceOf(outer: StepFacts, folder: string | undefined, words: Words):
         ? { key: 'chat.step.changed', values: { target: words.path(patched[0][1].trim(), folder) } }
         : withTarget(path, 'chat.step.changed', 'chat.step.changedFiles');
     }
+    case 'folder':
+      return withTarget(path, 'chat.step.createdFolder', 'chat.step.createdFolders');
     case 'delete':
       return withTarget(path, 'chat.step.deleted', 'chat.step.deletedFiles');
     case 'run': {

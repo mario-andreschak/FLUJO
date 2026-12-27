@@ -9,6 +9,8 @@ import { withoutWayBack } from '@/shared/utils/changedFilesInTalk';
 import { refusalText } from '@/shared/utils/refusalText';
 import type { SecondOpinion } from '@/frontend/chat/api';
 import { chatService } from '@/frontend/services/chat';
+import type { Translator } from '@/frontend/i18n/core';
+import { translate } from '@/frontend/i18n/messages';
 import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -23,8 +25,20 @@ import { standInSetup, type StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
 import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
 import { answers, asks, calls, results, says } from './talkFixtures';
+import { toolRequestOf, toolWithApp } from '@/frontend/chat/talk/cards/request';
 
 const mayRun = { kind: 'approval', text: 'bash__run', actions: ['approve', 'reject'] } satisfies Partial<Matter>;
+
+describe('the words for a tool request', () => {
+  it('uses the Apps page name and says what creating a folder does', () => {
+    const t: Translator = (key, values) => translate('de', key, values);
+    const call = { tool: 'create_directory', app: 'filesystem', arguments: '{"path":"new"}' };
+    expect(toolWithApp(call, t)).toBe('Dateien · create_directory');
+    expect(toolWithApp({ ...call, tool: 'filesystem__create_directory', app: undefined }, t)).toBe('Dateien · create_directory');
+    const request = toolRequestOf(call, t);
+    expect(t(request.key, request.values)).toBe('Diesen Ordner erstellen?');
+  });
+});
 
 describe('what waits for the person', () => {
   it('takes one choice, or own words instead of it', async () => {
@@ -125,7 +139,7 @@ describe('what waits for the person', () => {
     expect(within(card).getByText('Who answers: Writer')).toBeTruthy();
     expect(card.textContent).not.toMatch(/planned_execution|\* \*|\{|flujo ·/);
     await click('Show details');
-    expect(within(card).getByText(`flujo · ${call.tool}`)).toBeTruthy();
+    expect(within(card).getByText(`FLUJO itself · ${call.tool}`)).toBeTruthy();
     expect(card.querySelector('pre')?.textContent).toContain('0 9 * * 1');
     await click('Yes');
     expect(given()).toEqual({ action: 'approve' });
@@ -1195,7 +1209,7 @@ describe('work that goes on step by step', () => {
       });
     });
     await wait();
-    const card = screen.getByRole('region', { name: 'Next, “Claude” uses bash · run' });
+    const card = screen.getByRole('region', { name: 'Next, “Claude” uses Commands · run' });
     expect(card.querySelector('pre')?.textContent).toBe('npm test');
     expect(within(card).getByRole('button', { name: 'Go on' })).toBeTruthy();
     await click('Next step');

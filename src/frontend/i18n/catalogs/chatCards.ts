@@ -57,6 +57,7 @@ export const chatCardMessageRows = {
   'chat.card.mayRunScript': ['Run this script?', '¿Ejecutar este script?', 'Dieses Skript ausführen?', 'Exécuter ce script ?', 'Eseguire questo script?', 'Executar este script?', '运行这个脚本吗？'],
   'chat.card.mayWrite': ['Write this file?', '¿Escribir este archivo?', 'Diese Datei schreiben?', 'Écrire ce fichier ?', 'Scrivere questo file?', 'Escrever este arquivo?', '写入这个文件吗？'],
   'chat.card.mayChange': ['Make this change?', '¿Hacer este cambio?', 'Diese Änderung machen?', 'Faire cette modification ?', 'Fare questa modifica?', 'Fazer esta alteração?', '进行这项修改吗？'],
+  'chat.card.mayCreateFolder': ['Create this folder?', '¿Crear esta carpeta?', 'Diesen Ordner erstellen?', 'Créer ce dossier ?', 'Creare questa cartella?', 'Criar esta pasta?', '创建这个文件夹吗？'],
   'chat.card.mayDelete': ['Delete this?', '¿Eliminar esto?', 'Das löschen?', 'Supprimer ceci ?', 'Eliminare questo?', 'Excluir isto?', '删除这些内容吗？'],
   'chat.card.mayOpen': ['Open this page?', '¿Abrir esta página?', 'Diese Seite öffnen?', 'Ouvrir cette page ?', 'Aprire questa pagina?', 'Abrir esta página?', '打开这个页面吗？'],
   'chat.card.mayRunWorkflow': ['Let several helpers do this job?', '¿Dejar que varios ayudantes hagan este trabajo?', 'Dürfen mehrere Helfer diese Aufgabe erledigen?', 'Laisser plusieurs assistants faire ce travail ?', 'Lasciare questo lavoro a più aiutanti?', 'Deixar vários ajudantes fazerem este trabalho?', '让多个助手完成此任务吗？'],

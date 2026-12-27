@@ -91,7 +91,7 @@ export interface ConversationListItem {
   waitingSince?: number;
   waitingText?: string;
   /** FLUJO itself asks for this, so the page has its own words for it. */
-  waitingAbout?: Pick<QuestionPrompt, 'permission' | 'skill'> & Pick<AskedCall, 'helper' | 'own'>;
+  waitingAbout?: Pick<QuestionPrompt, 'permission' | 'skill'> & Pick<AskedCall, 'helper' | 'own'> & { action?: StepSentence };
   activity?: ChatActivity;
   /** Its work goes on when this automation, which works alone, is done. */
   waitsForAutomation?: string;

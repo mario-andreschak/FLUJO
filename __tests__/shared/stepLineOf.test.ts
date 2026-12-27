@@ -38,6 +38,7 @@ describe('stepLineOf', () => {
     ['FLUJO', 'filesystem__read_file', { paths: ['one.ts'] }, 'Read one.ts'],
     ['FLUJO', 'filesystem__read_file', { paths: ['one.ts', 'two.ts'] }, 'Read files'],
     ['FLUJO', 'filesystem__dir_tree', {}, 'Looked into a folder'],
+    ['FLUJO', 'filesystem__create_directory', { path: 'src/new' }, 'Created folder src/new'],
     ['FLUJO', 'filesystem__move', { source: 'c:/work/shop/old/march.txt', destination: 'c:/work/shop/new/march.txt' }, 'Changed old/march.txt'],
     ['FLUJO', 'bash__run', { command: '# the tests\nexport CI=1; npm test' }, 'Ran npm test'],
     ['FLUJO', 'bash__wait', { id: '1' }, 'Waited for a command'],

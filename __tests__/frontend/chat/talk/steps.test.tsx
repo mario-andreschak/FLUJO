@@ -73,6 +73,14 @@ describe('a step of the talk', () => {
     expect(screen.getByText('Used note in notes · Laptop')).toBeTruthy();
   });
 
+  it('uses the Apps page name for a built-in app', async () => {
+    const call = { mcpToolCalls: { c: { serverName: 'filesystem', toolName: 'unpack' } } };
+    await openTalk([asks('1'), { ...calls('2', 'c', 'filesystem_unpack'), ...call }, results('3', 'c'), answers('4')]);
+    await click(/1 action/);
+    expect(screen.getByText('Used unpack in Files')).toBeTruthy();
+    expect(screen.queryByText(/filesystem/)).toBeNull();
+  });
+
   it('leads to the page where its tool is tried, with what it got', async () => {
     await opened([asks('1'), { ...calls('2', 'c'), ...from() }, results('3', 'c'), answers('4')]);
     const { searchParams, hash } = new URL(screen.getByRole('link', { name: 'Try this tool' }).getAttribute('href')!, 'http://flujo');

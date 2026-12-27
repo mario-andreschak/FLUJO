@@ -2,6 +2,7 @@ import {
   conversationSidebarTitle,
   summarizeConversation,
 } from '@/backend/execution/flow/conversationSummaryStore';
+import { waitOfCall } from '@/backend/execution/flow/summarizeConversation';
 import type { SharedState } from '@/backend/execution/flow/types';
 
 const state = (overrides: Partial<SharedState> = {}): SharedState => ({
@@ -17,6 +18,16 @@ const state = (overrides: Partial<SharedState> = {}): SharedState => ({
   statisticsPlannedExecutionName: 'Daily repository review',
   ...overrides,
 } as SharedState);
+
+it('keeps what an approval would do for the chat list', () => {
+  const call = {
+    id: 'call', type: 'function', function: { name: 'call-files', arguments: '{"path":"new"}' },
+  } as const;
+  expect(waitOfCall({ toolNameMap: { 'call-files': { server: 'filesystem', tool: 'create_directory' } } }, call)).toEqual({
+    waitingText: 'create_directory',
+    waitingAbout: { action: { key: 'chat.step.createdFolder', values: { target: 'new' } } },
+  });
+});
 
 describe('automation conversation sidebar titles', () => {
   it.each(['running', 'completed', 'capped', 'awaiting_tool_approval', 'error'] as const)(

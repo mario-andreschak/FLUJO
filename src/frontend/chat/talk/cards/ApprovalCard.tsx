@@ -7,6 +7,7 @@ import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { secretWords } from '@/frontend/components/Fleet/secretWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { appNameInWords } from '@/frontend/utils/shippedApps';
 import type { AskedFlujoTool } from '@/shared/flujoTools';
 import type { AskedCall } from '@/shared/types/approval';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
@@ -121,22 +122,23 @@ function SendKeysCard({ matter, machine, keys }: { matter: Matter } & SendKeysQu
 function FlujoCard({ matter, call, asks, own }: { matter: Matter; call: MatterOptions['approval']; asks: AskedCall; own: AskedFlujoTool }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { given, whole } = toolRequestOf(call);
+  const { given, whole } = toolRequestOf(call, t);
+  const app = call.app && appNameInWords(call.app, t);
   const { title, lines, said } = flujoQuestionOf(own, given, asks, i18n);
   return (
     <Decide
       matter={matter}
       title={title}
-      why={whyItAsks(t, asks, call.app) || undefined}
+      why={whyItAsks(t, asks, app) || undefined}
       yes={t('chat.card.yes')}
       no={t('chat.card.no')}
-      always={asks.always && whatAlwaysMeans(t, asks.always, call.app)}
+      always={asks.always && whatAlwaysMeans(t, asks.always, app)}
     >
       {lines.map(line => <p key={line} className={styles.small}>{line}</p>)}
       {said && <div className={styles.result} tabIndex={0}><RichText text={said} /></div>}
       <div>
         <LineCard id={`request:${matter.id}`} mark={<Mark icon={ArticleOutlined} />} words={t('models.test.showDetails')}>
-          <p className={styles.small}>{toolWithApp(call)}</p>
+          <p className={styles.small}>{toolWithApp(call, t)}</p>
           {whole && <pre className={styles.code} tabIndex={0}>{whole}</pre>}
         </LineCard>
       </div>
@@ -150,8 +152,8 @@ export function ApprovalCard({ matter }: { matter: Matter }) {
   const call = (matter.options ?? { tool: matter.text }) as MatterOptions['approval'];
   if (call.tool === SEND_KEYS) return <SendKeysCard matter={matter} {...JSON.parse(call.arguments!) as SendKeysQuestion} />;
   if (call.asks?.own) return <FlujoCard matter={matter} call={call} asks={call.asks} own={call.asks.own} />;
-  const request = toolRequestOf(call);
-  const { app } = call;
+  const request = toolRequestOf(call, t);
+  const app = call.app && appNameInWords(call.app, t);
   const helper = call.asks?.helper;
   const asks = call.asks && helper
     ? { ...call.asks, tool: helper, always: call.asks.always && { ...call.asks.always, tool: helper } } : call.asks;
