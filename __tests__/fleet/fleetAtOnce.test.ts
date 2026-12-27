@@ -143,6 +143,9 @@ it('keeps the teams of a machine that is away in the list over a restart, with t
   await overview();
   await waitUntil(async () => (await overview()).swarms.length === 1, { waitingFor: 'the team of the machine' });
   expect((await overview()).swarms).toEqual([team]);
+  mockFleetJson.mockResolvedValue({ ...says(4), problems: [{ code: 'INTERNAL', message: 'The swarms could not be read.' }] });
+  machine.run(() => forgetFleetDescriptions('fm_1'));
+  await waitUntil(async () => (await overview()).machines[0].resources?.models === 4, { waitingFor: 'the answer without its teams' });
   await machine.run(fleetSavesSettled);
 
   (globalThis as { __flujoFleetStore?: unknown }).__flujoFleetStore = undefined;

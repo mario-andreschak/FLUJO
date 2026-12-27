@@ -123,8 +123,12 @@ async function saveAll(wanted: readonly Model[]): Promise<Model> {
   for (const model of wanted) {
     const same = saved.filter(candidate => isSameConnection(candidate, model));
     const known = same.find(candidate => hasKey(candidate) === hasKey(model)) ?? same.at(0);
+    if (known && isSubscriptionProvider(known.provider)) {
+      connected.push(hasKey(model) || hasKey(known) ? await replaceKey(known, model.ApiKey) : known);
+      continue;
+    }
     if (known && !hasKey(model)) {
-      connected.push(mustDropKey(known) ? await replaceKey(known, '') : known);
+      connected.push(known);
       continue;
     }
     const answer = known

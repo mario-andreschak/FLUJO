@@ -10,7 +10,7 @@ import QuietButton from './QuietButton';
 export type MoreMenuItem = { key: string; label: React.ReactNode } & (
   | { href: string; onSelect?: never; why?: never }
   /** Is not there for somebody who may only look, except where it `onlyLooks`. */
-  | { href?: never; onSelect: (menuButton: HTMLElement) => void; onlyLooks?: boolean; why?: never }
+  | { href?: never; onSelect: (menuButton?: HTMLElement) => void; onlyLooks?: boolean; why?: never }
   /** Off, with the reason below it. */
   | { href?: never; onSelect?: never; why: string }
 );
@@ -58,7 +58,7 @@ export default function MoreMenu({ label, text, items: all }: MoreMenuProps) {
             {...(item.href ? { component: Link, href: item.href } : {})}
             onClick={() => {
               setAnchor(null);
-              item.onSelect?.(anchor!);
+              item.onSelect?.(anchor ?? undefined);
             }}
             sx={{ whiteSpace: 'normal' }}
           >

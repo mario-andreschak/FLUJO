@@ -157,7 +157,10 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
       return Response.json({ error: result.error }, { status });
     }
     if (moves) await followTop(id, answeredBefore);
-    for (const other of others) await saveChanges(other, { ApiKey: changes.ApiKey });
+    for (const other of others) {
+      const { success, error } = await saveChanges(other, { ApiKey: changes.ApiKey });
+      if (!success) log.warn('An AI with the same key keeps the old one; the person can change it at the AI', { id: other, error });
+    }
     return Response.json({ ...result.model, ...(result.keyNeeded ? { keyNeeded: result.keyNeeded } : {}) });
   } catch (error) {
     log.error('Error handling PATCH request', error);

@@ -35,13 +35,21 @@ const answerIn = ({ messages }: MessagePage, { timestamp, node }: ModelTurnIndex
   message.role === 'assistant' && message.timestamp >= timestamp && message.processNodeId === node.nodeId);
 
 /** Looks for it from the last message that was sent on. When that one is gone, the first page is the newest of the chat. */
-async function readAnswer({ entry, canonical }: ModelTurnInspection, readPage: (query: MessagePageQuery) => Promise<MessagePage>) {
+interface Looked {
+  answer?: FlujoChatMessage;
+  /** Without an answer: the last message that was looked at. Only newer ones can still be it. */
+  upTo?: string;
+}
+
+async function readAnswer(
+  { entry, canonical }: ModelTurnInspection, readPage: (query: MessagePageQuery) => Promise<MessagePage>, upTo?: string,
+): Promise<Looked> {
   const [lastSent] = canonical ? [...canonical.items()].slice(-1) as Array<{ id?: string }> : [];
-  let page = await readPage({ limit: PAGE_SIZE, ...(lastSent?.id ? { around: lastSent.id } : {}) });
-  while (!startsBefore(page, entry)) page = await readPage({ limit: PAGE_SIZE, before: page.before });
+  let page = await readPage({ limit: PAGE_SIZE, ...(upTo ? { after: upTo } : lastSent?.id ? { around: lastSent.id } : {}) });
+  while (!upTo && !startsBefore(page, entry)) page = await readPage({ limit: PAGE_SIZE, before: page.before });
   for (;;) {
     const answer = answerIn(page, entry);
-    if (answer || page.after === undefined) return answer ?? null;
+    if (answer || page.after === undefined) return { answer, upTo: page.messages.at(-1)?.id ?? upTo };
     page = await readPage({ limit: PAGE_SIZE, after: page.after });
   }
 }
@@ -50,18 +58,19 @@ async function readAnswer({ entry, canonical }: ModelTurnInspection, readPage: (
 function Answer({ chatId, request }: { chatId: string; request: ModelTurnInspection }) {
   const { t } = useI18n();
   const { getState, readMessages } = useChatActions();
-  const read = useCallback(async (known: FlujoChatMessage | null | undefined) => {
-    if (known) return known;
+  const read = useCallback(async (known: Looked | undefined): Promise<Looked> => {
+    if (known?.answer) return known;
     const loaded = getState().chats.get(chatId)?.pages.find(page => startsBefore(page, request.entry) && answerIn(page, request.entry));
-    return loaded ? answerIn(loaded, request.entry)! : readAnswer(request, query => readMessages(chatId, query));
+    return loaded ? { answer: answerIn(loaded, request.entry) } : readAnswer(request, query => readMessages(chatId, query), known?.upTo);
   }, [chatId, request, getState, readMessages]);
   const newest = useChatStore(state => state.chats.get(chatId)?.pages.at(-1)?.messages.at(-1)?.id);
   const copy = useServerCopy(read, newest);
-  if (copy.value === null) return null;
+  const answer = copy.value?.answer;
+  if (copy.value && !answer) return null;
   return (
     <Section title={t('chat.details.ai.answered')}>
       <Waiting copy={copy} />
-      {copy.value && <LongList items={[copy.value]} render={message => <Message key={message.id} message={message} />} />}
+      {answer && <LongList items={[answer]} render={message => <Message key={message.id} message={message} />} />}
     </Section>
   );
 }

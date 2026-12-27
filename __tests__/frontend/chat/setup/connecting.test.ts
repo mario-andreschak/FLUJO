@@ -95,6 +95,13 @@ test('a token of Claude Code is not a key, so no service is asked about it', asy
   expect(saved[0]).toMatchObject({ name: 'sonnet' });
 });
 
+test('a new token counts for every AI that had the same one as the AI it brings', async () => {
+  saved = [{ id: 'known', name: 'sonnet', displayName: 'Mine', provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: 'masked' }];
+  await createConnecting().connectWithKey('claude-subscription', { apiKey: 'token' });
+  expect(service.changeModel.mock.calls[0]).toEqual(['known', { ApiKey: 'token', forSameKey: true }]);
+  expect(saved[0]).toMatchObject({ id: 'known', displayName: 'Mine', ApiKey: 'token' });
+});
+
 test('two that connect the same at once add it once', async () => {
   const { connectWithKey } = createConnecting();
   await Promise.all([connectWithKey('openrouter-free', { apiKey: 'one' }), connectWithKey('openrouter-free', { apiKey: 'one' })]);

@@ -158,6 +158,7 @@ function WithToken({ isMain, onConnected }: Pick<SignInProps, 'onConnected'> & {
       }}
     >
       <Typography>{t('chat.connect.claudeCommand')}</Typography>
+      {isMain && <CountsForAll />}
       <Command command="claude setup-token" />
       <Field
         type="password"

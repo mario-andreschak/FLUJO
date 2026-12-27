@@ -26,8 +26,10 @@ jest.mock('@xyflow/react', () => ({
 import { UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 import TalkGraph from '@/frontend/components/Ultrateam/TalkGraph';
 import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 
 jest.mock('@/frontend/services/reach');
+jest.mock('@/frontend/utils/saveAsFile', () => ({ saveAsFile: jest.fn() }));
 
 const TEAM = 'team-k1-0123abcd';
 
@@ -240,9 +242,11 @@ describe('the team view', () => {
 
     it('shows what was handed in for a task, also after the team was stopped, and lets the team go on', async () => {
       const [first, ...others] = teamView().tasks;
-      const stopped = teamView({ status: 'stopped', tasks: [{ ...first, handedIn: 'v1', handIn: { summary: 'Part one is done.', files: [{ path: 'one.md', text: 'Plug it in.' }, { path: 'photo.png' }, { path: 'long.txt' }, { path: 'old.bin' }] } }, ...others] });
+      const stopped = teamView({ status: 'stopped', tasks: [{ ...first, handedIn: 'v1', handIn: { summary: 'Part one is done.', files: [{ path: 'one.md', text: 'Plug it in.' }, { path: 'photo.png' }, { path: 'long.txt' }, { path: 'old.bin' }, { path: 'huge.log' }] } }, ...others] });
       await openBoard(stopped);
-      const whole: Record<string, object> = { 'photo.png': { base64: 'UE5H' }, 'long.txt': { text: 'A long story.' } };
+      const whole: Record<string, { text?: string; base64?: string }> = {
+        'photo.png': { base64: 'UE5H' }, 'long.txt': { text: 'A long story.' }, 'huge.log': { text: Array.from({ length: 100_000 }, (_, line) => `Line ${line}\n`).join('') },
+      };
       routes[`/api/ultrateam/${TEAM}`] = (init, query) => {
         const file = query?.get('file');
         const tasks = file ? [{ ...first, handIn: { summary: '', files: [{ path: file, ...whole[file] }] } }, ...others] : stopped.tasks;
@@ -260,6 +264,11 @@ describe('the team view', () => {
       expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'photo.png');
       await unfold('old.bin');
       expect(await screen.findByText('old.bin (cannot be shown here)')).toBeTruthy();
+      await unfold('huge.log');
+      expect(await screen.findByText(/^Line 0\n/, { normalizer: (text) => text })).toBeTruthy();
+      expect(document.body.textContent).not.toContain('Line 99999');
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      expect(saveAsFile).toHaveBeenCalledWith(expect.objectContaining({ size: whole['huge.log'].text!.length }), 'huge.log');
       fireEvent.click(screen.getByRole('button', { name: 'Go on' }));
       await waitFor(() => expect(sent()).toEqual([{ action: 'resume' }]));
     });
@@ -354,6 +363,7 @@ describe('the team view', () => {
       expect(within(members).getAllByRole('button').map((button) => button.textContent)).toEqual(['bosslead · Smart', 'beabuilder · Same as the chat', 'Nobody for now', 'Cancel']);
       fireEvent.click(within(members).getByRole('button', { name: /^bea/ }));
       await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', name: 'bea' }]));
+      expect(screen.getByRole('button', { name: 'More for Write part one' })).toHaveFocus();
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
       await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', name: 'ana' }));
     });

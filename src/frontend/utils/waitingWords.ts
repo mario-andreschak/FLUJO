@@ -3,10 +3,11 @@ import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { sayRest } from '@/frontend/utils/meetingWords';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
-import type { ConversationListItem, MissingThing } from '@/shared/types/chatPage';
+import type { ConversationListItem, Matter, MissingThing } from '@/shared/types/chatPage';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 
-type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'> & Partial<Pick<ConversationListItem, 'source'>>;
+/** A row, or what else ended with its `source`: a meeting says its own reason. */
+type Ended = ConversationListItem | Pick<ConversationListItem, 'lastError' | 'recovery'> & Pick<Matter, 'source'>;
 export type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'missing'> & Ended;
 
 const NOBODY = { starter: 'chat.missing.no.starter', owner: 'automations.state.waits.no.owner' } as const;
@@ -65,7 +66,7 @@ export function endedWords({ lastError, recovery, source }: Ended, { t, locale }
   if (machine) return words(machine.message, machine.said, machine.message, false);
   const rest = sayRest(lastError?.code, t);
   if (rest) return words(rest);
-  if (source === 'meeting' && lastError) return words(lastError.message);
+  if (source === 'meeting' && lastError) return words(lastError.message, t('chat.meeting.openHelp'), undefined, false);
   if (recovery?.classification === 'interrupted') return words(t('chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
   if (!lastError) return undefined;
   if (lastError.code === HOST_ACCESS_REQUIRED) return words(t('people.app.host'));

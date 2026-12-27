@@ -54,7 +54,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
   const {
     error, recovery, ai = answerer, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
   } = (matter.options ?? {}) as MatterOptions['decision'];
-  const ended = endedWords({ lastError: error, recovery }, { t, locale });
+  const ended = endedWords({ lastError: error, recovery, source: matter.source }, { t, locale });
   const isForOthers = error?.code === HOST_ACCESS_REQUIRED;
   const machine = fleetErrorWords(error?.fleet, t, locale);
   const lacksApp = error?.app;
@@ -70,8 +70,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
   const canSignIn = !ended?.isInAi && !machine && !lacksApp && !isForOthers && recovery?.classification !== 'interrupted'
     && ['authentication', 'authorization', 'configuration'].includes(error?.errorClass ?? '');
   const isMeeting = matter.source === 'meeting' && !matter.actions.length;
-  const isHelpful = !ended || ended.help !== undefined;
-  const help = isMeeting ? isHelpful && t('chat.meeting.openHelp') : (offers('retry') || !ended?.isHelpToTryAgain) && ended?.help;
+  const help = ended ? (offers('retry') || !ended.isHelpToTryAgain) && ended.help : isMeeting && t('chat.meeting.openHelp');
   const solution = !isHere ? undefined
     : isMeeting ? { label: t('chat.meeting.open'), href: chatAddress(matter.chat) }
       : canSignIn || ended?.isInAi ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}${canSignIn ? '&repair=key' : ''}` : '/models' }

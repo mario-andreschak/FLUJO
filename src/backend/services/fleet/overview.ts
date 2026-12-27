@@ -131,14 +131,17 @@ function keepPeerDescription(machineId: string, entry: CachedDescription): void 
   const kept = state.peers.get(machineId);
   if ((kept && kept.tick > entry.tick) || !isDescriptionCurrent(entry.tick, machineId)) return;
   state.peers.set(machineId, entry);
-  if (entry.value && entry.valueAt === entry.at && !entry.value.stillReading?.includes('swarms')) {
+  const { stillReading = [], problems = [] } = entry.value ?? {};
+  if (entry.value && entry.valueAt === entry.at && !stillReading.includes('swarms') && !problems.some(({ message }) => message === notRead('swarms'))) {
     void keepTeams(machineId, { at: entry.at, teams: entry.value.swarms ?? [] });
   }
 }
 
+const notRead = (part: string) => `The ${part} could not be read.`;
+
 function partProblem(part: string, error: unknown): FleetProblem {
   const problem = problemFrom(error);
-  return { ...problem, message: `The ${part} could not be read.`, detail: problem.detail ?? problem.message };
+  return { ...problem, message: notRead(part), detail: problem.detail ?? problem.message };
 }
 
 async function readModels(): Promise<FleetRemoteResources['models']> {

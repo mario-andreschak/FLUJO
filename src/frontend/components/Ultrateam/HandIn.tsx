@@ -1,11 +1,12 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { Box, Link, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { Fold } from '@/frontend/components/ui';
+import { Fold, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { lazyOptional } from '@/frontend/lazy';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 import { classifyAttachment } from '@/shared/chatAttachments/formats';
 import type { UltrateamHandIn, UltrateamHandInFile } from '@/shared/types/ultrateam';
 import { readTask, type TeamPlace } from './api';
@@ -20,6 +21,22 @@ function Words({ children }: { children: string }) {
 
 function Formatted({ children }: { children: string }) {
   return <Suspense fallback={<Words>{children}</Words>}><RichText text={children} /></Suspense>;
+}
+
+const PARTS = /[^]{1,60000}(?:\n|$)|[^]{1,60000}/gu;
+const fileName = (path: string) => path.split('/').at(-1)!;
+
+/** A long text comes part by part as the person reads down, so one of many megabytes opens as fast as a short one. */
+function FileText({ path, text }: { path: string; text: string }) {
+  const { t } = useI18n();
+  const parts = useMemo(() => (text.match(PARTS) ?? []).map((words, index) => ({ id: String(index), words })), [text]);
+  if (parts.length < 2) return isMarkdown(path) ? <Formatted>{text}</Formatted> : <Words>{text}</Words>;
+  return (
+    <>
+      <QuietButton size="small" onClick={() => saveAsFile(new Blob([text]), fileName(path))}>{t('ui.picture.download')}</QuietButton>
+      <LongList main first={1} items={parts} itemKey={({ id }) => id}>{({ words }) => <Words>{words}</Words>}</LongList>
+    </>
+  );
 }
 
 interface OfTask {
@@ -44,14 +61,14 @@ function useHandIn({ teamId, taskId, place }: OfTask, file?: string) {
 
 function Shown({ file: { path, text, base64 } }: { file: UltrateamHandInFile }) {
   const { t } = useI18n();
-  if (text !== undefined) return isMarkdown(path) ? <Formatted>{text}</Formatted> : <Words>{text}</Words>;
+  if (text !== undefined) return <FileText path={path} text={text} />;
   if (base64 === undefined) return <Typography variant="body2" color="textSecondary">{t('ultrateam.task.handInOnlyName', { file: path })}</Typography>;
   const { mimeType } = classifyAttachment(path);
   const address = `data:${mimeType};base64,${base64}`;
   return (
     <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
       {mimeType.startsWith('image/') && <Box component="img" src={address} alt={path} sx={{ maxWidth: '100%' }} />}
-      <Link href={address} download={path.split('/').at(-1)}>{t('ui.picture.download')}</Link>
+      <Link href={address} download={fileName(path)}>{t('ui.picture.download')}</Link>
     </Stack>
   );
 }

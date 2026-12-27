@@ -931,6 +931,13 @@ describe('work that ended before it was done', () => {
     expect(card.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
+  it.each(['interrupted', 'retryable_failure'] as const)('says the reason of a meeting itself, also when it was %s', async (classification) => {
+    await openTalk(undefined, on => on.changeRow('chat', {
+      source: 'meeting', status: 'error', lastError: { message: 'The plan has no goal.' }, recovery: { classification } as ConversationListItem['recovery'],
+    }));
+    expect(screen.getByRole('region', { name: 'The plan has no goal.' })).toBeTruthy();
+  });
+
   it('says the reason a linked computer had in a short sentence, and leads to no sign-in', async () => {
     const lastError = {
       message: 'English', errorClass: 'authentication', fleet: { code: 'fleet-problem', problem: 'CLOCK_SKEW', machineName: 'Laptop', clockAheadMs: 3_600_000, said: 'The caller\'s time was 12:00.' },

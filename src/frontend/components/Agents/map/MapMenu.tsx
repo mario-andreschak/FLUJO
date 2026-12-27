@@ -16,7 +16,7 @@ export default function MapMenu({ at, label, isQuestion = false, items: all, onC
     <Menu open={at !== undefined && items.length > 0} onClose={onClose} anchorReference="anchorPosition" anchorPosition={at && { left: at.x, top: at.y }} slotProps={{ list: { 'aria-label': label }, paper: { sx: { maxWidth: 'min(360px, calc(100vw - 32px))' } } }}>
       {isQuestion && <MenuHeading>{label}</MenuHeading>}
       {items.map(item => (
-        <MenuItem key={item.key} onClick={event => { onClose(); item.onSelect?.(event.currentTarget); }} sx={{ whiteSpace: 'normal' }}>{item.label}</MenuItem>
+        <MenuItem key={item.key} onClick={() => { onClose(); item.onSelect?.(); }} sx={{ whiteSpace: 'normal' }}>{item.label}</MenuItem>
       ))}
     </Menu>
   );
