@@ -171,6 +171,10 @@
     box-shadow: 0 0 0 16px var(--page);
   }
 
+  :global(:root.living-world-active) .below > :is(section, div, a):not(:empty, .examples) ~ :is(section, div, a):not(:empty, .examples) {
+    box-shadow: 0 0 0 16px var(--page), 0 -16px 0 16px var(--page);
+  }
+
   :global(:root.living-world-active) .examples button {
     background: var(--page);
   }
