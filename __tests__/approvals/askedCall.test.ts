@@ -142,7 +142,9 @@ it('judges a tool called through FLUJO\'s own app like the tool itself, in the f
   const through = (server: string, tool: string, args: object) => asks('mcp_flujo_call', { server, tool, args });
   expect(await through('bash', 'run', { command: 'git push', shell: 'bash' })).toMatchObject({ app: 'bash', tool: 'run', reason: 'publish' });
   expect(await through('shop', 'refund_order', {})).toMatchObject({ app: 'shop', reason: 'appPay' });
-  expect(await through('filesystem', 'write_file', { path: 'a.txt' })).toMatchObject({ reason: 'change' });
+  expect(await through('filesystem', 'write_file', { path: 'a.txt' })).toBeUndefined();
+  expect(await through('filesystem', 'write_file', { path: '../a.txt' })).toMatchObject({ reason: 'change', about: path.join(root, 'a.txt') });
+  expect(await through('bash', 'run', { command: 'echo pears >> stock.txt', shell: 'bash' })).toBeUndefined();
   expect(await through('flujo', 'call_mcp_tool', { server: 'bash', tool: 'run', args: { command: 'git push', shell: 'bash' } })).toMatchObject({ reason: 'publish' });
 });
 

@@ -5,7 +5,6 @@ import { openConversationIndex } from '@/backend/execution/flow/conversationInde
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { isAskedFlujoTool } from '@/shared/flujoTools';
 import type { ApprovalLevel, AskedCall, PermissionScope } from '@/shared/types/approval';
-import { getWorkspaceDataDir } from '@/utils/workspace';
 import { askedAutomation } from './askedAutomation';
 import { chatPlaceOf } from './chatPlace';
 import { nameOfThing } from './nameOfThing';
@@ -33,7 +32,7 @@ export async function askedAboutAction(
 ): Promise<AskedCall | undefined> {
   // A test run has nobody to ask, and none of its tools reach anything outside it.
   if (getHarnessExecution() || (!isStepRule && level === 'never' && await asksAtLeast() === 'never')) return undefined;
-  const { action, isForwarded, definitionNow } = await known();
+  const { action, definitionNow } = await known();
   const { tool, app } = action;
   const here = await chatPlaceOf(run.conversationId, run.rootConversationId);
   const chat = run.approvalConversationId ?? run.conversationId;
@@ -42,9 +41,7 @@ export async function askedAboutAction(
   const place: PermissionScope['place'] | undefined = here.folder ? { folder: here.folder } : isListed ? { chat } : undefined;
   const { permissions, atLeast } = await permissionsFor({ app, tool, place: place ?? { chat: '' } });
   const definition = permissions.length > 0 ? await definitionNow?.() : undefined;
-  const { ask, question, isChanged, isDemanded } = await needsApproval(
-    level, action, isForwarded ? { ...here, start: getWorkspaceDataDir() } : here, permissions, atLeast, definition,
-  );
+  const { ask, question, isChanged, isDemanded } = await needsApproval(level, action, here, permissions, atLeast, definition);
   if (!ask && !isStepRule) return undefined;
   const own = action.kind === 'flujo' && isAskedFlujoTool(tool) ? { own: tool, about: await nameOfThing(tool, action.args), ...await askedAutomation(tool, action.args) } : {};
   if (!ask || !question) return { tool, app, reason: 'step', ...own };
@@ -78,7 +75,6 @@ export async function mayReachOthers(
   const known = madeTo ? { server: madeTo.serverName, tool: madeTo.toolName } : decodeToolName(offeredToolName(run.toolNameMap, name) ?? name, run.toolNameMap);
   const annotations = (known && 'annotations' in known && known.annotations) || {};
   if (annotations.readOnlyHint || annotations.openWorldHint === false) return false;
-  const { action, isForwarded } = await actionOf({ name, args }, known ? { [name]: { ...known, annotations } } : undefined);
-  const here = await chatPlaceOf(run.conversationId, run.rootConversationId);
-  return reachesOthers(action, isForwarded ? { ...here, start: getWorkspaceDataDir() } : here);
+  const { action } = await actionOf({ name, args }, known ? { [name]: { ...known, annotations } } : undefined);
+  return reachesOthers(action, await chatPlaceOf(run.conversationId, run.rootConversationId));
 }
