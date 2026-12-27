@@ -1018,6 +1018,9 @@ export async function sweepUltrateams(): Promise<void> {
       if (!['working', 'paused'].includes(current.status)) continue;
       if (current.sink?.kind !== 'meeting') { await ensureUltrateamRunning(current); continue; }
       if (await isMeetingGone(current.sink.meetingId)) { await stopUltrateam(current.teamId); continue; }
+      if (current.status === 'paused' && current.pausedBy === 'chat-stopped') {
+        await resumeTeamOfContinuedMeeting(current.teamId, current.sink.meetingId);
+      }
       await pauseWhenMissedByStop(current.teamId, current.sink.meetingId);
       await ensureUltrateamRunning((await loadUltrateam(current.teamId)) ?? current);
     } catch (error) { log.warn('Could not pick up an Ultrateam; the next sweep tries again', { teamId: record.teamId, error }); }
