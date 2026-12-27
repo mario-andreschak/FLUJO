@@ -4,6 +4,7 @@ import { parse } from 'yaml';
 
 const read = (file: string) => readFileSync(path.resolve(file), 'utf8');
 const guide = read('docs/start-here/docker.md');
+const section = /^## Keep what is in an older container$([\s\S]+?)^If you start FLUJO with/m.exec(guide)![1];
 const dockerfile = read('Dockerfile');
 const data = /FLUJO_DATA_DIR=(\S+)/.exec(dockerfile)![1];
 
@@ -39,6 +40,28 @@ describe.each(files)('%s', (_name, { services: { flujo }, volumes }) => {
     const [port, appPort] = flujo.ports;
     expect(port).toBe(`${flujo.environment.FLUJO_PORT_ON_THIS_COMPUTER}:4200`);
     expect([port, appPort].every(line => line.startsWith('127.0.0.1:'))).toBe(true);
+  });
+});
+
+it('says how to open the port to others in a way that leaves a file Docker can read', () => {
+  for (const text of [read('docker-compose.yml'), guide]) {
+    expect(text).toContain('make the setting empty');
+    expect(text).not.toMatch(/delete the (?:setting|line)/i);
+  }
+});
+
+describe('taking along what is in an older container', () => {
+  const commands = [...section.matchAll(/^ *```bash\n([\s\S]+?)^ *```/gm)].map(([, block]) => block.trim().split(/\n\s*/));
+
+  it('gets the new docker-compose.yml also for a person who changed the old one', () => {
+    expect(commands[0].slice(-2)).toEqual(['git stash', 'git pull --ff-only']);
+  });
+
+  it('deletes the packed file only after the new version has started', () => {
+    const inOrder = commands.flat();
+    const deleted = inOrder.findIndex(line => / rm /.test(line));
+    expect(inOrder[deleted]).toContain('from-old-container.tar');
+    expect(deleted).toBeGreaterThan(inOrder.findIndex(line => line.startsWith('docker compose up')));
   });
 });
 
