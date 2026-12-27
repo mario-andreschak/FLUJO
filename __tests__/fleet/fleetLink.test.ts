@@ -383,7 +383,7 @@ it('keeps a machine that is called directly as such when it also opens a line he
   const link = (await a.run(() => getLink(ids.b)))!;
   const routeAfterItsLine = () => a.run(() => { noteLinkSeen(link, 'reverse'); return fleetReachability(link).route; });
   expect(routeAfterItsLine()).toBe('direct');
-  a.run(() => noteLinkProblem(link, { code: 'PEER_UNREACHABLE', message: 'No answer.' }));
+  a.run(() => noteLinkProblem(link, { code: 'PEER_UNREACHABLE', message: 'No answer.', at: new Date().toISOString() }));
   expect(routeAfterItsLine()).toBe('reverse');
 });
 
