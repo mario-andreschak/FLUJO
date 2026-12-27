@@ -59,6 +59,10 @@
   margin-top: 16px;
 }
 
+.below > :is(section, div, a):not(:empty, .examples) ~ :is(section, div, a):not(:empty, .examples) {
+  margin-top: 28px;
+}
+
 .goesOn > a {
   align-self: flex-start;
 }
@@ -114,11 +118,6 @@
   gap: 8px;
 }
 
-.below > .notices:not(:empty),
-.below > .notices + .goesOn {
-  margin-top: 28px;
-}
-
 .waits.waits {
   width: 100%;
   margin-top: 14px;
@@ -172,7 +171,7 @@
   }
 
   :global(:root.living-world-active) .below > :is(section, div, a):not(:empty, .examples) ~ :is(section, div, a):not(:empty, .examples) {
-    box-shadow: 0 0 0 16px var(--page), 0 -16px 0 16px var(--page);
+    box-shadow: 0 0 0 16px var(--page), 0 -12px 0 16px var(--page);
   }
 
   :global(:root.living-world-active) .examples button {
