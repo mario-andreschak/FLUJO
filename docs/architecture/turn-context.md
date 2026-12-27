@@ -52,8 +52,15 @@ after that message (`checkpointsAfterEdit`), so the next request folds again
 from the edited text instead of quoting, summarizing and archiving the old one.
 The canonical history is never changed.
 
+A copy of a chat that begins with every message a checkpoint covers keeps the
+checkpoint, with an archive among its own files (`checkpointsForCopy.ts`). So
+nobody pays for reading a long chat again because one message was corrected, and
+the copy misses nothing when the first chat is deleted. When the archive cannot be
+copied, the next roll of the copy writes one from its messages.
+
 Code: `src/backend/execution/flow/context/` (`budget.ts`, `turns.ts`,
-`checkpoint.ts`, `archive.ts`, `turnContext.ts`, `wireContext.ts`).
+`checkpoint.ts`, `archive.ts`, `archiveFiles.ts`, `turnContext.ts`,
+`wireContext.ts`, `checkpointsForCopy.ts`).
 
 ## Building a request
 

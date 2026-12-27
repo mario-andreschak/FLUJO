@@ -28,7 +28,8 @@ import { getCompactionGlobalSettings } from '../handlers/modelHandlerSettings';
 import type { GenerateCompletion } from '../handlers/modelCompletionContract';
 import type { WireCompactionResult } from '../handlers/wireCompaction';
 import type { SharedState } from '../types';
-import { appendToArchive, writeArchiveTree, type PersistArchiveNode } from './archive';
+import { appendToArchive, writeArchiveTree } from './archive';
+import { archiveWriter } from './archiveFiles';
 import { resolveContextBudget, type ContextBudget } from './budget';
 import { runtimeWindow, windowOf } from './calibration';
 import { checkpointScope, isPreparedFold, type ContextCheckpoint, type PreparedFold, type SummaryCost } from './checkpoint';
@@ -350,18 +351,9 @@ export async function buildWireContext(
   };
   const cancelled = () => Boolean(shouldAbort?.() || (conversationId && deps.isConversationCancelled(conversationId)));
 
-  const persist: PersistArchiveNode = async (payload, sourceMessageCount) => {
-    const text = JSON.stringify(payload);
-    const name = 'context-archive-' + createHash('sha256').update(JSON.stringify([nodeId ?? null])).update(text).digest('hex');
-    const written = await commitFlowDurableMutation(durableContext, () => writeRunResource({
-      conversationId: conversationId!, name, idempotencyKey: name, mimeType: 'application/json', kind: 'text',
-      data: { text }, producedBy: { source: 'compaction-artifact', nodeId },
-    }));
-    if ('skipped' in written) throw new Error('The conversation archive could not be stored.');
-    return { resourceUri: written.uri, sourceMessageCount };
-  };
+  const persist = conversationId ? archiveWriter(conversationId, nodeId, durableContext) : undefined;
 
-  const foldDeps: TurnContextDeps = conversationId ? {
+  const foldDeps: TurnContextDeps = persist ? {
     prepared: async () => {
       if (preparation) {
         waitForSummary();
