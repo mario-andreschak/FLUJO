@@ -125,7 +125,7 @@ describe('the list', () => {
 
   it('names only the day for a machine that has been away for longer', async () => {
     showPage({ prepare: ({ overview }) => { Object.assign(overview.machines[1], { state: 'offline', lastSeenAt: '2026-05-13T00:00:00.000Z', problem: undefined }); } });
-    expect(await row('Home server')).toHaveTextContent(/since May 1[23], 2026$/);
+    expect(await row('Home server')).toHaveTextContent(/since May 1[23]$/);
   });
 
   it('does not call a machine ready while it still reads what works there', async () => {

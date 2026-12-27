@@ -28,7 +28,7 @@ jest.mock('@/frontend/services/ticket', () => ({
 }));
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string, { count }: { count?: number } = {}) => count === undefined ? key : `${key} ${count}`, formatDayAndTime: String }),
+  useI18n: () => ({ t: (key: string, { count }: { count?: number } = {}) => count === undefined ? key : `${key} ${count}`, formatDay: String, formatDayAndTime: String }),
 }));
 
 jest.mock('@/frontend/components/ui/RichText', () => ({

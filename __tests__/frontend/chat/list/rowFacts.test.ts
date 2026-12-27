@@ -1,7 +1,7 @@
 import { hasTwoLines, sayAsked, secondLineOf, signOf, timeOf } from '@/frontend/chat/list/rowFacts';
 import { startOfDay } from '@/frontend/chat/store/timeWords';
 import { groupNameOf } from '@/frontend/chat/list/groupName';
-import { formatDay, formatNearTime, formatNumber } from '@/frontend/i18n';
+import { formatDate, formatDay, formatNearTime, formatNumber } from '@/frontend/i18n';
 import { translate, translatePlural } from '@/frontend/i18n/messages';
 import type { ConversationListItem } from '@/shared/types/chatPage';
 
@@ -13,6 +13,7 @@ const chat = (more: Partial<ConversationListItem> = {}): ConversationListItem =>
 const i18n = (locale: 'en' | 'de') => ({
   t: (key: never, values: never) => translate(locale, key, values),
   tp: (key: never, count: number) => translatePlural(locale, key, count),
+  formatDate: (date: number, options: Intl.DateTimeFormatOptions) => formatDate(locale, date, options),
   formatDay: (date: number) => formatDay(locale, date, { now: today }),
   formatNearTime: (date: number, options: Parameters<typeof formatNearTime>[2]) => formatNearTime(locale, date, options),
   formatNumber: (value: number) => formatNumber(locale, value),
@@ -33,9 +34,9 @@ describe('what a row says', () => {
 
   it('says of a deleted chat only when it goes for good, and who deleted it', () => {
     const deleted = { deletedAt: now, keptUntil: new Date(2027, 0, 22, 15).getTime(), status: 'awaiting_tool_approval', waitingFor: 'approval' } as const;
-    expect(say(deleted)).toBe('Kept until Jan 22');
-    expect(sayWhole(deleted)).toBe('Deleted: 3:00 PM · Kept until Jan 22');
-    expect(say({ ...deleted, deletedBy: 'Tom' }, nothing, 'de')).toBe('Gelöscht von Tom · Wird bis 22. Jan. aufbewahrt');
+    expect(say(deleted)).toBe('Kept until Jan 22, 2027');
+    expect(sayWhole(deleted)).toBe('Deleted: 3:00 PM · Kept until Jan 22, 2027');
+    expect(say({ ...deleted, deletedBy: 'Tom' }, nothing, 'de')).toBe('Gelöscht von Tom · Wird bis 22. Jan. 2027 aufbewahrt');
     expect(signOf(chat(deleted))).toBeUndefined();
   });
 

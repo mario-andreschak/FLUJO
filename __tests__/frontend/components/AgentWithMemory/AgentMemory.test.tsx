@@ -227,7 +227,7 @@ it('stays quick with 2,000 notes: shows a part, and searches all of them', async
   await openAgent('?area=memory');
   const remembered = await section(/^Remembered \(2,000\)/);
   expect(within(remembered).getAllByRole('listitem')).toHaveLength(50);
-  fireEvent.click(within(remembered).getByRole('button', { name: 'Show more (1950)' }));
+  fireEvent.click(within(remembered).getByRole('button', { name: 'Show more (1,950)' }));
   await waitFor(() => expect(within(remembered).getAllByRole('listitem')).toHaveLength(100));
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search the memory' }), { target: { value: '1999' } });
   expect(await section(/^Remembered \(1\)/)).toHaveTextContent('Number 1999');

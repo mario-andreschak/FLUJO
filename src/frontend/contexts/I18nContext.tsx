@@ -10,6 +10,7 @@ import {
   formatNumber as formatLocalizedNumber,
   formatRelative as formatLocalizedRelative,
   type HumanDateOptions,
+  type NearTimeOptions,
   type TranslationValues,
 } from '@/frontend/i18n/core';
 import { bringWords, translate, translatePlural, watchWords, wordsOf, type Words } from '@/frontend/i18n/loadedWords';
@@ -37,7 +38,7 @@ export interface I18nContextValue {
   formatDate: (value: Date | number | string, options?: Intl.DateTimeFormatOptions) => string;
   formatDay: (value: Date | number | string, options?: HumanDateOptions) => string;
   formatDayAndTime: (value: Date | number | string, options?: HumanDateOptions) => string;
-  formatNearTime: (value: Date | number | string, options?: HumanDateOptions) => string;
+  formatNearTime: (value: Date | number | string, options?: NearTimeOptions) => string;
   formatList: (values: Iterable<string>, options?: Intl.ListFormatOptions) => string;
   /** "yesterday", "in 2 hours" */
   formatRelative: (value: number, unit: Intl.RelativeTimeFormatUnit) => string;

@@ -90,6 +90,11 @@ export interface HumanDateOptions {
   timeZone?: string;
 }
 
+export interface NearTimeOptions extends HumanDateOptions {
+  /** Beside a name in a narrow list: the clock for today and yesterday, then only the day. */
+  isNarrow?: boolean;
+}
+
 function calendarParts(value: Date, timeZone?: string): { year: number; day: number } {
   const parts = formatterOf(Intl.DateTimeFormat, 'en', {
     year: 'numeric', month: '2-digit', day: '2-digit', timeZone,
@@ -141,19 +146,20 @@ export function formatDayAndTime(
 export function formatNearTime(
   locale: SupportedLocale,
   value: Date | number | string,
-  { now = new Date(), timeZone }: HumanDateOptions = {},
+  { now = new Date(), timeZone, isNarrow = false }: NearTimeOptions = {},
   systemLanguages?: readonly string[],
 ): string {
   const date = value instanceof Date ? value : new Date(value);
   const current = now instanceof Date ? now : new Date(now);
   const days = calendarParts(date, timeZone).day - calendarParts(current, timeZone).day;
   const time = formatDate(locale, date, { hour: 'numeric', minute: '2-digit', timeZone }, systemLanguages);
-  if (days === 0) return time;
+  if (days === 0 || (isNarrow && days === -1)) return time;
   if (Math.abs(days) === 1) return `${formatRelative(locale, days, 'day')}, ${time}`;
   if (Math.abs(days) < 7) {
     const weekday = formatDate(locale, date, { weekday: 'short', timeZone }, systemLanguages);
-    return `${weekday}, ${time}`;
+    return isNarrow ? weekday : `${weekday}, ${time}`;
   }
+  if (isNarrow) return formatDay(locale, date, { now: current, timeZone }, systemLanguages);
   return formatDayAndTime(locale, date, { now: current, timeZone }, systemLanguages);
 }
 

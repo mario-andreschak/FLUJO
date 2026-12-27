@@ -99,7 +99,7 @@ export function TicketsSection({ tickets: { value, failure, readAgain }, isKnown
           )}
           {isUnread && <Alert severity="error">{t('tickets.toast.loadFailed')}</Alert>}
         </Section>
-      ) : (total > 0 || hasDeleted || isKnownHere) && <Box sx={{ mx: -1.5 }}>{actions}</Box>}
+      ) : value && (total > 0 || hasDeleted || isKnownHere) && <Box sx={{ mx: -1.5 }}>{actions}</Box>}
       <AllTicketsDialog
         open={isAllOpen}
         initialLabel={linked ?? undefined}

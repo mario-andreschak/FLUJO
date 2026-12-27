@@ -4,7 +4,7 @@ const mockFetch = jest.fn();
 jest.mock('@/frontend/contexts/I18nContext', () => ({
   useI18n: () => ({
     t: (key: string, values?: Record<string, unknown>) => values ? `${key} ${JSON.stringify(values)}` : key,
-    formatDate: (value: number) => String(value),
+    formatDay: String,
   }),
 }));
 

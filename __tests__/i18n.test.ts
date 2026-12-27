@@ -79,6 +79,9 @@ describe('i18n core', () => {
     expect(formatDay('en', '2025-07-30T09:44:00Z', options, system)).toBe('30 Jul 2025');
     expect(formatDayAndTime('en', '2026-07-30T09:44:00Z', options, system)).toBe('30 Jul, 9:44');
     expect(formatNearTime('en', '2026-07-30T09:44:00Z', options, system)).toBe('yesterday, 9:44');
+    const near = { ...options, isNarrow: true };
+    const nearly = (day: string) => formatNearTime('en', `${day}T09:44:00Z`, near, system);
+    expect([nearly('2026-07-30'), nearly('2026-07-28'), nearly('2026-07-02'), nearly('2025-07-30')]).toEqual(['9:44', 'Tue', '2 Jul', '30 Jul 2025']);
   });
 
   it('uses grammatical plural forms instead of translating isolated words', () => {

@@ -130,7 +130,7 @@ it('lists single tool uses page by page and says from which day on there are any
   fireEvent.click(await screen.findByRole('button', { name: 'Single tool uses' }));
   expect(await screen.findByText('files · Took too long')).toBeInTheDocument();
   expect(screen.getByText(/1.5 min · Sent: 1.5 kB/)).toBeInTheDocument();
-  expect(screen.getByText(/^Single uses can be shown from Jul 28, 2026 on/)).toBeInTheDocument();
+  expect(screen.getByText(/^Single uses can be shown from Jul 28 on/)).toBeInTheDocument();
   const more = screen.getByRole('button', { name: 'Show more' });
   fireEvent.click(more);
   fireEvent.click(more);
@@ -165,16 +165,16 @@ it('calls a version without a name by the day it was first used, wherever it sta
     unnamed('rev_a1b2c3', '2026-12-03', 2), unnamed('rev_a7b8c9', '2026-12-05', 3), unnamed('rev_f1f2f3', '2026-12-05', 4), row('rev_d4e5f6', { name: 'Newsletter', runs: 1 }),
   ] } }));
   open('/statistics/all?show=compare&revisionId=rev_a1b2c3');
-  expect(await screen.findByText('Version: Version of Dec 3, 2026')).toBeInTheDocument();
+  expect(await screen.findByText('Version: Version of Dec 3')).toBeInTheDocument();
   const optionsOf = () => screen.getAllByRole('option').map(option => option.textContent);
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'First version' }));
   expect(optionsOf()).toEqual([
-    'Version of Dec 3, 2026 · 2 runs', 'Version of Dec 5, 2026 (a7b8c9) · 3 runs', 'Version of Dec 5, 2026 (f1f2f3) · 4 runs', 'Newsletter · 1 run',
+    'Version of Dec 3 · 2 runs', 'Version of Dec 5 (a7b8c9) · 3 runs', 'Version of Dec 5 (f1f2f3) · 4 runs', 'Newsletter · 1 run',
   ]);
   fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
   fireEvent.click(await screen.findByRole('button', { name: 'Filter and sort' }));
   fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Version' }));
-  await waitFor(() => expect(optionsOf()).toEqual(['Version of Dec 5, 2026 (a7b8c9)', 'Version of Dec 5, 2026 (f1f2f3)', 'Newsletter']));
+  await waitFor(() => expect(optionsOf()).toEqual(['Version of Dec 5 (a7b8c9)', 'Version of Dec 5 (f1f2f3)', 'Newsletter']));
 });
 
 it('looks in all tables of a view, also for what only this page has a word for', async () => {

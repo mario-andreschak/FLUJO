@@ -169,5 +169,5 @@ export function sourceNames(): Partial<Record<Source, TranslationKey>> {
 
 /** The clock for today and yesterday, the day of the week for the last days, then the date. */
 export function timeOf(row: ConversationListItem, today: number, { formatNearTime }: I18n): string {
-  return formatNearTime(chatTimeOf(row), { now: today });
+  return formatNearTime(chatTimeOf(row), { now: today, isNarrow: true });
 }
