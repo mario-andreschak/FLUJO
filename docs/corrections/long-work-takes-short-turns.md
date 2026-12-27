@@ -12,3 +12,4 @@ Enforced by:
 - `__tests__/utils/shortTurn.test.ts`
 - `__tests__/mcp/appStatusesOnce.test.ts`
 - `__tests__/backend/services/idleSweeps.test.ts`
+- `__tests__/fleet/fleetDescribe.test.ts`
