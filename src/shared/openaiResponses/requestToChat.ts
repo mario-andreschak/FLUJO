@@ -86,10 +86,27 @@ function imageUrlOf(part: JsonObject, param: string): string {
   return url;
 }
 
-function convertContent(content: unknown, param: string): { text: string; parts: ChatUserPart[]; hasImage: boolean } {
+function inputFilePart(part: JsonObject, param: string): ChatUserPart {
+  const fileData = text(part.file_data);
+  if (fileData) {
+    const filename = text(part.filename);
+    return { type: 'file', file: { file_data: fileData, ...(filename ? { filename } : {}) } };
+  }
+  if (part.file_id !== undefined) {
+    throw new ResponsesRequestError('unsupported_input_content',
+      'input_file with file_id is not supported. Send the file itself with file_data.', `${param}.file_id`);
+  }
+  if (part.file_url !== undefined) {
+    throw new ResponsesRequestError('unsupported_input_content',
+      'input_file with file_url is not supported. Send the file itself with file_data.', `${param}.file_url`);
+  }
+  throw invalid(`${param}.file_data`, 'input_file needs file_data.');
+}
+
+function convertContent(content: unknown, param: string): { text: string; parts: ChatUserPart[]; hasMedia: boolean } {
   const parts: ChatUserPart[] = [];
   const texts: string[] = [];
-  let hasImage = false;
+  let hasMedia = false;
   partsOf(content, param).forEach((part, index) => {
     const where = `${param}[${index}]`;
     if (!isObject(part)) throw invalid(where, 'Each content part must be an object.');
@@ -103,23 +120,26 @@ function convertContent(content: unknown, param: string): { text: string; parts:
       texts.push(value);
       parts.push({ type: 'text', text: value });
     } else if (type === 'input_image') {
-      hasImage = true;
+      hasMedia = true;
       const detail = text(part.detail);
       parts.push({
         type: 'image_url',
         image_url: { url: imageUrlOf(part, where), ...(detail === 'low' || detail === 'high' || detail === 'auto' ? { detail } : {}) },
       });
+    } else if (type === 'input_file') {
+      hasMedia = true;
+      parts.push(inputFilePart(part, where));
     } else {
       throw new ResponsesRequestError('unsupported_input_content',
-        `Content part type "${type ?? 'unknown'}" is not supported. FLUJO accepts input_text, output_text, refusal and input_image.`, where);
+        `Content part type "${type ?? 'unknown'}" is not supported. FLUJO accepts input_text, output_text, refusal, input_image and input_file.`, where);
     }
   });
-  return { text: texts.join('\n'), parts, hasImage };
+  return { text: texts.join('\n'), parts, hasMedia };
 }
 
 function userContent(content: unknown, param: string): string | ChatUserPart[] {
   const converted = convertContent(content, param);
-  return converted.hasImage ? converted.parts : converted.text;
+  return converted.hasMedia ? converted.parts : converted.text;
 }
 
 function toolOutput(output: unknown, param: string): { text: string; images: ChatUserPart[] } {

@@ -235,12 +235,37 @@ describe('translateResponsesRequest', () => {
       .toMatchObject({ code: 'invalid_request', param: 'input[0].tools[0].name' });
   });
 
+  it('passes PDF file data to the selected model', () => {
+    const fileData = 'data:application/pdf;base64,JVBERi0xLjQK';
+    const { chat } = translateResponsesRequest({
+      model: 'model-Test',
+      input: [{ type: 'message', role: 'user', content: [
+        { type: 'input_text', text: 'Read this' },
+        { type: 'input_file', file_data: fileData, filename: 'spec.pdf' },
+      ] }],
+    });
+    expect(chat.messages).toEqual([{ role: 'user', content: [
+      { type: 'text', text: 'Read this' },
+      { type: 'file', file: { file_data: fileData, filename: 'spec.pdf' } },
+    ] }]);
+  });
+
+  it('names unsupported input_file sources', () => {
+    const request = (file: Record<string, unknown>) => ({
+      model: 'm', input: [{ type: 'message', role: 'user', content: [{ type: 'input_file', ...file }] }],
+    });
+    expect(failure(request({ file_id: 'file-1' }))).toMatchObject({
+      code: 'unsupported_input_content', param: 'input[0].content[0].file_id', message: expect.stringContaining('file_id'),
+    });
+    expect(failure(request({ file_url: 'https://example.com/spec.pdf' }))).toMatchObject({
+      code: 'unsupported_input_content', param: 'input[0].content[0].file_url', message: expect.stringContaining('file_url'),
+    });
+  });
+
   it('explains what it cannot accept', () => {
     expect(failure({ input: 'x' })).toMatchObject({ code: 'invalid_request', param: 'model' });
     expect(failure({ model: 'm' })).toMatchObject({ code: 'invalid_request', param: 'input' });
     expect(failure({ model: 'm', input: [{ type: 'mystery' }] })).toMatchObject({ code: 'unsupported_input_item', param: 'input[0]' });
-    expect(failure({ model: 'm', input: [{ type: 'message', role: 'user', content: [{ type: 'input_file', file_id: 'f' }] }] }).code)
-      .toBe('unsupported_input_content');
     expect(failure({ model: 'm', input: [{ type: 'function_call', name: 'x' }] })).toMatchObject({ param: 'input[0].call_id' });
   });
 });
