@@ -81,6 +81,17 @@ describe('a team on another machine', () => {
     await waitFor(() => expect(writes(THERE)[0]).toMatchObject({ search: '?teamWorkspace=research', body: { action: 'resume' } }));
   });
 
+  it('can include more than sixteen members', async () => {
+    showPage({ at: `?machine=${IDS.home}` });
+    await choose(await details('Home server'), 'Home server', t('fleet.team.button'));
+    const sheet = await screen.findByRole('dialog', { name: t('fleet.team.title', { name: 'Home server' }) });
+    for (let number = 4; number <= 17; number += 1) {
+      fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.team.addMember') }));
+    }
+    expect(within(sheet).getByRole('textbox', { name: t('fleet.team.nameOf', { number: 17 }) })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: t('fleet.team.addMember') })).toBeEnabled();
+  });
+
   it('is started from the machine, and opens', async () => {
     showPage({ at: `?machine=${IDS.home}` });
     await choose(await details('Home server'), 'Home server', t('fleet.team.button'));

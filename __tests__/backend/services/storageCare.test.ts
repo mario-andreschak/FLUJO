@@ -68,6 +68,29 @@ describe('what is stored', () => {
     expect(await tidyUp()).toEqual({ removed: 0, freedBytes: 0 });
   });
 
+  it.each(['backups/backup/archive.zip', 'db/search/chats.sqlite'])('does not treat a chat id inside %s as a live reference', async (name) => {
+    const gone = randomUUID();
+    const uri = await result(gone, 'from a deleted chat', 900);
+    await put(name, `binary data that happens to name storage/conversations/${gone}.json`);
+
+    expect((await tidyUp()).removed).toBe(1);
+    expect(await readRunResource(uri)).toBeNull();
+  });
+
+  it.each(['browser-profile', 'recordings'])('does not open files below %s while finding unused chat data', async (folder) => {
+    const gone = randomUUID();
+    const uri = await result(gone, 'from a deleted chat', 900);
+    await put(`${folder}/large.bin`, gone);
+    const readdir = fs.readdir.bind(fs);
+    jest.spyOn(fs, 'readdir').mockImplementation((async (directory, ...rest: []) => {
+      if (String(directory).startsWith(at(folder))) throw new Error(`${folder} was opened`);
+      return readdir(directory, ...rest);
+    }) as typeof fs.readdir);
+
+    expect((await tidyUp()).removed).toBe(1);
+    expect(await readRunResource(uri)).toBeNull();
+  });
+
   it('keeps what an archived request to an AI mentions, before and after the requests are packed', async () => {
     const [chat, mentioned] = [randomUUID(), randomUUID()];
     const uri = await result(mentioned, 'mentioned', 900);

@@ -353,11 +353,11 @@ export function fleetFixture(now = Date.now()): FleetFixture {
 
   const changes: MachineChangeDetail[] = [
     {
-      id: 'change-planner', kind: 'agent', itemId: 'flow-planner', name: 'Trip planner', what: 'changed', by: [{ machineId: IDS.laptop, name: 'Travel laptop', at: now - 40 * 60_000 }],
+      id: 'change-planner', revision: 'planner-revision', kind: 'agent', itemId: 'flow-planner', name: 'Trip planner', what: 'changed', by: [{ machineId: IDS.laptop, name: 'Travel laptop', at: now - 40 * 60_000 }],
       values: [{ field: 'description', before: 'Plans a trip.', after: 'Plans a trip and checks the trains.' }], canUndo: true,
     },
     {
-      id: 'change-search', kind: 'app', itemId: 'search', name: 'search', what: 'deleted', by: [{ machineId: IDS.home, name: 'Home server', at: now - 3 * 3_600_000 }],
+      id: 'change-search', revision: 'search-revision', kind: 'app', itemId: 'search', name: 'search', what: 'deleted', by: [{ machineId: IDS.home, name: 'Home server', at: now - 3 * 3_600_000 }],
       values: [], canUndo: true,
     },
   ];

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { identityDigest } from '@/backend/utils/identityDigest';
 import type { PersonaApps } from '@/backend/services/enduringAgents/personaCopy';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
@@ -33,6 +34,8 @@ export interface PersonaParts {
 
 export interface MachineChange {
   id: string;
+  /** Missing only on notes saved by an older FLUJO. */
+  revision?: string;
   kind: MachineChangeKind;
   itemId: string;
   name: string;
@@ -99,7 +102,7 @@ async function saveChange(change: Omit<MachineChange, 'id' | 'by'>, earlier: Mac
   const name = await machineName(machineId) ?? machineId;
   const by = [...earlier.filter(entry => entry.machineId !== machineId), { machineId, name, at: Date.now() }];
   const id = recordId(change.kind, change.itemId);
-  await saveCollectionItem<MachineChange>(COLLECTION, id, { ...change, id, by });
+  await saveCollectionItem<MachineChange>(COLLECTION, id, { ...change, id, revision: randomUUID(), by });
   if (earlier.some(entry => entry.machineId === machineId)) return;
   const { recordFleetEvent } = await import('./events');
   const what = whatChanged(change);
@@ -111,6 +114,9 @@ async function saveChange(change: Omit<MachineChange, 'id' | 'by'>, earlier: Mac
 
 const readChange = (id: string) => loadCollectionItem<MachineChange | null>(COLLECTION, id, null);
 const inChangeQueue = <T>(task: () => Promise<T>) => runInWriteChain(`${COLLECTION}/all`, task);
+
+/** A setting is saved together with the note about it, one save after the other. */
+export const inSettingTurn = <T>(key: string, task: () => Promise<T>) => runInWriteChain(`setting-with-its-note/${key}`, task);
 
 /**
  * Called after an item was saved or deleted. In a linked machine's work the change is kept for the person to look at;
@@ -218,6 +224,17 @@ export async function settleFiles(seen: MachineChange, left: string[]): Promise<
   });
 }
 
+/** Settles only the revision the person acted on. A newer note stays open. */
+export async function settleMachineChange(id: string, revision?: string): Promise<boolean> {
+  return inChangeQueue(async () => {
+    const change = await readChange(id);
+    if (!change) return true;
+    if (revision !== undefined && machineChangeRevision(change) !== revision) return false;
+    await deleteCollectionItem(COLLECTION, id);
+    return true;
+  });
+}
+
 /** Forgets changes: the person saw them, or the items are erased for good. */
 export async function forgetMachineChanges(kind: MachineChangeKind, itemIds: readonly string[]): Promise<void> {
   await inChangeQueue(async () => {
@@ -225,10 +242,14 @@ export async function forgetMachineChanges(kind: MachineChangeKind, itemIds: rea
   });
 }
 
+export function machineChangeRevision(change: MachineChange): string {
+  return change.revision ?? String(change.by.at(-1)?.at ?? 0);
+}
+
 export async function machineChangeView(change: MachineChange): Promise<MachineChangeView> {
   return {
     ...(change.kind === 'files' ? { goesOn: await askEarlierFiles('isAtWork', { folder: change.itemId }) } : {}),
-    id: change.id, kind: change.kind, itemId: change.itemId, name: change.name, what: whatChanged(change),
+    id: change.id, revision: machineChangeRevision(change), kind: change.kind, itemId: change.itemId, name: change.name, what: whatChanged(change),
     by: await Promise.all(change.by.map(async entry => ({ ...entry, name: await machineName(entry.machineId) ?? entry.name }))),
   };
 }

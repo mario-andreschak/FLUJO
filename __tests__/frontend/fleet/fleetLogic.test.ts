@@ -53,6 +53,8 @@ describe('machine panel words', () => {
     expect(teamFormProblems([lead, { ...builder, name: ' ' }, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.noName']);
     expect(teamFormProblems([lead, { ...builder, role: 'reviewer' }, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.oneBuilder', 'fleet.team.oneReviewer']);
     expect(teamFormProblems([builder, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.oneLead']);
+    const blankProblems = teamFormProblems(Array.from({ length: 17 }, (_, index) => ({ ...builder, key: index + 1, name: '' })));
+    expect(new Set(blankProblems.map((problem) => problem.id)).size).toBe(blankProblems.length);
     expect(teamStartRequest('  Ship it ', [{ ...lead, name: ' Ada ', model: 'mdl-opus' }, builder])).toEqual({
       goal: 'Ship it', members: [{ name: 'Ada', role: 'lead', model: 'mdl-opus' }, { name: 'Linus', role: 'builder' }],
     });

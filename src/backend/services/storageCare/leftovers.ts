@@ -23,7 +23,7 @@ export interface Leftover {
 export const SETTLED_AFTER_MS = 24 * 60 * 60 * 1_000;
 
 /** Numbers about past work name every chat for ever, saved lists repeat what the records say, and programs name no chat. */
-const NOT_READ = /^(mcp-servers|snapshots|packages|screenshots|userdata\/mcp-runtime|db\/(statistics|indexes\/|codex-|claude-|antigravity-|native-))/;
+const NOT_READ = /^(backups|browser-profile(?:\/|$)|mcp-servers|recordings(?:\/|$)|snapshots|packages|screenshots|userdata\/mcp-runtime|db\/(statistics|search(?:\/|$)|indexes\/|codex-|claude-|antigravity-|native-))/;
 
 /** Only a chat with such an id can be told apart in any text around it; what belongs to another id is kept. */
 const CHAT_ID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/g;

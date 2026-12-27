@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Box, Stack, Typography } from '@mui/material';
+import { Alert, Box, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { Fold, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -55,7 +55,7 @@ export default function WhatItHas({ machine, actions, there, onUseHere }: {
   const words = useI18n();
   const { t, tp, formatNumber, formatList } = words;
   const kindsOf = useKinds();
-  const { resources, problem, isWaking, wake } = there;
+  const { resources, problem, checkedAt, isWaking, wake } = there;
   const { open, wake: { available: canWake } } = machine.controls;
   const row = (thing: Omit<Thing, 'id'>): ReactNode => <ThereRow machine={machine} actions={actions} {...thing} />;
 
@@ -76,6 +76,7 @@ export default function WhatItHas({ machine, actions, there, onUseHere }: {
     if (resources) {
       return (
         <>
+          {problem && checkedAt && <Alert severity="warning" sx={{ mb: 1 }}>{t('machines.has.stale', { time: clock(new Date(checkedAt).toISOString(), words) })}</Alert>}
           {kindsOf(resources).map(({ title, things, older = 0, allPath }) => {
             const count = things.length + older;
             const isMeetings = title === 'machines.has.meetings';

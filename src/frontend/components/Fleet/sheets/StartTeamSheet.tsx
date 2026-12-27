@@ -15,7 +15,7 @@ import { roleName } from '../fleetText';
 import { problemWords } from '../problemWords';
 import type { PageParts } from '../page/pageParts';
 import SheetButtons from './SheetButtons';
-import { MAX_TEAM_MEMBERS, TEAM_ROLES, defaultTeam, teamFormProblems, teamStartRequest, type TeamMemberDraft, type TeamRole } from './teamForm';
+import { TEAM_ROLES, defaultTeam, teamFormProblems, teamStartRequest, type TeamMemberDraft, type TeamRole } from './teamForm';
 
 const TEAM_TIMEOUT_MS = 3 * 60_000;
 const MODELS_TIMEOUT_MS = 40_000;
@@ -126,10 +126,10 @@ function TeamForm({ machine, page, onClose }: { machine: FleetMachineView; page:
           </Box>
         ))}
       </Box>
-      <Box><QuietButton sx={{ ml: -1 }} disabled={members.length >= MAX_TEAM_MEMBERS} onClick={add}>{t('fleet.team.addMember')}</QuietButton></Box>
+      <Box><QuietButton sx={{ ml: -1 }} onClick={add}>{t('fleet.team.addMember')}</QuietButton></Box>
       {rules.length > 0 && (
         <Box component="ul" role="status" sx={{ m: 0, pl: 2.5, color: 'warning.main' }}>
-          {rules.map(({ key: rule, values }) => <Typography component="li" variant="body2" key={`${rule}:${values?.name ?? ''}`}>{t(rule, values)}</Typography>)}
+          {rules.map(({ id, key: rule, values }) => <Typography component="li" variant="body2" key={id}>{t(rule, values)}</Typography>)}
         </Box>
       )}
       {problem && <FleetProblemAlert problem={problem} />}

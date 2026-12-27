@@ -217,9 +217,12 @@ class ModelService {
   }
 
   /** Add a new model. */
-  async addModel(model: Model, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
+  async addModel(model: Model, rules?: FallbackPolicyRules, beforeChange?: () => Promise<void>): Promise<ModelOperationResponse> {
     try {
-      return await withModelCatalogEdit(() => this.addModelWithinLease(model, rules));
+      return await withModelCatalogEdit(async () => {
+        await beforeChange?.();
+        return this.addModelWithinLease(model, rules);
+      });
     } catch (error) {
       return catalogWriteFailure(error);
     }
@@ -337,8 +340,8 @@ class ModelService {
   }
 
   /** Change a saved model at once. Steps that already work with it go on with their copy. */
-  async updateModel(model: Model, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
-    return this.saveUpdate(model, rules);
+  async updateModel(model: Model, rules?: FallbackPolicyRules, beforeChange?: () => Promise<void>): Promise<ModelOperationResponse> {
+    return this.saveUpdate(model, rules, beforeChange);
   }
 
   /** Changes only the named fields, on the model as it is saved now, so other edits stay. */
@@ -358,9 +361,12 @@ class ModelService {
     return models.flatMap((model, index) => same[index] ? [{ id: model.id, name: model.displayName || model.name }] : []);
   }
 
-  private async saveUpdate(requested: Model | SomeChanges, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
+  private async saveUpdate(requested: Model | SomeChanges, rules?: FallbackPolicyRules, beforeChange?: () => Promise<void>): Promise<ModelOperationResponse> {
     try {
-      return await withModelCatalogEdit(() => this.updateModelWithinLease(requested, rules));
+      return await withModelCatalogEdit(async () => {
+        await beforeChange?.();
+        return this.updateModelWithinLease(requested, rules);
+      });
     } catch (error) {
       return catalogWriteFailure(error);
     }
@@ -494,9 +500,10 @@ class ModelService {
   }
 
   /** Moves a model to the trash at once. Work that uses it goes on; see `admitCatalogModel`. */
-  async deleteModel(id: string, trashParentId?: string): Promise<ModelServiceResponse & { deleted?: DeletedSummary }> {
+  async deleteModel(id: string, trashParentId?: string, beforeChange?: () => Promise<void>): Promise<ModelServiceResponse & { deleted?: DeletedSummary }> {
     try {
       return await withModelCatalogEdit(async () => {
+        await beforeChange?.();
         const { models } = await loadStoredModels();
         const position = models.findIndex(model => model.id === id);
         if (position < 0) return { success: false, ...refusal('ai-gone', 'Model not found') };
