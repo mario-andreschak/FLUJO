@@ -31,13 +31,17 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
       if (isInPanel) openItem({ ...item, chat: chatId });
       else open({ part, item });
     };
+    const showPart = (place: { part: DetailsPart; section?: 'people' }) => {
+      open(place);
+      if (isInPanel) onOpen(chatId);
+    };
     const { workflows, teams } = getState().work.get(chatId) ?? {};
     switch (target.kind) {
       case 'file':
         show('files', { kind: 'file', id: target.path, title: fileName(target.path) });
         break;
       case 'files':
-        open({ part: 'files' });
+        showPart({ part: 'files' });
         break;
       case 'workflow':
         show('progress', {
@@ -60,10 +64,10 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
         show('progress', target);
         break;
       case 'people':
-        open({ part: 'progress', section: 'people' });
+        showPart({ part: 'progress', section: 'people' });
         break;
       case 'test':
-        open({ part: 'steps' });
+        showPart({ part: 'steps' });
         break;
       case 'follow-up':
         await onFollowUp(chatId);
