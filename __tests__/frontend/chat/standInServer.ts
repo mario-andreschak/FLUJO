@@ -578,6 +578,7 @@ export class StandInServer {
       ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),
       total: all.length,
       ...(query.newsFrom === undefined ? {} : { news: countNews(all) }),
+      ...(this.isReading ? { isReading: true as const } : {}),
       version: this.listVersion,
     };
   }
@@ -761,7 +762,9 @@ export class StandInServer {
     return { at: { list: this.listVersion } };
   }
 
-  /** Below 1 while this server still reads older chats. */
+  /** This server makes its list for the first time. */
+  isReading = false;
+  /** Below 1 while the search of this server still reads older chats. */
   indexed = 1;
   /** Chats that this server cannot read to their end. */
   readonly unread = new Set<string>();
@@ -1030,7 +1033,7 @@ export class StandInServer {
     this.listVersion += 1;
     const word: ListWord = {
       type: 'list',
-      data: copy({ from, version: this.listVersion, rows, removed, total: this.wholeList().length }),
+      data: copy({ from, version: this.listVersion, rows, removed, total: this.wholeList().length, ...(this.isReading ? { isReading: true as const } : {}) }),
     };
     this.listWords.push({ to: this.listVersion, word });
     for (const listener of this.listeners) listener.deliver(copy(this.listWordFor(listener.chat, word)));

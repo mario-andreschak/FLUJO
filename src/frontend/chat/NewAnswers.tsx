@@ -14,8 +14,8 @@ import styles from './Start.module.css';
 const AT_MOST = 3;
 const AT_REST = new Set<ChatGroup>(['pinned', 'automations']);
 
-const newAnswers = ({ rows }: ChatPageState): ConversationListItem[] =>
-  [...rows.values()].filter(row => isAutomationRow(row) && AT_REST.has(chatGroupOf(row)) && isUnread(row) && isInChatList(row, {})).sort(compareChats);
+const newAnswers = ({ onTop }: ChatPageState): ConversationListItem[] =>
+  [...onTop.values()].filter(row => isAutomationRow(row) && AT_REST.has(chatGroupOf(row)) && isUnread(row) && isInChatList(row, {})).sort(compareChats);
 
 /** What the automations came to since the person looked last. The list has them all. */
 export function NewAnswers({ onOpenChat }: { onOpenChat: (chatId: string) => void }) {

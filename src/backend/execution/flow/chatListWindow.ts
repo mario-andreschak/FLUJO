@@ -68,7 +68,10 @@ export async function followChatList(
     }
     const from = version;
     version = chats.version;
-    return { type: 'list', data: { from, version, rows: [...rows.values()], removed, total: listed.size } };
+    return {
+      type: 'list',
+      data: { from, version, rows: [...rows.values()], removed, total: listed.size, ...(chats.isReading ? { isReading: true as const } : {}) },
+    };
   };
 
   const tellSoon = () => {

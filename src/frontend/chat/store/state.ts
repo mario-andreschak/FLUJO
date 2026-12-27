@@ -79,6 +79,8 @@ export interface ChatList {
   total: number;
   more: boolean;
   loaded: boolean;
+  /** The server is still reading chats that belong here. They come by themselves. */
+  isReading?: true;
 }
 
 /** Where in the chats somebody said what the person looks for. */
@@ -209,6 +211,8 @@ export function matterOfBox(box: string): string | undefined {
 /** What the page shows: the server's copies with the person's own changes on top. */
 export interface ChatPageState {
   rows: ReadonlyMap<string, ConversationListItem>;
+  /** Those of them that stand above the days: what needs the person, what works, what is pinned and the automations. */
+  onTop: ReadonlyMap<string, ConversationListItem>;
   list: ChatList;
   /** Missing while nobody searches, and until the first answer. */
   said?: SaidInChats;

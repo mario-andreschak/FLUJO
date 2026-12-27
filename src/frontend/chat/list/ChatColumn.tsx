@@ -13,7 +13,7 @@ import { useChatStore } from '../store/react';
 import { ChatRows } from './ChatRows';
 import { ChoosingBar } from './ChoosingBar';
 import { ListHead, ListRail } from './ListHead';
-import { FoundNote, ListProblems } from './ListNotes';
+import { FoundNote, ListProblems, StillReading } from './ListNotes';
 import { NeedsYouNews } from './NeedsYouNews';
 import { ListQuestions } from './ListQuestions';
 import type { ListView } from './listView';
@@ -90,7 +90,7 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
   const regionRef = useForkRef(region, pointer.handlers.ref);
   const firstChat = () => region.current?.querySelector<HTMLElement>('[data-chat] a') ?? region.current?.querySelector<HTMLElement>('a[data-found]');
   const { list } = shown;
-  const isLooking = useChatStore(state => state.list.query.q !== undefined && (!state.said || state.said.isReading));
+  const isLooking = useChatStore(state => state.list.isReading || (state.list.query.q !== undefined && (!state.said || state.said.isReading)));
   const isNothingFound = !shown.entries.length && list.loaded && !isLooking;
 
   return (
@@ -110,6 +110,7 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
         below={(
           <>
             <ListProblems />
+            <StillReading />
             <ComingInLine />
             {choosing.isChoosing && <ChoosingBar choosing={choosing} actions={actions} focus={focus.handlers} />}
           </>

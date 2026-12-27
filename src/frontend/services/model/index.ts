@@ -1,4 +1,5 @@
 import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
+import type { Refusal } from '@/shared/refusal';
 import { Model } from '@/shared/types';
 import type { ModelChangeRequest } from '@/shared/types/model/changes';
 import type { KeyAnswer, SavedKeyCheck } from '@/shared/types/model/keyCheck';
@@ -21,6 +22,8 @@ export const MODEL_CATALOG_CHANGED_EVENT = 'flujo:models-changed';
 export interface ModelResult {
   success: boolean;
   model?: Model;
+  /** Other AIs should have got the same new key and could not. It says which. */
+  keptOldKey?: Refusal;
   error?: string;
   /** FLUJO answered that this cannot be saved as it is. Otherwise trying again can help. */
   refused?: boolean;
@@ -274,14 +277,14 @@ export class ModelService {
   /** Change some fields of a saved model, or its place in the list. Everything else stays as it is. */
   async changeModel(id: string, changes: ModelChangeRequest): Promise<ModelResult> {
     try {
-      const model = await this.fetchWithErrorHandling<Model>(`/api/model/${encodeURIComponent(id)}`, {
+      const { keptOldKey, ...model } = await this.fetchWithErrorHandling<Model & Pick<ModelResult, 'keptOldKey'>>(`/api/model/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(changes),
         keepalive: true,
       });
       this.notifyCatalogChanged();
-      return { success: true, model };
+      return { success: true, model, keptOldKey };
     } catch (error) {
       const status = error instanceof RequestError ? error.status : undefined;
       return { success: false, error: reasonOf(error), refused: status === 400, isGone: status === 404 };

@@ -315,6 +315,7 @@ button.step:hover {
   width: 16px;
   height: 16px;
   flex: none;
+  fill: currentColor;
   transition: transform 120ms ease;
 }
 
@@ -375,7 +376,15 @@ button.step {
 }
 
 .sentence {
-  font: inherit;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step[aria-expanded="true"] .sentence {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .together {
@@ -408,6 +417,7 @@ button.step {
 .mark svg {
   width: 14px;
   height: 14px;
+  fill: currentColor;
 }
 
 .bad {
