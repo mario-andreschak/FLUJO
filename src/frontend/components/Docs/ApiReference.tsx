@@ -85,7 +85,7 @@ function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspac
       </Box>
 
       <Typography variant="body2" color="text.secondary" sx={{ mb: endpoint.params?.length ? 1.5 : 0 }}>
-        {endpoint.summary}
+        {endpoint.summaryKey ? t(endpoint.summaryKey) : endpoint.summary}
       </Typography>
       {endpoint.requestBody === 'none' && (
         <Typography variant="caption" sx={{ display: 'block', mt: 0.5, fontWeight: 700, textTransform: 'uppercase', color: 'text.secondary' }}>
@@ -111,7 +111,7 @@ function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspac
                   <Box component="span" sx={{ color: 'text.secondary' }}>
                     {' '}
                     {p.type}
-                    {p.required ? ` · ${t('docs.required')}` : ''} — {p.description}
+                    {p.required ? ` · ${t('docs.required')}` : ''}: {p.descriptionKey ? t(p.descriptionKey) : p.description}
                   </Box>
                 </Typography>
               </Box>
@@ -126,7 +126,7 @@ function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspac
             {t('docs.response')}{' '}
           </Box>
           <Box component="span" sx={{ color: 'text.secondary' }}>
-            {endpoint.response}
+            {endpoint.responseKey ? t(endpoint.responseKey) : endpoint.response}
           </Box>
         </Typography>
       )}
@@ -134,7 +134,7 @@ function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspac
       {endpoint.notes?.map((note, i) => (
         <Typography key={i} variant="caption" sx={{ display: 'flex', gap: 0.75, mt: 1, color: 'text.secondary' }}>
           <InfoOutlinedIcon fontSize="inherit" sx={{ flexShrink: 0, mt: '0.25em' }} />
-          <span>{note}</span>
+          <span>{endpoint.noteKeys?.[i] ? t(endpoint.noteKeys[i]) : note}</span>
         </Typography>
       ))}
 

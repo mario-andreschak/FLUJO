@@ -12,6 +12,7 @@ Set these before starting `claude`:
 | `ANTHROPIC_API_KEY` | Any value when owner sign-in is off. With owner sign-in on, set `ANTHROPIC_AUTH_TOKEN` to your `flo_v1_…` credential instead. |
 | `ANTHROPIC_MODEL` | An id from `GET /v1/models`, such as `model-My Model` |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` | The same id, or another one, so the model menu and background tasks stay on FLUJO |
+| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | The **Context window** value shown for the model in FLUJO, such as `200000`, so Claude Code knows how much history fits |
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1` (optional, keeps Claude Code from calling Anthropic for anything else) |
 
 PowerShell example:
@@ -21,6 +22,7 @@ $env:ANTHROPIC_BASE_URL = 'http://localhost:4200'
 $env:ANTHROPIC_API_KEY = 'flujo'
 $env:ANTHROPIC_MODEL = 'model-My Model'
 $env:ANTHROPIC_DEFAULT_HAIKU_MODEL = 'model-My Model'
+$env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = '200000'
 claude
 ```
 

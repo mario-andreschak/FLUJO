@@ -8,6 +8,7 @@
  * carry an explicit note instead.
  */
 import { FLOWSPEC_DOC } from '@/utils/shared/flowSpecDoc';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS';
 
@@ -16,6 +17,7 @@ export interface ApiParam {
   type: string;
   required?: boolean;
   description: string;
+  descriptionKey?: TranslationKey;
 }
 
 export interface ApiEndpoint {
@@ -24,6 +26,7 @@ export interface ApiEndpoint {
   alsoMethods?: HttpMethod[];
   path: string;
   summary: string;
+  summaryKey?: TranslationKey;
   /** Label for the `params` list, e.g. "Body" or "Query". */
   paramsLabel?: 'Body' | 'Query' | 'Form data';
   params?: ApiParam[];
@@ -31,8 +34,10 @@ export interface ApiEndpoint {
   requestBody?: 'none';
   /** Short description of the success response shape. */
   response?: string;
+  responseKey?: TranslationKey;
   /** Caveats — especially secret-handling notes. */
   notes?: string[];
+  noteKeys?: TranslationKey[];
   /**
    * Long-form reference text (e.g. a request-format specification), rendered as a
    * preformatted monospace block below the endpoint.
@@ -186,8 +191,18 @@ const CURATED_GROUPS: ApiGroup[] = [
       {
         method: 'GET',
         path: '/v1/models',
-        summary: 'List all flows as OpenAI-style models.',
-        response: '{ object: "list", data: [{ id: "flow-<NAME>", object: "model" }, ...] }',
+        summary: 'List configured AI models, fallback policies and agents in the OpenAI model-list shape.',
+        summaryKey: 'docs.endpoint.models.list.summary',
+        response: 'A model list whose ids are model-<NAME>, policy/<NAME> and flow-<NAME>.',
+        responseKey: 'docs.endpoint.models.list.response',
+      },
+      {
+        method: 'GET',
+        path: '/v1/models/{modelId}',
+        summary: 'Get one AI model, fallback policy or agent from that list.',
+        summaryKey: 'docs.endpoint.models.get.summary',
+        response: 'The listed model object, or a short model_not_found error.',
+        responseKey: 'docs.endpoint.models.get.response',
       },
       {
         method: 'POST',
@@ -201,16 +216,23 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'input', type: 'string | InputItem[]', required: true, description: 'Text, or messages, function_call, function_call_output, custom_tool_call and custom_tool_call_output items, and the call and output items of shell, local_shell, apply_patch and computer. Reasoning items are skipped.' },
           { name: 'instructions', type: 'string', description: 'System prompt placed first.' },
           { name: 'tools', type: 'Tool[]', description: 'function, custom and namespace tools, also when they arrive as additional_tools or tool_search_output input items. The model\'s calls come back as function_call / custom_tool_call items for the client to run. A flow runs its own tools and hands out only the calls of the tools the client offered. The tools OpenAI defines and the client runs (shell with a local environment, local_shell, apply_patch, computer, computer_use_preview) go to every model too, and their calls come back as shell_call, local_shell_call, apply_patch_call and computer_call items. Hosted tools such as web_search are left out: the response header x-flujo-ignored-tools names them, and a model asked directly (not through a flow) is told.' },
-          { name: 'tool_choice', type: 'string | object', description: '"none" offers no tools. A demand for a tool that is left out is refused with 400 unsupported_tool_type. Other values are ignored and the model decides.' },
+          { name: 'tool_choice', type: 'string | object', description: '"auto" lets the model decide and "none" offers no tools. A demand for a tool FLUJO leaves out is refused by name. Other choices are refused because FLUJO cannot enforce them.', descriptionKey: 'docs.endpoint.responses.toolChoice' },
           { name: 'previous_response_id', type: 'string', description: 'Continues a response that ended with function_call items: send only their function_call_output items in input. FLUJO keeps such a response until its calls are answered or cancelled; anything else is refused with 400 previous_response_not_found, so send the whole conversation in input.' },
           { name: 'stream', type: 'boolean', description: 'Stream response.* events as SSE.' },
-          { name: 'temperature, top_p, max_output_tokens', type: 'number', description: 'Passed to the model. Reaching max_output_tokens ends the response as incomplete.' },
+          { name: 'temperature, max_output_tokens', type: 'number', description: 'Passed to every AI answer in the request. Reaching max_output_tokens ends the response as incomplete with reason max_output_tokens.', descriptionKey: 'docs.endpoint.responses.limits' },
         ],
         notes: [
           'Responses are not stored. Only a response that waits for the client\'s tool results is kept, for previous_response_id and POST /v1/responses/{id}/cancel.',
-          'A model- or policy/ answer arrives from the provider in one piece and is then streamed as events; a flow streams as the model writes.',
+          'A direct model or policy answer streams as the provider writes when that provider supports streaming. Otherwise it arrives in one piece. An agent streams as its AI writes.',
+          'Unsupported request settings are refused by name. The conversation setting says to send the conversation items in input.',
         ],
-        response: 'A Response object, or an SSE stream of response.created, response.output_item.added, response.output_text.delta, response.function_call_arguments.delta, response.completed and related events when stream=true.',
+        noteKeys: [
+          'docs.endpoint.responses.storage',
+          'docs.endpoint.responses.streaming',
+          'docs.endpoint.responses.settings',
+        ],
+        response: 'A Response object, or an SSE stream of response events ending in response.completed or response.incomplete when stream=true.',
+        responseKey: 'docs.endpoint.responses.response',
       },
       {
         method: 'POST',
@@ -231,14 +253,15 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'messages', type: 'Message[]', required: true, description: 'user, assistant and system messages with text, image, document, tool_use, tool_result and tool_reference blocks. Thinking blocks are skipped. Blocks of a kind FLUJO does not know are left out: the response header x-flujo-ignored-blocks names them.' },
           { name: 'system', type: 'string | TextBlock[]', description: 'System prompt placed first.' },
           { name: 'tools', type: 'Tool[]', description: 'Client tools with an input_schema. The tools Anthropic defines and the client runs (bash, text_editor, memory, computer, computer_toolset, browser_toolset) go to every model too. The model\'s calls come back as tool_use blocks for the client to run, with toolset_name for a toolset. A flow runs its own tools and hands out only the calls of the tools the client offered. Tools Anthropic runs itself, such as web_search, are left out: the response header x-flujo-ignored-tools names them, and a model asked directly (not through a flow) is told.' },
-          { name: 'tool_choice', type: 'object', description: '{ type: "none" } offers no tools. A demand for a tool that is left out is refused with an error that names it. Other values are ignored and the model decides.' },
+          { name: 'tool_choice', type: 'object', description: '{ type: "auto" } lets the model decide and { type: "none" } offers no tools. A demand for a tool FLUJO leaves out is refused by name. Other choices are refused because FLUJO cannot enforce them.', descriptionKey: 'docs.endpoint.messages.toolChoice' },
           { name: 'stream', type: 'boolean', description: 'Stream message_start, content_block_*, message_delta and message_stop events as SSE.' },
-          { name: 'max_tokens, temperature, top_p', type: 'number', description: 'Passed to the model. Reaching max_tokens ends the message with stop_reason max_tokens.' },
+          { name: 'max_tokens, temperature', type: 'number', description: 'Passed to every AI answer in the request. Reaching max_tokens ends the message with stop_reason max_tokens.', descriptionKey: 'docs.endpoint.messages.limits' },
         ],
         notes: [
           'POST /v1/messages/count_tokens takes the same body and answers { input_tokens } with an estimate.',
-          'thinking, stop_sequences, top_k, cache_control and beta headers are accepted and ignored. Errors use the Anthropic shape { type: "error", error: { type, message } }.',
+          'Unsupported request settings, including thinking, top_p, stop_sequences, top_k and cache_control, are refused by name. Errors use the Anthropic shape { type: "error", error: { type, message } }.',
         ],
+        noteKeys: ['docs.endpoint.messages.countTokens', 'docs.endpoint.messages.settings'],
         response: 'A Message object, or an SSE stream of message_start, content_block_start, content_block_delta, content_block_stop, message_delta and message_stop events when stream=true.',
       },
     ],
