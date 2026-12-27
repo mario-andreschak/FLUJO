@@ -392,13 +392,14 @@ async function moveMerge(
       // being substantially cheaper for MCP repositories, this preserves the
       // directory identity and avoids one rename per payload entry.
       if (replaceEmptyDestination && (await fs.readdir(destination)).length === 0) {
-        await fs.rmdir(destination);
         try {
+          await fs.rmdir(destination);
           await fs.rename(source, destination);
           return 'moved';
         } catch (error) {
-          // Restore the empty destination before falling back to the recursive
-          // merge. A failed optimization must not change merge semantics.
+          // A folder that Docker mounts is busy and cannot be removed. Restore the
+          // empty destination before falling back to the recursive merge. A failed
+          // optimization must not change merge semantics.
           await fs.mkdir(destination, { recursive: true });
           log.debug('Could not replace an empty migration target directly; merging instead', {
             source,
