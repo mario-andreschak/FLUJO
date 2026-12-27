@@ -2,7 +2,10 @@
 
 The conversation-state cache keeps active ownership in memory and may remove a
 terminal state only after the caller's durable persistence succeeds. A chat that was
-only read is as it was saved, so it may be removed too (`noteLoaded`). The default
+only read is as it was saved, so it may be removed too, and reading one makes others
+go that exceed the limits (`noteLoaded`). A chat that somebody looks at is read before
+they write in it only when it may be removed again and a run still finds enough free
+memory (`hasRoomToReadAhead`). The default
 limits are 200 entries, a quarter of the heap for the estimated payload and 30 minutes
 of terminal age, independently per workspace. When a run finds no free memory, every
 state that may go is removed at once (`runParking.ts`). Count and byte pressure select persisted
