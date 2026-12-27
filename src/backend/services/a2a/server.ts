@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { A2AFile, A2AJsonRpcResponse, A2AMessage, A2APart, A2ATask, A2ATaskState } from '@/shared/types/a2a';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { finalAnswerOfTurn } from '@/backend/execution/flow/finishAnswer';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { runFlow, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { flowService } from '@/backend/services/flow';
 import { withoutUnreadable } from '@/backend/services/flow/agentNotReadable';
@@ -206,6 +207,35 @@ function endOfRun(result: FlowRunResult, questionId: string): { state: A2ATaskSt
   return text ? { state: 'completed', text } : { state: 'failed', text: 'The agent finished without writing an answer.' };
 }
 
+function endedTask(task: A2ATask, state: A2ATaskState, text: string): A2ATask {
+  const message: A2AMessage = {
+    kind: 'message', messageId: `msg_${randomUUID()}`, role: 'agent', parts: [{ kind: 'text', text }],
+    contextId: task.contextId, taskId: task.id,
+  };
+  return {
+    ...task,
+    status: { state, message, timestamp: new Date().toISOString() },
+    ...(state === 'completed' ? { artifacts: [{ artifactId: `art_${randomUUID()}`, name: 'response', parts: message.parts }] } : {}),
+    history: [...(task.history ?? []), message],
+  };
+}
+
+async function recoverFinishedTask(task: A2ATask): Promise<A2ATask | undefined> {
+  const conversationId = task.metadata?.conversationId;
+  const questionId = task.history?.find(({ role }) => role === 'user')?.messageId;
+  if (typeof conversationId !== 'string' || !questionId) return undefined;
+  const chat = await loadConversationState(conversationId, { throwOnReadError: true });
+  if (!chat || chat.status !== 'completed') return undefined;
+  const asked = chat.messages.findIndex(({ id, role }) => id === questionId && role === 'user');
+  if (asked < 0) return undefined;
+  const afterQuestion = chat.messages.slice(asked + 1);
+  const nextQuestion = afterQuestion.findIndex(({ role }) => role === 'user');
+  const turn = nextQuestion < 0 ? afterQuestion : afterQuestion.slice(0, nextQuestion);
+  const answer = finalAnswerOfTurn(turn, chat.handoffTargetTypes);
+  const text = answer ? extractTextFromChatMessage(answer) : '';
+  return endedTask(task, text ? 'completed' : 'failed', text || 'The agent finished without writing an answer.');
+}
+
 /** Runs one task. It goes on when the caller's connection ends; tasks/cancel stops it. */
 async function runTask(
   parsed: ParsedSendParams,
@@ -217,21 +247,14 @@ async function runTask(
   const task: A2ATask = {
     kind: 'task', id: taskId, contextId, status: { state: 'working', timestamp: new Date().toISOString() }, history: [userMessage],
   };
-  const end = (state: A2ATaskState, text: string, metadata?: A2ATask['metadata']) => {
-    const message: A2AMessage = { kind: 'message', messageId: `msg_${randomUUID()}`, role: 'agent', parts: [{ kind: 'text', text }], contextId, taskId };
-    return saveA2ATask({
-      ...task,
-      ...(metadata ? { metadata } : {}),
-      status: { state, message, timestamp: new Date().toISOString() },
-      ...(state === 'completed' ? { artifacts: [{ artifactId: `art_${randomUUID()}`, name: 'response', parts: message.parts }] } : {}),
-      history: [userMessage, message],
-    }, callerId);
-  };
+  const end = (state: A2ATaskState, text: string, metadata?: A2ATask['metadata']) =>
+    saveA2ATask(endedTask({ ...task, ...(metadata ? { metadata } : {}) }, state, text), callerId);
   const target = await resolveTargetForTurn(skillRef, conversationIdForA2AContext(`${callerId}:${skillRef ?? 'default'}`, contextId));
   if ('error' in target) return end('failed', target.error);
 
   const conversationId = conversationIdForA2AContext(`${callerId}:${target.targetKey}`, contextId);
   const metadata = { conversationId, target: target.targetKey };
+  let result: Awaited<ReturnType<typeof runFlow>>;
   try {
     const working = await saveA2ATask({ ...task, metadata }, callerId);
     if (isFinishedA2AState(working.status.state)) return working;
@@ -242,7 +265,7 @@ async function runTask(
     const question: FlujoChatMessage = {
       id: userMessage.messageId, role: 'user', content: parsed.question, timestamp: Date.now(), ...processNode,
     };
-    const result = await runFlow({
+    result = await runFlow({
       ...(target.flowDefinition ? { flowDefinition: target.flowDefinition } : { flowId: target.flowId! }),
       conversationId,
       title: target.title,
@@ -258,19 +281,21 @@ async function runTask(
       source: 'api',
       abortSignal: signal,
     });
-    if (signal.aborted || result.sharedState.isCancelled) return await end('canceled', 'The task was cancelled.', metadata);
-    const { state, text } = endOfRun(result, question.id);
-    return await end(state, text, metadata);
   } catch {
     return end(signal.aborted ? 'canceled' : 'failed', signal.aborted
       ? 'The task was cancelled.'
       : 'The agent failed. FLUJO on that computer shows why.', metadata);
   }
+  if (signal.aborted || result.sharedState.isCancelled) return end('canceled', 'The task was cancelled.', metadata);
+  const { state, text } = endOfRun(result, userMessage.messageId);
+  return end(state, text, metadata);
 }
 
 /** Starts the task of a message; a message that was sent before answers the task it started then. */
 async function startTask(parsed: ParsedSendParams, callerId: string): Promise<LiveA2ATask | { done: A2ATask } | RpcProblem> {
-  const { taken, live } = await startA2ATask(parsed.taskId, callerId, (signal, onStarted) => runTask(parsed, callerId, signal, onStarted));
+  const { taken, live } = await startA2ATask(
+    parsed.taskId, callerId, (signal, onStarted) => runTask(parsed, callerId, signal, onStarted), recoverFinishedTask,
+  );
   if (!taken && live) return live;
   const sentBefore = taken?.history?.some((message) => message.role === 'user'
     && (!parsed.contextIdProvided || message.contextId === parsed.contextId)
@@ -375,7 +400,7 @@ async function answerCall(
     case 'tasks/resubscribe': {
       const taskId = params?.id;
       if (!isSafeA2ATaskId(taskId)) return refuse(id, { code: -32602, message: 'params.id is required.' });
-      const task = await getA2ATask(taskId, callerId);
+      const task = await getA2ATask(taskId, callerId, recoverFinishedTask);
       if (!task) return refuse(id, { code: -32001, message: `Task "${taskId}" not found.` });
       const live = liveA2ATask(taskId, callerId);
       if (method === 'tasks/get') return answer(id, lastMessages(task, params?.historyLength));

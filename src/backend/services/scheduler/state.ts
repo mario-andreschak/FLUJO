@@ -1,11 +1,9 @@
 import { saveItem, loadItem, clearItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { PlannedExecutionState } from '@/shared/types/plannedExecution';
-import { createLogger } from '@/utils/logger';
+import { isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { createHash } from 'crypto';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-
-const log = createLogger('backend/services/scheduler/state');
 
 /**
  * Per-execution mutable trigger state (catch-up timestamp, poll cursors):
@@ -15,17 +13,16 @@ const log = createLogger('backend/services/scheduler/state');
 const stateKey = (executionId: string) =>
   `planned-execution-state/${executionId}` as StorageKey;
 
-export async function loadExecutionState(
+export function loadExecutionState(
   executionId: string
 ): Promise<PlannedExecutionState> {
-  try {
-    return await loadItem<PlannedExecutionState>(stateKey(executionId), {});
-  } catch (error) {
-    // Trigger state is reconstructible (worst case: one duplicate/missed
-    // catch-up or a re-primed poll cursor) — never let it break arming.
-    log.error(`Failed to load trigger state for ${executionId}:`, error);
-    return {};
-  }
+  return retryTransientFileOperation(
+    () => loadItem<PlannedExecutionState>(stateKey(executionId), {}),
+    {
+      label: 'scheduler-state-read',
+      isTransient: error => error instanceof SyntaxError || isTransientFileError(error),
+    }
+  );
 }
 
 export async function saveExecutionState(

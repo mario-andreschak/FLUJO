@@ -1386,7 +1386,8 @@ async function canFinishRound(meeting: MeetingRecord, events: readonly MeetingEv
   if (meeting.mode === 'consult') return true;
   const answered = answersOf(round, events);
   const waiting = meeting.participants.filter((seat) => round.eligibleParticipantIds.includes(seat.id) && !answered.has(seat.id));
-  return (await Promise.all(waiting.map((seat) => goesOnByItself(meeting, seat, round)))).some(Boolean);
+  return waiting.length === 0
+    || (await Promise.all(waiting.map((seat) => goesOnByItself(meeting, seat, round)))).some(Boolean);
 }
 
 type TerminalMeetingEvent = Extract<
