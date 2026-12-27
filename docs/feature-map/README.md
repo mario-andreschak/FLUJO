@@ -42,7 +42,8 @@ Only the sign-in page has none.
 - The first Tab shows "Skip to content", on the pages with chats also "To the
   message box". After something was deleted, Ctrl+Z (on a Mac Command+Z) brings
   it back; the message with "Undo" stays until the person goes on working. It
-  looks the same everywhere: what was done ("“Weekly report” deleted"), and
+  stays over every open panel and sheet, at every window size. It looks the same
+  everywhere: what was done ("“Weekly report” deleted"), and
   below it what else is to know.
   Its width is pulled at its edge or set with the arrow keys. Both are
   remembered on this device, and the World remembers its own.

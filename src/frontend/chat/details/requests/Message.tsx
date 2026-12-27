@@ -3,7 +3,8 @@
 import { CutText, Picture, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatMessage } from '@/shared/chatAttachments/apiContent';
-import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
+import { sayStep } from '@/frontend/utils/shippedApps';
+import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { Fold, Quiet } from '../pieces';
 import styles from './Requests.module.css';
 

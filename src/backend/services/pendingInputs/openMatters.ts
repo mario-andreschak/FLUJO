@@ -8,7 +8,7 @@ import { conversationNow } from '@/backend/execution/flow/conversationList';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/humanTask';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import type { PendingInput, PendingPause } from '@/backend/execution/flow/pendingInputs';
+import { factsOfHeldCall, type PendingInput, type PendingPause } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { chatAboveOf, errorOf } from '@/backend/execution/flow/summarizeConversation';
@@ -21,7 +21,6 @@ import { listAllPendingQuestions, listPendingQuestions } from '@/backend/service
 import { isBeginningAgain } from '@/shared/chatRun';
 import { matterOfEnd, noteOfMatter, type Matter, type MatterAnswer, type MatterOptions } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
-import { innerCall } from '@/shared/utils/stepLineOf';
 import { createLogger } from '@/utils/logger';
 import { answerEndedChat } from './endedChat';
 import { answerMissing, isAboutMissing } from './missingThings';
@@ -87,11 +86,8 @@ function detailsOf(input: AskedInput, state: WaitingChat | undefined, appNames: 
   const { kind, text } = input;
   if (input.kind === 'question') return { kind, text, options: input.questions satisfies MatterOptions['question'], actions: ['answer', 'decline'] };
   if (input.kind === 'approval') {
-    const { function: { name, arguments: args }, asks } = input.toolCall;
-    const known = state?.toolNameMap?.[name];
-    const called = known?.tool ?? name;
-    const { tool, app } = asks ?? { tool: called, app: known?.server };
-    const given = tool === called ? args : innerCall({ toolName: called, arguments: args }).arguments;
+    const { asks } = input.toolCall;
+    const { toolName: tool, app, arguments: given } = factsOfHeldCall(state, input.toolCall);
     const request = { tool, app: app && (appNames.get(app) ?? app), arguments: given };
     if (input.cutOff) return {
       kind: 'decision', text, options: { ...request, ...input.cutOff } satisfies MatterOptions['decision'], actions: ['happened', 'again', 'stop'],

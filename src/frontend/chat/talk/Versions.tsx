@@ -6,15 +6,15 @@ import { answersToMessage, versionsOfMessage } from '@/shared/types/chatPage';
 import { useTalk } from './talkContext';
 import styles from './ReadingColumn.module.css';
 
-/** The way between the versions of a message the person corrected, or between the answers it got. */
-export function Versions({ messageId, areAnswers = false }: { messageId: string; areAnswers?: boolean }) {
+/** The way between the versions of a message the person corrected, or between the answers it got. `answer`: the one it stands at. */
+export function Versions({ messageId, areAnswers = false, answer }: { messageId: string; areAnswers?: boolean; answer?: string }) {
   const { t } = useI18n();
   const { versions = [], onOpenVersion } = useTalk();
   const all = (areAnswers ? answersToMessage : versionsOfMessage)(versions, messageId);
   const at = all.findIndex(({ message }) => message === messageId);
   if (at < 0) return null;
   const step = (to: number, name: string, icon: React.ReactNode) => (
-    <IconButton aria-label={name} disabled={!all[to]} onClick={() => onOpenVersion?.(all[to].chat, all[to].message)}>{icon}</IconButton>
+    <IconButton aria-label={name} disabled={!all[to]} onClick={() => onOpenVersion?.(all[to].chat, all[to].message, answer)}>{icon}</IconButton>
   );
   return (
     <div className={`${styles.actions} ${styles.versions}`} role="group" aria-label={t(areAnswers ? 'chat.talk.answers' : 'chat.talk.versions')}>

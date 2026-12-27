@@ -6,7 +6,7 @@ import type { TalkSlot, TalkTarget } from '../types';
 import { AnsweredCard } from './AnsweredCard';
 import { AppCard } from './AppCard';
 import { ChecklistCard } from './ChecklistCard';
-import { FilesCard } from './FilesCard';
+import { AnswerAgainFiles, FilesCard } from './FilesCard';
 import { KeptNoteLine } from './KeptNoteLine';
 import { MachineNote } from './MachineNote';
 import { MatterCard } from './MatterCard';
@@ -31,6 +31,7 @@ export const SlotCard = memo(function SlotCard({ slot, chatId, openedAt, onShow 
     case 'matter': return <MatterCard matter={slot.matter} />;
     case 'answered': return <AnsweredCard id={slot.id} step={slot.step} answered={slot.answered} />;
     case 'files': return <FilesCard id={slot.id} chatId={chatId} files={slot.files} saved={slot.saved} onShow={onShow} />;
+    case 'answer-again-files': return <AnswerAgainFiles chatId={chatId} files={slot.files} />;
     case 'checklist': return <ChecklistCard id={slot.id} items={slot.items} />;
     case 'workflow': return <WorkflowCard id={slot.id} chatId={chatId} step={slot.step} onShow={onShow} />;
     case 'kept-note': return <KeptNoteLine personaId={slot.note.personaId} noteId={slot.note.id} />;

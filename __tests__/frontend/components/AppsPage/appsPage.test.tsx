@@ -81,6 +81,12 @@ it('shows what comes with FLUJO in plain words, files first, and wakes nothing b
   expect(await screen.findByText('find')).toBeInTheDocument();
 });
 
+it('uses the plain name of a built-in app from another machine', async () => {
+  const linked = namedInWords({ ...app('filesystem-laptop'), shownName: 'filesystem · Laptop' });
+  renderPage([linked]);
+  expect(await heading('Files · Laptop')).toBeInTheDocument();
+});
+
 it('opens the first app where a person has added some, and finds what comes with FLUJO by what it does', async () => {
   renderPage([app('accounts'), shipped('browser'), shipped('filesystem')]);
   expect(await heading('accounts')).toBeInTheDocument();

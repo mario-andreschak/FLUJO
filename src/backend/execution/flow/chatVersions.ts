@@ -7,18 +7,24 @@ import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/chatVersions');
 
-const firstOfPerson = (messages: readonly FlujoChatMessage[]) => messages.find(({ role }) => role === 'user')?.id;
+const firstOfPerson = (messages: readonly FlujoChatMessage[]) => messages.find(({ role }) => role === 'user');
 
 /** The first message a person writes in a new version of a chat is the corrected one. */
 export function noteCorrection(state: SharedState, written: readonly FlujoChatMessage[]): void {
   const message = firstOfPerson(written);
-  if (state.versionOf && state.versionOf.message === undefined && message) state.versionOf = { ...state.versionOf, message };
+  if (state.versionOf && state.versionOf.message === undefined && message) {
+    if (state.versionOf.again && state.versionOf.answerAgainFiles?.length) {
+      const at = state.messages.findIndex(({ id }) => id === message.id);
+      if (at >= 0) state.messages[at] = { ...message, answerAgainFiles: state.versionOf.answerAgainFiles };
+    }
+    state.versionOf = { ...state.versionOf, message: message.id };
+  }
 }
 
 /** The person took the corrected message out again. What they write next stands in its place. */
 export function forgetCorrection(state: SharedState, removed: readonly FlujoChatMessage[]): void {
-  if (state.versionOf?.message !== undefined && firstOfPerson(removed) === state.versionOf.message) {
-    state.versionOf = { ...state.versionOf, message: undefined, again: undefined };
+  if (state.versionOf?.message !== undefined && firstOfPerson(removed)?.id === state.versionOf.message) {
+    state.versionOf = { ...state.versionOf, message: undefined, again: undefined, answerAgainFiles: undefined };
   }
 }
 

@@ -9,6 +9,8 @@ import { classifyToolExitCode } from '../toolRepeatGuard';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { Result } from '../errors';
 import { createToolError } from '../errorFactory';
+import { shownAppNames } from '@/backend/services/fleet/shownServerName';
+import { shownAppOf } from './appsOfCalls';
 import { appsOfNow, liveSessionToolIdentities } from './liveToolIdentities';
 import { decodeToolName, isToolOfferedInStep, toolOfNow } from './toolNamespace';
 import OpenAI from 'openai';
@@ -202,6 +204,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
       signal,
       askedBy: { conversationId, runId },
     });
+    const appNames = await shownAppNames();
     const limitForGroup = (key: string): number => {
       if (key === LOCAL_GROUP) return Math.max(1, toolCalls.length);
       const cap = serverConfigInUse(savedServers, key.slice('srv:'.length))?.maxConcurrency;
@@ -231,13 +234,15 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // The normal parsing path below will surface malformed tool args.
       }
 
+      const appShownAs = decodedForUi && shownAppOf({ toolName: decodedForUi.tool, app: decodedForUi.server, arguments: argsString }, appNames);
+      const toolOfApp = decodedForUi && { tool: decodedForUi.tool, app: decodedForUi.server, ...(appShownAs ? { appShownAs } : {}) };
       const toolCallMessages: FlujoChatMessage[] = [];
       const processedToolCalls: ProcessedToolCall[] = [];
       let toolFailed = false;
       const emit: NonNullable<typeof input.emit> = (event) => {
         if (event.type === 'tool:result' && event.toolCallId === id) toolFailed = event.isError === true;
-        const isAboutTool = decodedForUi && (event.type === 'tool:call' || event.type === 'tool:result');
-        emitRunEvent?.(isAboutTool ? { ...event, tool: decodedForUi.tool, app: decodedForUi.server } : event);
+        const isAboutTool = event.type === 'tool:call' || event.type === 'tool:result';
+        emitRunEvent?.(isAboutTool ? { ...event, ...toolOfApp } : event);
       };
       const toolStartedAt = Date.now();
       // When the final authority check rejects, preserve that failure as a

@@ -2,7 +2,7 @@
  * A tool call still running after a while answers the model "still running"
  * instead of holding the turn; the model then waits for it or stops it with
  * wait_tool_call / cancel_tool_call. Exercised through the real tool loop and
- * step preparation; only the MCP service is replaced.
+ * step preparation; only the MCP service and the names of the apps are replaced.
  */
 
 const callToolMock = jest.fn();
@@ -21,6 +21,7 @@ jest.mock('@/backend/services/mcp', () => {
     },
   };
 });
+jest.mock('@/backend/services/fleet/shownServerName', () => ({ shownAppNames: async () => new Map() }));
 
 import OpenAI from 'openai';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';

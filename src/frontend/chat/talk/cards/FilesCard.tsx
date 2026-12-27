@@ -10,11 +10,12 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatService } from '@/frontend/services/chat';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { TurnFile } from '@/shared/types/earlierFiles';
+import type { ChangedFileInTalk, TurnFile } from '@/shared/types/earlierFiles';
 import { useUnfold } from '../Steps';
 import { Trouble } from '../Trouble';
 import type { SavedFile, TalkTarget } from '../types';
 import { useDoing } from '../useDoing';
+import { AskCard } from './Card';
 import styles from './Cards.module.css';
 
 const AT_FIRST = 6;
@@ -105,6 +106,28 @@ function AllFiles({ chatId, files }: { chatId: string; files: readonly TurnFile[
       <QuietButton changes onClick={() => bringBack([...calls])}>{t(isUndone ? 'files.redoAll' : 'files.undoAll')}</QuietButton>
       {said}
     </>
+  );
+}
+
+/** The files from an earlier answer stay as they are until the person takes them back here. */
+export function AnswerAgainFiles({ chatId, files }: { chatId: string; files: readonly ChangedFileInTalk[] }) {
+  const { t } = useI18n();
+  const { bringBack, said } = useWayBack(chatId);
+  const known = files.filter((file): file is ChangedFileInTalk & { call: number } => file.call !== undefined);
+  if (!known.length) return null;
+  const isUndone = known.every(({ back }) => back !== undefined);
+  const calls = new Set<number>(known.flatMap(({ call, back }) => {
+    const chosen = isUndone ? back : back === undefined ? call : undefined;
+    return chosen === undefined ? [] : [chosen];
+  }));
+  return (
+    <AskCard
+      tone="quiet"
+      title={t(isUndone ? 'chat.card.answerAgainFilesUndone' : 'chat.card.answerAgainFiles')}
+      buttons={<QuietButton changes onClick={() => bringBack([...calls])}>{t(isUndone ? 'ui.redo' : 'ui.undo')}</QuietButton>}
+    >
+      {said}
+    </AskCard>
   );
 }
 

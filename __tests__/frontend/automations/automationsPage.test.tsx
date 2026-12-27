@@ -365,6 +365,11 @@ describe('a change', () => {
 });
 
 describe('one automation', () => {
+  it('says that new chats and other automations wait for one that works alone', async () => {
+    renderPage([mail({ superExclusive: true })], { address: '/automation/triggers?automation=mail' });
+    expect(await screen.findByText('New chats and other automations wait while it works.')).toBeInTheDocument();
+  });
+
   it('runs on every click, also while it works, and says when nobody knows whether it started', async () => {
     const { runNow } = renderPage([mail({}, { status: { running: true } })]);
     await press('Run now');

@@ -126,6 +126,11 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
     setOpened(undefined);
     onOpenChat(branch);
   }, [onOpenChat]);
+  const openVersion = useCallback((version: string, messageId: string, answerAt?: number) => {
+    if (answerAt === undefined) return onOpenChat(version, messageId);
+    store.setReadingPlace(version, { messageId, offset: answerAt, isAnswer: true });
+    onOpenChat(version);
+  }, [store, onOpenChat]);
   const sendAgain = useCallback((message: FlujoChatMessage, options: Parameters<typeof store.sendCorrected>[3]) => (
     store.sendCorrected(chatId, message.id, { ...withNames(textOf(message)), files: filesOf(message) }, { ...options, again: true })
   ), [store, chatId]);
@@ -214,7 +219,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
           renderSlot={renderSlot}
           renderStep={renderStep}
           onReadHelper={onReadHelper}
-          onOpenVersion={onOpenChat}
+          onOpenVersion={openVersion}
           onAction={act}
           end={end}
         />

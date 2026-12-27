@@ -1046,7 +1046,7 @@ test('what failed and what works stays under the hand when more of it comes, and
   const goesOn = within(place);
   const buttons = () => goesOn.getAllByRole('button').map(button => button.textContent);
   const before = buttons();
-  expect(before.slice(0, 4)).toEqual(['One', 'What happened', 'Try again', 'Put away']);
+  expect(before.slice(0, 4)).toEqual(['One', 'Details', 'Try again', 'Put away']);
   fireEvent.pointerMove(place);
   act(() => { fail('Two'); work('Work 4'); });
   await waitFor(() => expect(goesOn.getByText('2 more are at work')).toBeTruthy());

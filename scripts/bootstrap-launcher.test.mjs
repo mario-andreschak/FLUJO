@@ -150,7 +150,7 @@ for (const option of ['--version', '--help', '--porrt=4200', 'start']) {
     const result = f.run('npm', [option, '--no-open']);
     assert.ifError(result.error);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Unknown option/);
+    assert.equal(result.stderr.trim(), `[FLUJO] FLUJO does not know the option “${option}”. Use --port 4200 or --no-open.`);
     assert.ok(!result.stdout.includes('BOOTSTRAP_CHILD'));
     for (const key of ['FLUJO_BOOTSTRAP_DIR', 'FLUJO_DATA_DIR', 'FLUJO_LOCAL_INSTANCE_DIR']) {
       assert.equal(existsSync(f.env[key]), false, key);
@@ -165,11 +165,32 @@ for (const cliArgs of [['--port'], ['--port=bad']]) {
     const result = f.run('npm', cliArgs);
     assert.ifError(result.error);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Invalid port/);
+    assert.equal(result.stderr.trim(), '[FLUJO] Invalid port. Use an integer from 1 to 65535.');
     assert.equal(existsSync(f.env.FLUJO_BOOTSTRAP_DIR), false);
     assert.equal(existsSync(f.env.FLUJO_DATA_DIR), false);
   });
 }
+
+test('startup errors use all seven page languages', () => {
+  const dateTimeFormat = Intl.DateTimeFormat;
+  const expected = [
+    ['en', 'FLUJO does not know the option “--porrt”. Use --port 4200 or --no-open.'],
+    ['es', 'FLUJO no conoce la opción «--porrt». Usa --port 4200 o --no-open.'],
+    ['de', 'FLUJO kennt die Option „--porrt“ nicht. Verwende --port 4200 oder --no-open.'],
+    ['fr', 'FLUJO ne connaît pas l’option « --porrt ». Utilisez --port 4200 ou --no-open.'],
+    ['it', 'FLUJO non conosce l’opzione “--porrt”. Usa --port 4200 o --no-open.'],
+    ['pt', 'O FLUJO não conhece a opção “--porrt”. Use --port 4200 ou --no-open.'],
+    ['zh', 'FLUJO 不认识选项“--porrt”。请使用 --port 4200 或 --no-open。'],
+  ];
+  try {
+    for (const [locale, words] of expected) {
+      Intl.DateTimeFormat = () => ({ resolvedOptions: () => ({ locale }) });
+      assert.equal(terminalText('unknownOption', { option: '--porrt' }), words);
+    }
+  } finally {
+    Intl.DateTimeFormat = dateTimeFormat;
+  }
+});
 
 for (const cliArgs of [['-p', PORT], [`--port=${PORT}`]]) {
   test(`npm retains documented port syntax ${cliArgs[0].split('=')[0]}`, t => {
