@@ -183,7 +183,7 @@
     "remark-gfm": "^4.0.1",
     "simple-git": "^4.3.0",
     "slate": "^0.147.8",
-    "slate-dom": "^0.147.10",
+    "slate-dom": "^0.148.3",
     "slate-history": "^0.144.0",
     "slate-react": "^0.148.2",
     "smol-toml": "1.9.1",
