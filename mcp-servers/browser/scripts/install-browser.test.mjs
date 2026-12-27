@@ -122,8 +122,8 @@ test('preserves the browser installer exit code and emits a retryable structured
 
 test('waits for another installer as long as that one needs', () => {
   const ends = [
-    { status: 1, stderr: 'Failed to install browsers\nError: \n║ An active lockfile is found at: ║' },
-    { status: 0, stderr: '' },
+    { status: 1, stdout: 'Failed to install browsers\nError: \n║ An active lockfile is found at: ║' },
+    { status: 0, stdout: '' },
   ];
   const result = runBrowserInstall({ env: {}, spawn: () => ends.shift(), stderr: { write: () => {} } });
 

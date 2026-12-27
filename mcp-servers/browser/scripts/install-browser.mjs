@@ -154,7 +154,7 @@ export function runBrowserInstall({
         maxBuffer: 4 * 1024 * 1024,
         windowsHide: false,
       });
-    } while (child.status !== 0 && ANOTHER_INSTALLER_AT_WORK.test(child.stderr));
+    } while (child.status !== 0 && ANOTHER_INSTALLER_AT_WORK.test(child.stdout));
   } catch (error) {
     child = { status: 1, stdout: '', stderr: '', error };
   }
