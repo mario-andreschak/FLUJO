@@ -35,7 +35,7 @@ describe('A2A task storage isolation and healing', () => {
 
   afterEach(async () => {
     delete process.env.FLUJO_DATA_DIR;
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
 
   it('isolates the same caller-supplied task id between callers', async () => {

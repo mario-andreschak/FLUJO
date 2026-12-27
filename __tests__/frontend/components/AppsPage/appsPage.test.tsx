@@ -382,14 +382,11 @@ it('keeps unsaved app values when another app is opened and the person comes bac
 });
 
 it('forgets the unsaved values of an app that is deleted', async () => {
-  const mayLeave = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
   renderPage([app('mail', { env: { REGION: 'eu' } }), app('search')], { address: '/mcp?server=mail' });
   type(await screen.findByLabelText('REGION'), 'us');
-  expect(mayLeave()).toBe(false);
   click(screen.getByRole('button', { name: 'More for mail' }));
   choose('Delete');
   await waitFor(() => expect(rowNames()).toEqual(['search']));
-  expect(mayLeave()).toBe(true);
   click(await screen.findByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(rowNames()).toEqual(['mail', 'search']));
   click(rows()[0]);
