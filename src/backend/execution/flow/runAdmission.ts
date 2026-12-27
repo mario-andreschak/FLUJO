@@ -6,6 +6,7 @@ import { pendingAllocationBytes, setAllocationReservation } from './allocationRe
 
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { CapacityWaitQueue, type CapacityWaitOptions } from '@/utils/capacityWaitQueue';
+import { clearUnusedMemory } from '@/utils/freeMemory';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { testSetting } from '@/shared/testSetting';
 import { agentCapacityNow } from './agentCapacityNow';
@@ -149,6 +150,7 @@ function countRefusal(code: FlowRunPressureCode): void {
 const quietRefusals = new AsyncLocalStorage<true>();
 
 function refuse(code: FlowRunPressureCode): never {
+  if (code === 'FLOW_RUN_MEMORY') clearUnusedMemory();
   if (!quietRefusals.getStore()) countRefusal(code);
   throw new FlowRunPressureError(code);
 }
