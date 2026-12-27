@@ -91,6 +91,7 @@ describe('a question', () => {
         scroll.settle();
       },
       field: scroller.querySelector('input')!,
+      question: scroller.querySelector<HTMLElement>('[data-asks]')!,
     };
   }
 
@@ -110,6 +111,26 @@ describe('a question', () => {
   test('that fits is shown with the end of the talk', () => {
     const { scroller, above } = questionOf(200);
     expect(scroller.scrollTop).toBe(above + 200 - VIEW);
+  });
+
+  test('does not jump when a selection in a tall question is cleared', () => {
+    const { scroller, question } = questionOf(900);
+    let marked = true;
+    jest.spyOn(document, 'getSelection').mockImplementation(() => marked ? {
+      isCollapsed: false,
+      anchorNode: question,
+      anchorOffset: 0,
+      focusNode: question,
+      focusOffset: 1,
+    } as Selection : null);
+    document.dispatchEvent(new Event('selectionchange'));
+    scroller.scrollTop = 1_200;
+    scroller.dispatchEvent(new Event('scroll'));
+
+    marked = false;
+    document.dispatchEvent(new Event('selectionchange'));
+
+    expect(scroller.scrollTop).toBe(1_200);
   });
 
   test('keeps the field somebody writes in above the keyboard, and leaves the person who scrolls alone', () => {
