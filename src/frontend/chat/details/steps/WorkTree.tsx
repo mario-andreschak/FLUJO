@@ -4,7 +4,7 @@ import { CutText, QuietButton, Raw } from '@/frontend/components/ui';
 import { WhatStepDid } from '@/frontend/components/WhatStepDid/WhatStepDid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
-import { isHeldBeforeStep } from '../../store';
+import { isHeldBeforeStep, withNames } from '../../store';
 import { useChatStore } from '../../store/react';
 import { useCostWords } from '../Cost';
 import { Buttons, EarlierWork, Fold, Mark, Quiet, Took, Trouble, Waiting } from '../pieces';
@@ -94,7 +94,7 @@ export function WorkTree({ work: { copy, turns, earlier }, ...rest }: TreeProps 
           startsOpen={index === 0}
           title={(
             <>
-              <CutText className={styles.asked}>{turn.request?.text || t('chat.details.steps.work')}</CutText>
+              <CutText className={styles.asked}>{withNames(turn.request?.text ?? '').text || t('chat.details.steps.work')}</CutText>
               <span className={styles.count}>{tp('chat.talk.stepCount', turn.steps.length)}</span>
               <Took from={turn.startedAt} to={turn.live ? undefined : turn.endedAt} />
             </>

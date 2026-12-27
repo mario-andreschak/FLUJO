@@ -350,6 +350,20 @@ test('a new chat has room for its text and its button too, whatever stands above
   await expectRoomForList(page);
 });
 
+test('on Start the names have room too while a question waits for the person', async ({ page }) => {
+  chats.server.addChat({ id: 'a', title: 'A chat', setup: { ...standInSetup, folder } });
+  chats.server.ask('a', 'question');
+  await open(page);
+  await expect(page.locator('[data-full]')).toBeVisible();
+  await field(page).focus();
+  await page.keyboard.type('@');
+  await expect(page.getByRole('option').first()).toBeInViewport();
+  await expectRoomForList(page);
+  await page.getByRole('option').first().click();
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await expect(field(page)).not.toHaveValue('@');
+});
+
 test('a message stays at its place from Enter until the agent has it', async ({ page }) => {
   await openChat(page);
   chats.server.isFull = true;
