@@ -24,7 +24,7 @@ it('materializes fresh authority from actual ProcessNode preparation and passes 
   const model = { id: 'model', name: 'Model', adapter: 'claude-cli', provider: 'claude-subscription', ApiKey: '' } as const;
   await saveItem(StorageKey.MODELS, [model]);
   jest.spyOn(modelService, 'getModel').mockResolvedValue(model as Awaited<ReturnType<typeof modelService.getModel>>);
-  const params: ProcessNodeParams = { id: 'process', label: 'Process', type: 'process', properties: { boundModel: 'model', systemPromptPolicy: 'per-turn' } };
+  const params: ProcessNodeParams = { id: 'process', label: 'Process', type: 'process', properties: { boundModel: 'model', systemPromptPolicy: 'per-turn', maxTokens: 500 } };
   const node = new ProcessNode();
   const prep = await node.prep(state, params);
   expect(prep.currentPrompt).toBe('new instructions');
@@ -34,7 +34,8 @@ it('materializes fresh authority from actual ProcessNode preparation and passes 
   const call = jest.spyOn(ModelHandler, 'callModel').mockRejectedValue(new Error('isolated-policy-boundary'));
   await node.execCore(prep, params).catch(() => undefined);
   expect(call).toHaveBeenCalledWith(expect.objectContaining({
-    prompt: 'new instructions', systemPromptPolicy: 'per-turn', modelOverrides: { temperature: 0.2, maxTokens: 50 },
+    prompt: 'new instructions', systemPromptPolicy: 'per-turn', maxTokens: 500, maxTokensCeiling: 50,
+    modelOverrides: { temperature: 0.2, maxTokens: 50 },
   }));
 });
 

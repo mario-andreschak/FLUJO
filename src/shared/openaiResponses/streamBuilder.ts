@@ -165,8 +165,9 @@ export class ResponsesStreamBuilder {
     if (fleetEnd?.status === 'failed') {
       return this.end('failed', FLEET_RUN_FAILED);
     }
+    if (this.finishReason === 'length') return this.end('incomplete', undefined, 'max_output_tokens');
     if (fleetEnd) return this.end(fleetEnd.status, undefined, fleetEnd.incompleteReason);
-    return this.finishReason === 'length' ? this.end('incomplete', undefined, 'max_output_tokens') : this.end('completed');
+    return this.end('completed');
   }
 
   fail(failure: ResponseFailure): ResponsesEvent[] {

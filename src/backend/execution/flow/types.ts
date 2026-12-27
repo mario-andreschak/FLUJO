@@ -576,6 +576,8 @@ export interface SubflowLaneResult {
     waiting?: SubflowHumanWait[];
     /** Problems the child reported with report_problem (#1701). */
     problemReports?: import('@/shared/types/execution/problemReport').ProblemReport[];
+    /** At least one AI answer in this child run reached its public output ceiling. */
+    outputLimitReached?: boolean;
 }
 
 /** A sub-flow child that waits for a person: its step and the call the parent shows for it. */
@@ -608,6 +610,7 @@ export interface SubflowInvocationLane extends SubflowLanePlan {
     outputText?: string;
     outputMedia?: ModelMediaPart[];
     error?: string;
+    outputLimitReached?: boolean;
     updatedAt: number;
     /** Issue #363: session registry identity for this lane's reused child. */
     sessionIdentity?: string;
@@ -1900,6 +1903,8 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     temperatureOverride?: number;
     /** Per-conversation generation overrides (Quick Chat composer controls). */
     modelOverrides?: ConversationModelOverrides;
+    /** Public request ceiling, kept separate so a Process-step override cannot replace it. */
+    maxTokensCeiling?: number;
 }
 
 // FinishNode prep result
@@ -1978,6 +1983,8 @@ export interface SubflowNodePrepResult extends BasePrepResult {
     /** Runtime-only Persona lease authority inherited by a structural child. */
     executionAuthority?: FlowExecutionAuthority;
     executionExtensionContext?: import('@/backend/execution/extensions').ExecutionExtensionContext;
+    /** Public generation settings for this request, inherited by every structural child. */
+    requestModelOverrides?: ConversationModelOverrides;
     /** Whether the child run's events are folded into the parent conversation
      *  (outputMode 'steps', the default) or hidden ('final-only'). */
     showSteps: boolean;
@@ -2084,6 +2091,8 @@ export interface SubflowNodeExecResult extends BaseExecResult {
     errorDetails?: ErrorDetails;
     /** The subflow run's terminal status (completed/error). */
     subStatus?: string;
+    /** True when at least one AI answer in the child run reached the public output ceiling. */
+    outputLimitReached?: boolean;
     /** Per-lane results in parallel mode (issue #102), in child order. */
     lanes?: SubflowLaneResult[];
     /** True when SOME (but not all) lanes succeeded under 'collect-all'. */

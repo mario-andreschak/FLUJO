@@ -52,6 +52,8 @@ export interface ModelCallInput {
    * then lets the adapter apply its own default (no numeric system default).
    */
   maxTokens?: number;
+  /** Public request ceiling, which no Process step or saved model setting may exceed. */
+  maxTokensCeiling?: number;
   /** Optional override for this logical model turn only. */
   temperatureOverride?: number;
   /** Per-conversation generation overrides (Quick Chat composer controls). */

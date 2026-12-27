@@ -151,6 +151,7 @@ async function runDetachedJob(
             depth: prep.depth, chainDepth: prep.chainDepth, parentRunId: prep.parentRunId, abortSignal: attempt.signal,
             emit: watched(executionEventBus.emitterFor(task.childConversationId)),
             ...(prep.executionAuthority ? { executionAuthority: prep.executionAuthority } : {}),
+            ...(prep.requestModelOverrides ? { requestModelOverrides: prep.requestModelOverrides } : {}),
           });
           return outcome.status === 'completed' || outcome.status === 'capped'
             ? { status: 'completed', outputText: outcome.outputText }
@@ -242,6 +243,7 @@ async function startDetachedSubflow(
       parentRunId: task.originConversationId,
       personaAttribution: shared.personaAttribution,
       executionAuthority: subflowExecutionAuthority(shared.executionAuthority),
+      requestModelOverrides: shared.requestModelOverrides,
       parentFlowSnapshot: shared.flowSnapshot,
       abortSignal: controller.signal,
       persistConversation: true, showSteps: true, emit: ctx.emit, lanes: [lane],

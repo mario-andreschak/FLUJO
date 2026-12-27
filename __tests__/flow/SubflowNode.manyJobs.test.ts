@@ -158,6 +158,24 @@ it('restores and schedules the exact original520 retained-history envelope witho
   expect(clone).toHaveBeenCalledTimes(1);
 });
 
+it('carries the public request ceiling through every lane and reports a capped child', async () => {
+  const requestModelOverrides = { maxTokens: 50 };
+  const child = jest.fn(async (input: any) => {
+    expect(input.requestModelOverrides).toEqual(requestModelOverrides);
+    return { status: 'completed', outputText: 'partial', sharedState: {},
+      messages: [{ id: 'partial', role: 'assistant', content: 'partial', cutOff: 'length' }] };
+  });
+  const result = await runSubflowLanes({
+    nodeId: 'sub-node', depth: 1, showSteps: false, requestModelOverrides,
+    lanes: [{ subflowId: 'child-a' }, { subflowId: 'child-b' }],
+  } as SubflowNodePrepResult, child as any, { nodeId: 'sub-node', nodeType: 'subflow' }, { prompt: 'work' });
+
+  expect(child).toHaveBeenCalledTimes(2);
+  expect(result).toMatchObject({ outputLimitReached: true, lanes: [
+    { outputLimitReached: true }, { outputLimitReached: true },
+  ] });
+});
+
 it('does not impose preparation source limits on existing child output fallback', async () => {
   const output = 'O'.repeat(4_500_000);
   const child = jest.fn(async () => ({ status: 'completed', outputText: '', sharedState: {},

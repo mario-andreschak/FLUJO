@@ -85,6 +85,8 @@ const nativePreparedSubflows = new WeakMap<
   NonNullable<SharedState['executionExtensionContext']>
 >();
 const consumedNativeSubflows = new WeakSet<SubflowNodePrepResult>();
+const reachedOutputLimit = (messages: readonly FlujoChatMessage[] | undefined): boolean =>
+  Boolean(messages?.some(message => message.role === 'assistant' && message.cutOff === 'length'));
 
 function isNativeRootExecutionContext(
   context: SharedState['executionExtensionContext'],
@@ -905,6 +907,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       // model/tool/write boundary.
       personaAttribution: sharedState.personaAttribution,
       executionAuthority: subflowExecutionAuthority(sharedState.executionAuthority),
+      requestModelOverrides: sharedState.requestModelOverrides,
       parentFlowSnapshot: sharedState.flowSnapshot,
       showSteps,
       persistConversation,
@@ -1239,6 +1242,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       ...(prepResult.plannedExecutionId ? { plannedExecutionId: prepResult.plannedExecutionId } : {}),
       ...(prepResult.personaAttribution ? { personaAttribution: prepResult.personaAttribution } : {}),
       ...(prepResult.executionAuthority ? { executionAuthority: prepResult.executionAuthority } : {}),
+      ...(prepResult.requestModelOverrides ? { requestModelOverrides: prepResult.requestModelOverrides } : {}),
       ...(childEmit ? { emit: childEmit } : {}),
     });
 
@@ -1254,6 +1258,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       success: true,
       outputText: result.outputText,
       outputMedia: result.outputMedia,
+      outputLimitReached: reachedOutputLimit(result.messages),
       subStatus: result.status,
     };
   }
@@ -1408,6 +1413,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
           timestamp: Date.now(),
           processNodeId: node_params?.id,
           ...(promotedLaneMedia.length > 0 ? { media: promotedLaneMedia } : {}),
+          ...(lane.outputLimitReached ? { cutOff: 'length' as const } : {}),
           subflowResult: {
             subflowId: lane.subflowId,
             subflowName: lane.subflowName,
@@ -1450,6 +1456,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         timestamp: Date.now(),
         processNodeId: node_params?.id,
         ...(outputMedia.length > 0 ? { media: outputMedia } : {}),
+        ...(execResult.outputLimitReached ? { cutOff: 'length' as const } : {}),
       };
       sharedState.messages.push(assistantMessage);
     }
@@ -1913,6 +1920,7 @@ export async function runSubflowLanes(
             success: true,
             outputText: durableLane.outputText,
             outputMedia: durableLane.outputMedia,
+            outputLimitReached: durableLane.outputLimitReached,
             laneId: durableLane.id,
             conversationId: durableLane.conversationId,
             sessionKey: durableLane.sessionKey,
@@ -1938,11 +1946,11 @@ export async function runSubflowLanes(
         const child = await loadConversationState(laneConversationId!, { throwOnReadError: true });
         const finished = { conversationId: laneConversationId } as SubflowInvocation['lanes'][number];
         if (await syncLaneFromPersistedChild(finished) || child?.status === 'error') {
-          const { outputText, outputMedia } = finished;
+          const { outputText, outputMedia, outputLimitReached } = finished;
           results[i] = {
             subflowId: lane.subflowId, subflowName: lane.subflowName, laneTitle: lane.laneTitle, conversationId: laneConversationId,
             ...(child?.status === 'error'
-              ? { success: false, error: 'The sub-flow ended while it waited for a person.' } : { success: true, outputText, outputMedia }),
+              ? { success: false, error: 'The sub-flow ended while it waited for a person.' } : { success: true, outputText, outputMedia, outputLimitReached }),
           };
           return;
         }
@@ -2004,6 +2012,7 @@ export async function runSubflowLanes(
           ...(prepResult.plannedExecutionId ? { plannedExecutionId: prepResult.plannedExecutionId } : {}),
           ...(prepResult.personaAttribution ? { personaAttribution: prepResult.personaAttribution } : {}),
           ...(prepResult.executionAuthority ? { executionAuthority: prepResult.executionAuthority } : {}),
+          ...(prepResult.requestModelOverrides ? { requestModelOverrides: prepResult.requestModelOverrides } : {}),
           ...(emit ? { emit } : {}),
         });
         if (
@@ -2078,6 +2087,7 @@ export async function runSubflowLanes(
                 success: true,
                 outputText: upwardOutputText,
                 outputMedia: r.outputMedia,
+                outputLimitReached: reachedOutputLimit(r.messages),
                 laneTitle: lane.laneTitle,
                 laneId: lane.laneId,
                 conversationId: laneConversationId,
@@ -2088,6 +2098,7 @@ export async function runSubflowLanes(
           durableLane.status = r.status === 'error' ? (cancelled ? 'cancelled' : 'error') : 'completed';
           durableLane.outputText = r.status === 'error' ? undefined : upwardOutputText;
           durableLane.outputMedia = r.status === 'error' ? undefined : r.outputMedia;
+          durableLane.outputLimitReached = r.status === 'error' ? undefined : reachedOutputLimit(r.messages);
           durableLane.error = r.status === 'error' ? (r.error?.message || 'Subflow execution failed') : undefined;
           durableLane.updatedAt = Date.now();
           invocation!.updatedAt = Date.now();
@@ -2266,6 +2277,7 @@ export async function runSubflowLanes(
       success: true,
       outputText,
       outputMedia: outputMedia.length > 0 ? outputMedia : undefined,
+      outputLimitReached: succeeded.some(lane => lane.outputLimitReached),
       subStatus: 'completed',
       lanes: ordered,
       partial: anyFailed,

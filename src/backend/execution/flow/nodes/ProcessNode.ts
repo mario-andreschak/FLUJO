@@ -1015,6 +1015,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     ...(sharedState.modelOverrides !== undefined || sharedState.requestModelOverrides !== undefined
       ? { modelOverrides: { ...sharedState.modelOverrides, ...sharedState.requestModelOverrides } }
       : {}),
+    ...(sharedState.requestModelOverrides?.maxTokens !== undefined
+      ? { maxTokensCeiling: sharedState.requestModelOverrides.maxTokens }
+      : {}),
   };
   // The admitted model may contain an encrypted or legacy plaintext ApiKey.
   // PocketFlow logs prepResult and the debugger clones it; keep this runtime
@@ -1534,6 +1537,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             // ModelHandler resolves this against the bound model's maxTokens, then
             // lets the adapter apply its own default when both are unset.
             maxTokens: node_params?.properties?.maxTokens,
+            maxTokensCeiling: prepResult.maxTokensCeiling,
             temperatureOverride: prepResult.temperatureOverride,
             modelOverrides: withOverridesOfStep(ownOptions(node_params?.properties, prepResult.boundModel), prepResult.modelOverrides),
             // Thread the existing Process-node summarizing-compaction settings;

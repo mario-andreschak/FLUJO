@@ -269,8 +269,9 @@ async function processChatCompletionInternal(
     tool_calls: options.callerTools ? undefined : result.toolCalls,
   };
   const latestModelUsage = latestCallOf(result.messages)?.usage;
-  const reachedOutputLimit = (result.messages.length > 0 ? result.messages : result.sharedState.messages)
-    .findLast(message => message.role === 'assistant')?.cutOff === 'length';
+  const reachedOutputLimit = result.messages.some(
+    message => message.role === 'assistant' && message.cutOff === 'length',
+  );
   const media = latestAssistantMedia(result.messages);
   if (media) responseMessage.media = media;
 
@@ -1204,10 +1205,6 @@ export function createStreamingResponse(
             try {
               options.onAnswerEnd?.(lastSeq + 1);
               const currentState = FlowExecutor.conversationStates.get(conversationId);
-              const reachedOutputLimit = answerReachedOutputLimit || (endedTurn ?? currentState?.messages ?? [])
-                .findLast(message => message.role === 'assistant')?.cutOff === 'length';
-              const finishReason = pausedFor === 'awaiting_caller_tools' ? 'tool_calls'
-                : status === 'error' ? 'error' : reachedOutputLimit ? 'length' : 'stop';
               if (recoveringReplay && currentState) {
                 let start = snapshotReplayFrom;
                 if (start === undefined || start < 0 || start > currentState.messages.length) {
@@ -1219,6 +1216,11 @@ export function createStreamingResponse(
                 }
                 for (let index = start; index < currentState.messages.length; index++) sendAssistant(currentState.messages[index]);
               }
+              const reachedOutputLimit = answerReachedOutputLimit || Boolean(endedTurn?.some(
+                message => message.role === 'assistant' && message.cutOff === 'length',
+              ));
+              const finishReason = pausedFor === 'awaiting_caller_tools' ? 'tool_calls'
+                : status === 'error' ? 'error' : reachedOutputLimit ? 'length' : 'stop';
               // The model ended without an answer: say so, as the JSON reply does (#1419).
               if (status === 'completed' && latestTurnHasNoAnswer(endedTurn ?? currentState?.messages ?? [])) {
                 if (externalTurn) streamedText += NO_ANSWER_TEXT;
