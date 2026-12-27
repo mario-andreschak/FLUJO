@@ -16,8 +16,13 @@ interface HeldRecord {
   stored: Promise<void>;
 }
 
-const host = globalThis as typeof globalThis & { __flujoHeldRecords?: Map<string, Map<string, HeldRecord>> };
+const host = globalThis as typeof globalThis & {
+  __flujoHeldRecords?: Map<string, Map<string, HeldRecord>>;
+  __flujoNewestRecordSaves?: Map<string, symbol>;
+};
 const collections = host.__flujoHeldRecords ??= new Map();
+/** The newest save of a record while it is under way: an older one that ends after it has nothing to say any more. */
+const newestSaves = host.__flujoNewestRecordSaves ??= new Map();
 
 /**
  * A collection whose newest records count at once, also while the storage refuses them. A record that cannot be
@@ -32,6 +37,10 @@ export class HeldCollection<T extends object> {
     let held = collections.get(key);
     if (!held) collections.set(key, held = new Map());
     return held;
+  }
+
+  private saveKey(id: string): string {
+    return workspaceCacheKey('newest-record-save', this.collection, id);
   }
 
   async load(id: string): Promise<T | null> {
@@ -73,22 +82,32 @@ export class HeldCollection<T extends object> {
   /** True when the record is stored, false when it is held until the storage takes it. */
   async save(id: string, value: T): Promise<boolean> {
     const held = this.held();
-    if (!held.has(id)) {
-      try {
-        await retryTransientFileOperation(() => saveCollectionItem(this.collection, id, value), { label: `${this.kind}-save` });
-        if (!held.has(id)) return true;
-      } catch (error) {
-        if (!isStorageError(error)) throw error;
-        if (!held.has(id)) {
+    const key = this.saveKey(id);
+    const thisSave = Symbol(id);
+    const isNewest = () => newestSaves.get(key) === thisSave;
+    newestSaves.set(key, thisSave);
+    try {
+      if (!held.has(id)) {
+        try {
+          const stored = await retryTransientFileOperation(async () => {
+            if (isNewest()) await saveCollectionItem(this.collection, id, value);
+            return isNewest();
+          }, { label: `${this.kind}-save` });
+          return stored;
+        } catch (error) {
+          if (!isStorageError(error)) throw error;
+          if (!isNewest()) return false;
           const record: HeldRecord = { id, value, stop: new AbortController(), stored: Promise.resolve() };
           held.set(id, record);
           record.stored = this.keepTrying(record, error);
         }
       }
+      held.get(id)!.value = structuredClone(value);
+      tellStoredChange(this.collection, id, value);
+      return false;
+    } finally {
+      if (isNewest()) newestSaves.delete(key);
     }
-    held.get(id)!.value = structuredClone(value);
-    tellStoredChange(this.collection, id, value);
-    return false;
   }
 
   /** Resolves once the storage has the newest state of the record. */
@@ -97,6 +116,7 @@ export class HeldCollection<T extends object> {
   }
 
   async delete(id: string): Promise<void> {
+    newestSaves.delete(this.saveKey(id));
     const held = this.held();
     held.get(id)?.stop.abort();
     held.delete(id);
