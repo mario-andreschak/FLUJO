@@ -55,6 +55,11 @@ function runChat(parsed: ParsedChatCompletionRequest, ingress: ChatIngressPermit
     undefined, RUN_OPTIONS);
 }
 
+function refusedRequest({ status, message, errorCode }: MessagesRequestError): Response {
+  const { headers } = messagesErrorResponse(status, message);
+  return NextResponse.json(errorBody(status, message, errorCode), { status, headers });
+}
+
 async function chatErrorMessage(chat: Response): Promise<string> {
   const raw = await chat.text().catch(() => '');
   try {
@@ -123,7 +128,7 @@ export async function handleMessagesRequest(request: NextRequest, ingress: ChatI
     return await toMessagesReply(chat, translated);
   } catch (error) {
     await externalTurn?.release();
-    if (error instanceof MessagesRequestError) return messagesErrorResponse(error.status, error.message);
+    if (error instanceof MessagesRequestError) return refusedRequest(error);
     if (isChatIngressError(error)) {
       const busy = error.status === 429 || error.status === 503;
       return messagesErrorResponse(error.status, error.message, busy ? { 'Retry-After': '5' } : {});
@@ -143,7 +148,7 @@ export async function handleCountTokensRequest(request: NextRequest, ingress: Ch
     finishChatInputParsing(ingress, decoded.characters, decoded.values, decoded.rawBytes);
     return NextResponse.json({ input_tokens: estimateWireInputTokens(translated.chat.messages, translated.chat.tools) });
   } catch (error) {
-    if (error instanceof MessagesRequestError) return messagesErrorResponse(error.status, error.message);
+    if (error instanceof MessagesRequestError) return refusedRequest(error);
     if (isChatIngressError(error)) {
       const busy = error.status === 429 || error.status === 503;
       return messagesErrorResponse(error.status, error.message, busy ? { 'Retry-After': '5' } : {});

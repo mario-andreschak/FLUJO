@@ -204,13 +204,14 @@ describe('ClaudeSubscriptionAdapter — every tool call keeps its own answer', (
         await handlerOf(options, 'lookup')({ order_id: 'A-1' }, sentWith('call-a')),
       ];
       expect(answers.map(answer => answer.isError ?? false)).toEqual([false, false]);
+      expect(answers.map(answer => answer.content)).toEqual([[{ type: 'text', text: 'answer b\nsaid "yes"' }], [{ type: 'text', text: 'answer a' }]]);
       yield success('all good');
     })());
     const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
       ...orderTool,
-      localToolExecutors: { lookup: async () => { const own = second ? 'answer a' : 'answer b'; second = true; return own; } },
+      localToolExecutors: { lookup: async () => { const own = second ? 'answer a' : 'answer b\nsaid "yes"'; second = true; return own; } },
     }));
-    expect(toolAnswers(result.transcript)).toEqual([['call-b', '"answer b"'], ['call-a', '"answer a"']]);
+    expect(toolAnswers(result.transcript)).toEqual([['call-b', 'answer b\nsaid "yes"'], ['call-a', 'answer a']]);
     expect(result.completion.choices[0].message.content).toBe('all good');
   });
 
@@ -221,7 +222,7 @@ describe('ClaudeSubscriptionAdapter — every tool call keeps its own answer', (
       yield answerFrame('refused', 'MCP error -32602: Input validation error (token: oauth-token)');
       await preToolUse(options, 'lookup', 'retried', { order_id: 'A-1' });
       await handlerOf(options, 'lookup')({ order_id: 'A-1' }, sentWith('retried'));
-      yield answerFrame('retried', [{ type: 'text', text: '"found"' }], false);
+      yield answerFrame('retried', [{ type: 'text', text: 'found' }], false);
       yield success('recovered');
     })());
     const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
@@ -230,7 +231,7 @@ describe('ClaudeSubscriptionAdapter — every tool call keeps its own answer', (
     expect(execute).toHaveBeenCalledTimes(1);
     expect(toolAnswers(result.transcript)).toEqual([
       ['refused', 'MCP error -32602: Input validation error (token: [credential redacted])'],
-      ['retried', '"found"'],
+      ['retried', 'found'],
     ]);
     expect(result.completion.choices[0].message.content).toBe('recovered');
   });

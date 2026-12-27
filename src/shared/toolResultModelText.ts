@@ -68,3 +68,8 @@ export function toolResultModelText(saved: string): string {
   }
   return modelTextOfToolResult(parsed) ?? saved;
 }
+
+/** What a tool of FLUJO's own returned, as it is saved: words as written, everything else as JSON. */
+export function savedToolResult(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value) ?? 'null';
+}
