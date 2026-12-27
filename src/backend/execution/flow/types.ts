@@ -1151,6 +1151,8 @@ export interface SharedState extends DebuggerStateView {
         mode?: 'chat-and-files' | 'files-only' | 'chat-only';
         /** The files went back to how they were at this time. */
         since?: number;
+        /** The versions of the chat whose changes went back, when it was not only this one. */
+        versions?: string[];
         /** The change that brought the files back, and the one that undid that (`services/earlierFiles`). */
         back?: number;
         undo?: number;

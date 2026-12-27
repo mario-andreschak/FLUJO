@@ -1002,19 +1002,20 @@ const isOfMachineIn = (folder, one) => one.machine !== undefined && one.folders.
 const isAtWork = ({ folder }) => [...going.values()].some(one => isOfMachineIn(folder, one));
 
 /** A program that a chosen call started may still be at work. */
-async function catchUp({ chat, calls, machine, folder }) {
+async function catchUp({ chat, versions = [chat], calls, machine, folder }) {
   const late = [...going.values()].filter(one => one.isAfter
-    && (calls?.includes(one.id) || (chat !== undefined && (one.chat === chat || one.conversation === chat)) || (machine && isOfMachineIn(folder, one))));
+    && (calls?.includes(one.id) || (chat !== undefined && (versions.includes(one.chat) || versions.includes(one.conversation))) || (machine && isOfMachineIn(folder, one))));
   await Promise.all([...new Set(late.flatMap(one => one.folders))].map(lookAnew));
   return late.length > 0;
 }
 
 /** Which calls are asked about: of a chat with its helpers since a time, certain ones, or the work of other machines in a folder. */
-function chosen({ chat, since, until, calls, machine, folder, from, apart }) {
-  if (calls) return ['call.id IN (SELECT value FROM json_each(?)) AND (? IS NULL OR call.chat=? OR call.conversation=?)', [JSON.stringify(calls), chat ?? null, chat ?? null, chat ?? null]];
+function chosen({ chat, versions = [chat], since, until, calls, machine, folder, from, apart }) {
+  const inChat = '(call.chat IN (SELECT value FROM json_each(?)) OR call.conversation IN (SELECT value FROM json_each(?)))', chats = JSON.stringify(versions);
+  if (calls) return ['call.id IN (SELECT value FROM json_each(?))' + (chat === undefined ? '' : ' AND ' + inChat), [JSON.stringify(calls), ...(chat === undefined ? [] : [chats, chats])]];
   if (machine) return ['call.machine IS NOT NULL AND call.id>=? AND ' + isIn('change.path'), [from ?? 0, ...rangeOf(folder)]];
   if (apart) return ['call.chat IS NULL AND call.machine IS NULL', []];
-  return ['(call.chat=? OR call.conversation=?) AND call.began>=? AND call.began<=?', [chat, chat, since ?? 0, until ?? Number.MAX_SAFE_INTEGER]];
+  return [inChat + ' AND call.began>=? AND call.began<=?', [chats, chats, since ?? 0, until ?? Number.MAX_SAFE_INTEGER]];
 }
 
 /** A file with what stands there now. other: somebody else's version, how the file is now or how it was between two of the calls. */
