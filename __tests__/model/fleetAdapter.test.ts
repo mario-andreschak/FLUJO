@@ -275,6 +275,17 @@ describe('the tools this chat offers', () => {
     expect(result.transcript![2]).toMatchObject({ content: 'It says LOCAL-7.', fleetRun: { conversationId: 'b-1' } });
   });
 
+  it('sends the words of its own tool as they are', async () => {
+    const words = 'first line\nsaid "yes"';
+    machineAnswers(
+      { chunks: callsBack({ id: 'call_flujo_words', name: 'local_tool', arguments: '{}' }), mark: { conversationId: 'b-1' } },
+      { chunks: [delta('Done.'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    const { result } = await run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => words } });
+    expect(sent(1).input).toEqual([{ type: 'function_call_output', call_id: 'call_flujo_words', output: words }]);
+    expect(result.transcript!.find(message => message.role === 'tool')).toMatchObject({ content: words });
+  });
+
   it('sends the whole turn again when the other machine no longer keeps the response', async () => {
     machineAnswers(
       { chunks: callsBack({ id: 'call_flujo_2', name: 'local_tool', arguments: '{}' }), mark: { conversationId: 'b-1' } },

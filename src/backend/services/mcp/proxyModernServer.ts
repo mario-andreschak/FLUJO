@@ -1,5 +1,5 @@
 import {
-  createMcpHandler, ProtocolError, Server,
+  ProtocolError, Server,
   type CallToolResult, type ListToolsResult, type ServerCapabilities, type ServerContext,
 } from '@modelcontextprotocol/server';
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
@@ -12,6 +12,7 @@ import {
 } from '@/shared/types/mcp';
 import { MCP_APPS_EXTENSION_ID } from './appsProtocol';
 import { MODERN_MCP_BODY_LIMIT } from './mcpEraRouting';
+import { answerModernRequest } from './modernAnswer';
 import {
   proxyCallTool,
   proxyGetSkill,
@@ -62,7 +63,7 @@ export async function handleModernProxyMcpRequest(
     ...(appsCapability ? { [MCP_APPS_EXTENSION_ID]: appsCapability } : {}),
     ...(skillsCapability ? { [MCP_SKILLS_EXTENSION_ID]: skillsCapability } : {}),
   } as NonNullable<ServerCapabilities['extensions']>;
-  const handler = createMcpHandler(() => {
+  return answerModernRequest(request, () => {
     const server = new Server({ name: `flujo-proxy-${serverName}`, version }, {
       capabilities: { tools: {}, resources: {}, ...(Object.keys(extensions).length > 0 ? { extensions } : {}) },
     });
@@ -91,10 +92,5 @@ export async function handleModernProxyMcpRequest(
       }
     }
     return server;
-  }, { legacy: 'reject', maxRequestBodySize: MODERN_MCP_BODY_LIMIT });
-  try {
-    return await handler.fetch(request);
-  } finally {
-    await handler.close();
-  }
+  }, { maxRequestBodySize: MODERN_MCP_BODY_LIMIT });
 }

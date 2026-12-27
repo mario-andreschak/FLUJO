@@ -22,7 +22,7 @@ import { getRunResourceSettings } from '@/backend/services/runResources';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
-import { toolResultModelText } from '@/shared/toolResultModelText';
+import { savedToolResult, toolResultModelText } from '@/shared/toolResultModelText';
 import {
   resolveInvokedToolUiLink,
   toolCancellationReason,
@@ -541,8 +541,7 @@ export class CodexAdapter implements CompletionAdapter {
                   const split = splitToolResultMedia(localResult as CallToolResult);
                   localMedia = split.mediaItems;
                   failed = split.textResult?.isError === true;
-                  // Replay evidence already contains the original serialized tool result.
-                  resultContent = harnessExecution && typeof localResult === 'string' ? localResult : JSON.stringify(split.textResult);
+                  resultContent = savedToolResult(split.textResult);
                 } catch (err) {
                   if ((err as { code?: unknown })?.code === 'flow_execution_authority_lost') throw err;
                   resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;

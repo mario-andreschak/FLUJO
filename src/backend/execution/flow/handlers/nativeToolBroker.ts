@@ -21,6 +21,7 @@ import { isNativeHandoffProtocol, type NativeHandoffProtocol } from './nativeHan
 import { assertNativeOriginalProcessHost, assertNativeOriginalExecutionContext, type NativeOriginalProcessHost } from './nativeOriginalHost';
 import type { ExecutionExtensionContext } from '@/backend/execution/extensions';
 import { NativeReadResourceError } from './nativeReadResourceError';
+import { savedToolResult } from '@/shared/toolResultModelText';
 
 const ports = new WeakSet<object>();
 const modelToolGates = new WeakMap<object, (context: ExecutionExtensionContext) => Promise<void>>();
@@ -242,7 +243,7 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
         await assertCurrent();
         try {
           const output = await executors[name](callArgs, { signal: combined, toolCallId: toolInvocationId });
-          result = { content: [{ type: 'text', text: JSON.stringify(output) }] };
+          result = { content: [{ type: 'text', text: savedToolResult(output) }] };
         } catch (error) {
           // Only the trusted reader's returned application failure is handled.
           // Arbitrary executor errors still leave an unresolved effect marker.
