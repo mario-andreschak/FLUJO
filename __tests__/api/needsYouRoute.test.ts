@@ -191,7 +191,7 @@ describe('POST /api/needs-you/{id}', () => {
   ])('gives the answer to %s %j to its chat and says that it counts', async (input, body, given) => {
     mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { action: given.kind, answeredAt: 7 } });
     expect(await post(`chat-1~${input}`, body)).toEqual(reply(body));
-    expect(mockAnswerInput).toHaveBeenCalledWith('chat-1', input, given);
+    expect(mockAnswerInput).toHaveBeenCalledWith('chat-1', input, given, true);
   });
 
   it.each([
@@ -212,7 +212,7 @@ describe('POST /api/needs-you/{id}', () => {
     expect((await matters()).find(({ chat }) => chat === 'mail')).toMatchObject({ actions: ['approve', 'always', 'reject'], takesReason: true, options: { tool: 'send_email', app: 'mail', asks } });
     mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'mail', answer: { action: 'approve', answeredAt: 7 } });
     expect((await post('mail~call-approval', { action: 'always', always: { ...always, tool: 'delete_all' }, tool: 'delete_all' })).status).toBe(200);
-    expect(mockAnswerInput).toHaveBeenCalledWith('mail', 'call-approval', { kind: 'approval', approved: true, always });
+    expect(mockAnswerInput).toHaveBeenCalledWith('mail', 'call-approval', { kind: 'approval', approved: true, always }, true);
   });
 
   it('allows nothing for good that is asked every time', async () => {
