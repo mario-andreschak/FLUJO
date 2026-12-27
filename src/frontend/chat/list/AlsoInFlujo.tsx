@@ -70,6 +70,7 @@ export default function AlsoInFlujo({ text, isOnly, onOpen }: { text: string; is
     return [...named, ...settings.filter(({ href }) => !named.some(thing => thing.href === href))];
   }, [things, query, t, searchable]);
   const isOpen = isWanted ?? isOnly;
+  if (!query) return null;
 
   return (
     <>

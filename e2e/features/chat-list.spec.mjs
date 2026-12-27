@@ -264,7 +264,7 @@ test('a search begins with its first chat, and afterwards the list stands where 
 test('what did not work is seen wherever the list stands, and no chat moves for it', async ({ page }) => {
   await open(page);
   await page.route('**/v1/chat/conversations/marks*', route => route.fulfill({ status: 403, json: { error: 'No' } }));
-  await scroller(page).evaluate(node => { node.scrollTop = 1_000; });
+  await scroller(page).evaluate(node => { node.scrollTop = 1_500; });
   await expect(rowOf(page, 'chat-0')).toHaveCount(0);
   // Whole in the middle of the list, so that the click has nothing to scroll.
   const row = rowOf(page, await scroller(page).evaluate(node => {
