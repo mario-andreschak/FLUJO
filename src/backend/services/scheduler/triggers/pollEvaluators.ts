@@ -8,8 +8,6 @@ import { AutomationReason, PlannedExecutionState, RunCause, RunRecordStatus } fr
  * are unit-testable.
  */
 
-/** Cap the remembered ids so an ever-growing feed can't grow state unboundedly. */
-const MAX_SEEN_IDS = 1000;
 /** Cap how many new items are handed to the flow in one fire. */
 const MAX_NEW_ITEMS = 50;
 /** Cap the serialized result embedded into a fire's context. */
@@ -212,7 +210,7 @@ export function evaluateNewItems(
         merged.push(id);
       }
     }
-    return merged.slice(-MAX_SEEN_IDS);
+    return merged;
   };
 
   if (!seen) {

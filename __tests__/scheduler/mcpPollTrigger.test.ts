@@ -103,12 +103,15 @@ describe('evaluateNewItems', () => {
     expect(again.fire).toBe(false);
   });
 
-  it('caps the seen-set at 1000 ids', () => {
+  it('keeps a stable feed larger than 1000 items quiet after priming', () => {
     const many = feed(Array.from({ length: 1200 }, (_, i) => i));
     const primed = evaluateNewItems(many, 'items', 'id', {});
-    expect(primed.newState.seenIds).toHaveLength(1000);
-    // The newest ids survive the cap.
-    expect(primed.newState.seenIds![999]).toBe('1199');
+    expect(primed.newState.seenIds).toHaveLength(1200);
+
+    const state: PlannedExecutionState = { seenIds: primed.newState.seenIds };
+    for (let poll = 0; poll < 25; poll += 1) {
+      expect(evaluateNewItems(many, 'items', 'id', state).fire).toBe(false);
+    }
   });
 
   it('delivers all fresh items and commits them all when ≤ 50 (no overflow)', () => {
