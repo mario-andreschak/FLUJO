@@ -553,6 +553,8 @@ export interface ModelStatusEvent extends ExecutionEventBase {
   terminalReason?: string;
   /** The app or the linked machine a step waits for, as people see its name. */
   app?: string;
+  /** Why that machine does not answer. */
+  there?: FleetErrorText;
   /** The tool call that waits, when it is not the AI of the chat. */
   toolCallId?: string;
   runtimeVersion?: string;

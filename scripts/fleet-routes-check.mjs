@@ -302,7 +302,7 @@ async function steps(a, b, cardA, cardB, stub) {
   const refusedLink = await call(a.port, '/api/fleet/links', { method: 'POST', headers: OWNER_WRITE, body: JSON.stringify({ invite: bare.json?.inviteLink, name: 'machine B' }) });
   const refusedProblem = refusedLink.json?.problem;
   check('A cannot link with it and is told to turn on the home-network setting on B, then make a new invite',
-    refusedLink.status >= 400 && refusedProblem?.code === 'PEER_UNREACHABLE' && /"Let FLUJOs on my network reach this one"/.test(refusedProblem?.action ?? '')
+    refusedLink.status >= 400 && refusedProblem?.code === 'PEER_UNREACHABLE' && /"In the home network"/.test(refusedProblem?.action ?? '')
       && /new invite/.test(refusedProblem?.action ?? ''), `${refusedLink.status} ${refusedProblem?.action ?? refusedLink.text.slice(0, 300)}`);
 
   const network = await call(b.port, '/api/fleet/reach', { method: 'PATCH', headers: OWNER_WRITE, body: JSON.stringify({ network: true }) });

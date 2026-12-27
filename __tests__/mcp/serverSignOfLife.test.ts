@@ -4,6 +4,7 @@
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
 
 jest.mock('@/backend/utils/resolveGlobalVars', () => ({ resolveGlobalVars: jest.fn(async (value: unknown) => value) }));
 jest.mock('@/backend/services/mcp/config', () => ({
@@ -71,4 +72,27 @@ it('gives a server that is busy with its tool an hour of silence, and starts aga
   expect(call.result()).toBeUndefined();
   await jest.advanceTimersByTimeAsync(12 * MINUTE);
   expect(call.result()).toMatchObject({ errorType: 'server-gone' });
+});
+
+const failsWith = (error: Error) => callTool({ callTool: async () => { throw error; }, ping: async () => ({}) } as unknown as Client, 'srv', 'demo', {});
+const onTheWay = (code: string) => new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) });
+
+it.each<[string, Error]>([
+  ['the older SDK says so', McpError.fromError(ErrorCode.ConnectionClosed, 'Connection closed')],
+  ['the newer SDK says so', new SdkError(SdkErrorCode.ConnectionClosed, 'Connection closed')],
+  ['the network says so', onTheWay('ECONNRESET')],
+])('says that the outcome is unknown when the connection broke while the tool worked: %s', async (_name, error) => {
+  const result = await failsWith(error);
+  expect(result).toMatchObject({ success: false, errorType: 'server-gone', statusCode: 504 });
+  expect(result.error).toContain('The connection to "srv" broke while this tool call ran');
+  expect(result.error).toContain('the outcome is unknown');
+});
+
+it.each<[string, Error, string]>([
+  ['a call that never got there', onTheWay('ECONNREFUSED'), 'fetch failed'],
+  ['a refusal of the server itself', new McpError(-32000, 'The folder is not there'), 'The folder is not there'],
+])('says nothing of an unknown outcome after %s', async (_name, error, words) => {
+  const result = await failsWith(error);
+  expect(result.error).toContain(words);
+  expect(result.error).not.toContain('the outcome is unknown');
 });

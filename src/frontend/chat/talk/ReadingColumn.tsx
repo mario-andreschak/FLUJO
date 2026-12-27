@@ -4,6 +4,7 @@ import { Fragment, useCallback, useId, useImperativeHandle, useLayoutEffect, use
 import isEqual from 'lodash/isEqual';
 import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { waitsWords } from '@/frontend/utils/workWords';
 import { useBatchedCallback } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { isHeldBeforeItBegan } from '@/shared/chatRun';
@@ -65,7 +66,8 @@ export function ReadingColumn(props: ReadingColumnProps) {
     ref, chatId, pages, open, run, stopping = false, own, matters, seen, openedAt, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
     editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, end, renderSlot, renderStep, onReadHelper, onOpenVersion, onUnfold, onAction,
   } = props;
-  const { t, tp } = useI18n();
+  const i18n = useI18n();
+  const { t, tp } = i18n;
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const scroll = useRef<TalkScroll>(undefined);
@@ -271,6 +273,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
           endedAt={loaded.at(-1)?.endedAt ?? 0}
           state={state}
           app={run?.app}
+          why={run?.waitsFor === 'machine' && run.there ? waitsWords(run, i18n) : undefined}
         />
       </div>
     </TalkContext>
