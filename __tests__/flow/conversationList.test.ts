@@ -44,6 +44,7 @@ describe('what needs the person', () => {
   });
 
   it('leaves only an explicit outside-program tool wait out of Needs you after FLUJO restarts', async () => {
+    await rows();
     const interrupted = {
       source: 'chat' as const, modelCaller: 'outside-app' as const, status: 'error' as const, updatedAt: Date.now() + 1_000,
       recovery: { classification: 'interrupted', manualActionRequired: true } as never,
@@ -313,12 +314,12 @@ describe('a filter', () => {
 
 it('has a failure under "Needs you" until each person has seen it, also after a restart', async () => {
   await rows();
-  await saveChat(server, 'run', { source: 'schedule', status: 'error', updatedAt: Date.now() + 1_000, lastError: { message: 'x', app: { kind: 'app-silent', app: 'shop' } } } as never);
-  await saveChat(server, 'asks', { source: 'chat', status: 'awaiting_tool_approval', updatedAt: Date.now() + 1_000 });
   const needsYou = async () => (await server.list.readChatList({}, everything, true)).groups.needsYou.map(({ id }) => id);
   const { runWithAccountPrincipal } =
     jest.requireActual<typeof import('@/backend/services/accounts/context')>('@/backend/services/accounts/context');
   await runWithAccountPrincipal({ userId: 'someone-else' } as never, needsYou);
+  await saveChat(server, 'run', { source: 'schedule', status: 'error', updatedAt: Date.now() + 1_000, lastError: { message: 'x', app: { kind: 'app-silent', app: 'shop' } } } as never);
+  await saveChat(server, 'asks', { source: 'chat', status: 'awaiting_tool_approval', updatedAt: Date.now() + 1_000 });
   await saveChat(server, 'later', { source: 'schedule', status: 'error', updatedAt: Date.now() + 2_000 });
   expect(await needsYou()).toContain('run');
   await server.marks.changeConversationMarks(['run', 'later', 'asks'].map(id => ({ id, marks: { seenAt: Date.now() + 5_000 } })));
