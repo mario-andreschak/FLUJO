@@ -98,6 +98,14 @@ describe('records the storage refuses', () => {
     expect(waitingSaves()).toEqual([]);
   });
 
+  it('does not write an older state over a newer one when the older save is tried again', async () => {
+    save.mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EBUSY' }));
+    const older = goals.save('again', { id: 'again', status: 'running' });
+    expect(await goals.save('again', { id: 'again', status: 'paused' })).toBe(true);
+    await older;
+    expect(await goals.load('again')).toEqual({ id: 'again', status: 'paused' });
+  });
+
   it('passes on what trying again cannot fix', async () => {
     refusal = new TypeError('Converting circular structure to JSON');
     await expect(goals.save('c', { id: 'c', status: 'running' })).rejects.toBe(refusal);

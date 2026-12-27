@@ -9,16 +9,6 @@ import {
 } from '@/backend/services/trash';
 
 const store = new Map<string, unknown>();
-const mockRuntimeLines = new Map<string, Promise<unknown>>();
-jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
-  withWorkspaceRuntimeLock: (name: string, task: (lock: { assertOwned(): Promise<void> }) => Promise<unknown>) => {
-    const before = mockRuntimeLines.get(name) ?? Promise.resolve();
-    const running = before.catch(() => undefined).then(() => task({ assertOwned: async () => undefined }));
-    mockRuntimeLines.set(name, running);
-    void running.finally(() => { if (mockRuntimeLines.get(name) === running) mockRuntimeLines.delete(name); });
-    return running;
-  },
-}));
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
 }));
@@ -33,7 +23,6 @@ const put = (itemId: string, now = Date.now(), parentId?: string) =>
 beforeEach(() => {
   store.clear();
   mockDispose.mockClear();
-  mockRuntimeLines.clear();
 });
 
 it('keeps one file per item and lists the newest first without its content', async () => {

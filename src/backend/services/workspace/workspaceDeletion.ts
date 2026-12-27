@@ -1,4 +1,5 @@
 // Deleting a workspace, bringing it back, and removing it for good (docs/architecture/workspace-trash.md).
+import { setTimeout as sleep } from 'node:timers/promises';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { pauseConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
@@ -42,6 +43,9 @@ async function quietly(what: string, task: () => unknown): Promise<void> {
   }
 }
 
+/** Work that does not stop ends by itself behind an "Undo" or a deletion for good, which wait no longer than this. */
+const CHATS_COME_TO_REST_MS = 30_000;
+
 /** Every page that is open in this workspace looks again, and learns whether the workspace is there. */
 const tellItsPages = () => CHANGE_TOPICS.forEach(topic => tellChange(topic));
 
@@ -71,7 +75,7 @@ async function layToRest(workspace: string): Promise<void> {
   await quietly('Stopping the chats of a deleted workspace', async () => {
     const chats = await openConversationIndex();
     await deleteConversations([...chats.ids()].filter(hasRunHere), 'with-owner-rules', 'helpers-too');
-    await deletedChatsMoved();
+    await Promise.race([deletedChatsMoved(), sleep(CHATS_COME_TO_REST_MS, undefined, { ref: false })]);
   });
   await Promise.all([
     quietly('Stopping the backups of a deleted workspace', stopBackups),
@@ -86,15 +90,14 @@ async function layToRest(workspace: string): Promise<void> {
 
 /** Deletes a workspace at once. What works in it stops meanwhile, and its folder stays until its time is over. `by` is the person who does it. */
 export function deleteWorkspace(workspace: string, by?: string): Promise<void> {
-  const marked = Promise.withResolvers<void>();
-  void oneAfterTheOther(line, workspace, async () => {
+  const marked = markDeleted(workspace, by);
+  void oneAfterTheOther(line, workspace, () => quietly('Laying a deleted workspace to rest', async () => {
+    await marked;
+    // An "Undo" that was waiting in the line has taken the mark away.
     await markDeleted(workspace, by);
-    marked.resolve();
-    await quietly('Laying a deleted workspace to rest', async () => {
-      if (!wake.has(workspace)) await runWithWorkspace(workspace, () => layToRest(workspace));
-    });
-  }).catch(marked.reject);
-  return marked.promise;
+    if (!wake.has(workspace)) await runWithWorkspace(workspace, () => layToRest(workspace));
+  }));
+  return marked;
 }
 
 async function bringBack(workspace: string, chatsDeletedFrom: number, chatsDeletedUntil?: number): Promise<void> {

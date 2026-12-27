@@ -7,8 +7,8 @@ import {
   deleteCollectionItem,
   listCollectionItems,
   loadCollectionItem,
+  runInWriteChain,
   saveCollectionItem,
-  withStoredProcessLock,
 } from '@/utils/storage/backend';
 
 const log = createLogger('backend/services/trash');
@@ -43,7 +43,7 @@ function metadata({ payload: _payload, ...entry }: StoredTrashItem): TrashEntry 
 }
 
 function inTrashTurn<T>(id: string, task: () => Promise<T>): Promise<T> {
-  return withStoredProcessLock(`trash/${id}`, task);
+  return runInWriteChain(`trash-turn/${id}`, task);
 }
 
 async function dispose(item: StoredTrashItem): Promise<void> {
@@ -52,7 +52,7 @@ async function dispose(item: StoredTrashItem): Promise<void> {
   await deleteCollectionItem(StorageKey.TRASH, item.id);
 }
 
-/** Everything that can still be brought back, newest first. */
+/** Everything that can still be brought back, newest first. For whatever runs while a deleted thing comes back or goes for good. */
 export async function readTrashItems<T = unknown>(
   { now = Date.now(), kind, itemId }: TrashOptions & { kind?: string; itemId?: string } = {},
 ): Promise<StoredTrashItem<T>[]> {
@@ -79,7 +79,10 @@ export async function putInTrash<T>(input: PutInTrashInput<T>, options?: TrashOp
   return metadata(stored);
 }
 
-/** What a person can bring back, newest first. Members of an entry come back with it, so only the entry is listed. */
+/**
+ * What a person can bring back, newest first. Members of an entry come back with it, so only the entry is listed. First
+ * it lets go of what is over, so nothing that belongs to bringing back or letting go may ask here: it would wait for itself.
+ */
 export async function listTrash({ kind, ownerId, ...options }: TrashOptions & { kind?: string; ownerId?: string } = {}): Promise<TrashEntry[]> {
   await clearExpiredTrash(options);
   const items = await readTrashItems(options);
@@ -106,7 +109,6 @@ export async function loadTrashItem<T = unknown>(id: string): Promise<StoredTras
 
 /** Deletes an entry and everything that was kept with it. */
 export function deleteTrashItemForGood(id: string): Promise<boolean> {
-  if (!FILE_RECORD_ID_RULE.pattern.test(id)) return Promise.resolve(false);
   return inTrashTurn(id, async () => {
     const item = await loadTrashItem(id);
     if (!item) return false;
@@ -131,7 +133,6 @@ export function restoreTrashItem<T>(
   id: string,
   restore: (payload: T, entry: TrashEntry) => Promise<void>,
 ): Promise<TrashEntry | null> {
-  if (!FILE_RECORD_ID_RULE.pattern.test(id)) return Promise.resolve(null);
   return inTrashTurn(id, async () => {
     const item = await loadTrashItem<T>(id);
     if (!item) return null;

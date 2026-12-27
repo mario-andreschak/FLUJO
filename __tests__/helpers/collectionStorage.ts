@@ -1,4 +1,5 @@
 import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -27,11 +28,6 @@ export function collectionStorage(items: () => Map<string, unknown>) {
     listCollectionItems: jest.fn(async (collection: string) => [...items()]
       .filter(([name]) => name.startsWith(`${collection}/`))
       .map(([, value]) => clone(value))),
-    runInWriteChain: jest.fn((_key: string, task: () => Promise<unknown>) => task()),
-    withStoredProcessLock: jest.fn((key: string, task: () => Promise<unknown>) => {
-      const running = (turns.get(key) ?? Promise.resolve()).catch(() => undefined).then(task);
-      turns.set(key, running);
-      return running.finally(() => { if (turns.get(key) === running) turns.delete(key); });
-    }),
+    runInWriteChain: jest.fn((chain: string, task: () => Promise<unknown>) => oneAfterTheOther(turns, chain, task)),
   };
 }

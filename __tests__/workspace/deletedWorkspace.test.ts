@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import timers from 'node:timers/promises';
 import type { StorageKey } from '@/shared/types/storage';
 import type { GoneWorkspace } from '@/shared/types/gone';
 import type { TrashEntry } from '@/shared/types/trash';
@@ -242,6 +243,25 @@ it('is deleted although an app does not close, and although a program holds a fi
   jest.mocked(fs.rm).mockRestore();
   await deletion().clearExpiredWorkspaces();
   await expect(fs.access(folder())).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('goes for good at once although a chat in it never comes to rest', async () => {
+  const { rename } = fs;
+  const letGo = Promise.withResolvers<void>();
+  const moving = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (/conversation-trash[\\/]\d+-/.test(String(to))) await letGo.promise;
+    return rename(from, to);
+  });
+  const { setTimeout: sleep } = timers;
+  const pauses = jest.spyOn(timers, 'setTimeout').mockImplementation((ms, ...rest) => sleep(Math.min(ms ?? 0, 100), ...rest));
+  await begin('stuck');
+  await remove();
+  await waitUntil(() => moving.mock.calls.some(([, to]) => /conversation-trash[\\/]\d+-/.test(String(to))), { waitingFor: 'the chat to be moved' });
+  expect((await removeForGood()).status).toBe(200);
+  expect(await names()).not.toContain(side);
+  letGo.resolve();
+  pauses.mockRestore();
+  moving.mockRestore();
 });
 
 it('starts none of its automations until it is back', async () => {
