@@ -1,3 +1,4 @@
+import memoize from 'lodash/memoize';
 import { wordSearch } from '@/utils/shared/wordSearch';
 
 export type Matcher = (text: string) => boolean;
@@ -101,7 +102,7 @@ const ABOUT = 3;
 const TITLE = 2;
 const ALSO = 1;
 
-function findableWords({ title, about, also, everywhere }: SearchedPlace) {
+const findableWords = memoize(({ title, about, also, everywhere }: SearchedPlace) => {
   const here = new Map([
     ...wordsIn(also).map(word => [word, ALSO] as const),
     ...wordsIn(title).map(word => [word, TITLE] as const),
@@ -112,7 +113,8 @@ function findableWords({ title, about, also, everywhere }: SearchedPlace) {
     ...everywhere.flatMap(words => wordsIn(words.about)).map(word => [word, ABOUT] as const),
   ]);
   return { here, whole };
-}
+});
+findableWords.cache = new WeakMap();
 
 function fitOf(word: string, { here, whole }: ReturnType<typeof findableWords>): { close: number; points: number } {
   let best = { close: whole.has(word) ? WHOLE : 0, points: whole.get(word) ?? 0 };
