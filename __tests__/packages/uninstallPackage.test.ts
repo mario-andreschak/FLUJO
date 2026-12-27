@@ -74,6 +74,7 @@ jest.mock('@/backend/services/scheduler', () => ({
 // In-memory storage for the install ledger.
 const store = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
+  assertSafeCollectionId: jest.requireActual('@/utils/storage/backend').assertSafeCollectionId,
   loadItem: jest.fn(async (key: string, fallback: unknown) => (store.has(key) ? store.get(key) : fallback)),
   saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, value); }),
   runInWriteChain: (_key: string, task: () => Promise<unknown>) => task(),

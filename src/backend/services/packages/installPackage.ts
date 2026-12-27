@@ -115,8 +115,20 @@ import { propertyOf } from '@/shared/utils/records';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { putInTrash } from '@/backend/services/trash';
 import { deletedSummary } from '@/backend/services/trash/deletedSummary';
+import { PersonaRuntimeLockTimeoutError, withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 
 const log = createLogger('backend/services/packages/installPackage');
+
+async function withPackageOperation<T>(packageName: string, task: () => Promise<T>): Promise<T> {
+  const lockName = `package-${createHash('sha256').update(packageName).digest('hex').slice(0, 40)}`;
+  for (;;) {
+    try {
+      return await withWorkspaceRuntimeLock(lockName, task);
+    } catch (error) {
+      if (!(error instanceof PersonaRuntimeLockTimeoutError)) throw error;
+    }
+  }
+}
 
 export interface InstallPackageInput {
   /** A package of the directory, or one that came as a file. */
@@ -566,7 +578,11 @@ export function buildInstallSteps(
 // Orchestrator
 // ---------------------------------------------------------------------------
 
-export async function installPackage(input: InstallPackageInput): Promise<InstallSummary> {
+export function installPackage(input: InstallPackageInput): Promise<InstallSummary> {
+  return installPackageInTurn(input, false);
+}
+
+async function installPackageInTurn(input: InstallPackageInput, hasTurn: boolean): Promise<InstallSummary> {
   const empty = (): InstallSummary => ({
     ok: false,
     dryRun: input.consentGranted !== true,
@@ -649,6 +665,8 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
       missingGlobals: [],
     };
   }
+
+  if (!hasTurn) return withPackageOperation(manifest.name, () => installPackageInTurn(input, true));
 
   // The registry is fetched again for the install. A package that changed after
   // the review could run install or build commands the person never saw, so
@@ -999,9 +1017,16 @@ export async function inspectPackageUninstall(
  * package back. What is used outside the package is removed too, as when it is
  * deleted by hand (#1389); `options.plan` can move those places first.
  */
-export async function uninstallPackage(
+export function uninstallPackage(
   packageName: string,
   options: UninstallPackageOptions = {},
+): Promise<UninstallSummary> {
+  return withPackageOperation(packageName, () => uninstallPackageInTurn(packageName, options));
+}
+
+async function uninstallPackageInTurn(
+  packageName: string,
+  options: UninstallPackageOptions,
 ): Promise<UninstallSummary> {
   const summary: UninstallSummary = {
     packageName,
@@ -1211,8 +1236,9 @@ export async function uninstallPackage(
 }
 
 /** Brings the record of a deleted package back, unless the package was installed again. */
-export async function restoreInstalledPackage(record: DeletedPackage): Promise<void> {
-  await changeInstallRecords((records) => { records[record.packageName] ??= record; });
+export function restoreInstalledPackage(record: DeletedPackage): Promise<void> {
+  return withPackageOperation(record.packageName, () =>
+    changeInstallRecords((records) => { records[record.packageName] ??= record; }));
 }
 
 // ---------------------------------------------------------------------------
