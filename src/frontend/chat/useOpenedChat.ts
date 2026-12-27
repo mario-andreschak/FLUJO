@@ -12,6 +12,8 @@ export interface OpenedPlace {
   messageId?: string;
   /** What the details show at first: one of their parts, or the connected chats. */
   details?: string;
+  /** The address came from an action that asked to open Details, rather than a link somebody followed. */
+  opensDetails?: boolean;
 }
 
 /** Whom a link to a new meeting brings along, if anybody. */
@@ -25,6 +27,7 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     chatId: params.get('conversation') ?? undefined,
     messageId: params.get(AT_MESSAGE) ?? undefined,
     details: params.get(DETAILS) ?? undefined,
+    opensDetails: typeof window !== 'undefined' && window.history.state?.opensDetails === true,
   }), [params]);
   const [place, setPlace] = useKeyedState(params.toString(), named);
 
@@ -45,8 +48,9 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
 
   /** Shows a chat, at a message when there is one, or without one the page for a new chat. */
   const open = useCallback((chatId?: string, messageId?: string, details?: string) => {
-    setPlace({ chatId, messageId, details });
-    writeAddress('pushState', chatAddress(chatId, { message: messageId, details }));
+    const opensDetails = details !== undefined;
+    setPlace({ chatId, messageId, details, opensDetails });
+    writeAddress('pushState', chatAddress(chatId, { message: messageId, details }), { opensDetails });
   }, [setPlace]);
   /** The first message made this chat out of the page the person is on, so there is no way back to it. */
   const { chatId, details } = place;
