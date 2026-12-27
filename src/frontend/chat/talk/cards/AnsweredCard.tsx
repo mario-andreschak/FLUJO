@@ -11,7 +11,7 @@ import { toolRequestOf } from './request';
 import styles from './Cards.module.css';
 
 /** One line that says what the person decided. */
-export function AnsweredCard({ id, step, answered: { kind, said } }: { id: string; step: TalkStep; answered: Answered }) {
+export function AnsweredCard({ id, step, answered: { kind, said, instead } }: { id: string; step: TalkStep; answered: Answered }) {
   const { t, tp } = useI18n();
   const [first] = said;
   const inWords = (answer: string | boolean = '') => typeof answer === 'string' ? answer : t(answer ? 'chat.card.yes' : 'chat.card.no');
@@ -29,21 +29,21 @@ export function AnsweredCard({ id, step, answered: { kind, said } }: { id: strin
     'too-late': t('chat.card.nobodyAnswered', { question: first?.question ?? '' }),
     nobody: t('chat.card.nobodyAsked', { question: first?.question ?? '' }),
   }[kind];
+  const pairs = instead ? [...said, { question: t('chat.card.wordToTheAi'), answer: instead }] : said;
   const icon = kind === 'no' ? BlockRounded : kind === 'answer' || kind === 'yes' ? CheckRounded : HelpOutlineRounded;
   return (
     <LineCard id={id} mark={<Mark icon={icon} />} words={words}>
-      {whole
-        ? <pre className={styles.code} tabIndex={0}>{whole}</pre>
-        : said.length > 0 && (
-          <dl className={styles.said}>
-            {said.map(({ question, answer }) => (
-              <div key={question}>
-                <dt dir="auto">{question}</dt>
-                {answer !== undefined && <dd dir="auto">{inWords(answer)}</dd>}
-              </div>
-            ))}
-          </dl>
-        )}
+      {whole && <pre className={styles.code} tabIndex={0}>{whole}</pre>}
+      {(whole ? instead : pairs.length > 0) && (
+        <dl className={styles.said}>
+          {pairs.map(({ question, answer }) => (
+            <div key={question}>
+              <dt dir="auto">{question}</dt>
+              {answer !== undefined && <dd dir="auto">{inWords(answer)}</dd>}
+            </div>
+          ))}
+        </dl>
+      )}
     </LineCard>
   );
 }

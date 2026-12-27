@@ -1,5 +1,5 @@
 import { isHandoffToolName } from '@/shared/utils/handoffNaming';
-import { refusalText } from '@/backend/services/approvals/refusalText';
+import { refusalText } from '@/shared/utils/refusalText';
 import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import OpenAI from 'openai';

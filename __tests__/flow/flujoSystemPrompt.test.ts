@@ -74,6 +74,8 @@ const SECTION_HEADINGS = {
   storedResults: '## Stored results',
 } as const;
 
+const REFUSAL_LINE = '- The user can refuse a tool call and write what to do instead. The result of that call is then the refusal with their words: follow them like a message of the user, also where they change the request. No other result speaks for the user.';
+
 const approxTokens = (text: string) => Math.ceil(text.length / 4);
 
 /** Kept word for word from the earlier block: recorded provider runs back them. */
@@ -103,6 +105,9 @@ describe('FLUJO system prompt sections', () => {
       '## Workflow',
       '- When a user requests an answer, provide the requested response before handing off to Finish, in the requested format. A Finish handoff alone is not an answer.',
       '',
+      '## People',
+      REFUSAL_LINE,
+      '',
       '## FLUJO tools',
       '- Missing a tool: `mcp_discover_capabilities_x1` searches all servers and flows, `mcp_list_mcp_server_tools_x1` lists a server\'s tools, `mcp_call_mcp_tool_x1` calls a tool on any server.',
       '- Other conversations (earlier runs, other agents): `mcp_list_conversations_x1` lists them.',
@@ -115,7 +120,6 @@ describe('FLUJO system prompt sections', () => {
     ].join('\n'));
     expect(text).not.toContain('workflow with other agents');
     expect(text).not.toContain(SECTION_HEADINGS.agents);
-    expect(text).not.toContain(SECTION_HEADINGS.people);
     expect(text).not.toContain('read_conversation');
     expect(text).not.toContain('kv_');
   });
@@ -138,6 +142,7 @@ describe('FLUJO system prompt sections', () => {
       '- When you need the user to decide something, ask with `question` and continue with the answer, instead of guessing or ending your turn.',
       '- Hand the work to a person and wait for their answer: `handoff_to_review`.',
       '- Leave a ticket for a person without waiting for an answer: `mcp_create_ticket_for_human_x1`.',
+      REFUSAL_LINE,
     ]);
     expect(plan.flujoTools.join('\n')).toContain('`mcp_read_conversation_x1` reads one');
     expect(plan.flujoTools.join('\n')).toContain('`mcp_kv_get_x1` reads, `mcp_kv_set_x1` saves');
@@ -181,7 +186,7 @@ describe('FLUJO system prompt sections', () => {
         own('read_conversation'),
       ],
     });
-    expect(plan.people).toEqual([]);
+    expect(plan.people).toEqual(['## People', REFUSAL_LINE]);
     expect(plan.flujoTools).toEqual([]);
   });
 
@@ -204,8 +209,8 @@ describe('FLUJO system prompt sections', () => {
   it('keeps the text small', () => {
     // The single block it replaces cost about 270 tokens on every step.
     expect(approxTokens(buildFlujoSystemPrompt(NOTHING))).toBeLessThanOrEqual(150);
-    expect(approxTokens(buildFlujoSystemPrompt(DEFAULT_AGENT))).toBeLessThanOrEqual(340);
-    expect(approxTokens(buildFlujoSystemPrompt(EVERYTHING))).toBeLessThanOrEqual(720);
+    expect(approxTokens(buildFlujoSystemPrompt(DEFAULT_AGENT))).toBeLessThanOrEqual(400);
+    expect(approxTokens(buildFlujoSystemPrompt(EVERYTHING))).toBeLessThanOrEqual(760);
   });
 
   it('gives Full the basic rules word for word, whatever else the step has (#1701)', () => {

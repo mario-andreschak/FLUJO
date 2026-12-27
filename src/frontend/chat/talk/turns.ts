@@ -7,7 +7,7 @@ import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { belongsToTalk, startsTurn, stepsIn, withFiles } from '@/shared/utils/talkTurns';
 import { isStoppedCallText } from '@/shared/utils/stoppedCall';
 import { isFailedToolResult } from '@/shared/utils/toolResult';
-import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
+import { refusalIn } from '@/shared/utils/refusalText';
 import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
 import { nameOfWriter } from './speaker';
 import { groupSteps, idToOpen } from './stepGroups';
@@ -212,7 +212,7 @@ function createWork(run: ChatRun | undefined, done: number) {
     step.result = message;
     step.endedAt = message.timestamp;
     const text = textOf(message);
-    step.state = text === HUMAN_STEP_REJECTED_RESULT || isStoppedCallText(text) ? 'stopped' : isFailedToolResult(message) ? 'failed' : 'done';
+    step.state = refusalIn(text) || isStoppedCallText(text) ? 'stopped' : isFailedToolResult(message) ? 'failed' : 'done';
     if (isHandoffToolName(step.toolName)) step.goesTo = stepIn(message);
     if (isHelperCall(step)) step.helpers = helpersIn(message);
     const answered = answeredIn(message, step);

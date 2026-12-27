@@ -1,5 +1,5 @@
 import { isHandoffToolName } from '@/shared/utils/handoffNaming';
-import { refusalText } from '@/backend/services/approvals/refusalText';
+import { refusalText } from '@/shared/utils/refusalText';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { resolveInvokedToolUiLink, toolCancellationReason } from '@/backend/mcpApps/toolUi';
 import { mcpService } from '@/backend/services/mcp';

@@ -6,6 +6,7 @@ import { FLUJO_TOOLS, isAskedFlujoTool } from '@/shared/flujoTools';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { withoutWayBack } from '@/shared/utils/changedFilesInTalk';
+import { refusalText } from '@/shared/utils/refusalText';
 import type { SecondOpinion } from '@/frontend/chat/api';
 import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
@@ -618,6 +619,13 @@ describe('what is finished', () => {
   it('says what the person did not allow', async () => {
     await openTalk([asks('1'), calls('2', 'd', 'bash__run', { command: 'rm -rf old' }), results('3', 'd', 'tool denied'), answers('4')]);
     expect(screen.getByRole('button', { name: 'You did not allow: rm -rf old' })).toBeTruthy();
+  });
+
+  it.each([refusalText('Only the empty ones.'), 'tool denied\nThe person said: Only the empty ones.'])('says what the person did not allow and what they wrote with it: %j', async (result) => {
+    await openTalk([asks('1'), calls('2', 'd', 'bash__run', { command: 'rm -rf old' }), results('3', 'd', result, { toolFailed: true }), answers('4')]);
+    await click('You did not allow: rm -rf old');
+    expect(screen.getByText('Only the empty ones.')).toBeTruthy();
+    expect(screen.queryByText(/did not work/)).toBeNull();
   });
 
   it('keeps one to-do list in its newest state', async () => {
