@@ -35,6 +35,8 @@ import { canonicalRealpath } from '@/utils/realpath';
 const log = createLogger('backend/services/workspace/migration');
 const MARKER_FILE = '.workspace-layout.json';
 const LOCK_DIR = '.workspace-layout.lock';
+const LOCK_WAIT_MS = 5_000;
+const LOCK_RETRY_MS = 100;
 const JOURNAL_FILE = '.workspace-layout.transaction.json';
 const FAST_JOURNAL_FILE = '.workspace-layout.fast-transaction.json';
 const TRANSACTIONS_DIR = '.workspace-migrations';
@@ -238,27 +240,48 @@ async function lockOwner(): Promise<{ pid: number } & Partial<RuntimeProcessIden
   try { return { ...JSON.parse(text.slice(text.indexOf('\n'))) as RuntimeProcessIdentity, pid }; } catch { return { pid }; }
 }
 
+/** Whoever makes the folder writes its name into it at once. One without a readable name after this long was left in between. */
+async function takeAwayNamelessLock(): Promise<boolean> {
+  const lock = await lstatOptional(lockPath());
+  if (!lock || Math.abs(Date.now() - lock.mtimeMs) < LOCK_WAIT_MS || await lockOwner()) return false;
+  if ((await lstatOptional(lockPath()))?.mtimeMs !== lock.mtimeMs) return false;
+  await fs.rm(lockPath(), { recursive: true, force: true });
+  return true;
+}
+
 async function acquireLock(): Promise<() => Promise<void>> {
   await fs.mkdir(getWorkspacesDir(), { recursive: true });
   const self = await getRuntimeProcessIdentity();
-  for (let attempt = 0; attempt < 50; attempt++) {
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
     try {
       await fs.mkdir(lockPath());
-      await fs.writeFile(ownerPath(), `${self.pid}\n${JSON.stringify(self)}`, 'utf8');
-      return async () => {
-        if ((await lockOwner())?.processInstanceId === self.processInstanceId) await fs.rm(lockPath(), { recursive: true, force: true });
-      };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       const owner = await lockOwner();
-      if (!owner || !await isRuntimeProcessIdentityAlive(owner)) {
+      if (owner && !await isRuntimeProcessIdentityAlive(owner)) {
         await fs.rm(lockPath(), { recursive: true, force: true });
         continue;
       }
-      await new Promise(resolve => setTimeout(resolve, 100));
+      if (!owner && await takeAwayNamelessLock()) continue;
+      if (Date.now() >= deadline) {
+        throw new WorkspaceMigrationLockedError('Another FLUJO process is moving the workspace folders.');
+      }
+      await new Promise(resolve => setTimeout(resolve, Math.min(LOCK_RETRY_MS, deadline - Date.now())));
+      continue;
     }
+    try {
+      await fs.writeFile(ownerPath(), `${self.pid}\n${JSON.stringify(self)}`, 'utf8');
+    } catch (error) {
+      await fs.rm(lockPath(), { recursive: true, force: true });
+      throw error;
+    }
+    return async () => {
+      if ((await lockOwner())?.processInstanceId === self.processInstanceId) {
+        await fs.rm(lockPath(), { recursive: true, force: true });
+      }
+    };
   }
-  throw new WorkspaceMigrationLockedError('Another FLUJO process is moving the workspace folders.');
 }
 
 async function clearOldTransactionArtifacts(
