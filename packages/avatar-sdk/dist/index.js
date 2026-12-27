@@ -283,6 +283,10 @@ function snapshotNativeVoiceTransport(value = localNativeVoiceTransport) {
   return Object.freeze({ scopeKey: value.scopeKey, workletUrl: value.workletUrl, request });
 }
 
+// src/client/locale.ts
+var LOCALES = ["en", "es", "de", "fr", "it", "pt", "zh"];
+var isLocale = (value) => LOCALES.some((locale) => locale === value);
+
 // src/client/acceptedTaskNarrationTransport.ts
 var UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function selection(init) {
@@ -297,7 +301,7 @@ function selection(init) {
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_narration_selection");
   const body = value;
-  if (Object.keys(body).some((key) => !["taskId", "locale", "avatar"].includes(key)) || typeof body.taskId !== "string" || !UUID_V4.test(body.taskId) || !["en", "es", "pt"].includes(body.locale)) throw new Error("invalid_narration_selection");
+  if (Object.keys(body).some((key) => !["taskId", "locale", "avatar"].includes(key)) || typeof body.taskId !== "string" || !UUID_V4.test(body.taskId) || !isLocale(body.locale)) throw new Error("invalid_narration_selection");
   return { taskId: body.taskId, locale: body.locale };
 }
 function createAcceptedTaskNarrationTransport(base, binding) {

@@ -3,6 +3,8 @@
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import { helpersByPhase } from '@/frontend/components/Chat/WorkflowRun';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ownWords } from '@/frontend/i18n/ownWords';
+import { Reason } from '@/frontend/components/ui';
 import type { WorkflowHelperState, WorkflowRunView } from '@/shared/types/workflow';
 import { useChatActions, useChatWork } from '../../store/react';
 import { textOf } from '../messageContent';
@@ -61,8 +63,8 @@ export function WorkflowCard({ id, chatId, step, onShow }: {
       words={t('chat.card.workflow', { name: run.name })}
       side={[t(states[run.status]), t('chat.card.helpersDone', { done, count: run.helperCount })].join(' · ')}
     >
-      {run.status !== 'running' && run.pauseReason && <p className={styles.small}>{run.pauseReason}</p>}
-      {run.error && <p className={styles.problem}>{run.error}</p>}
+      {run.status !== 'running' && run.pauseReason && <p className={styles.small}>{ownWords(run.pauseReason, t)}</p>}
+      {run.error && <div className={styles.problem}><Reason fold={t('chat.page.errorDetails')}>{run.error}</Reason></div>}
       {run.saveProblem && <p className={styles.problem}>{t(`storage.notSaved.${run.saveProblem}`)}</p>}
       {helpersByPhase(run).map(({ phase, helpers }) => (
         <div key={phase}>

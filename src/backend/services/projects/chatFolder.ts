@@ -23,7 +23,7 @@ export async function projectOwning(folder: string | undefined): Promise<string>
   const owners = await Promise.all(projects.map(async project => (await isProjectCheckout(project, folder)) ? project : null));
   const owner = owners.find((project): project is string => project !== null);
   if (owner) return owner;
-  throw new WorkspaceMutationError('WORKSPACE_INVALID_ROOTS', 'That folder is not a project of this workspace or one of its worktrees.');
+  throw new WorkspaceMutationError('folder-not-here', 'That folder is not a project of this workspace or one of its worktrees.');
 }
 
 /** This folder as a chat keeps it. Throws when agents cannot work there. */

@@ -20,6 +20,7 @@ import { sendMessage, sentMessageOf } from '@/backend/execution/flow/chatMessage
 import { answerChatRequest } from '@/backend/execution/flow/chatRequestError';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { personOf } from '@/backend/services/accounts/person';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/inject/route');
 
@@ -93,7 +94,7 @@ async function POST_handler(
   }
   if (sharedState.personaArchived) {
     return NextResponse.json(
-      { error: 'An anonymized Persona archive is read-only.', reason: 'persona_archived' },
+      { ...refusal('agent-deleted-chat', 'An anonymized Persona archive is read-only.'), reason: 'persona_archived' },
       { status: 409 },
     );
   }

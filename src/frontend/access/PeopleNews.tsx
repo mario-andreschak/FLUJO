@@ -2,13 +2,12 @@
 
 import { useState, type ReactNode } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
-import { ButtonRow, QuietButton } from '@/frontend/components/ui';
+import { ButtonRow, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import { trashService } from '@/frontend/services/trash';
-import { request } from '@/frontend/utils/request';
+import { reasonOf, request } from '@/frontend/utils/request';
 import type { PeopleNews } from '@/shared/types/peopleNews';
 import { useMyRights } from './rights';
 
@@ -31,19 +30,18 @@ export function usePeopleNews(hasAccounts: boolean) {
 export const useMyPeopleNews = () => usePeopleNews(useMyRights() !== undefined);
 
 function Row({ children, answers }: { children: string; answers: (run: (act: () => Promise<unknown>) => void, isBusy: boolean) => ReactNode }) {
-  const wordsOf = useRefusalWords();
   const [isBusy, setIsBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const run = async (act: () => Promise<unknown>) => {
     setIsBusy(true);
     setProblem(undefined);
-    try { await act(); } catch (failure) { setProblem(wordsOf(failure)); }
+    try { await act(); } catch (failure) { setProblem(reasonOf(failure)); }
     setIsBusy(false);
   };
   return (
     <Box component="li" sx={{ py: 0.5 }}>
       <Typography sx={{ overflowWrap: 'anywhere' }}>{children}</Typography>
-      {problem && <Typography role="alert" color="error" variant="body2">{problem}</Typography>}
+      {problem !== undefined && <Typography component="div" role="alert" color="error" variant="body2"><Reason>{problem}</Reason></Typography>}
       <ButtonRow style={{ marginInlineStart: -8 }}>{answers(act => void run(act), isBusy)}</ButtonRow>
     </Box>
   );

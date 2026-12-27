@@ -9,6 +9,7 @@ import { aWhile } from '../../chat/chatWindow';
 import { StandInApiError, standInSetup } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+import { showDetails } from '../../../helpers/showDetails';
 import { changedFile, changesOf } from '../../../helpers/changedFile';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
@@ -137,7 +138,8 @@ describe('Progress', () => {
     const problem = await screen.findByRole('alert');
     expect(problem.textContent).toContain('That did not work. Try again.');
     expect(screen.queryByText('Not found')).toBeNull();
-    await click(within(problem).getByText('Technical details'));
+    await showDetails(problem);
+    expect(within(problem).getByText('Not found')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
     expect(screen.getByText('Make it fast')).toBeVisible();
   });
@@ -261,7 +263,7 @@ describe('Progress', () => {
     await press('Pause', teams);
     expect(await teams.findByRole('button', { name: 'Go on' })).toBeVisible();
     expect(team.status).toBe('paused');
-    expect(section('Workflow').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
+    expect(section('Helpers at work').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
 
     const before = chat.reads.count('GET /api/ultrateam');
     await says(chat, { type: 'team:update', teamId: 't' });
@@ -561,7 +563,7 @@ describe('Steps', () => {
     expect(await screen.findByText('300 tokens')).toBeVisible();
     await click(screen.getByText('Read start.png'));
     await click(screen.getAllByText('What the tool got and answered')[0]);
-    expect(screen.getByLabelText('Answer of the tool').textContent).toBe('a picture');
+    expect(screen.getByLabelText('Answer of the tool', { selector: 'pre' }).textContent).toBe('a picture');
     await press('Read this chat');
     expect(await screen.findByText('Talk of helper')).toBeVisible();
     expect(chat.page.store.getState().openedChat).toBe('a');

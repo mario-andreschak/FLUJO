@@ -14,6 +14,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
+import { refusal } from '@/shared/refusal';
 
 function pageQuery(request: NextRequest): ConversationMessagePageQuery | undefined {
   const rawLimit = request.nextUrl.searchParams.get('limit');
@@ -52,7 +53,7 @@ async function GET_handler(
   await warmConversationSequence(conversationId);
   const seq = currentSequence(conversationId);
   const chat = await readTalkPage(conversationId, query);
-  if (!chat) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  if (!chat) return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
   const { state, live, messages, totalCount, startIndex, endIndex, hasMoreBefore, hasMoreAfter } = chat;
   if (isPersonaOwnedConversationState(state)) {
     const notLoopback = assertLocalRequest(request, { strictLoopback: true });

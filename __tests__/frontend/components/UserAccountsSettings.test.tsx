@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n';
 import { resetMultiUserModeCache, signedInPerson } from '@/frontend/services/sharedItems';
+import { showDetails } from '../../helpers/showDetails';
 import UserAccountsSettings from '@/frontend/components/Settings/UserAccountsSettings';
 
 const PASSWORD = 'a long enough test password';
@@ -95,7 +96,8 @@ test('the owner of a FLUJO without accounts signs out here', async () => {
   });
   render(<UserAccountsSettings reloadPage={jest.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
-  expect(await screen.findByText('Owner authentication is unavailable.')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'Details' }));
+  expect(screen.getByText('Owner authentication is unavailable.')).toBeInTheDocument();
   expect(signOut).toHaveBeenCalledTimes(1);
 });
 
@@ -254,6 +256,7 @@ test('an admin renames a person, sets a password, and what went wrong before is 
   render(<UserAccountsSettings reloadPage={jest.fn()} />);
   await openFold('Workspaces');
   await pick('old-team belongs to', 'Team: Sales');
+  await showDetails();
   expect(await screen.findByText('The disk is full.')).toBeInTheDocument();
 
   await fromMenuOf('More for Bob', 'Change the name…');
@@ -332,7 +335,7 @@ test('a refused password says why in its field, in the language of the person', 
   fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Eva' } });
   fillIn('Passwort', 'passwordpassword');
   click('Person hinzufügen');
-  await waitFor(() => expect(screen.getByLabelText('Passwort')).toHaveAccessibleDescription(expect.stringContaining('Dieses Passwort ist zu leicht zu erraten. Wähle ein anderes.')));
+  await waitFor(() => expect(screen.getByLabelText('Passwort')).toHaveAccessibleDescription(expect.stringContaining('Dieses Passwort ist leicht zu erraten.')));
 });
 
 test('many people stand in order and are searched, and a link opens the list at one of them', async () => {

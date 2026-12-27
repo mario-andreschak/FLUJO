@@ -1356,6 +1356,7 @@ jobs:
       # for nothing at rest.
       # Its message box: a message goes out once, whatever happens to keys, files,
       # windows and connection.
+      # Every page, sheet and menu with each text in its longest language: none is cut.
       - name: Test every page on this screen
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:

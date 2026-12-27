@@ -7,6 +7,7 @@ import type { BringingInNow } from '@/shared/types/broughtChats';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusal } from '@/shared/refusal';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
@@ -29,7 +30,7 @@ async function POST_handler(request: NextRequest) {
   if (!body.ok) return body.response;
   const { uploadId, fileName } = body.value;
   if (!isUploadId(uploadId) || !await uploadedFile(uploadId)) {
-    return NextResponse.json({ error: 'This file is not there any more.' }, { status: 404, headers: NO_STORE });
+    return NextResponse.json(refusal('file-gone', 'This file is not there any more.'), { status: 404, headers: NO_STORE });
   }
   try {
     const started = await startBringingIn({ uploadId, fileName: typeof fileName === 'string' ? fileName : '' });

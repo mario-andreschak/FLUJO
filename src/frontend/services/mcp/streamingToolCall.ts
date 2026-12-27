@@ -12,6 +12,8 @@ export interface StreamingToolResult {
   error?: string;
   statusCode?: number;
   errorType?: string;
+  /** The reason FLUJO named. */
+  errorCode?: string;
   httpStatus?: number;
 }
 
@@ -171,6 +173,7 @@ export async function callStreamingTool(
   if (!response.ok) {
     const failure = await response.json().catch(() => ({})) as { error?: string };
     return {
+      ...failure,
       success: false,
       error: failure.error || `Tool call failed (HTTP ${response.status})`,
       statusCode: response.status,

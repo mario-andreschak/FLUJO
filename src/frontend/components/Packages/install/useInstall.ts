@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { changeSharedValues } from '@/frontend/services/sharedValues';
 import { packageService, type InstallSummary, type PackagePlace } from '@/frontend/services/packages';
 import type { PackageValueUse } from '@/shared/types/package/install';
@@ -18,7 +17,6 @@ export function useInstall({ from, version, onInstalled }: { from: PackagePlace;
   const [values, setValues] = useState<Record<string, string>>({});
   const [result, setResult] = useState<InstallSummary>();
   const doing = useDoing();
-  const wordsOf = useRefusalWords();
 
   /** One of the AIs here, or '' for the one the package brings. */
   const aiFor = (id: string) => ais[id] ?? inside?.modelMappings?.[id] ?? inside?.installedModels[0]?.id ?? '';
@@ -33,7 +31,7 @@ export function useInstall({ from, version, onInstalled }: { from: PackagePlace;
       .filter(({ name }) => values[name]?.trim())
       .map(({ name, isSecret }) => [name, { value: values[name].trim(), metadata: { isSecret } }]));
     if (Object.keys(variables).length > 0) {
-      await changeSharedValues({ action: 'setAll', variables }).catch((cause) => { throw new Error(wordsOf(cause)); });
+      await changeSharedValues({ action: 'setAll', variables });
     }
     const summary = await packageService.install({
       from,

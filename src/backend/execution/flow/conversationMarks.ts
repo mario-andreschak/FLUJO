@@ -35,6 +35,8 @@ const fileOf = (person: string) => path.join(marksDir(), `${crypto.createHash('s
 const BEFORE_SIGN_IN = 'workspace-owner';
 /** Whose marks these are, where people sign in. */
 export const signedInPerson = ({ person }: PersonMarks): string | undefined => person === BEFORE_SIGN_IN ? undefined : person;
+/** What comes in the very moment in which the marks begin is new. */
+const justBefore = () => Date.now() - 1;
 const currentPerson = () => currentAccountPrincipal()?.userId ?? BEFORE_SIGN_IN;
 
 function readable(value: unknown, person: string): value is PersonMarks {
@@ -65,7 +67,7 @@ async function firstMarksOf(person: string): Promise<PersonMarks> {
   const { accounts } = await loadAccountsState();
   const earlier = person !== BEFORE_SIGN_IN && accounts && computerSignInHolder(accounts)?.id === person
     ? await readFileOf(BEFORE_SIGN_IN) : undefined;
-  return { since: Date.now(), marks: {}, ...earlier, person };
+  return { since: justBefore(), marks: {}, ...earlier, person };
 }
 
 /** Runs in the queue of this person's marks, so that a change never starts from an older copy. */
@@ -87,7 +89,7 @@ export async function loadConversationMarks(): Promise<PersonMarks> {
     return known.get(fileOf(person)) ?? await runInWriteChain(fileOf(person), () => ownMarks(person));
   } catch (error) {
     log.warn('The marks of the chats cannot be read right now; the list is shown without them.', error);
-    return { person, since: Date.now(), marks: {} };
+    return { person, since: justBefore(), marks: {} };
   }
 }
 

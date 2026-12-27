@@ -4,6 +4,7 @@
  */
 import type { AskedCall } from '@/shared/types/approval';
 import type { AttachmentNote } from '@/shared/chatAttachments/limits';
+import type { ProblemCode } from '@/shared/problemCodes';
 import { isMachineId, type FleetErrorText } from '@/shared/fleetModels';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskCallArguments } from '@/utils/shared/humanStep';
@@ -478,7 +479,7 @@ export interface ChatSearchAnswer {
 export interface DeleteAnswer extends ChangeAnswer {
   deleted: string[];
   /** Chats that could not be deleted. When that is every chat, the request is refused. */
-  kept: Array<{ id: string; reason: string }>;
+  kept: Array<{ id: string; reason: string; code?: ProblemCode }>;
 }
 
 /** What is worth knowing before chats are deleted that other people began. */

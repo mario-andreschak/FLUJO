@@ -133,7 +133,7 @@ describe('runtime environment settings file', () => {
     try {
       for (const value of ['https://flujo.example.test', 'https://example.test/{app}', 'http://apps.example.test']) {
         const refused = await save(value);
-        expect([refused.status, await refused.json()]).toEqual([400, { error: 'unusableForAppViews' }]);
+        expect([refused.status, await refused.json()]).toEqual([400, { error: 'App views cannot use this address.', code: 'address-unusable' }]);
       }
       expect(process.env[name]).toBeUndefined();
       expect((await save('https://apps.example.test')).status).toBe(200);
@@ -167,7 +167,8 @@ describe('runtime environment settings file', () => {
   ])('says in the field and at the server why %s cannot be "%s"', async (name, value, problem) => {
     expect(problemWith(name, value, process.platform === 'win32')).toBe(problem);
     const refused = await PATCH(localRequest({ name, value }));
-    expect([refused.status, await refused.json()]).toEqual([400, { error: problem }]);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: `value-${problem}` });
     expect((await readRuntimeEnvironmentFile()).configured).toEqual({});
   });
 

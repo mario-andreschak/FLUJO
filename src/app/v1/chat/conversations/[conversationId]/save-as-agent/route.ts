@@ -9,6 +9,7 @@ import type { SavedAgentAnswer } from '@/shared/types/chatPage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusal } from '@/shared/refusal';
 
 /** Makes a saved agent of the setup of a chat. The chat goes on as it is. The same `creationId`, a UUID, makes no second agent. */
 async function POST_handler(request: NextRequest, { params }: { params: Promise<{ conversationId: string }> }) {
@@ -21,13 +22,13 @@ async function POST_handler(request: NextRequest, { params }: { params: Promise<
   if (!body.ok) return body.response;
   const { name, creationId } = body.value as { name?: unknown; creationId?: unknown };
   if (typeof name !== 'string' || !name.trim()) {
-    return NextResponse.json({ error: 'Give the agent a name.' }, { status: 400 });
+    return NextResponse.json(refusal('agent-name-needed', 'Give the agent a name.'), { status: 400 });
   }
   if (creationId !== undefined && !(typeof creationId === 'string' && isUuid(creationId))) {
     return NextResponse.json({ error: 'The creationId must be a UUID.' }, { status: 400 });
   }
   const chat = await loadConversationState(conversationId);
-  if (!chat) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  if (!chat) return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
   if (isPersonaOwnedConversationState(chat)) {
     const notThisComputer = assertLocalRequest(request, { strictLoopback: true });
     if (notThisComputer) return notThisComputer;

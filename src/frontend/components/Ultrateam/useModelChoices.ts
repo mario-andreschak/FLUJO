@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { UltrateamModelChoice } from '@/shared/types/ultrateam';
 import { readModelChoices, type ModelSource } from './api';
-import { errorText } from './teamText';
 import type { TeamMachines } from './useTeam';
+import { reasonOf } from '@/frontend/utils/request';
 
 /** No machine id stands for the machine that hosts the team (#1894). */
 export const TEAM_MACHINE = '';
@@ -35,7 +35,7 @@ export function useModelChoices(machineIds: string[], where: TeamMachines): Mode
     for (const machineId of wanted.split('|')) {
       void readModelChoices(modelSource(machineId, { place: { machineId: host }, thisMachineId, linkedHere: linkedHere.split('|') })).then(
         (models) => { if (isCurrent) setState((now) => ({ choices: { ...now.choices, [machineId]: models }, problems: { ...now.problems, [machineId]: '' } })); },
-        (error) => { if (isCurrent) setState((now) => ({ ...now, problems: { ...now.problems, [machineId]: errorText(error) } })); },
+        (error) => { if (isCurrent) setState((now) => ({ ...now, problems: { ...now.problems, [machineId]: reasonOf(error) } })); },
       );
     }
     return () => { isCurrent = false; };

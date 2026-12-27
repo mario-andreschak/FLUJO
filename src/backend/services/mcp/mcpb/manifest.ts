@@ -110,7 +110,7 @@ export function parseMcpbManifest(text: string): McpbManifest {
   }
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) {
-    const problems = parsed.error.issues.slice(0, 5).map((issue) => {
+    const problems = parsed.error.issues.map((issue) => {
       const where = issue.path.map(String).join('.') || 'manifest';
       return `${where}: ${issue.message}`;
     });

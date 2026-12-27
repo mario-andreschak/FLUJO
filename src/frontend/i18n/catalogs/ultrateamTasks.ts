@@ -63,7 +63,7 @@ export const ultrateamTaskMessageRows = {
   'ultrateam.task.changed.brought_back': ['brought back', 'recuperada', 'zurückgeholt', 'récupérée', 'recuperato', 'recuperada', '已恢复'],
   'ultrateam.task.changedBy': ['by {name}', 'por {name}', 'von {name}', 'par {name}', 'da {name}', 'por {name}', '操作者：{name}'],
   'ultrateam.task.changedByYou': ['by you', 'por ti', 'von dir', 'par vous', 'da te', 'por você', '操作者：你'],
-  'ultrateam.task.changedByChat': ['by the AI in the chat', 'por la IA del chat', 'von der KI im Chat', 'par l’IA de la discussion', 'dall’IA della chat', 'pela IA do chat', '操作者：聊天中的 AI'],
+  'ultrateam.task.changedByChat': ['by the AI in the chat', 'por la IA del chat', 'von der KI im Chat', 'par l’IA du chat', 'dall’IA della chat', 'pela IA do chat', '操作者：聊天中的 AI'],
   'ultrateam.task.changedFrom': ['from {machine}', 'desde {machine}', 'von {machine} aus', 'depuis {machine}', 'da {machine}', 'a partir de {machine}', '来自 {machine}'],
   'ultrateam.task.before': ['Before', 'Antes', 'Vorher', 'Avant', 'Prima', 'Antes', '之前'],
   'ultrateam.task.madeFrom': ['made from {task}', 'hecha a partir de {task}', 'aus {task} entstanden', 'créée à partir de {task}', 'creato da {task}', 'feita a partir de {task}', '由 {task} 新建'],

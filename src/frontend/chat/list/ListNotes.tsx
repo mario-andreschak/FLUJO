@@ -1,7 +1,7 @@
 import groupBy from 'lodash/groupBy';
 import isEqual from 'lodash/isEqual';
-import { useMemo, useState, type ReactNode } from 'react';
-import { QuietButton, useFrame } from '@/frontend/components/ui';
+import { useMemo, type ReactNode } from 'react';
+import { QuietButton, Reason, useFrame } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { newMeeting } from '@/frontend/utils/chatAddresses';
@@ -17,18 +17,11 @@ const ofTheList = ['list', 'rename', 'marks', 'delete', 'restore', 'copy', 'stop
 
 function Problem({ chats, problem, onDismiss }: { chats: readonly string[]; problem: ChatProblem; onDismiss: () => void }) {
   const { t, tp } = useI18n();
-  const [detailed, setDetailed] = useState(false);
   return (
     <div className={styles.problem} role="alert">
       {chats.length > 0 && <strong>{chats.length > 1 ? tp('chat.list.thisMany', chats.length) : chats[0]}</strong>}
-      <p>{t(problem.key as TranslationKey)}</p>
-      {detailed && <p>{problem.detail}</p>}
-      <div>
-        {problem.detail && !detailed && (
-          <QuietButton size="small" onClick={() => setDetailed(true)}>{t('chat.page.errorDetails')}</QuietButton>
-        )}
-        <QuietButton size="small" onClick={onDismiss}>{t('ui.close')}</QuietButton>
-      </div>
+      <div><Reason says={t(problem.key as TranslationKey)} fold={t('chat.page.errorDetails')}>{problem.detail ?? ''}</Reason></div>
+      <div><QuietButton size="small" onClick={onDismiss}>{t('ui.close')}</QuietButton></div>
     </div>
   );
 }

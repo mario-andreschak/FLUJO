@@ -1,5 +1,6 @@
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { ChatSnapshot, MessagePage, SeenMessage } from '@/shared/types/chatPage';
+import { RequestError } from '@/frontend/utils/request';
 import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import { chatOfWord, contentOf, makesAnotherChat, seqOfWord, withWord, type ChatWord } from './chatWords';
 import type { Core } from './core';
@@ -71,7 +72,7 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     if (firstMessage(chatId)) return;
     const row = server.row(chatId);
     if (row) server.setRow(chatId, { ...row, deletedAt: row.deletedAt ?? Date.now() });
-    const { workspace } = error as { workspace?: string };
+    const { workspace } = (error instanceof RequestError ? error.answer : {}) as { workspace?: string };
     const elsewhere = workspace ? 'chat.page.chatInOtherWorkspace' : 'chat.page.chatNotHere';
     core.setProblem('chat', chatId, { key: statusOf(error) === 410 ? 'chat.page.chatDeleted' : elsewhere, detail: detailOf(error), workspace });
   };

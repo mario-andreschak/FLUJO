@@ -8,6 +8,7 @@ import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { mcpService } from '@/backend/services/mcp';
 import { revokeOAuthGrant } from '@/backend/services/mcp/oauth';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('api/oauth/reset');
 
@@ -82,7 +83,7 @@ async function POST_handler(request: NextRequest) {
       return saveConfig(new Map(configs.map(config => [config.name, config.name === serverName ? cleared : config])), turn);
     });
     if (saveResult.statusCode === 404) {
-      return NextResponse.json({ error: saveResult.error }, { status: 404 });
+      return NextResponse.json(refusalOf(saveResult), { status: 404 });
     }
     if (!saveResult.success) {
       log.error('Failed to save updated configuration', saveResult);

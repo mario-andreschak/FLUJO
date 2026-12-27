@@ -80,7 +80,7 @@ function leaveForNextAnswer(chat: SharedState, next: NextSetup): void {
 
 async function keepAtRest(conversationId: string, next: NextSetup): Promise<SharedState> {
   const chat = await loadConversationState(conversationId, { throwOnReadError: true });
-  if (!chat) throw new ChatSetupError('Conversation not found', 404);
+  if (!chat) throw new ChatSetupError('Conversation not found', 404, 'chat-gone');
   // Deleting an agent with memory leaves its mark first and then waits for this lock, so it finds what is saved here.
   const { personaTargetId } = next.fields;
   if (personaTargetId && personaTargetId !== memoryAgentOf(chat) && await getPersonaDeletionTombstone(personaTargetId)) {
@@ -139,7 +139,7 @@ export function changeSetupOfChat(
 ): Promise<SharedState> {
   return oneByOne(conversationId, async () => {
     const chat = await loadConversationState(conversationId, { throwOnReadError: true });
-    if (!chat || chat.ephemeral) throw new ChatSetupError('Conversation not found', 404);
+    if (!chat || chat.ephemeral) throw new ChatSetupError('Conversation not found', 404, 'chat-gone');
     if (isExecutionProtectedState(chat)) throw new ChatSetupError('This conversation is managed by its owner.', 409, 'protected');
     const now = await setupOfChat(conversationId, chat);
     const wanted = change(now);

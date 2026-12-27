@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { dataFolder, lookInto, moveTo, sayItIsKnown, stopMoving } from '@/backend/services/dataFolder';
 import { openFolder } from '@/backend/services/earlierFiles/openFolder';
+import { refusal } from '@/shared/refusal';
 import type { HowFolder } from '@/shared/types/dataFolder';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest) {
   else {
     if (typeof folder !== 'string' || !isHow(how)) return NextResponse.json({ error: 'Say the folder, and how: taken, there or empty.' }, { status: 400 });
     const problem = await moveTo(folder, how);
-    if (problem) return NextResponse.json({ error: problem }, { status: 409 });
+    if (problem) return NextResponse.json(refusal(`data-folder-${problem}`, `The data cannot lie in this folder: ${problem}.`), { status: 409 });
   }
   return view();
 }

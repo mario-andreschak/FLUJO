@@ -179,6 +179,13 @@ async function isForgotten({ conversationId, parentRunId, resultFor }: SharedSta
   return parent !== undefined && !await waitsFor(parent, conversationId!);
 }
 
+/** It was started by a call that no longer waits for it, so its question is asked for nobody: the call is made again, with another helper. */
+async function asksForNobody({ conversationId, parentRunId, subflowLane, recovery }: SharedState): Promise<boolean> {
+  if (!parentRunId || !(subflowLane ?? recovery?.lane)?.toolCallId) return false;
+  const parent = await loadConversationFileMetadata<SharedState>(parentRunId);
+  return !parent || !await waitsFor(parent, conversationId!);
+}
+
 const isUnderWay = (status: SharedState['status']): boolean => status === 'running' || status === 'awaiting_tool_approval';
 
 async function settle(storageKey: StorageKey, state: SharedState): Promise<void> {
@@ -193,6 +200,11 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
   }
   const waited = state.status === 'awaiting_tool_approval' || isWaitingForPerson(state);
   bringWordsBack(state);
+  if (await asksForNobody(state)) {
+    await endLeftBehind(state);
+    await persistConversationState(storageKey, state);
+    return;
+  }
   if (!await mayGoOn(state) && !isWaitingForPerson(state) && !state.pendingToolCalls?.length) {
     await commitRecoveryTransition(storageKey, state, ...await endInterrupted(state));
     return;

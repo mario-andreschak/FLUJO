@@ -1,4 +1,8 @@
+import Module from 'node:module';
 import { defineConfig } from '@playwright/test';
+
+/** The build makes a file of words out of these. The checks take the words from the page. */
+Module._extensions['.words'] = module => { module.exports = ''; };
 
 export default defineConfig({
   testDir: './e2e/features', fullyParallel: false, workers: 1, retries: 0,

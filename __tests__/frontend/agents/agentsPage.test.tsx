@@ -22,6 +22,7 @@ import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { addHelper } from '@/frontend/components/Agents/steps/stepEdits';
 import { ai, answered, app, notFound, renderAgents, template } from './agentsPage';
 import { agentOf, simpleAgent, step } from './testAgent';
+import { showDetails } from '../../helpers/showDetails';
 import { recentlyDeleted } from '../../helpers/missingThings';
 
 jest.mock('next/navigation', () => {
@@ -490,6 +491,7 @@ describe('the page of an agent', () => {
     click(await screen.findByRole('button', { name: 'More for Check' }));
     click(screen.getByRole('menuitem', { name: 'Make it an agent of its own' }));
     expect(await screen.findByText('This step could not become an agent of its own. Nothing was changed.')).toBeInTheDocument();
+    await showDetails();
     expect(screen.getByText('The disk is full.')).toBeInTheDocument();
     expect(flujo.agents[0].nodes.map(({ data }) => data.type)).not.toContain('subflow');
   });
@@ -572,7 +574,7 @@ describe('the page of an agent', () => {
     const chosen = { boundModel: 'Claude', promptTemplate: 'Write it.', serviceTier: 'priority', thinkingLevel: 'high', temperature: 1.5 };
     const { flujo } = renderAgents({ agents: [{ ...simpleAgent(step('write', 'process', chosen, 'Write')), id: 'report', name: 'Weekly report' }], address: page });
     click(await screen.findByRole('button', { name: 'More options for this step' }));
-    for (const [label, value] of [['Priority', 'Priority (faster)'], ['Thinking level', 'High']]) {
+    for (const [label, value] of [['Priority', 'Priority (faster)'], ['How hard it thinks', 'High']]) {
       expect(screen.getByRole('combobox', { name: label })).toHaveTextContent(value);
       fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
       click(await screen.findByRole('option', { name: 'As the AI model decides' }));
@@ -766,7 +768,9 @@ describe('choosing for a step', () => {
     type(await screen.findByLabelText('What should be different?'), 'Ask me first.');
     click(button('Change it'));
     expect(await screen.findByText(/^The AI could not make this change\. Say it differently or choose another AI\./)).toBeInTheDocument();
-    expect(screen.getByText('No usable specification.').closest('details')).not.toHaveAttribute('open');
+    expect(screen.queryByText('No usable specification.')).not.toBeInTheDocument();
+    click(button('Details'));
+    expect(screen.getByText('No usable specification.')).toBeInTheDocument();
   });
 });
 

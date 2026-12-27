@@ -55,9 +55,9 @@ async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
     chats = await openChats(personas);
   }
   if (chats.get(chat)) return chats;
-  if (!chats.isHidden(chat) && (await deletedConversations()).has(chat)) throw new ChatRequestError(410, 'This chat was deleted.');
+  if (!chats.isHidden(chat) && (await deletedConversations()).has(chat)) throw new ChatRequestError(410, 'This chat was deleted.', 'chat-gone');
   const workspace = await otherWorkspaceOf(chat, personas);
-  throw workspace ? new ChatInOtherWorkspaceError(workspace) : new ChatRequestError(404, 'There is no such chat.');
+  throw workspace ? new ChatInOtherWorkspaceError(workspace) : new ChatRequestError(404, 'There is no such chat.', 'chat-gone');
 }
 
 const isRewrite = (event: FollowedEvent) => event.type === 'rewrite' || event.type === 'message:removed';
@@ -108,7 +108,7 @@ export async function readChatSnapshot(
     for (;;) {
       news = [];
       const page = await readTalkPage(chat, query);
-      if (!page) throw new ChatRequestError(404, 'There is no such chat.');
+      if (!page) throw new ChatRequestError(404, 'There is no such chat.', 'chat-gone');
       const setup = await setupOfChat(chat, page.state as SharedState);
       noteSetup(chat, setup);
       const matters = await followMatters({ personas, machines: false });

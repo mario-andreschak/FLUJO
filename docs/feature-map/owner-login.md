@@ -8,8 +8,8 @@ The page where somebody signs in to FLUJO, in the colours and the language of FL
 
 - `owner-login-account-sign-in`: heading "Sign in to FLUJO", "Name", "Password" and "Sign in", which reads "Signing in …" until FLUJO is open. Below the password stands why it did not work ("The name or password is not right."). On success the page that was asked for opens (`returnTo`, or `/`).
 - `owner-login-forgotten`: "I forgot my password" opens what to do: an admin sets a new one under Settings → "People", or a command on the computer FLUJO runs on.
-- `owner-login-sign-in`: with the owner sign-in, heading "Owner sign in" with "Owner credential" and "Sign in". Refusals read "The credential is invalid, expired or revoked.", "This credential or browser origin is not authorized." and "Could not reach FLUJO. Check that it is still running."
-- `owner-login-pair-first-owner`: "Pair the first owner" opens "Local pairing capability", a confirmation checkbox and "Pair owner"; afterwards "New owner credential" and a "I saved the credential…" button.
+- `owner-login-sign-in`: with the owner sign-in, heading "Owner sign in" with "Access code of the owner" and "Sign in". Refusals read "This access code is wrong, too old or was taken back.", "This access code does not count here, or FLUJO does not know the address you opened." and "FLUJO does not answer. Check that it is still running."
+- `owner-login-pair-first-owner`: "Set up the first owner" opens "One-time code", a confirmation checkbox and "Become the owner"; afterwards "New access code of the owner" and an "I have kept it…" button.
 - `owner-login-sign-out`: "Sign out" is in Settings → "People", for people with accounts and for the owner. This page has none.
 - `owner-login-no-workspace`: a signed-in person with no workspace sees "You do not have a workspace yet. Ask an admin to give you one." and "Sign in as someone else".
 - `owner-login-ended`: when the sign-in ends while a page is open, "Your sign-in has ended." covers it with "Name", "Password", "Sign in" and "Copy my text"; after signing in the same page goes on and saves what was typed. A person who may no longer open the workspace reads "You can no longer open <workspace>." with "To my workspace" and "Copy my text"; the page comes back by itself when they may again.
@@ -36,6 +36,6 @@ Preconditions: a throwaway instance from the verify-flujo skill with sign-in tur
 - Owner sign-in is enforced only when the operator configured it before starting FLUJO. A default install that listens only on this computer ("This computer only" in Settings → "Privacy and access") never asks for it.
 - An instance that is set to open for other computers while nobody could sign in opens on its own computer only and says so on top of every page. In a container, or once sign-in is turned off while others can reach it, it answers nobody and the page names the command that sets up a sign-in.
 - The page has no left column, by design: it loads before the rest of the app so it can work before sign-in. It takes the colours this browser remembers.
-- "Pair owner" stays disabled until a correctly shaped pairing code is pasted and the checkbox is ticked. Pairing works only on a local address and only while no owner exists yet.
+- "Become the owner" stays disabled until a correctly shaped pairing code is pasted and the checkbox is ticked. Pairing works only on a local address and only while no owner exists yet.
 - Never paste a real owner credential into a run; the field is cleared after each request, but test values must stay test values.
 - After pairing, the new owner credential is shown once and not stored in the browser. If pairing fails after it was saved on the server, the page points to offline recovery instead of trying again.

@@ -1,9 +1,9 @@
-# Subscription allowance
+# What is left of your plans
 
-Agents, steps and Personas share the same expandable allowance display. The page
+Agents and steps share the same expandable allowance display. The page
 AI models says what is left at each model, and the page Usage has one card for
 each plan with "All limits" behind it. All of them read the same snapshot and
-follow the same rule. Local inference and API billing never acquire subscription
+follow the same rule. An AI that runs here or is paid per use never acquire subscription
 meters. Models using the same subscription share a segment; selecting
 another model does not create another allowance balance. Policy details preserve
 the configured primary/fallback order, and Persona details include the Core and
@@ -95,7 +95,7 @@ or 100%:
 
 | Text | Meaning |
 |---|---|
-| No reading yet | FLUJO has not read this account since it started. |
+| Not known yet | FLUJO has not read this account since it started. |
 | Outdated, with "Checked … ago" | Every window has reset since the last reading. |
 | Claude does not say what is left | Claude refused the usage page for this login (HTTP 403). |
 | Usage check paused, with "Try again …" | The provider asked FLUJO to wait (HTTP 429). |

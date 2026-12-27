@@ -22,7 +22,7 @@ import type { WorkflowRunView } from '@/shared/types/workflow';
 import type { SecondOpinion } from '../api';
 import { findMessage } from './messagePages';
 
-/** A sentence for the person: a key of the catalogs. `detail` is technical and belongs behind "Details". */
+/** A sentence for the person: a key of the catalogs. `detail` is technical and belongs behind "What happened". */
 export interface ChatProblem {
   key: TranslationKey;
   values?: Readonly<Record<string, string>>;

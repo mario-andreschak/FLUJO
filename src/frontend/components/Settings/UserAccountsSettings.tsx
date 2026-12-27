@@ -5,10 +5,10 @@ import Link from 'next/link';
 import { Alert, Stack } from '@mui/material';
 import Trans from '@/frontend/components/shared/Trans';
 import WhenRead from '@/frontend/components/shared/WhenRead';
+import WhyNotRead from '@/frontend/components/shared/WhyNotRead';
 import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Reading } from '@/frontend/hooks/useReading';
-import { useNotReadWords } from '@/frontend/hooks/useRefusalWords';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { loadAccounts } from './accounts/accountsApi';
 import DevicesPanel from './accounts/DevicesPanel';
@@ -52,7 +52,6 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
 
 function Accounts({ loaded, reload, reloadPage }: { loaded: Loaded; reload: () => void; reloadPage: () => void }) {
   const { t } = useI18n();
-  const wordsOf = useNotReadWords();
   if (loaded.mode === 'damaged') return <Alert severity="error">{t('settings.users.damaged')}</Alert>;
   if (loaded.mode === 'off') return <Stack spacing={4}><OwnerSignOut /><TurnOnForm reloadPage={reloadPage} /></Stack>;
   if (!loaded.user) {
@@ -65,7 +64,7 @@ function Accounts({ loaded, reload, reloadPage }: { loaded: Loaded; reload: () =
   }
   return (
     <Stack spacing={4}>
-      {loaded.problem && <Alert severity="error">{wordsOf(loaded.problem)}</Alert>}
+      {loaded.problem && <Alert severity="error"><WhyNotRead cause={loaded.problem} /></Alert>}
       {loaded.teams && <Invitations teams={loaded.teams.teams} reload={reload} />}
       {loaded.people && <PeoplePanel people={loaded.people} teams={loaded.teams?.teams ?? []} reload={reload} />}
       <Stack spacing={2}>

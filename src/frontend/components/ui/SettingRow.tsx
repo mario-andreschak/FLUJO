@@ -47,7 +47,7 @@ export default function SettingRow({ label, description, children }: SettingRowP
           {label}
         </Typography>
         {description ? (
-          <Typography id={descriptionId} variant="body2" color="textSecondary">
+          <Typography component="div" id={descriptionId} variant="body2" color="textSecondary">
             {description}
           </Typography>
         ) : null}

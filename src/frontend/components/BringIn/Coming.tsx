@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Box, LinearProgress, Typography } from '@mui/material';
-import { CutText, Fold, LongList, QuietButton, StatusLabel } from '@/frontend/components/ui';
+import { CutText, Fold, LongList, QuietButton, Reason, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
+import { reasonOf } from '@/frontend/utils/request';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { isAtWork, NAMES_OF_APPS, type BringInProblem, type BringingIn, type NotRead, type NotReadReason } from '@/shared/types/broughtChats';
@@ -61,7 +61,6 @@ export function Sending({ sending }: { sending: SendingChats }) {
 export function Coming({ job, onOpenChat }: { job: BringingIn; onOpenChat?: () => void }) {
   const { t, tp } = useI18n();
   const wordsOf = useWordsOf();
-  const refusal = useRefusalWords();
   const [failure, setFailure] = useState<unknown>();
   const { state, title, came, notRead, damaged } = job;
   const atWork = isAtWork(job);
@@ -99,7 +98,7 @@ export function Coming({ job, onOpenChat }: { job: BringingIn; onOpenChat?: () =
         </Fold>
       )}
       {isDone && damaged > 0 && <Typography variant="body2" color="textSecondary">{tp('bringIn.damaged', damaged)}</Typography>}
-      {failure !== undefined && <Typography role="alert" color="error">{refusal(failure)}</Typography>}
+      {failure !== undefined && <Typography component="div" role="alert" color="error"><Reason>{reasonOf(failure)}</Reason></Typography>}
       <Box sx={{ ml: -1.5 }}>
         {isDone && came.some(({ isNew }) => isNew) && (
           <QuietButton onClick={() => { takeBack(job).catch(setFailure); }}>{t('bringIn.takeBack')}</QuietButton>

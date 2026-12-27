@@ -22,6 +22,7 @@ import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { isAcceptingOutcome, type HumanAnswer } from '@/utils/shared/humanStep';
 import { continueHumanTask, type HumanTaskContinuation } from './continueHumanTask';
 import { getHumanTaskEntry, syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/humanTasks/answerHumanTask');
 
@@ -95,7 +96,7 @@ function appliedRepeat(state: SharedState, conversationId: string, input: HumanT
 
 function guard(state: SharedState, input: HumanTaskAnswerInput): HumanTaskAnswerResult | undefined {
   if (isPersonaOwnedConversationState(state) && !input.fromThisComputer) return notLocal();
-  if (state.personaArchived) return { kind: 'refused', status: 409, error: 'An anonymized Persona archive is read-only.' };
+  if (state.personaArchived) return { kind: 'refused', status: 409, ...refusal('agent-deleted-chat', 'An anonymized Persona archive is read-only.') };
   if (isAnsweredByPersona(state) && !state.personaAttribution) {
     return { kind: 'refused', status: 409, error: 'Persona conversation attribution is incomplete; refusing an unfenced answer.' };
   }

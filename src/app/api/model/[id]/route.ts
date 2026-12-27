@@ -12,6 +12,7 @@ import { answersNewChats } from '@/shared/types/model/newChats';
 import { isRecord } from '@/shared/utils/records';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { deletedHeaders } from '@/shared/types/trash';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/model/[id]/route');
 
@@ -30,7 +31,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
 
     const result = await modelAdapter.getModel(id);
     if (!result.success || !result.model) {
-      return new Response(JSON.stringify({ error: result.error || 'Model not found' }), {
+      return new Response(JSON.stringify(refusalOf(result, 'Model not found')), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -83,7 +84,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     const result = await modelAdapter.updateModel(model);
     if (!result.success) {
       const status = result.error === 'Model not found' ? 404 : 400;
-      return new Response(JSON.stringify({ error: result.error }), {
+      return new Response(JSON.stringify(refusalOf(result)), {
         status,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -154,7 +155,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
     const result = await saveChanges(id, changes);
     if (!result.success) {
       const status = result.error === 'Model not found' ? 404 : 400;
-      return Response.json({ error: result.error }, { status });
+      return Response.json(refusalOf(result), { status });
     }
     if (moves) await followTop(id, answeredBefore);
     for (const other of others) {
@@ -185,7 +186,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     const result = await modelAdapter.deleteModel(id);
     if (!result.success || !result.deleted) {
       const status = result.error === 'Model not found' ? 404 : 400;
-      return new Response(JSON.stringify({ error: result.error }), {
+      return new Response(JSON.stringify(refusalOf(result)), {
         status,
         headers: { 'Content-Type': 'application/json' },
       });

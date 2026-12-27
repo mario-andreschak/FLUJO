@@ -8,6 +8,7 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/resources/route');
 
@@ -90,7 +91,7 @@ async function POST_handler(
     if (error.code === 'ENOENT') return null;
     throw error;
   });
-  if (!stored) return NextResponse.json({ error: 'This file is not here any more.' }, { status: 404 });
+  if (!stored) return NextResponse.json(refusal('file-gone', 'This file is not here any more.'), { status: 404 });
   if ('skipped' in stored) return NextResponse.json({ error: 'The file could not be kept.' }, { status: 500 });
   return NextResponse.json({ uri: stored.uri });
 }

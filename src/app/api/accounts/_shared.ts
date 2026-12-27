@@ -4,6 +4,7 @@ import { AccountInputError } from '@/backend/services/accounts/admin';
 import { PasswordHashBusyError } from '@/backend/services/accounts/passwords';
 import { AccountsConflictError, AccountsDamagedError } from '@/backend/services/accounts/store';
 import { accountsDamagedResponse, denialResponse } from '@/backend/services/accounts/requestAccess';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/accounts');
 
@@ -42,16 +43,16 @@ export function adminRequired(): Response {
 }
 
 export function multiUserOff(): Response {
-  return json({ error: 'Multi-user mode is off.', code: 'MULTI_USER_OFF' }, 409);
+  return json(refusal('MULTI_USER_OFF', 'Multi-user mode is off.'), 409);
 }
 
 /** Plain answers for the errors the accounts services throw. */
 export function accountErrorResponse(error: unknown): Response {
-  if (error instanceof AccountInputError) return json({ error: error.message, code: error.code }, error.status);
-  if (error instanceof AccountsConflictError) return json({ error: error.message, code: 'ACCOUNTS_CHANGED' }, 409);
+  if (error instanceof AccountInputError) return json(refusalOf(error), error.status);
+  if (error instanceof AccountsConflictError) return json(refusal('ACCOUNTS_CHANGED', error.message), 409);
   if (error instanceof AccountsDamagedError) return accountsDamagedResponse();
   if (error instanceof PasswordHashBusyError) {
-    return json({ error: error.message, code: 'SIGN_IN_BUSY' }, 503, { 'Retry-After': String(error.retryAfterSeconds) });
+    return json(refusal('SIGN_IN_BUSY', error.message), 503, { 'Retry-After': String(error.retryAfterSeconds) });
   }
   log.error('Accounts request failed', error);
   return json({ error: 'The accounts change could not be saved. Try again.' }, 500);

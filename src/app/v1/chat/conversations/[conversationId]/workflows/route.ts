@@ -5,6 +5,7 @@ import { getWorkflowCommand } from '@/backend/services/ultracode/workflowCommand
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 type Params = { params: Promise<{ conversationId: string }> };
 
@@ -41,7 +42,7 @@ async function POST_handler(request: NextRequest, context: Params) {
     script: command.script,
     args: typeof body?.args === 'string' ? body.args : body?.args ?? '',
   });
-  if (!started.ok) return NextResponse.json({ error: started.error }, { status: 409 });
+  if (!started.ok) return NextResponse.json(refusalOf(started), { status: 409 });
   return NextResponse.json({ run: started.run }, { status: 201 });
 }
 

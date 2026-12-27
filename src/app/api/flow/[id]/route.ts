@@ -18,6 +18,7 @@ import { setFlowLabels } from '@/backend/services/flow/flowLabels';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { failed, json } from '../_helpers';
 import { readJsonBody, readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/flow/[id]/route');
 
@@ -101,7 +102,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
         const raced = newer && await checkBaseRevision(request, editor, 'flow', id, newer);
         if (raced) return raced;
       }
-      return json({ error: result.error || 'Failed to update flow' }, 400);
+      return json(refusalOf(result, 'Failed to update flow'), 400);
     }
     await recordChange(editor, { kind: 'flow', itemId: id, action: 'saved', before: existing, after: flow });
 
@@ -130,7 +131,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
     }
     const outcome = await setFlowLabels(id, change, await currentSharedEditor());
     if (outcome.status === 'not-found') return json({ error: `Flow "${id}" not found` }, 404);
-    if (outcome.status === 'failed') return json({ error: outcome.error }, 400);
+    if (outcome.status === 'failed') return json(refusalOf(outcome), 400);
     return json(outcome.flow, 200);
   } catch (error) {
     log.error('Error handling PATCH request', error);
@@ -174,7 +175,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
       case 'in-use':
         return json(flowInUseBody(outcome.usage, outcome.changed), 409);
       case 'refused':
-        return json({ error: outcome.error, code: 'FLOW_DELETE_REFUSED' }, 409);
+        return json(refusalOf(outcome), 409);
       case 'deleted':
         return plan
           ? json({ deleted: true, summary: outcome.summary }, 200, deletedHeaders(outcome.deleted))

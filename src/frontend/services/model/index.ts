@@ -11,8 +11,8 @@ import {
   type AntigravitySignOut,
 } from '@/shared/types/model/antigravitySignInFlow';
 import { createLogger } from '@/utils/logger';
-import { request } from '@/frontend/utils/request';
 import { lazyBrowserService } from '@/frontend/services/lazyBrowserService';
+import { answerOf, reasonOf, request, RequestError } from '@/frontend/utils/request';
 
 const log = createLogger('frontend/services/model');
 
@@ -26,18 +26,6 @@ export interface ModelResult {
   refused?: boolean;
   /** It is not there any more. */
   isGone?: boolean;
-}
-
-/** A failed request, with the answer the server gave. */
-class ModelRequestError extends Error {
-  readonly status: number;
-  readonly data: unknown;
-  constructor(message: string, status: number, data: unknown) {
-    super(message);
-    this.name = 'ModelRequestError';
-    this.status = status;
-    this.data = data;
-  }
 }
 
 interface ModelsResult {
@@ -90,19 +78,8 @@ export class ModelService {
       }
       
       if (!response.ok) {
-        // For error responses, ensure we extract the error message properly
-        let errorMessage: string;
-        
-        if (typeof data === 'object' && data !== null) {
-          // Try to extract error message from common error response formats
-          errorMessage = data.error || data.message || data.errorMessage || 
-            JSON.stringify(data);
-        } else {
-          errorMessage = data || `HTTP error! status: ${response.status}`;
-        }
-        
-        const failure = new ModelRequestError(errorMessage, response.status, data);
-        const details = { url, method: options?.method || 'GET', status: response.status, error: errorMessage, data };
+        const failure = new RequestError(data, response.status);
+        const details = { url, method: options?.method || 'GET', status: response.status, error: failure.words, data };
         // FLUJO's own reason about the Antigravity sign-in (not signed in, outdated agy) is an answer the screen shows, not a fault.
         if (antigravityProblemReply(failure)) log.info('Request answered with an Antigravity reason', details);
         else log.error('Request failed', details);
@@ -125,7 +102,7 @@ export class ModelService {
           method: options?.method || 'GET',
           error 
         });
-        throw new Error('Unable to connect to the server. Please check your internet connection.');
+        throw error;
       }
       
       // If it's already an Error object with a message, rethrow it
@@ -222,7 +199,7 @@ export class ModelService {
       });
 
       // Return a user-friendly error message
-      const errorMessage = error instanceof Error ? error.message : 'Failed to add model';
+      const errorMessage = reasonOf(error);
       
       return {
         success: false,
@@ -276,7 +253,7 @@ export class ModelService {
       });
 
       // Return a user-friendly error message
-      const errorMessage = error instanceof Error ? error.message : 'Failed to update model';
+      const errorMessage = reasonOf(error);
       
       // If it's a duplicate name error, use the backend's detailed message
       if (errorMessage.includes('display name') && errorMessage.includes('already exists')) {
@@ -306,8 +283,8 @@ export class ModelService {
       this.notifyCatalogChanged();
       return { success: true, model };
     } catch (error) {
-      const status = error instanceof ModelRequestError ? error.status : undefined;
-      return { success: false, error: error instanceof Error ? error.message : undefined, refused: status === 400, isGone: status === 404 };
+      const status = error instanceof RequestError ? error.status : undefined;
+      return { success: false, error: reasonOf(error), refused: status === 400, isGone: status === 404 };
     }
   }
 
@@ -316,14 +293,13 @@ export class ModelService {
     try {
       const response = await fetch(`/api/model/${encodeURIComponent(id)}`, { method: 'DELETE' });
       if (!response.ok) {
-        const body = await response.json().catch(() => null) as { error?: string } | null;
-        return { success: false, error: body?.error || `Failed to delete model (${response.status})` };
+        await answerOf(response);
       }
       this.notifyCatalogChanged();
       return { success: true, deleted: readDeletedHeader(response.headers) };
     } catch (error) {
       log.warn('Failed to delete model', { modelId: id, error });
-      return { success: false, error: 'Failed to delete model' };
+      return { success: false, error: reasonOf(error) };
     }
   }
 

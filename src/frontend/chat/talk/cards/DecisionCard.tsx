@@ -44,15 +44,12 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
   const { answerMatter } = useChatActions();
   const cutOff = useChatStore(cutOffCalls);
   const [isForAll, setIsForAll] = useState(false);
-  const answerer = useChatStore(state => {
-    const chosen = state.chats.get(matter.helper ?? matter.chat)?.setup?.answerer;
-    return chosen?.kind === 'ai' ? chosen : undefined;
-  });
+  const answerer = useChatStore(state => state.chats.get(matter.helper ?? matter.chat)?.setup?.answerer);
   const { button, choice } = useOtherAi({
     chatId: matter.helper ?? matter.chat, onChanged: () => answer({ action: 'retry' }),
   });
   const {
-    error, recovery, ai = answerer, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
+    error, recovery, ai = answerer?.kind === 'ai' ? answerer : undefined, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
   } = (matter.options ?? {}) as MatterOptions['decision'];
   const ended = endedWords({ lastError: error, recovery, source: matter.source }, { t, locale });
   const isForOthers = error?.code === HOST_ACCESS_REQUIRED;
@@ -75,7 +72,11 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
     : isMeeting ? { label: t('chat.meeting.open'), href: chatAddress(matter.chat) }
       : canSignIn || ended?.isInAi ? { label: t('chat.card.openAi'), href: ai ? `/models?edit=${encodeURIComponent(ai.id)}${canSignIn ? '&repair=key' : ''}` : '/models' }
         : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
-          : undefined;
+          : ended?.isInAgent ? {
+            label: t('chat.setup.openAgent'),
+            href: answerer?.kind === 'agent' ? magicLinkPath({ kind: 'flow-editor', id: answerer.id, ...(error?.nodeId && { extra: { step: error.nodeId } }) }) : '/flows',
+          }
+            : undefined;
   const [first, ...others] = onPutAway ? without(matter.actions, 'put-away') : matter.actions;
   const isOneOfMany = startedAt !== undefined && isHere && cutOff.length > 1;
   const decide = (action: string) => {
@@ -105,7 +106,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
           ))}
           {itsMachine && !isMachineFirst && <ShowMachine away={itsMachine} />}
           {onPutAway && <QuietButton onClick={onPutAway}>{t('chat.card.putAway')}</QuietButton>}
-          {error && !isForOthers && !lacksApp && isHere && offers('retry') && button}
+          {error && !isForOthers && !lacksApp && !ended?.isInAgent && isHere && offers('retry') && button}
         </>
       )}
     >

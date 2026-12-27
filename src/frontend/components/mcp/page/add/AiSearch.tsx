@@ -15,6 +15,7 @@ import { supportsMcpModelRiskAssessment } from '@/shared/mcpModelRiskAssessment'
 import type { McpAssistantResearchResult } from '@/shared/types/mcp/assistant';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { offerFromAi, type AppOffer } from './offers';
+import { reasonOf } from '@/frontend/utils/request';
 
 const loadModels = async () => (await modelService.loadModels()).filter(supportsMcpModelRiskAssessment);
 
@@ -43,7 +44,7 @@ export default function AiSearch({ wish: wished, onOffer }: { wish: string; onOf
       }, signal);
       if (!signal.aborted) setResult(answer);
     } catch (error) {
-      if (!signal.aborted) setFailed(error instanceof Error ? error.message : String(error));
+      if (!signal.aborted) setFailed(reasonOf(error));
     }
     setDoing(undefined);
   };

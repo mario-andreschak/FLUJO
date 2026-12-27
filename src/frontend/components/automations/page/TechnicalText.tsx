@@ -8,7 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 export default function TechnicalText({ children }: { children: string }) {
   const { t } = useI18n();
   return (
-    <Fold title={t('chat.page.errorDetails')}>
+    <Fold title={t('ui.details')}>
       <Box component="pre" sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', color: 'text.secondary' }}>{children}</Box>
     </Fold>
   );

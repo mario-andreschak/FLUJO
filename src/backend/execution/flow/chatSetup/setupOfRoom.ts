@@ -57,7 +57,7 @@ async function changePlan(conversationId: string, plan: MeetingPlan): Promise<vo
 
 /** Whoever comes into a meeting or leaves it does so from the next round on, also while it goes on. */
 export async function changeSetupOfRoom(conversationId: string, room: SharedState, now: ChatSetup, wanted: ChatSetup): Promise<SharedState> {
-  if (!wanted.meeting) throw new ChatSetupError('Several take part in this chat. Begin a new chat to talk with only one of them.', 400);
+  if (!wanted.meeting) throw new ChatSetupError('Several take part in this chat. Begin a new chat to talk with only one of them.', 400, 'chat-has-several');
   if (!isSameFolder(now.folder, wanted.folder)) {
     await withFolderOfChat(conversationId, wanted.folder ? await placeInFolder(wanted.folder.path) : null, async () => undefined);
   }

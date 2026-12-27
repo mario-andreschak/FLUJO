@@ -111,7 +111,7 @@ describe('useServerTools', () => {
     const { result } = renderHook(() => useServerTools('records'));
 
     await waitFor(() => {
-      expect(result.current.error).toBe('Failed to load tools: connection closed');
+      expect(result.current.error).toBe('connection closed');
     });
 
     expect(result.current.isLoading).toBe(false);

@@ -9,6 +9,7 @@ import type { DeletableKind, Deletion, ThingToDelete } from '@/shared/types/dele
 import type { DeletedAnswer } from '@/shared/types/trash';
 import { DeleteQuestion, needsQuestion } from './DeleteQuestion';
 import { useDeletedNotices } from './useDeletedNotices';
+import { reasonOf, reasonOfAll } from '@/frontend/utils/request';
 
 type Named = Pick<ThingToDelete, 'id' | 'name'>;
 
@@ -18,7 +19,6 @@ interface Shown extends Pick<Deletion, 'id' | 'deleted' | 'done' | 'isDone' | 'u
   still?: ReactNode;
 }
 
-const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 interface Page<Item> {
   idOf: (item: Item) => string;
@@ -72,7 +72,7 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
   const end = async (itemIds: readonly string[], reasons: readonly string[]) => {
     await reload();
     stay(itemIds);
-    if (reasons.length) setFailed({ text: failedText, reason: [...new Set(reasons)].join('\n') });
+    if (reasons.length) setFailed({ text: failedText, reason: reasonOfAll(reasons) });
   };
 
   /** Deletes on the server, or goes on watching what a page before this one began. */
@@ -85,7 +85,7 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
         last = now ?? last;
         if (now && !now.isDone) change(id, { deleted: now.deleted, done: now.done });
       }
-      reasons.push(...last?.kept.map(({ reason }) => reason) ?? []);
+      reasons.push(...last?.kept.map(({ reason }) => reasonOf(reason)) ?? []);
     } catch (error) {
       reasons.push(reasonOf(error));
     }
@@ -141,7 +141,7 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
       else for await (const now of deletionsService.undo(id)) {
         if (!now) continue;
         change(id, { deleted: now.deleted, undo: now.undo });
-        if (now.undo?.isDone) reasons.push(...now.undo.failed);
+        if (now.undo?.isDone) reasons.push(...now.undo.failed.map(reasonOf));
       }
     } catch (error) {
       isRefused = true;
@@ -151,7 +151,7 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
     onBack?.(itemIds);
     if (isRefused) change(id, { undo: undefined, isDone: true });
     else dismiss(id);
-    if (reasons.length) setFailed({ text: t('trash.restoreFailed'), reason: [...new Set(reasons)].join('\n') });
+    if (reasons.length) setFailed({ text: t('trash.restoreFailed'), reason: reasonOfAll(reasons) });
     return reasons.length === 0;
   };
 

@@ -1,5 +1,6 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import { forgetPermissionsOf } from '@/backend/services/approvals/permissions';
+import type { ProblemCode } from '@/shared/problemCodes';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
@@ -27,7 +28,7 @@ export interface ConversationDeletion {
   /** The chats that are gone. */
   deleted: Set<string>;
   /** Why a chat that was asked for is still there. */
-  kept: Map<string, { reason: string; error?: unknown }>;
+  kept: Map<string, { reason: string; code?: ProblemCode; error?: unknown }>;
 }
 
 /**
@@ -119,7 +120,7 @@ async function deleteNow(
     const isOfPersona = Boolean(chats.get(id)?.personaOwned) || isPersonaOwnedConversationState(state);
     if (isOfPersona && !asked.has(id)) continue;
     if (isOfPersona && personaChats === 'never') {
-      result.kept.set(id, { reason: 'This chat belongs to an agent with memory. Delete it on the computer FLUJO runs on.' });
+      result.kept.set(id, { reason: 'This chat belongs to an agent with memory. Delete it on the computer FLUJO runs on.', code: 'THIS_COMPUTER_ONLY' });
     } else if (state || chats.get(id)) family.push(id);
     else {
       markConversationDeleted(id);

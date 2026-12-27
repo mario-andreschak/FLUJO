@@ -97,7 +97,7 @@ describe('teams on another machine', () => {
     const refused = (detail: string) => jest.mocked(fleetJson).mockRejectedValueOnce(FleetError.of('PEER_REFUSED', 'The other machine refused the request.', { detail }));
     refused('400: Send JSON with "action": pause, resume, stop or add-task {name, text}.');
     await expect(changeTeamOn(MACHINE, TEAM, { action: 'change-task', taskId: 'part-1', takenBack: true })).rejects.toMatchObject({
-      problem: { code: 'VERSION_MISMATCH', message: 'GPU Box runs an older FLUJO that cannot make this change to a team yet.', action: 'Update FLUJO on GPU Box.' },
+      problem: { code: 'VERSION_MISMATCH', message: 'GPU Box runs an older FLUJO that cannot make this change to a team yet.', action: 'Update FLUJO on GPU Box.', refusal: { code: 'older-flujo-teams', values: { name: 'GPU Box' } } },
     });
     refused('409: The task was not changed: it is done.');
     await expect(changeTeamOn(MACHINE, TEAM, { action: 'change-task', taskId: 'part-1', takenBack: true })).rejects.toMatchObject({ problem: { code: 'PEER_REFUSED' } });

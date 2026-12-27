@@ -20,7 +20,7 @@ export const chatListMessageRows = {
   'chat.list.readingOlder': ['still reading older chats', 'aún se leen chats antiguos', 'ältere Chats werden noch gelesen', 'lecture des anciens chats en cours', 'lettura delle chat più vecchie in corso', 'ainda lendo chats antigos', '仍在读取较早的聊天'],
   'chat.list.notAllRead': ['The words may also be in a chat that could not be read to its end: {chats}', 'Las palabras también pueden estar en un chat que no se pudo leer hasta el final: {chats}', 'Die Wörter können auch in einem Chat stehen, der sich nicht ganz lesen ließ: {chats}', 'Les mots peuvent aussi se trouver dans un chat qui n’a pas pu être lu jusqu’au bout : {chats}', 'Le parole possono trovarsi anche in una chat che non si è potuta leggere fino in fondo: {chats}', 'As palavras também podem estar em um chat que não pôde ser lido até o fim: {chats}', '这些词也可能出现在未能完整读取的聊天中：{chats}'],
 
-  'chat.list.showOpened': ['Show the open chat', 'Mostrar el chat abierto', 'Offenen Chat zeigen', 'Afficher la discussion ouverte', 'Mostra la chat aperta', 'Mostrar o chat aberto', '显示打开的聊天'],
+  'chat.list.showOpened': ['Show the open chat', 'Mostrar el chat abierto', 'Offenen Chat zeigen', 'Afficher le chat ouvert', 'Mostra la chat aperta', 'Mostrar o chat aberto', '显示打开的聊天'],
   'chat.list.group.needsYou': ['Needs you', 'Te necesita', 'Braucht dich', 'A besoin de vous', 'Ha bisogno di te', 'Precisa de você', '需要你'],
   'chat.list.group.working': ['Working', 'Trabajando', 'Arbeitet', 'En cours', 'Al lavoro', 'Trabalhando', '工作中'],
   'chat.list.group.workingAndPaused': ['Working and paused', 'Trabajando y en pausa', 'Arbeitet und pausiert', 'En cours et en pause', 'Al lavoro e in pausa', 'Trabalhando e em pausa', '工作中和已暂停'],

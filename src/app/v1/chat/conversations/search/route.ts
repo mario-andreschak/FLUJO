@@ -4,6 +4,7 @@ import { ChatListQueryError } from '@/backend/execution/flow/conversationList';
 import { chatSearchOfUrl, searchChats } from '@/backend/execution/flow/conversationSearch';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusalOf } from '@/shared/refusal';
 
 async function GET_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true, toRead: true });
@@ -14,7 +15,7 @@ async function GET_handler(request: NextRequest) {
   try {
     return NextResponse.json(await searchChats(chatSearchOfUrl(request.nextUrl.searchParams), personas, request.signal));
   } catch (error) {
-    if (error instanceof ChatListQueryError) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error instanceof ChatListQueryError) return NextResponse.json(refusalOf(error), { status: 400 });
     throw error;
   }
 }

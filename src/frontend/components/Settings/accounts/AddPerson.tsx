@@ -25,7 +25,7 @@ export default function AddPerson({ teams, takenNames, onAdded }: { teams: TeamN
 
   const submit = async (event: FormEvent<HTMLElement>) => {
     event.preventDefault();
-    if (!name.trim()) return setNotice({ severity: 'error', text: t('people.refused.signInName'), field: 'signInName' });
+    if (!name.trim()) return setNotice({ severity: 'error', text: t('problem.SIGN_IN_NAME_UNUSABLE'), field: 'signInName' });
     if (password.length < PASSWORD_MIN_LENGTH) {
       return setNotice({ severity: 'error', text: t('settings.users.passwordTooShort', { min: PASSWORD_MIN_LENGTH }), field: 'password' });
     }

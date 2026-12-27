@@ -1,4 +1,4 @@
-import { hasTwoLines, secondLineOf, signOf, timeOf } from '@/frontend/chat/list/rowFacts';
+import { hasTwoLines, sayAsked, secondLineOf, signOf, timeOf } from '@/frontend/chat/list/rowFacts';
 import { startOfDay } from '@/frontend/chat/store/timeWords';
 import { groupNameOf } from '@/frontend/chat/list/groupName';
 import { formatDate, formatNumber } from '@/frontend/i18n';
@@ -87,10 +87,17 @@ describe('what a row says', () => {
     expect(signOf(chat(more))).toBe(sign);
   });
 
+  it('calls only a question a question where it stands without its row', () => {
+    const words = i18n('en');
+    const lastError = { message: 'Subflow node has no flow selected.', code: 'step-without-agent' };
+    expect(sayAsked({ status: 'error', source: 'chat', waitingFor: 'decision', waitingText: 'x', lastError }, words)).toMatch(/^A step of this agent should call a helper/);
+    expect(sayAsked({ status: 'running', source: 'chat', waitingFor: 'decision', waitingText: 'x' }, words)).toBe('Asks: This was cut off while it ran. Did it happen?');
+  });
+
   it('says why a chat could not finish in a few words, and as a whole sentence to whoever wants it', () => {
     expect(sayWhole({ status: 'error', recovery: { classification: 'interrupted' } as never })).toBe('Could not finish: FLUJO was closed while this chat worked');
     expect(sayWhole({ status: 'error', source: 'meeting', recovery: { classification: 'interrupted' } as never, lastError: { message: 'x', code: 'rests' } })).toBe('Could not finish: The meeting rests until you let it go on');
-    expect(sayWhole({ status: 'error', source: 'meeting', recovery: { classification: 'interrupted' } as never, lastError: { message: 'The plan has no goal.' } })).toBe('Could not finish: The plan has no goal.');
+    expect(sayWhole({ status: 'error', source: 'meeting', recovery: { classification: 'interrupted' } as never, lastError: { message: 'The plan has no goal.' } })).toBe('Could not finish: The meeting could not go on');
     expect(sayWhole({ status: 'error', lastError: { message: 'E_RAW' } })).toBe('Could not finish: E_RAW');
     expect(sayWhole({ status: 'error' })).toBe('Could not finish');
     expect(say({ status: 'error', lastError: { message: 'x', httpStatus: 402, provider: 'openrouter' } }, nothing, 'de')).toBe('Kein Guthaben mehr bei OpenRouter');

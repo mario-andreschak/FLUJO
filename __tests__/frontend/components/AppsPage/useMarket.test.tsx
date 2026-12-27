@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useMarket } from '@/frontend/components/mcp/page/add/useMarket';
+import { reasonParts } from '@/frontend/utils/request';
 
 const page = (names: string[], nextCursor?: string) => ({ servers: names.map(name => ({ server: { name } })), metadata: { nextCursor } });
 const answers = (...given: [status: number, body: object][]) => {
@@ -28,7 +29,7 @@ it('keeps what it found when the next page does not come, and forgets the failur
   const { result } = search('m');
   await waitFor(() => expect(namesOf(result)).toEqual(['mail']));
   act(() => result.current.more!());
-  await waitFor(() => expect(result.current.failed).toBe('Not now'));
+  await waitFor(() => expect(reasonParts(result.current.failed ?? '').details).toBe('Not now'));
   expect(namesOf(result)).toEqual(['mail']);
   expect(result.current.more).toBeUndefined();
   act(() => result.current.tryAgain());
@@ -39,7 +40,7 @@ it('keeps what it found when the next page does not come, and forgets the failur
 it('says why the market did not answer and asks again', async () => {
   answers([500, { error: 'Not now' }], [200, page(['mail'])]);
   const { result } = search('m');
-  await waitFor(() => expect(result.current.failed).toBe('Not now'));
+  await waitFor(() => expect(reasonParts(result.current.failed ?? '').details).toBe('Not now'));
   act(() => result.current.tryAgain());
   await waitFor(() => expect(namesOf(result)).toEqual(['mail']));
 });

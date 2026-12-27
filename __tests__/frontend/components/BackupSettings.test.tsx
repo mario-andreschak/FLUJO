@@ -71,6 +71,7 @@ it('says what is not in a backup and why', async () => {
 it.each([
   [{ state: 'disk-full', missingBytes: 3 * GB }, 'The disk is full. It goes on by itself as soon as 3 GB more are free.'],
   [{ state: 'waiting' }, 'Starts when the one before it is finished.'],
+  [{ state: 'failed', selections: [] }, 'This backup cannot be used any more. Make a new one above.'],
   [{ kind: 'restore', state: 'failed', error: 'newer' }, 'A newer FLUJO made this backup. Update FLUJO on this computer, then try again.'],
   [{ kind: 'restore', state: 'failed', error: 'invalid' }, 'This file is damaged or is not a FLUJO backup.'],
   [{ kind: 'restore', restore: { success: false, status: 'empty' } }, /There is nothing of that in this file/],

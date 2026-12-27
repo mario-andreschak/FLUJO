@@ -1,4 +1,6 @@
 import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
+import { isProblemCode } from '@/shared/problemCodes';
+import { refusalOf } from '@/shared/refusal';
 import { isDiskFull } from '@/utils/transientFileRetry';
 
 /** HTTP status each fleet error answers with on FLUJO's own routes. */
@@ -16,7 +18,7 @@ const STATUS: Record<FleetErrorCode, number> = {
   INVITE_USED: 409,
   CLOCK_SKEW: 401,
   DISK_FULL: 507,
-  LOCKED: 423,
+  LOCKED: 502,
   REPLAYED: 401,
   VERSION_MISMATCH: 409,
   SELF_LINK: 400,
@@ -82,6 +84,12 @@ export class FleetError extends Error {
   static of(code: FleetErrorCode, message: string, extra?: Partial<Omit<FleetProblem, 'code' | 'message' | 'at'>>): FleetError {
     return new FleetError(fleetProblem(code, message, extra));
   }
+}
+
+/** The exact reason in a failure, when the pages have a sentence for it. */
+export function sentenceOf(failure: unknown): Pick<FleetProblem, 'refusal'> {
+  const { code, values } = refusalOf(failure);
+  return isProblemCode(code) ? { refusal: { code, ...(values && { values }) } } : {};
 }
 
 /** A machine whose FLUJO waits for its password refuses everything until then. */

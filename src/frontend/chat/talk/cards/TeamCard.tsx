@@ -2,6 +2,7 @@
 
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
 import { canGoOn, isTeamLive, memberState, tasksDoneText, teamStatusText } from '@/frontend/components/Ultrateam/teamText';
+import { Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatActions, useChatWork } from '../../store/react';
 import type { TalkTarget } from '../types';
@@ -37,7 +38,7 @@ export function TeamCard({ id, chatId, teamId, onShow }: {
       <ul className={styles.list}>
         {team.members.map(({ name, state, lastError }) => (
           <li key={name} className={styles.row}>
-            <span dir="auto">{state === 'failed' && lastError ? `${name}: ${lastError}` : name}</span>
+            <div dir="auto">{state === 'failed' && lastError ? <Reason says={name} fold={t('chat.page.errorDetails')}>{lastError}</Reason> : name}</div>
             <span className={styles.side}>{t(`ultrateam.member.${memberState(team, { state })}`)}</span>
           </li>
         ))}

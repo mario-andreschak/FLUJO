@@ -10,7 +10,7 @@ The check runs in Docker with Linux containers. The panel says what this machine
 
 - **Docker is not installed** or **not running**: the source cannot be checked here. The app can be connected without the check.
 - **Docker is ready**: click **Prepare the check** once. FLUJO builds the checking program from the pinned `docker/skillspector.Dockerfile` it ships with and shows the progress. This takes a few minutes and goes on when you leave the page. If it fails, the panel shows what Docker said, and you can try again.
-- Afterwards the panel offers **Review repository**.
+- Afterwards the panel offers **Check the source text**.
 
 Docker gets only that one file. The image is called `flujo-skillspector:2.12.0`; every review verifies its labels and entry point and then runs its exact image ID.
 

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { FleetLinkRecord, FleetProblem, FleetReachCardAnswer, FleetRoute, FleetRpcRequest } from '@/shared/types/fleet';
+import { refusalOf } from '@/shared/refusal';
 import { createLogger } from '@/utils/logger';
 import { shortTurn } from '@/utils/shortTurn';
 import { noteOutgoingCall } from './activity';
 import { isEncryptedRoute } from './addressKinds';
 import { advertisedPower } from './advertised';
 import { AnswerLost, EARLY_HEADER, EarlyRefusal, openEarlyAnswer } from './earlyAnswer';
-import { FleetError, fleetProblem, lockedThere } from './errors';
+import { FleetError, fleetProblem, lockedThere, sentenceOf } from './errors';
 import { recordFleetEvent } from './events';
 import { isValidCard } from './identity';
 import {
@@ -175,7 +176,7 @@ export function noteLinkProblem(link: FleetLinkRecord, problem: FleetProblem, aw
  */
 type RelayRefusal = 'not-linked' | 'plain-line' | 'other';
 
-function refusalOf(problem: FleetProblem | undefined, target: string): RelayRefusal {
+function relayRefusalOf(problem: FleetProblem | undefined, target: string): RelayRefusal {
   if (problem?.notLinkedWith === target) return 'not-linked';
   if (problem?.needsEncryptedRoute) return 'plain-line';
   return 'other';
@@ -436,7 +437,7 @@ async function throughLineRelays(attempt: Attempt, relayed: string, state: Relay
     const answer = await downOpenLine(attempt, relay.machineId, relayed, `through ${linkName(relay)}'s open line`);
     if (answer instanceof Response) return { response: answer, route: 'relay', relayVia: relay.machineId };
     state.refused.add(relay.machineId);
-    noteRelayRefusal(attempt, relay, refusalOf(answer, target));
+    noteRelayRefusal(attempt, relay, relayRefusalOf(answer, target));
   }
   return null;
 }
@@ -461,7 +462,7 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
         notes.failures.push(`through ${linkName(relay)}: ${error.message}`);
         if (error.relayRefused) {
           state.refused.add(relay.machineId);
-          noteRelayRefusal(attempt, relay, refusalOf(error.problem, link.machineId));
+          noteRelayRefusal(attempt, relay, relayRefusalOf(error.problem, link.machineId));
         } else noteAddressFailed(relay.machineId, address, error.message);
         continue;
       }
@@ -469,7 +470,7 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
       if (code !== 'NOT_LINKED' && !(attempt.idempotent && code === 'PEER_UNREACHABLE')) throw error;
       notes.failures.push(`through ${linkName(relay)}: ${(error as FleetError).problem.message}`);
       state.refused.add(relay.machineId);
-      noteRelayRefusal(attempt, relay, refusalOf((error as FleetError).problem, link.machineId));
+      noteRelayRefusal(attempt, relay, relayRefusalOf((error as FleetError).problem, link.machineId));
     }
   }
   return null;
@@ -748,11 +749,10 @@ export async function fleetJson<T>(machineId: string, path: string, init: FleetF
     const problem = readable ? problemInBody(parsed) : null;
     if (problem) throw new FleetError(problem);
     if (response.status === 423) throw lockedThere();
-    const words = readable && parsed && typeof parsed === 'object' && typeof (parsed as { error?: unknown }).error === 'string'
-      ? (parsed as { error: string }).error
-      : text.replace(/\s+/g, ' ').slice(0, 500);
+    const words = refusalOf(readable ? parsed : null, '').error || text.replace(/\s+/g, ' ').slice(0, 500);
     throw FleetError.of('PEER_REFUSED', 'The other machine refused the request.', {
       detail: `${response.status}: ${words}`,
+      ...sentenceOf(parsed),
       ...(REFUSAL_ACTIONS[response.status] ? { action: REFUSAL_ACTIONS[response.status] } : {}),
     });
   }

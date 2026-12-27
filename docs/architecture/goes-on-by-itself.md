@@ -78,7 +78,7 @@ later, leaves that chat alone and goes on with the others.
 4. The helpers of a run are taken over with it. Each goes on where it stood, and what a
    helper has to ask stands in the chat that waits for it too, and what it has an answer to
    no longer does, also when FLUJO was killed between the two saves. A helper its chat knows
-   nothing of was lost with the last save of that chat. It ends as stopped, because the
+   nothing of was lost with the last save of that chat. It ends as stopped, also when it asked something, because the
    chat asks for a helper again.
 5. A Static step notes at which entry it stands (`staticHold`), so its calls follow the
    same rules. A call that was cut off counts there as one that did not work. The step goes on

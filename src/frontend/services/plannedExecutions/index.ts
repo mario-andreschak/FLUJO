@@ -1,4 +1,3 @@
-import { RequestError } from '@/frontend/utils/request';
 import type { MissingInChat } from '@/shared/types/gone';
 import {
   PeopleOfAutomation,
@@ -12,6 +11,7 @@ import {
 import type { AppProblem } from '@/shared/types/execution/errors';
 import type { Timetable } from '@/utils/shared/timetable';
 import { createLogger } from '@/utils/logger';
+import { answerOf, reasonOf, refusalIn, RequestError } from '@/frontend/utils/request';
 
 const log = createLogger('frontend/services/plannedExecutions');
 
@@ -109,10 +109,7 @@ class PlannedExecutionsService {
       const response = signal
         ? await fetch('/api/planned-executions', { signal })
         : await fetch('/api/planned-executions');
-      if (!response.ok) {
-        throw new RequestError(`HTTP ${response.status}`, response.status, (await response.json().catch(() => undefined))?.code);
-      }
-      const body = await response.json();
+      const body = await answerOf<PlannedExecutionListResponse>(response);
       if (options.throwOnError && (
         typeof body?.paused !== 'boolean' || !Array.isArray(body?.executions)
       )) {
@@ -141,14 +138,11 @@ class PlannedExecutionsService {
           body: JSON.stringify(input),
           signal,
         });
-        const body = await response.json();
-        if (!response.ok) {
-          return { success: false, exists: response.status === 409, error: body?.error || `HTTP ${response.status}` };
-        }
+        const body = await answerOf<Pick<SaveAnswer, 'execution' | 'status'>>(response);
         return { success: true, execution: body.execution, status: body.status };
       });
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
+      return { success: false, exists: error instanceof RequestError && error.status === 409, error: reasonOf(error) };
     }
   }
 
@@ -164,14 +158,11 @@ class PlannedExecutionsService {
           body: JSON.stringify(patch),
           signal,
         });
-        const body = await response.json();
-        if (!response.ok) {
-          return { success: false, error: body?.error || `HTTP ${response.status}` };
-        }
+        const body = await answerOf<Pick<SaveAnswer, 'execution' | 'status'>>(response);
         return { success: true, execution: body.execution, status: body.status };
       });
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
+      return { success: false, error: reasonOf(error) };
     }
   }
 
@@ -180,11 +171,10 @@ class PlannedExecutionsService {
     try {
       return await withRequestDeadline(async (signal) => {
         const response = await fetch(`/api/planned-executions/${id}/starts`, { method: 'DELETE', signal });
-        const body = await response.json();
-        return response.ok ? body : { error: body?.error || `HTTP ${response.status}` };
+        return await answerOf<{ cleared: number; undoId?: string }>(response);
       });
     } catch (error) {
-      return { error: error instanceof Error ? error.message : 'Request failed' };
+      return { error: reasonOf(error) };
     }
   }
 
@@ -197,14 +187,11 @@ class PlannedExecutionsService {
           body: JSON.stringify({ paused }),
           signal,
         });
-        if (!response.ok) {
-          const body = await response.json().catch(() => null);
-          return { success: false, error: body?.error || `HTTP ${response.status}` };
-        }
+        await answerOf(response);
         return { success: true };
       });
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
+      return { success: false, error: reasonOf(error) };
     }
   }
 
@@ -223,16 +210,11 @@ class PlannedExecutionsService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ wait: false, interruptedRunId }),
       });
-      const body = await response.json().catch(() => null);
-      if (!response.ok) {
-        return {
-          success: false,
-          error: body?.error || `HTTP ${response.status}`,
-        };
-      }
+      if (!response.ok) return { success: false, error: await refusalIn(response) };
+      const body = await response.json();
       return { success: true, runId: body.runId, queuedAt: body.queuedAt };
     } catch (error) {
-      return { success: false, lostContact: true, error: error instanceof Error ? error.message : 'Request failed' };
+      return { success: false, lostContact: true, error: reasonOf(error) };
     }
   }
 
@@ -240,10 +222,7 @@ class PlannedExecutionsService {
   async loadRuns(id: string, before?: number): Promise<{ runs: ShownRun[]; older: number | null } | null> {
     try {
       const response = await fetch(`/api/planned-executions/${id}/runs${before === undefined ? '' : `?before=${before}`}`);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const body = await response.json();
+      const body = await answerOf<{ runs?: RunRecord[]; older?: number }>(response);
       return { runs: Array.isArray(body?.runs) ? body.runs : [], older: typeof body?.older === 'number' ? body.older : null };
     } catch (error) {
       log.warn(`Failed to load runs for ${id}`, error);
@@ -255,9 +234,7 @@ class PlannedExecutionsService {
   async loadRunsBetween(from: number, to: number, each: number): Promise<RunsOfAutomation[] | null> {
     try {
       const query = new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(to).toISOString(), each: String(each) });
-      const response = await fetch(`/api/planned-executions/runs?${query}`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return ((await response.json()) as { automations: RunsOfAutomation[] }).automations;
+      return (await answerOf<{ automations: RunsOfAutomation[] }>(await fetch(`/api/planned-executions/runs?${query}`))).automations;
     } catch (error) {
       log.warn('Failed to load the runs of a day', error);
       return null;
@@ -275,10 +252,7 @@ class PlannedExecutionsService {
           body: JSON.stringify({ cron, timezone, everyWeeks }),
           signal,
         });
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-        const body = await response.json();
+        const body = await answerOf<SchedulePreviewResult>(response);
         if (
           typeof body?.valid !== 'boolean' || !Array.isArray(body?.nextRuns) ||
           !body.nextRuns.every((run: unknown) => typeof run === 'string' && Number.isFinite(Date.parse(run))) ||
@@ -292,7 +266,7 @@ class PlannedExecutionsService {
       return {
         valid: false,
         unavailable: true,
-        error: error instanceof Error ? error.message : 'Preview failed',
+        error: reasonOf(error),
         nextRuns: [],
       };
     }

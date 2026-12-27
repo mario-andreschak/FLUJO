@@ -20,7 +20,9 @@ import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import type { SupportedLocale } from '@/frontend/i18n/locales';
-import { ButtonRow, MainButton, QuietButton, Raw, Sheet } from '@/frontend/components/ui';
+import { antigravityRunSays } from '../antigravityProblemText';
+import { ButtonRow, MainButton, QuietButton, Raw, Reason, Sheet } from '@/frontend/components/ui';
+import { toldReason } from '@/frontend/utils/request';
 import type { TestOutcome } from '../page/modelState';
 
 export interface ModelTestDialogProps {
@@ -35,6 +37,8 @@ export interface ModelTestDialogProps {
   onRetry: () => void;
 }
 
+const saysWhy = (error: NonNullable<ModelTestAttempt['error']>, t: Translator) => toldReason(error) ?? antigravityRunSays(error, t);
+
 /** Why the first check that got no answer failed; `own` when FLUJO says it in the person's language. */
 function firstFailure(
   attempts: Array<ModelTestAttempt | undefined>, t: Translator, locale: SupportedLocale,
@@ -42,6 +46,8 @@ function firstFailure(
   const error = attempts.find(attempt => attempt && !attempt.ok && !attempt.skipped)?.error;
   const words = fleetErrorWords(error?.fleet, t, locale);
   if (words) return { reason: [words.message, words.said].filter(Boolean).join(' '), own: true };
+  const told = error && saysWhy(error, t);
+  if (told) return { reason: told, own: true };
   const reason = error?.message?.trim();
   return reason ? { reason } : undefined;
 }
@@ -65,15 +71,15 @@ const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAtt
     </Box>
 
     {attempt.skipped ? (
-      <Typography variant="body2" color="text.secondary" sx={{ pl: 3 }}>{attempt.content}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ pl: 3 }}>{(attempt.error && saysWhy(attempt.error, t)) ?? attempt.content}</Typography>
     ) : attempt.ok ? (
       <Typography variant="body2" color="text.secondary" sx={{ pl: 3 }}>
         {t('models.test.response', { response: attempt.content ? `"${attempt.content}"` : t('models.test.empty') })}
       </Typography>
     ) : (
       <Box sx={{ pl: 3 }}>
-        <Typography variant="body2" color="error.main">
-          {attempt.error?.message}
+        <Typography component="div" variant="body2" color="error.main">
+          <Raw text={attempt.error?.message ?? ''} />
         </Typography>
         {(attempt.error?.code || attempt.error?.type) && (
           <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
@@ -175,7 +181,7 @@ const ModelTestDialog = ({
           </Typography>
         </Box>
       ) : error ? (
-        <Alert severity="error">{error}</Alert>
+        <Alert severity="error"><Reason says={t('models.test.failed')}>{error}</Reason></Alert>
       ) : result ? (
         <>
           <Outcome result={result} />

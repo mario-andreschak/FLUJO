@@ -49,6 +49,7 @@ test('where FLUJO can install Ollama one click is enough, and when that fails it
   await open({ ollamaReachable: false }, { installOllama });
   fireEvent.click(await button('Install Ollama'));
   expect(await screen.findByRole('link', { name: 'Get Ollama' })).toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Details' }));
   expect(screen.getByRole('alert')).toHaveTextContent('WinGet was not found.');
 });
 

@@ -27,7 +27,7 @@ const resultOf = ({ ok, status, body }: Pick<ApiResult, 'ok' | 'status' | 'body'
   ok,
   status,
   body,
-  error: typeof body.error === 'string' && body.error ? body.error : null,
+  error: ok ? null : new RequestError(body, status).message,
   code: typeof body.code === 'string' ? body.code : null,
 });
 
@@ -95,7 +95,7 @@ function teamsListFrom(value: Record<string, unknown>): TeamsList | null {
   return { teams: value.teams.filter(isTeamRow), people: value.people.filter(isTeamCandidate) };
 }
 
-const refusalOf = ({ error, status, code }: ApiResult) => new RequestError(error ?? `HTTP ${status}`, status, code ?? undefined);
+const refusalOf = ({ body, status }: ApiResult) => new RequestError(body, status);
 
 /** The page that has just opened knows who is signed in for a moment. */
 const JUST_OPENED_MS = 2_000;

@@ -1,13 +1,14 @@
 import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
+import { antigravitySays } from '@/frontend/components/models/antigravityProblemText';
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { sayRest } from '@/frontend/utils/meetingWords';
-import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
+import { isProblemCode, type ProblemCode } from '@/shared/problemCodes';
 import type { ConversationListItem, Matter, MissingThing } from '@/shared/types/chatPage';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import { lineOf } from '@/shared/utils/lineOf';
 
-/** A row, or what else ended with its `source`: a meeting says its own reason. */
+/** A row, or what else ended with its `source`: a meeting goes on in the meeting. */
 type Ended = ConversationListItem | Pick<ConversationListItem, 'lastError' | 'recovery'> & Pick<Matter, 'source'>;
 export type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status' | 'missing'> & Ended;
 
@@ -42,7 +43,7 @@ const hasNoCredit = ({ httpStatus, code = '', providerType = '', message }: NonN
 
 /** A service also answers 404 when the AI is there but cannot do what was asked, such as use tools, or the settings of the account there leave it out. */
 const isNoSuchAi = ({ httpStatus, code = '', message }: NonNullable<Ended['lastError']>): boolean =>
-  code === 'model_not_found' || code === 'flow_not_found' || (httpStatus === 404 && !/\bsupport|\bpolicy\b|\ballowed providers\b/i.test(message));
+  code === 'model_not_found' || (httpStatus === 404 && !/\bsupport|\bpolicy\b|\ballowed providers\b/i.test(message));
 
 const PLACE_IN_CODE = /^\s*at .+(?::\d+|\([^)]*)\)?$/;
 
@@ -55,6 +56,8 @@ function lastLineOf(message: string): string | undefined {
 
 /** What helps with these is no new try. */
 const HELPED_OTHERWISE = new Set(['authorization', 'context_limit']);
+/** Only a change of the agent helps with these. */
+const HELPED_IN_AGENT: ReadonlySet<ProblemCode> = new Set(['step-without-agent', 'step-leads-nowhere', 'agents-in-a-circle', 'human-step-incomplete', 'human_step_too_long']);
 
 interface EndedWords {
   /** Why the work of the chat ended. */
@@ -69,6 +72,8 @@ interface EndedWords {
   short: string;
   /** The settings of the AI are what helps. */
   isInAi?: true;
+  /** The agent has to be changed. */
+  isInAgent?: true;
 }
 
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "What happened". */
@@ -78,10 +83,15 @@ export function endedWords({ lastError, recovery, source }: Ended, { t, locale }
   if (machine) return words(machine.message, machine.said, machine.message, false);
   const rest = sayRest(lastError?.code, t);
   if (rest) return words(rest);
-  if (source === 'meeting' && lastError) return words(lastError.message, t('chat.meeting.openHelp'), undefined, false);
+  if (source === 'meeting' && lastError) return words(t('chat.card.error.meeting'), t('chat.meeting.openHelp'), t('chat.list.notDone'), false);
   if (recovery?.classification === 'interrupted') return words(t('chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
   if (!lastError) return undefined;
-  if (lastError.code === HOST_ACCESS_REQUIRED) return words(t('people.app.host'));
+  if (isProblemCode(lastError.code)) {
+    const said = words(t(`problem.${lastError.code}`), undefined, t('chat.list.notDone'));
+    return HELPED_IN_AGENT.has(lastError.code) ? { ...said, isHelpToTryAgain: false, isInAgent: true } : said;
+  }
+  const antigravity = antigravitySays(lastError, t);
+  if (antigravity) return words(antigravity);
   if (lastError.app) return words(t(`automations.reason.${lastError.app.kind}`, { app: lastError.app.app }), t('chat.card.errorHelp.app-silent'));
   if (hasNoCredit(lastError)) {
     const service = lastError.provider && serviceNameOf(lastError.provider);

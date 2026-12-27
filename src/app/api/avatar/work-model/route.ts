@@ -3,6 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { modelService } from '@/backend/services/model';
 import { chooseAvatarWorkModel } from '@/backend/services/avatar/workModel';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusal } from '@/shared/refusal';
 
 export const runtime = 'nodejs';
 
@@ -14,14 +15,14 @@ async function POST_handler(request: Request) {
     return Response.json({ error: 'Choose a saved model.' }, { status: 400 });
   }
   const model = await modelService.getModel(body.modelId);
-  if (!model) return Response.json({ error: 'Model no longer exists.' }, { status: 404 });
-  if (model.supportsTools === false) return Response.json({ error: 'Choose a model that supports tools.' }, { status: 400 });
+  if (!model) return Response.json(refusal('ai-gone', 'Model no longer exists.'), { status: 404 });
+  if (model.supportsTools === false) return Response.json(refusal('ai-without-tools', 'Choose a model that supports tools.'), { status: 400 });
   const test = await modelService.testModel({ modelId: model.id });
   if (test.ok && test.tool?.ok) {
     // Re-read: a concurrent edit must never inherit a different configuration's test.
     const current = await modelService.getModel(model.id);
     if (JSON.stringify(current) !== JSON.stringify(model)) {
-      return Response.json({ error: 'The connection changed during verification. Test it again.' }, { status: 409 });
+      return Response.json(refusal('ai-connection-changed', 'The connection changed during verification. Test it again.'), { status: 409 });
     }
     await chooseAvatarWorkModel(model);
     return Response.json({ ready: true, test });

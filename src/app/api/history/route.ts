@@ -9,6 +9,7 @@ import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { RestoreError, restoreHistoryEntry } from '@/backend/services/sharedItems/restore';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { parseHistoryCursor } from '@/utils/storage/packedPages';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/history/route');
 
@@ -52,7 +53,7 @@ async function GET_handler(request: NextRequest): Promise<Response> {
     const entryId = url.searchParams.get('entry');
     if (entryId) {
       const entry = await getHistoryEntry(item.kind, item.id, entryId);
-      if (!entry) return json({ error: 'That version is no longer in the history.' }, 404);
+      if (!entry) return json(refusal('HISTORY_ENTRY_NOT_FOUND', 'That version is no longer in the history.'), 404);
       return json({ enabled: true, entry });
     }
     const before = parseHistoryCursor(url.searchParams.get('before'));
@@ -68,7 +69,7 @@ async function GET_handler(request: NextRequest): Promise<Response> {
 async function POST_handler(request: NextRequest): Promise<Response> {
   const editor = await currentSharedEditor();
   if (!editor) {
-    return json({ error: 'Change history is part of sign-in for several people, which is off.', code: 'MULTI_USER_OFF' }, 409);
+    return json(refusal('MULTI_USER_OFF', 'Change history is part of sign-in for several people, which is off.'), 409);
   }
   const _lock = await assertUnlocked();
   if (_lock) return _lock;
@@ -95,7 +96,7 @@ async function POST_handler(request: NextRequest): Promise<Response> {
     const { item: stored, entry, keyNeeded } = restored;
     return json({ restored: true, item: stored, entry: entry ? summarize(entry) : null, keyNeeded });
   } catch (error) {
-    if (error instanceof RestoreError) return json({ error: error.message, code: error.code }, error.status);
+    if (error instanceof RestoreError) return json(refusalOf(error), error.status);
     log.error('Restoring an older version failed', error);
     return json({ error: 'Could not restore that version. Try again.' }, 500);
   }

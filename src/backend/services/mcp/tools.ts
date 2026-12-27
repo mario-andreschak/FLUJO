@@ -63,6 +63,7 @@ import {
   ExecutionExtensionError,
   type ExecutionExtensionContext,
 } from '@/backend/execution/extensions';
+import { appGone } from './appRefusals';
 
 const log = createLogger("backend/services/mcp/tools");
 
@@ -165,7 +166,7 @@ export async function callTool(
     log.warn(`Server ${serverName} not found`);
     return {
       success: false,
-      error: `Server ${serverName} not found`,
+      ...appGone(serverName),
       errorType: 'server-gone',
       statusCode: 404,
     };

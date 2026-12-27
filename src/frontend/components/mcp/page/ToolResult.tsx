@@ -5,10 +5,11 @@ import { Alert, Box, Stack } from '@mui/material';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
-import { Fold, Picture } from '@/frontend/components/ui';
+import { Fold, Picture, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import type { StreamingToolResult } from '@/frontend/services/mcp/streamingToolCall';
+import { RequestError } from '@/frontend/utils/request';
 import type { MCPToolResponse } from '@/shared/types/mcp';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
 import PlainText from './PlainText';
@@ -49,8 +50,7 @@ export default function ToolResult({ serverName, tool, answer }: { serverName: s
   if (!success) {
     return (
       <Alert severity="error">
-        {t('apps.tool.failed')}
-        {error && <PlainText>{error}</PlainText>}
+        <Reason says={t('apps.tool.failed')}>{new RequestError(answer, answer.statusCode ?? 500).message}</Reason>
       </Alert>
     );
   }

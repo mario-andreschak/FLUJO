@@ -78,8 +78,8 @@ async function positionsOf(chat: string): Promise<Positions> {
   return { list: touchConversationsInIndex([]), chat: currentSequence(chat) };
 }
 
-const noSuchChat = () => new ChatRequestError(404, 'There is no such chat.');
-const chatIsDeleted = () => new ChatRequestError(410, 'This chat was deleted.');
+const noSuchChat = () => new ChatRequestError(404, 'There is no such chat.', 'chat-gone');
+const chatIsDeleted = () => new ChatRequestError(410, 'This chat was deleted.', 'chat-gone');
 
 async function livingChat(chat: string): Promise<SharedState | undefined> {
   if (isConversationDeleted(chat)) throw chatIsDeleted();
@@ -164,8 +164,8 @@ export async function writeToAgent(
   deliverSoon(chat);
 }
 
-const noSuchMessage = () => new ChatRequestError(404, 'There is no such message.');
-const agentHasIt = () => new ChatRequestError(409, 'The agent has this message.');
+const noSuchMessage = () => new ChatRequestError(404, 'There is no such message.', 'message-gone');
+const agentHasIt = () => new ChatRequestError(409, 'The agent has this message.', 'message-already-read');
 
 export interface MessagePatch { text?: string; when?: 'now' | 'after' }
 

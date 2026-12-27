@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import FindPackages from '@/frontend/components/Agents/create/FindPackages';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { RegistryPackageSearchResult, RegistryPackageSummary } from '@/shared/types/package/registry';
+import { showDetails } from '../../helpers/showDetails';
 
 const search = jest.fn<Promise<RegistryPackageSearchResult>, [{ q?: string; page?: number }]>();
 const status = jest.fn<Promise<{ signedIn: boolean; publisherHandle?: string }>, []>();
@@ -63,7 +64,8 @@ it('goes on while a person scrolls, and waits after an error until they ask agai
 
   isOffline = true;
   await act(async () => scrollToTheEnd());
-  expect(await screen.findByText('The directory does not answer.')).toBeTruthy();
+  await showDetails();
+  expect(screen.getByText('The directory does not answer.')).toBeTruthy();
   const asked = search.mock.calls.length;
   await act(async () => scrollToTheEnd());
   expect(search).toHaveBeenCalledTimes(asked);

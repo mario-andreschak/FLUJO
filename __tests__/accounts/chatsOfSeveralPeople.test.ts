@@ -124,6 +124,6 @@ it('says where the chat of an old link lies to whoever may go there, and nothing
   await say(anna, 'diary', 'Dear diary', 'anna-ws', true);
   expect(await open(anna, 'diary')).toMatchObject({ status: 404, body: { workspace: 'anna-ws' } });
   const forBen = await open(ben, 'diary');
-  expect(forBen).toEqual({ status: 404, body: { error: 'There is no such chat.' } });
+  expect(forBen).toEqual({ status: 404, body: { code: 'chat-gone', error: 'There is no such chat.' } });
   expect(await open(ben, 'never-there')).toEqual(forBen);
 });

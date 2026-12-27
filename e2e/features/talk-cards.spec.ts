@@ -121,7 +121,7 @@ test('a workflow that was not allowed is one line and leaves no gap', async ({ p
   await expect(talk(page).getByRole('button', { name: /^You did not allow:/ })).toHaveCount(2);
   await expect(talk(page).locator('[role=listitem]:empty')).toHaveCount(0);
   const line = (text: string) => talk(page).getByRole('listitem').filter({ hasText: text });
-  const above = await placeOf(line('Workflow: Check all prices'));
+  const above = await placeOf(line('Job: Check all prices'));
   const below = await placeOf(line('You did not allow: rm -rf old-prices'));
   expect(below.y - above.y - above.height).toBe(0);
 });

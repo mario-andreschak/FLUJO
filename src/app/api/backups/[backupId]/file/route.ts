@@ -7,6 +7,7 @@ import { contentDisposition } from '@/shared/contentDisposition';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { resumableResponse, resumeAt } from '@/utils/http/fileRange';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusal } from '@/shared/refusal';
 
 type Params = { params: Promise<{ backupId: string }> };
 
@@ -18,7 +19,7 @@ async function GET_handler(request: NextRequest, { params }: Params) {
   const refusedForAgents = await isBackupOfAgents(backupId) && agentsBackupRefused(request);
   if (refusedForAgents) return refusedForAgents;
   const file = await openBackupFile(backupId);
-  if (!file) return NextResponse.json({ error: 'This backup is not there any more.' }, { status: 404 });
+  if (!file) return NextResponse.json(refusal('backup-gone', 'This backup is not there any more.'), { status: 404 });
   const start = resumeAt(request, file);
   return resumableResponse(file.from(start), { ...file, start }, {
     'Content-Type': 'application/zip',

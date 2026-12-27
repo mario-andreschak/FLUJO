@@ -981,6 +981,8 @@ tester.run('ui-text-from-catalogs', rules['ui-text-from-catalogs'], {
     ui('const view = <TextField placeholder="https://example.com/mcp" />;'),
     ui('const view = <TextField placeholder="npm start" />;'),
     ui('const view = <Button type="submit" variant="outlined">{kind === "all" ? t("a") : t("b")}</Button>;'),
+    ui("const row = { label: t('row.name'), message: 'The file is gone' };"),
+    ui("setProblem('chat.page.notReached'); search('Find this text');"),
   ],
   invalid: [
     uiBad('const view = <p>Loading page</p>;', 'fromCatalog'),
@@ -989,7 +991,54 @@ tester.run('ui-text-from-catalogs', rules['ui-text-from-catalogs'], {
     uiBad('const view = <button aria-label="Close" />;', 'fromCatalog'),
     uiBad("const view = <button title={open ? 'Close' : 'Open'} />;", 'fromCatalog'),
     uiBad('const view = <TextField placeholder="Search your chats" />;', 'fromCatalog'),
+    uiBad('const view = <TextField helperText="Optional" />;', 'fromCatalog'),
+    uiBad("const choices = [{ value: 'a', label: 'Every folder' }];", 'fromCatalog'),
+    uiBad("setNotice(ok ? 'All is saved' : t('row.failed'));", 'fromCatalog'),
+    uiBad("toast.show('All is saved');", 'fromCatalog'),
   ],
+});
+
+tester.run('reason-through-helper', rules['reason-through-helper'], {
+  valid: [
+    ui('const view = <Reason>{error.message}</Reason>;'),
+    ui('const view = <Reason says={failed.text}>{failed.reason}</Reason>;'),
+    ui('const view = <p>{item.message}{failed && t("row.failed")}</p>;'),
+    ui('const view = <div>{value.failed && <Reason says={t("row.failed")}>{value.failed}</Reason>}</div>;'),
+    ui('const save = async () => { const answer = await service.save(); setRefused(answer.error); };'),
+    ui('setError(reasonOf(error)); setMessage(ticket.message);'),
+    ui('log.warn("no answer", error.message);'),
+    ui("throw new ToldError(t('row.gone')); throw new Error('row is gone');"),
+  ],
+  invalid: [
+    uiBad('const view = <p>{error.message}</p>;', 'raw'),
+    uiBad('const view = <p>{run?.failure?.message}</p>;', 'raw'),
+    uiBad("setError(cause instanceof Error ? cause.message : t('row.failed'));", 'raw'),
+    uiBad('setProblem(String(err));', 'raw'),
+    uiBad('const view = <Alert>{deletion.failed.text} {deletion.failed.reason}</Alert>;', 'raw'),
+    uiBad("throw new Error(answer.error ?? t('row.gone'));", 'told'),
+    uiBad('const view = <PlainText>{value.failed}</PlainText>;', 'raw'),
+    uiBad("const view = <p>{t('row.failed')} {skills.failed}</p>;", 'raw'),
+    uiBad('const view = <p>{result.error}</p>;', 'raw'),
+    uiBad('const view = <p>{problem.detail}</p>;', 'raw'),
+    uiBad("throw new Error(tRef.current('row.gone'));", 'told'),
+    uiBad('setProblem(`${title}: ${loadError.message}`);', 'raw'),
+  ],
+});
+
+tester.run('refusal-answered-whole', rules['refusal-answered-whole'], {
+  valid: [
+    'json(refusalOf(result), 400);',
+    'json({ success: false, ...refusalOf(result) }, 400);',
+    "json({ error: 'The name is missing.' }, 400);",
+    "json({ error: refused.error, code: 'gone' }, 409);",
+    'try { work(); } catch (error) { json({ error }, 500); }',
+    'log({ error: result.error });',
+  ],
+  invalid: [
+    'const { success, error } = await restart(name); json({ success, error });',
+    'NextResponse.json({ error: result.error }, { status: 400 });',
+    'NextResponse.json({ error: problem.reason }, { status: 409 });',
+  ].map((code) => ({ code, errors: [{ messageId: 'partial' }] })),
 });
 
 tester.run('person-returns-through-helper', rules['person-returns-through-helper'], {

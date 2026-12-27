@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
-import { automationMapService, isAutomationMapLocalOnlyError } from '@/frontend/services/automationMap';
+import { automationMapService } from '@/frontend/services/automationMap';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
+import { RequestError } from '@/frontend/utils/request';
 
 const APART_MS = 10_000;
 const GIVE_UP_MS = 60_000;
@@ -23,7 +24,7 @@ export function useAutomationMap() {
       setProblem(undefined);
       return true;
     }, error => {
-      if (isCurrent()) setProblem(isAutomationMapLocalOnlyError(error) ? 'localOnly' : 'failed');
+      if (isCurrent()) setProblem(error instanceof RequestError && error.status === 403 ? 'localOnly' : 'failed');
       return false;
     }).finally(() => { if (isCurrent()) reading.current = undefined; });
   }, []);

@@ -67,9 +67,9 @@ test.each(['codex', 'claude'] as const)('saving the first %s subscription reveal
   });
   render(<AllowanceProvider><AllowanceBar modelIds={['first']} /></AllowanceProvider>);
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-  expect(screen.queryByRole('button', { name: /Subscription allowance/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /What is left of your plans/ })).not.toBeInTheDocument();
   await act(async () => { expect((await getModelService().addModel(model)).success).toBe(true); });
-  await screen.findByRole('button', { name: /Subscription allowance/ });
+  await screen.findByRole('button', { name: /What is left of your plans/ });
   if (provider === 'codex') expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30');
   else expect(screen.getByText('Claude does not say what is left')).toBeInTheDocument();
   expect(fetchMock.mock.calls.filter(call => call[0].startsWith('/api/model/allowance')).map(call => call[1].method)).toEqual(['GET', 'GET']);
@@ -139,7 +139,7 @@ test('local inference and API billing never acquire subscription meters', async 
   ])));
   render(<AllowanceProvider><AllowanceBar modelIds={['api-claude']} /><AllowanceBar modelIds={['local']} /><AllowanceBar modelIds={['gateway']} /></AllowanceProvider>);
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-  expect(screen.queryByRole('button', { name: /Subscription allowance/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /What is left of your plans/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
@@ -192,7 +192,7 @@ test('an old reading keeps its number and says how old it is, also while a new c
   await act(async () => finishCheck({ ok: false }));
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30');
   expect(screen.getByText('Checked 2 hours ago')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /Subscription allowance$/ }));
+  fireEvent.click(screen.getByRole('button', { name: /What is left of your plans$/ }));
   expect(screen.getAllByText('30% left')).toHaveLength(2);
 });
 
@@ -221,11 +221,11 @@ test('accounts without any known limit never invent a number', async () => {
   fetchMock.mockResolvedValue(respond(snapshot([row('one', { provider: 'claude', reason: 'usage-permission', retryAt: permissionRecheck(), source: null, status: 'unknown', windows: [] }), row('two', { windows: [{ id: 'unknown', label: 'Unknown window', remainingPercent: null, resetAt: null }] })])));
   render(<AllowanceProvider><AllowanceBar modelIds={['missing', 'one', 'two']} /></AllowanceProvider>);
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-  await screen.findByText('No reading yet');
+  await screen.findByText('Not known yet');
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  fireEvent.click(screen.getAllByRole('button', { name: /Subscription allowance/ })[0]);
-  expect(screen.getByText(/Your Claude setup-token can run models/)).toBeInTheDocument();
-  expect(screen.getByText(/missing · Connection not found/)).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole('button', { name: /What is left of your plans/ })[0]);
+  expect(screen.getByText(/With this token Claude can work/)).toBeInTheDocument();
+  expect(screen.getByText(/missing · This AI is not here any more/)).toBeInTheDocument();
 });
 
 test('one workspace GET serves model, agent, Persona and provider bars; expansion does not fetch', async () => {
@@ -233,7 +233,7 @@ test('one workspace GET serves model, agent, Persona and provider bars; expansio
   render(<AllowanceProvider><AllowanceBar modelIds={['one', 'two']} /><AllowanceBar entity={{ kind: 'flows', id: 'agent' }} /><AllowanceBar entity={{ kind: 'personas', id: 'persona' }} /><AllowanceBar modelIds={['two']} /></AllowanceProvider>);
   await waitFor(() => expect(screen.getAllByRole('progressbar')).toHaveLength(4));
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getAllByRole('button', { name: /Subscription allowance/ })[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: /What is left of your plans/ })[0]);
   expect(screen.getByText('Weekly', { exact: true })).toBeInTheDocument();
   expect(screen.getByText('Weekly', { exact: true }).closest('.MuiStack-root')).toHaveTextContent('30% left');
   expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -271,7 +271,7 @@ test('opening the allowance on a row is a keyboard-focusable action of its own a
   const select = jest.fn();
   render(<AllowanceProvider><div onKeyDown={select} onClick={select}><AllowanceBar modelIds={['one']} /></div></AllowanceProvider>);
   await screen.findByRole('progressbar');
-  const expand = screen.getByRole('button', { name: /Subscription allowance/ });
+  const expand = screen.getByRole('button', { name: /What is left of your plans/ });
   await act(async () => { expand.focus(); await Promise.resolve(); });
   expect(expand).toHaveFocus();
   await act(async () => {
@@ -308,7 +308,7 @@ test('renders an offline expanded policy fixture with shared, unknown and stale 
   </main></AllowanceProvider>);
   expect(await screen.findAllByRole('progressbar')).toHaveLength(2);
   // One account opens at a time and lists only its own models (#1510).
-  const [codex, claude] = screen.getAllByRole('button', { name: /Subscription allowance/ });
+  const [codex, claude] = screen.getAllByRole('button', { name: /What is left of your plans/ });
   fireEvent.click(codex);
   expect(codex).toHaveAttribute('aria-expanded', 'true');
   expect(claude).toHaveAttribute('aria-expanded', 'false');
@@ -316,7 +316,7 @@ test('renders an offline expanded policy fixture with shared, unknown and stale 
   expect(screen.getByText(/Codex fallback/)).toBeInTheDocument();
   expect(screen.queryByText(/Claude fallback/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Stale account fallback/)).not.toBeInTheDocument();
-  expect(screen.getByText(/Each account has its own allowance/)).toBeInTheDocument();
+  expect(screen.getByText(/Every account has its own/)).toBeInTheDocument();
   await waitFor(() => expect(screen.getByText(/Codex primary/).closest('.MuiCollapse-root')).toHaveClass('MuiCollapse-entered'));
   fireEvent.click(claude);
   expect(codex).toHaveAttribute('aria-expanded', 'false');
@@ -344,7 +344,7 @@ test('an Antigravity login is named, says FLUJO cannot read it, and never asks f
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
   expect(screen.queryByRole('link', { name: 'View Claude usage' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /Subscription allowance/ }));
+  fireEvent.click(screen.getByRole('button', { name: /What is left of your plans/ }));
   expect(screen.getByText(/does not tell other apps how much of your plan is left/)).toBeInTheDocument();
   expect(screen.queryByText('API billing')).not.toBeInTheDocument();
   await act(async () => { await Promise.resolve(); });

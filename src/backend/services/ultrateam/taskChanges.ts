@@ -4,7 +4,7 @@ import { createLogger } from '@/utils/logger';
 import { goalAcceptance, repeatsText, type UltrateamChangeMaker, type UltrateamTaskChange, type UltrateamView } from '@/shared/types/ultrateam';
 import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { getLink } from '@/backend/services/fleet/links';
-import { UltrateamActionError } from './teamErrors';
+import { boardRefused, UltrateamActionError } from './teamErrors';
 import { commandLine } from './teamGates';
 import { liveRecord, memberWhoTakesWork } from './teamMembers';
 import { withUltrateamBoard } from './teamRunner';
@@ -37,7 +37,7 @@ const changeKey = (taskId: string, revision: number) => `${taskId}/${revision}`;
 
 function words(value: unknown, what: string): string | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== 'string' || !value.trim()) throw new UltrateamActionError(`${what}, in words.`);
+  if (typeof value !== 'string' || !value.trim()) throw new UltrateamActionError(`${what}, in words.`, 400, 'team-says-something');
   return value;
 }
 
@@ -63,15 +63,15 @@ export async function changeUltrateamTask(teamId: string, input: TaskChangeInput
   if (input.takenBack !== undefined && typeof input.takenBack !== 'boolean') throw new UltrateamActionError('takenBack is true or false.');
   const assignee = input.name === undefined || input.name === null ? input.name : memberWhoTakesWork(record, input.name).name;
   if (taskId === ULTRATEAM_GOAL_TASK && (assignee !== undefined || input.takenBack !== undefined)) {
-    throw new UltrateamActionError('The whole job stays with the lead. You can change its text, or stop the team.', 409);
+    throw new UltrateamActionError('The whole job stays with the lead. You can change its text, or stop the team.', 409, 'team-job-stays');
   }
   return withUltrateamBoard(teamId, async (team) => {
     const board = team.supervisor();
     const { tasks }: { tasks: BoardTask[] } = await board.call('factory_workflow', { action: 'list' });
     const now = tasks.find((task) => task.taskId === taskId);
-    if (!now) throw new UltrateamActionError(`There is no task ${taskId} on the team's board.`, 404);
+    if (!now) throw new UltrateamActionError(`There is no task ${taskId} on the team's board.`, 404, 'team-task-gone');
     if (taskId === ULTRATEAM_GOAL_TASK && now.status === 'accepted') {
-      throw new UltrateamActionError('The whole job is done and accepted, and the answer is on its way to the chat. Start a new team for something different.', 409);
+      throw new UltrateamActionError('The whole job is done and accepted, and the answer is on its way to the chat. Start a new team for something different.', 409, 'team-job-done');
     }
     const problem = unlessSame(text, now.problem);
     let acceptance = unlessSame(doneWhen, now.acceptance);
@@ -80,7 +80,7 @@ export async function changeUltrateamTask(teamId: string, input: TaskChangeInput
     try {
       changed = await board.call('factory_change_task', { taskId, problem, acceptance, assignee, takenBack: input.takenBack });
     } catch (error) {
-      throw new UltrateamActionError(`The task was not changed: ${error instanceof Error ? error.message : String(error)}`, 409);
+      throw boardRefused('The task was not changed', error);
     }
     if (taskId === ULTRATEAM_GOAL_TASK) await keepUltrateamGoal(teamId, changed.problem);
     await keepChangeMaker(teamId, changed, by).catch((error) => log.warn('Who changed a task could not be noted; the change itself counts', { teamId, taskId, error }));

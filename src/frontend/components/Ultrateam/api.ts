@@ -1,11 +1,12 @@
-import type { FleetErrorCode, FleetMachineView, FleetOpenResult, FleetOverview, FleetProblem } from '@/shared/types/fleet';
+import type { FleetMachineView, FleetOpenResult, FleetOverview } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamEvent, UltrateamEventsPage, UltrateamModelChoice, UltrateamView, UltrateamViewTask } from '@/shared/types/ultrateam';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
+import { answerOf } from '@/frontend/utils/request';
 
 /**
  * The team view's calls (#1870). A team on this machine is read through `/api/ultrateam`; a team on a linked machine
- * (`place.machineId`) through this FLUJO's Fleet routes, which ask that machine (#1894). Every failure is thrown with
- * the server's own words.
+ * (`place.machineId`) through this FLUJO's Fleet routes, which ask that machine (#1894). Every failure is a
+ * `RequestError`.
  */
 
 /** A machine a member can run on, as the team view names it. */
@@ -17,27 +18,9 @@ export interface TeamPlace {
   machineId?: string;
 }
 
-/** A request the server answered with a problem; the message is the server's own words. */
-export class UltrateamRequestError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: FleetErrorCode) {
-    super(message);
-    this.name = 'UltrateamRequestError';
-  }
-}
-
 function withWorkspace(url: string, workspace?: string): string {
   if (!workspace) return url;
   return `${url}${url.includes('?') ? '&' : '?'}workspace=${encodeURIComponent(workspace)}`;
-}
-
-async function answer<T>(response: Response): Promise<T> {
-  if (response.ok) return await response.json() as T;
-  const body = await response.json().catch(() => null) as { error?: string; problem?: Partial<FleetProblem> } | null;
-  const problem = body?.problem;
-  const message = problem?.message
-    ? [problem.message, problem.detail ? `(${problem.detail})` : '', problem.action ?? ''].filter(Boolean).join(' ')
-    : body?.error ?? `HTTP ${response.status}`;
-  throw new UltrateamRequestError(message, response.status, problem?.code);
 }
 
 /** The team's own address: on this machine, or this FLUJO's Fleet route for a team on a linked machine. */
@@ -61,21 +44,21 @@ export interface TeamRead {
 
 export async function readTeam(teamId: string, place: TeamPlace = {}): Promise<TeamRead> {
   const response = await fetch(teamUrl(teamId, place), { cache: 'no-store' });
-  return answer<TeamRead>(response);
+  return answerOf<TeamRead>(response);
 }
 
 /** One task with what was changed about it since it was given out, newest first, and with what was handed in for it: `file` whole, or all of it as far as it is short. */
 export async function readTask(teamId: string, taskId: string, place: TeamPlace, file?: string): Promise<UltrateamViewTask | undefined> {
   const query = new URLSearchParams({ changesOf: taskId, ...(file === undefined ? {} : { file }) });
   const response = await fetch(teamUrl(teamId, place, '', query), { cache: 'no-store' });
-  const { team } = await answer<TeamRead>(response);
+  const { team } = await answerOf<TeamRead>(response);
   return [...team.tasks, ...(team.takenBack ?? [])].find((task) => task.taskId === taskId);
 }
 
 export async function readChatTeams(conversationId?: string, workspace?: string): Promise<UltrateamView[]> {
   const url = conversationId ? `/api/ultrateam?conversationId=${encodeURIComponent(conversationId)}` : '/api/ultrateam';
   const response = await fetch(withWorkspace(url, workspace), { cache: 'no-store' });
-  return (await answer<{ teams: UltrateamView[] }>(response)).teams;
+  return (await answerOf<{ teams: UltrateamView[] }>(response)).teams;
 }
 
 /** The team after the change; `task` is the task that `change-task` changed, or the new one it made from a finished one. */
@@ -83,14 +66,14 @@ export async function actOnTeam(teamId: string, action: UltrateamAction, place: 
   const response = await fetch(teamUrl(teamId, place), {
     method: 'PATCH', headers: place.machineId ? OWNER_ACTION_HEADERS : { 'Content-Type': 'application/json' }, body: JSON.stringify(action),
   });
-  return answer<{ team: UltrateamView; task?: string }>(response);
+  return answerOf<{ team: UltrateamView; task?: string }>(response);
 }
 
 export async function readEventsPage(teamId: string, after: string | null, limit: number, place: TeamPlace = {}): Promise<UltrateamEventsPage> {
   const query = new URLSearchParams({ limit: String(limit) });
   if (after) query.set('after', after);
   const response = await fetch(teamUrl(teamId, place, '/events', query), { cache: 'no-store' });
-  return answer<UltrateamEventsPage>(response);
+  return answerOf<UltrateamEventsPage>(response);
 }
 
 /** Where to read a machine's AIs: here (no machine), a linked machine, or a machine only the team's machine reaches. */
@@ -105,7 +88,7 @@ export async function readModelChoices(source: ModelSource = {}, workspace?: str
   if (source.machineId && source.through) query.set('through', source.through);
   const search = query.toString();
   const response = await fetch(withWorkspace(`/api/ultrateam/models${search ? `?${search}` : ''}`, workspace), { cache: 'no-store' });
-  return (await answer<{ models: UltrateamModelChoice[] }>(response)).models;
+  return (await answerOf<{ models: UltrateamModelChoice[] }>(response)).models;
 }
 
 /** The address of a page on another machine's FLUJO, with a one-time ticket (`POST /api/fleet/machines/[id]/open`). */
@@ -113,13 +96,13 @@ export async function openOnMachine(machineId: string, path: string): Promise<st
   const response = await fetch(`/api/fleet/machines/${encodeURIComponent(machineId)}/open`, {
     method: 'POST', headers: OWNER_ACTION_HEADERS, body: JSON.stringify({ path }),
   });
-  return (await answer<FleetOpenResult>(response)).url;
+  return (await answerOf<FleetOpenResult>(response)).url;
 }
 
 /** The linked machines a member can run on; an empty list where this FLUJO has no Fleet yet. */
 export async function readLinkedMachines(): Promise<{ thisMachineId?: string; machines: FleetMachineView[] }> {
   const response = await fetch('/api/fleet', { cache: 'no-store' });
   if (response.status === 404) return { machines: [] };
-  const overview = await answer<FleetOverview>(response);
+  const overview = await answerOf<FleetOverview>(response);
   return { thisMachineId: overview.thisMachine?.machineId, machines: (overview.machines ?? []).filter((machine) => !machine.isThis) };
 }

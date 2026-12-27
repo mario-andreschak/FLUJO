@@ -19,7 +19,7 @@ const SET_UP_SIGN_IN = 'node bin/flujo.mjs users init <name>';
 
 const PROBLEMS: Readonly<Record<'unavailable' | 'accounts-damaged' | 'no-sign-in' | 'owner-file-unusable', { words: TranslationKey; command?: string }>> = {
   unavailable: { words: 'shell.bootstrap.noAnswer' },
-  'accounts-damaged': { words: 'signIn.owner.account.damaged' },
+  'accounts-damaged': { words: 'problem.ACCOUNTS_DAMAGED' },
   'no-sign-in': { words: 'people.start.noSignIn', command: SET_UP_SIGN_IN },
   'owner-file-unusable': { words: 'people.start.ownerFile', command: SET_UP_SIGN_IN },
 };

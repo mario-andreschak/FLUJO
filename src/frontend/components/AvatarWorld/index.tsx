@@ -19,7 +19,8 @@ import { useNativeRouterVoice, usePocketSpeech, voiceHeaders, type NativeVoiceTr
 import ResourcePreview from './ResourcePreview';
 import VoiceChoice from './VoiceChoice';
 import WorldLink from './WorldLink';
-import { MenuButton } from '@/frontend/components/ui';
+import { MenuButton, Reason } from '@/frontend/components/ui';
+import { reasonOf, reasonText } from '@/frontend/utils/request';
 import WorldScene from './WorldScene';
 import '@flujo-ai/avatar-sdk/styles.css';
 import styles from './world.module.css';
@@ -81,13 +82,13 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
         return value;
       })
       .catch(() => {
-        if (generation === snapshotRequest.current) setError(tRef.current('world.unavailable'));
+        if (generation === snapshotRequest.current) setError(reasonText(tRef.current('world.unavailable')));
         return undefined;
       });
   }, [tRef]);
   useUpToDate(['agents', 'automations', 'chats', 'connections', 'meetings', 'models', 'personas', 'servers'], async () => await reload() !== undefined, { apartMs: 5_000 });
   const pageContext = async (): Promise<AskFlujoPageContext> => await panel.context() ?? {
-    scopeId: `world:${getSelectedWorkspace()}`, pageType: 'generic', route: '/world', title: 'Flujo world',
+    scopeId: `world:${getSelectedWorkspace()}`, pageType: 'generic', route: '/world', title: t('world.world'),
     data: { locale, avatarStyle: avatar, activeIdentity: work.target, selectedPlace: place, world: await reload() ?? snapshot,
       destinations: Object.entries(PLACE_ROUTES).map(([id, href]) => ({ id, href })) },
     capabilities: { notes: ['The world is a passive projection of Flujo entities. It names only the things that stand near; counts says how many there are of each kind, and tools or the destinations show the others. Setup secrets are excluded. Open a real Flujo panel for precise edits.'] },
@@ -107,7 +108,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
       setVoiceMessages(current => [...current.slice(-39).filter(message => message.done), { id, role: 'user', text, done: true }, ...current.filter(message => !message.done)]);
       if (canWork) void work.send(text);
     },
-    onObserverError: () => setError(t('world.notHeard')),
+    onObserverError: () => setError(reasonText(t('world.notHeard'))),
     onInterrupted: () => setVoiceMessages(current => current.map(message => message.done ? message : { ...message, text: '', done: true })),
   });
   // Another voice transport starts without voice until it answers.
@@ -177,6 +178,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
   const lastReply = work.messages.filter(message => message.role === 'assistant').at(-1);
   const spoken = voice.connected && voiceMessages.at(-1)?.role === 'assistant' ? voiceMessages.at(-1)?.text : '';
   const caption = spoken || lastReply?.text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[#*`]/g, '').trim();
+  const problem = work.error || voice.error || pocket.error || error;
   return <div className={styles.world} data-avatar={avatar} data-phase={phase} data-evolved={ready} data-conversation={Boolean(work.messages.length)} data-exploring={exploring} data-details={details}>
     <WorldScene snapshot={snapshot} phase={phase} level={voice.audioLevel} exploring={exploring} />
     <div className={styles.grain} aria-hidden="true" />
@@ -196,7 +198,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
       <div className={styles.stylePicker} role="group" aria-label={t('world.style')}>{(['moss', 'orbit', 'spark'] as AvatarStyle[]).map(style => <button key={style} aria-pressed={avatar === style} onClick={() => { setAvatar(style); window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:style'), style); }} title={t(STYLE_LABELS[style])}>{style === 'moss' ? '··' : style === 'orbit' ? '◉' : '✧'}<span>{style[0].toUpperCase() + style.slice(1)}</span></button>)}</div>
       {voiceAvailable && !voice.connected && <button onClick={() => { setControls(false); void voice.connect(false); }} disabled={voice.connecting}>{t('world.voiceOutput')}</button>}
       {voiceChoice && <VoiceChoice choice={voiceChoice} onChosen={setVoiceChoice} onAdd={() => { setControls(false); panel.navigate('/models?add=1'); }} />}
-      {pocketAvailable&&<button aria-pressed={pocket.enabled} onClick={()=>{voice.disconnect();if(pocket.enabled)pocket.disable();else pocket.enable();setControls(false);}}>{t('world.localSpeech')}</button>}
+      {pocketAvailable&&voiceLocale!=='zh'&&<button aria-pressed={pocket.enabled} onClick={()=>{voice.disconnect();if(pocket.enabled)pocket.disable();else pocket.enable();setControls(false);}}>{t('world.localSpeech')}</button>}
       {work.conversation && <><button onClick={() => { setControls(false); panel.navigate(`/chat?conversation=${encodeURIComponent(work.conversation!.id)}`); }}>{t('world.inspect')} ↗</button><button onClick={() => { voice.disconnect(); pocket.disable(); offered.current.clear(); setVoiceMessages([]); work.newChat(); setControls(false); }} disabled={work.busy}>{t('world.newChat')}</button></>}
     </aside>}
     <div className={`${styles.mapLayer} ${exploring ? styles.mapVisible : ''}`} aria-hidden={details || setup || panel.open} inert={details || setup || panel.open}><Watershed snapshot={snapshot} selected={place} onSelect={selected => { setExploring(true); setPlace(selected); if (selected === 'models') setSetup(true); }} /></div>
@@ -214,14 +216,14 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
       {message.actions?.map(action => <div className={styles.proposal} key={action.id}><p>{action.label || action.evidence || action.type}</p><button onClick={async () => { const result = await panel.apply(message.scopeId || '', action); setActionResults(current => ({ ...current, [action.id]: result.message })); }}>{t('world.apply')}</button>{actionResults[action.id] && <small>{actionResults[action.id]}</small>}</div>)}
     </article>)}{voice.connected && voiceMessages.at(-1)?.role === 'assistant' && voiceMessages.at(-1)?.text && <article className={styles.message} aria-live="polite"><small>{avatar}</small><p>{voiceMessages.at(-1)?.text}</p></article>}</div>}
     <div className={styles.bottomBar}>
-      {(error || work.error || voice.error || pocket.error || snapshot?.unavailable.length) ? <p role="alert" className={styles.error}>{work.error || voice.error || pocket.error || error || t('world.unavailable')}<button onClick={() => { voice.clearError(); setError(null); void reload(); }}>↻</button></p> : null}
+      {(problem || snapshot?.unavailable.length) ? <div role="alert" className={styles.error}>{problem ? <Reason>{problem}</Reason> : t('world.unavailable')}<button onClick={() => { voice.clearError(); setError(null); void reload(); }}>↻</button></div> : null}
       {work.phase === 'waiting' && work.conversation && <button className={styles.attention} onClick={() => panel.navigate(`/chat?conversation=${encodeURIComponent(work.conversation!.id)}`)}>{t('world.phase.waiting')} ↗</button>}
       <form className={styles.composer} onSubmit={event => { event.preventDefault(); void send(); }}>
         <button type="button" aria-label={voice.hasMicrophone ? t('world.stopSpeech') : t('world.voice')} aria-pressed={voice.hasMicrophone} disabled={!voiceAvailable || voice.connecting} onClick={() => voice.hasMicrophone ? voice.disconnect() : void voice.connect(true)} title={voiceAvailable ? t('world.voice') : t('world.voiceOff')}>{voice.hasMicrophone ? '◌' : '◉'}</button>
         <textarea ref={input} aria-label={t('world.draft')} placeholder={t('world.draft')} value={draft} rows={1} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }} />
         <button type="submit" aria-label={t('world.send')} disabled={!draft.trim()}>↑</button>
       </form>
-      <div className={styles.workControls}><div>{voice.connected && voice.phase === 'speaking' && <button onClick={() => voice.interrupt()}>{t('world.stopSpeech')}</button>}{pocket.speaking&&<button onClick={pocket.stop}>{t('world.stopSpeech')}</button>}{work.busy && <button onClick={() => void work.stop().catch(err => setError(String(err)))}>{t('world.stop')}</button>}</div></div>
+      <div className={styles.workControls}><div>{voice.connected && voice.phase === 'speaking' && <button onClick={() => voice.interrupt()}>{t('world.stopSpeech')}</button>}{pocket.speaking&&<button onClick={pocket.stop}>{t('world.stopSpeech')}</button>}{work.busy && <button onClick={() => void work.stop().catch(err => setError(reasonOf(err)))}>{t('world.stop')}</button>}</div></div>
     </div>
     {place && place !== 'models' && exploring && <PlaceSheet place={place} isBusy={work.busy} onClose={() => setPlace(null)} onNavigate={panel.navigate} onResource={setResource} onAction={voice.disconnect}
       onTalk={(kind, { id, name }) => { if (work.newChat({ kind, id, name })) { voice.disconnect(); setVoiceMessages([]); offered.current.clear(); setPlace(null); setExploring(false); input.current?.focus(); } }} />}

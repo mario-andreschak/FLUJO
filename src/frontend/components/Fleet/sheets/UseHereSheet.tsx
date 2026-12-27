@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Alert, Box, Stack, Typography } from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
+import { Failed } from '@/frontend/chat/setup/Failed';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { ItemRow, LongList, QuietButton, Section, Sheet, StatusLabel, UndoToast } from '@/frontend/components/ui';
 import { connectionLine } from '@/frontend/components/models/page/modelFacts';
@@ -97,7 +98,7 @@ function Offers({ machine, page }: { machine: FleetMachineView; page: PageParts 
   return (
     <Stack spacing={2.5}>
       <UndoToast items={stopping.toasts} onDismiss={stopping.dismiss} />
-      {stopping.failed && <Alert severity="error" onClose={stopping.forgetFailure}>{stopping.failed.text} {stopping.failed.reason}</Alert>}
+      <Failed reason={stopping.failed?.reason} onClose={stopping.forgetFailure}>{stopping.failed?.text}</Failed>
       {read.problem ? <FleetProblemAlert problem={read.problem} onRetry={again} />
         : <Typography color="textSecondary">{t(isKnown && !hasNothing ? 'fleet.use.intro' : entry?.state === 'sleeping' ? 'fleet.use.asleep' : 'fleet.use.nothing', { name })}</Typography>}
       <Box aria-live="polite">{problem && <FleetProblemAlert problem={problem} />}</Box>

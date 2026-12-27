@@ -26,8 +26,8 @@ export interface AutomationNames {
 
 export interface Fix {
   label: string;
-  /** Another AI is chosen where the agent has its AI. */
-  otherAi?: true;
+  /** It is solved where the agent of the automation is set up. */
+  isAtAgent?: true;
   /** Where it is solved. Missing when it is solved in the automation itself. */
   href?: string;
 }
@@ -209,7 +209,7 @@ export function reasonOf(reason: AutomationReason, { t, tp, locale }: Pick<Words
       return {
         text: sayEnded(ended), help: ended.help, canTryAgain: ended.isHelpToTryAgain,
         fix: isSignIn ? { label: t('chat.card.openAi'), href: reason.modelId ? magicLinkPath({ kind: 'model', id: reason.modelId }) : '/models' }
-          : { label: t('chat.card.useOtherAi'), otherAi: true },
+          : { label: t(ended.isInAgent ? 'chat.setup.openAgent' : 'chat.card.useOtherAi'), isAtAgent: true },
       };
     }
     case 'ai-signed-out':
@@ -226,7 +226,7 @@ export function reasonOf(reason: AutomationReason, { t, tp, locale }: Pick<Words
     case 'app-silent':
     case 'app-signed-out': return appReason(reason.kind, reason.app, names.app(reason.app), t);
     case 'app-refused': return { text: t('automations.reason.app-refused', { app: names.app(reason.app) }), fix: change };
-    case 'host-only': return { text: t('people.app.host') };
+    case 'host-only': return { text: t('problem.HOST_ACCESS_REQUIRED') };
     case 'folder-gone': return { text: t('automations.reason.folder-gone', { folder: lastPart(reason.folder) ?? reason.folder }), fix: { label: t('automations.fix.folder') } };
     case 'stopped': return { text: t('automations.run.stopped.why') };
     case 'agent-gone': return { text: t('automations.reason.agent-gone'), fix: { label: t('automations.fix.agent') } };
