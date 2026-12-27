@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { isTooYoungToTell } from '@/utils/youngFile';
 
 /**
  * Reuses the result of an expensive file inspection (a dependency walk, a
@@ -10,7 +11,8 @@ import fs from 'node:fs';
  * request repeats only those metadata calls. Any difference, or any error while
  * repeating them, discards the result and runs the inspection again, so a later
  * request sees every change the inspection itself would see. Failed inspections
- * are never kept.
+ * are never kept, and neither is one that read a file which had only just
+ * changed: such a file can change again and keep its times.
  *
  * Requests for the same key while an inspection runs share it. A request that
  * joined a running inspection repeats the metadata calls once it settles,
@@ -27,7 +29,7 @@ type Identity = Pick<fs.BigIntStats, 'dev' | 'ino' | 'size' | 'mtimeNs' | 'ctime
 type Witness =
   | { readonly kind: 'identity'; readonly filename: string; readonly identity: Identity }
   | { readonly kind: 'lookup'; readonly filename: string; readonly answer: string | null; readonly lookup: (filename: string) => Promise<string> };
-interface Entry<T> { readonly value: T; readonly witnesses: readonly Witness[] }
+interface Entry<T> { readonly value: T; readonly witnesses: readonly Witness[]; readonly isYoung: boolean }
 interface Store<T> { readonly results: Map<string, Entry<T>>; readonly inspections: Map<string, Promise<Entry<T>>> }
 
 /** Metadata calls in flight at once while a stamp is repeated. */
@@ -54,7 +56,8 @@ async function holds(witness: Witness): Promise<boolean> {
   } catch { return false; }
 }
 
-async function unchanged(witnesses: readonly Witness[]): Promise<boolean> {
+async function unchanged({ witnesses, isYoung }: Entry<unknown>): Promise<boolean> {
+  if (isYoung) return false;
   for (let offset = 0; offset < witnesses.length; offset += STAMP_BATCH) {
     const results = await Promise.all(witnesses.slice(offset, offset + STAMP_BATCH).map(holds));
     if (results.includes(false)) return false;
@@ -101,6 +104,7 @@ export interface StampedInspections<T> {
 export function stampedInspections<T>(name: string): StampedInspections<T> {
   const store = processStore<T>(name);
   const begin = (key: string, inspect: (recorder: InspectionRecorder) => Promise<T>): Promise<Entry<T>> => {
+    const began = Date.now();
     const witnesses: Witness[] = [];
     const recorder: InspectionRecorder = {
       observed: (filename, stat) => {
@@ -111,7 +115,9 @@ export function stampedInspections<T>(name: string): StampedInspections<T> {
       looked: (filename, answer, lookup) => { witnesses.push({ kind: 'lookup', filename, answer, lookup }); },
     };
     const inspection = inspect(recorder).then(value => {
-      const entry: Entry<T> = Object.freeze({ value: structuredClone(value), witnesses: Object.freeze([...witnesses]) });
+      const until = Date.now();
+      const isYoung = witnesses.some(witness => witness.kind === 'identity' && isTooYoungToTell(witness.identity, began, until));
+      const entry: Entry<T> = Object.freeze({ value: structuredClone(value), witnesses: Object.freeze([...witnesses]), isYoung });
       store.results.set(key, entry);
       return entry;
     });
@@ -126,14 +132,14 @@ export function stampedInspections<T>(name: string): StampedInspections<T> {
       signal?.throwIfAborted();
       const kept = store.results.get(key);
       if (kept) {
-        if (await unchanged(kept.witnesses)) return structuredClone(kept.value);
+        if (await unchanged(kept)) return structuredClone(kept.value);
         if (store.results.get(key) === kept) store.results.delete(key);
       }
       const running = store.inspections.get(key);
       if (running) {
         try {
           const shared = await joinedUntil(running, signal);
-          if (await unchanged(shared.witnesses)) return structuredClone(shared.value);
+          if (await unchanged(shared)) return structuredClone(shared.value);
         } catch (error) {
           if (signal?.aborted) throw error;
         }
