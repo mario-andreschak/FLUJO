@@ -75,6 +75,7 @@ it.each([
   ['was answered here', async () => undefined],
 ])('keeps the name the other one gave a chat that %s', async (_, use) => {
   await hasTalked();
+  await waitUntil(async () => (await open()).row.title === 'Named by its AI', { waitingFor: 'the chat to be named' });
   await use();
   await theyGoOn({}, (saved) => { saved.title = 'Named there'; })();
   await send('second');

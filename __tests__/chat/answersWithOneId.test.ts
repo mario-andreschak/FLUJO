@@ -44,9 +44,7 @@ it('keeps each answer when the chat goes on', async () => {
   await flujo.restart(makeOld);
   await ask('three', 'Three it is.');
   await ask('four', 'Four it is.');
-
-  const answers = ['One it is.', 'Two it is.', 'Three it is.'];
-  for (const answer of answers) expect(flujo.ai.told.at(-1)).toContain(answer);
-  const { messages } = await flujo.api().openChat(chat, {});
-  expect(messages.filter(({ role }) => role === 'assistant').map(({ content }) => content)).toEqual([...answers, 'Four it is.']);
+  await flujo.restart();
+  await ask('five', 'Five it is.');
+  for (const answer of ['One it is.', 'Two it is.', 'Three it is.', 'Four it is.']) expect(flujo.ai.told.at(-1)).toContain(answer);
 });

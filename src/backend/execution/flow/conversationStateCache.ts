@@ -28,7 +28,7 @@ import { createLogger } from '@/utils/logger';
 import { types } from 'node:util';
 import { getHeapStatistics } from 'node:v8';
 import { isLockedByOthers } from './conversationExecutionLock';
-import { isAsSaved, loadConversationFileMetadata } from './conversationFiles';
+import { isChangedElsewhere, loadConversationFileMetadata } from './conversationFiles';
 import { getConversationStates } from './conversationStateRegistry';
 import { recoveryOwnerId } from './runOwner';
 import { savedBytesOfChat } from './shownMessages';
@@ -310,8 +310,10 @@ async function wentOnElsewhere(conversationId: string, known: SharedState): Prom
 export async function forgetOutdatedCopy(conversationId: string): Promise<void> {
   const states = getConversationStates();
   const known = states.get(conversationId);
-  if (!known || known.ephemeral || await isAsSaved(conversationId, known)) return;
-  const isOutdated = (canBeGivenBack(known) && !isLockedByOthers(conversationId)) || await wentOnElsewhere(conversationId, known);
+  if (!known || known.ephemeral) return;
+  const isChanged = await isChangedElsewhere(conversationId, known);
+  if (isChanged === false) return;
+  const isOutdated = (isChanged && canBeGivenBack(known) && !isLockedByOthers(conversationId)) || await wentOnElsewhere(conversationId, known);
   if (isOutdated && states.get(conversationId) === known) states.delete(conversationId);
 }
 

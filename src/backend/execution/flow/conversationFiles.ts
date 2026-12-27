@@ -393,7 +393,7 @@ function segmentsOf(saved: SavedChat): ConversationMessageSegment[] | undefined 
   return Array.isArray(saved.messageSegments) && !saved.messages?.length ? saved.messageSegments : undefined;
 }
 
-/** Unknown while the disk does not say. The chat is read once more then. */
+/** Unknown while the disk does not say. */
 const fileNow = (conversationId: string): Promise<FileMark | undefined> => markOf(conversationStateFile(conversationId)).catch(() => undefined);
 
 /** What the messages of a saved chat take in their files. */
@@ -454,16 +454,18 @@ export async function withSavedMessages<T>(conversationId: string, value: T, fil
 }
 
 /**
- * Whether the saved chat is still the one this copy was read from or saved as. With two FLUJO on one folder, the other one
- * can have changed it. As long as the disk does not say, the copy counts.
+ * Whether the saved chat is another one than this copy was read from or saved as: with two FLUJO on one folder, the other
+ * one can have changed it. Nobody knows it of a copy that was never saved. As long as the disk does not say, the copy counts.
  */
-export async function isAsSaved(conversationId: string, copy: object): Promise<boolean> {
+export async function isChangedElsewhere(conversationId: string, copy: object): Promise<boolean | undefined> {
+  const { file } = chatHistory(copy);
+  if (!file) return undefined;
   try {
-    const { file: known } = chatHistory(copy), now = await markOf(conversationStateFile(conversationId));
-    return known?.mtimeMs === now?.mtimeMs && known?.size === now?.size;
+    const now = await markOf(conversationStateFile(conversationId));
+    return now?.mtimeMs !== file.mtimeMs || now.size !== file.size;
   } catch (error) {
     log.warn('Could not see whether a chat was changed elsewhere', { conversationId, error });
-    return true;
+    return false;
   }
 }
 
