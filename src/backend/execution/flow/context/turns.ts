@@ -47,8 +47,9 @@ export function clip(text: string, max: number, where: string): string {
   return `${flat.slice(0, keep)}… [${(flat.length - keep).toLocaleString('en-US')} more characters in ${where}]`;
 }
 
-function oneLine(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
+/** Each stretch of white space becomes one space. A single space is left alone: a very long text has millions. */
+export function oneLine(text: string): string {
+  return text.replace(/ \s+|[^\S ]\s*/g, ' ').trim();
 }
 
 /** What a turn did: its last words, the tools it called and how many of them failed. */

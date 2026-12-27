@@ -323,7 +323,7 @@ describe('conversation cache retained-payload accounting', () => {
       // tool starts. A stale legacy terminal status cannot settle that effect.
       const checkpoint: RecoveryCheckpointRef = {
         id: 'pending-write', phase: 'tool:before', attempt: recovery.attempt,
-        inputFingerprint: 'a'.repeat(64), safe: false, effectStatus: 'pending',
+        safe: false, effectStatus: 'pending',
         tools: [{ toolCallId: 'write-call', name: 'write', readOnly: false, idempotent: false }],
         createdAt: Date.now(),
       };
