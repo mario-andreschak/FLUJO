@@ -85,7 +85,7 @@ NODE TYPES:
     "prompt": "what the person decides or fills in",               // REQUIRED; may use \${var:NAME}
     "title": "short title for lists",                              // optional, default the label
     "review": { "source": "last-assistant" | "variable", "variable": "NAME", "format": "text" | "json" },   // optional; what the person sees and, in edit mode, changes. Default the latest assistant message
-    "fields": [ { "name": "budget", "label": "...", "type": "text|longText|number|integer|boolean|choice|multiChoice", "required": true, "options": ["a", "b"], "min": 0, "max": 10, "maxLength": 200 } ],   // input mode only, 1 to 20 questions
+    "fields": [ { "name": "budget", "label": "...", "type": "text|longText|number|integer|boolean|choice|multiChoice", "required": true, "options": ["a", "b"], "min": 0, "max": 10, "maxLength": 200 } ],   // input mode only, one or more questions
     "outputVariable": "review",                                    // optional, default review; receives { outcome, value, decisionId, ... }
     "timeoutMinutes": 10080,                                       // optional, 1 minute to 1 year. Without it the step waits until somebody answers
     "onReject": "stop" | "continue", "onTimeout": "stop" | "continue",   // optional, default stop: a no or a time-out ends the run with rejectedText / timedOutText

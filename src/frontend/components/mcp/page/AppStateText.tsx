@@ -13,7 +13,7 @@ export default function AppStateText({ state }: { state: AppState }) {
   if (state.kind === 'installing') {
     return state.step
       ? <StatusLabel state="working" label={t(`apps.update.step.${state.step}`)} />
-      : <StatusLabel state="paused" label={t('apps.state.waits')} />;
+      : <StatusLabel state="paused" label={t(state.isInUse ? 'apps.state.inUse' : 'apps.state.waits')} />;
   }
   const isAway = state.awayText !== undefined && (state.kind === 'works' || state.kind === 'sleeps' || state.kind === 'broken');
   const label = isAway ? state.awayText! : state.kind === 'needsValues'

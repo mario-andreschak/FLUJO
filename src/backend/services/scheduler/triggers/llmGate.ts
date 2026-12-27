@@ -82,9 +82,7 @@ export async function evaluateAiGate(
   if (spentToday >= cap) {
     return {
       fire: false,
-      // Remember the changed result so the same change isn't re-checked
-      // forever once budget is available again.
-      newState: { lastHash: hash },
+      newState: {},
       error: `Daily AI-check budget reached (${cap}/day) — checks resume tomorrow`,
       reason: { kind: 'condition-limit', limit: cap },
     };

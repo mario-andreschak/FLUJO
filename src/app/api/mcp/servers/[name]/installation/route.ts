@@ -17,7 +17,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
   return json(await readInstallationLog((await params).name, Number.isSafeInteger(from) && from > 0 ? from : 0));
 }
 
-/** POST: update the app, or install and build it again. FLUJO goes on with it by itself, also after a restart. */
+/** POST: update the app, or install and build it again. FLUJO goes on with it by itself, also after a restart. `doesNotWait` interrupts the calls of the app that still run. */
 async function POST_handler(request: NextRequest, { params }: RouteContext) {
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
@@ -25,11 +25,11 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   if (locked) return locked;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
-  const { kind } = (body.value ?? {}) as { kind?: unknown };
+  const { kind, doesNotWait } = (body.value ?? {}) as { kind?: unknown; doesNotWait?: unknown };
   if (kind !== 'update' && kind !== 'install') return json({ error: 'kind must be "update" or "install"' }, 400);
   try {
     const { name } = await params;
-    return await startInstallation(name, kind) ? json({ success: true }, 202) : json({ error: `There is no local app ${name}` }, 404);
+    return await startInstallation(name, kind, { doesNotWait: doesNotWait === true }) ? json({ success: true }, 202) : json({ error: `There is no local app ${name}` }, 404);
   } catch (error) {
     return installationRefused(error);
   }

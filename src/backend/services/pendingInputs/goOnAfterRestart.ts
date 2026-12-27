@@ -10,6 +10,7 @@ import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversatio
 import { isAtWorkElsewhere, isOwnerAlive, learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { reconcilePersonaLease } from '@/backend/services/enduringAgents/activityRuntime';
 import {
   cancelPersonaFlowDispatch, findPersonaFlowDispatchByAttribution, PersonaFlowDispatchNotFoundError,
@@ -17,6 +18,7 @@ import {
 } from '@/backend/services/enduringAgents/personaDispatcher';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
+import { inShortTurns, sortInShortTurns } from '@/utils/shortTurn';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { answerPendingInput } from './answerPendingInput';
 import { continueAnsweredChat, continueLeftWork, loadWaitingParents, rootOf, workOfPersona } from './continueChat';
@@ -105,12 +107,13 @@ export async function goOnAfterRestart({ full }: { full: boolean }): Promise<voi
     await listConversationSummaries();
   }
   const chats = await openConversationIndex();
-  const left = [...chats.ids()].flatMap((id) => {
+  const left: ConversationSummary[] = [];
+  await inShortTurns(chats.ids(), (id) => {
     const row = chats.get(id);
     const isDue = row?.resumesAt === undefined || row.resumesAt <= Date.now();
-    return row && isDue && (row.status === 'running' || row.owesResult || isInterruptedRun(row)) && !hasRunHere(id) ? [row] : [];
-  }).sort((a, b) => a.updatedAt - b.updatedAt);
-  for (const { id, recovery } of left) {
+    if (row && isDue && (row.status === 'running' || row.owesResult || isInterruptedRun(row)) && !hasRunHere(id)) left.push(row);
+  });
+  for (const { id, recovery } of await sortInShortTurns(left, (a, b) => a.updatedAt - b.updatedAt)) {
     if (!await isAtWorkElsewhere(recovery)) await goOnWith(id);
   }
   await startChatDelivery();

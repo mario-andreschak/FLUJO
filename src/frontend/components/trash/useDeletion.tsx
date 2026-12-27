@@ -29,6 +29,8 @@ interface Page<Item> {
   /** Undo brings back what is saved, so a change made a moment ago is saved first. */
   save?: () => Promise<unknown>;
   reload: () => void | Promise<unknown>;
+  /** The person confirmed that these are to be deleted. */
+  onDelete?: (items: readonly Item[]) => void;
   /** Undo brought these back. */
   onBack?: (ids: readonly string[]) => void;
 }
@@ -53,7 +55,7 @@ interface One {
 
 /** Deletes at once, with Undo from the first moment for everything that one click deleted. More than a few are asked about. */
 export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
-  const { idOf, nameOf, stillOf, failedText, save, reload, onBack } = page;
+  const { idOf, nameOf, stillOf, failedText, save, reload, onDelete, onBack } = page;
   const many = 'kinds' in page ? page : undefined;
   const { t, formatNumber } = useI18n();
   const { saysDeleted, saysSeveralDeleted } = useDeletedNotices();
@@ -105,6 +107,7 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
 
   const removeNow = async (items: readonly Item[]) => {
     setFailed(undefined);
+    onDelete?.(items);
     const now = { id: uuidv4(), things: items.map(item => ({ id: idOf(item), name: nameOf(item) })), still: stillOf?.(items) };
     const itemIds = now.things.map(({ id }) => id);
     if ('deleteOne' in page) {

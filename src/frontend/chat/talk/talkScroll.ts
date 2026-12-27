@@ -172,10 +172,11 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     const hasEnd = options.hasEnd();
     // Text may have come since the person scrolled down to the end they saw.
     const reachedEnd = hasEnd && moved > 0 && where() >= Math.min(...ends) - 1;
-    const question = hasEnd && !selecting ? longQuestion() : undefined;
-    const isInQuestion = question !== undefined && topOf(question) < scroller.clientHeight / 2;
+    const question = hasEnd ? longQuestion() : undefined;
+    const followedQuestion = selecting ? undefined : question;
+    const isInQuestion = followedQuestion !== undefined && topOf(followedQuestion) < scroller.clientHeight / 2;
     let follow = reachedEnd || isInQuestion || (following && moved >= 0);
-    const staysAtEnd = follow && hasEnd && !selecting && !question;
+    const staysAtEnd = follow && hasEnd && !selecting && !followedQuestion;
 
     let shift = 0;
     // In another width the text that the upper edge cuts has more lines or fewer, so the block below it is kept.
@@ -183,11 +184,11 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     if (goesToBeginning) shift = -where();
     else if (wished) shift = topOf(wished) - wish!.place!.offset;
     else if (staysAtEnd) shift = end() - where();
-    else if (question && follow) shift = topOf(question) - (asking?.element === question ? asking.top - moved : ROOM_ABOVE);
+    else if (followedQuestion && follow) shift = topOf(followedQuestion) - (asking?.element === followedQuestion ? asking.top - moved : ROOM_ABOVE);
     else if (kept) shift = topOf(kept.element) - (kept.top - moved);
     if (Math.abs(shift) >= 0.5) scroller.scrollTop += shift;
     if (moved === 0) showFieldInUse();
-    asking = question && follow ? { element: question, top: topOf(question) } : undefined;
+    asking = question ? { element: question, top: topOf(question) } : undefined;
 
     const isAtEnd = hasEnd && end() - where() <= 1;
     if (goesToBeginning) {

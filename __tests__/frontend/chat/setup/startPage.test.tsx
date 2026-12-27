@@ -878,10 +878,29 @@ test('three things that wait or go on stand on Start, the newest question first'
     expect.stringMatching(/^One.*Asked second/), expect.stringMatching(/^Three.*Asked first/),
   ]);
   expect(goesOn.getByRole('button', { name: /Reading page.tsx/ })).toBeTruthy();
-  expect(goesOn.getByText('1 more is at work')).toBeTruthy();
+  const moreWork = goesOn.getByRole('link', { name: '1 more is at work' });
+  expect(moreWork.getAttribute('href')).toBe('/?list=working');
   expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
   fireEvent.click(goesOn.getByRole('button', { name: 'Three' }));
   expect(opened()).toBe('Three');
+});
+
+test('more new automation answers can be opened from Start', async () => {
+  const server = new StandInServer();
+  for (const title of ['One', 'Two', 'Three', 'Four']) server.addChat({
+    id: title,
+    title,
+    source: 'schedule',
+    plannedExecutionId: title,
+    finishedAt: 10,
+    automation: { tell: 'always', newest: title, answer: `Answer ${title}` },
+  });
+  await start({ server });
+
+  const answers = within(await screen.findByRole('region', { name: 'New answers' }));
+  expect(answers.getAllByRole('button')).toHaveLength(3);
+  const moreAnswers = answers.getByRole('link', { name: '1 new' });
+  expect(moreAnswers.getAttribute('href')).toBe('/?list=answers');
 });
 
 const failedChats = (...titles: string[]) => {

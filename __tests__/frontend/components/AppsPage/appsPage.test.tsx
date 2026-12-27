@@ -375,6 +375,30 @@ it('shows only values a person can change, and keeps the ones FLUJO sets itself'
   });
 });
 
+it('keeps unsaved app values when another app is opened and the person comes back', async () => {
+  renderPage([app('mail', { env: { REGION: 'eu' } }), app('search')], { address: '/mcp?server=mail' });
+  type(await screen.findByLabelText('REGION'), 'us');
+  click(rows()[1]);
+  await heading('search');
+  click(rows()[0]);
+  await heading('mail');
+  expect(screen.getByLabelText('REGION')).toHaveValue('us');
+  click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByLabelText('REGION')).toHaveValue('eu');
+});
+
+it('forgets the unsaved values of an app that is deleted', async () => {
+  renderPage([app('mail', { env: { REGION: 'eu' } }), app('search')], { address: '/mcp?server=mail' });
+  type(await screen.findByLabelText('REGION'), 'us');
+  click(screen.getByRole('button', { name: 'More for mail' }));
+  choose('Delete');
+  await waitFor(() => expect(rowNames()).toEqual(['search']));
+  click(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(rowNames()).toEqual(['mail', 'search']));
+  click(rows()[0]);
+  expect(await screen.findByLabelText('REGION')).toHaveValue('eu');
+});
+
 it('saves the folders an app may use only when they are typed to the end', async () => {
   const { update } = renderPage([app('files', { roots: ['/one'] })]);
   await heading('files');
@@ -547,6 +571,15 @@ describe('an app that FLUJO updates', () => {
     flujo.statuses = {};
     act(() => stream.changed('servers'));
     await waitFor(() => expect(screen.queryAllByText('Installing')).toHaveLength(0), SOON);
+  });
+
+  it('says that the app is still in use, and nobody has to wait for that', async () => {
+    const { install } = renderPage([app('mail')], { statuses: during({ state: 'waiting', step: 'download', isInUse: true }) });
+    await heading('mail');
+    expect(screen.getAllByText('Waits until it is not in use')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    click(screen.getByRole('button', { name: 'Do not wait' }));
+    await waitFor(() => expect(install).toHaveBeenCalledWith('mail', 'update', true));
   });
 
   it('offers to install a new version that is here but not installed', async () => {

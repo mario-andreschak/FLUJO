@@ -64,16 +64,20 @@ const LIST_OF = 'list';
 const MEETINGS = 'meetings';
 const NEEDS_YOU = 'needs-you';
 const FAILED = 'failed';
+const ANSWERS = 'answers';
+const WORKING = 'working';
 const CONNECTED = 'connected';
 const listOf = (part: string) => `${START}?${new URLSearchParams({ [LIST_OF]: part })}`;
 export const ALL_MEETINGS = listOf(MEETINGS);
 export const CHATS_THAT_NEED_YOU = listOf(NEEDS_YOU);
 /** They stand in the same group, behind the questions. */
 export const CHATS_THAT_FAILED = listOf(FAILED);
+export const NEW_AUTOMATION_ANSWERS = listOf(ANSWERS);
+export const CHATS_AT_WORK = listOf(WORKING);
 /** Chats with helpers: each stands for all chats that belong together. */
 export const ALL_CONNECTED = listOf(CONNECTED);
 export const listOfLink = (params: URLSearchParams) =>
-  ([MEETINGS, NEEDS_YOU, FAILED, CONNECTED] as const).find(part => part === params.get(LIST_OF));
+  ([MEETINGS, NEEDS_YOU, FAILED, ANSWERS, WORKING, CONNECTED] as const).find(part => part === params.get(LIST_OF));
 
 const NEWS_FROM = 'newsFrom';
 const NEWS_TO = 'newsTo';

@@ -286,8 +286,9 @@ person, but not the absence of a suspension stop.
     (`sharedItems/forgetHistory.ts`); each start removes histories whose thing
     is neither saved nor in the trash. Entries hold who, when, the version before and
     after, and a snapshot with every secret masked as `********`; a restore puts
-    today's secrets back in. The version check on save (`x-flujo-base-revision`,
-    409 `EDIT_CONFLICT`) passes when the item is unchanged or every change since
+    today's secrets back in. A successful shared-item save returns its exact
+    `x-flujo-revision`; a later save sends that value as `x-flujo-base-revision`.
+    The version check (409 `EDIT_CONFLICT`) passes when the item is unchanged or every change since
     was the same person's; anything else, including a change no route recorded,
     is a visible conflict. Edit leases live in memory only (60 seconds, renewed
     every 20).

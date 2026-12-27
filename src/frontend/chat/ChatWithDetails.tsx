@@ -68,10 +68,12 @@ function ChatBeside({ chatId, children }: { chatId: string; children: ReactNode 
  * A chat, and beside it the panel with everything that belongs to it. What stands in it stays while the chat changes, also
  * on Start, where there is no chat yet.
  */
-export function ChatWithDetails({ chatId, startsAt, renderTalk, openSetup, followUp, children }: Pick<TalkForDetails, 'openSetup' | 'followUp'> & {
+export function ChatWithDetails({ chatId, startsAt, opensAtFirst, renderTalk, openSetup, followUp, children }: Pick<TalkForDetails, 'openSetup' | 'followUp'> & {
   chatId: string | undefined;
   /** Opens the panel here, whatever the person had open last. */
   startsAt?: DetailsPart;
+  /** The person asked to open this part while moving here. */
+  opensAtFirst?: boolean;
   /** The talk of a chat with its cards. The panel shows the chats of helpers with it. */
   renderTalk: (chatId: string) => ReactNode;
   children: ReactNode;
@@ -87,7 +89,7 @@ export function ChatWithDetails({ chatId, startsAt, renderTalk, openSetup, follo
     followUp,
   }), [chatId, renderTalk, openSetup, followUp]);
   return (
-    <DetailsProvider chatId={chatId ?? NEW_CHAT} startsAt={startsAt}>
+    <DetailsProvider chatId={chatId ?? NEW_CHAT} startsAt={startsAt} opensAtFirst={opensAtFirst}>
       <WithDetails chatId={chatId} talk={talk}>{children}</WithDetails>
     </DetailsProvider>
   );

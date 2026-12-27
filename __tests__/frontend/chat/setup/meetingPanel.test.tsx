@@ -54,6 +54,41 @@ test('a sentence is enough: two take part already, and the meeting opens as a ch
   expect(server.openChat(opened()!, {}).setup.answerer.kind).toBe('meeting');
 });
 
+describe('a file whose text goes into what the meeting is about', () => {
+  async function whileItIsRead() {
+    const { sheet } = await openPanel();
+    about(sheet, 'Before the file');
+    const file = new File(['From the file'], 'Pasted text.txt', { type: 'text/plain' });
+    const words = Promise.withResolvers<string>();
+    const reading = jest.fn(() => words.promise);
+    Object.defineProperty(file, 'text', { value: reading });
+    const input = screen.getByRole('dialog', { name: 'Meeting' }).querySelector<HTMLInputElement>('input[type="file"]')!;
+    fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(await sheet.findByRole('button', { name: 'Put in the box as text' }));
+    await waitFor(() => expect(reading).toHaveBeenCalled());
+    return {
+      sheet,
+      isRead: () => act(async () => words.resolve('From the file')),
+      text: () => (sheet.getByLabelText('What it is about') as HTMLTextAreaElement).value,
+    };
+  }
+
+  test('comes behind what was typed while it was read', async () => {
+    const { sheet, isRead, text } = await whileItIsRead();
+    about(sheet, 'Before the file, and words typed while it is read');
+    await isRead();
+    await waitFor(() => expect(text()).toBe('Before the file, and words typed while it is read\nFrom the file'));
+    expect(sheet.queryByText('Pasted text.txt')).toBeNull();
+  });
+
+  test('stays away when the person took the file out meanwhile', async () => {
+    const { sheet, isRead, text } = await whileItIsRead();
+    fireEvent.click(sheet.getByRole('button', { name: /^Remove/ }));
+    await isRead();
+    expect(text()).toBe('Before the file');
+  });
+});
+
 test('a new meeting opened from anywhere works in the folder that was chosen last', async () => {
   const { server, sheet } = await openPanel({}, { folder: { path: '/home/person/projects/website', name: 'website' } });
   await waitFor(() => expect(sheet.getByRole('button', { name: /^Folder and branch/ }).textContent).toContain('website'));

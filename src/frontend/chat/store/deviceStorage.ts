@@ -53,6 +53,9 @@ export interface LeftDrafts {
 /** What another window of this device changed. A draft without text and files is one that is gone. */
 export type DeviceNews = { draft: ChatDraft } | { sent: string };
 
+/** The box a message was written in, and when its last word was written there. */
+export type SentDraft = Pick<ChatDraft, 'chat' | 'updatedAt'>;
+
 /** What must survive a reload but is not on the server: drafts, messages on their way, reading places, what is open. */
 export interface DeviceStorage {
   readAll(): Promise<{ drafts: ChatDraft[]; unsent: UnsentMessage[]; places: SavedPlace[]; opened: SavedOpened[] }>;
@@ -63,8 +66,11 @@ export interface DeviceStorage {
   /** Once, after `readAll`: what other pages left. */
   takeLeftDrafts(isForThisPage?: (left: LeftDrafts) => boolean): LeftDrafts[];
   readFile(fileId: string): Promise<Blob | undefined>;
-  /** In one step, so that a reload finds the text either in the box or on its way: `draftOf` names the box. */
-  putUnsent(message: UnsentMessage, draftOf?: string, files?: ReadonlyMap<string, Blob>): Promise<void>;
+  /**
+   * In one step, so that a reload finds the text either in the box or on its way: `from` is the draft that became the
+   * message. What another window wrote into that box later stays.
+   */
+  putUnsent(message: UnsentMessage, from?: SentDraft, files?: ReadonlyMap<string, Blob>): Promise<void>;
   dropUnsent(clientId: string): Promise<void>;
   /** Without a place the person reads at the end. */
   putPlace(chat: string, place: ReadingPlace | undefined): Promise<void>;
@@ -210,7 +216,7 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
     takeLeftDrafts: isForThisPage => name === undefined ? [] : leftBehind.take(name, isForThisPage),
     readFile: fileId => transact(['files'], 'readonly', transaction =>
       resultOf<Blob | undefined>(transaction.objectStore('files').get(fileId))),
-    async putUnsent(message, draftOf, files) {
+    async putUnsent(message, from, files) {
       await transact(['drafts', 'files', 'unsent'], 'readwrite', async transaction => {
         transaction.objectStore('unsent').put(message);
         const bytes = transaction.objectStore('files');
@@ -218,9 +224,9 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
           const blob = files?.get(id);
           if (blob && await resultOf(bytes.getKey(id)) === undefined) bytes.put(blob, id);
         }
-        if (draftOf !== undefined) await dropDraft(transaction, draftOf, message.createdAt);
+        if (from) await dropDraft(transaction, from.chat, from.updatedAt);
       });
-      if (draftOf !== undefined) tell({ draft: { chat: draftOf, text: '', files: [], updatedAt: message.createdAt } });
+      if (from) tell({ draft: { ...from, text: '', files: [] } });
     },
     async dropUnsent(clientId) {
       await transact(['drafts', 'files', 'unsent'], 'readwrite', async transaction => {
@@ -290,7 +296,7 @@ function withNewChatIn(box: string, device: DeviceStorage): DeviceStorage {
     leaveDrafts: left => device.leaveDrafts(left && { ...left, drafts: left.drafts.map(kept) }),
     takeLeftDrafts: () => device.takeLeftDrafts(({ drafts }) => drafts.every(({ chat }) => chat !== NEW_CHAT))
       .map(left => ({ ...left, drafts: left.drafts.flatMap(shown) })),
-    putUnsent: (message, draftOf, files) => device.putUnsent(message, draftOf && keptAs(draftOf), files),
+    putUnsent: (message, from, files) => device.putUnsent(message, from && { ...from, chat: keptAs(from.chat) }, files),
     listen: onNews => device.listen(news => {
       if ('draft' in news) for (const draft of shown(news.draft)) onNews({ draft });
       else onNews(news);
