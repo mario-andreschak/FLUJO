@@ -343,6 +343,13 @@ test('the Windows uninstaller closes FLUJO only the way the setup does, before i
   assert.doesNotMatch(text, /taskkill|Stop-Process/);
 });
 
+test('the Windows uninstaller says that FLUJO is gone only after it looked, and keeps the note of the folder until then', () => {
+  const text = readFileSync(path.join(root, 'scripts/uninstall.ps1'), 'utf8');
+  assert.doesNotMatch(text, /Start-Process/);
+  assert.match(text, /foreach \(\$folder in @\(\$installDir, \$binDir\)\) \{\s+while \(\$reason = Remove-FolderUntilGone -Path \$folder\)/);
+  assert.match(text, /if \(\$left\) \{[^}]*not completely uninstalled[^}]*\} else \{[^}]*FLUJO has been uninstalled\./);
+});
+
 test('a launcher whose FLUJO started again lets the Windows setup go on, and only a written line counts as asking', { skip: process.platform !== 'win32' }, async (t) => {
   const directory = mkdtempSync(path.join(tmpdir(), 'flujo-setup-again-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));

@@ -3,6 +3,7 @@ import { flowService } from '@/backend/services/flow/index';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { demandOfComputer } from '@/backend/services/approvals/permissions';
 import { modelService } from '@/backend/services/model';
+import { AisNotReadableError } from '@/backend/services/model/storedModels';
 import { answeringModel } from '@/backend/services/model/catalogAdmission';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import { goneIfNotHere, goneThing } from '@/backend/services/missing/goneThings';
@@ -85,11 +86,17 @@ export const goneAisOf = (agent: Flow, models: Model[]): string[] => agent.nodes
   return type === 'process' && typeof ai === 'string' && ai && isGone(ai, models) ? [ai] : [];
 });
 
+/** The AIs, or nothing when they cannot be read just now: a chat opens all the same, and none of its AIs is called deleted. */
+const readableAis = (): Promise<Model[] | undefined> => modelService.loadModels().catch((error: unknown) => {
+  if (error instanceof AisNotReadableError) return undefined;
+  throw error;
+});
+
 /** The saved agent, when the copy of this chat cannot work any more because an AI is gone and the saved one can. */
 export async function savedAgentInstead(chat: SavedChat): Promise<Flow | undefined> {
   if (!chat.flowSnapshot || isQuickChatFlowId(chat.flowId) || memoryAgentOf(chat)) return undefined;
-  const models = await modelService.loadModels();
-  if (goneAisOf(chat.flowSnapshot, models).length === 0) return undefined;
+  const models = await readableAis();
+  if (!models || goneAisOf(chat.flowSnapshot, models).length === 0) return undefined;
   const saved = await flowService.getFlow(chat.flowId).catch(withoutUnreadable);
   return saved && goneAisOf(saved, models).length === 0 ? saved : undefined;
 }
@@ -190,11 +197,13 @@ async function missingIn(chat: SavedChat, { answerer, gone, needs, apps }: Await
 export async function setupOfChat(conversationId: string, chat: SavedChat): Promise<ChatSetup> {
   if (chat.meetingRoom) return setupOfRoom(conversationId, chat);
   const next = asNextAnswerFinds(chat);
-  const models = await modelService.loadModels();
+  const readable = await readableAis();
+  const models = readable ?? [];
   const [parts, folder] = await Promise.all([
     setupParts(next, models),
     folderOfChat(conversationId, chat.nextSetup?.folder),
   ]);
+  if (!readable && parts.gone?.kind === 'ai') parts.gone = undefined;
   const { answerer, instructions, apps, options } = parts;
   const [missing, news, demand] = await Promise.all([missingIn(next, parts, models), newsOfAgent(answerer, next), demandOfComputer()]);
   return {

@@ -109,7 +109,7 @@ export async function resolveStepToolResults(
 /**
  * What the AI of a chat gets of a helper's or workflow's result: the whole text,
  * or when it is over the tool result size limit a part of it with the address of
- * the whole, or, on a full disk, the word that the rest could not be stored.
+ * the whole.
  */
 export async function resultForChat(
   state: Parameters<typeof resolveStepToolResults>[0] | undefined,

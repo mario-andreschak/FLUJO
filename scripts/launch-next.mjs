@@ -32,6 +32,8 @@ import { LinkToNowhereError } from './canonical-data-root.mjs';
 import { applyExposureRuntimeEnv, withExposureHostname } from './exposure-mode.mjs';
 import { findLocalInstance, prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } from './local-instance.mjs';
 import { isKept, keep } from '../bin/keeper.mjs';
+import { nextFreePort, portProblem } from '../bin/launcher-port.mjs';
+import { openPage, openPageWhenReady } from '../bin/open-page.mjs';
 import { OWN_MARK } from '../bin/process-tree.mjs';
 import { leaveOutWhatFailed, whereToStart } from '../bin/start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from '../bin/server-stop.mjs';
@@ -178,13 +180,16 @@ function keeperOf(args, givenEnvironment, where, dataRoot) {
   return {
     told,
     isAnotherChosen: async () => Boolean((await versionToStart({ dataRoot, installed })).version.place),
-    keep: () => keep({ where, installed, environment, opensPage: false }),
+    keep: (opensPage = false) => keep({ where, installed, environment, opensPage }),
   };
 }
 
 /** Spawn `next <passthroughArgs>` with the TLS-configured env and forward its exit. */
 async function launchNext(passthroughArgs) {
   const runtimeEnvDirectory = process.env.FLUJO_CONTAINER ? '/app/data' : process.cwd();
+  // Asked for by the `flujo` command of scripts/install.sh. Only this start opens a page, none that follows by itself.
+  const opensPage = process.env.FLUJO_OPENS_PAGE === '1';
+  delete process.env.FLUJO_OPENS_PAGE;
   const givenEnvironment = { ...process.env };
   const where = () => whereToStart({
     directory: bootstrapDirectory(runtimeEnvDirectory), load: () => loadLaunchEnvironment(runtimeEnvDirectory, passthroughArgs[0] === 'dev'),
@@ -198,9 +203,22 @@ async function launchNext(passthroughArgs) {
   for (const { name, value } of leftOut) console.warn(terminalText('leftOut', { name, value }));
   // Without a folder of its own FLUJO keeps the data beside the program, which can be reached through a link too.
   if (dataRoot !== process.cwd() || process.env.FLUJO_DATA_DIR) process.env.FLUJO_DATA_DIR = dataRoot;
+  const problem = opensPage ? await portProblem(port) : undefined;
+  if (problem) {
+    const running = await findLocalInstance({ dataRoot });
+    if (running) {
+      const url = `http://localhost:${running.port}`;
+      console.log(terminalText('alreadyRuns', { url }));
+      openPage(url);
+    } else {
+      console.error(terminalText(problem === 'notAllowed' ? 'portNotAllowed' : 'portTaken', { port, free: await nextFreePort(port) }));
+      process.exitCode = 1;
+    }
+    return;
+  }
   const keeper = isKept() ? undefined : keeperOf(passthroughArgs, givenEnvironment, where, dataRoot);
   if (await keeper?.isAnotherChosen()) {
-    endAs(await keeper.keep());
+    endAs(await keeper.keep(opensPage));
     return;
   }
   const baseEnv = {
@@ -255,6 +273,8 @@ async function launchNext(passthroughArgs) {
   forwardNextShutdown(child, instance, registered, {
     startedAt, run: launched?.[OWN_MARK], dataRoot, noteFailure: whatWorks.noteFailure, startAgain: keeper?.keep ?? (process.env.FLUJO_CONTAINER ? () => beginAnew(givenEnvironment) : undefined),
   });
+
+  if (opensPage) child.once('exit', openPageWhenReady(`http://localhost:${port}`));
 
   child.on('error', error => {
     console.error('[FLUJO] Failed to launch next:', error);

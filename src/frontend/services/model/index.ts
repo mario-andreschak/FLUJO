@@ -333,12 +333,13 @@ export class ModelService {
     baseUrl?: string;
     apiKey?: string;
     provider?: string;
-  }): Promise<ModelTestResult> {
+  }, signal?: AbortSignal): Promise<ModelTestResult> {
     log.debug('Testing model', { modelId: params.modelId, name: params.name });
     const result = await this.fetchWithErrorHandling('/api/model/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
+      signal,
     });
     return result as ModelTestResult;
   }

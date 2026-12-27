@@ -40,7 +40,7 @@ A test keeps no chat, starts no automation and gives no other test new examples.
 A test runs in FLUJO, not in the page. Several agents can be tested at the same time; each try waits in the same line as your chats, so the machine and your plan decide how many run at once.
 
 - **An AI does not answer or its plan is empty:** the AI chosen to stand in for it goes on at once, as in a chat, and the page says so. Without one, the test says which AI it waits for, waits until the time the provider names, or with growing pauses, and goes on by itself where it was: answers the agent already got are not asked for again.
-- **The AI says nothing for a long time:** the test asks again and gives the next answer more time, so a slow AI gets through. The time a tool takes never counts.
+- **The AI says nothing for a long time:** the test waits for its answer, like a chat does. **Stop** ends the wait.
 - **FLUJO is closed in the middle:** the test goes on after the next start. Answers that are already there are never asked for again.
 - **A tool may really have run in a try that did not end**, for whatever reason: the test asks you before it repeats that try.
 - **The agent stops with an error on an example**, for example because the chat is too long for its AI: the example is left out and the page shows the error. The test goes on with the others. After you have put the agent right, **Change and test again** takes the agent as it is then.
