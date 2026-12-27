@@ -83,6 +83,7 @@ export async function loadStoredModels(): Promise<{ models: Model[]; healed: num
   const stored = await loadItem<Model[]>(StorageKey.MODELS, []).catch((error: unknown) => {
     throw error instanceof DamagedFileError ? error : new AisNotReadableError(error);
   });
+  if (!Array.isArray(stored)) throw new Error('models.json holds no list of AIs.');
   const withIds = withStoredModelIds(stored);
   const current = withCurrentFleetModels(withIds.models);
   return { models: withModelApiNames(current.models), healed: withIds.healed + current.healed };

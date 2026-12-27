@@ -10,7 +10,8 @@ same way: `flowService.getFlow` now gives `null` only when there is no file, and
 throws `AgentNotReadableError` otherwise. The list of AIs did it too: a busy file
 looked like a FLUJO without any AI, and a chat like one whose AI was deleted.
 `loadStoredModels` throws `AisNotReadableError` now, and a route answers 503, so a
-page keeps the list it has.
+page keeps the list it has. It is the only reader: a step of an agent reads through it too (`admitCatalogModel`), waits and
+asks again.
 
 Enforced by:
 - `__tests__/flow/agentThatCannotBeRead.test.ts`

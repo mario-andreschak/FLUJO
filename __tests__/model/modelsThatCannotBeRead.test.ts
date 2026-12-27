@@ -4,10 +4,16 @@ import path from 'node:path';
 import { GET as listModels } from '@/app/api/model/route';
 import { DELETE as deleteModel, GET as getModel, PATCH as changeModel } from '@/app/api/model/[id]/route';
 import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
+import { runFlow } from '@/backend/execution/flow/runFlow';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
+import { OpenAiAdapter } from '@/backend/services/model/adapters/openaiAdapter';
 import { AisNotReadableError } from '@/backend/services/model/storedModels';
+import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
+import type { ExecutionEvent } from '@/shared/types/execution/events';
+import { compileFlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { quickChatFlowId, synthesizeQuickChatFlow } from '@/utils/shared/quickChat';
 import { getCurrentWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 
@@ -20,7 +26,7 @@ const model: Model = { id: 'writer-ai', name: 'vendor/writer', displayName: 'Wri
 function keepBusy() {
   const file = fileOfAis();
   const { readFile } = fs;
-  jest.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof readFile>) => {
+  return jest.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof readFile>) => {
     if (args[0] === file) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
     return readFile(...args);
   }) as typeof readFile);
@@ -68,3 +74,30 @@ it('still opens FLUJO when the file is damaged for good', () => isolated(async (
   await fs.writeFile(fileOfAis(), '[{"id": "wri');
   expect(await modelService.loadModels()).toEqual([]);
 }));
+
+describe('an agent at work', () => {
+  const agent = { ...compileFlowSpec({
+    name: 'Writer', nodes: [{ key: 'start', type: 'start' }, { key: 'work', type: 'process', model: 'writer-ai' }], edges: [{ from: 'start', to: 'work' }],
+  } as never, { models: [model] } as never).flow, id: 'agent' } as Flow;
+  const answer = { id: 'c', object: 'chat.completion' as const, created: 1, model: 'm', choices: [{ index: 0, finish_reason: 'stop' as const, logprobs: null, message: { role: 'assistant' as const, content: 'Done', refusal: null } }] };
+  const work = async (told: (event: ExecutionEvent) => void, more: Record<string, unknown> = {}) => {
+    expect(await modelService.addModel(model)).toMatchObject({ success: true });
+    expect(await flowService.saveFlow(agent)).toEqual({ success: true });
+    const ask = async () => ({ completion: answer });
+    jest.spyOn(OpenAiAdapter.prototype, 'createCompletion').mockImplementation(ask);
+    jest.spyOn(OpenAiAdapter.prototype, 'createStreamCompletion').mockImplementation(ask);
+    const busy = keepBusy();
+    return runFlow({ source: 'chat', flowId: 'agent', messages: [{ role: 'user', content: 'Hello' }], flujo: true, ephemeral: true, emit: (event: ExecutionEvent) => { told(event); if (event.type === 'recovery:retry') busy.mockRestore(); }, ...more } as never);
+  };
+
+  it('waits and asks again, and gets its answer once they can be read', () => isolated(async () => {
+    const told: string[] = [];
+    expect(await work(({ type }) => told.push(type))).toMatchObject({ status: 'completed', outputText: 'Done' });
+    expect(told).toContain('recovery:retry');
+    expect(told).not.toContain('error');
+  }), 60_000);
+
+  it('says it in words a page can translate where it cannot wait', () => isolated(async () => {
+    expect(await work(() => undefined, { flujo: false })).toMatchObject({ status: 'error', error: { statusCode: 503, details: { code: 'ais-not-readable' } } });
+  }));
+});
