@@ -9,7 +9,9 @@ import { Model, normalizeMaxTokens } from '@/shared/types/model';
 import { isSelfOrchestratingAdapter, resolveModelAdapter } from '@/shared/types/model/provider';
 import type { ModelTestAttempt } from '@/shared/types/model/response';
 import { getCurrentWorkspace } from '@/utils/workspace';
+import { RefusedError } from '@/shared/refusal';
 import { getCompletionAdapter } from './adapters';
+import { answerInTime } from './answerInTime';
 import { FleetModelError } from './adapters/fleetModelError';
 import { forgetReasoning } from './adapters/openaiResponsesAdapter';
 import type { CompletionAdapter, CompletionInput } from './adapters/types';
@@ -94,7 +96,7 @@ function diagnosticTool() {
  * a way to run it in FLUJO, the call comes back, this test runs it as the app
  * would, and the same run must answer with the receipt.
  */
-async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: CompletionAdapter): Promise<void> {
+async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: CompletionAdapter, signal?: AbortSignal): Promise<void> {
   let stage = 'call';
   const handedOut: string[] = [];
   try {
@@ -105,7 +107,7 @@ async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: Compl
     const input: CompletionInput = { model, apiKey, messages: [tool.prompt], tools: [offered],
       maxTokens: normalizeMaxTokens(model.maxTokens), maxTurns: 3, directCompletion: true };
     const turn = { workspace: getCurrentWorkspace(), modelKey: `model-tool-test:${tool.requestId}`, adapter, hooks: {} };
-    const first = (await runCallerToolCompletion({ ...turn, input })).completion.choices?.[0]?.message;
+    const first = (await answerInTime(signal, inTime => runCallerToolCompletion({ ...turn, input: { ...input, signal: inTime } }))).completion.choices?.[0]?.message;
     const calls = first?.tool_calls;
     handedOut.push(...(calls ?? []).map(call => call.id));
     if (!first || !calls?.length) throw new Error('The model answered with text without calling the tool.');
@@ -117,10 +119,10 @@ async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: Compl
     stage = 'execution';
     const output = tool.execute(argumentsOf(call));
     stage = 'result';
-    const answer = (await runCallerToolCompletion({ ...turn, input: { ...input, messages: [
+    const answer = (await answerInTime(signal, inTime => runCallerToolCompletion({ ...turn, input: { ...input, signal: inTime, messages: [
       tool.prompt, first,
       { role: 'tool', tool_call_id: call.id, content: output.content.map(part => (part.type === 'text' ? part.text : '')).join('') },
-    ] } })).completion.choices?.[0]?.message;
+    ] } }))).completion.choices?.[0]?.message;
     if (answer?.tool_calls?.length || !answer?.content?.includes(tool.receipt()!)) {
       throw new Error('The model did not return the receipt from the tool result.');
     }
@@ -131,7 +133,7 @@ async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: Compl
 }
 
 /** Exercise schema conversion, tool dispatch, and consumption of the MCP result. */
-export async function testModelToolConnection(model: Model, apiKey: string): Promise<ModelTestAttempt> {
+export async function testModelToolConnection(model: Model, apiKey: string, signal?: AbortSignal): Promise<ModelTestAttempt> {
   const started = Date.now();
   let stage = 'schema';
   let conversationId: string | undefined;
@@ -167,7 +169,7 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
     };
     const adapter = getCompletionAdapter(model);
     stage = 'call';
-    let { completion } = await adapter.createCompletion(input);
+    let { completion } = await answerInTime(signal, inTime => adapter.createCompletion({ ...input, signal: inTime }));
     let message = completion.choices?.[0]?.message;
 
     if (!isSelfOrchestratingAdapter(resolvedAdapter)) {
@@ -181,14 +183,15 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
       stage = 'arguments';
       const output = await execute(argumentsOf(call));
       stage = 'result';
-      ({ completion } = await adapter.createCompletion({
+      ({ completion } = await answerInTime(signal, inTime => adapter.createCompletion({
         ...input,
+        signal: inTime,
         messages: [
           ...messages,
           message,
           { role: 'tool', tool_call_id: call.id, content: JSON.stringify(output) },
         ],
-      }));
+      })));
       message = completion.choices?.[0]?.message;
     }
 
@@ -202,7 +205,7 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
     }
     // A model that runs its own tool loop reaches an app's tools another way: check that way too.
     const ownLoop = isSelfOrchestratingAdapter(resolvedAdapter);
-    if (ownLoop) await testAppToolRoundTrip(model, apiKey, adapter);
+    if (ownLoop) await testAppToolRoundTrip(model, apiKey, adapter, signal);
     return {
       ok: true,
       durationMs: Date.now() - started,
@@ -221,6 +224,7 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
         message: error instanceof Error ? error.message : String(error),
         code: error instanceof AppToolPathError ? `tool_test_app_${error.stage}_failed` : `tool_test_${stage}_failed`,
         ...(reason instanceof FleetModelError ? { fleet: reason.text } : {}),
+        ...(reason instanceof RefusedError ? { code: reason.code, values: reason.values } : {}),
       },
     };
   } finally {

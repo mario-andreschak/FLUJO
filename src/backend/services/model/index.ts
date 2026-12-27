@@ -736,8 +736,9 @@ class ModelService {
     provider?: ModelProvider;
     adapter?: ModelAdapter;
     keyChosenHere?: boolean;
+    signal?: AbortSignal;
   }): Promise<ModelTestResult> {
-    const { modelId, apiKey } = params;
+    const { modelId, apiKey, signal } = params;
     const models = await this.loadModels();
     if (modelId) {
       const selected = models.find(model => model.id === modelId);
@@ -767,6 +768,7 @@ class ModelService {
             messages: [{ role: 'user', content: 'Reply with OK.' }],
             // eslint-disable-next-line flujo/no-literal-output-cap -- the connection check asks for one word, so a short cap keeps it quick and cheap
             maxTokens: 16,
+            signal,
           });
           const attempt = result.success
             ? { ok: true, durationMs: Date.now() - started, content: result.completion.choices[0]?.message.content ?? undefined }
@@ -832,6 +834,7 @@ class ModelService {
       adapter,
       // Native adapters need a Model-shaped object to run via getCompletionAdapter.
       model: mergedModel,
+      signal,
     });
     const status = result.sdk.error?.status;
     if (storedModel && resolvedApiKey) await this.noteKeyAnswerOf(storedModel, resolvedApiKey, status === 401 ? 'refused' : result.sdk.ok ? 'works' : 'unknown');
