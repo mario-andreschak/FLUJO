@@ -5,6 +5,8 @@ import { buildGuidedModels, type GuidedConnectionKind } from '@/frontend/compone
 import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
+import { RequestError } from '@/frontend/utils/request';
+import type { Refusal } from '@/shared/refusal';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { DEFAULT_FALLBACK_TRIGGERS } from '@/shared/types/model/fallbackPolicy';
@@ -108,11 +110,17 @@ const hasKey = ({ ApiKey }: Model) => Boolean(ApiKey?.trim());
 /** It would use its saved key or token instead of the sign-in the person has just chosen. */
 const mustDropKey = (known: Model) => isSubscriptionProvider(known.provider) && hasKey(known);
 
-/** The new key or sign-in counts for all AIs that had the same key as `ai`. */
-async function replaceKey(ai: Model, ApiKey: string): Promise<Model> {
+/** The new key or sign-in counts for all AIs that had the same key as `ai`. What could not take it comes into `keepOld`. */
+async function replaceKey(ai: Model, ApiKey: string, keepOld: Refusal[]): Promise<Model> {
   const answer = await modelService.changeModel(ai.id, { ApiKey, forSameKey: true });
   if (!answer.success || !answer.model) throw new Error(answer.error);
+  if (answer.keptOldKey) keepOld.push(answer.keptOldKey);
   return answer.model;
+}
+
+function sayWhoKeepsOld(keepOld: readonly Refusal[]) {
+  const names = keepOld.flatMap(({ values }) => [values?.names ?? []].flat().map(String));
+  if (names.length) throw new RequestError({ ...keepOld[0], values: { names } }, 200);
 }
 
 /**
@@ -122,11 +130,12 @@ async function replaceKey(ai: Model, ApiKey: string): Promise<Model> {
 async function saveAll(wanted: readonly Model[]): Promise<Model> {
   const saved = await allModels();
   const connected: Model[] = [];
+  const keepOld: Refusal[] = [];
   for (const model of wanted) {
     const same = saved.filter(candidate => isSameConnection(candidate, model));
     const known = same.find(candidate => hasKey(candidate) === hasKey(model)) ?? same.at(0);
     if (known && isSubscriptionProvider(known.provider)) {
-      connected.push(hasKey(model) || hasKey(known) ? await replaceKey(known, model.ApiKey) : known);
+      connected.push(hasKey(model) || hasKey(known) ? await replaceKey(known, model.ApiKey, keepOld) : known);
       continue;
     }
     if (known && !hasKey(model)) {
@@ -140,6 +149,7 @@ async function saveAll(wanted: readonly Model[]): Promise<Model> {
     if (!known) saved.push(answer.model);
     connected.push(answer.model);
   }
+  sayWhoKeepsOld(keepOld);
   return connected[0];
 }
 
@@ -173,13 +183,17 @@ export function signingInAgain(ai: Model): Pick<Connecting, 'connectSubscription
   return {
     async connectSubscription(provider) {
       if (!await modelOfSignIn(provider)) return undefined;
-      if (mustDropKey(ai)) await replaceKey(ai, '');
+      const keepOld: Refusal[] = [];
+      if (mustDropKey(ai)) await replaceKey(ai, '', keepOld);
+      sayWhoKeepsOld(keepOld);
       return ai;
     },
     async connectWithKey(_kind, { apiKey }) {
       const signedOut = (await allModels()).filter(model => model.id !== ai.id
         && adapterOf(model) === adapterOf(ai) && !hasKey(model) && !isOwnerCredentialBoundModel(model));
-      for (const model of [ai, ...signedOut]) await replaceKey(model, apiKey);
+      const keepOld: Refusal[] = [];
+      for (const model of [ai, ...signedOut]) await replaceKey(model, apiKey, keepOld);
+      sayWhoKeepsOld(keepOld);
       return ai;
     },
   };

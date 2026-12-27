@@ -51,6 +51,13 @@ export function ListProblems() {
   );
 }
 
+/** Below the chats, where no row moves when it goes. */
+export function StillReading() {
+  const { t } = useI18n();
+  const isReading = useChatStore(state => state.list.isReading);
+  return <div role="status">{isReading && <p className={styles.stillReading}>{t('chat.list.readingRest')}</p>}</div>;
+}
+
 /** Above the chats: which ones they are, when these are not all. */
 export function FoundNote({ view, children }: { view: ListView; children: ReactNode }) {
   const { t, tp, formatDate, formatList, formatNumber } = useI18n();

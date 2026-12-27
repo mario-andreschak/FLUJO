@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { changeFlowsTogether } from '@/backend/services/flow/personaOwnedFlows';
 import type { Hands, ThingOutcome } from '@/backend/services/trash/deletions';
 import { refusalOf, type Refusal } from '@/shared/refusal';
 import { DELETABLE_KINDS, type DeletableKind, type ThingToDelete } from '@/shared/types/deletion';
@@ -107,4 +108,6 @@ const restoreFor = (request: NextRequest) => async (trashId: string): Promise<Re
   return response.ok ? undefined : refusalIn(response);
 };
 
-export const handsOf = (request: NextRequest): Hands => ({ remove: deleteThingFor(request), restore: restoreFor(request) });
+export const handsOf = (request: NextRequest): Hands => ({
+  remove: deleteThingFor(request), restore: restoreFor(request), agentsTogether: changeFlowsTogether,
+});
