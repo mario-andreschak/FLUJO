@@ -83,7 +83,7 @@ export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => voi
     () => newestOf({ asks, failed, work: everyWork.filter(({ id }) => !asks.some(({ chat }) => chat === id)) }),
     [asks, failed, everyWork],
   );
-  const { cards, hasMore, why, isOneForAll, working } = useHeld(newest, {
+  const { cards, hasMore, why, isOneForAll, work, working } = useHeld(newest, {
     held: pointer.isHere || focus.isHere, hold: held, isSame: isEqual,
   });
   const rows = useChatStore(state => state.rows);
