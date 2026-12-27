@@ -58,7 +58,8 @@ export function withCurrentFleetModels(stored: Model[]): { models: Model[]; heal
 
 /**
  * An AI on the person's own computer or network that came without a key, for example from a backup or a package, is
- * asked with any key, as if it had been added on the page.
+ * asked with any key, as if it had been added on the page. For answering only: what is saved keeps its empty key, so a
+ * real one can still be filled in.
  */
 export function withKeysWhereNoneIsNeeded(stored: Model[]): Model[] {
   if (!Array.isArray(stored)) return stored;
@@ -69,5 +70,5 @@ export function withKeysWhereNoneIsNeeded(stored: Model[]): Model[] {
 export async function loadStoredModels(): Promise<{ models: Model[]; healed: number }> {
   const withIds = withStoredModelIds(await loadItem<Model[]>(StorageKey.MODELS, []));
   const current = withCurrentFleetModels(withIds.models);
-  return { models: withModelApiNames(withKeysWhereNoneIsNeeded(current.models)), healed: withIds.healed + current.healed };
+  return { models: withModelApiNames(current.models), healed: withIds.healed + current.healed };
 }

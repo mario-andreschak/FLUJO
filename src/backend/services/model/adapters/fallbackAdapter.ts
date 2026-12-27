@@ -14,7 +14,7 @@ import { isFleetModel } from '@/shared/fleetModels';
 import { a2aModelRefusal } from './a2aAdapter';
 import { fleetModelRefusal } from './fleetAdapter';
 import { modelCallerOf } from './modelCaller';
-import { loadStoredModels } from '../storedModels';
+import { loadStoredModels, withKeysWhereNoneIsNeeded } from '../storedModels';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { resolveAndDecryptApiKey } from '../encryption';
 import { parseRetryAfterMs } from '@/backend/execution/flow/retryAfter';
@@ -68,7 +68,7 @@ export class FallbackAdapter implements CompletionAdapter {
     if (input.executionExtensionContext || isOwnerCredentialBoundModel(input.model)) {
       throw new ExecutionExtensionError('execution_model_fallback_forbidden');
     }
-    const models = input.policyMembers ?? (await loadStoredModels()).models;
+    const models = input.policyMembers ?? withKeysWhereNoneIsNeeded((await loadStoredModels()).models);
     const invalid = validateFallbackPolicy(input.model, models, { withDeletedMembers: true });
     if (invalid) throw new Error(invalid);
     const policy = input.model.fallbackPolicy!;
