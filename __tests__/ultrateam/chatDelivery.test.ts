@@ -7,18 +7,29 @@
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 
 const runFlow = jest.fn();
+const loadConversationState = jest.fn(async (..._args: unknown[]) => ({ messages: [] }));
 jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: (...args: unknown[]) => runFlow(...args) }));
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
-jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: jest.fn(async () => ({ messages: [] })) }));
+jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: (...args: unknown[]) => loadConversationState(...args) }));
 jest.mock('@/backend/execution/flow/runAdmission', () => ({
   acquireFlowRunAdmissionWhenAvailable: jest.fn(async () => ({})),
   withFlowRunAdmission: (_permit: unknown, work: () => Promise<unknown>) => work(),
   isFlowRunPressureError: () => false,
 }));
 jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMessage: jest.fn() }));
-jest.mock('@/backend/services/ultrateam/teamStore', () => ({ mutateUltrateam: jest.fn(async () => null) }));
+const records = new Map<string, UltrateamRecord>();
+jest.mock('@/backend/services/ultrateam/teamStore', () => ({
+  loadUltrateam: async (teamId: string) => records.get(teamId) ?? null,
+  mutateUltrateam: async (teamId: string, change: (record: UltrateamRecord) => UltrateamRecord | undefined) => {
+    const current = records.get(teamId);
+    if (!current) return null;
+    const changed = change(current);
+    if (changed) records.set(teamId, changed);
+    return records.get(teamId)!;
+  },
+}));
 
-import { deliverTeamMessageToChat } from '@/backend/services/ultrateam/chatDelivery';
+import { deliverTeamMessageToChat, flushTeamOutbox } from '@/backend/services/ultrateam/chatDelivery';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -43,7 +54,12 @@ async function chatTurnRunsAs(record: UltrateamRecord, deliveredFrom?: string): 
 }
 
 describe('a team message that starts a chat turn', () => {
-  beforeEach(() => runFlow.mockReset());
+  beforeEach(() => {
+    records.clear();
+    runFlow.mockReset();
+    loadConversationState.mockReset();
+    loadConversationState.mockResolvedValue({ messages: [] });
+  });
 
   it('runs as the work of the linked machine that started the team, also when the sweep delivers it', async () => {
     expect(await chatTurnRunsAs(team(LINKED))).toBe(LINKED);
@@ -52,4 +68,22 @@ describe('a team message that starts a chat turn', () => {
   it('runs as this machine\'s own work for a team the person started, also when a member\'s machine brought it', async () => {
     expect(await chatTurnRunsAs(team(), MEMBER_MACHINE)).toBe('this machine');
   });
+
+  it('keeps the message when reading its chat fails once, then delivers it once the read works', async () => {
+    const record = { ...team(), outbox: [message] };
+    records.set(record.teamId, record);
+    loadConversationState.mockRejectedValueOnce(new Error('database is locked'));
+
+    await flushTeamOutbox(record);
+
+    expect(records.get(record.teamId)!.outbox).toEqual([message]);
+    expect(loadConversationState).toHaveBeenCalledWith('chat-1', { throwOnReadError: true });
+    expect(runFlow).not.toHaveBeenCalled();
+
+    runFlow.mockResolvedValueOnce({ status: 'completed' });
+    await flushTeamOutbox(records.get(record.teamId)!);
+    expect(records.get(record.teamId)!.outbox).toEqual([]);
+    expect(runFlow).toHaveBeenCalledTimes(1);
+  });
+
 });

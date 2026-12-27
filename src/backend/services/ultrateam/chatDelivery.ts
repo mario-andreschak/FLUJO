@@ -53,7 +53,7 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
     if (!live.messages.some((existing) => existing.id === chat.id)) enqueueSteeringMessage(record.conversationId, chat);
     return 'delivered';
   }
-  const state = await loadConversationState(record.conversationId).catch(() => undefined);
+  const state = await loadConversationState(record.conversationId, { throwOnReadError: true });
   if (!state) return 'gone';
   if (state.messages.some((existing) => existing.id === chat.id)) return 'delivered';
   let permit;
