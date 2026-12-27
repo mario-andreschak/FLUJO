@@ -10,6 +10,7 @@ import { formatBytes } from '@/shared/chatAttachments/formats';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FileChange, FileChanges } from '@/shared/types/earlierFiles';
 import type { RunResourceEntry } from '@/shared/types/runResources';
+import { withNames } from '../../store';
 import { EarlierWork, LongList, Quiet, Section, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
@@ -70,7 +71,7 @@ function GoBack({ chatId, talk }: PartProps) {
         render={({ message, text }) => (
           <li key={message.id} className={styles.point}>
             <span className={styles.words}>
-              <CutText lines={2}>{text}</CutText>
+              <CutText lines={2}>{withNames(text).text}</CutText>
               <span className={styles.when}>{formatDate(message.timestamp, { dateStyle: 'short', timeStyle: 'short' })}</span>
             </span>
             <QuietButton size="small" onClick={() => setGoesTo(message)}>{t('chat.talk.goBack')}</QuietButton>

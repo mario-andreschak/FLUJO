@@ -9,10 +9,11 @@ import {
   loadHistory, loadHistoryEntry, restoreHistoryEntry,
   type HistoryAction, type HistoryEntry, type HistorySummary, type SharedItemKind,
 } from '@/frontend/services/sharedItems';
-import { Raw, Sheet } from '@/frontend/components/ui';
+import { Raw, Reason, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsShown } from '@/frontend/hooks/useIsShown';
 import type { TranslationKey } from '@/frontend/i18n';
+import { reasonOf } from '@/frontend/utils/request';
 
 const ACTION_WORDS: Readonly<Record<HistoryAction, TranslationKey>> = {
   created: 'changeHistory.action.created',
@@ -60,7 +61,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
   }, [formatDate]);
   const [listing, setListing] = useState<Listing>({ state: 'loading' });
   const [viewing, setViewing] = useState<HistoryEntry | null>(null);
-  const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'success'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'success'; text: string; reason?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const isShown = useIsShown();
@@ -74,8 +75,8 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
         if (result.error) setListing({ state: 'failed', message: result.error });
         else setListing({ state: 'ready', entries: result.entries, older: result.older });
       })
-      .catch(() => {
-        if (!cancelled) setListing({ state: 'failed', message: t('changeHistory.unreachable') });
+      .catch((error: unknown) => {
+        if (!cancelled) setListing({ state: 'failed', message: reasonOf(error) });
       });
     return () => { cancelled = true; };
   }, [open, kind, itemId, reloadKey, t]);
@@ -92,10 +93,10 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     setBusy(true);
     setNotice(null);
     const result = await loadHistory(kind, itemId, shown.older)
-      .catch(() => ({ error: t('changeHistory.unreachable'), entries: [], older: undefined }));
+      .catch((error: unknown) => ({ error: reasonOf(error), entries: [], older: undefined }));
     if (!isShown.current) return;
     setBusy(false);
-    if (result.error) setNotice({ severity: 'error', text: result.error });
+    if (result.error) setNotice({ severity: 'error', text: t('changeHistory.listFailed'), reason: result.error });
     else setListing({ state: 'ready', entries: [...shown.entries, ...result.entries], older: result.older });
   };
 
@@ -107,7 +108,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     if (!isShown.current) return;
     setBusy(false);
     if (result.entry) setViewing(result.entry);
-    else setNotice({ severity: 'error', text: result.error ?? t('changeHistory.readFailed') });
+    else setNotice({ severity: 'error', text: t('changeHistory.readFailed'), reason: result.error });
   }, [itemId, kind, t]);
 
   const restore = useCallback(async (entry: HistorySummary) => {
@@ -118,7 +119,9 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     if (!isShown.current) return;
     setBusy(false);
     if (!result.ok) {
-      setNotice({ severity: 'error', text: result.hostAccessRequired ? t('mcp.server.hostAccessNeeded', { name: itemId }) : result.error });
+      setNotice(result.hostAccessRequired
+        ? { severity: 'error', text: t('mcp.server.hostAccessNeeded', { name: itemId }) }
+        : { severity: 'error', text: t('changeHistory.restoreFailed'), reason: result.error });
       return;
     }
     setViewing(null);
@@ -136,10 +139,10 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
   return (
     <Sheet open={open} title={t(TITLES[kind])} onClose={close}>
       <Stack spacing={2}>
-        {notice && <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'}>{notice.text}</Alert>}
+        {notice && <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'}>{notice.reason ? <Reason says={notice.text}>{notice.reason}</Reason> : notice.text}</Alert>}
         <Typography variant="body2" color="text.secondary">{t('changeHistory.intro')}</Typography>
         {listing.state === 'loading' && <Typography role="status">{t('common.loading')}</Typography>}
-        {listing.state === 'failed' && <Alert severity="error">{listing.message}</Alert>}
+        {listing.state === 'failed' && <Alert severity="error"><Reason says={t('changeHistory.listFailed')}>{listing.message}</Reason></Alert>}
         {listing.state === 'ready' && listing.entries.length === 0 && (
           <Typography>{t('changeHistory.empty')}</Typography>
         )}

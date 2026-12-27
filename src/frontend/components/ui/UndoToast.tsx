@@ -7,7 +7,8 @@ import { Box, IconButton, Stack, Typography } from '@mui/material';
 import { visuallyHidden } from '@mui/utils';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
-import { goesOnWorking, isAppleDevice, isUndoKey } from '@/frontend/utils/keyboard';
+import { useKeyNames } from '@/frontend/hooks/useKeyNames';
+import { goesOnWorking, isUndoKey } from '@/frontend/utils/keyboard';
 import CutText from './CutText';
 import QuietButton from './QuietButton';
 import { useToastPlace } from './toastPlace';
@@ -17,6 +18,7 @@ const UNDO_TIME_MS = 10_000;
 
 function Toast({ offer: { id, message, more, isUnderWay = false, isComingBack = false, onDismiss, endsByItself }, onUndo }: { offer: UndoOffer; onUndo: () => void }) {
   const { t } = useI18n();
+  const { nameOf } = useKeyNames();
   const toast = useRef<HTMLDivElement>(null);
   const cameFrom = useRef<Element>(null);
   const [wentOn, setWentOn] = useState(endsByItself);
@@ -81,7 +83,7 @@ function Toast({ offer: { id, message, more, isUnderWay = false, isComingBack = 
       </Box>
       <QuietButton disabled={isComingBack} onClick={() => goBackAnd(onUndo)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
       <Typography component="kbd" variant="body2" color="textSecondary" sx={{ flexShrink: 0, fontFamily: 'inherit', '@media (pointer: coarse)': { display: 'none' } }}>
-        {isAppleDevice() ? '⌘Z' : t('ui.undoKey')}
+        {nameOf('Ctrl+Z')}
       </Typography>
       <IconButton aria-label={t('ui.close')} onClick={() => goBackAnd(() => onDismiss(id))}>
         <CloseRounded fontSize="small" />

@@ -356,6 +356,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/chat/conversations/{conversationId}/workflows` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/workflows/route.ts) | |
 | `/v1/chat/conversations/{conversationId}/workflows/{runId}` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/workflows/[runId]/route.ts) | |
 | `/v1/chat/events` | GET | [source](../../src/app/v1/chat/events/route.ts) | |
+| `/v1/chat/new-chat` | DELETE, POST | [source](../../src/app/v1/chat/new-chat/route.ts) | |
 | `/v1/chat/stream` | GET | [source](../../src/app/v1/chat/stream/route.ts) | |
 | `/v1/flows/{flowRef}/readiness` | GET | [source](../../src/app/v1/flows/[flowRef]/readiness/route.ts) | |
 | `/v1/meetings` | GET, POST | [source](../../src/app/v1/meetings/route.ts) | |

@@ -496,7 +496,7 @@ describe('a full disk', () => {
     const folder = flujo.inDb('chat-outbox');
     const before = [await fs.readdir(folder), await fs.readFile(`${folder}/${chat}.json`, 'utf8')];
     fillDisk();
-    const told = { status: 507, message: 'The disk of the computer FLUJO runs on is full. Nothing was saved.' };
+    const told = { status: 507, words: 'The disk of the computer FLUJO runs on is full. Nothing was saved.' };
     await expect(send('third')).rejects.toMatchObject(told);
     await expect(flujo.api().patchMessage(chat, 'second', { text: 'Other words' })).rejects.toMatchObject(told);
     await expect(flujo.api().deleteMessage(chat, 'second')).rejects.toMatchObject(told);
@@ -576,7 +576,7 @@ describe('files', () => {
 
   it('that never arrived are named, and nothing is sent', async () => {
     const missing = { id: randomUUID(), name: 'lost.pdf' };
-    await expect(send('first', { files: [missing] })).rejects.toMatchObject({ status: 400, message: 'lost.pdf is not here.' });
+    await expect(send('first', { files: [missing] })).rejects.toMatchObject({ status: 400, words: 'lost.pdf is not here.' });
     await expect(open()).rejects.toMatchObject({ status: 404 });
   });
 });

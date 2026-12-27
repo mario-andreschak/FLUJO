@@ -8,6 +8,7 @@ import { accountRequestUser, type AccountRequestUser } from '@/backend/services/
 import {
   accountErrorResponse, adminRequired, json, multiUserOff, readJsonObject, sameOriginChange, signInRequired,
 } from '../_shared';
+import { refusal } from '@/shared/refusal';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: admins manage the people of a multi-user installation (#574).
 
@@ -104,7 +105,7 @@ export async function PUT(request: Request): Promise<Response> {
       return json({ error: 'Say which workspace goes to which person.' }, 400);
     }
     if (!(await listWorkspaces()).some(workspace => workspace.name === body.workspace)) {
-      return json({ error: `Unknown workspace: ${body.workspace}` }, 404);
+      return json(refusal('WORKSPACE_NOT_FOUND', `Unknown workspace: ${body.workspace}`), 404);
     }
     const ownerType = body.ownerType === 'team' ? 'team' : 'user';
     await assignWorkspace(body.workspace, body.ownerId, current.user, Date.now(), ownerType);

@@ -12,6 +12,8 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/route');
 export const dynamic = 'force-dynamic';
@@ -23,7 +25,7 @@ async function GET_handler(request: NextRequest) {
     return NextResponse.json(await listPersonas());
   } catch (error) {
     log.error('Failed to list Personas', error);
-    return NextResponse.json({ error: 'Failed to list Personas.' }, { status: 500 });
+    return brokeOff(error, 'Failed to list Personas.');
   }
 }
 
@@ -38,13 +40,13 @@ async function POST_handler(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid Persona configuration.' }, { status: 400 });
     }
     if (error instanceof PersonaFactoryConflictError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+      return NextResponse.json(refusalOf(error), { status: 409 });
     }
     if (error instanceof RoleVersionNotFoundError) {
-      return NextResponse.json({ error: error.message }, { status: 404 });
+      return NextResponse.json(refusalOf(error), { status: 404 });
     }
     log.error('Failed to create Persona', error);
-    return NextResponse.json({ error: 'Failed to create Persona.' }, { status: 500 });
+    return brokeOff(error, 'Failed to create Persona.');
   }
 }
 

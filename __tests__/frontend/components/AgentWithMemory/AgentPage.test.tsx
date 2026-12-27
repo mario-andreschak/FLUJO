@@ -1,12 +1,13 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { PersonasApiError, personasService } from '@/frontend/services/personas';
+import { personasService } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
 import { meetingOfLink } from '@/frontend/utils/chatAddresses';
 import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { agentDetail, goal, note, openAgent, serve, task, trashEntry } from './agentPageHarness';
+import { RequestError } from '@/frontend/utils/request';
 import { recentlyDeleted } from '../../../helpers/missingThings';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
@@ -16,7 +17,7 @@ jest.mock('@/frontend/components/shared/AllowanceBar', () => ({ __esModule: true
 beforeEach(() => { jest.restoreAllMocks(); });
 
 const inTabs = () => screen.getByRole('tablist', { name: 'Parts of Ada' });
-const missing = () => new PersonasApiError(404, 'Persona was not found.', 'PERSONA_NOT_FOUND');
+const missing = () => new RequestError({ error: 'Persona was not found.', code: 'PERSONA_NOT_FOUND' }, 404);
 
 it('has five parts, each with an address of its own, and Back works', async () => {
   serve();
@@ -186,7 +187,7 @@ it('gets a stuck agent going again', async () => {
 it('says at the top what failed and does it again on request', async () => {
   serve({ tasks: [task({ id: 'runs', state: 'in_progress' })] });
   const control = jest.spyOn(personasService, 'controlWorkItem')
-    .mockRejectedValueOnce(new PersonasApiError(400, 'The words of the server'))
+    .mockRejectedValueOnce(new RequestError('The words of the server', 400))
     .mockResolvedValue(undefined as never);
   await openAgent();
   fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
@@ -194,7 +195,7 @@ it('says at the top what failed and does it again on request', async () => {
   expect(alert).toHaveTextContent('That did not work.');
   fireEvent.click(within(alert).getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  control.mockRejectedValueOnce(new PersonasApiError(400, 'The words of the server'));
+  control.mockRejectedValueOnce(new RequestError('The words of the server', 400));
   fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
   fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(control).toHaveBeenCalledTimes(3));

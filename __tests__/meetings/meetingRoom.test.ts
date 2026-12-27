@@ -13,7 +13,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { matterOfEnd, type ChatSetup } from '@/shared/types/chatPage';
 import type { MeetingEvent, MeetingPlan, MeetingToolAction } from '@/shared/types/meeting';
 
-interface Turn { name: string; heard: string; said: number }
+interface Turn { name: string; heard: string; said: number; level?: FlowRunInput['requireApproval'] }
 interface Answer { text?: string; actions?: MeetingToolAction[] }
 
 let turns: Turn[] = [];
@@ -24,7 +24,7 @@ jest.mock('@/backend/execution/flow/runFlow', () => ({
   runFlow: async (input: FlowRunInput) => {
     const { participantName: name } = input.meetingParticipant!;
     const asked = (input.messages ?? []) as FlujoChatMessage[];
-    const turn = { name, heard: JSON.stringify(asked.map(({ content }) => content)), said: turns.filter((earlier) => earlier.name === name).length };
+    const turn = { name, heard: JSON.stringify(asked.map(({ content }) => content)), said: turns.filter((earlier) => earlier.name === name).length, level: input.requireApproval };
     turns.push(turn);
     input.abortSignal?.throwIfAborted();
     const { text = '', actions = [] } = await answer(turn, input.abortSignal);
@@ -46,12 +46,14 @@ import { createChat } from '@/backend/execution/flow/chatSetup/createChat';
 import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { withLoggedMessages } from '@/backend/execution/flow/conversationLog';
+import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { copyConversation } from '@/backend/execution/flow/copyConversation';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isInModelContext, shownMessages } from '@/backend/execution/flow/shownMessages';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
+import { levelOfMeeting } from '@/backend/execution/meeting/levelOfMeeting';
 import { bringToRoom } from '@/backend/execution/meeting/room/meetingRoom';
 import { flowService } from '@/backend/services/flow';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
@@ -277,6 +279,44 @@ describe('the chat of a meeting', () => {
     await isOver(chat);
     expect((await linesOf(chat)).at(-2)).toBe('Critic: Critic 1');
     expect(await linesOf(chat)).toContain('Ben: Ben 1');
+  });
+
+  it('lets everybody ask as it was chosen for the meeting, and from the next round on as it is chosen then', async () => {
+    const chat = newChat();
+    await send(chat, 'first', 'Which name fits best?', { setup: { ...setupWith(plan(['Ada', 'Ben'])), level: 'matters' } });
+    await isOver(chat);
+    expect(turns.map(({ level }) => level)).toEqual(['matters', 'matters']);
+    expect((await setupOfChat(chat, await roomOf(chat))).level).toBe('matters');
+    await changeSetupOfChat(chat, (now) => ({ ...now, level: 'ask' }));
+    expect((await setupOfChat(chat, await roomOf(chat))).level).toBe('ask');
+    turns = [];
+    await send(chat, 'second', 'And now?');
+    await waitUntil(() => turns.length === 2);
+    await isOver(chat);
+    expect(turns.map(({ level }) => level)).toEqual(['ask', 'ask']);
+  });
+
+  it.each(['the meeting', 'the chat it began in'])('asks before every tool while %s cannot be read', async (which) => {
+    const [origin, id] = [newChat(), newChat()];
+    await createChat(origin, { answerer: { kind: 'ai', id: '', name: '' }, apps: [], level: which === 'the meeting' ? 'never' : 'ask' }, 'Plan the summer party');
+    if (which === 'the meeting') await createChat(id, { ...setupWith(plan(['Ada'])), level: 'ask' }, 'The menu');
+    const meeting = { id, origin: { conversationId: origin } };
+    expect(await levelOfMeeting(meeting)).toBe('ask');
+    expect(await levelOfMeeting({ id: newChat() })).toBe('never');
+    getConversationStates().clear();
+    await fs.writeFile(conversationStateFile(which === 'the meeting' ? id : origin), '{"conversationId":"');
+    expect(await levelOfMeeting(meeting)).toBe('ask');
+  });
+
+  it('gives a copy of its talk what counted for it, also when only the chat it began in says when it asks', async () => {
+    const [origin, id] = [newChat(), newChat()];
+    await createChat(origin, { answerer: { kind: 'ai', id: '', name: '' }, apps: [], level: 'matters' }, 'Plan the summer party');
+    await meetingEngine.create({ id, title: 'The menu', openingPrompt: 'What do we eat?', origin: { conversationId: origin }, ...plan(['Ada', 'Ben']) });
+    await meetingEngine.runToCompletion(id);
+    await isOver(id);
+    const room = await withLoggedMessages(await roomOf(id));
+    const copy = await copyConversation(room, shownMessages(room));
+    expect((await setupOfChat(copy, await roomOf(copy))).level).toBe('matters');
   });
 
   it('says in the list from which chat it began', async () => {

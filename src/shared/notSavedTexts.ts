@@ -6,7 +6,7 @@ export const notSavedTexts = {
   'storage.notSaved.unavailable': ['Not saved yet: storage is unavailable. FLUJO keeps trying.', 'Aún no se ha guardado: el almacenamiento no está disponible. FLUJO sigue intentándolo.', 'Noch nicht gespeichert: Der Speicher ist nicht verfügbar. FLUJO versucht es weiter.', 'Pas encore enregistré : le stockage est indisponible. FLUJO continue d’essayer.', 'Non ancora salvato: lo spazio di archiviazione non è disponibile. FLUJO continua a provare.', 'Ainda não foi salvo: o armazenamento não está disponível. O FLUJO continua tentando.', '尚未保存：存储不可用。FLUJO 会继续尝试。'],
   'storage.waiting': ['Waiting: {things}.', 'En espera: {things}.', 'Wartet noch: {things}.', 'En attente : {things}.', 'In attesa: {things}.', 'Aguardando: {things}.', '等待保存：{things}。'],
   'storage.kind.chat': ['a chat', 'un chat', 'ein Chat', 'un chat', 'una chat', 'um chat', '聊天'],
-  'storage.kind.workflow': ['a workflow', 'un flujo', 'ein Workflow', 'un workflow', 'un workflow', 'um workflow', '工作流'],
+  'storage.kind.workflow': ['a job of several helpers', 'un trabajo de varios ayudantes', 'eine Aufgabe mehrerer Helfer', 'un travail de plusieurs assistants', 'un lavoro di più aiutanti', 'um trabalho de vários ajudantes', '多个助手的任务'],
   'storage.kind.goal': ['the goal of a chat', 'el objetivo de un chat', 'das Ziel eines Chats', 'l’objectif d’un chat', 'l’obiettivo di una chat', 'o objetivo de um chat', '聊天的目标'],
   'storage.kind.team': ['an AI team', 'un equipo de IA', 'ein KI-Team', 'une équipe d’IA', 'un team di IA', 'uma equipe de IA', 'AI 团队'],
   'storage.kind.meeting': ['a meeting', 'una reunión', 'eine Besprechung', 'une réunion', 'una riunione', 'uma reunião', '会议'],

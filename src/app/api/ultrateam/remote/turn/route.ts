@@ -6,6 +6,7 @@ import { cancelServedTurn, checkRemoteTurnRequest, serveRemoteTurn } from '@/bac
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 export const runtime = 'nodejs';
 
@@ -33,7 +34,7 @@ async function POST_handler(request: Request) {
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
   const checked = checkRemoteTurnRequest(body.value);
-  if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
+  if (!checked.ok) return NextResponse.json(refusalOf(checked), { status: 400 });
   return new Response(serveRemoteTurn(principal.peerId, checked.request, request.signal), {
     headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' },
   });

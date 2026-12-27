@@ -262,7 +262,7 @@ export async function readTeamOn(machineId: string, teamId: string, workspace?: 
 function unknownChangeThere(error: unknown, name: string): unknown {
   const problem = problemFrom(error);
   return problem.code === 'PEER_REFUSED' && problem.detail?.startsWith('400: Send JSON with "action"')
-    ? FleetError.of('VERSION_MISMATCH', `${name} runs an older FLUJO that cannot make this change to a team yet.`, { action: `Update FLUJO on ${name}.` })
+    ? FleetError.of('VERSION_MISMATCH', `${name} runs an older FLUJO that cannot make this change to a team yet.`, { action: `Update FLUJO on ${name}.`, refusal: { code: 'older-flujo-teams', values: { name } } })
     : error;
 }
 

@@ -3,11 +3,10 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import Trans from '@/frontend/components/shared/Trans';
-import { Field, Fold, MainButton } from '@/frontend/components/ui';
+import { Field, Fold, MainButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { isRefusal, useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { forgetWhatHasNoPerson } from '@/frontend/utils/leftBehind';
-import { request, RequestError } from '@/frontend/utils/request';
+import { reasonOf, request, RequestError } from '@/frontend/utils/request';
 
 const SET_NEW_PASSWORD = 'node bin/flujo.mjs users reset-password <name>';
 
@@ -28,10 +27,10 @@ async function isKept(address: string): Promise<boolean> {
   }
 }
 
-function useSigningIn(address: string, signIn: () => Promise<unknown>, onSignedIn: FormProps['onSignedIn'], wordsFor: (cause: unknown) => string, forget: () => void) {
+function useSigningIn(address: string, signIn: () => Promise<unknown>, onSignedIn: FormProps['onSignedIn'], wordsFor: (cause: unknown) => ReactNode, forget: () => void) {
   const { t } = useI18n();
   const [isBusy, setIsBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<ReactNode>();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (isBusy) return;
@@ -59,17 +58,13 @@ function SignInButton({ isBusy }: { isBusy: boolean }) {
 
 export function AccountSignIn({ onSignedIn, children }: FormProps) {
   const { t } = useI18n();
-  const wordsOf = useRefusalWords();
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const { isBusy, problem, submit } = useSigningIn(
     '/api/accounts/session',
     () => request('/api/accounts/session', 'POST', { name, password }),
     () => { forgetWhatHasNoPerson(); return onSignedIn(); },
-    (cause) => {
-      if (!(cause instanceof RequestError)) return t('signIn.owner.account.unreachable');
-      return isRefusal(cause) ? wordsOf(cause) : t('signIn.owner.account.failed');
-    },
+    (cause) => <Reason>{reasonOf(cause)}</Reason>,
     () => setPassword(''),
   );
   return (
@@ -101,7 +96,7 @@ export function OwnerSignIn({ onSignedIn }: FormProps) {
       .then((answer) => { if (!answer.ok) throw new RequestError('', answer.status); }),
     onSignedIn,
     (cause) => {
-      if (!(cause instanceof RequestError)) return t('signIn.owner.account.unreachable');
+      if (!(cause instanceof RequestError)) return t('signIn.owner.unreachable');
       if (cause.status === 403) return t('signIn.owner.notAuthorized');
       return t(cause.status === 401 ? 'signIn.owner.invalid' : 'signIn.owner.unavailable');
     },

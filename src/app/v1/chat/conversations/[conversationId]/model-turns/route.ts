@@ -5,6 +5,7 @@ import type { ModelTurnIndexEntry, ModelTurnTimelineResponse } from '@/shared/ty
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
+import { refusal } from '@/shared/refusal';
 
 async function GET_handler(
   request: NextRequest,
@@ -16,7 +17,7 @@ async function GET_handler(
   if (notLocal) return notLocal;
 
   const { conversationId } = await params;
-  if (!(await loadConversationMetadataReadOnly(conversationId))) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  if (!(await loadConversationMetadataReadOnly(conversationId))) return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
 
   // Include in-flight appends; an earlier failed write must not hide the history.
   try { await flushConversationLog(conversationId); } catch { /* reported to the run that made it */ }

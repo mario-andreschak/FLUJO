@@ -12,6 +12,7 @@ import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { json, redactServerConfig, withoutServerName, withoutSignIn } from '../_helpers';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/mcp/servers/route');
 
@@ -33,7 +34,7 @@ async function GET_handler(_request: Request) {
       }),
     ]);
     if (!Array.isArray(configs)) {
-      return json({ error: configs.error || 'Failed to load server configs' }, 500);
+      return json(refusalOf(configs, 'Failed to load server configs'), 500);
     }
     const shownNames = shownServerNames(configs, links);
     return json(configs.map(config => {
@@ -77,7 +78,7 @@ async function POST_handler(request: NextRequest) {
     if ('error' in result) {
       log.warn(`Error creating config for ${config.name}:`, result.error);
       const status = result.statusCode && [403, 500].includes(result.statusCode) ? result.statusCode : 400;
-      return json({ error: result.error, ...(result.errorCode ? { code: result.errorCode } : {}) }, status);
+      return json(refusalOf(result), status);
     }
 
     // Multi-user mode (#575): the change history starts with who made it.

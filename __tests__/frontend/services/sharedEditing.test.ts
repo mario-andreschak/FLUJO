@@ -1,6 +1,8 @@
 import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
+import { reasonText } from '@/frontend/utils/request';
 
+jest.mock('../../helpers/allWords', () => jest.requireActual('@/frontend/i18n/messages'));
 jest.mock('@/utils/logger', () => ({
   createLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }));
@@ -28,7 +30,7 @@ describe('saving a model', () => {
   it('keeps other failures as plain errors', async () => {
     fetchMock.mockResolvedValue(jsonResponse(400, { error: 'Provider is required' }));
     const result = await modelService.updateModel({ id: 'm1', name: 'gpt', ApiKey: '' });
-    expect(result).toEqual({ success: false, error: 'Provider is required' });
+    expect(result).toEqual({ success: false, error: reasonText('', 'Provider is required') });
   });
 });
 
@@ -36,7 +38,7 @@ describe('saving an app', () => {
   it('reports a save the server refused, also when the form carries the on/off switch', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(403, { error: 'Ask an admin.', code: 'HOST_ACCESS_REQUIRED' }));
     expect(await mcpService.updateServerConfig('files', { command: 'sh', disabled: false }))
-      .toMatchObject({ success: false, error: 'Ask an admin.', isRefused: true, hostAccessRequired: true });
+      .toMatchObject({ success: false, error: expect.stringContaining('An admin can allow it.'), isRefused: true, hostAccessRequired: true });
   });
 
   it.each([400, 503])('loses no switch FLUJO did not save: %s', async status => {
@@ -53,6 +55,6 @@ describe('saving an app', () => {
     const saved = { name: 'files', disabled: !wasSaved };
     fetchMock.mockResolvedValueOnce(jsonResponse(500, { error: 'connect failed' })).mockResolvedValueOnce(jsonResponse(200, [saved]));
     expect(await mcpService.updateServerConfig('files', { disabled: false }))
-      .toMatchObject(wasSaved ? { success: true, data: saved } : { success: false, isRefused: false, error: 'connect failed' });
+      .toMatchObject(wasSaved ? { success: true, data: saved } : { success: false, isRefused: false, error: reasonText('', 'connect failed') });
   });
 });

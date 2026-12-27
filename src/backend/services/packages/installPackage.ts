@@ -44,6 +44,7 @@ import type {
   InstallPreview,
   InstallSummary,
 } from '@/shared/types/package/install';
+import { refusal, type Refusal } from '@/shared/refusal';
 export type { InstallStep, InstallSummary } from '@/shared/types/package/install';
 import { createHash } from 'node:crypto';
 import sortBy from 'lodash/sortBy';
@@ -78,7 +79,7 @@ import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
 import { isRepositoryGone } from '@/utils/git/repositoryGone';
 import { installGithubServer, parseGithubRepositoryReference, prepareGithubServerRuntime } from '@/backend/services/mcp/githubInstall';
 import { modelService } from '@/backend/services/model';
-import { keyNeededMessage } from '@/backend/services/model/storedKey';
+import { keyNeededAt } from '@/backend/services/model/storedKey';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { getSchedulerService } from '@/backend/services/scheduler';
@@ -235,7 +236,7 @@ export interface UninstallSummary {
    */
   usage?: PackageUsage;
   /** Why the uninstall stopped before removing anything, in plain words. */
-  refusal?: string;
+  refusal?: Refusal;
 }
 
 export interface InstalledPackageInfo {
@@ -434,6 +435,11 @@ async function collectRenameErrors(
 // Ordered install steps (issue #407)
 // ---------------------------------------------------------------------------
 
+const savedKeyStays = (place: string) => {
+  const refusal = keyNeededAt(place);
+  return { note: refusal.error, refusal };
+};
+
 const waitsFor = (names: string[]) => `Asks for ${names.join(', ')}. Enter it on the Apps page.`;
 
 /**
@@ -518,6 +524,8 @@ export function buildInstallSteps(
       name,
       status,
       ...(ref?.id ? { id: ref.id } : {}),
+      ...(ref?.needs ? { needs: ref.needs } : {}),
+      ...(ref?.refusal ? { refusal: ref.refusal } : {}),
       ...(status === 'skipped' && answersOnlyThere(model) ? { note: 'only-there' as const } : {}),
       ...(ref?.note ? { detail: ref.note } : status === 'skipped' ? { detail: 'Not reported by the installer' } : {}),
     });
@@ -1041,7 +1049,7 @@ export async function uninstallPackage(
   const editor = options.editor ?? null;
   const leaving = leavingFor(record);
 
-  const refuse = (reason: string): UninstallSummary => {
+  const refuse = (reason: Refusal): UninstallSummary => {
     summary.ok = false;
     summary.hasErrors = true;
     summary.refusal = reason;
@@ -1052,7 +1060,7 @@ export async function uninstallPackage(
       summary.usage = usage ?? await findPackageUsage(packageName, leaving);
     } catch (err) {
       log.warn('uninstallPackage: could not re-read where the package is used', err);
-      return refuse('Something started using this package while it was being removed. Remove it again to choose what each place uses.');
+      return refuse(refusal('OPTIONS_CHANGED', 'Something started using this package while it was being removed. Remove it again to choose what each place uses.'));
     }
     summary.ok = false;
     summary.hasErrors = true;
@@ -1064,12 +1072,12 @@ export async function uninstallPackage(
     usage = await findPackageUsage(packageName, leaving);
   } catch (err) {
     log.warn('uninstallPackage: could not check where the package is used', err);
-    if (plan) return refuse("Could not check where this package's flows and apps are used. Nothing was removed. Try again in a moment.");
+    if (plan) return refuse({ error: "Could not check where this package's flows and apps are used. Nothing was removed. Try again in a moment." });
   }
   if (plan && usage && !packageUsageIsEmpty(usage)) {
     const check = checkPackagePlan(usage, plan);
     if (check === 'unanswered') return stopInUse(usage);
-    if (check) return refuse(check);
+    if (check) return refuse(refusal('PACKAGE_UNINSTALL_REFUSED', check));
   }
   const deleted = deletedSummary(
     (flow) => usesFlow(flow, leaving.flowIds)
@@ -2200,7 +2208,7 @@ async function installModel(
   // Resolve the API key: global-var binding, provided secret, or empty (a
   // missing REQUIRED secret installs the model DISABLED, i.e. keyless).
   let apiKey = '';
-  let disabledNote: string | undefined;
+  let waits: Pick<InstallEntityRef, 'note' | 'needs' | 'refusal'> | undefined;
   if (model.apiKeyRef.kind === 'global') {
     apiKey = `\${global:${model.apiKeyRef.var}}`;
   } else if (model.apiKeyRef.kind === 'secret') {
@@ -2208,7 +2216,7 @@ async function installModel(
     if (secretProvided(secretName)) {
       apiKey = secrets[secretName];
     } else if (secretRequired(secretName)) {
-      disabledNote = `Needs its key (${secretName}) before an agent can use it.`;
+      waits = { note: `Needs its key (${secretName}) before an agent can use it.`, needs: [secretName] };
     }
   }
 
@@ -2247,7 +2255,7 @@ async function installModel(
     const part = { type: 'model' as const, id: existing.id, name: existing.displayName || displayName };
     const now = changes.now(part, fields);
     const merged = takeOver(changes.before(part), now, existing, ONE_AI);
-    if (!apiKey && existing.ApiKey) disabledNote = undefined;
+    if (!apiKey && existing.ApiKey) waits = undefined;
     const res = await modelService.updateModel({
       ...existing,
       ...resolveSecretPlaceholders(merged.settings, secrets),
@@ -2256,10 +2264,10 @@ async function installModel(
     } as Model);
     if (res.success) {
       changes.remember(part, now, merged);
-      if (res.keyNeeded) disabledNote ??= keyNeededMessage(res.keyNeeded);
+      if (res.keyNeeded) waits ??= savedKeyStays(res.keyNeeded);
       ledgerEntities.models[displayName] = existing.id;
       const ref: InstallEntityRef = { type: 'model', name: displayName, id: existing.id };
-      if (disabledNote) summary.disabled.push({ ...ref, note: disabledNote });
+      if (waits) summary.disabled.push({ ...ref, ...waits });
       else summary.updated.push(ref);
       return { id: existing.id, name: merged.settings.name ?? existing.name };
     }
@@ -2270,11 +2278,11 @@ async function installModel(
   const res = await modelService.addModel({ ApiKey: apiKey, id, ...resolveSecretPlaceholders(fields, secrets) } as Model);
   if (res.success) {
     changes.remember({ type: 'model', id, name: displayName }, fields);
-    if (res.keyNeeded) disabledNote ??= keyNeededMessage(res.keyNeeded);
+    if (res.keyNeeded) waits ??= savedKeyStays(res.keyNeeded);
     ledgerEntities.models[displayName] = id;
     ledgerCreated.models.push(id);
     const ref: InstallEntityRef = { type: 'model', name: displayName, id };
-    if (disabledNote) summary.disabled.push({ ...ref, note: disabledNote });
+    if (waits) summary.disabled.push({ ...ref, ...waits });
     else summary.created.push(ref);
     return { id, name: model.name };
   }

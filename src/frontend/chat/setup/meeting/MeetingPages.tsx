@@ -16,6 +16,7 @@ import { useConnectionTitle, type Connection } from '../connections';
 import { ConnectMenu, ConnectPage } from '../ConnectPages';
 import { FolderChooser } from '../FolderChooser';
 import { InOrder } from '../InOrder';
+import { LevelChooser } from '../LevelChooser';
 import type { SetupPlace } from '../SetupSheet';
 import { SheetPages, useSheetPages } from '../sheetPages';
 import { OpenRow, Part } from '../sheetParts';
@@ -33,6 +34,8 @@ export interface Beginning {
   about: ReactNode;
   /** Whether the person said what it is about. */
   isWritten: boolean;
+  /** Whether what a new chat begins with is known. */
+  isReady: boolean;
   onStart: () => void;
 }
 
@@ -180,11 +183,13 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
             <Rounds plan={plan} onChange={save} />
           </div>
           <Fold title={t('chat.meeting.more')}><HowItGoes plan={plan} onChange={save} /></Fold>
-          <Typography variant="body2" color="textSecondary">{t('chat.meeting.toolsRun')}</Typography>
+          <Part title={t('chat.box.level')}>
+            <LevelChooser setup={setup} onChange={next => void change({ level: next })} />
+          </Part>
           {beginning && (
             <>
               {!beginning.isWritten && <Typography role="status" color="textSecondary">{t('chat.meeting.needsAbout')}</Typography>}
-              <MainButton size="large" disabled={!isEnough(plan) || !beginning.isWritten} onClick={beginning.onStart}>
+              <MainButton size="large" disabled={!isEnough(plan) || !beginning.isWritten || !beginning.isReady} onClick={beginning.onStart}>
                 {t('chat.meeting.start')}
               </MainButton>
             </>

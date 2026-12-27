@@ -9,14 +9,14 @@ import { ensureWorkspaceDirs, getCurrentWorkspace, getWorkspaceDataDir, runWithW
 import { loadItem } from '@/utils/storage/backend';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
-import { keyNeededMessage } from '@/backend/services/model/storedKey';
 import { mcpService } from '@/backend/services/mcp';
 import { appendAudit } from '@/backend/services/accounts/store';
 import { recordChange, type SharedEditor } from './guard';
 import type { SharedItemKind } from './kinds';
 import { loadSharedItem } from './load';
 import { isGlobalReference } from './secrets';
-import { appWithoutSecrets, Missing, pick, scrubDeep, scrubUrl, type FieldRule, type MissingValue } from './withoutSecrets';
+import type { LeftOutValue } from '@/shared/types/teamCopy';
+import { appWithoutSecrets, Missing, pick, scrubDeep, scrubUrl, type FieldRule } from './withoutSecrets';
 
 /**
  * Copy a flow, model or MCP server from the selected workspace into another
@@ -117,7 +117,7 @@ export interface MissingDependency {
 export interface TeamCopyResult {
   readonly copied: { readonly kind: SharedItemKind; readonly id: string; readonly name: string };
   readonly targetWorkspace: string;
-  readonly missingValues: readonly MissingValue[];
+  readonly missingValues: readonly LeftOutValue[];
   readonly missingDependencies: readonly MissingDependency[];
 }
 
@@ -192,14 +192,14 @@ async function prepare(kind: SharedItemKind, id: string): Promise<Prepared> {
     const item = pick(model, MODEL_FIELDS, (key, value) => {
       if (key === 'ApiKey') {
         if (isGlobalReference(value)) return value;
-        if (typeof value === 'string' && value) missing.add('API key', 'Keys are never copied. Enter the team\'s own key in the team workspace.');
+        if (typeof value === 'string' && value) missing.add('API key');
         return '';
       }
       return scrubUrl(value, 'Base address', missing);
     });
     if (item.ApiKey === undefined) item.ApiKey = '';
     if (model.ownerCredentialBinding) {
-      missing.add('Sign-in of the model', 'This model used your own sign-in. Connect the team\'s own account in the team workspace.');
+      missing.add('Sign-in of the model', 'signIn');
     }
     const memberIds = model.fallbackPolicy?.modelIds ?? [];
     return { kind, item, missing, refs: { models: [...memberIds], servers: [], flows: [] } };
@@ -213,7 +213,7 @@ async function prepare(kind: SharedItemKind, id: string): Promise<Prepared> {
     item.disabled = true;
     item.rootPath = '';
     if (config.transport === 'streamable' && config.oauthTokens) {
-      missing.add('OAuth sign-in', 'The server\'s sign-in is not copied. Sign in again from the team workspace.');
+      missing.add('Sign-in of the app', 'signIn');
     }
     const samplingModel = config.sampling?.modelId;
     return { kind, item, missing, refs: { models: samplingModel ? [samplingModel] : [], servers: [], flows: [] } };
@@ -296,7 +296,7 @@ export async function copySharedItem(request: CopyRequest): Promise<TeamCopyResu
     }
     for (const name of globalNames(prepared.item)) {
       if (!target.globals.has(name)) {
-        prepared.missing.add(`Workspace variable ${name}`, `Add the variable ${name} in the team workspace, with the team's own value.`);
+        prepared.missing.add(`Workspace variable ${name}`, 'variable');
       }
     }
 
@@ -315,7 +315,7 @@ export async function copySharedItem(request: CopyRequest): Promise<TeamCopyResu
       }
       const result = await modelService.addModel(item as Model);
       if (!result.success) throw new TeamCopyError(result.error || 'The model could not be copied.', 400);
-      if (result.keyNeeded) prepared.missing.add('API key', keyNeededMessage(result.keyNeeded));
+      if (result.keyNeeded) prepared.missing.addKeyOf(result.keyNeeded);
       copied = { kind: 'model', id: modelId, name: item.displayName || item.name || modelId };
     } else if (prepared.kind === 'mcp-server') {
       const item = prepared.item;

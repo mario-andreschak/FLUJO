@@ -15,6 +15,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/needs-you/[id]/route');
 
@@ -108,12 +109,12 @@ async function POST_handler(request: Request, { params }: { params: Promise<{ id
       const earlier = task.kind === 'refused' ? task.earlier : undefined;
       if (earlier) return answered(id, { action: ACTION_OF[earlier.outcome] ?? answer.action }, { by: await answererOf(earlier.answeredOn) });
       return task.kind === 'refused'
-        ? Response.json({ error: task.error, ...(task.fieldErrors ? { fieldErrors: task.fieldErrors } : {}) }, { status: task.status })
+        ? Response.json({ ...refusalOf(task), ...(task.fieldErrors ? { fieldErrors: task.fieldErrors } : {}) }, { status: task.status })
         : answered(id, answer, { by: task.repeat ? await answererOf(task.receipt.answeredOn) : undefined });
     }
     const { input } = result;
-    if (input.outcome === 'refused') return Response.json({ error: input.error }, { status: input.status });
-    if (input.outcome === 'not_waiting') return Response.json({ error: 'Nothing waits for this answer any more.' }, { status: 404 });
+    if (input.outcome === 'refused') return Response.json(refusalOf(input), { status: input.status });
+    if (input.outcome === 'not_waiting') return Response.json(refusal('answered-already', 'Nothing waits for this answer any more.'), { status: 404 });
     return input.repeat && input.answer
       ? answered(id, earlierAnswer(input.answer, answer), { by: await answererOf(input.answer.answeredOn) })
       : answered(id, answer, { changed: input.changed });

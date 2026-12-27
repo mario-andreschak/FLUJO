@@ -17,7 +17,8 @@ import { SEND_KEYS } from '@/shared/types/fleet';
 import { HUMAN_STEP_MESSAGE_RESULT, HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
-import type { StandInServer } from '../standInServer';
+import { showDetails } from '../../../helpers/showDetails';
+import { standInSetup, type StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
 import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
 import { answers, asks, calls, results, says } from './talkFixtures';
@@ -201,7 +202,7 @@ describe('what waits for the person', () => {
     }
     return await agent('Look')`;
     const { server } = await withMatter({ ...mayRun, options: { tool: 'run_workflow', arguments: JSON.stringify({ script }) } });
-    const plan = within(screen.getByRole('region', { name: 'Start this workflow with several helpers?' }));
+    const plan = within(screen.getByRole('region', { name: 'Let several helpers do this job?' }));
     expect(plan.getByText('Check the shop')).toBeTruthy();
     expect(plan.getByText('Looks at every page')).toBeTruthy();
     expect(plan.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Look · Two helpers', 'Report']);
@@ -333,6 +334,17 @@ describe('what waits for the person', () => {
     expect(within(card).getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe('/models?edit=m%201');
   });
 
+  it('leads to the step of the agent that has to be changed', async () => {
+    const error = { message: 'Subflow node has no flow selected.', code: 'step-without-agent', nodeId: 's1' };
+    const { server } = await openTalk(undefined, standIn => { standIn.changeSetup('chat', { ...standInSetup, answerer: { kind: 'agent', id: 'a1', name: 'Kim' } }); });
+    server.ask('chat', 'matter', { kind: 'decision', text: 'Failed', actions: ['retry'], options: { error } });
+    await wait();
+    const card = screen.getByRole('region', { name: /^A step of this agent should call a helper/ });
+    expect(within(card).getByRole('link', { name: 'Open the agent' }).getAttribute('href')).toBe('/flows?flow=a1&mode=edit&step=s1');
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
+    expect(within(card).queryByText(/Try again\./)).toBeNull();
+  });
+
   it('says what an error means and what the person can do', async () => {
     const { given } = await withMatter({
       kind: 'decision', text: 'Failed', actions: ['retry'],
@@ -357,7 +369,7 @@ describe('what waits for the person', () => {
       kind: 'decision', text: 'Failed', actions: ['retry'],
       options: { error: { message: 'raw words', code: 'HOST_ACCESS_REQUIRED', errorClass: 'authorization' } },
     });
-    const card = screen.getByRole('region', { name: /^Only people who may use the computer FLUJO runs on can start this/ });
+    const card = screen.getByRole('region', { name: /^Only someone who may use the computer FLUJO runs on can do this/ });
     expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
     expect(within(card).queryByRole('link')).toBeNull();
     expect(within(card).queryByText(/Try again\./)).toBeNull();
@@ -710,6 +722,7 @@ describe('what is finished', () => {
     expect(screen.getByText(/^Another program has a\.docx open/)).toBeTruthy();
     back.mockRejectedValueOnce(new Error('offline'));
     await click('Undo: a.docx');
+    await showDetails();
     expect(screen.getByText(/offline/)).toBeTruthy();
   });
 
@@ -748,7 +761,7 @@ describe('what is finished', () => {
 
   it('follows a workflow while it works, and asks for it only when the server says that it moved', async () => {
     const { server, network, onShow } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
-    await click(/^Workflow: Check Working · 1 of 2 helpers finished/);
+    await click(/^Job: Check Working · 1 of 2 helpers finished/);
     expect(screen.getByText('Helper 2')).toBeTruthy();
     await click('Pause');
     expect(server.workflows.get('chat')![0].status).toBe('paused');
@@ -771,7 +784,7 @@ describe('what is finished', () => {
     ]).flat();
     const { server, network } = await openTalk([asks('1'), ...many], on =>
       on.workflows.set('chat', many.map((_, index) => run({ runId: `wf-${index}`, name: `Check ${index}`, status: index ? 'completed' : 'running' }))));
-    expect(screen.getAllByText(/^Workflow: Check/)).toHaveLength(12);
+    expect(screen.getAllByText(/^Job: Check/)).toHaveLength(12);
     const first = network.count('workflows');
     expect(first).toBeLessThanOrEqual(2);
     await wait(60_000);
@@ -832,9 +845,9 @@ describe('what is finished', () => {
     network.refuseNext('workflows', 503);
     server.setWork('chat', { workflows: [run({ status: 'completed' })] });
     await wait(100);
-    expect(screen.getByRole('button', { name: /^Workflow: Check Working/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Job: Check Working/ })).toBeTruthy();
     await wait(aWhile);
-    expect(screen.getByRole('button', { name: /^Workflow: Check Finished/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Job: Check Finished/ })).toBeTruthy();
   });
 });
 
@@ -931,11 +944,14 @@ describe('work that ended before it was done', () => {
     expect(card.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
-  it.each(['interrupted', 'retryable_failure'] as const)('says the reason of a meeting itself, also when it was %s', async (classification) => {
+  it.each(['interrupted', 'retryable_failure'] as const)('leads to the meeting when it ended, and says its reason under Details, also when it was %s', async (classification) => {
     await openTalk(undefined, on => on.changeRow('chat', {
       source: 'meeting', status: 'error', lastError: { message: 'The plan has no goal.' }, recovery: { classification } as ConversationListItem['recovery'],
     }));
-    expect(screen.getByRole('region', { name: 'The plan has no goal.' })).toBeTruthy();
+    const card = within(screen.getByRole('region', { name: 'Something went wrong' }));
+    expect(card.getByText(/In the meeting you see what happened/)).toBeTruthy();
+    await click('Details', card);
+    expect(card.getByText(/The plan has no goal\./)).toBeTruthy();
   });
 
   it('says the reason a linked computer had in a short sentence, and leads to no sign-in', async () => {
@@ -1013,18 +1029,18 @@ describe('an AI that does not answer', () => {
     await wait();
     expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
   });
-});
 
-it('says that the machine of the AI is away, and that FLUJO goes on when it is back', async () => {
-  const { server } = await openTalk(undefined, on => on.startRun('chat'));
-  server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: {
-    message: 'English', fleet: { code: 'fleet-problem', problem: 'PEER_UNREACHABLE', machineId: 'm_laptop', machineName: 'Laptop', said: 'English' },
-  } });
-  await wait();
-  expect(screen.getByText('Laptop cannot be reached right now. FLUJO goes on when it is back.')).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Show Laptop' }).getAttribute('href')).toBe('/fleet?machine=m_laptop');
-  expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
-  expect(screen.queryByText('English')).toBeNull();
+  it('says that the machine of the AI is away, and that FLUJO goes on when it is back', async () => {
+    const { server } = await openTalk(undefined, on => on.startRun('chat'));
+    server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: {
+      message: 'English', fleet: { code: 'fleet-problem', problem: 'PEER_UNREACHABLE', machineId: 'm_laptop', machineName: 'Laptop', said: 'English' },
+    } });
+    await wait();
+    expect(screen.getByText('Laptop cannot be reached right now. FLUJO goes on when it is back.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Show Laptop' }).getAttribute('href')).toBe('/fleet?machine=m_laptop');
+    expect(screen.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
+    expect(screen.queryByText('English')).toBeNull();
+  });
 });
 
 describe('work that the person holds before a step', () => {
@@ -1127,6 +1143,7 @@ describe('work that goes on step by step', () => {
     expect(within(card).getByRole('button', { name: 'Go on' })).toBeTruthy();
     await click('Next step');
     expect(step).toHaveBeenCalledWith('chat');
+    await click('Details', within(card));
     expect(within(card).getByRole('alert').textContent).toContain('It broke');
     await click('Next step');
     act(() => { server.event('chat', { type: 'run:paused', reason: 'debug', held: { does: 'answered', step: 'Check them' } }); });

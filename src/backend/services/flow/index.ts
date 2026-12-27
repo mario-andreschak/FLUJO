@@ -56,6 +56,7 @@ import {
   readStoredFlow,
   withFlowMutationLock,
 } from './personaOwnedFlows';
+import { RefusedError, refusalOf } from '@/shared/refusal';
 
 export type { FlowExecutionSnapshot } from './executionSnapshot';
 
@@ -385,7 +386,7 @@ export class FlowService { // Add export keyword here
       return await withWorkspaceMutation(() => withFlowMutationLock(() => this.saveFlowWithinMutation(flow, options)));
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) throw error;
-      return { success: false, error: error instanceof Error ? error.message : 'Failed to save flow' };
+      return { success: false, ...refusalOf(error, 'Failed to save flow') };
     }
   }
 
@@ -410,7 +411,7 @@ export class FlowService { // Add export keyword here
       }));
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError || error instanceof AgentNotReadableError) throw error;
-      return { success: false, found: true, error: error instanceof Error ? error.message : 'Failed to save flow' };
+      return { success: false, found: true, ...refusalOf(error, 'Failed to save flow') };
     }
   }
 
@@ -522,7 +523,7 @@ export class FlowService { // Add export keyword here
       log.error('Failed to save flow', error);
       return { 
         success: false, 
-        error: error instanceof Error ? error.message : 'Failed to save flow' 
+        ...refusalOf(error, 'Failed to save flow') 
       };
     }
   }
@@ -581,7 +582,7 @@ export class FlowService { // Add export keyword here
       return await withWorkspaceMutation(() => withFlowMutationLock(() => this.deleteFlowWithinMutation(flowId)));
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) throw error;
-      return { success: false, error: error instanceof Error ? error.message : 'Failed to delete flow' };
+      return { success: false, ...refusalOf(error, 'Failed to delete flow') };
     }
   }
 
@@ -597,7 +598,7 @@ export class FlowService { // Add export keyword here
       } finally {
         if (!deleted?.success) await discardTrashItem(trash.id);
       }
-      if (!deleted.success) throw new Error(deleted.error);
+      if (!deleted.success) throw RefusedError.of(deleted, 'Failed to delete flow.');
       await setVersionsAside(trash).catch(error => log.warn(`The earlier versions of agent ${flowId} stay under its id`, error));
       return { trashId: trash.id, flow };
     }));
@@ -612,7 +613,7 @@ export class FlowService { // Add export keyword here
     const flow = taken ? { ...deleted, id: trash.id } : deleted;
     await bringVersionsBack(trash, flow.id);
     const restored = await this.saveFlow(flow);
-    if (!restored.success) throw new Error(restored.error);
+    if (!restored.success) throw RefusedError.of(restored, 'Failed to save flow');
     return flow.id;
   }
 
@@ -679,7 +680,7 @@ export class FlowService { // Add export keyword here
       log.error(`Failed to delete flow: ${flowId}`, error);
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to delete flow'
+        ...refusalOf(error, 'Failed to delete flow')
       };
     }
   }

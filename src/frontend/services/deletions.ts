@@ -1,19 +1,13 @@
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import { flowService } from '@/frontend/services/flow';
+import { request } from '@/frontend/utils/request';
 import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
 
 const ADDRESS = '/api/deletions';
 const AGAIN_AFTER_MS = 1000;
 
-async function ask<Answer>(path: string, body?: object): Promise<Answer> {
-  const response = await fetch(withWorkspaceUrl(ADDRESS + path), body && {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  if (response.ok) return response.json() as Promise<Answer>;
-  const { error } = await response.json().catch(() => ({})) as { error?: string };
-  throw new Error(error ?? `HTTP ${response.status}`);
-}
+const ask = <Answer>(path: string, body?: object) => request<Answer>(withWorkspaceUrl(ADDRESS + path), body && 'POST', body);
 
 /** Agents, automations and apps can use what is gone or back now. */
 function tellTheWindow() {

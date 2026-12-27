@@ -7,6 +7,7 @@ import { standInSetup } from '../standInServer';
 import { answers, asks } from './talkFixtures';
 import { changedFile } from '../../../helpers/changedFile';
 import { stubMatchMedia } from '../../../helpers/scrollStub';
+import { showDetails } from '../../../helpers/showDetails';
 
 describe('a place in the talk', () => {
   const talkWith = (length: number) => Array.from({ length }, (_, index) =>
@@ -247,11 +248,21 @@ describe('a place in the talk', () => {
     expect(server.askedForOpinion).toEqual([['2', { answerers: [], question: '' }]]);
     expect(screen.getByText('Asking Gemini')).toBeTruthy();
     server.setWork('chat', { opinions: [] });
-    server.addMessage('chat', { id: '9', role: 'user', content: '[Agent result from Gemini (g)]\nI agree.', agentMessage: { senderName: 'Gemini', senderConversationId: 'g', recipientConversationId: 'chat', kind: 'message' } });
+    const between = { senderConversationId: 'g', recipientConversationId: 'chat' };
+    server.addMessage('chat', { id: '8', role: 'user', content: '[The person asked Gemini for a second opinion]\nIs it right?', agentMessage: { ...between, kind: 'asked', asked: ['Gemini'] } });
+    server.addMessage('chat', { id: '9', role: 'user', content: '[Second opinion from Gemini]\nI agree.', agentMessage: { ...between, senderName: 'Gemini', kind: 'opinion' } });
+    server.addMessage('chat', { id: '10', role: 'user', content: '[The person asked Gemini and Claude for a second opinion]\n', agentMessage: { ...between, kind: 'asked', asked: ['Gemini', 'Claude'] } });
     await wait(4000);
     expect(screen.queryByText('Asking Gemini')).toBeNull();
-    expect(screen.getByText('I agree.')).toBeTruthy();
-    expect(screen.queryByText(/Agent result from/)).toBeNull();
+    const [question, opinion, noWords] = ['8', '9', '10'].map(id => document.querySelector(`[data-message="${id}"]`)!);
+    expect(question.textContent).toContain('You asked Gemini for an opinion');
+    expect(question.textContent).toContain('Is it right?');
+    expect(opinion.className).toContain('voice');
+    expect(opinion.textContent).toContain('I agree.');
+    expect(noWords.textContent).toContain('You asked Gemini and Claude for an opinion');
+    expect(noWords.querySelector('.body')).toBeNull();
+    expect(screen.queryByText(/second opinion/)).toBeNull();
+    expect((await actionsOf('9')).getByRole('button', { name: 'Copy' })).toBeTruthy();
   });
 
   it('is left out for the AI and says when that was not saved', async () => {
@@ -469,7 +480,9 @@ describe('a place in the talk', () => {
     network.refuseNext('previewGoBack', 502, 'Bad gateway');
     const sheet = await goBackTo('3');
     expect(sheet.getByRole('alert').textContent).toContain('FLUJO does not answer right now. Try again.');
-    expect(sheet.getByText('Bad gateway').closest('details')).toBeTruthy();
+    expect(sheet.queryByText('Bad gateway')).toBeNull();
+    await showDetails();
+    expect(sheet.getByText('Bad gateway')).toBeTruthy();
     await click('Try again', sheet);
     expect(sheet.getByRole('button', { name: 'Go back' })).toBeTruthy();
   });

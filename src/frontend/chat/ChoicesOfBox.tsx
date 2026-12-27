@@ -67,7 +67,7 @@ export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpen
               if (event.key === 'Enter') onDone();
             }}
           >
-            <LevelChooser level={setup.level} onChange={level => isByKeys.current ? void change({ level }) : take({ level })} />
+            <LevelChooser setup={setup} onChange={level => isByKeys.current ? void change({ level }) : take({ level })} />
           </div>
         )}
       </div>

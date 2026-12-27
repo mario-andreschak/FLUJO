@@ -7,11 +7,7 @@ import type {
   McpTroubleshootResult,
 } from '@/shared/types/mcp/assistant';
 import { readJsonEventStream } from '@/frontend/utils/jsonEventReader';
-
-async function errorFrom(response: Response, fallback: string): Promise<Error> {
-  const data = await response.json().catch(() => null);
-  return new Error(data?.error || fallback);
-}
+import { answerOf } from '@/frontend/utils/request';
 
 export async function researchMcpConnection(
   input: { query: string; modelId: string },
@@ -24,7 +20,7 @@ export async function researchMcpConnection(
     body: JSON.stringify({ action: 'research', ...input }),
     signal,
   });
-  if (!response.ok) throw await errorFrom(response, 'Could not research MCP servers.');
+  if (!response.ok) await answerOf(response);
   let result: McpAssistantResearchResult | null = null;
   let streamError: string | null = null;
   await readJsonEventStream<McpAssistantResearchEvent>(response, async (event) => {
@@ -43,6 +39,5 @@ export async function troubleshootMcpConnection(context: McpTroubleshootContext)
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'troubleshoot', context }),
   });
-  if (!response.ok) throw await errorFrom(response, 'Could not diagnose this MCP setup.');
-  return response.json();
+  return answerOf(response);
 }

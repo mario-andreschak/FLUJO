@@ -1,3 +1,4 @@
+import { refusal } from '@/shared/refusal';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import type { Model } from '@/shared/types/model';
 import { sameKeyDestination, type KeyDestination } from '@/shared/types/model/keyDestination';
@@ -41,6 +42,6 @@ export function keyForDestination({ given, chosenHere, source, wanted, models }:
   return { key: '', savedFor: elsewhere.find(model => model.id === source?.id) ?? elsewhere[0] };
 }
 
-export function keyNeededMessage(place: string): string {
-  return `The saved key belongs to ${place}. Enter the key to use here.`;
-}
+/** The saved key stays where it belongs. */
+export const keyNeededAt = (place: string) =>
+  refusal('ai-key-needed', `The saved key belongs to ${place}. Enter the key to use here.`, { place });

@@ -12,6 +12,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger(
   'app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route',
@@ -43,10 +44,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to resolve Persona memory conflict', error);
-    return NextResponse.json(
-      { error: 'Failed to resolve Persona memory conflict.' },
-      { status: 500 },
-    );
+    return brokeOff(error, 'Failed to resolve Persona memory conflict.');
   }
 }
 
@@ -72,7 +70,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to take back a decision about Persona memory', error);
-    return NextResponse.json({ error: 'Failed to take back this decision.' }, { status: 500 });
+    return brokeOff(error, 'Failed to take back this decision.');
   }
 }
 

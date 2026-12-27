@@ -10,6 +10,14 @@
   list-style: none;
 }
 
+/* Only where some of the files are out of sight. */
+.count {
+  margin: 10px 8px -4px;
+  color: var(--text-2);
+  font-size: var(--font-small);
+  line-height: 18px;
+}
+
 .file {
   position: relative;
   display: flex;

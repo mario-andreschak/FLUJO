@@ -15,18 +15,19 @@ import type { ManualCompactionResponse } from '@/shared/types/contextCompaction'
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { refusal, type Refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/compact/route');
 
-type Refusal = { error: string; reason: 'persona_owned' | 'read_only' | 'protected' };
+type NotHere = Refusal & { reason: 'persona_owned' | 'read_only' | 'protected' };
 
-function refusal(state: SharedState | ConversationMetadata<SharedState>): Refusal | null {
-  if (state.personaArchived) return { error: 'This conversation is read-only.', reason: 'read_only' };
+function whyNot(state: SharedState | ConversationMetadata<SharedState>): NotHere | null {
+  if (state.personaArchived) return { ...refusal('agent-deleted-chat', 'This conversation is read-only.'), reason: 'read_only' };
   if (isAnsweredByPersona(state)) {
-    return { error: 'A Persona manages the memory of its own conversations.', reason: 'persona_owned' };
+    return { ...refusal('agent-keeps-chat', 'A Persona manages the memory of its own conversations.'), reason: 'persona_owned' };
   }
   if (isExecutionProtectedState(state)) {
-    return { error: 'This conversation is managed by its owner.', reason: 'protected' };
+    return { ...refusal('protected', 'This conversation is managed by its owner.'), reason: 'protected' };
   }
   return null;
 }
@@ -51,11 +52,11 @@ async function POST_handler(
     return NextResponse.json({ error: 'Invalid conversationId' }, { status: 400 });
   }
 
-  const notFound = () => NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  const notFound = () => NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
   const live = getConversationStates().get(conversationId);
   const chat = live ?? await loadConversationFileMetadata<SharedState>(conversationId);
   if (!chat) return notFound();
-  const denied = refusal(chat);
+  const denied = whyNot(chat);
   if (denied) return NextResponse.json(denied, { status: 409 });
   const notThisComputer = isPersonaOwnedConversationState(chat) ? assertLocalRequest(request, { strictLoopback: true }) : null;
   if (notThisComputer) return notThisComputer;

@@ -6,6 +6,7 @@ import { useTimeout } from '@/frontend/hooks/timing';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isFromPerson } from '@/shared/utils/talkTurns';
+import { isShortcut } from '@/frontend/utils/keyboard';
 import { messageOf, NEW_CHAT, problemOf, type ChatPageState, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { SlotCard } from './cards/SlotCard';
@@ -96,7 +97,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
   useEffect(() => {
     if (isWhole || isFinding) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'f' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (!isShortcut(event, 'f')) return;
       if (event.defaultPrevented || document.activeElement?.closest('[aria-modal="true"]')) return;
       const meant = document.activeElement?.closest(`[${TALK}]`) ?? document.querySelector(`[${TALK}]`);
       if (meant !== element.current) return;

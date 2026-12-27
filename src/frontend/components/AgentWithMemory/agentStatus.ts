@@ -1,5 +1,7 @@
 import type { StatusState } from '@/frontend/components/ui';
+import type { Translator } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { ownWords } from '@/frontend/i18n/ownWords';
 import type { PersonaDetail } from '@/frontend/services/personas';
 import type { PersonaPresentationOutcome, PersonaTaskSummary, PersonaWorkItem } from '@/shared/types/enduringAgent';
 
@@ -75,6 +77,10 @@ export function taskStatus(task: PersonaTaskSummary, goal?: PersonaWorkItem): Ag
     default: return null;
   }
 }
+
+/** What comes next for a task. Nobody knows it when the agent got stuck without saying so. */
+export const nextStepOf = ({ nextAction, state, paused, blockerTitles }: PersonaTaskSummary, t: Translator): string | undefined =>
+  ownWords(nextAction, t) ?? (state === 'blocked' && !paused && blockerTitles.length === 0 ? t('own.task-has-no-next-step') : undefined);
 
 export const OUTCOME_STATUS: Record<PersonaPresentationOutcome, AgentStatus> = {
   queued: { state: 'paused', key: 'agentPage.task.queued' },

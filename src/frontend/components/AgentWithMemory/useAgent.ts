@@ -2,9 +2,10 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
-import { PersonasApiError, personasService, type PersonaDetail } from '@/frontend/services/personas';
+import { personasService, type PersonaDetail } from '@/frontend/services/personas';
 import { warnBeforeLeaving } from '@/frontend/services/personas/unsavedValues';
 import { queryOf } from './usePart';
+import { reasonOf, RequestError } from '@/frontend/utils/request';
 
 const READS_APART_MS = 3_000;
 
@@ -45,9 +46,9 @@ export function useAgent(agentId: string, openedTask?: string): LoadedAgent {
     const next = await personasService.page(agentId, queryOf({ endedTasks, task: openedTask })).then(
       (detail): AgentLoad => ({ kind: 'ready', detail }),
       (cause): AgentLoad => (
-        cause instanceof PersonasApiError && cause.status === 404
+        cause instanceof RequestError && cause.status === 404
           ? { kind: 'gone' }
-          : { kind: 'failed', reason: cause instanceof Error ? cause.message : String(cause) }
+          : { kind: 'failed', reason: reasonOf(cause) }
       ),
     );
     if (request !== newest.current) return true;

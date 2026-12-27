@@ -16,6 +16,7 @@ import { modelService } from '@/backend/services/model';
 import { historySnapshot, maskSecretsDeep, MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
 import { bringBackFiles, changedFiles, differencesOf } from '@/backend/services/earlierFiles/changedFiles';
 import { discardTrashItem, readTrashItems } from '@/backend/services/trash';
+import { refusal, refusalOf } from '@/shared/refusal';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import type { StorageKey } from '@/shared/types/storage';
 import { nameOfStep } from '@/shared/utils/flowDifference';
@@ -24,7 +25,7 @@ import { isRecord } from '@/shared/utils/records';
 import { withoutAddedConditions } from '@/utils/shared/handoffPrompt';
 import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { deleteItem } from './deleteItem';
-import { FleetError } from './errors';
+import { FleetError, sentenceOf } from './errors';
 import {
   contentOf, filesOfMachines, forgetMachineChanges, getMachineChange, machineChangeView, settingContent, settleFiles, type MachineChange, type PersonaParts,
 } from './machineChanges';
@@ -42,7 +43,9 @@ const LIVE_MEMORY: ReadonlySet<MemoryItem['status']> = new Set(['active', 'candi
 type Leaf = { value: unknown; shown: string };
 
 function gone(): FleetError {
-  return FleetError.of('INVALID_REQUEST', 'This change is no longer in the list.', { action: 'Look at the list again: it was kept, taken back or saved over.' });
+  return FleetError.of('INVALID_REQUEST', 'This change is no longer in the list.', {
+    action: 'Look at the list again: it was kept, taken back or saved over.', refusal: { code: 'machine-change-gone' },
+  });
 }
 
 async function mcpConfigs(): Promise<MCPServerConfig[]> {
@@ -194,15 +197,15 @@ export async function describeMachineChange(id: string): Promise<MachineChangeDe
   return { ...view, ...now, values: [], canUndo: now.files!.some(({ canComeBack, isUnsure }) => canComeBack && !isUnsure) };
 }
 
-function refused(what: string, reason: string | undefined): FleetError {
-  return FleetError.of('INVALID_REQUEST', `${what} could not be put back.${reason ? ` ${reason}` : ''}`, {
-    action: 'Nothing else was changed. Fix what the message names, then try again.',
+function refused(what: string, failure: unknown): FleetError {
+  return FleetError.of('INVALID_REQUEST', `${what} could not be put back. ${refusalOf(failure).error}`, {
+    action: 'Nothing else was changed. Fix what the message names, then try again.', refusal: { code: 'machine-change-stays' }, ...sentenceOf(failure),
   });
 }
 
 async function undoCreation(kind: FleetRemoveKind, change: MachineChange, what: string): Promise<void> {
   const outcome = await deleteItem(kind, change.itemId);
-  if (!outcome.deleted) throw refused(`${what} "${change.name}"`, outcome.reason);
+  if (!outcome.deleted) throw refused(`${what} "${change.name}"`, outcome.refusal);
 }
 
 /** `before` as an update of `current`: values the change added are taken out again. */
@@ -213,7 +216,7 @@ function replacing<T extends object>(before: T, current: object): T {
 async function undoAgent(change: MachineChange): Promise<void> {
   if (change.before === null) return undoCreation('flow', change, 'The agent');
   const saved = await flowService.saveFlow(structuredClone(change.before as Flow));
-  if (!saved.success) throw refused(`The agent "${change.name}"`, saved.error);
+  if (!saved.success) throw refused(`The agent "${change.name}"`, saved);
 }
 
 async function undoModel(change: MachineChange): Promise<void> {
@@ -223,7 +226,7 @@ async function undoModel(change: MachineChange): Promise<void> {
   const saved = await (current
     ? modelService.updateModel(replacing(before, current), { withDeletedMembers: true })
     : modelService.addModel(before, { withDeletedMembers: true }));
-  if (!saved.success) throw refused(`The AI model "${change.name}"`, saved.error);
+  if (!saved.success) throw refused(`The AI model "${change.name}"`, saved);
 }
 
 async function undoApp(change: MachineChange): Promise<void> {
@@ -235,7 +238,7 @@ async function undoApp(change: MachineChange): Promise<void> {
   // A sign-in renews itself, so the one stored now is the one that works for the same address.
   if (current && current.serverUrl === before.serverUrl) for (const field of MCP_SIGN_IN_FIELDS) delete (update as Record<string, unknown>)[field];
   const saved = await mcpService.updateServerConfig(current ? change.itemId : before.name, update, { add: !current });
-  if ('error' in saved) throw refused(`The app "${change.name}"`, String(saved.error));
+  if ('error' in saved) throw refused(`The app "${change.name}"`, saved);
 }
 
 async function undoPersona(change: MachineChange): Promise<void> {
@@ -248,7 +251,7 @@ async function undoPersona(change: MachineChange): Promise<void> {
   try {
     await restorePersonaSettings(change.itemId, change.before as PersonaSettings, change.parts);
   } catch (error) {
-    throw refused(`"${change.name}"`, error instanceof Error ? error.message : undefined);
+    throw refused(`"${change.name}"`, error);
   }
 }
 
@@ -261,7 +264,7 @@ async function undoSetting(change: MachineChange): Promise<void> {
 async function undoFiles(change: MachineChange): Promise<string[]> {
   const { files } = await bringBackFiles(await filesOfMachines(change), { paths: change.left, call: { machine: change.by.at(-1)?.machineId } });
   if (files.every(({ outcome }) => outcome === 'notKept')) {
-    throw refused(`The files in "${change.name}"`, 'Their state before the change is no longer stored.');
+    throw refused(`The files in "${change.name}"`, refusal('machine-change-files-gone', 'Their state before the change is no longer stored.'));
   }
   const left = files.filter(({ outcome }) => outcome === 'held').map(({ path: file }) => file);
   await settleFiles(change, left);

@@ -24,7 +24,7 @@ export async function saveSetupAsAgent(chat: Readonly<SharedState>, name: string
   const made = await flowService.getFlow(id);
   if (made) return { id, name: made.name };
   const next = asNextAnswerFinds(chat);
-  if (memoryAgentOf(next)) throw new ChatSetupError('An agent with memory is an agent already.', 409);
+  if (memoryAgentOf(next)) throw new ChatSetupError('An agent with memory is an agent already.', 409, 'agent-already');
   const agent = await agentOfChat(next);
   if (!agent) throw new ChatSetupError('Nobody is chosen who answers in this chat.', 409, 'answerer_missing');
   const own = startingAt(withOwnAdditions(structuredClone(agent)), next.chosen?.startAt);

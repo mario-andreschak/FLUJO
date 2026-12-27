@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { ChatPage } from '@/frontend/chat/ChatPage';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { NEW_CHAT } from '@/frontend/chat/store';
+import type { NewChat } from '@/shared/types/chatPage';
 import { completeWindow } from '../../components/chatBox/boxWindow';
 import { letTheBrowserMeasure, wordsOf } from '../../../helpers/browserParts';
 import { meetingNamed, meetingSetup, memberNamed, voiceOf } from '../meetingFixtures';
@@ -33,8 +34,8 @@ async function openAt(address: string, options: Parameters<typeof showPart>[1] =
 const back = (sheet: Panel) => fireEvent.click(sheet.getByRole('button', { name: 'Back' }));
 const about = (sheet: Panel, words: string) => fireEvent.change(sheet.getByLabelText('What it is about'), { target: { value: words } });
 
-async function openPanel(services?: Partial<SetupServices>) {
-  const page = await openAt('/?meeting=', { services });
+async function openPanel(services?: Partial<SetupServices>, last?: Partial<NewChat>) {
+  const page = await openAt('/?meeting=', { services, last });
   const sheet = await panel();
   await waitFor(() => expect(members(sheet).length).toBeGreaterThan(1));
   return { ...page, sheet };
@@ -59,6 +60,26 @@ test('a meeting is one of the choices of who answers', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /^Meeting/ }));
   const sheet = await panel();
   await waitFor(() => expect(members(sheet)).toHaveLength(2));
+});
+
+test('who looks at a meeting and leaves has the chat as before', async () => {
+  const { server } = await openAt('/');
+  const lookAtMeeting = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /^Who answers/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Meeting/ }));
+    return panel();
+  };
+  const sheet = await lookAtMeeting();
+  await waitFor(() => expect(members(sheet)).toHaveLength(2));
+  fireEvent.click(sheet.getAllByRole('button', { name: /^Take .* out$/ })[0]);
+  fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  expect(screen.getByRole('button', { name: 'Who answers: Claude Sonnet' })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Only for one' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(server.gotText('Only for one')).toBe(true));
+  expect(server.openChat(opened()!, {}).setup.answerer.id).toBe('claude');
 });
 
 test('whoever is pressed takes part, a second press takes them out, and quick presses do not lose anybody', async () => {
@@ -112,12 +133,13 @@ test('what was chosen is there the next time, without those who are gone', async
   about(first.sheet, 'First');
   fireEvent.click(first.sheet.getByRole('button', { name: 'Start the meeting' }));
   await waitFor(() => expect(first.server.gotText('First')).toBe(true));
+  const last = { meeting: first.meetingOf() };
   first.unmount();
 
-  const again = await openPanel();
+  const again = await openPanel(undefined, last);
   expect(members(again.sheet)).toEqual(chosen);
   again.unmount();
-  const later = await openPanel({ agents: async () => [] });
+  const later = await openPanel({ agents: async () => [] }, last);
   expect(members(later.sheet)).toEqual(chosen.filter(name => name !== 'Shop'));
 });
 

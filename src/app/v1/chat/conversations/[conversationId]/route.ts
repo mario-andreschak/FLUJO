@@ -46,6 +46,7 @@ import { ChatSetupError } from '@/backend/execution/flow/chatSetup/types';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { jsonInPieces } from '@/utils/http/jsonInPieces';
+import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/route');
 
@@ -198,7 +199,7 @@ async function GET_handler(
     } else {
       // Use variable for logging
       log.warn(`Conversation state not found`, { requestId, conversationId });
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+      return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     }
 
   } catch (error) {
@@ -302,7 +303,7 @@ async function PATCH_handler(
     const validated = validateConversationModelOverrides(updateData.modelOverrides);
     if (!validated.ok) {
       log.warn('Invalid modelOverrides in PATCH request body', { requestId, conversationId, error: validated.error });
-      return NextResponse.json({ error: validated.error }, { status: 400 });
+      return NextResponse.json(refusalOf(validated), { status: 400 });
     }
     hasModelOverridesUpdate = true;
     parsedModelOverrides = validated.value;
@@ -372,7 +373,7 @@ async function PATCH_handler(
     const chat = await loadConversationState(conversationId, { throwOnReadError: true });
     if (!chat) {
       log.warn(`Conversation state not found for PATCH`, { requestId, conversationId });
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+      return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     }
     if (isPersonaOwnedConversationState(chat)) {
       const personaNotLocal = assertLocalRequest(request, { strictLoopback: true });
@@ -380,7 +381,7 @@ async function PATCH_handler(
     }
     if (hasModelOverridesUpdate && requestedQuickChatModelId === undefined
       && (changesAnswerer || !isQuickChatFlowId(asNextAnswerFinds(chat).flowId))) {
-      return NextResponse.json({ error: 'Choose an AI for this conversation to change how it answers.' }, { status: 409 });
+      return NextResponse.json(refusal('answerer_missing', 'Choose an AI for this conversation to change how it answers.'), { status: 409 });
     }
     let updated = chat;
     if (changesAnswerer || hasModelOverridesUpdate || approval !== undefined) {
@@ -484,7 +485,7 @@ async function DELETE_handler(
   const problem = kept.get(conversationId);
   if (!problem) return new Response(null, { status: 204 });
   if (problem.error) return NextResponse.json({ error: 'Failed to delete conversation' }, { status: 500 });
-  return personaNotLocal ?? NextResponse.json({ error: problem.reason }, { status: 409 });
+  return personaNotLocal ?? NextResponse.json(refusalOf({ ...problem, error: problem.reason }), { status: 409 });
 }
 
 export const GET = withWorkspaceRoute(GET_handler);

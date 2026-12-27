@@ -86,7 +86,7 @@ async function writeCopy(
   const copy: SharedState = {
     conversationId,
     ...origin,
-    ...setupForCopy(source, conversationId),
+    ...await setupForCopy(source, conversationId),
     trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
     messages: [],
     status: 'completed',

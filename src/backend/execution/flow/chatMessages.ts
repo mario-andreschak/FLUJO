@@ -5,6 +5,8 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isTimeZone } from '@/utils/shared/timeZone';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
 import { currentStarter } from '@/backend/services/accounts/context';
+import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
+import { personAtWork } from '@/backend/services/approvals/permissions';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { isConversationDeleted } from './cancellation';
 import { deliverSoon, goesOutAtOnce, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
@@ -13,6 +15,7 @@ import { changeOutbox, entryOf, holdMessages, openOutbox, outboxOf, type Outbox 
 import { inOutboxLane, type WaitingMessage } from './chatOutboxStore';
 import { ChatRequestError } from './chatRequestError';
 import { createChat } from './chatSetup/createChat';
+import { noteWhoWasHere, rememberNewChat } from './chatSetup/lastChoices';
 import { requestedSetup } from './chatSetup/requestedSetup';
 import { asNextAnswerFinds, memoryAgentOf } from './chatSetup/setupOfChat';
 import { skillSelectionsOf } from './chatSkills';
@@ -27,6 +30,9 @@ import { shownMessage } from './shownMessages';
 import { stopChat } from './stopChat';
 import { teamOfChat } from './teamsOfChats';
 import type { SharedState } from './types';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('backend/execution/flow/chatMessages');
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 const isWhen = (value: unknown): value is SendMessage['when'] => value === 'now' || value === 'after';
@@ -49,7 +55,7 @@ export function isMessageId(value: unknown): value is string {
 /** Reads a message a person sent. What does not fit is refused before anything is saved. */
 export function sentMessageOf(value: unknown): SendMessage {
   const message = (value ?? {}) as SendMessage;
-  const { clientId, text, files, when, setup, skills, appContexts, timeZone, to } = message;
+  const { clientId, text, files, when, setup, skills, appContexts, timeZone, to, isTrial } = message;
   const chosen = setup && requestedSetup(setup);
   if (!isMessageId(clientId) || !isText(text) || !isWhen(when)
     || (files !== undefined && !(Array.isArray(files) && files.every(isFile)))
@@ -69,6 +75,7 @@ export function sentMessageOf(value: unknown): SendMessage {
     ...(contexts.contexts ? { appContexts: contexts.contexts } : {}),
     ...(isTimeZone(timeZone) ? { timeZone } : {}),
     ...(to ? { to: { id: to.id, name: to.name } } : {}),
+    ...(isTrial === true ? { isTrial } : {}),
   };
 }
 
@@ -77,8 +84,8 @@ async function positionsOf(chat: string): Promise<Positions> {
   return { list: touchConversationsInIndex([]), chat: currentSequence(chat) };
 }
 
-const noSuchChat = () => new ChatRequestError(404, 'There is no such chat.');
-const chatIsDeleted = () => new ChatRequestError(410, 'This chat was deleted.');
+const noSuchChat = () => new ChatRequestError(404, 'There is no such chat.', 'chat-gone');
+const chatIsDeleted = () => new ChatRequestError(410, 'This chat was deleted.', 'chat-gone');
 
 async function livingChat(chat: string): Promise<SharedState | undefined> {
   if (isConversationDeleted(chat)) throw chatIsDeleted();
@@ -121,8 +128,11 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   } else {
     message.when = 'now';
     await changeOutbox(chat, outbox, { messages: now => [...withoutIt(now), message] });
+    const isTheirs = !from && !linkedMachine && !sent.isTrial && !sent.setup?.isTry && !calledFromOutside();
     try {
-      await createChat(chat, sent.setup!, text);
+      await noteWhoWasHere();
+      await createChat(chat, sent.setup!, text, isTheirs ? personAtWork() : undefined);
+      if (isTheirs) await rememberNewChat(sent.setup!).catch(error => log.warn('The next new chat begins without the choices of this one', error));
     } catch (error) {
       await changeOutbox(chat, outbox, { messages: withoutIt });
       throw error;
@@ -157,8 +167,8 @@ export async function writeToAgent(
   deliverSoon(chat);
 }
 
-const noSuchMessage = () => new ChatRequestError(404, 'There is no such message.');
-const agentHasIt = () => new ChatRequestError(409, 'The agent has this message.');
+const noSuchMessage = () => new ChatRequestError(404, 'There is no such message.', 'message-gone');
+const agentHasIt = () => new ChatRequestError(409, 'The agent has this message.', 'message-already-read');
 
 export interface MessagePatch { text?: string; when?: 'now' | 'after' }
 

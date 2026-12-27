@@ -248,11 +248,16 @@ function providerFailure(status) {
   if (status === 429) return new PublicError(429, 'rate_limited', 'The voice service is busy. Try again shortly.');
   return worthAnotherTry(status) ? streamError('voice_unavailable') : new PublicError(422, 'voice_request_refused', 'The voice service did not accept this message.');
 }
-const publicMessage = (locale, code) => locale === 'pt'
-  ? code === 'voice_timeout' ? 'A resposta de voz demorou demais. Você pode tentar novamente.' : 'A resposta de voz não pôde ser concluída. Você pode continuar falando.'
-  : locale === 'es'
-    ? code === 'voice_timeout' ? 'La respuesta de voz tardó demasiado. Puedes intentarlo de nuevo.' : 'La respuesta de voz no se pudo completar. Puedes seguir hablando.'
-    : code === 'voice_timeout' ? 'The voice response took too long. You can try again.' : 'The voice response could not be completed. You can continue speaking.';
+const PUBLIC_MESSAGES = {
+  en: ['The voice response took too long. You can try again.', 'The voice response could not be completed. You can continue speaking.'],
+  es: ['La respuesta de voz tardó demasiado. Puedes intentarlo de nuevo.', 'La respuesta de voz no se pudo completar. Puedes seguir hablando.'],
+  de: ['Die gesprochene Antwort hat zu lange gedauert. Du kannst es noch einmal versuchen.', 'Die gesprochene Antwort wurde nicht fertig. Du kannst weitersprechen.'],
+  fr: ['La réponse vocale a pris trop de temps. Tu peux réessayer.', 'La réponse vocale n’a pas pu être terminée. Tu peux continuer à parler.'],
+  it: ['La risposta vocale ha richiesto troppo tempo. Puoi riprovare.', 'La risposta vocale non è stata completata. Puoi continuare a parlare.'],
+  pt: ['A resposta de voz demorou demais. Você pode tentar novamente.', 'A resposta de voz não pôde ser concluída. Você pode continuar falando.'],
+  zh: ['语音回答用时过长。你可以再试一次。', '语音回答没有完成。你可以继续说。'],
+};
+const publicMessage = (locale, code) => PUBLIC_MESSAGES[locale][code === 'voice_timeout' ? 0 : 1];
 
 /** OpenRouter refuses an answer without a length when the balance does not cover the longest possible one. */
 async function affordableTokens(response) {

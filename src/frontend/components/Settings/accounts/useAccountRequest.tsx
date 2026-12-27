@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box } from '@mui/material';
+import { Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { callApi } from './accountsApi';
 import type { AccountField, ApiResult, Notice } from './types';
 
@@ -18,7 +18,6 @@ const forgetsErrors = new Set<() => void>();
 /** One request at a time per panel, with its own busy flag and message. Requests stop when the panel goes away. */
 export function useAccountRequest() {
   const { t } = useI18n();
-  const wordsOf = useRefusalWords();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -39,7 +38,7 @@ export function useAccountRequest() {
       const result = await callApi(url, method, body, controller.signal);
       if (controller.signal.aborted) return null;
       if (result.ok) forgetsErrors.forEach(forget => forget());
-      else setNotice({ severity: 'error', text: wordsOf(result, result.error ?? t('settings.users.failed')), field: FIELDS[result.code ?? ''] });
+      else setNotice({ severity: 'error', reason: result.error ?? '', field: FIELDS[result.code ?? ''] });
       return result;
     } catch {
       if (!controller.signal.aborted) setNotice({ severity: 'error', text: t('settings.users.unreachable') });
@@ -48,20 +47,22 @@ export function useAccountRequest() {
       if (active.current === controller) active.current = null;
       if (!controller.signal.aborted) setBusy(false);
     }
-  }, [t, wordsOf]);
+  }, [t]);
 
   return { busy, notice, setNotice, send };
 }
 
+const wordsOf = (notice: Notice) => ('reason' in notice ? <Reason>{notice.reason}</Reason> : notice.text);
+
 /** What is wrong with what stands in this field. */
-export const problemAt = (notice: Notice | null, field: AccountField) => (notice?.field === field ? notice.text : undefined);
+export const problemAt = (notice: Notice | null, field: AccountField) => (notice?.field === field ? wordsOf(notice) : undefined);
 
 /** What is said about one field stands there. `onClose` is for the end of a long list: it stays in sight while the list goes on. */
 export function NoticeAlert({ notice, onClose }: { notice: Notice | null; onClose?: () => void }) {
   if (!notice || notice.field) return null;
   return (
     <Box sx={onClose && { position: 'sticky', bottom: 16, zIndex: 1, borderRadius: 1, bgcolor: 'background.default' }}>
-      <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'} onClose={onClose}>{notice.text}</Alert>
+      <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'} onClose={onClose}>{wordsOf(notice)}</Alert>
     </Box>
   );
 }

@@ -24,10 +24,10 @@ import { shapeFlow, shapeModel, shapeServer, shapeSetting, type Shaped } from '.
 import { envelopeOf, readCodexLogin } from './codexLogin';
 import { noteLoginCopied, readRoamingState } from './loginRoaming';
 import { receivePath } from './routes';
-import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS } from './copyRules';
+import { CLAUDE_LOGIN, COPYABLE_SETTINGS } from './copyRules';
 import { SCOPE_NAMES } from './scopes';
 
-export { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS };
+export { COPYABLE_SETTINGS };
 
 /**
  * Copy models, tool servers, agents, settings and logins to a linked machine (#1887).
@@ -159,16 +159,16 @@ async function gatherModel(item: FleetCopyItem, withSecrets: boolean, catalog: C
     if (catalog.models.some(({ id }) => id === member)) need({ kind: 'model', id: member }, item);
   }
   if (model.standInId && catalog.models.some(({ id }) => id === model.standInId)) need({ kind: 'model', id: model.standInId }, item);
-  let notice: string | undefined;
-  if (model.adapter === 'claude-cli' && shaped.secrets.length > 0) notice = CLAUDE_LOGIN_NOTICE;
+  let said: Pick<FleetTransferItem, 'notice' | 'note'> = {};
+  if (model.adapter === 'claude-cli' && shaped.secrets.length > 0) said = CLAUDE_LOGIN;
   if (model.adapter === 'codex-cli' && !model.ApiKey) {
     if (withSecrets) need({ kind: 'login', id: 'codex' }, item);
-    else notice = 'This model uses the Codex login. Copy with secrets to send the login too, or sign in to Codex on that machine.';
+    else said = { notice: 'This model uses the Codex login. Copy with secrets to send the login too, or sign in to Codex on that machine.', note: { code: 'codex-login' } };
   }
   if (model.adapter === 'antigravity-cli' && !model.ApiKey) {
-    notice = 'Antigravity sign-ins are never copied (Google\'s terms). Sign in on that machine.';
+    said = { notice: 'Antigravity sign-ins are never copied (Google\'s terms). Sign in on that machine.', note: { code: 'antigravity-login' } };
   }
-  return { ...shapedItem(item, model.displayName || model.name, shaped), ...(notice ? { notice } : {}) };
+  return { ...shapedItem(item, model.displayName || model.name, shaped), ...said };
 }
 
 async function gatherServer(item: FleetCopyItem, withSecrets: boolean, catalog: Catalog, need: Need): Promise<FleetTransferItem> {
@@ -286,7 +286,7 @@ async function gatherLogin(item: FleetCopyItem, withSecrets: boolean, catalog: C
       });
     }
     const shaped = await shapeModel(model, true);
-    return { ...shapedItem(item, model.displayName || model.name, shaped), notice: CLAUDE_LOGIN_NOTICE };
+    return { ...shapedItem(item, model.displayName || model.name, shaped), ...CLAUDE_LOGIN };
   }
   throw FleetError.of('INVALID_REQUEST', 'This login cannot be copied.', { detail: item.id, action: 'Copy "codex" or "claude:<model id>".' });
 }

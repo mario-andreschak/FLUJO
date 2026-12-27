@@ -6,8 +6,8 @@ import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoint
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import NotSaved from '@/frontend/components/shared/NotSaved';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
-import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
 import { request } from '@/frontend/utils/request';
 import type { ChangeTopic } from '@/shared/types/changes';
 import type { ExposureMode, NetworkExposure } from '@/shared/types/storage';
@@ -51,7 +51,6 @@ export default function NetworkExposureSettings({ reloadPage = reloadWholePage }
 
 function Exposure({ running, reading, reloadPage }: { running: NetworkExposure; reading: Reading<NetworkExposure>; reloadPage: () => void }) {
   const { t } = useI18n();
-  const wordsOf = useNotSavedWords();
   const [waiting, setWaiting] = useState<ExposureMode>();
   const [notSaved, setNotSaved] = useState<unknown>();
   const chosen = waiting ?? running.chosen;
@@ -94,7 +93,7 @@ function Exposure({ running, reading, reloadPage }: { running: NetworkExposure; 
           { value: 'public', label: t('settings.network.public') },
         ]}
       />
-      {notSaved !== undefined && <Alert severity="error" sx={{ mt: 1 }}>{wordsOf(notSaved)}</Alert>}
+      {notSaved !== undefined && <NotSaved cause={notSaved} />}
       {needsSignIn && (
         <Box sx={{ mt: 1 }}>
           <Typography sx={{ mb: 2 }}>{t('people.reach.signInFirst')}</Typography>

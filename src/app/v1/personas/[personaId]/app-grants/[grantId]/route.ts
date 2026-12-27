@@ -11,6 +11,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/app-grants/[grantId]/route');
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to switch Persona App configuration', error);
-    return NextResponse.json({ error: 'Failed to switch Persona App configuration.' }, { status: 500 });
+    return brokeOff(error, 'Failed to switch Persona App configuration.');
   }
 }
 
@@ -50,7 +51,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to revoke Persona app grant', error);
-    return NextResponse.json({ error: 'Failed to revoke Persona app grant.' }, { status: 500 });
+    return brokeOff(error, 'Failed to revoke Persona app grant.');
   }
 }
 

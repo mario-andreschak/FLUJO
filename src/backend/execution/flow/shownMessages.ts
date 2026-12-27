@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import defaults from 'lodash/defaults';
 import pick from 'lodash/pick';
 import type { ConversationMessageSegment, FlujoChatMessage } from '@/shared/types/chat';
 import type { ExecutionEvent, RawExecutionEvent } from '@/shared/types/execution/events';
@@ -65,8 +66,8 @@ export class LoggedMessages {
   put(message: FlujoChatMessage): void {
     const index = this.index(), known = index.get(message.id);
     if (known !== undefined) {
-      const written = pick(this.messages[known], 'answeredBy', 'standIn', 'changedFiles');
-      this.messages[known] = Object.keys(written).length ? { ...written, ...message } as FlujoChatMessage : message;
+      const written = pick(this.messages[known], 'answeredBy', 'changedFiles', 'standIn');
+      this.messages[known] = Object.keys(written).length ? defaults({ ...message }, written) : message;
     }
     else { index.set(message.id, this.messages.length); this.messages.push(message); }
     if (this.earlyFiles.size === 0) return;

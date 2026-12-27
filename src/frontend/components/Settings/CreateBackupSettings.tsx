@@ -2,9 +2,9 @@
 
 import React, { useState } from 'react';
 import { Alert, Typography } from '@mui/material';
-import { MainButton } from '@/frontend/components/ui';
+import { MainButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
+import { reasonOf } from '@/frontend/utils/request';
 import type { TranslationKey } from '@/frontend/i18n';
 import { UploadDiskFullError } from '@/frontend/utils/uploadInParts';
 import { createLogger } from '@/utils/logger';
@@ -21,8 +21,7 @@ export default function CreateBackupSettings({ open }: { open: boolean }) {
   const [chosen, setChosen] = useState(() => BACKUP_PARTS.map(({ key }) => key));
   const [asked, setAsked] = useState<string>();
   const [isWorking, setIsWorking] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const wordsOf = useRefusalWords();
+  const [problem, setProblem] = useState<{ says: TranslationKey; reason?: string } | null>(null);
 
   const attempt = async (task: () => Promise<unknown>, failed: TranslationKey) => {
     setIsWorking(true);
@@ -31,7 +30,7 @@ export default function CreateBackupSettings({ open }: { open: boolean }) {
       await task();
     } catch (error) {
       log.error('A backup did not start:', error);
-      setProblem(wordsOf(error, t(error instanceof UploadDiskFullError ? 'settings.backup.sendingDiskFull' : failed)));
+      setProblem(error instanceof UploadDiskFullError ? { says: 'settings.backup.sendingDiskFull' } : { says: failed, reason: reasonOf(error) });
     } finally {
       setIsWorking(false);
     }
@@ -56,7 +55,7 @@ export default function CreateBackupSettings({ open }: { open: boolean }) {
       >
         {t('settings.backup.create')}
       </MainButton>
-      {problem && <Alert severity="error" sx={{ mt: 1 }}>{problem}</Alert>}
+      {problem && <Alert severity="error" sx={{ mt: 1 }}><Reason says={t(problem.says)}>{problem.reason ?? ''}</Reason></Alert>}
       <BackupJobs
         list={{ title: t('settings.backup.list'), help: t('settings.backup.listHelp') }}
         backups={backups}

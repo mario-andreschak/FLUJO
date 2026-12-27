@@ -13,6 +13,7 @@ import { startNews } from '@/backend/services/theStart';
 import { isUsableSandboxAddress, SANDBOX_PUBLIC_URL_ENV } from '@/backend/mcpApps/sandboxServer';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { requestOrigin } from '@/utils/http/requestOrigin';
+import { refusal } from '@/shared/refusal';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: edits launcher environment for the whole process.
@@ -98,10 +99,11 @@ export async function PATCH(request: NextRequest) {
   if (isMaskedSecret) return NextResponse.json({ success: true });
   const pageOrigin = typeof page === 'string' && URL.canParse(page) ? page : requestOrigin(request);
   if (name === SANDBOX_PUBLIC_URL_ENV && value.trim() && !isUsableSandboxAddress(value, pageOrigin)) {
-    return NextResponse.json({ error: 'unusableForAppViews' }, { status: 400 });
+    return NextResponse.json(refusal('address-unusable', 'App views cannot use this address.'), { status: 400 });
   }
   const result = await saveRuntimeValue(name, value);
-  if (result !== 'saved') return NextResponse.json({ error: result }, { status: result === 'set-by-administrator' ? 409 : 400 });
+  if (result === 'set-by-administrator') return NextResponse.json(refusal(result, 'This was given where FLUJO is started, so it cannot be changed here.'), { status: 409 });
+  if (result !== 'saved') return NextResponse.json(refusal(`value-${result}`, `FLUJO cannot start with this value: ${result}.`), { status: 400 });
   tellChangeEverywhere('versions');
   return NextResponse.json({ success: true });
 }

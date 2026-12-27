@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Alert, Typography } from '@mui/material';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
-import { useMay } from '@/frontend/access/rights';
+import { useMay, useWhoGivesRights } from '@/frontend/access/rights';
 import { copyText } from '@/frontend/utils/copyText';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -57,6 +57,7 @@ export function FolderChooser({ folder, works, onChange }: {
 }) {
   const { t } = useI18n();
   const mayUseComputer = useMay('host');
+  const whoGivesRights = useWhoGivesRights();
   const services = useSetupServices();
   const there = useFolderThere(works && { ...works, folder });
   const loaded = useReading('folders', services.projects);
@@ -152,6 +153,7 @@ export function FolderChooser({ folder, works, onChange }: {
           );
         }}
       </Loaded>
+      {!mayUseComputer && !isForbidden(loaded) && <Typography variant="body2" color="textSecondary">{t('chat.setup.needsHost', { names: whoGivesRights })}</Typography>}
       {folder && there !== 'not-reached' && (
         <Typography variant="body2" color="textSecondary">
           {there ? t('chat.setup.folderThere', { ai: works!.answerer.name }) : t('chat.setup.folderHelp')}

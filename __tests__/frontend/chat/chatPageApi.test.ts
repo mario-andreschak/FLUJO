@@ -1,6 +1,7 @@
-import { ChatPageApiError, createChatPageApi } from '@/frontend/chat/api';
+import { createChatPageApi } from '@/frontend/chat/api';
 import type { ChatPageWord } from '@/shared/types/chatPage';
 import { standInSetup } from './standInServer';
+import { RequestError } from '@/frontend/utils/request';
 
 const withoutWorkspace = (url: string) => url.replace(/[?&]workspace=default-workspace$/, '');
 const calls: Array<[string, string, unknown]> = [];
@@ -152,14 +153,14 @@ describe('the requests of the chat page', () => {
   it.each([
     [() => Response.json({ error: 'The disk is full.' }, { status: 507 }), 507, 'The disk is full.'],
     [() => Response.json({ message: 'Locked' }, { status: 423 }), 423, 'Locked'],
-    [() => new Response('Bad gateway', { status: 502 }), 502, 'Bad gateway'],
+    [() => new Response('Bad gateway', { status: 502 }), 502, 'HTTP 502'],
     [() => new Response('', { status: 503 }), 503, 'HTTP 503'],
     [() => new Response('null', { status: 500 }), 500, 'HTTP 500'],
   ])('a no carries its number and what the server said', async (response, status, text) => {
     answer = response;
     const error: unknown = await api.needsYou().catch((reason: unknown) => reason);
-    expect(error).toBeInstanceOf(ChatPageApiError);
-    expect(error).toMatchObject({ status, message: text });
+    expect(error).toBeInstanceOf(RequestError);
+    expect(error).toMatchObject({ status, words: text });
   });
 });
 
@@ -265,7 +266,7 @@ describe('a file on its way to the server', () => {
   it('says why the server does not take it', async () => {
     FakeUploadRequest.status = 507;
     const upload = api.uploadFile(film, new Blob(['bytes']), { signal: new AbortController().signal, onProgress: () => undefined });
-    await expect(upload).rejects.toMatchObject({ status: 507, message: 'The disk is full.' });
+    await expect(upload).rejects.toMatchObject({ status: 507, words: 'The disk is full.' });
   });
 
   it('ends when it is taken back', async () => {

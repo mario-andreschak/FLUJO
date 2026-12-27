@@ -7,7 +7,7 @@ import { CutText, ItemRow, LongList, QuietButton, Section, StatusLabel } from '@
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
 import { useAgentPage } from './AgentContext';
-import { isGoalOpen, OUTCOME_STATUS, taskStatus, tasksThatNeedYou } from './agentStatus';
+import { isGoalOpen, nextStepOf, OUTCOME_STATUS, taskStatus, tasksThatNeedYou } from './agentStatus';
 import CanDo from './CanDo';
 import RecordLinks from './RecordLinks';
 import StuckNote from './StuckNote';
@@ -51,7 +51,7 @@ function NeedsYou() {
               <StatusLabel
                 state="needs-you"
                 label={t(task.state === 'overdue' || task.interrupted ? taskStatus(task)!.key : 'agentPage.task.stuck')}
-                detail={task.interrupted ? t('agentPage.interruptedHelp') : task.nextAction}
+                detail={task.interrupted ? t('agentPage.interruptedHelp') : nextStepOf(task, t)}
               />
             )}
             trailing={(
@@ -93,7 +93,7 @@ function Now() {
         <ItemRow
           href={openHref(working.id)}
           primary={working.title}
-          secondary={<StatusLabel state={status.state} label={t(status.key)} detail={working.nextAction ?? started} />}
+          secondary={<StatusLabel state={status.state} label={t(status.key)} detail={nextStepOf(working, t) ?? started} />}
           trailing={(
             <>
               <RecordLinks links={current?.recordLinks} />

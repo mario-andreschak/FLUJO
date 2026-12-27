@@ -9,6 +9,7 @@ import { RegistryServerResult } from '@/utils/mcp/registry';
 import { discoverRegistryServers } from '@/backend/services/mcp/registryDiscovery';
 import { canonicalDiscoveryQuery } from '@/shared/mcpDiscoverySearch';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/api/mcp-registry/route');
 
@@ -177,7 +178,7 @@ async function discoveryPage(search: string, cursor: string, limit: number, requ
       return NextResponse.json({ success: false, error: 'Invalid discovery cursor for this search and page size' }, { status: 400 });
     }
     if (!snapshot || snapshot.id !== parsed[1]) {
-      return NextResponse.json({ success: false, error: 'This search expired. Start the search again.' }, { status: 410 });
+      return NextResponse.json({ success: false, ...refusal('store-search-expired', 'This search expired. Start the search again.') }, { status: 410 });
     }
     offset = Number(parsed[2]);
     if (offset >= snapshot.servers.length) {

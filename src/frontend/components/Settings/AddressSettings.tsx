@@ -7,7 +7,7 @@ import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { problemWith } from '@/shared/runtimeEnvironment';
 import { TextRow } from './SavedRow';
-import { USUAL_START, useSaveStartValue, useStartValues, useValueWords } from './useStartValues';
+import { saveStartValue, USUAL_START, useStartValues, useValueWords } from './useStartValues';
 
 const PORT = 'FLUJO_PORT';
 
@@ -15,7 +15,6 @@ const PORT = 'FLUJO_PORT';
 export default function AddressSettings() {
   const { t } = useI18n();
   const reading = useStartValues();
-  const saveValue = useSaveStartValue();
   const wordsOf = useValueWords();
   return (
     <WhenRead from={reading} usually={USUAL_START}>
@@ -30,7 +29,7 @@ export default function AddressSettings() {
               placeholder={port}
               stored={configured[PORT] ?? ''}
               problemOf={(value) => wordsOf(problemWith(PORT, value, isWindows))}
-              save={(value) => saveValue(PORT, value)}
+              save={(value) => saveStartValue(PORT, value)}
             />
           )}
           {waiting.includes(PORT) && <Stack sx={{ my: 2 }}><StartAgain why={t('settings.address.waiting')} /></Stack>}

@@ -1,7 +1,7 @@
-import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { AgentNotReadableError, withoutUnreadable } from '@/backend/services/flow/agentNotReadable';
 import { flowService } from '@/backend/services/flow/index';
 import { getPersona } from '@/backend/services/enduringAgents/store';
+import { demandOfComputer } from '@/backend/services/approvals/permissions';
 import { modelService } from '@/backend/services/model';
 import { answeringModel } from '@/backend/services/model/catalogAdmission';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
@@ -10,31 +10,31 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { MissingInChat } from '@/shared/types/gone';
 import type { Model } from '@/shared/types/model';
-import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
+import { canAnswer } from '@/utils/shared/flowModelReplacement';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId, QUICK_CHAT_DISCOVERY_TOOLS } from '@/utils/shared/quickChat';
-import { approvalLevelOf } from '../approvalSetting';
+import { approvalLevelOf, savedLevel } from '../approvalSetting';
 import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
+import { NOBODY, nameOfAi, usualAnswerer, type Answerer } from './newChat';
 import { optionsOf } from './options';
 import { partToTry } from './partToTry';
-import { setupOfRoom } from './setupOfRoom';
+import { levelOfRoom, setupOfRoom } from './setupOfRoom';
 import { SETUP_FIELDS, type SetupFields } from './types';
 
-type Answerer = ChatSetup['answerer'];
 /** Who answers in a chat can be read without its messages. */
 export type SavedChat = Readonly<Omit<SharedState, 'messages'>>;
 
-/** A chat whose agent nobody chose yet. */
-const NOBODY: Answerer = { kind: 'ai', id: '', name: '' };
 /** What the next answer needs besides whoever gives it. */
 interface Needs { ais: string[]; apps: string[]; allowedAis?: readonly string[] }
 const NOTHING: Needs = { ais: [], apps: [] };
 export const MAIN_ROLE = 'primary';
-export const nameOfAi = (model: Model): string => model.displayName || model.name;
 
 export const memoryAgentOf = (chat: SavedChat): string | undefined =>
   chat.personaAttribution?.personaId ?? chat.personaTargetId;
+
+/** Nobody was chosen for this chat, for example because no AI was connected when it was brought in. */
+export const hasNobody = (chat: SavedChat): boolean => !chat.flowId && !chat.flowSnapshot && memoryAgentOf(chat) === undefined && !chat.personaArchived && !chat.meetingRoom;
 
 /** Puts these fields in place of the ones that said who answers. */
 export function writeSetupFields(chat: Omit<SharedState, 'messages'>, fields: SetupFields): void {
@@ -76,16 +76,6 @@ export function asNextAnswerFinds<Chat extends SavedChat>(chat: Chat): Chat {
   return next;
 }
 
-/** Who answers where nobody was chosen. */
-export async function standardAnswerer(kind: 'ai' | 'agent', models: Model[]): Promise<Answerer | undefined> {
-  const agent = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID).catch(withoutUnreadable);
-  const canWork = agent?.nodes.some(({ data }) => models.some(({ id }) => id === data.properties?.boundModel));
-  const ai = standInModel(models);
-  const asAgent: Answerer | undefined = canWork ? { kind: 'agent', id: agent!.id, name: agent!.name } : undefined;
-  const asAi: Answerer | undefined = ai && { kind: 'ai', id: ai.id, name: nameOfAi(ai) };
-  return kind === 'ai' ? asAi ?? asAgent : asAgent ?? asAi;
-}
-
 /** An AI is gone when it is not connected any more, and a choice of AIs when none of them is. */
 const isGone = (id: string, models: Model[]): boolean => !models.some(model => model.id === id && canAnswer(model, models));
 
@@ -123,7 +113,7 @@ function setupWithAi(chat: SavedChat, models: Model[]) {
 
 async function setupWithAgent(chat: SavedChat, models: Model[]) {
   const { flowId, flowSnapshot, chosen } = chat;
-  if (!flowId && !flowSnapshot) return { answerer: NOBODY, gone: undefined, needs: NOTHING, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
+  if (hasNobody(chat)) return { answerer: await usualAnswerer() ?? NOBODY, gone: undefined, needs: NOTHING, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
   const instead = await savedAgentInstead(chat);
   let isUnread = false;
   const agent = instead ?? await agentOfChat(chat).catch((error) => {
@@ -206,13 +196,14 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
     folderOfChat(conversationId, chat.nextSetup?.folder),
   ]);
   const { answerer, instructions, apps, options } = parts;
-  const [missing, news] = await Promise.all([missingIn(next, parts, models), newsOfAgent(answerer, next)]);
+  const [missing, news, demand] = await Promise.all([missingIn(next, parts, models), newsOfAgent(answerer, next), demandOfComputer()]);
   return {
     answerer: { ...answerer, name: (missing?.id === answerer.id ? missing.name : '') || nameOf(answerer, chat) },
     ...(instructions ? { instructions } : {}),
     apps,
     ...(folder ? { folder } : {}),
     level: approvalLevelOf(next),
+    ...demand,
     ...(options ? { options } : {}),
     ...(chat.isTry ? { isTry: true } : {}),
     ...news,
@@ -220,10 +211,12 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
   };
 }
 
-/** The same for a copy of the chat. */
-export function setupForCopy(chat: SavedChat, conversationId: string): SetupFields & Pick<SharedState, 'memoryAgents'> {
-  const fields = structuredClone(setupFieldsOf(asNextAnswerFinds(chat)));
-  const copy = { ...fields, ...(chat.memoryAgents ? { memoryAgents: [...chat.memoryAgents] } : {}) };
+/** The same for a copy of the chat. It says itself when it asks: what else said that about the chat is not copied. */
+export async function setupForCopy(chat: SavedChat, conversationId: string): Promise<SetupFields & Pick<SharedState, 'memoryAgents'>> {
+  const next = asNextAnswerFinds(chat);
+  const fields = structuredClone(setupFieldsOf(next));
+  const level = chat.meetingRoom ? await levelOfRoom(chat.conversationId!) : approvalLevelOf(next);
+  const copy = { ...fields, ...savedLevel(level, fields), ...(chat.memoryAgents ? { memoryAgents: [...chat.memoryAgents] } : {}) };
   if (!isQuickChatFlowId(fields.flowId)) return copy;
   const flowId = quickChatFlowId(conversationId);
   return { ...copy, flowId, ...(fields.flowSnapshot ? { flowSnapshot: { ...fields.flowSnapshot, id: flowId } } : {}) };

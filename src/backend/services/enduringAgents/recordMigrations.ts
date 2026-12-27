@@ -15,6 +15,7 @@ import {
   type PersonaActivityOutcome,
   type RoleBehaviorSlot,
 } from '@/shared/types/enduringAgent';
+import { OWN_TEXTS } from '@/shared/ownTexts';
 import { withDefaultRoleBehaviorSlots } from './roleBehaviorDefaults';
 
 export interface RecordMigration {
@@ -124,7 +125,7 @@ export function legacyActivityOutcome(
     summary: status === 'error'
       ? 'Legacy Activity failed before semantic outcomes were recorded.'
       : 'Legacy Activity has no verified semantic outcome.',
-    nextAction: 'Review the original work before treating its goal as achieved.',
+    nextAction: OWN_TEXTS['old-task-not-checked'],
     decisionSource: 'legacy',
     evidenceRefs: [{ kind: 'activity', id: String(record.id ?? '') }],
     decidedAt,

@@ -13,12 +13,14 @@ import {
 } from '@mui/material';
 import GroupAddOutlinedIcon from '@mui/icons-material/GroupAddOutlined';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
-import { ButtonRow, Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { ButtonRow, Field, MainButton, QuietButton, Reason, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useShownWorkspaceName } from '@/frontend/hooks/useWorkspaceNames';
 import { isMultiUserMode, type SharedItemKind } from '@/frontend/services/sharedItems';
 import { copyToWorkspace, listCopyTargets, type CopyDependency, type CopyResult, type CopyTarget } from '@/frontend/services/teamCopy';
 import type { Translator } from '@/frontend/i18n/core';
+import { reasonOf } from '@/frontend/utils/request';
+import { leftOutHint, leftOutPlace } from './leftOutWords';
 
 /**
  * "Copy to a team workspace" (#575). Shows nothing unless sign-in for several
@@ -38,7 +40,7 @@ type Step =
   | { kind: 'choose'; targets: CopyTarget[] }
   | { kind: 'copying'; targets: CopyTarget[] }
   | { kind: 'done'; result: CopyResult; workspace: string }
-  | { kind: 'failed'; message: string; dependencies: readonly CopyDependency[]; targets: CopyTarget[] };
+  | { kind: 'failed'; reason: string; dependencies: readonly CopyDependency[]; targets: CopyTarget[] };
 
 function targetLabel(target: CopyTarget, t: Translator): string {
   if (target.ownerType === 'team') {
@@ -108,7 +110,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setStep({ kind: 'failed', message: error instanceof Error ? error.message : t('teamCopy.failed'), dependencies: [], targets: [] });
+        setStep({ kind: 'failed', reason: reasonOf(error), dependencies: [], targets: [] });
       });
   };
 
@@ -128,7 +130,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
     setStep({ kind: 'copying', targets });
     const answer = await copyToWorkspace(kind, itemId, target);
     if (answer.ok) setStep({ kind: 'done', result: answer.result, workspace: targets.find(({ workspace }) => workspace === target)!.shownName });
-    else setStep({ kind: 'failed', message: answer.hostAccessRequired ? t('mcp.server.hostAccessNeeded', { name: itemName }) : answer.error, dependencies: answer.missingDependencies, targets });
+    else setStep({ kind: 'failed', reason: answer.hostAccessRequired ? t('mcp.server.hostAccessNeeded', { name: itemName }) : answer.error, dependencies: answer.missingDependencies, targets });
   };
 
   // Clicks inside the dialog travel up the React tree to the card; keep them here.
@@ -167,7 +169,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
           {step.kind === 'failed' && (
             <Alert severity="error" role="alert">
               <Stack spacing={1}>
-                <span>{step.message}</span>
+                <div><Reason says={t('teamCopy.failed')}>{step.reason}</Reason></div>
                 {step.dependencies.length > 0 && <DependencyList items={step.dependencies} />}
               </Stack>
             </Alert>
@@ -184,8 +186,8 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
                   <Typography variant="subtitle2" component="h3">{t('teamCopy.enterValues')}</Typography>
                   <Box component="ul" sx={{ m: 0, pl: 3 }}>
                     {step.result.missingValues.map(item => (
-                      <li key={item.field}>
-                        <Typography variant="body2"><strong>{item.field}</strong>: {item.hint}</Typography>
+                      <li key={`${item.field} ${item.why}`}>
+                        <Typography variant="body2"><strong>{leftOutPlace(item.field, t)}</strong>: {leftOutHint(item, t)}</Typography>
                       </li>
                     ))}
                   </Box>

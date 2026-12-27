@@ -31,6 +31,7 @@ import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { PACKAGE_IN_USE_CODE, parsePackageUninstallPlan } from '@/shared/types/package/uninstall';
 import { createLogger } from '@/utils/logger';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/api/packages/uninstall/route');
 
@@ -58,7 +59,7 @@ async function POST_handler(request: NextRequest) {
   // scheduler route; legacy-only package uninstall remains network-compatible.
   const inspection = await inspectPackageUninstall(packageName);
   if (!inspection.exists) {
-    return NextResponse.json({ error: `No install record for package "${packageName}"` }, { status: 404 });
+    return NextResponse.json(refusal('package-gone', `No install record for package "${packageName}"`), { status: 404 });
   }
   if (inspection.requiresPersonaControl || (plan && inspection.answersTouchPersonaAutomations)) {
     const notLoopback = assertLocalRequest(request, { strictLoopback: true });
@@ -82,7 +83,7 @@ async function POST_handler(request: NextRequest) {
     }, { status: 409 });
   }
   if (summary.refusal) {
-    return NextResponse.json({ error: summary.refusal, code: 'PACKAGE_UNINSTALL_REFUSED' }, { status: 409 });
+    return NextResponse.json(summary.refusal, { status: 409 });
   }
   return NextResponse.json(summary, { status: 200 });
 }

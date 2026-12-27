@@ -101,7 +101,7 @@ async function firstStart() {
   process.on('message', async ({ id, action }) => {
     try {
       const { input } = await answerMatter(id, { action }, true);
-      if (input.outcome === 'refused') process.send({ refused: id });
+      process.send({ answered: id, outcome: input.outcome });
     } catch (error) {
       process.send({ failed: String(error?.stack ?? error) });
     }

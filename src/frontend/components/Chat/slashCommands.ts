@@ -104,6 +104,8 @@ export interface SlashCommandNotice {
   tone: SlashNoticeTone;
   title: string;
   lines?: string[];
+  /** Why it did not work, for `<Reason>`. */
+  reason?: string;
   /** The chat the notice belongs to, when the command opened another one. */
   conversationId?: string;
 }

@@ -6,7 +6,6 @@ import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import type { TranslationKey } from '@/frontend/i18n';
 import { packageService } from '@/frontend/services/packages';
 import type { KeptSettings, SettingPath } from '@/shared/types/package/install';
@@ -29,7 +28,6 @@ const WORDS: Readonly<Record<string, TranslationKey>> = {
 
 function KeptPart({ packageName, part }: { packageName: string; part: KeptSettings }) {
   const { t, formatList } = useI18n();
-  const wordsOf = useRefusalWords();
   const doing = useDoing();
   const [isTaken, setTaken] = useState(false);
   const [needsKey, setNeedsKey] = useState(false);
@@ -42,7 +40,7 @@ function KeptPart({ packageName, part }: { packageName: string; part: KeptSettin
   };
   const names = (paths: SettingPath[]) => formatList([...new Set(paths.map(wordOf))]);
   const take = (whose: 'package' | 'mine') => void doing.run(
-    () => packageService.takeChange({ packageName, type, id, whose }).catch((cause) => { throw new Error(wordsOf(cause)); }),
+    () => packageService.takeChange({ packageName, type, id, whose }),
     (answer) => {
       setTaken(whose === 'package');
       setNeedsKey(answer.needsKey);

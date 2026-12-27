@@ -8,6 +8,7 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { isDiskFull } from '@/utils/transientFileRetry';
 import { isRecord } from '@/shared/utils/records';
+import { refusal } from '@/shared/refusal';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
@@ -41,7 +42,7 @@ async function POST_handler(request: NextRequest) {
   if (!body.ok) return body.response;
   const wanted: unknown[] = Array.isArray(body.value.chats) ? body.value.chats : [];
   const chats = wanted.filter(isRecord).flatMap(({ id, title }) => typeof id === 'string' ? [{ id, title: typeof title === 'string' ? title : '' }] : []);
-  if (chats.length === 0) return NextResponse.json({ error: 'Choose at least one chat.' }, { status: 400, headers: NO_STORE });
+  if (chats.length === 0) return NextResponse.json(refusal('choose-something', 'Choose at least one chat.'), { status: 400, headers: NO_STORE });
   try {
     return NextResponse.json({ import: await startBringingIn({ chats }) }, { status: 202, headers: NO_STORE });
   } catch (error) {

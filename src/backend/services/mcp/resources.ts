@@ -13,6 +13,7 @@ import {
   MCPReadResourceResult,
   MCPServiceResponse,
 } from '@/shared/types/mcp';
+import { appGone } from './appRefusals';
 
 const log = createLogger('backend/services/mcp/resources');
 
@@ -120,7 +121,7 @@ export async function readResource(
   log.debug('Entering readResource method');
   if (!client) {
     log.warn(`Server ${serverName} not found`);
-    return { success: false, error: `Server ${serverName} not found`, statusCode: 404 };
+    return { success: false, ...appGone(serverName), statusCode: 404 };
   }
 
   try {

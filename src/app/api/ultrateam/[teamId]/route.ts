@@ -10,6 +10,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { answerUltrateamError } from '../_answer';
+import { refusal } from '@/shared/refusal';
 
 export const runtime = 'nodejs';
 
@@ -39,7 +40,7 @@ async function GET_handler(request: Request, context: Params) {
   const admitted = await admit(request, context);
   if (admitted instanceof NextResponse) return admitted;
   const record = await loadUltrateam(admitted.teamId);
-  if (!record) return NextResponse.json({ error: 'There is no such team.' }, { status: 404 });
+  if (!record) return NextResponse.json(refusal('team-gone', 'There is no such team.'), { status: 404 });
   const machines = await memberMachineChoices().then((list) => ({ machines: list }), (error: unknown) => {
     log.warn('Could not read the machines a team member can be placed on', { teamId: admitted.teamId, error });
     return { machinesProblem: error instanceof Error ? error.message : String(error) };
@@ -62,7 +63,7 @@ async function PATCH_handler(request: Request, context: Params) {
   const input = (body.value && typeof body.value === 'object' ? body.value : {}) as Record<string, unknown>;
   const { teamId } = admitted;
   const record = await loadUltrateam(teamId);
-  if (!record) return NextResponse.json({ error: 'There is no such team.' }, { status: 404 });
+  if (!record) return NextResponse.json(refusal('team-gone', 'There is no such team.'), { status: 404 });
   let changed: UltrateamRecord | null | undefined;
   let task: string | undefined;
   try {

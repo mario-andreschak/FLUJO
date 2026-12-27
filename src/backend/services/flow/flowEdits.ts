@@ -5,6 +5,7 @@ import type { Flow } from '@/shared/types/flow';
 import { isWritten, type FlowPlace } from '@/shared/utils/flowPlaces';
 import { mergeFlows } from '@/shared/utils/mergeFlows';
 import { getCurrentWorkspace } from '@/utils/workspace';
+import { refusalOf, type Refusal } from '@/shared/refusal';
 
 export interface FlowEdit {
   /** The agent as the page last read it. */
@@ -18,7 +19,7 @@ export interface FlowEdit {
 type FlowEditOutcome =
   | { status: 'saved'; flow: Flow }
   | { status: 'not-found' }
-  | { status: 'refused'; error: string };
+  | { status: 'refused' } & Refusal;
 
 /** When the last edit of an agent was saved, and by whom. After a restart every state counts as finished. */
 const lastEdits = new Map<string, { at?: number; by?: string }>();
@@ -58,7 +59,7 @@ export async function saveFlowEdit(flowId: string, edit: FlowEdit, editor: Share
     },
   });
   if (!result.found) return { status: 'not-found' };
-  if (!result.success || !result.flow) return { status: 'refused', error: result.error ?? 'Failed to update flow' };
+  if (!result.success || !result.flow) return { status: 'refused', ...refusalOf(result, 'Failed to update flow') };
   lastEdits.set(key, { at: result.flow.updatedAt, by });
   await recordChange(editor, {
     kind: 'flow', itemId: flowId, action: 'saved', before: result.before, after: result.flow, goesOn,

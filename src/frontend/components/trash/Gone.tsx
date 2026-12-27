@@ -3,11 +3,11 @@
 import type { ReactNode } from 'react';
 import { Typography } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { EmptyState, MainButton, QuietButton } from '@/frontend/components/ui';
+import { EmptyState, MainButton, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { useGone } from '@/frontend/hooks/useGone';
-import { needsInvitation, trashService } from '@/frontend/services/trash';
+import { trashService } from '@/frontend/services/trash';
 import type { GoneKind, GoneThing, MissingInChat } from '@/shared/types/gone';
 
 /** Says that something is gone, by the name it had last. */
@@ -26,16 +26,14 @@ export function BringItBack({ gone: { trashId }, isMain, onBack }: {
   onBack?: () => unknown;
 }) {
   const { t } = useI18n();
-  const { isBusy, failed, code, run } = useDoing();
+  const { isBusy, failed, run } = useDoing();
   if (!trashId) return null;
   const way = { loading: isBusy, onClick: () => void run(() => trashService.restore(trashId), onBack), children: t('gone.bringBack') };
   return (
     <>
       {isMain ? <MainButton {...way} /> : <QuietButton changes {...way} />}
       {failed !== undefined && (
-        <Typography component="span" role="alert" color="error">
-          {t(needsInvitation(code) ? 'gone.needsInvitation' : 'gone.failed')}
-        </Typography>
+        <Typography component="div" role="alert" color="error"><Reason says={t('gone.failed')}>{failed}</Reason></Typography>
       )}
     </>
   );
@@ -52,11 +50,11 @@ export function GoneLine({ gone, goesOn, className, onBack, onChoose }: {
   const { t } = useI18n();
   const wordsOf = useGoneWords();
   return (
-    <p className={className} role="status">
+    <div className={className} role="status">
       <span>{wordsOf(gone)}{goesOn && <> {goesOn}</>}</span>
       <BringItBack gone={gone} onBack={onBack} />
       {onChoose && <QuietButton changes onClick={onChoose}>{t('gone.chooseOther')}</QuietButton>}
-    </p>
+    </div>
   );
 }
 

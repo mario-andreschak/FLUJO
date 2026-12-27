@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { wordsOf } from './useServerCopy';
+import { reasonOf } from '@/frontend/utils/request';
 
 /** Does what the person pressed. The buttons wait meanwhile, and what went wrong is said where it was pressed. */
 export function useDoing() {
@@ -14,7 +14,7 @@ export function useDoing() {
       await work();
       return true;
     } catch (error) {
-      setProblem(wordsOf(error));
+      setProblem(reasonOf(error));
       return false;
     } finally {
       setBusy(false);

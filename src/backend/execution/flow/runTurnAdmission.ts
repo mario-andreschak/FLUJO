@@ -103,7 +103,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
           outputText: '',
           messages: sharedState.messages,
           flowNotFound: { name: flowName },
-          error: { message: `Flow not found: ${flowName}`, statusCode: 400 },
+          error: { message: `Flow not found: ${flowName}`, details: { message: `Flow not found: ${flowName}`, code: 'flow_not_found' }, statusCode: 400 },
           finalAction: ERROR_ACTION,
           sharedState,
         });

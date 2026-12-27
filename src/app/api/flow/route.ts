@@ -8,6 +8,7 @@ import { failed, json } from './_helpers';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/flow/route');
 
@@ -48,7 +49,7 @@ async function POST_handler(request: NextRequest) {
       return json({ error: 'A flow is required' }, 400);
     }
     const newId = newRecordId(body.id, FILE_RECORD_ID_RULE);
-    if (!newId.ok) return json({ error: newId.error }, 400);
+    if (!newId.ok) return json(refusalOf(newId), 400);
     const flow: Flow = { ...body, id: newId.id };
 
     // Persona ownership is server-authored only through the scoped copy API.
@@ -61,7 +62,7 @@ async function POST_handler(request: NextRequest) {
 
     const result = await flowService.saveFlow(flow);
     if (!result.success) {
-      return json({ error: result.error || 'Failed to create flow' }, 400);
+      return json(refusalOf(result, 'Failed to create flow'), 400);
     }
     // Multi-user mode (#575): the change history starts with who made it.
     await recordChange(await currentSharedEditor(), { kind: 'flow', itemId: flow.id, action: 'created', before: null, after: flow });

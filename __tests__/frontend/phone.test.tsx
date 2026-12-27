@@ -5,6 +5,7 @@ import NotificationSettings from '@/frontend/components/Settings/NotificationSet
 import PhonePage from '@/frontend/phone/PhonePage';
 import { offlinePage } from '@/frontend/phone/offlinePage';
 import { installChangeStream } from '../helpers/changeStream';
+import { showDetails } from '../helpers/showDetails';
 import { isOnHomeScreen, nameOfPhone, phoneKind } from '@/frontend/phone/thisPhone';
 import { phoneState, renew, savedPhone, turnOff, turnOn } from '@/frontend/phone/messages';
 
@@ -167,7 +168,9 @@ describe('in Settings', () => {
     const { ready } = navigator.serviceWorker;
     Object.assign((await ready).pushManager, { subscribe: async () => { throw new Error('push service error'); } });
     await press('Tell me on this phone');
-    expect(screen.getByRole('alert')).toHaveTextContent('The browser says: push service error');
+    expect(screen.getByRole('alert')).toHaveTextContent('The browser could not turn on the messages.');
+    await showDetails();
+    expect(screen.getByRole('alert')).toHaveTextContent('push service error');
     expect(screen.getByRole('switch', { name: 'Tell me on this phone' })).not.toBeChecked();
   });
 });

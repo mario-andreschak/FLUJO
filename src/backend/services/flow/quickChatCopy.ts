@@ -13,11 +13,11 @@ const SOURCE_ID = /^quickchat-([A-Za-z0-9_-]{1,64})$/;
 export async function copyQuickChatSetup(
   sourceFlowId: string,
   conversationId: string,
-): Promise<ReturnType<typeof setupForCopy> | null> {
+): Promise<Awaited<ReturnType<typeof setupForCopy>> | null> {
   const sourceId = SOURCE_ID.exec(sourceFlowId)?.[1];
   if (!sourceId) return null;
   const source = getConversationStates().get(sourceId)
     ?? await loadConversationFileMetadata<SharedState>(sourceId);
-  const setup = source && setupForCopy(source as Readonly<SharedState>, conversationId);
+  const setup = source && await setupForCopy(source as Readonly<SharedState>, conversationId);
   return setup?.flowSnapshot && isQuickChatFlowId(setup.flowId) ? setup : null;
 }

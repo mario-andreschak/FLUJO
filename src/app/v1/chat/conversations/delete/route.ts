@@ -20,13 +20,20 @@ import { positionsAfter } from '@/backend/execution/flow/positionsAfter';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
+import type { DeleteAnswer } from '@/shared/types/chatPage';
+
+type KeptChat = DeleteAnswer['kept'][number];
+
+const nothingDeleted = (kept: KeptChat[]) =>
+  NextResponse.json({ error: kept[0].reason, code: kept[0].code, kept }, { status: 409 });
 
 /** Deletes chats that are in the trash already, with their helpers. Those of other people stay, unless an owner of the workspace asks. */
 async function deleteForGood(chats: Chats, asked: readonly string[]) {
   const { mayDeleteForGood } = await peopleOfChats();
   const [ids, ofOthers] = partition(withVersions(chats, asked), id => mayDeleteForGood(chats.get(id)!));
-  const kept = ofOthers.map(id => ({ id, reason: 'Only an owner of this workspace can delete chats of other people for good.' }));
-  if (!ids.length && kept.length) return NextResponse.json({ error: kept[0].reason, kept }, { status: 409 });
+  const kept = ofOthers.map((id): KeptChat => ({ id, reason: 'Only an owner of this workspace can delete chats of other people for good.', code: 'chats-of-others' }));
+  if (!ids.length && kept.length) return nothingDeleted(kept);
   const gone = new Set([...ids, ...helpersBelow(chats, ids)]);
   await emptyConversationTrash(summary => gone.has(summary.id));
   return NextResponse.json({ deleted: [...gone], kept, at: await positionsAfter([...gone]) });
@@ -78,7 +85,7 @@ async function POST_handler(request: NextRequest) {
       chosen = await idsOfList(query, personas, request.signal);
       if (query.view === 'deleted') return await deleteForGood((await deletedRowMaker(personas)).chats, chosen);
     } catch (error) {
-      if (error instanceof ChatListQueryError) return NextResponse.json({ error: error.message }, { status: 400 });
+      if (error instanceof ChatListQueryError) return NextResponse.json(refusalOf(error), { status: 400 });
       throw error;
     }
   }
@@ -89,14 +96,12 @@ async function POST_handler(request: NextRequest) {
   const visible = withVersions(chats, chosen.filter(id => !chats.isHidden(id)));
   const result = await deleteConversations(visible, personas ? 'with-owner-rules' : 'never', 'helpers-too');
   await putAwayEarlierRuns(chats, automations);
-  const kept = [
+  const kept: KeptChat[] = [
     ...unknown.map(id => ({ id: String(id), reason: 'This is not a chat.' })),
     ...hidden.map(id => ({ id, reason: 'This chat cannot be deleted from here.' })),
-    ...[...result.kept].map(([id, { reason }]) => ({ id, reason })),
+    ...[...result.kept].map(([id, { reason, code }]) => ({ id, reason, code })),
   ];
-  if (result.deleted.size === 0 && kept.length > 0) {
-    return NextResponse.json({ error: kept[0].reason, kept }, { status: 409 });
-  }
+  if (result.deleted.size === 0 && kept.length > 0) return nothingDeleted(kept);
   return NextResponse.json({ deleted: [...result.deleted], kept, at: await positionsAfter([...result.deleted]) });
 }
 

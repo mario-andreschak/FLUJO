@@ -17,6 +17,7 @@ import { sameFilesystemPath } from '@/utils/workspace';
 import { realpath } from '@/utils/realpath';
 import { runInWriteChain } from '@/utils/storage/backend';
 import { rememberBranches } from './projectBranches';
+import type { ProblemValues } from '@/shared/refusal';
 
 /**
  * Inactivity limit for read-only Git queries. A query that hits it is reported
@@ -40,7 +41,7 @@ export type ProjectGitErrorCode =
   | 'GIT_FAILED';
 
 export class ProjectGitError extends Error {
-  constructor(readonly code: ProjectGitErrorCode, message: string) {
+  constructor(readonly code: ProjectGitErrorCode, message: string, readonly values?: ProblemValues) {
     super(message);
     this.name = 'ProjectGitError';
   }
@@ -258,6 +259,7 @@ export async function switchProjectBranch(dir: string, branch: unknown): Promise
     throw new ProjectGitError(
       'DIRTY_WORKTREE',
       `This folder has ${status.changes} uncommitted change(s). Commit or stash them first, or open "${name}" in a new worktree.`,
+      { count: status.changes, branch: name },
     );
   }
   try {
@@ -314,7 +316,7 @@ export async function addProjectWorktree(
   const target = path.join(worktreeContainerFor(main), worktreeSlug(name));
   try {
     await fs.access(target);
-    throw new ProjectGitError('WORKTREE_EXISTS', `${target} already exists.`);
+    throw new ProjectGitError('WORKTREE_EXISTS', `${target} already exists.`, { folder: target });
   } catch (error) {
     if (error instanceof ProjectGitError) throw error;
   }
@@ -354,6 +356,12 @@ export async function removeProjectWorktree(dir: string, worktreePath: string): 
  * Whether `candidate` is the checkout of `project` or one of its worktrees.
  * Only lists worktrees (no status), so it stays cheap on large repositories.
  */
+/** Whether Git can tell the separate copies of a project now. One without Git has none. */
+export async function canTellCopies(project: string): Promise<boolean> {
+  const hasGit = await fs.access(path.join(project, '.git')).then(() => true, () => false);
+  return !hasGit || git(project).raw(['worktree', 'list', '--porcelain']).then(() => true, () => false);
+}
+
 export async function isProjectCheckout(project: string, candidate: string): Promise<boolean> {
   if (sameFilesystemPath(project, candidate)) return true;
   try {

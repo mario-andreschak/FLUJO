@@ -1,7 +1,7 @@
 'use client';
 
-import { Stack, Typography } from '@mui/material';
-import { StatusLabel, type StatusState } from '@/frontend/components/ui';
+import { Stack } from '@mui/material';
+import { Reason, StatusLabel, type StatusState } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FactoryChange } from './useFactoryRequests';
 
@@ -19,8 +19,7 @@ export default function FactoryChanges({ changes }: { changes: readonly FactoryC
         const step = STEPS[status];
         return (
           <div key={key} data-testid={`fleet-change-${kind}`} data-status={status}>
-            <StatusLabel state={STATES[step]} label={t(`ultrateam.fleet.request.${step}`, { what: label })} />
-            {text && <Typography variant="body2" color="textSecondary">{text}</Typography>}
+            <Reason says={<StatusLabel state={STATES[step]} label={t(`ultrateam.fleet.request.${step}`, { what: label })} />}>{text}</Reason>
           </div>
         );
       })}

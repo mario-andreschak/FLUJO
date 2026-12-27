@@ -10,6 +10,7 @@ import type { Translator } from '@/frontend/i18n';
 import { resolveLocale, type SupportedLocale } from '@/frontend/i18n/locales';
 import { ticketLabelText, ticketText } from '@/frontend/utils/ticketText';
 import type { Ticket } from '@/shared/types/ticket';
+import { refusalOf } from '@/shared/refusal';
 
 /** What the ticket card shows in this language. */
 async function shownTexts(locale: SupportedLocale) {
@@ -49,7 +50,7 @@ async function POST_handler(request: NextRequest) {
   const parsed = CreateTicketInputSchema.safeParse(body);
   if (!parsed.success) return json({ error: 'Invalid ticket input.' }, 400);
   const result = await ticketService.createTicket(parsed.data);
-  return result.success ? json(result.ticket, 201) : json({ error: result.error }, 400);
+  return result.success ? json(result.ticket, 201) : json(refusalOf(result), 400);
 }
 
 async function DELETE_handler(request: NextRequest) {

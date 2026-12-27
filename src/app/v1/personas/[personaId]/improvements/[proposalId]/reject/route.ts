@@ -11,6 +11,7 @@ import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/personas/[personaId]/improvements/[proposalId]/reject/route');
 export const dynamic = 'force-dynamic';
@@ -37,7 +38,7 @@ async function decide(request: NextRequest, { params }: RouteContext, change: De
   } catch (error) {
     const response = personaImprovementErrorResponse(error); if (response) return response;
     log.error('Failed to decide about a Persona improvement', error);
-    return NextResponse.json({ error: 'Could not save this decision about the improvement.' }, { status: 500 });
+    return brokeOff(error, 'Could not save this decision about the improvement.');
   }
 }
 

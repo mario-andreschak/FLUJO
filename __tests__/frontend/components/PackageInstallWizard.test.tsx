@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { showDetails } from '../../helpers/showDetails';
 import type { InstallPreview, InstallSummary, PackageValueUse } from '@/shared/types/package/install';
 
 const install = jest.fn();
@@ -150,7 +151,7 @@ describe('PackageInstallWizard', () => {
     const previousFetch = global.fetch;
     global.fetch = jest.fn(async (url: string, init: RequestInit) => {
       order.push([url, JSON.parse(String(init.body)).variables]);
-      return { ok: true, json: async () => ({}) };
+      return { ok: true, json: async () => ({ success: true }) };
     }) as unknown as typeof fetch;
     try {
       const value = (name: string, isSecret: boolean) => ({ name, isSecret, present: false, required: true, usedBy: [] });
@@ -176,7 +177,9 @@ describe('PackageInstallWizard', () => {
       .mockResolvedValueOnce({ ...NOTHING, ok: false, dryRun: true, errors: ['No such package'] });
     show();
     await press();
-    expect(await screen.findByText('The disk is full')).toBeVisible();
+    await screen.findByRole('button', { name: 'Try again' });
+    await showDetails();
+    expect(screen.getByText('The disk is full')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('This package could not be read.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();

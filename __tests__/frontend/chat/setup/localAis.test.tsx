@@ -6,6 +6,7 @@ import { ConnectSheet } from '@/frontend/chat/setup/ConnectSheet';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import type { Model } from '@/shared/types/model';
 import type { LocalAiCapability } from '@/shared/types/model/localAis';
+import { showDetails } from '../../../helpers/showDetails';
 import { heldAnswer, showPart } from './setupPage';
 import { localAisNow, thisComputer } from './standInServices';
 
@@ -49,6 +50,7 @@ test('where FLUJO can install Ollama one click is enough, and when that fails it
   await open({ ollamaReachable: false }, { installOllama });
   fireEvent.click(await button('Install Ollama'));
   expect(await screen.findByRole('link', { name: 'Get Ollama' })).toBeInTheDocument();
+  await showDetails(screen.getByRole('alert'));
   expect(screen.getByRole('alert')).toHaveTextContent('WinGet was not found.');
 });
 

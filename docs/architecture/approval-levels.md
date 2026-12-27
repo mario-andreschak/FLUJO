@@ -10,7 +10,8 @@ Every path asks it, with the same facts: AIs with an API key, Claude, Codex, Ant
 AI writes (`run_tool_script`, `call_tool`), agents with memory, automations and calls from another machine. The function
 reads no saved state. It gets
 
-- the **level** of the chat: `ask` (before every use of a tool), `matters` (when it matters) or `never`,
+- the **level** of the chat: `ask` (before every use of a tool), `matters` (when it matters) or `never`. Whoever is asked
+  for a second opinion has `looks`, which nobody chooses: everything that is more than reading and searching asks,
 - the **action**: the tool, the id of its app, what kind of app it is, its marks and its arguments,
 - the **place**: the folder the chat works in as the disk spells it, where FLUJO keeps its own data, and a way to follow
   links,
@@ -29,11 +30,15 @@ It answers whether to ask, why (`AskReason`), about what, and what "Always allow
 | `refusalText.ts` | What the AI reads after a no |
 
 `src/backend/execution/flow/approvalSetting.ts` keeps the level with the chat. Outside programs go on reading and writing
-`requireApproval`: yes means `ask`, no means `never`. The middle level is `requireApproval: true` together with
-`chosen.level: "matters"`, so an older FLUJO that opens such a chat asks before everything instead of never.
+`requireApproval`: yes means `ask`, no means `never`. A level between them is `requireApproval: true` together with
+`chosen.level`, so an older FLUJO that opens such a chat asks before everything instead of never.
 
 The card, the settings and the chat page take their sentences from `src/frontend/i18n/catalogs/approvals.ts`: one for
 every reason, a type error when one is missing.
+
+A new chat begins with what this person chose last in a chat they began here (`chatSetup/newChat.ts`), otherwise with
+`matters`. `never` without a choice is left only for whoever worked in this FLUJO before one could choose, and for the
+chats from then. A chat that was brought in from another app and says nothing has `matters`.
 
 What a tool of FLUJO's own app does (looks, changes, starts, sends) stands in `src/shared/flujoTools.ts`, for the rules
 and for the card. Each one that may be asked about has a question a person can answer with yes or no, and a few words for
@@ -131,6 +136,8 @@ it was removed in #438. This one is part of the one decision, holds ids and can 
 ## Nobody gets around it
 
 - **A helper** asks at the level of its chat, in that chat. It can start with nothing freer.
+- **A second opinion** has `looks`, or `ask` where its chat has that, and its questions stand in that chat. Those in a
+  meeting have the level of the meeting (`levelOfMeeting.ts`).
 - **A request** (`metadata.requireApproval`, `metadata.approvalLevel`) of a program outside this computer can make a chat
   ask more, not less. Changing the choice itself (`PATCH /v1/chat/conversations/{id}`, `PATCH …/setup`) is the person's
   click, and FLUJO cannot tell a click from another caller it accepts there: a program that may change chats may also

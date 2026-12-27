@@ -9,6 +9,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { answerHumanTask, continueAnsweredHumanTask, findHumanTaskOwner } from '@/backend/services/humanTasks/answerHumanTask';
 import { getHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/api/human-tasks/[requestId]/route');
 
@@ -24,7 +25,7 @@ function guardState(request: Request, state: SharedState | undefined): Response 
     const notLoopback = assertLocalRequest(request, { strictLoopback: true });
     if (notLoopback) return notLoopback;
   }
-  if (state?.personaArchived) return Response.json({ error: 'An anonymized Persona archive is read-only.' }, { status: 409 });
+  if (state?.personaArchived) return Response.json(refusal('agent-deleted-chat', 'An anonymized Persona archive is read-only.'), { status: 409 });
   if (isAnsweredByPersona(state) && !state?.personaAttribution) {
     return Response.json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced answer.' }, { status: 409 });
   }
@@ -105,7 +106,7 @@ async function POST_handler(request: Request, { params }: Context) {
   let body: { action?: unknown; digest?: unknown; value?: unknown; reason?: unknown; idempotencyKey?: unknown; conversationId?: unknown };
   try {
     const text = await request.text();
-    if (text.length > MAX_BODY_BYTES) return Response.json({ error: 'The answer is too large.' }, { status: 413 });
+    if (text.length > MAX_BODY_BYTES) return Response.json(refusal('answer-too-large', 'The answer is too large.'), { status: 413 });
     body = JSON.parse(text);
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Send an object.');
   } catch {

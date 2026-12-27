@@ -10,6 +10,7 @@ import { flowService } from '@/backend/services/flow';
 import type { Flow } from '@/shared/types/flow';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { refusal } from '@/shared/refusal';
 
 const FINISHED = new Set<SharedState['status']>(['completed', 'error', 'capped']);
 
@@ -37,14 +38,14 @@ async function GET_handler(
 
   const { conversationId } = await params;
   const state = await loadConversationMetadataReadOnly(conversationId, { throwOnReadError: true });
-  if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  if (!state) return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
   if (isPersonaOwnedConversationState(state)) {
     const notLoopback = assertLocalRequest(request, { strictLoopback: true });
     if (notLoopback) return notLoopback;
   }
 
   const flow = await shownAgent(conversationId, state);
-  if (!flow) return NextResponse.json({ error: 'The agent of this conversation no longer exists.' }, { status: 404 });
+  if (!flow) return NextResponse.json(refusal('answerer_missing', 'The agent of this conversation no longer exists.'), { status: 404 });
   return NextResponse.json(flow, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 

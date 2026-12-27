@@ -1,4 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { brokeOff } from '@/app/api/_brokeOff';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
@@ -15,6 +16,7 @@ import { peopleOfAutomations } from '@/backend/services/accounts/automationStart
 import { concernsAgentWithMemory } from '@/backend/services/scheduler/wholeAgent';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/planned-executions/route');
 
@@ -63,7 +65,7 @@ async function GET_handler(request: Request) {
     }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return brokeOff(error, 'Internal server error');
   }
 }
 
@@ -91,13 +93,13 @@ async function POST_handler(request: NextRequest) {
       // conflict, not a bad request — mirror POST /api/flow's 409 so package
       // appliers can distinguish "already installed" from "invalid" (issue #113).
       const status = result.conflict ? 409 : 400;
-      return json({ error: result.error ?? 'Failed to create planned execution' }, status);
+      return json(refusalOf(result, 'Failed to create planned execution'), status);
     }
     const validation = result.execution.flowId ? await validateFlowAdvisory(result.execution.flowId) : undefined;
     return json({ execution: result.execution, status: scheduler.getStatus(result.execution), validation }, 201);
   } catch (error) {
     log.error('Error handling POST request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return brokeOff(error, 'Internal server error');
   }
 }
 
@@ -126,7 +128,7 @@ async function PATCH_handler(request: NextRequest) {
     return json({ paused: body.paused }, 200);
   } catch (error) {
     log.error('Error handling PATCH request', error);
-    return json({ error: 'Internal server error' }, 500);
+    return brokeOff(error, 'Internal server error');
   }
 }
 

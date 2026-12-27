@@ -235,7 +235,7 @@ describe('saving what a local app starts (#1970)', () => {
     });
 
     it('needs host access to change, empty or remove one a local app starts with, and names the app', async () => {
-      const refused = { status: 403, code: 'HOST_ACCESS_REQUIRED', apps: ['starter'] };
+      const refused = { status: 403, code: 'start-value', values: { names: ['starter'] } };
       const before = await saved();
       expect(await set({ USED: value('two') })).toMatchObject(refused);
       expect(await set({ USED: value('') })).toMatchObject(refused);

@@ -36,7 +36,7 @@ describe('password hashing', () => {
 
   it('accepts long passwords without composition rules and refuses weak ones in plain words', () => {
     expect(passwordProblem('correct horse battery')).toBeNull();
-    expect(passwordProblem('short')?.code).toBe('PASSWORD_TOO_SHORT');
+    expect(passwordProblem('short')).toMatchObject({ error: expect.stringMatching(/at least 15/), code: 'PASSWORD_TOO_SHORT', values: { count: 15 } });
     expect(passwordProblem('passwordpassword')?.code).toBe('PASSWORD_TOO_EASY');
     expect(passwordProblem('aaaaaaaaaaaaaaaaaaaa')?.code).toBe('PASSWORD_TOO_EASY');
     expect(passwordProblem('annaannaanna1234', ['anna'])?.code).toBe('PASSWORD_IS_NAME');

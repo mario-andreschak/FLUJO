@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
 import { Alert, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -48,7 +48,7 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
   const pages = useSheetPages<Page>(ways[at].map(name => ({ name })));
   const around = useContext(Situation);
   const titleOf = useConnectionTitle();
-  const { answerer, apps, folder, level } = setup;
+  const { answerer, apps, folder } = setup;
   const appsText = useAppsText(apps);
   const options = setup.options ?? {};
   const isAgent = !isAi(answerer);
@@ -143,7 +143,7 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
             onSave={text => change({ instructions: text.trim() ? text : undefined })}
           />
           <Part title={t('chat.box.level')}>
-            <LevelChooser level={level} onChange={next => void change({ level: next })} />
+            <LevelChooser setup={setup} onChange={next => void change({ level: next })} />
           </Part>
           {canBecomeAgent(answerer) && (
             <>
@@ -187,7 +187,9 @@ export function SetupSheet({ at, onClose, inHand, beginning }: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const isOfMeeting = inHand !== undefined && isMeeting(inHand.setup.answerer);
+  const isMeetingNow = inHand !== undefined && isMeeting(inHand.setup.answerer);
+  const [isOfMeeting, setIsOfMeeting] = useState(isMeetingNow);
+  if (at !== undefined && isOfMeeting !== isMeetingNow) setIsOfMeeting(isMeetingNow);
   return (
     <SheetAt at={at} title={t(isOfMeeting ? 'chat.meeting.title' : 'chat.setup.title')} onClose={onClose}>
       {place => {

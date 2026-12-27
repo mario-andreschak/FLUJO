@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { Box, Typography } from '@mui/material';
 import { useRouter } from 'next/navigation';
 import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
+import KeyList from '@/frontend/components/shared/KeyList';
 import { Fold, PageHead, QuietButton, Section } from '@/frontend/components/ui';
 import { HELP_PAGE } from '@/frontend/components/ui/pageMargins';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -47,6 +48,7 @@ export default function Help() {
           </Fold>
         ))}
       </Section>
+      <Section title={t('keys.title')} anchor="keys"><Fold title={t('help.keysOpen')}><KeyList /></Fold></Section>
       <Section title={t('help.tour')} anchor="tour"><TourRows /></Section>
       <Section title={t('help.problem')} description={t('help.problemText')} anchor="problem">
         <Box sx={{ ml: -1.5 }}><BugReportButton /></Box>

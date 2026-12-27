@@ -12,8 +12,9 @@ import { MESSAGE_FIELD } from '@/frontend/utils/messageField';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
-import type { ChatSetup, MatterOptions, SendMessage } from '@/shared/types/chatPage';
+import { levelThatCounts, type ChatSetup, type MatterOptions, type SendMessage } from '@/shared/types/chatPage';
 import { MIN_MEETING_PARTICIPANTS } from '@/shared/types/meeting';
 import { NEW_CHAT } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
@@ -32,6 +33,7 @@ import { ToWhom } from './ToWhom';
 import { useAddedFiles } from './useAddedFiles';
 import { useBoxText } from './useBoxText';
 import { useCommands } from './useCommands';
+import { useEarlierWords } from './useEarlierWords';
 import { usePicks } from './usePicks';
 import { useRecorder } from './useRecorder';
 import { useSkills } from './useSkills';
@@ -68,7 +70,7 @@ export interface MessageBoxProps {
   onChange: (change: Partial<ChatSetup>) => void;
   /** The choices themselves. `onDone` puts the cursor back into the text. */
   renderChoices: (choice: BoxChoice, onDone: () => void) => ReactNode;
-  /** Whether there is somebody who can answer is not known yet. */
+  /** What this new chat begins with is not known yet, so its message waits. */
   isLooking?: boolean;
   /** The first message made this chat. */
   onStarted?: (chatId: string) => void;
@@ -78,9 +80,11 @@ export interface MessageBoxProps {
   onMoved?: (chatId: string | undefined) => void;
   /** Lets several answer in this new chat. */
   onMeeting?: () => void;
-  /** Nobody can answer, and somebody sends a first message or wants to choose who answers. */
+  /** Nobody can answer, and somebody sends a message or wants to choose who answers. */
   onNoAnswerer?: (asks: 'before sending' | 'before writing') => void;
   onOpenDetails?: (part: AlongsidePart) => void;
+  /** What the person wrote in this chat, the last first. */
+  earlierWords?: () => readonly string[];
 }
 
 /**
@@ -89,7 +93,7 @@ export interface MessageBoxProps {
  */
 export function MessageBox({
   ref, chatId, setup, isFolderOutOfReach = false, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onMeeting,
-  onNoAnswerer, onOpenDetails,
+  onNoAnswerer, onOpenDetails, earlierWords = () => [],
 }: MessageBoxProps) {
   const { t, formatNumber } = useI18n();
   const isLookOnly = useIsLookOnly();
@@ -124,6 +128,11 @@ export function MessageBox({
     const { drafts, chats } = store.getState();
     const { mentions, files: written, skills: chosen } = drafts.get(box) ?? {};
     const message = { text: words, mentions, files: written?.length ? written : undefined, skills: chosen };
+    const isNobodyThere = setup !== undefined && !setup.answerer.id;
+    if (chatId !== undefined && isNobodyThere && onNoAnswerer) {
+      onNoAnswerer('before sending');
+      return undefined;
+    }
     if (chatId !== undefined) {
       store.send(chatId, {
         ...message,
@@ -134,11 +143,13 @@ export function MessageBox({
       setToWhom(undefined);
       return chatId;
     }
-    if (!setup?.answerer.id || (isMeeting && members.length < MIN_MEETING_PARTICIPANTS)) {
+    if (isLooking || !setup?.answerer.id || (isMeeting && members.length < MIN_MEETING_PARTICIPANTS)) {
       onNoAnswerer?.('before sending');
       return undefined;
     }
-    const started = store.startChat({ ...message, setup: isMeeting ? setup : omit(setup, 'meeting') });
+    const started = store.startChat({
+      ...message, setup: isMeeting ? setup : omit(setup, 'meeting'), ...(triedAgent() === undefined ? {} : { isTrial: true }),
+    });
     onStarted?.(started);
     return started;
   };
@@ -185,6 +196,7 @@ export function MessageBox({
     onMention: picks.pickMention,
     onChooseFolder: () => setChooser('folder'),
   });
+  const bringBack = useEarlierWords(boxText, earlierWords);
   const { index, mark, onKey } = useOptionKeys(suggestions.options, suggestions.typed);
 
   const press = (event: KeyboardEvent) => {
@@ -199,7 +211,7 @@ export function MessageBox({
       }
       if (onKey(event)) return;
     }
-    if (!isSendKey(event)) return;
+    if (bringBack(event) || !isSendKey(event)) return;
     event.preventDefault();
     if (!event.repeat) send();
   };
@@ -315,22 +327,24 @@ export function MessageBox({
                     isMissing={isMissing}
                   />
                 )}
-                <Chooser
-                  {...choice('folder')}
-                  className={styles.isSign}
-                  label={t('chat.box.folder')}
-                  value={setup.folder
-                    ? isFolderOutOfReach ? t('chat.box.folderNotReached', { folder: setup.folder.name }) : setup.folder.name
-                    : t('chat.box.noFolder')}
-                  icon={<FolderOpenRounded />}
-                />
-                {!isMeeting && (
+                {!isLooking && (
+                  <Chooser
+                    {...choice('folder')}
+                    className={styles.isSign}
+                    label={t('chat.box.folder')}
+                    value={setup.folder
+                      ? isFolderOutOfReach ? t('chat.box.folderNotReached', { folder: setup.folder.name }) : setup.folder.name
+                      : t('chat.box.noFolder')}
+                    icon={<FolderOpenRounded />}
+                  />
+                )}
+                {!isLooking && (
                   <Chooser
                     {...choice('level')}
                     className={styles.isSign}
                     label={t('chat.box.level')}
-                    value={t(`chat.box.level.${setup.level}`)}
-                    icon={setup.level === 'never' ? <RemoveModeratorOutlined className={styles.unasked} /> : <ShieldOutlined />}
+                    value={t(`chat.box.level.${levelThatCounts(setup)}`)}
+                    icon={levelThatCounts(setup) === 'never' ? <RemoveModeratorOutlined className={styles.unasked} /> : <ShieldOutlined />}
                   />
                 )}
               </>

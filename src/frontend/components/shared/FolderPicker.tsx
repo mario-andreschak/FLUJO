@@ -23,6 +23,8 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import HomeIcon from '@mui/icons-material/Home';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { RequestError } from '@/frontend/utils/request';
+import { Reason } from '@/frontend/components/ui';
 
 const log = createLogger('frontend/components/shared/FolderPicker');
 
@@ -86,7 +88,7 @@ export default function FolderPicker({
     .then((listing) => {
       const { body } = listing;
       if (listing.failed) {
-        setError(body.error || `HTTP ${listing.status}`);
+        setError(new RequestError(body, listing.status).message);
         return;
       }
       setData(body);
@@ -165,7 +167,7 @@ export default function FolderPicker({
         </Box>
       )}
 
-      {error && <Alert severity="error">{error}</Alert>}
+      {error && <Alert severity="error"><Reason>{error}</Reason></Alert>}
 
       <Box sx={{ minHeight: 240, maxHeight: '45vh', overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1 }}>
         {loading && (

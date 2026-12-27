@@ -8,6 +8,7 @@ import { discardUpload, isUploadId, receiveUpload, uploadedFile, uploadPath } fr
 import { storedFileHeaders } from '@/shared/contentDisposition';
 import type { FileReference } from '@/shared/types/chatPage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { refusal } from '@/shared/refusal';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -44,7 +45,7 @@ async function GET_handler(request: NextRequest, { params }: Context) {
   if (lock) return lock;
   const { id } = await params;
   const file = isUploadId(id) ? await uploadedFile(id) : undefined;
-  if (!file) return NextResponse.json({ error: 'This file is not here any more.' }, { status: 404 });
+  if (!file) return NextResponse.json(refusal('file-gone', 'This file is not here any more.'), { status: 404 });
   const { name, mimeType } = describedBy(request);
   return new NextResponse(Readable.toWeb(createReadStream(file.path)) as ReadableStream, {
     headers: {

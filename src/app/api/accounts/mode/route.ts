@@ -5,6 +5,7 @@ import { enableMultiUser, mayAdminister, publicUser } from '@/backend/services/a
 import { turnSignInOff } from '@/backend/services/security/networkExposure';
 import { accountRequestUser } from '@/backend/services/accounts/requestAccess';
 import { clearSessionCookieHeader, createAccountSession, sessionCookieHeader } from '@/backend/services/accounts/sessions';
+import { refusal } from '@/shared/refusal';
 import { accountErrorResponse, adminRequired, json, readJsonObject, sameOriginChange, signInRequired } from '../_shared';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: turns multi-user mode on or off for the whole installation (#574).
@@ -42,7 +43,7 @@ export async function POST(request: Request): Promise<Response> {
     }
     if (!body.enabled) {
       const off = await turnSignInOff(current?.user?.id ?? null);
-      if (off === 'given-outside') return json({ error: 'Who can open FLUJO is set where FLUJO is started.', code: 'REACH_GIVEN_OUTSIDE' }, 409);
+      if (off === 'given-outside') return json(refusal('REACH_GIVEN_OUTSIDE', 'Who can open FLUJO is set where FLUJO is started.'), 409);
       return off === 'now' ? json({ mode: 'off', off }, 200, { 'Set-Cookie': clearSessionCookieHeader(request) }) : json({ mode: 'on', off });
     }
     if (current) return json({ mode: 'on', user: publicUser(current.user!) });

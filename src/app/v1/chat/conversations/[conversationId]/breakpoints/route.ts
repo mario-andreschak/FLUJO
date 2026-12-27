@@ -9,6 +9,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { StorageKey } from '@/shared/types/storage';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/breakpoints/route');
 
@@ -45,7 +46,7 @@ async function PUT_handler(
   try {
     const sharedState = await loadConversationState(conversationId);
     if (!sharedState) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+      return NextResponse.json(refusal('chat-gone', 'Conversation not found'), { status: 404 });
     }
     if (isPersonaOwnedConversationState(sharedState)) {
       const personaNotLocal = assertLocalRequest(request);
@@ -53,7 +54,7 @@ async function PUT_handler(
     }
     if (isAnsweredByPersona(sharedState)) {
       return NextResponse.json(
-        { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+        refusal('agent-keeps-chat', 'Persona-owned conversation controls require the Persona dispatcher.'),
         { status: 409 },
       );
     }

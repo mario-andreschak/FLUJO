@@ -10,6 +10,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { brokeOff } from '@/app/api/_brokeOff';
 
 const log = createLogger('app/v1/persona-drafts/route');
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,7 @@ async function GET_handler(request: NextRequest) {
     return NextResponse.json(await listPersonaCreationDrafts());
   } catch (error) {
     log.error('Failed to list Persona drafts', error);
-    return NextResponse.json({ error: 'Failed to list Persona drafts.' }, { status: 500 });
+    return brokeOff(error, 'Failed to list Persona drafts.');
   }
 }
 
@@ -39,7 +40,7 @@ async function POST_handler(request: NextRequest) {
       );
     }
     log.error('Failed to create Persona draft', error);
-    return NextResponse.json({ error: 'Failed to create Persona draft.' }, { status: 500 });
+    return brokeOff(error, 'Failed to create Persona draft.');
   }
 }
 

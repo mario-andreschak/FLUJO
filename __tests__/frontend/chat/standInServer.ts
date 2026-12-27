@@ -54,10 +54,11 @@ import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
+import { RequestError } from '@/frontend/utils/request';
 
-export class StandInApiError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message);
+export class StandInApiError extends RequestError {
+  constructor(words: string, status: number) {
+    super({ error: words }, status);
   }
 }
 

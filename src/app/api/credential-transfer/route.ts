@@ -6,6 +6,7 @@ import { readBoundedBody } from '@/utils/http/boundedBody';
 import { exportCredentialTransfer } from '@/backend/services/workspace/credentialTransfer';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { contentDisposition } from '@/shared/contentDisposition';
+import { refusal } from '@/shared/refusal';
 import { RecipientTransferError } from '@/utils/encryption/recipientTransfer';
 import { createLogger } from '@/utils/logger';
 
@@ -14,7 +15,7 @@ const log = createLogger('app/api/credential-transfer/route');
 async function POST_handler(request: NextRequest) {
   const local = assertLocalRequest(request, { strictLoopback: true });
   if (local) return local;
-  if (isWorkerMode()) return NextResponse.json({ error: 'Transfer unavailable in worker mode.' }, { status: 403 });
+  if (isWorkerMode()) return NextResponse.json(refusal('worker-mode', 'Transfer unavailable in worker mode.'), { status: 403 });
   const locked = await assertUnlocked();
   if (locked) return locked;
   try {

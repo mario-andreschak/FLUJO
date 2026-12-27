@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { useAvatarWork } from '@/frontend/components/AvatarWorld/useAvatarWork';
 import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
+import { reasonParts } from '@/frontend/utils/request';
 import type { Conversation } from '@/shared/types/conversation';
 import type { EventStreamHandlers } from '@/frontend/services/chat';
 jest.mock('@/frontend/services/chat', () => ({ chatService: { getConversation: jest.fn(), createConversation: jest.fn(), synthesizeQuickChat: jest.fn(), subscribeToEvents: jest.fn(), cancel: jest.fn() } }));
@@ -60,7 +61,7 @@ describe('avatar work uses the existing runtime', () => {
     jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical('error'), id: 'failed',
       lastError: { message: 'Model execution failed: Out of credits.', fleet: { code: 'run-failed', machineName: 'Fly.io 1', said: 'Out of credits.' } } });
     const { result, unmount } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
-    await waitFor(() => expect(result.current.error).toBe('Fly.io 1 se detuvo por un error antes de responder. Lo que dice Fly.io 1: Out of credits.'));
+    await waitFor(() => expect(reasonParts(result.current.error ?? '').says).toBe('Fly.io 1 se detuvo por un error antes de responder. Lo que dice Fly.io 1: Out of credits.'));
     unmount();
   });
 

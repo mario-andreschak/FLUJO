@@ -58,7 +58,7 @@ export default function Question({
     >
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
-        {description && <Typography id={descriptionId}>{description}</Typography>}
+        {description && <Typography component="div" id={descriptionId}>{description}</Typography>}
         {children}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }} disableSpacing>

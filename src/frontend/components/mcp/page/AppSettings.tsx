@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import EnvEditor from '@/frontend/components/mcp/MCPEnvManager/EnvEditor';
 import type { SavedValues, ValuePlace, Values } from '@/frontend/components/shared/values/valuesInRows';
-import { Field } from '@/frontend/components/ui';
+import { Field, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
 import { missingRequiredValues, withMcpValues } from '@/utils/mcp/values';
@@ -30,7 +30,7 @@ function NameField({ name, onRename }: { name: string; onRename: (name: string) 
       label={t('apps.name')}
       value={typed}
       onChange={event => setTyped(event.target.value)}
-      error={problem && (problem.needsHostAccess ? t('apps.needsHostAccess') : t('settings.save.refused', { reason: problem.message }))}
+      error={problem && (problem.needsHostAccess ? t('apps.needsHostAccess') : <Reason says={t('settings.save.refused')}>{problem.message}</Reason>)}
       onBlur={() => void save()}
       onKeyDown={event => { if (event.key === 'Enter') void save(); }}
     />

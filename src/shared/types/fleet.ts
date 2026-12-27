@@ -3,6 +3,8 @@
  * Design: docs/features/fleet.md.
  */
 import type { AiPayment } from '@/shared/fleetModels';
+import type { ProblemCode } from '../problemCodes';
+import type { ProblemValues } from '../refusal';
 
 import type { FileChange, FileStep } from './earlierFiles';
 
@@ -118,6 +120,8 @@ export interface FleetProblem {
   needsEncryptedRoute?: boolean;
   /** The machine surely never got the call. */
   undelivered?: true;
+  /** Why exactly, where FLUJO has a sentence for it. */
+  refusal?: { code: ProblemCode; values?: ProblemValues };
   /** CLOCK_SKEW: how far the clock of the machine that says so is ahead of the caller's; below zero, behind it. */
   clockAheadMs?: number;
   at: string;
@@ -814,6 +818,11 @@ export interface FleetCopyableSettings {
   settings: string[];
 }
 
+/** What the page says about a copied item in the person's language: whose sign-in it uses, or that its key stayed behind. */
+export type FleetCopyNote =
+  | { code: 'claude-login' | 'codex-login' | 'codex-shared' | 'antigravity-login' }
+  | { code: 'key-needed'; values: { place: string } };
+
 export interface FleetCopyResultItem {
   item: FleetCopyItem;
   ok: boolean;
@@ -824,6 +833,7 @@ export interface FleetCopyResultItem {
   neededBy?: FleetCopyItem;
   /** Something the person should know, e.g. that a Claude login is their own subscription. */
   notice?: string;
+  note?: FleetCopyNote;
   /** Values that were left out (keys without "with secrets", a sign-in), in plain words. */
   leftOut?: string[];
 }
@@ -852,6 +862,7 @@ export interface FleetTransferItem {
   secrets?: string[];
   neededBy?: FleetCopyItem;
   notice?: string;
+  note?: FleetCopyNote;
   leftOut?: string[];
   /** The person chose "Replace there". A text tells this choice from an earlier one, so a repeated send is no new choice. */
   replace?: true | string;

@@ -135,7 +135,7 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
       const page = await context.newPage();
       for (const address of ['/mcp', '/mcp?server=Weather', '/mcp?server=Mail', `/mcp?server=${encodeURIComponent(LONG_NAME)}`, '/mcp?add=1', '/mcp?add=myself', '/mcp?add=ai']) {
         await open(page, address);
-        const fold = page.getByRole('button', { name: /^(Technische Einzelheiten|Détails techniques)/ });
+        const fold = page.getByRole('button', { name: /^(Technische Details|Détails techniques)/ });
         if (await fold.count()) await fold.first().click();
         await expect.poll(() => cutOff(page), { message: `${address} at ${viewport.width}` }).toEqual([]);
       }

@@ -7,10 +7,11 @@ import { runInWriteChain } from '@/utils/storage/backend';
 import type { PackageInstallRecord } from './installPackage';
 import { changeInstallRecords } from './installRecords';
 import { has, partKey, settingAt, withSettings, type KeptChange, type Settings } from './keepChanges';
+import type { Refusal } from '@/shared/refusal';
 
 type Part = Pick<KeptSettings, 'type' | 'id'>;
 type Whose = 'package' | 'mine';
-type Answer = { error?: string; keyNeeded?: string };
+type Answer = Partial<Refusal> & { keyNeeded?: string };
 type Place = { read: () => Promise<object | undefined>; save: (settings: Settings, now: Settings) => Promise<unknown> };
 
 function placeOf({ type, id }: Part): Place {
@@ -89,8 +90,8 @@ export function takePackageChange(packageName: string, part: Part, whose: Whose)
 
     const values = valuesOf(change, whose, now);
     if (Object.keys(values).length === 0) return { found: true };
-    const { error, keyNeeded, model } = await save(values, now) as Answer & { model?: { ApiKey?: string } } | undefined ?? {};
-    if (error) return { found: true, error };
+    const { error, code, values: names, keyNeeded, model } = await save(values, now) as Answer & { model?: { ApiKey?: string } } | undefined ?? {};
+    if (error) return { found: true, error, code, values: names };
 
     await changeInstallRecords((records) => {
       const record = records[packageName];

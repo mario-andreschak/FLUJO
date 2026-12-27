@@ -281,7 +281,8 @@ var es = {
   streamFailed: "La voz se interrumpi\xF3. Puedes volver a conectarte o escribir.",
   unsupportedAudio: "El audio no es compatible.",
   speechUnrecognized: "No pude reconocer lo que dijiste. Intenta de nuevo.",
-  providerUnavailable: "La voz no est\xE1 disponible. Puedes escribir."
+  providerUnavailable: "La voz no est\xE1 disponible. Puedes escribir.",
+  localSpeechUnavailable: "La voz local no est\xE1 disponible. Tu respuesta sigue guardada."
 };
 var pt = {
   browserRequired: "A voz precisa de acesso ao microfone em uma conex\xE3o segura. Voc\xEA pode escrever.",
@@ -290,7 +291,8 @@ var pt = {
   streamFailed: "A voz foi interrompida. Voc\xEA pode conectar novamente ou escrever.",
   unsupportedAudio: "O \xE1udio n\xE3o \xE9 compat\xEDvel.",
   speechUnrecognized: "N\xE3o reconheci o que voc\xEA disse. Tente novamente.",
-  providerUnavailable: "A voz est\xE1 indispon\xEDvel. Voc\xEA pode escrever."
+  providerUnavailable: "A voz est\xE1 indispon\xEDvel. Voc\xEA pode escrever.",
+  localSpeechUnavailable: "A voz local n\xE3o est\xE1 dispon\xEDvel. Sua resposta continua salva."
 };
 var en = {
   browserRequired: "Voice needs microphone access on a secure connection. You can type.",
@@ -299,10 +301,51 @@ var en = {
   streamFailed: "Voice was interrupted. Reconnect or use text.",
   unsupportedAudio: "The audio format is incompatible.",
   speechUnrecognized: "I couldn\u2019t recognize that. Try again.",
-  providerUnavailable: "Voice is unavailable. You can type."
+  providerUnavailable: "Voice is unavailable. You can type.",
+  localSpeechUnavailable: "Local speech is unavailable. Your reply remains saved."
+};
+var de = {
+  browserRequired: "Zum Sprechen braucht es das Mikrofon und eine sichere Verbindung. Du kannst schreiben.",
+  playbackBlocked: "Schalte den Ton ein, um die Stimme zu h\xF6ren.",
+  microphoneDenied: "Erlaube das Mikrofon oder schreibe.",
+  streamFailed: "Die Stimme wurde unterbrochen. Verbinde dich neu oder schreibe.",
+  unsupportedAudio: "Dieses Audioformat passt nicht.",
+  speechUnrecognized: "Das habe ich nicht verstanden. Versuche es noch einmal.",
+  providerUnavailable: "Die Stimme ist gerade nicht verf\xFCgbar. Du kannst schreiben.",
+  localSpeechUnavailable: "Die lokale Stimme ist nicht verf\xFCgbar. Deine Antwort bleibt gespeichert."
+};
+var fr = {
+  browserRequired: "Pour parler, il faut le micro et une connexion s\xE9curis\xE9e. Tu peux \xE9crire.",
+  playbackBlocked: "Active le son pour entendre la voix.",
+  microphoneDenied: "Autorise le micro ou \xE9cris.",
+  streamFailed: "La voix a \xE9t\xE9 interrompue. Reconnecte-toi ou \xE9cris.",
+  unsupportedAudio: "Ce format audio n\u2019est pas compatible.",
+  speechUnrecognized: "Je n\u2019ai pas compris. R\xE9essaie.",
+  providerUnavailable: "La voix est indisponible. Tu peux \xE9crire.",
+  localSpeechUnavailable: "La voix locale est indisponible. Ta r\xE9ponse reste enregistr\xE9e."
+};
+var it = {
+  browserRequired: "Per parlare servono il microfono e una connessione sicura. Puoi scrivere.",
+  playbackBlocked: "Attiva l\u2019audio per sentire la voce.",
+  microphoneDenied: "Consenti il microfono o scrivi.",
+  streamFailed: "La voce si \xE8 interrotta. Ricollegati o scrivi.",
+  unsupportedAudio: "Questo formato audio non \xE8 compatibile.",
+  speechUnrecognized: "Non ho capito. Riprova.",
+  providerUnavailable: "La voce non \xE8 disponibile. Puoi scrivere.",
+  localSpeechUnavailable: "La voce locale non \xE8 disponibile. La tua risposta resta salvata."
+};
+var zh = {
+  browserRequired: "\u8BED\u97F3\u9700\u8981\u9EA6\u514B\u98CE\u6743\u9650\u548C\u5B89\u5168\u8FDE\u63A5\u3002\u4F60\u53EF\u4EE5\u6253\u5B57\u3002",
+  playbackBlocked: "\u8BF7\u6253\u5F00\u58F0\u97F3\u4EE5\u6536\u542C\u8BED\u97F3\u3002",
+  microphoneDenied: "\u8BF7\u5141\u8BB8\u4F7F\u7528\u9EA6\u514B\u98CE\uFF0C\u6216\u8005\u6253\u5B57\u3002",
+  streamFailed: "\u8BED\u97F3\u4E2D\u65AD\u4E86\u3002\u8BF7\u91CD\u65B0\u8FDE\u63A5\uFF0C\u6216\u8005\u6253\u5B57\u3002",
+  unsupportedAudio: "\u4E0D\u652F\u6301\u8FD9\u79CD\u97F3\u9891\u683C\u5F0F\u3002",
+  speechUnrecognized: "\u6211\u6CA1\u6709\u542C\u6E05\uFF0C\u8BF7\u518D\u8BF4\u4E00\u904D\u3002",
+  providerUnavailable: "\u8BED\u97F3\u6682\u4E0D\u53EF\u7528\u3002\u4F60\u53EF\u4EE5\u6253\u5B57\u3002",
+  localSpeechUnavailable: "\u672C\u5730\u8BED\u97F3\u4E0D\u53EF\u7528\u3002\u4F60\u7684\u56DE\u7B54\u4ECD\u5DF2\u4FDD\u5B58\u3002"
 };
 function voiceCopy(locale) {
-  return { es, pt, en }[locale];
+  return { en, es, de, fr, it, pt, zh }[locale];
 }
 var VoiceLocaleError = class extends Error {
   /** Asking again in a moment may help. */
@@ -374,6 +417,15 @@ function resetNativeHistory(transport, signal) {
   return next;
 }
 
+// src/client/locale.ts
+var LOCALES = ["en", "es", "de", "fr", "it", "pt", "zh"];
+var DEFAULT_LOCALE = "en";
+var isLocale = (value) => LOCALES.some((locale) => locale === value);
+function normalizeLocale(value) {
+  const language = typeof value === "string" ? value.toLowerCase().split("-")[0] : void 0;
+  return isLocale(language) ? language : DEFAULT_LOCALE;
+}
+
 // src/client/acceptedTaskNarrationTransport.ts
 var UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function selection(init) {
@@ -388,7 +440,7 @@ function selection(init) {
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_narration_selection");
   const body = value;
-  if (Object.keys(body).some((key) => !["taskId", "locale", "avatar"].includes(key)) || typeof body.taskId !== "string" || !UUID_V4.test(body.taskId) || !["en", "es", "pt"].includes(body.locale)) throw new Error("invalid_narration_selection");
+  if (Object.keys(body).some((key) => !["taskId", "locale", "avatar"].includes(key)) || typeof body.taskId !== "string" || !UUID_V4.test(body.taskId) || !isLocale(body.locale)) throw new Error("invalid_narration_selection");
   return { taskId: body.taskId, locale: body.locale };
 }
 function createAcceptedTaskNarrationTransport(base, binding) {
@@ -1008,12 +1060,6 @@ function base64Bytes(bytes) {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
   return btoa(binary);
-}
-
-// src/client/locale.ts
-var DEFAULT_LOCALE = "en";
-function normalizeLocale(value) {
-  return value === "es" || value === "pt" ? value : DEFAULT_LOCALE;
 }
 
 // src/client/utteranceCollector.ts
@@ -2263,7 +2309,7 @@ function usePocketSpeech(request) {
     };
     owned.signal.addEventListener("abort", () => urls.forEach(release), { once: true });
     void speakAll().catch(() => {
-      if (active.current === owned) setError("Local speech unavailable. Your reply remains saved.");
+      if (active.current === owned) setError(voiceCopy(normalizeLocale(result.locale)).localSpeechUnavailable);
     }).finally(() => {
       if (active.current === owned) stop();
     });

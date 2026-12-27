@@ -2,10 +2,10 @@
 
 import React, { useState } from 'react';
 import { Box, MenuItem, Select, Switch, type TextFieldProps, Typography } from '@mui/material';
+import NotSaved from '@/frontend/components/shared/NotSaved';
 import { Field, SettingRow, type SettingRowIds, type SettingRowProps } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
-import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { SAVES_ITSELF } from '@/frontend/services/pageBuild';
 import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
@@ -31,7 +31,6 @@ interface RowProps<Value> extends SavedRowProps<Value> {
 /** A setting that saves itself and says so where it stands. */
 function SavedRow<Value>({ name, label, description, stored, save, isTyped = false, problemOf, children }: RowProps<Value>) {
   const { t } = useI18n();
-  const wordsOf = useNotSavedWords();
   const [isSaved, setIsSaved] = useState(false);
   const [refusal, setRefusal] = useState<unknown>();
   useTimeout(() => setIsSaved(false), isSaved ? SAVED_SHOWS_MS : null);
@@ -46,22 +45,23 @@ function SavedRow<Value>({ name, label, description, stored, save, isTyped = fal
   }, (next) => !problemOf?.(next), isTyped);
 
   const wentWrong = failure ?? refusal;
-  const problem = problemOf?.(value) ?? (wentWrong ? wordsOf(wentWrong) : undefined);
+  const problem = problemOf?.(value);
 
   return (
     <SettingRow
       label={label}
-      description={description || problem ? (
+      description={description || problem || wentWrong ? (
         <>
           {description}
-          {problem && <Typography component="span" variant="inherit" role="alert" color="error" sx={{ display: 'block' }}>{problem}</Typography>}
+          {problem ? <Typography component="span" variant="inherit" role="alert" color="error" sx={{ display: 'block' }}>{problem}</Typography>
+            : wentWrong ? <NotSaved cause={wentWrong} /> : null}
         </>
       ) : undefined}
     >
       {(ids) => (
         <Box {...{ [SAVES_ITSELF]: true }} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', maxWidth: '100%' }}>
           <Typography component="span" role="status" variant="body2" color="textSecondary" sx={{ '&:not(:empty)': { mr: 1.5 } }}>
-            {isSaved && !problem ? t('settings.save.saved') : ''}
+            {isSaved && !problem && !wentWrong ? t('settings.save.saved') : ''}
           </Typography>
           {children({
             value,
@@ -71,7 +71,7 @@ function SavedRow<Value>({ name, label, description, stored, save, isTyped = fal
               change(next);
             },
             flush,
-            hasProblem: Boolean(problem),
+            hasProblem: Boolean(problem || wentWrong),
             ...ids,
           })}
         </Box>

@@ -1,11 +1,11 @@
 import { Flow } from './flow';
+import type { Refusal } from '@/shared/refusal';
 
 /**
  * Base response interface for flow service operations
  */
-export interface FlowServiceResponse {
+export interface FlowServiceResponse extends Partial<Refusal> {
   success: boolean;
-  error?: string;
 }
 
 /**

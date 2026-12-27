@@ -279,7 +279,7 @@ describe('issue #415 phase 4 WorkItems', () => {
       )).resolves.toMatchObject({
         status: 'blocked',
         completedAt: undefined,
-        nextAction: 'Review the Activity result and decide the next safe action.',
+        nextAction: undefined,
       });
 
       await expect(synchronizeAssignedWorkItemFromActivity(

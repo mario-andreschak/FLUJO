@@ -9,6 +9,7 @@ import { aWhile } from '../../chat/chatWindow';
 import { StandInApiError, standInSetup } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+import { showDetails } from '../../../helpers/showDetails';
 import { changedFile, changesOf } from '../../../helpers/changedFile';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
@@ -137,7 +138,8 @@ describe('Progress', () => {
     const problem = await screen.findByRole('alert');
     expect(problem.textContent).toContain('That did not work. Try again.');
     expect(screen.queryByText('Not found')).toBeNull();
-    await click(within(problem).getByText('Technical details'));
+    await showDetails(problem);
+    expect(within(problem).getByText('Not found')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
     expect(screen.getByText('Make it fast')).toBeVisible();
   });
@@ -261,7 +263,7 @@ describe('Progress', () => {
     await press('Pause', teams);
     expect(await teams.findByRole('button', { name: 'Go on' })).toBeVisible();
     expect(team.status).toBe('paused');
-    expect(section('Workflow').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
+    expect(section('Helpers at work').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
 
     const before = chat.reads.count('GET /api/ultrateam');
     await says(chat, { type: 'team:update', teamId: 't' });
@@ -518,7 +520,7 @@ describe('Files', () => {
 
   it('goes back to a message of the person as in the talk, also while the agent works', async () => {
     const chat = await openedAt('files', ({ server, reads }) => {
-      server.addMessage('a', { id: 'first', role: 'user', content: 'Make a page' });
+      server.addMessage('a', { id: 'first', role: 'user', content: 'Make a page like [@Shop](/chat?conversation=other)' });
       server.addMessage('a', { id: 'made', content: 'Here it is' });
       server.addMessage('a', { id: 'asked', role: 'user', content: 'Make it blue' });
       server.startRun('a');
@@ -531,7 +533,7 @@ describe('Files', () => {
     await click(sheet.getByRole('button', { name: 'Stop the agent' }));
     await click(await sheet.findByRole('button', { name: 'Go back' }));
     await waitFor(() => expect(goBack.queryByText('Make it blue')).toBeNull());
-    expect(goBack.getByText('Make a page')).toBeVisible();
+    expect(goBack.getByText('Make a page like @Shop')).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(chat.page.store.getState().undos.size).toBe(1);
   });

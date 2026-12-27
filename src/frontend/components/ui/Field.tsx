@@ -34,12 +34,13 @@ export default function Field({ label, isLabelHidden = false, help, error, id, s
       error={Boolean(error)}
       helperText={help || problem ? (
         <>
-          {problem ? <Typography component="span" variant="inherit" role="alert" sx={{ display: 'block' }}>{problem}</Typography> : null}
+          {problem ? <Typography component="div" variant="inherit" role="alert">{problem}</Typography> : null}
           {help ? <Typography component="span" variant="inherit" color="textSecondary" sx={{ display: 'block' }}>{help}</Typography> : null}
         </>
       ) : undefined}
       slotProps={{
         ...slotProps,
+        formHelperText: { component: 'div' },
         select: { ...(hasLabelAbove ? { labelId } : {}), displayEmpty: true, ...slotProps?.select },
         ...(hasLabelAbove ? {} : { htmlInput: { 'aria-label': String(label), ...slotProps?.htmlInput } }),
         ...(isSearch ? { input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment>, ...slotProps?.input } } : {}),

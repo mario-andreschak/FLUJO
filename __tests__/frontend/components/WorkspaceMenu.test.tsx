@@ -1,7 +1,9 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { translate } from '@/frontend/i18n/messages';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { RequestError } from '@/frontend/utils/request';
+import { showDetails } from '../../helpers/showDetails';
 
 const selectWorkspace = jest.fn();
 const createWorkspace = jest.fn(async (_name: string) => undefined);
@@ -158,7 +160,9 @@ describe('the menu of the workspaces', () => {
     const field = within(openSheet('Name and folders: research')).getByLabelText('Name');
     fireEvent.change(field, { target: { value: 'much too long' } });
     await act(async () => { fireEvent.blur(field); });
-    expect(await screen.findByText('Not saved: That name is too long.')).toBeInTheDocument();
+    expect(await screen.findByText(/^Not saved\./)).toBeInTheDocument();
+    await showDetails();
+    expect(screen.getByText('That name is too long.')).toBeInTheDocument();
     expect(field).toHaveValue('much too long');
   });
 
@@ -182,11 +186,10 @@ describe('the menu of the workspaces', () => {
   });
 
   it('says why when it is still there', async () => {
-    removeWorkspace.mockRejectedValueOnce(new RequestError('The disk is full.', 500));
+    removeWorkspace.mockRejectedValueOnce(new RequestError({ error: 'ENOSPC', code: 'disk-full' }, 500));
     openMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Delete: research' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The workspace is still there.');
-    expect(screen.getByRole('alert')).toHaveTextContent('The disk is full.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(`The workspace is still there. ${translate('en', 'problem.disk-full')}`);
   });
 
   it('shows what was deleted and brings it back from there', async () => {
