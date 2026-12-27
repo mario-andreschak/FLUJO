@@ -4,8 +4,6 @@ import type { TranslationValues } from '@/frontend/i18n/core';
 
 export type TeamRole = 'lead' | 'builder' | 'reviewer';
 export const TEAM_ROLES: TeamRole[] = ['lead', 'builder', 'reviewer'];
-export const MAX_TEAM_MEMBERS = 16;
-
 export interface TeamMemberDraft {
   key: number;
   name: string;
