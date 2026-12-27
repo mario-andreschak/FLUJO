@@ -28,7 +28,7 @@
     "node": "^22.23.4 || ^24.22.1"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "patchright": "1.64.3"
   },
   "devDependencies": {
