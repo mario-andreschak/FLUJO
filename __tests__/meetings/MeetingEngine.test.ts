@@ -20,6 +20,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MeetingToolAction } from '@/shared/types/meeting';
 import { translate } from '@/frontend/i18n/messages';
 import { waitUntil } from '../helpers/waitFor';
+import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 
 const runFlowMock = jest.fn<Promise<FlowRunResult>, [FlowRunInput]>();
 const loadConversationStateMock = jest.fn<Promise<SharedState | undefined>, [string]>();
@@ -186,7 +187,9 @@ describe('MeetingEngine', () => {
       });
       expect(input.executionAuthority).toBeDefined();
       expect((input.messages as FlujoChatMessage[]).at(-1)?.role).toBe('user');
-      expect(String((input.messages as FlujoChatMessage[]).at(-1)?.content)).toContain('Opening brief');
+      const asked = String((input.messages as FlujoChatMessage[]).at(-1)?.content);
+      expect(asked).toContain('Opening brief');
+      expect(buildConversationTitle(asked)).toBe(`Meeting: ${completed.title}`);
     }
   });
 
