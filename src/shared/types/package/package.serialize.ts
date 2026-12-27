@@ -46,13 +46,13 @@ export function collectFlowReferences(flow: Flow): PackagedFlowReferences {
   );
 }
 
-/** What an automation needs: its agent, whoever checks its condition, and the agent or app that starts it. */
-export function collectAutomationReferences({ flowId, aiGate, trigger }: Pick<PlannedExecution, 'flowId' | 'aiGate'> & { trigger: PackagedTrigger }): PackagedFlowReferences {
+/** What an automation needs: its agent or AI with the apps they get, whoever checks its condition, and the agent or app that starts it. */
+export function collectAutomationReferences({ flowId, modelId, given, aiGate, trigger }: Pick<PlannedExecution, 'flowId' | 'modelId' | 'given' | 'aiGate'> & { trigger: PackagedTrigger }): PackagedFlowReferences {
   const checks = [aiGate, trigger.type === 'mcp-poll' ? trigger.evaluate : undefined];
   return referencesOf(
     [flowId, ...checks.map((check) => check?.mode === 'flow-gate' ? check.flowId : undefined), trigger.type === 'flow-event' ? trigger.source.flowId : undefined].filter((id): id is string => Boolean(id)),
-    checks.flatMap((check) => check?.mode === 'llm-gate' ? [check.modelId] : []),
-    'serverName' in trigger ? [trigger.serverName] : [],
+    [...(modelId ? [modelId] : []), ...checks.flatMap((check) => check?.mode === 'llm-gate' ? [check.modelId] : [])],
+    [...('serverName' in trigger ? [trigger.serverName] : []), ...(given?.apps ?? []).map(({ server }) => server)],
   );
 }
 

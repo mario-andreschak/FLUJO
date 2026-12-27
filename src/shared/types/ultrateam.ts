@@ -92,10 +92,19 @@ export interface UltrateamViewTask {
   madeFrom?: string;
 }
 
-/** What a member handed in for a task. A file without `text` is a picture or the like, or too long to be shown here. */
+/**
+ * What a member handed in for a task. A file without `text` and `base64` is a picture or the like, or long: it is read
+ * when somebody opens it (`?changesOf=<taskId>&file=<path>`).
+ */
+export interface UltrateamHandInFile {
+  path: string;
+  text?: string;
+  /** What is no text, of the file that was asked for. */
+  base64?: string;
+}
 export interface UltrateamHandIn {
   summary: string;
-  files: Array<{ path: string; text?: string }>;
+  files: UltrateamHandInFile[];
 }
 
 /** Who changed a task: a member of the team, the person on the team's machine, the AI of the team's chat, or a linked machine. */

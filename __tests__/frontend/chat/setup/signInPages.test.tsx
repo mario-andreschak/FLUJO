@@ -295,6 +295,16 @@ describe('Claude', () => {
     expect(screen.getByText('~/.local/bin/claude auth login')).toBeInTheDocument();
   });
 
+  test('says that the sign-in counts for all with the same token, where several have one', async () => {
+    const withToken = (id: string): Model => ({ ...claude, id, provider: 'claude-subscription', ApiKey: 'masked' });
+    await open({ ais: async () => [withToken('one'), claude] });
+    await aMoment();
+    expect(screen.queryByText(/for all of them with the same token/)).not.toBeInTheDocument();
+    cleanup();
+    await open({ ais: async () => [withToken('one'), withToken('two')] });
+    expect(await screen.findByText(/for all of them with the same token/)).toBeInTheDocument();
+  });
+
   test('a FLUJO on another computer takes a token', async () => {
     const connectWithKey = jest.fn(async () => claude);
     const { onConnected } = await open({ connectWithKey });

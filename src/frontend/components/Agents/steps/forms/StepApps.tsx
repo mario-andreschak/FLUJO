@@ -168,7 +168,7 @@ export function StepApps({ step }: { step: FlowNode }) {
   const { agent, changeWithUndo, apps, open } = useAgentEditor();
   const bring = useBringApp();
   const [isLookedInto, setIsLookedInto] = useState(false);
-  const statuses = useReading(isLookedInto ? 'statuses' : null, readStatuses, ['servers']);
+  const statuses = useReading(isLookedInto ? 'statuses' : null, readStatuses, ['connections', 'servers']);
   const awayText = useAwayText((apps ?? []).map(machineOfApp));
   const used = appsOf(agent, step.id);
   const serverOf = (node: FlowNode) => apps?.find(({ name }) => name === node.data.properties?.boundServer);

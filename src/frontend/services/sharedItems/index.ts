@@ -12,21 +12,32 @@ export type SharedItemKind = 'flow' | 'model' | 'mcp-server';
 // Multi-user mode (asked once per page load)
 // ---------------------------------------------------------------------------
 
-interface Session { mode?: string; user?: { id: string } | null }
+interface Session extends Record<string, unknown> { mode?: string; user?: { id: string } | null }
+export interface SessionAnswer { ok: boolean; status: number; body: Session }
 
 let isModeOn: boolean | undefined;
-let underWay: Promise<Session> | undefined;
+let underWay: Promise<SessionAnswer> | undefined;
+let last: { answer: SessionAnswer; at: number } | undefined;
 
-async function askForSession(): Promise<Session> {
-  const response = await fetch('/api/accounts/session', { credentials: 'same-origin', cache: 'no-store' });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const session = await response.json() as Session;
-  isModeOn = session.mode === 'on';
-  return session;
+const ask = (): Promise<SessionAnswer> =>
+  underWay ??= fetch('/api/accounts/session', { credentials: 'same-origin', cache: 'no-store' })
+    .then(async response => ({ ok: response.ok, status: response.status, body: await response.json().catch(() => ({})) as Session }))
+    .then(answer => {
+      last = { answer, at: Date.now() };
+      return answer;
+    })
+    .finally(() => { underWay = undefined; });
+
+/** Who uses this page. Whoever asks while the question is under way hears the same answer, and also one that is younger than `noOlderThan` (ms). */
+export const askForSession = async (noOlderThan = 0): Promise<SessionAnswer> =>
+  last && Date.now() - last.at < noOlderThan ? last.answer : ask();
+
+async function readSession(): Promise<Session> {
+  const { ok, status, body } = await askForSession();
+  if (!ok) throw new Error(`HTTP ${status}`);
+  isModeOn = body.mode === 'on';
+  return body;
 }
-
-/** Whoever asks while the question is under way hears the same answer. */
-const readSession = (): Promise<Session> => underWay ??= askForSession().finally(() => { underWay = undefined; });
 
 /** True while sign-in for several people is on. Asked once per page load; a failed check counts as off and is asked again next time. */
 export async function isMultiUserMode(): Promise<boolean> {
@@ -42,7 +53,7 @@ export async function signedInPerson(): Promise<string | undefined> {
 
 /** Forget the cached answer (tests, and after turning the mode on or off). */
 export function resetMultiUserModeCache(): void {
-  isModeOn = undefined;
+  isModeOn = last = undefined;
 }
 
 // ---------------------------------------------------------------------------

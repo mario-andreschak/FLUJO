@@ -324,6 +324,15 @@ describe('what waits for the person', () => {
     expect(screen.queryByText(/You declined/)).toBeNull();
   });
 
+  it.each([
+    ['There is no such AI at this address', { message: 'No such model.', code: 'model_not_found', httpStatus: 400, errorClass: 'configuration' }],
+    ['This AI asks itself', { message: 'It asks itself.', code: 'asks_itself', httpStatus: 400, errorClass: 'configuration' }],
+  ] as const)('leads to the settings of the AI, not to its key: %s', async (name, error) => {
+    await withMatter({ kind: 'decision', text: 'Failed', actions: ['retry'], options: { error, ai: { id: 'm 1', name: 'My AI' } } });
+    const card = screen.getByRole('region', { name });
+    expect(within(card).getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe('/models?edit=m%201');
+  });
+
   it('says what an error means and what the person can do', async () => {
     const { given } = await withMatter({
       kind: 'decision', text: 'Failed', actions: ['retry'],
@@ -920,6 +929,13 @@ describe('work that ended before it was done', () => {
     const card = within(screen.getByRole('region', { name: 'FLUJO was closed while this chat worked' }));
     expect(card.getByText('A step may have been done already. Have a look before you try again.')).toBeTruthy();
     expect(card.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it.each(['interrupted', 'retryable_failure'] as const)('says the reason of a meeting itself, also when it was %s', async (classification) => {
+    await openTalk(undefined, on => on.changeRow('chat', {
+      source: 'meeting', status: 'error', lastError: { message: 'The plan has no goal.' }, recovery: { classification } as ConversationListItem['recovery'],
+    }));
+    expect(screen.getByRole('region', { name: 'The plan has no goal.' })).toBeTruthy();
   });
 
   it('says the reason a linked computer had in a short sentence, and leads to no sign-in', async () => {

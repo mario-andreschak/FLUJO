@@ -204,7 +204,7 @@ export function reasonOf(reason: AutomationReason, { t, tp, locale }: Pick<Words
   const change: Fix = { label: t('automations.fix.edit') };
   switch (reason.kind) {
     case 'ended': {
-      const { title, help, isHelpToTryAgain } = endedWords({ lastError: reason.error }, { t, locale })!;
+      const { title, help, isHelpToTryAgain } = endedWords({ lastError: reason.error, source: 'automation' }, { t, locale })!;
       const isSignIn = ['authentication', 'authorization', 'configuration'].includes(reason.error.errorClass ?? '');
       return {
         text: title, help, canTryAgain: isHelpToTryAgain,

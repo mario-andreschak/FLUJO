@@ -1,4 +1,5 @@
 import { TEAM_ROLES, type TeamRole } from '@/shared/types/accountRules';
+import { askForSession } from '@/frontend/services/sharedItems';
 import { RequestError } from '@/frontend/utils/request';
 import type {
   ApiResult, ApiToken, Loaded, PeopleList, Person, TeamCandidate, TeamMemberRow, TeamName, TeamRow, TeamsList,
@@ -19,14 +20,16 @@ export async function callApi(url: string, method: string, body: unknown, signal
   } catch {
     parsed = {};
   }
-  return {
-    ok: response.ok,
-    status: response.status,
-    body: parsed,
-    error: typeof parsed.error === 'string' && parsed.error ? parsed.error : null,
-    code: typeof parsed.code === 'string' ? parsed.code : null,
-  };
+  return resultOf({ ok: response.ok, status: response.status, body: parsed });
 }
+
+const resultOf = ({ ok, status, body }: Pick<ApiResult, 'ok' | 'status' | 'body'>): ApiResult => ({
+  ok,
+  status,
+  body,
+  error: typeof body.error === 'string' && body.error ? body.error : null,
+  code: typeof body.code === 'string' ? body.code : null,
+});
 
 export function createdFolder(result: ApiResult): string | undefined {
   const { workspace } = result.body;
@@ -94,8 +97,11 @@ function teamsListFrom(value: Record<string, unknown>): TeamsList | null {
 
 const refusalOf = ({ error, status, code }: ApiResult) => new RequestError(error ?? `HTTP ${status}`, status, code ?? undefined);
 
-export async function loadAccounts(signal: AbortSignal): Promise<Loaded> {
-  const session = await callApi('/api/accounts/session', 'GET', undefined, signal);
+/** The page that has just opened knows who is signed in for a moment. */
+const JUST_OPENED_MS = 2_000;
+
+export async function loadAccounts(signal: AbortSignal, isOpening = false): Promise<Loaded> {
+  const session = resultOf(await askForSession(isOpening ? JUST_OPENED_MS : 0));
   const nobody = { user: null, tokens: [], people: null, teams: null, loadedAt: Date.now() };
   if (session.code === 'ACCOUNTS_DAMAGED' || session.body.mode === 'damaged') return { mode: 'damaged', ...nobody };
   if (!session.ok) throw refusalOf(session);

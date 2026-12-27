@@ -4,6 +4,7 @@ import { Stack, Typography } from '@mui/material';
 import { Field, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PackageValueUse } from '@/shared/types/package/install';
+import { wordsOfKey } from '../wordsOfKey';
 import type { Install } from './useInstall';
 
 /** Who gets a value, and where that sends it. */
@@ -42,7 +43,7 @@ export default function NeededValues({ install: { neededKeys, keys, typeKey, nee
             key={secret.key}
             type="password"
             autoComplete="off"
-            label={secret.description || secret.key}
+            label={wordsOfKey(secret.description, t) || secret.key}
             help={<Help uses={secret.usedBy} isSaved={secret.provided} />}
             value={keys[secret.key] ?? ''}
             onChange={event => typeKey(secret.key, event.target.value)}
@@ -54,7 +55,7 @@ export default function NeededValues({ install: { neededKeys, keys, typeKey, nee
             type={value.isSecret ? 'password' : 'text'}
             autoComplete="off"
             label={value.name}
-            help={<Help description={value.description} uses={value.usedBy} isSaved={value.present} />}
+            help={<Help description={wordsOfKey(value.description, t)} uses={value.usedBy} isSaved={value.present} />}
             value={values[value.name] ?? ''}
             onChange={event => typeValue(value.name, event.target.value)}
           />

@@ -279,8 +279,10 @@ export const packagedPlannedExecutionSchema = z
     id: publicPackageString.min(1),
     name: publicPackageString.min(1),
     enabled: z.boolean(),
-    /** Package-internal flow reference, remapped at install. */
-    flowId: publicPackageString.min(1),
+    /** Package-internal flow reference, remapped at install. Empty when an AI does the work. */
+    flowId: publicPackageString,
+    /** Package-internal model reference, remapped at install. */
+    modelId: publicPackageString.min(1).optional(),
     prompt: z.string(),
     trigger: z.any(),
   })
@@ -404,12 +406,13 @@ export const flujoPackageSchema = z
 
     // Every package-internal flow reference must resolve to a packaged flow.
     const flowIds = new Set(pkg.flows.map((f) => f.flow.id));
+    const modelIds = new Set(pkg.models.map(({ id }) => id));
     pkg.plannedExecutions.forEach((pe, i) => {
-      if (!flowIds.has(pe.flowId)) {
+      if (pe.modelId === undefined ? !flowIds.has(pe.flowId) : !modelIds.has(pe.modelId)) {
         ctx.addIssue({
           code: 'custom',
-          path: ['plannedExecutions', i, 'flowId'],
-          message: `plannedExecution "${pe.name}" references unknown flow id "${pe.flowId}"`,
+          path: ['plannedExecutions', i, pe.modelId === undefined ? 'flowId' : 'modelId'],
+          message: `plannedExecution "${pe.name}" references unknown ${pe.modelId === undefined ? `flow id "${pe.flowId}"` : `model id "${pe.modelId}"`}`,
         });
       }
     });

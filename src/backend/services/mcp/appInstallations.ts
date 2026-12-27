@@ -67,7 +67,7 @@ const jobs = new LastingJobs<Installation>({
   folder: 'app-installations',
   isAtWork: isInstalling,
   work,
-  changed: () => tellChange('servers'),
+  changed: () => tellChange('connections'),
 });
 const line = waitingLine('app-installations', { places: bootConcurrency, alwaysEnds: true });
 
@@ -326,7 +326,7 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
   try {
     try {
       job.state = 'waiting';
-      tellChange('servers');
+      tellChange('connections');
       if (job.command) await endLeftOverProgram(job.command);
       const isHalfway = !job.ending && job.changing && (job.step === 'download' || !await pathExists(job.changing));
       if (isHalfway && await goBack(job.changing!)) Object.assign(job, { step: undefined, needsInstall: undefined });
@@ -507,7 +507,7 @@ export async function addUnfinishedApp(app: UnfinishedApp, reason: string): Prom
           kind: 'install', isNew: true, needsInstall: true, state: 'failed', ...whyFailed(reason),
           folder, repository: { url: repositoryUrl, branch: ref, subfolder: subdirectory ?? '' },
         }, await jobOf(folder));
-        tellChange('servers');
+        tellChange('connections');
       }
       return added;
     } finally {

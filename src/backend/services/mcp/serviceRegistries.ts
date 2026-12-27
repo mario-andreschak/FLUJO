@@ -13,7 +13,7 @@ const log = createLogger("backend/services/mcp/serviceRegistries");
 /** What the Apps page shows of each app: a change of it is told to the pages. */
 export class AppStates<Value> extends ToldMap<Value> {
   constructor() {
-    super("servers");
+    super("connections");
   }
 
   get(name: string): Value | undefined { return super.get(connectionName(name)); }
@@ -25,7 +25,7 @@ export class AppStates<Value> extends ToldMap<Value> {
 /** The names of the apps that are in one state. */
 class AppNames extends ToldSet {
   constructor() {
-    super("servers");
+    super("connections");
   }
 
   has(name: string): boolean { return super.has(connectionName(name)); }

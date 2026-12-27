@@ -5,6 +5,7 @@ import { buildManifestFromEntities, resolveDependencies } from '@/backend/servic
 import { installPackage, listInstalledPackages, listInstalledPackagesWithUpdates } from '@/backend/services/packages/installPackage';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import type { Flow } from '@/shared/types/flow';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import { MODEL_IN_FILE, settingsAt } from '@/shared/types/package/fileFields';
 import type { FlujoPackage } from '@/shared/types/package/package';
@@ -81,6 +82,28 @@ it('works in the other FLUJO with the AIs, their stand-ins, and an automation th
 
   const [automation] = (await getSchedulerService().list()).map((entry) => 'execution' in entry ? entry.execution as PlannedExecution : entry as PlannedExecution);
   expect(automation).toMatchObject({ workFolder: null, enabled: false, tell: 'never', flowId: installed.id, aiGate: { modelId: second.id }, trigger: { source: { flowId: installed.id } } });
+});
+
+it('takes along an automation in which an AI works without an agent, and the person chooses the AI', async () => {
+  const mail = { name: 'mail', transport: 'streamable', serverUrl: 'https://mail.example/mcp', source: { type: 'remote' }, disabled: false, autoApprove: [] } as unknown as MCPServerConfig;
+  const alone = {
+    id: 'alone', name: 'Every evening', flowId: '', modelId: 'spare', prompt: 'Go', enabled: true, given: { instructions: 'Be short', apps: [{ server: 'mail' }] },
+    trigger: { type: 'schedule', cron: '0 18 * * *' },
+  } as unknown as PlannedExecution;
+  const entities = { flows: [], models: [spare], mcpServers: [mail], plannedExecutions: [alone] };
+  const made = buildManifestFromEntities(resolveDependencies({ plannedExecutionIds: ['alone'] }, entities), entities, { id: 'p', name: 'Evening', version: '1.0.0' });
+  expect(made).toMatchObject({ ok: true, resolved: { modelIds: ['spare'], mcpServerNames: ['mail'] } });
+
+  await modelService.addModel({ ...working, id: 'mine', displayName: 'Mine', standInId: undefined });
+  const { looked } = await open(JSON.parse(made.json!));
+  expect(looked.preview?.triggerDetails).toMatchObject([{ name: 'Every evening', modelName: 'Spare' }]);
+  const file = { ...JSON.parse(made.json!), mcpServers: [] };
+  const seen = await installPackage({ source: 'file', manifest: file });
+  expect(seen.preview?.missingApps).toEqual(['mail']);
+  const summary = await installPackage({ source: 'file', manifest: file, reviewDigest: seen.reviewDigest, consentGranted: true, modelMappings: { spare: 'mine' } });
+  expect(summary.errors).toEqual([]);
+  const installed = await getSchedulerService().list();
+  expect(JSON.stringify(installed)).toContain('"modelId":"mine"');
 });
 
 it('names what a newer FLUJO wrote and this one does not know, and installs the rest', async () => {

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { CompositionChange } from '@/backend/services/missing/replaced';
 import type { FlowUseChoice } from '@/shared/types/flow/flowUsage';
 import {
   PersonaSchema,
@@ -51,12 +52,12 @@ export interface PersonaFlowAnswers {
 export interface PersonaFlowReleaseResult {
   changed: boolean;
   paused: boolean;
-  putBack?: () => Promise<boolean>;
+  putBack?: Pick<CompositionChange, 'before' | 'changed'>;
 }
 
 /** It works again as before a change. `false`: somebody changed how it works since, and that stays. */
-const putBackComposition = (personaId: string, before: Persona['composition'], changed: Persona['composition']): Promise<boolean> =>
-  withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
+export const putBackComposition = ({ id, before, changed }: CompositionChange): Promise<boolean> =>
+  withPersonaDomainMutation(id, {}, async ({ persona, updatePersona }) => {
     if (!isDeepStrictEqual(persona.composition, changed)) return false;
     await updatePersona(PersonaSchema.parse({ ...persona, composition: before, updatedAt: Math.max(Date.now(), persona.updatedAt + 1) }));
     return true;
@@ -228,6 +229,6 @@ export async function releasePersonaFlow(
       updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
     });
     await updatePersona(changed);
-    return { changed: true, paused, putBack: () => putBackComposition(personaId, persona.composition, changed.composition) };
+    return { changed: true, paused, putBack: { before: persona.composition, changed: changed.composition } };
   });
 }

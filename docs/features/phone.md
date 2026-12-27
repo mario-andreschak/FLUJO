@@ -38,7 +38,7 @@ touch the switch.
   or together with the next message. When it was too often, Chrome shows a message of its own, that the page was updated
   in the background. It means nothing and goes when you open FLUJO.
 - A choice that could not be saved yet, such as **Without the name of the chat**, says so and is tried again.
-- With several people each one hears only of their own chats. Signing out on the phone ends its messages.
+- With several people each one hears only of their own chats, and of something deleted that work in one of their workspaces needs. Signing out on the phone ends its messages.
 - Every phone stands in the same place in Settings, on all your devices, with **Try it** and **Turn off**.
 
 Google, Apple or Mozilla carry the message, because phones take none from anybody else. It is sealed on your computer
