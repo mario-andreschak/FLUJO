@@ -335,6 +335,31 @@ describe('before the files of deleted chats have moved', () => {
     expect(await deleted()).toEqual([]);
   });
 
+  it('a chat brought back while its deletion list cannot be saved stays back after a restart', async () => {
+    for (const id of MANY.slice(0, 2)) await saveChat(server, id);
+    const rename = fs.rename.bind(fs);
+    let full = false;
+    let failed = false;
+    jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      const movesToTrash = String(to).includes('conversation-trash');
+      if (movesToTrash && !String(from).includes('.tmp')) throw Object.assign(new Error('stuck'), { code: 'EIO' });
+      if (movesToTrash && String(to).endsWith('.json') && full) {
+        failed = true;
+        throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      }
+      await rename(from, to);
+    });
+    await removeAtOnce(...MANY.slice(0, 2));
+    full = true;
+    const back = restore('chat-0');
+    await waitUntil(() => failed, { waitingFor: 'the changed deletion list to meet the full disk' });
+    full = false;
+    expect(await back).toEqual(['chat-0']);
+    jest.restoreAllMocks();
+    server = startServer();
+    expect([await live(), await deleted()]).toEqual([['chat-0'], ['chat-1']]);
+  });
+
   it('they stay deleted when FLUJO ends there, and the files follow after its start', async () => {
     for (const id of MANY) await wholeChat(id);
     const before = await contents('chat-7');
