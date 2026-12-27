@@ -11,8 +11,10 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { NextRequest } from 'next/server';
 import { GET, PUT } from '@/app/api/env/places/route';
 import { POST } from '@/app/api/env/route';
-import { runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { runForAutomationStarter, runWhatWasAsked, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mutateAccounts } from '@/backend/services/accounts/store';
+import { maySeeStoredKeys, whoAsks } from '@/backend/services/accounts/workspaceAdminStep';
+import { listBackups, startBackup } from '@/backend/services/backups';
 import { flowService } from '@/backend/services/flow';
 import { MCPService, mcpService } from '@/backend/services/mcp';
 import { resolveConfigHeaders } from '@/backend/services/mcp/connection';
@@ -20,12 +22,14 @@ import { modelService } from '@/backend/services/model';
 import { placeOfModel, placeOfSignIn } from '@/backend/services/sharedValues/places';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { resolveAndDecryptApiKey } from '@/backend/utils/resolveGlobalVars';
+import type { BackupJob } from '@/shared/types/backup';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import type { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import type { Flow } from '@/shared/types/flow';
 import type { ValuePlace, WaitingValue } from '@/shared/types/valuePlaces';
 import { runWithWorkspace } from '@/utils/workspace';
+import { waitUntil } from '../helpers/waitFor';
 import { accountsFixture, ids, people, session } from './fixtures';
 import { useTemporaryDataDir } from './helpers';
 
@@ -272,6 +276,38 @@ describe('where a shared value may go', () => {
     await expect(as('cleo', preset)).resolves.toEqual({ text: '${global:KEY}' });
     await as('anna', () => answer({ kind: 'app', address: 'https://notes.example/mcp' }, true));
     await expect(as('cleo', preset)).resolves.toEqual({ text: 'the-secret' });
+  });
+
+  const broughtBack = async (task: () => Promise<BackupJob>) => {
+    const { id } = await task();
+    await waitUntil(async () => (await listBackups()).some(job => job.id === id && job.state === 'finished' && !job.isUndoing));
+    return id;
+  };
+
+  it.each([
+    ['anna, who may see keys', persons.anna, true], ['ben, who may not', persons.ben, false],
+    ['an automation of anna', undefined, false],
+  ] as const)('is agreed to when a backup with the place is brought back by %s', async (_who, person, isAgreed) => {
+    const inTeam = <T>(task: () => Promise<T>) => runWithWorkspace('sales-ws', () =>
+      person ? runWithAccountPrincipal(person, task) : runForAutomationStarter(ids.anna, task));
+    await as('cleo', () => save(webApp('mine', ELSEWHERE)));
+    const made = await as('anna', () => broughtBack(() => startBackup(['mcpServers'])));
+    await as('cleo', () => service.deleteServerConfig('mine'));
+    await expect(as('anna', waiting)).resolves.toEqual([]);
+    await inTeam(() => broughtBack(() => startBackup(['mcpServers'], { backupId: made })));
+    if (isAgreed) await expect(as('cleo', () => headerSent('mine'))).resolves.toBe('the-secret');
+    else {
+      await expect(as('cleo', () => headerSent('mine'))).rejects.toMatchObject(waits);
+      await expect(as('anna', waiting)).resolves.toMatchObject([{ value: 'KEY', address: ELSEWHERE }]);
+    }
+  }, 60_000);
+
+  it('is agreed to by long work only while whoever asked for it may still see keys here', async () => {
+    const asked = await as('anna', whoAsks);
+    const mayStill = (workspace = 'sales-ws') => runWithWorkspace(workspace, () => runWhatWasAsked(asked, () => maySeeStoredKeys()));
+    expect([await mayStill(), await mayStill('ben-ws')]).toEqual([true, false]);
+    await mutateAccounts(accounts => ({ ...accounts!, users: accounts!.users.map(user => user.id === ids.anna ? { ...user, disabled: true } : user) }));
+    expect(await mayStill()).toBe(false);
   });
 
   it('asks nobody in the workspace of one person', async () => {

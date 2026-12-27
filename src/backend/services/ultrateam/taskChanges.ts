@@ -6,7 +6,7 @@ import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { getLink } from '@/backend/services/fleet/links';
 import { boardRefused, UltrateamActionError } from './teamErrors';
 import { commandLine } from './teamGates';
-import { liveRecord, memberWhoTakesWork } from './teamMembers';
+import { memberWhoTakesWork, teamToChange } from './teamMembers';
 import { withUltrateamBoard } from './teamRunner';
 import { ULTRATEAM_GOAL_TASK, keepUltrateamGoal, mutateUltrateam, type UltrateamRecord } from './teamStore';
 
@@ -55,7 +55,7 @@ async function keepChangeMaker(teamId: string, { taskId, revision }: BoardTask, 
 
 /** Changes the task for the person or the chat's agent; the answer is the new task made from it when it was done already. */
 export async function changeUltrateamTask(teamId: string, input: TaskChangeInput, by: 'person' | 'chat'): Promise<BoardTask> {
-  const record = await liveRecord(teamId);
+  const record = await teamToChange(teamId);
   const taskId = words(input.taskId, 'taskId is the task on the team\'s board')?.trim();
   if (!taskId) throw new UltrateamActionError('taskId is the task on the team\'s board.');
   const text = words(input.text, 'text is what should be done');

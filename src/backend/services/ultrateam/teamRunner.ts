@@ -17,7 +17,6 @@ import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { goalAcceptance } from '@/shared/types/ultrateam';
 import { factoryAgentsFor, type UltrateamProposal } from './teamSpec';
-import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 import { tellChange } from '@/utils/workspaceChanges';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { SHOWN_CHARACTERS, boardFiles, readBoardFile } from './handIn';
@@ -27,7 +26,9 @@ import { withMeetingControlLock } from '@/backend/services/meetings/controlLock'
 import { pauseTeamOfStoppedMeeting, unpauseTeamOfContinuedMeeting, wasMissedByStop, type MeetingBefore } from './meetingSink';
 import { TEST_COMMANDS, TeamGates, unusableHandIn, unusableTests, type GatedTask } from './teamGates';
 import { continueWorkOf, currentStarter } from '@/backend/services/accounts/context';
-import { linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { isForSomebodyElse, whoseSavedWork, whoseWorkNow } from '@/backend/services/accounts/whoseWork';
+import { limitedMachine, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { outsideMembersRefusal } from './teamSettings';
 import { fleetSummaryOf, isDoneOnBoard, readUltrateamSummaryView } from './teamFleetSummary';
 import {
   ULTRATEAM_GOAL_TASK, createUltrateamRecord, tellChatOfTeam, hasUltrateamEnded, keepUltrateamGoal, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
@@ -748,7 +749,7 @@ async function startOutsideMembers(live: LiveTeam, record: UltrateamRecord): Pro
     noteGoesOn(live, member.name, atWork.has(member.name));
     if (member.stopped || member.retired || running.has(member.name)) continue;
     try {
-      const refusal = hostedCustomerOutsideWorkersRefusal();
+      const refusal = await continueWorkOf(record, outsideMembersRefusal);
       if (refusal) throw new Error(refusal);
       await mkdir(member.outside.folder, { recursive: true });
       await root.call('factory_start_worker', {
@@ -903,6 +904,27 @@ export async function stopUltrateam(teamId: string): Promise<UltrateamRecord | n
   });
   void afterEarlierStops(teamId, () => loopsEnd(live));
   return record;
+}
+
+/**
+ * Whoever has a say in what a team does has it from then on, as with an automation: its members work with the rights of
+ * that person, never on what somebody else says with rights only another one has. They go on where they were.
+ */
+export async function letTeamWorkForWhoeverAsks(record: UltrateamRecord): Promise<UltrateamRecord> {
+  const { startedBy, linkedMachine } = whoseWorkNow();
+  if (!isForSomebodyElse({ startedBy, linkedMachine }, whoseSavedWork(record))) return record;
+  const changed = await mutateUltrateam(record.teamId, (current) => ({ ...current, startedBy, startedByMachine: limitedMachine(linkedMachine) ?? current.startedByMachine }));
+  await afterEarlierStops(record.teamId, async () => {
+    const live = liveTeam(record.teamId);
+    const now = await loadUltrateam(record.teamId);
+    if (!live || !now || (live.startedBy === now.startedBy && live.startedByMachine === now.startedByMachine)) return;
+    abortLoops(live);
+    for (const member of now.members) if (member.outside) await stopOutsideWorker(now.teamId, member.name);
+    await loopsEnd(live);
+    stopLive(live);
+    await ensureUltrateamRunning(now);
+  });
+  return changed ?? record;
 }
 
 /** Stop in a chat also stops what its teams do. They go on when the person says so. */

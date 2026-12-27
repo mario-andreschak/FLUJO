@@ -8,6 +8,7 @@ const stopUltrateam = jest.fn();
 const resumeUltrateam = jest.fn();
 const recentUltrateamEvents = jest.fn();
 jest.mock('@/backend/services/ultrateam/teamRunner', () => ({
+  letTeamWorkForWhoeverAsks: async (record: unknown) => record,
   startUltrateam: (...args: unknown[]) => startUltrateam(...args),
   stopUltrateam: (...args: unknown[]) => stopUltrateam(...args),
   resumeUltrateam: (...args: unknown[]) => resumeUltrateam(...args),

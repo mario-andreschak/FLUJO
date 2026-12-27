@@ -97,6 +97,12 @@ describe('programs started on the server check host access', () => {
     expect(gates).toMatch(/if \(!await mayStartHostProgram\(\)\) \{\s*await this\.tryLater/);
   });
 
+  it('asks before a program with full access joins a team, for the person the team works for', () => {
+    const runner = fs.readFileSync(path.join(ROOT, 'src/backend/services/ultrateam/teamRunner.ts'), 'utf8');
+    expect(runner.match(/'factory_start_worker'/g)).toHaveLength(1);
+    expect(runner).toMatch(/const refusal = await continueWorkOf\(record, outsideMembersRefusal\);\s*if \(refusal\) throw new Error\(refusal\);[\s\S]*?'factory_start_worker'/);
+  });
+
   it('starts only the system\'s own key tools, at fixed paths and without a shell, from the key store', () => {
     const keyStore = fs.readFileSync(path.join(ROOT, 'src/utils/encryption/systemKeyStore.ts'), 'utf8');
     expect(keyStore.match(/\bexecFile\(/g)).toHaveLength(1);

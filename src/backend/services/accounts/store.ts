@@ -252,15 +252,15 @@ export function enabledAccountsOf(state: AccountsState): AccountsFile | null {
   return state.mode === 'on' ? state.accounts : null;
 }
 
-/** The parsed file when multi-user mode is on, `null` when it is off. Throws {@link AccountsDamagedError}. */
+/** Whose rights count, `null` where nobody signs in. Throws {@link AccountsDamagedError} when nobody can say. */
 export async function loadEnabledAccounts(): Promise<AccountsFile | null> {
-  return enabledAccountsOf(await loadAccountsState());
+  return enabledAccountsOf(await loadAccountsForWork());
 }
 
 /**
- * The accounts for work that runs without anybody signed in. While the list of
- * people is gone, what this FLUJO already runs goes on with exactly the rights
- * of the last list it read.
+ * The accounts every question about rights asks. While the list of people is gone nobody new
+ * gets in ({@link loadAccountsState}), and what this FLUJO already runs goes on with exactly
+ * the rights of the last list it read.
  */
 export async function loadAccountsForWork(): Promise<AccountsState> {
   const state = await loadAccountsState();

@@ -2,8 +2,26 @@ import {
   WORKSPACE_HEADER,
   WorkspaceRequestError,
   parseWorkspaceParam,
+  withWorkspaceRoute,
 } from '@/app/api/_workspace';
+import { RefusedError } from '@/shared/refusal';
 import { DEFAULT_WORKSPACE } from '@/utils/workspace';
+
+describe('a refusal a route does not catch itself', () => {
+  it('reaches whoever asked with its words, its code and its status', async () => {
+    const route = withWorkspaceRoute(async (_request: Request) => {
+      throw new RefusedError('The shared value waits for a yes.', 403, 'SHARED_VALUE_WAITS');
+    });
+    const response = await route(new Request('http://localhost/api/model/key', { method: 'POST' }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: 'The shared value waits for a yes.', code: 'SHARED_VALUE_WAITS' });
+  });
+
+  it('does not hide any other error', async () => {
+    const route = withWorkspaceRoute(async (_request: Request) => { throw new Error('broken'); });
+    await expect(route(new Request('http://localhost/api/model/key', { method: 'POST' }))).rejects.toThrow('broken');
+  });
+});
 
 describe('workspace API selection (#406)', () => {
   it('uses the default workspace when no selector is supplied', () => {

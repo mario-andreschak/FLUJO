@@ -13,9 +13,11 @@ The one setting controls the UI, API, OpenAI/MCP endpoints, Host/Origin guard,
 and MCP Apps sandbox binding together. Restart FLUJO after changing it.
 
 The two wider choices need a sign-in, and Settings asks for it in the same place.
-When nobody could sign in as FLUJO starts (no sign-in, damaged accounts, an owner
-file without a valid credential), it opens on its own computer only, whatever was
-chosen, and says so on every page. In a container FLUJO cannot tell its own
+When FLUJO starts without a sign-in (none was set up, or the owner file has no
+valid credential), it opens on its own computer only, whatever was chosen, and
+says so on every page. When people sign in and only the list of people is
+missing, FLUJO stays reachable, but nobody gets in
+[until the list is back](../guides/multi-user.md#keep-the-list-of-people). In a container FLUJO cannot tell its own
 computer from others: there it answers nobody until somebody can sign in, and the
 page names the command: `node bin/flujo.mjs users init <name>`.
 

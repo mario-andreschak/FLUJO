@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { createWriteStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
+import { whoAsks } from '@/backend/services/accounts/workspaceAdminStep';
 import { goesOnLater, LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
 import { uploadPath } from '@/backend/services/uploads';
 import type { MCPServerConfig, MCPServerSource, MCPStdioConfig } from '@/shared/types/mcp';
@@ -426,7 +426,7 @@ async function endUnfinished(job: Installation, state: 'failed' | 'stopped'): Pr
 
 /** A job that is saved goes on by itself, so its bundle lies in its folder before that. */
 async function begin(given: Omit<Installation, 'id' | 'state' | 'startedBy'> & Partial<Pick<Installation, 'state'>>, before?: Installation, bundleFile?: string): Promise<Installation> {
-  const job: Installation = { id: randomUUID(), state: 'waiting', startedBy: currentAccountPrincipal()?.userId, ...given };
+  const job: Installation = { id: randomUUID(), state: 'waiting', ...await whoAsks(), ...given };
   if (bundleFile) {
     await fs.mkdir(jobs.folderOf(job.id), { recursive: true });
     await fs.link(bundleFile, bundleOf(job.id)).catch(() => copyChangingFile(bundleFile, bundleOf(job.id)));

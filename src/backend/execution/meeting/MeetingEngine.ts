@@ -71,6 +71,7 @@ import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import { openLinkedAsk } from '@/backend/execution/flow/linkedAsk';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
 import { continueWorkOf, currentStarter } from '@/backend/services/accounts/context';
+import { isForSomebodyElse, whoseSavedWork, whoseWorkNow, type WhoseWork } from '@/backend/services/accounts/whoseWork';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { buildConsultPromptFromConversation, chatCharactersFor, chatSince, mirrorAnswersToOriginChat, newestMessageOf } from './chatConsult';
 import { levelOfMeeting } from './levelOfMeeting';
@@ -162,8 +163,11 @@ interface PersonsWish {
   group?: { participantIds: string[]; topic: string; maxRounds?: number };
 }
 
-const isFromSomebodyElse = ({ startedBy }: Pick<MeetingRecord, 'startedBy'>, { message, motion, group }: PersonsWish): boolean =>
-  startedBy !== currentStarter() && Boolean(message || motion?.proposal || group);
+const isFromSomebodyElse = (underWay: WhoseWork, { message, motion, group }: PersonsWish): boolean =>
+  isForSomebodyElse(whoseWorkNow(), underWay) && Boolean(message || motion?.proposal || group);
+
+const whoseRun = ({ startedBy, workOfMachine }: Pick<RuntimeHandle, 'startedBy' | 'workOfMachine'>): WhoseWork =>
+  ({ startedBy, linkedMachine: workOfMachine });
 
 const GROUP_ROUNDS = 2;
 
@@ -1985,9 +1989,23 @@ export class MeetingEngine {
       } catch (error) {
         if (!(error instanceof MeetingActionError && error.status === 409)) throw error;
         const run = this.runtimeRegistry.get(runtimeKey(meetingId));
-        if (run && run.startedBy !== currentStarter()) await run.promise.catch(() => undefined);
+        if (run && isForSomebodyElse(whoseWorkNow(), whoseRun(run))) await run.promise.catch(() => undefined);
       }
     }
+  }
+
+  /** For whom a meeting works right now, or waits for somebody who takes part. */
+  private workOf(meeting: MeetingRecord): WhoseWork | undefined {
+    const run = this.runtimeRegistry.get(runtimeKey(meeting.id));
+    const isWaitingForSomebody = Boolean(run && !run.cancelRequested) && meeting.status === 'paused';
+    if (meeting.status !== 'running' && !isWaitingForSomebody) return undefined;
+    return run ? whoseRun(run) : whoseSavedWork(meeting);
+  }
+
+  /** Whether these words have to wait: everybody in the meeting works with the rights of somebody else now. */
+  worksForSomebodyElse(meeting: MeetingRecord, words: WhoseWork): boolean {
+    const underWay = this.workOf(meeting);
+    return underWay !== undefined && isForSomebodyElse(words, underWay);
   }
 
   /** The same only while somebody works in it. Undefined when nobody does, or not for whoever wrote this. */
@@ -1995,9 +2013,8 @@ export class MeetingEngine {
     return withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);
-      const run = this.runtimeRegistry.get(runtimeKey(meetingId));
-      const isWaitingForSomebody = Boolean(run && !run.cancelRequested) && meeting.status === 'paused';
-      if ((meeting.status !== 'running' && !isWaitingForSomebody) || isFromSomebodyElse(run ?? meeting, wish)) return undefined;
+      const run = this.workOf(meeting);
+      if (!run || isFromSomebodyElse(run, wish)) return undefined;
       meetingWorkCaller(meeting);
 
       const events: MeetingEvent[] = [];
@@ -2168,7 +2185,7 @@ export class MeetingEngine {
       const run = this.runtimeRegistry.get(key);
       const isWaitingToStart = Boolean(run && !run.cancelRequested) && (meeting.status === 'paused' || meeting.status === 'draft');
       const words = normalizedDirection ? { message: { content: normalizedDirection } } : options.wish ?? {};
-      if (meeting.status === 'running' || (isWaitingToStart && isFromSomebodyElse(run!, words))) {
+      if (meeting.status === 'running' || (isWaitingToStart && isFromSomebodyElse(whoseRun(run!), words))) {
         throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409, 'meeting-answering');
       }
       if (!meeting.participants.some(isThere)) {

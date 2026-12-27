@@ -6,7 +6,7 @@ import { conversationFileStats } from '@/backend/execution/flow/conversationFile
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
-import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
+import { whoAsks, workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
 import { STORAGE_KEYS } from '@/backend/services/backups/layout';
 import { readBackup, type RestoredEntry } from '@/backend/services/backups/readBackup';
 import { LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
@@ -202,7 +202,7 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
   }
 }
 
-const shown = ({ from: _from, mayRestore: _mayRestore, done: _done, unknown: _unknown, roomToCome: _roomToCome, backup: _backup, startedBy: _startedBy, worker: _worker, ...job }: StoredJob): BringingIn => job;
+const shown = ({ from: _from, mayRestore: _mayRestore, done: _done, unknown: _unknown, roomToCome: _roomToCome, backup: _backup, startedBy: _startedBy, maySeeKeys: _maySeeKeys, worker: _worker, ...job }: StoredJob): BringingIn => job;
 
 /** Somebody else brings chats of ChatGPT and Claude only. */
 export const mayBringBackBackups = async (): Promise<boolean> => !await workspaceAdminStepRefused();
@@ -213,7 +213,7 @@ const isOwn = ({ startedBy }: StoredJob) => startedBy === currentAccountPrincipa
 export async function startBringingIn(from: ChatsFrom): Promise<BringingIn> {
   const job: StoredJob = {
     id: randomUUID(), createdAt: Date.now(), state: 'waiting', progress: 0, came: [], alreadyHere: 0, damaged: 0, notRead: [],
-    from, mayRestore: await mayBringBackBackups(), done: 0, unknown: 0, roomToCome: 0, startedBy: currentAccountPrincipal()?.userId,
+    from, mayRestore: await mayBringBackBackups(), done: 0, unknown: 0, roomToCome: 0, ...await whoAsks(),
     ...('uploadId' in from ? { fileName: from.fileName } : {}),
   };
   const before = await jobs.loadAll();

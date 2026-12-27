@@ -46,10 +46,14 @@ async function chatTurnRunsAs(record: UltrateamRecord, deliveredFrom?: string): 
   return seen;
 }
 
-it.each([['ben', 1, []], ['cleo', 0, [message]]])('a message of a team of %s in a chat that works for ben', async (startedBy, given, kept) => {
+it.each([
+  ['ben', undefined, 1, []],
+  ['cleo', undefined, 0, [message]],
+  ['ben', LINKED, 0, [message]],
+])('a message of a team of %s (machine %s) in a chat that works for ben', async (startedBy, startedByMachine, given, kept) => {
   const live = { status: 'running', messages: [], startedBy: 'ben' } as unknown as SharedState;
   FlowExecutor.conversationStates.set('chat-1', live);
-  const record = { ...team(), startedBy };
+  const record = { ...team(startedByMachine), startedBy };
   try {
     await deliverTeamMessageToChat(record, message);
   } finally {

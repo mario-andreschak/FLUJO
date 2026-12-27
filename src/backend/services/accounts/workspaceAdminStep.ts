@@ -1,9 +1,10 @@
 import { getCurrentWorkspace } from '@/utils/workspace';
-import { REVEAL_SECRETS_ACTION, decideWorkspaceAccess } from './access';
-import { currentAccountPrincipal } from './context';
+import type { BackgroundActor } from '@/shared/types/accounts';
+import { REVEAL_SECRETS_ACTION, decideWorkspaceAccess, workspaceActions } from './access';
+import { currentAccountPrincipal, currentActor, currentStarter } from './context';
 import { mayStartHostProgram } from './hostAccess';
 import { denialResponse } from './requestAccess';
-import { loadAccountsState, loadEnabledAccounts } from './store';
+import { loadAccountsForWork, loadEnabledAccounts } from './store';
 
 /**
  * Workspace `admin` steps that a route only recognises from its body or query
@@ -32,8 +33,22 @@ export async function hostStepRefused(): Promise<Response | null> {
   return await mayStartHostProgram() ? null : denialResponse('host-access-required', getCurrentWorkspace());
 }
 
-/** Whether the person at work may see the stored keys of this workspace. Work without a person may not. */
-export async function maySeeStoredKeys(): Promise<boolean> {
-  if ((await loadAccountsState()).mode !== 'on') return true;
-  return currentAccountPrincipal() !== undefined && await workspaceAdminStepRefused() === null;
+/**
+ * Whether the person at work may see the stored keys of this workspace. Work that goes on by itself may not, except for
+ * what a person asked for who might.
+ */
+export async function maySeeStoredKeys(now = Date.now()): Promise<boolean> {
+  const state = await loadAccountsForWork();
+  if (state.mode !== 'on') return state.mode === 'off';
+  const actor = currentActor();
+  if (actor?.kind !== 'background') return actor !== undefined && await workspaceAdminStepRefused(now) === null;
+  const person = state.accounts.users.find(({ id }) => id === actor.startedBy);
+  return actor.maySeeKeys === true && person !== undefined && !person.disabled
+    && workspaceActions(state.accounts, person, getCurrentWorkspace()).includes(REVEAL_SECRETS_ACTION);
+}
+
+/** What long work remembers of the person who asks for it now, for {@link runWhatWasAsked}. */
+export async function whoAsks(): Promise<Pick<BackgroundActor, 'startedBy' | 'maySeeKeys'>> {
+  const startedBy = currentStarter();
+  return { startedBy, maySeeKeys: startedBy !== undefined && await maySeeStoredKeys() ? true : undefined };
 }

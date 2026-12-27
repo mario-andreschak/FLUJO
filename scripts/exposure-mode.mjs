@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { accountsFileSchema } from './people-list.mjs';
+import { SIGN_IN_NOTE_FILE, parseSignInNote, peopleListProblem } from './sign-in-note.mjs';
 
 export const EXPOSURE_MODE_ENV = 'FLUJO_EXPOSURE_MODE';
 /** What was chosen, while FLUJO opens on this computer only because nobody could sign in from another one. */
@@ -58,18 +60,38 @@ function savedObject(file) {
   }
 }
 
+/** What a file holds: `null` when there is none, nothing anybody can use when it cannot be read right now. */
+function textOf(file) {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    return error?.code === 'ENOENT' ? null : '';
+  }
+}
+
+function peopleIn(text) {
+  try {
+    return accountsFileSchema.parse(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+/** Also while their list is not there: the server lets nobody in then, and goes on by itself as soon as it is back. */
+function doPeopleSignIn(data) {
+  const list = path.join(data, 'accounts', 'accounts.json');
+  const saved = [list, `${list}.bak`].map(textOf);
+  const people = saved.map(peopleIn).find(Boolean) ?? null;
+  const note = parseSignInNote(textOf(path.join(data, 'workspaces', SIGN_IN_NOTE_FILE)));
+  return people?.enabled === true || peopleListProblem(people, saved.some((text) => text !== null), note) !== null;
+}
+
 /**
  * Why nobody could sign in from another computer, or undefined when people can. The server reads the same files on
  * every request and lets nobody in without them, so a file that cannot be read right now holds nothing back.
  */
 function missingSignIn(env, cwd, now = Date.now()) {
-  const accountsFile = path.join(dataDirectory(env, cwd), 'accounts', 'accounts.json');
-  if (fs.existsSync(accountsFile)) {
-    let accounts = savedObject(accountsFile);
-    if (typeof accounts?.enabled !== 'boolean' && accounts !== undefined) accounts = savedObject(`${accountsFile}.bak`);
-    if (accounts === undefined || accounts?.enabled === true) return undefined;
-    if (accounts?.enabled !== false) return 'accounts-damaged';
-  }
+  if (doPeopleSignIn(dataDirectory(env, cwd))) return undefined;
   if (env.FLUJO_OWNER_AUTH_FILE === undefined) return 'no-sign-in';
   const owner = savedObject(env.FLUJO_OWNER_AUTH_FILE.trim());
   const isActive = owner === undefined || (Array.isArray(owner?.credentials) && owner.credentials.some((credential) =>

@@ -32,13 +32,16 @@ function fixture(t) {
   for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/port-number.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/running-notes.mjs', 'bin/quiet-next.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs', 'bin/start-values.mjs', 'bin/take-along.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
-    'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
+    'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs',
+    'scripts/account-rules.mjs', 'scripts/people-list.mjs', 'scripts/sign-in-note.mjs']) {
     const destination = path.join(app, relative);
     mkdirSync(path.dirname(destination), { recursive: true });
     writeFileSync(destination, readFileSync(path.join(repository, relative)));
   }
   writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'bootstrap-launcher-fixture', version: '1.2.3', type: 'module' }));
-  cpSync(path.join(repository, 'node_modules/@next/env'), path.join(app, 'node_modules/@next/env'), { recursive: true });
+  for (const dependency of ['@next/env', 'zod']) {
+    cpSync(path.join(repository, 'node_modules', dependency), path.join(app, 'node_modules', dependency), { recursive: true });
+  }
   const next = path.join(app, 'node_modules/next');
   mkdirSync(path.join(next, 'dist/bin'), { recursive: true });
   writeFileSync(path.join(next, 'package.json'), JSON.stringify({ name: 'next', type: 'commonjs' }));

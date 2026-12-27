@@ -3,7 +3,8 @@ import { CallStopped } from '@/shared/utils/stoppedCall';
 import type { FlujoChatMessage, McpAppModelContextMap } from '@/shared/types/chat';
 import { loadChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
-import { continueLinkedWork, limitedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { isForSomebodyElse } from '@/backend/services/accounts/whoseWork';
+import { continueLinkedWork, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
@@ -160,9 +161,7 @@ const takesMessages = (chat: string, state: SharedState): boolean =>
 
 /** A run that works already has its skills, and works with the rights of who began it. */
 function needsWorkOfItsOwn({ skills, appContexts, linkedMachine, sentBy }: WaitingMessage, state: SharedState): boolean {
-  const machine = limitedMachine(linkedMachine);
-  return Boolean(skills?.length) || appContexts !== undefined || sentBy !== state.startedBy
-    || (machine !== undefined && machine !== state.linkedMachine);
+  return Boolean(skills?.length) || appContexts !== undefined || isForSomebodyElse({ startedBy: sentBy, linkedMachine }, state);
 }
 
 const partOfMeeting = ({ clientId, text, files, to }: WaitingMessage) => ({ id: clientId, content: text, files, to: to?.id });

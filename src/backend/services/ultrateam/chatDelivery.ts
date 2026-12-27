@@ -9,6 +9,7 @@ import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { continueWorkOf } from '@/backend/services/accounts/context';
+import { isForSomebodyElse, whoseSavedWork } from '@/backend/services/accounts/whoseWork';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { deliverToMeeting } from './meetingSink';
@@ -52,7 +53,7 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
   const live = FlowExecutor.conversationStates.get(record.conversationId);
   if (live && isLive(live) && !live.isCancelled) {
     if (live.messages.some((existing) => existing.id === chat.id)) return 'delivered';
-    if (live.startedBy !== record.startedBy) return 'later';
+    if (isForSomebodyElse(whoseSavedWork(record), live)) return 'later';
     enqueueSteeringMessage(record.conversationId, chat);
     return 'delivered';
   }

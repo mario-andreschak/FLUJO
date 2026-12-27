@@ -7,7 +7,7 @@ import {
   withdrawSteeringMessage,
 } from '@/backend/execution/flow/steeringInbox';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
-import { currentStarter } from '@/backend/services/accounts/context';
+import { isForSomebodyElse, whoseWorkNow } from '@/backend/services/accounts/whoseWork';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import {
   loadPersistedConversationState,
@@ -125,7 +125,7 @@ export async function steerEventIntoConversation(
     withdrawSteeringMessage(conversationId, messageId);
     return { kind: 'not-running' };
   }
-  if (live.startedBy !== currentStarter()) return { kind: 'busy', reason: 'The conversation works for somebody else' };
+  if (isForSomebodyElse(whoseWorkNow(), live)) return { kind: 'busy', reason: 'The conversation works for somebody else' };
   const watch = watchSteeringDelivery(conversationId, messageId);
   try {
     // Idempotent by id: a retry while the first copy waits adds nothing.

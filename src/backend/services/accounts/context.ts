@@ -43,6 +43,11 @@ export function runForAutomationStarter<T>(startedBy: string | undefined, task: 
   return store().run({ kind: 'background', ...(startedBy ? { startedBy } : {}) }, task);
 }
 
+/** Runs one thing a person asked for that takes longer than their request, or goes on after a restart. */
+export function runWhatWasAsked<T>({ startedBy, maySeeKeys }: Pick<BackgroundActor, 'startedBy' | 'maySeeKeys'>, task: () => T): T {
+  return store().run({ kind: 'background', startedBy, maySeeKeys }, task);
+}
+
 /** The person who set up the automation that is running, or `undefined` outside one. */
 export function currentAutomationStarter(): string | undefined {
   const actor = store().getStore();

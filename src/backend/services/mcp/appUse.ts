@@ -5,7 +5,7 @@ import { APP_NEEDS_RIGHT, needsRightText, type AppForPeople, type AppForPeopleAn
 import { resolveNonSecretGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import { answerAskedApp, appForEverybody, currentAdmin, isTeamWorkspace, nameOfPerson, openAppForEverybody, rememberAskedApp } from '../accounts/appsForEverybody';
 import { assertHostAccess, mayStartHostProgram } from '../accounts/hostAccess';
-import { loadAccountsState } from '../accounts/store';
+import { loadAccountsForWork } from '../accounts/store';
 import { serverRelayOf } from '../fleet/relayPaths';
 import { relayedServerReachesAll } from '../fleet/relayTokens';
 import { isInFolders, ownFolders } from '../projects/ownFolders';
@@ -123,7 +123,7 @@ export async function leaseForPerson(
 
 /** How the apps stand towards the people here, by name; nothing for an app they are told nothing about. */
 export async function appsForPeople(configs: readonly MCPServerConfig[]): Promise<ReadonlyMap<string, AppForPeople>> {
-  if ((await loadAccountsState()).mode !== 'on') return new Map();
+  if ((await loadAccountsForWork()).mode === 'off') return new Map();
   const [admin, mayStart, isForTheTeam] = await Promise.all([currentAdmin(), mayStartHostProgram(), isTeamWorkspace()]);
   const found = await Promise.all(configs.map(async (config): Promise<[string, AppForPeople][]> => {
     const app = await wholeComputerApp(config);

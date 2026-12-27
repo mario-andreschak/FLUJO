@@ -18,7 +18,8 @@ import {
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { sendMessage, sentMessageOf } from '@/backend/execution/flow/chatMessages';
 import { answerChatRequest } from '@/backend/execution/flow/chatRequestError';
-import { currentAccountPrincipal, currentStarter } from '@/backend/services/accounts/context';
+import { currentAccountPrincipal } from '@/backend/services/accounts/context';
+import { isForSomebodyElse, whoseWorkNow } from '@/backend/services/accounts/whoseWork';
 import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/inject/route');
@@ -110,7 +111,7 @@ async function POST_handler(
   // optimistically and dedupes by id, so reusing it merges the canonical copy
   // into that bubble instead of rendering the message twice.
   const messageId = body.id || crypto.randomUUID();
-  if ((!sharedState.personaAttribution && (!liveState || sharedState.status !== 'running' || sharedState.startedBy !== currentStarter()))
+  if ((!sharedState.personaAttribution && (!liveState || sharedState.status !== 'running' || isForSomebodyElse(whoseWorkNow(), sharedState)))
     || (sharedState.personaAttribution && !relatedAction)) {
     return answerChatRequest(async () => {
       const { entry } = await sendMessage(

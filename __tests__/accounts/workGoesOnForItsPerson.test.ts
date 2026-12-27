@@ -22,16 +22,22 @@ describe('work that goes on', () => {
 
 /** Everything that can bring words into work that is under way, and how it asks whose work that is. */
 const WAYS_INTO_RUNNING_WORK: Readonly<Record<string, { asks: RegExp; in?: string } | { needsNoQuestion: string }>> = {
-  'src/app/v1/chat/conversations/[conversationId]/inject/route.ts': { asks: /sharedState\.startedBy !== currentStarter\(\)/ },
-  'src/backend/execution/flow/chatDelivery.ts': { asks: /sentBy !== state\.startedBy/ },
+  'src/app/v1/chat/conversations/[conversationId]/inject/route.ts': { asks: /isForSomebodyElse\(whoseWorkNow\(\), sharedState\)/ },
+  'src/backend/execution/flow/chatDelivery.ts': { asks: /isForSomebodyElse\(\{ startedBy: sentBy, linkedMachine \}, state\)/ },
   'src/backend/execution/flow/subflowCommunication.ts': { needsNoQuestion: 'agents of the same work among themselves' },
-  'src/backend/execution/meeting/MeetingEngine.ts': { asks: /isFromSomebodyElse\(run \?\? meeting, wish\)\) return undefined/ },
-  'src/backend/execution/meeting/chatConsult.ts': { needsNoQuestion: 'the opinion of another agent the chat asked for' },
+  'src/backend/execution/meeting/MeetingEngine.ts': { asks: /isFromSomebodyElse\(run, wish\)\) return undefined/ },
+  'src/backend/execution/meeting/chatConsult.ts': { asks: /isForSomebodyElse\(isFor, chat\) \? 'waiting'/ },
   'src/backend/services/enduringAgents/personaDispatcher.ts': {
     asks: /candidate\.mailboxItem\.startedBy === startedBy/, in: 'src/backend/services/enduringAgents/activityRuntime.ts',
   },
-  'src/backend/services/scheduler/eventSteering.ts': { asks: /live\.startedBy !== currentStarter\(\)/ },
-  'src/backend/services/ultrateam/chatDelivery.ts': { asks: /live\.startedBy !== record\.startedBy/ },
+  'src/backend/services/scheduler/eventSteering.ts': { asks: /isForSomebodyElse\(whoseWorkNow\(\), live\)/ },
+  'src/app/v1/meetings/[meetingId]/private-notes/route.ts': { needsNoQuestion: 'a note no agent reads' },
+  'src/backend/execution/meeting/meetingTeams.ts': { needsNoQuestion: 'FLUJO says that a team did not start' },
+  'src/backend/execution/meeting/room/roomDelivery.ts': { needsNoQuestion: 'FLUJO says who is not there, before the meeting begins' },
+  'src/backend/services/ultrateam/meetingSink.ts': {
+    asks: /\(meeting\) => meetingEngine\.worksForSomebodyElse\(meeting, whoseSavedWork\(record\)\)/,
+  },
+  'src/backend/services/ultrateam/chatDelivery.ts': { asks: /isForSomebodyElse\(whoseSavedWork\(record\), live\)/ },
 };
 
 describe('words of somebody else', () => {
@@ -40,11 +46,11 @@ describe('words of somebody else', () => {
   it('never enter work under way without the question whose work it is', () => {
     const ways = fs.readdirSync(path.join(process.cwd(), 'src'), { recursive: true, encoding: 'utf8' })
       .map(file => `src/${file.replaceAll(path.sep, '/')}`)
-      .filter(file => /\.tsx?$/.test(file) && !file.endsWith('/steeringInbox.ts') && /\benqueueSteeringMessage\(/.test(read(file)));
+      .filter(file => /\.tsx?$/.test(file) && !file.endsWith('/steeringInbox.ts') && /\benqueueSteeringMessage\(|\bmeetingEventBus\.emit\(/.test(read(file)));
     const unknown = ways.filter(file => !(file in WAYS_INTO_RUNNING_WORK));
     if (unknown.length) {
-      throw new Error('These files bring words into work that is under way. That work has the rights of the person it is done for, so compare '
-        + 'that person (`startedBy`) with whoever wrote the words and let words of somebody else wait for work of their own. '
+      throw new Error('These files bring words into work that is under way. That work has the rights of the person it is done for, so ask '
+        + '`isForSomebodyElse` and let words of somebody else wait for work of their own. '
         + `Then add the file to WAYS_INTO_RUNNING_WORK: ${unknown.join(', ')}`);
     }
     expect(ways.sort()).toEqual(Object.keys(WAYS_INTO_RUNNING_WORK).sort());

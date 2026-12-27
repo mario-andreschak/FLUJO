@@ -127,6 +127,8 @@ gets the value as a setting.
   app and at which address, and answers once with yes or no. Until then the app
   or model says that the value waits.
 - Another address of the same app asks again. A no can be changed in Settings.
+- What a restore, an installation or an automation brings waits too, unless
+  somebody who may see keys started it.
 - A yes counts for everything that app is asked to do. When the app shows what
   it is given, for example in a note it writes, whoever uses the app can read
   the value there.
@@ -144,7 +146,9 @@ Anyone who can do that can read every person's files. So only admins can, plus
 people an admin trusted with **host access** in Settings. Everyone else uses MCP
 servers in the isolated container profile or remote MCP servers. They still
 choose among the workspace's project folders for a chat; adding a folder and
-switching Git branches needs host access.
+switching Git branches needs host access. So does Claude Code or Codex with full
+access as a member of an AI team, and so do tests an AI team runs in a folder of
+the computer.
 
 An app that already runs is asked about too, at every use and for the person
 the work is for. What that means depends on the app:
@@ -200,13 +204,16 @@ sign-in at an AI is used does not change with that. The page of an automation
 says for whom it runs.
 
 Work that goes on by itself stays the work of the person who began it: a goal in
-a chat, helpers, a team of agents, a meeting, and what an agent with memory does
+a chat, helpers, an AI team, a meeting, and what an agent with memory does
 later because it was busy. A goal somebody else lets go on is theirs from then
-on.
+on. So is an AI team once somebody else writes to it, gives it a task or changes
+one of its members: it goes on where it was, with the rights of that person.
 
 When several people write in one chat, each message works with the rights of the
 person who wrote it. What you write while the agent works for somebody else
-waits until that work is done, also with "Send now" and in a meeting. A waiting
+waits until that work is done, also with "Send now" and in a meeting. What an AI
+team says waits in the same way, when the chat or the meeting works for somebody
+else than the team. A waiting
 message that somebody rewrites is theirs. An answer to a question the agent
 asked, and a yes to a tool it wants to use, belong to that work: it goes on with
 the rights of the person it was begun for, whoever answers.

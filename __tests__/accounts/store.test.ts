@@ -74,6 +74,8 @@ describe('accounts store', () => {
     expect(await loadAccountsState()).toMatchObject({ mode: 'on', accounts: { revision: saved.revision } });
     await fs.writeFile(`${accountsFilePath()}.bak`, 'also broken');
     expect(await loadAccountsState()).toEqual({ mode: 'damaged', accounts: null, problem: 'damaged' });
+    await expect(loadEnabledAccounts()).resolves.toMatchObject({ revision: saved.revision });
+    resetAccountsStoreCache();
     await expect(loadEnabledAccounts()).rejects.toBeInstanceOf(AccountsDamagedError);
     await expect(mutateAccounts(current => current!)).rejects.toBeInstanceOf(AccountsDamagedError);
     await fs.writeFile(accountsFilePath(), JSON.stringify(saved));

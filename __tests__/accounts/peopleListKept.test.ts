@@ -10,9 +10,10 @@ import { NextRequest } from 'next/server';
 import { POST as modeRoute } from '@/app/api/accounts/mode/route';
 import { GET as sessionRoute } from '@/app/api/accounts/session/route';
 import { config as proxyConfig, proxy } from '@/proxy';
+import { isTeamWorkspace, openAppForEverybody } from '@/backend/services/accounts/appsForEverybody';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
 import { disableMultiUser } from '@/backend/services/accounts/admin';
-import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { didPeopleSignInBefore } from '@/backend/services/accounts/earlierSignIn';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { ROUTE_CAPABILITIES } from '@/backend/services/accounts/routeCapabilities';
@@ -21,8 +22,11 @@ import {
   AccountsDamagedError, accountsFilePath, loadAccountsState, mutateAccounts, resetAccountsStoreCache,
 } from '@/backend/services/accounts/store';
 import { issueAccountToken } from '@/backend/services/accounts/tokens';
+import { maySeeStoredKeys } from '@/backend/services/accounts/workspaceAdminStep';
 import { listBackups, startBackup } from '@/backend/services/backups';
 import { isFleetProtocolPath } from '@/backend/services/fleet/wire';
+import { leaseForPerson } from '@/backend/services/mcp/appUse';
+import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import type { AccountsFile } from '@/shared/types/accounts';
 import type { BackupJob } from '@/shared/types/backup';
@@ -30,7 +34,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { saveItem } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { waitUntil } from '../helpers/waitFor';
-import { accountsFixture, ids, NOW } from './fixtures';
+import { accountsFixture, ids, NOW, people } from './fixtures';
 import { snapshotTree, useTemporaryDataDir } from './helpers';
 
 /** What happens to sign-in when the list of people and the note beside the workspaces do not say the same any more. */
@@ -471,6 +475,26 @@ describe('work that runs without anybody signed in', () => {
     await start();
     expect(await backgroundWorkPause('anna-ws', NOW, ids.anna)).toMatchObject({ paused: true, reason: expect.stringMatching(/list of people .* missing/) });
     expect(await runWithWorkspace('ben-ws', () => mayStartHostProgram(NOW))).toBe(false);
+  });
+
+  it('asks about shared values and apps of a team as before, and allows nothing once nobody can say whose they are', async () => {
+    await turnOn();
+    const inTeam = <T>(task: () => Promise<T>) => runWithWorkspace('sales-ws', task);
+    const app = (name: string) => SHIPPED_MCP_SERVERS.find(({ defaultName }) => defaultName === name)!;
+    await inTeam(() => runWithAccountPrincipal(people.admin, () => openAppForEverybody(app('browser').packageId, true)));
+    const usedBy = (name: string) => Promise.all([ids.ben, ids.anna].map(person => inTeam(() => runForAutomationStarter(person, async () =>
+      (await leaseForPerson(createShippedServerConfig(app(name)), {}, async () => ({ success: true }))).success))));
+    const rights = async () => ({
+      isTeam: await inTeam(isTeamWorkspace),
+      seesKeys: await Promise.all([people.anna, people.ben].map(person => inTeam(() => runWithAccountPrincipal(person, () => maySeeStoredKeys(NOW))))),
+      bash: await usedBy('bash'), browser: await usedBy('browser'),
+    });
+    const before = { isTeam: true, seesKeys: [true, false], bash: [true, false], browser: [true, true] };
+    expect(await rights()).toEqual(before);
+    await Promise.all([accountsFilePath(), copy()].map(file => fs.rm(file)));
+    expect(await rights()).toEqual(before);
+    await start();
+    expect(await rights()).toEqual({ isTeam: true, seesKeys: [false, false], bash: [false, false], browser: [false, false] });
   });
 
   it('never gets rights back that were taken away before', async () => {

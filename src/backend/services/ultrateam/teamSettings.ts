@@ -2,7 +2,8 @@ import { loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend'
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { workspaceCacheKey } from '@/utils/workspace';
 import type { UltrateamSettings } from '@/shared/types/ultrateam';
-import { isHostedCustomer } from '@/backend/services/security/hostedCustomer';
+import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { hostedCustomerOutsideWorkersRefusal, isHostedCustomer } from '@/backend/services/security/hostedCustomer';
 
 /**
  * Ultrateam settings (whether outside members may run, and where) and which
@@ -18,6 +19,17 @@ const enabledChats = (): Set<string> => (host.__flujoUltrateamChats ??= new Set(
 export async function loadUltrateamSettings(): Promise<UltrateamSettings> {
   const saved = await retryTransientFileOperation(() => loadCollectionItem<Partial<UltrateamSettings> | null>(SETTINGS, 'settings', null), { label: 'ultrateam-settings-read' });
   return { outsideAllowed: saved?.outsideAllowed === true && !isHostedCustomer(), ...(typeof saved?.outsideFolder === 'string' && saved.outsideFolder.trim() ? { outsideFolder: saved.outsideFolder.trim() } : {}) };
+}
+
+/** Why a program with full access to this computer may not join a team for the person at work, or undefined when it may. */
+export async function outsideMembersRefusal(): Promise<string | undefined> {
+  return hostedCustomerOutsideWorkersRefusal() ?? (await mayStartHostProgram() ? undefined
+    : 'Outside workers (Claude Code or Codex) run with full access to the computer FLUJO runs on, so only people who may use that computer have them in a team. An admin can allow it.');
+}
+
+/** What the person at work may put into a team. */
+export async function teamRules(): Promise<UltrateamSettings & { outsideRefusal?: string }> {
+  return { ...await loadUltrateamSettings(), outsideRefusal: await outsideMembersRefusal() };
 }
 
 export async function saveUltrateamSettings(settings: UltrateamSettings): Promise<UltrateamSettings> {

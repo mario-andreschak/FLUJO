@@ -6,7 +6,7 @@ import { writePrivateFile } from '@/utils/privateFile';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { activeUser } from './access';
 import { currentAccountPrincipal, currentStarter } from './context';
-import { accountsDirectory, appendAudit, inFileTurn, loadAccountsState, readPrivateJson } from './store';
+import { accountsDirectory, appendAudit, inFileTurn, loadAccountsForWork, loadAccountsState, readPrivateJson } from './store';
 
 const log = createLogger('backend/services/accounts/appsForEverybody');
 
@@ -51,7 +51,7 @@ const entryIn = (file: AppsFile, owner: string, app: string): AppEntry | undefin
 
 /** What was decided about one app in this workspace; nothing while only one person uses this FLUJO. */
 export async function appForEverybody(app: string): Promise<AppEntry | undefined> {
-  const state = await loadAccountsState();
+  const state = await loadAccountsForWork();
   return state.mode === 'on' ? entryIn(await readFile(), ownerOf(state.accounts, getCurrentWorkspace()), app) : undefined;
 }
 
@@ -104,14 +104,14 @@ export async function rememberAskedApp(app: string): Promise<void> {
   await change(state.accounts, app, now => ({ ...now, askedBy: now.askedBy ?? person }));
 }
 
-/** Whether the workspace belongs to a team, whose people share its apps. */
+/** Whether the workspace belongs to a team, whose people share its apps. It counts as one while nobody can say whose it is. */
 export async function isTeamWorkspace(): Promise<boolean> {
-  const state = await loadAccountsState();
-  return state.mode === 'on' && ownerOf(state.accounts, getCurrentWorkspace()).startsWith('team:');
+  const state = await loadAccountsForWork();
+  return state.mode === 'on' ? ownerOf(state.accounts, getCurrentWorkspace()).startsWith('team:') : state.mode === 'damaged';
 }
 
 /** The name an admin knows a person by. */
 export async function nameOfPerson(userId: string | undefined): Promise<string | undefined> {
-  const state = await loadAccountsState();
+  const state = await loadAccountsForWork();
   return state.mode === 'on' ? state.accounts.users.find(user => user.id === userId)?.displayName : undefined;
 }

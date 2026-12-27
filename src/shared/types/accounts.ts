@@ -221,6 +221,8 @@ export interface BackgroundActor {
   readonly kind: 'background';
   /** The person who set the work up, when known. */
   readonly startedBy?: string;
+  /** It does one thing that person asked for, who might see the stored keys then. */
+  readonly maySeeKeys?: true;
 }
 
 /** True only for a parsed file that turns multi-user mode on. A missing file means off. */

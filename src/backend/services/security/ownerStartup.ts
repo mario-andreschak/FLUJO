@@ -8,9 +8,9 @@ export function assertWorkerStartup(): void {
   }
 }
 
-/** Whether people sign in here, so that FLUJO may be opened from other computers. */
+/** Whether people sign in here, so that FLUJO may be opened from other computers. Nobody gets in while their list is not there. */
 export async function isSignInSetUp(now = Date.now()): Promise<boolean> {
-  if ((await loadAccountsState()).mode === 'on') return true;
+  if ((await loadAccountsState()).mode !== 'off') return true;
   const file = process.env.FLUJO_OWNER_AUTH_FILE?.trim();
   if (!file) return false;
   try {

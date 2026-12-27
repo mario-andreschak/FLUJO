@@ -16,6 +16,7 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 jest.mock('@/backend/services/fleet/fleetCaller', () => ({ linkedMachineAtWork: () => askingMachine }));
 jest.mock('@/backend/services/fleet/links', () => ({ getLink: async (id: string) => (id === 'm_laptop' ? { card: { name: 'Laptop' } } : null) }));
 jest.mock('@/backend/services/ultrateam/teamRunner', () => ({
+  letTeamWorkForWhoeverAsks: async (asked: UltrateamRecord) => asked,
   withUltrateamBoard: (_teamId: string, change: (board: BesideTeam) => unknown) => change(team),
 }));
 
