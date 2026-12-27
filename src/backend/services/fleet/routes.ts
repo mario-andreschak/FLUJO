@@ -277,6 +277,7 @@ export function routeViews(link: FleetLinkRecord): FleetRouteView[] {
  */
 export interface RouteNotes {
   failures: string[];
+  timedOut?: FleetProblem;
   plainLeftOut: boolean;
   relayPlainLeftOut: boolean;
   targetOnPlainLine: boolean;

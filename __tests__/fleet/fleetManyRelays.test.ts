@@ -7,7 +7,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
   patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
 }));
 
-import { fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
+import { fleetJson, noteLinkSeen, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { hasOpenInbox, stopInboxKeeper } from '@/backend/services/fleet/inbox';
 import { createInvite, linkWithInvite, listLinks, setPairingTransportForTests } from '@/backend/services/fleet/links';
@@ -34,6 +34,7 @@ const offline = new Set<string>();
 const checked: string[] = [];
 let whileRelayIsAsked: ((relay: string) => Promise<void>) | undefined;
 let whileDesktopIsAsked: (() => Promise<void>) | undefined;
+let directFailure: 'gateway' | 'timeout' | undefined;
 let desktopId: string;
 let ids: string[];
 
@@ -55,6 +56,14 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
     if (url.pathname === CARD_PATH) return handleCard(request);
     if (url.pathname === REACH_CARD_PATH) return Response.json(await getThisMachine());
     return Response.json({ object: 'list', data: [] });
+  }
+  if (url.origin === DESKTOP && url.pathname === RPC_PATH) {
+    if (directFailure === 'gateway') return new Response('gateway timeout', { status: 504 });
+    if (directFailure === 'timeout') {
+      return await new Promise<Response>((_resolve, reject) => {
+        request.signal.addEventListener('abort', () => reject(new DOMException('The operation was aborted', 'AbortError')), { once: true });
+      });
+    }
   }
   const target = byOrigin.get(url.origin);
   if (url.pathname === CARD_PATH) {
@@ -112,6 +121,20 @@ it('tries every linked machine as a relay', async () => {
   offline.add(DESKTOP);
   await expect(home.run(() => fleetJson(desktopId, '/v1/models', { timeoutMs: 5_000 }))).resolves.toMatchObject({ object: 'list' });
 }, 60_000);
+
+it.each(['gateway', 'timeout'] as const)('uses another route for a safe read when the direct route ends with a %s', async (failure) => {
+  offline.clear();
+  await machines[0].run(async () => {
+    const link = (await listLinks()).find(({ machineId }) => machineId === desktopId)!;
+    noteLinkSeen(link, 'direct');
+  });
+  directFailure = failure;
+  try {
+    await expect(machines[0].run(() => fleetJson(desktopId, '/v1/models', { timeoutMs: 1_000 }))).resolves.toMatchObject({ object: 'list' });
+  } finally {
+    directFailure = undefined;
+  }
+}, 30_000);
 
 const sendToDesktop = () => machines[0].run(() => fleetJson(desktopId, '/v1/chat/completions', { method: 'POST', timeoutMs: 5_000 }));
 const allAway = () => { for (const origin of byOrigin.keys()) offline.add(origin); };

@@ -18,17 +18,16 @@ import { inFleetQueue, readFleetFile, writeFleetFile } from './store';
 const log = createLogger('backend/services/fleet/invites');
 
 /**
- * One-time invites (docs/features/fleet.md, "Pairing"). A code is 128 random bits in base32; it lives 15 minutes, is
- * used once, and at most 10 are open (the oldest is dropped, never the new one refused). The code itself is kept
- * sealed, because both sides prove knowledge of it with an HMAC instead of sending it. A used, expired or dropped
- * code moves to `closed` before the pairing answers, so a restart never accepts it again; join codes given by the
+ * One-time invites (docs/features/fleet.md, "Pairing"). A code is 128 random bits in base32; it lives 15 minutes and
+ * is used once. The code itself is kept sealed, because both sides prove knowledge of it with an HMAC instead of
+ * sending it. A used or expired code moves to `closed` before the pairing answers, so a restart never accepts it
+ * again; join codes given by the
  * FLUJO that created this cloud machine (`FLUJO_FLEET_JOIN`) are remembered by their hash for good.
  */
 
 const INVITES_FILE = 'invites.json';
 export const INVITE_TTL_MINUTES = 15;
 export const JOIN_TTL_MINUTES = 30;
-const MAX_OPEN_INVITES = 10;
 /** How long a closed code is kept (sealed) so a late use answers "already used" or "expired" instead of "invalid". */
 const CLOSED_EXPLAIN_MS = 24 * 60 * 60_000;
 const CLOSED_KEEP_MS = 30 * 24 * 60 * 60_000;
@@ -162,12 +161,7 @@ export async function createInvite(
   };
   await inFleetQueue(INVITES_FILE, async () => {
     const file = tidy((await readFleetFile(INVITES_FILE, parseInvites)) ?? EMPTY, now);
-    const invites = invite.introduction ? [] : file.open.filter(entry => entry.kind === 'invite' && !entry.introduction);
-    const dropped = invites.slice(0, Math.max(0, invites.length - (MAX_OPEN_INVITES - 1)));
-    file.open = [...file.open.filter(entry => !dropped.includes(entry)), invite];
-    file.closed.push(...dropped.map(entry => ({
-      kind: entry.kind, codeHash: entry.codeHash, closedAt: new Date(now).toISOString(), reason: 'dropped' as const, sealedCode: entry.sealedCode,
-    })));
+    file.open.push(invite);
     await writeFleetFile(INVITES_FILE, file);
   });
   return {
