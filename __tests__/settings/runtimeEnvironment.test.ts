@@ -17,6 +17,7 @@ jest.mock('@/utils/paths', () => ({
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
 
 import { NextRequest } from 'next/server';
+import { freePort } from '../helpers/freePort';
 import { getExposureMode } from '@/utils/http/exposureMode';
 import { GET, PATCH } from '@/app/api/runtime-environment/route';
 import { noteThisStart, tellNewAddress, whereItMoves } from '@/backend/services/theStart';
@@ -110,9 +111,10 @@ describe('runtime environment settings file', () => {
     });
 
     it('keeps every one of several values saved at the same moment', async () => {
-      await Promise.all([saveRuntimeValue('FLUJO_PORT', '4310'), saveRuntimeValue('FLUJO_OLLAMA_URL', 'http://box:11434')]);
+      const port = String(await freePort());
+      await Promise.all([saveRuntimeValue('FLUJO_PORT', port), saveRuntimeValue('FLUJO_OLLAMA_URL', 'http://box:11434')]);
       await expect(readRuntimeEnvironmentFile()).resolves.toMatchObject({
-        configured: { FLUJO_PORT: '4310', FLUJO_OLLAMA_URL: 'http://box:11434' },
+        configured: { FLUJO_PORT: port, FLUJO_OLLAMA_URL: 'http://box:11434' },
       });
     });
 
@@ -235,11 +237,12 @@ describe('runtime environment settings file', () => {
       const stop = followWorkspaceChanges((topic) => topics.push(topic));
       tellNewAddress((await readRuntimeEnvironmentFile()).configured);
       expect(topics).toEqual([]);
-      await saveRuntimeValue('FLUJO_PORT', '4310');
+      const port = String(await freePort());
+      await expect(saveRuntimeValue('FLUJO_PORT', port)).resolves.toBe('saved');
       tellNewAddress((await readRuntimeEnvironmentFile()).configured);
       stop();
       expect(topics).toContain('address');
-      expect(whereItMoves()).toEqual({ from: '4200', to: '4310' });
+      expect(whereItMoves()).toEqual({ from: '4200', to: port });
     });
   });
 

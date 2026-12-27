@@ -3,6 +3,9 @@ import { createLogger } from '@/utils/logger';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { everyLineSaved } from '@/backend/execution/flow/conversationLog';
+import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
@@ -43,6 +46,18 @@ export function teamChatMessage(record: Pick<UltrateamRecord, 'conversationId'>,
   };
 }
 
+/** `stored` resolves once the chat has the message on disk; its turn may then take hours without the team waiting for it. */
+function watchForMessage(conversationId: string, messageId: string): { stored: Promise<void>; stopWatching: () => void } {
+  const { promise: stored, resolve, reject } = Promise.withResolvers<void>();
+  const stopWatching = executionEventBus.subscribe(conversationId, () => {
+    if (!FlowExecutor.conversationStates.get(conversationId)?.messages.some(({ id }) => id === messageId)) return;
+    stopWatching();
+    everyLineSaved(conversationId).then(resolve, reject);
+  });
+  stored.catch((error) => log.warn('A chat could not store a team message yet', { conversationId, error }));
+  return { stored, stopWatching };
+}
+
 async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Promise<'delivered' | 'later' | 'gone'> {
   if (record.sink?.kind === 'meeting') {
     return deliverToMeeting(record, record.sink, message);
@@ -50,11 +65,15 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
   const chat = teamChatMessage(record, message);
   const live = FlowExecutor.conversationStates.get(record.conversationId);
   if (live && isLive(live) && !live.isCancelled) {
-    if (!live.messages.some((existing) => existing.id === chat.id)) enqueueSteeringMessage(record.conversationId, chat);
+    if (!live.messages.some((existing) => existing.id === chat.id)) {
+      enqueueSteeringMessage(record.conversationId, chat);
+      return 'later';
+    }
+    await everyLineSaved(record.conversationId);
     return 'delivered';
   }
-  const state = await loadConversationState(record.conversationId).catch(() => undefined);
-  if (!state) return 'gone';
+  const state = await loadConversationState(record.conversationId, { throwOnReadError: true });
+  if (!state) return (await deletedConversations()).has(record.conversationId) ? 'later' : 'gone';
   if (state.messages.some((existing) => existing.id === chat.id)) return 'delivered';
   let permit;
   try {
@@ -64,7 +83,8 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
     throw error;
   }
   const { runFlow } = await import('@/backend/execution/flow/runFlow');
-  void withFlowRunAdmission(permit, () => runFlow({
+  const { stored, stopWatching } = watchForMessage(record.conversationId, chat.id);
+  const turn = withFlowRunAdmission(permit, () => runFlow({
     conversationId: record.conversationId,
     mode: 'conversation',
     flujo: true,
@@ -73,7 +93,9 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
     requireApproval: approvalLevelOf(state),
     userTurn: false,
     source: isWorkerMode() ? 'internal' : 'chat',
-  })).catch((error) => log.warn('The chat turn for a team message ended with an error', { teamId: record.teamId, error }));
+  }));
+  turn.catch((error) => log.warn('The chat turn for a team message ended with an error', { teamId: record.teamId, error }));
+  await Promise.race([stored, turn]).finally(stopWatching);
   return 'delivered';
 }
 
