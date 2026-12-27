@@ -239,7 +239,7 @@ export function chatGroupOf(row: ConversationListItem): ChatGroup {
   const state = chatStateOf(row);
   if (state === 'needs-you' || row.waitingFor === 'note' || isNewFailure(row)) return 'needs-you';
   if (isAutomationRow(row)) return row.pinned ? 'pinned' : 'automations';
-  if (state === 'working' || state === 'paused') return 'working';
+  if (state === 'working' || (state === 'paused' && row.waitingFor !== 'program')) return 'working';
   return row.pinned ? 'pinned' : 'others';
 }
 

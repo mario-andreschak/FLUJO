@@ -49,7 +49,7 @@ describe('what needs the person', () => {
       recovery: { classification: 'interrupted', manualActionRequired: true } as never,
       lastResponse: { success: false, error: 'Execution was interrupted before it reached a terminal boundary.' },
     };
-    await saveChat(server, 'outside', { ...interrupted, callsElsewhere: ['caller-tool'] });
+    await saveChat(server, 'outside', { ...interrupted, recovery: { classification: 'interrupted', waitsForProgram: true, manualActionRequired: true } as never });
     await saveChat(server, 'unknown-effect', interrupted);
     server = startServer();
 
@@ -59,7 +59,7 @@ describe('what needs the person', () => {
     expect(answer.groups.needsYou.map(({ id }) => id)).not.toContain('outside');
     expect(outside).toMatchObject({ status: 'error', waitingFor: 'program' });
     expect(await row('unknown-effect')).toMatchObject({ status: 'error', waitingFor: 'decision' });
-    expect([chatStateOf(outside), chatGroupOf(outside)]).toEqual(['paused', 'working']);
+    expect([chatStateOf(outside), chatGroupOf(outside)]).toEqual(['paused', 'others']);
   });
 
   it('still waits when one of two questions was answered', async () => {

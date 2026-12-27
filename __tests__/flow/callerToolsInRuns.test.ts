@@ -38,11 +38,16 @@ import { handleMessagesRequest } from '@/app/v1/messages/messagesService';
 import { acquireChatIngress } from '@/utils/http/chatIngress';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { callsWaitingForCaller, isWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { savedWaitOf } from '@/backend/execution/flow/summarizeConversation';
+import type { SharedState } from '@/backend/execution/flow/types';
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { executionStreamAdmission } from '@/backend/execution/flow/engine/executionStream';
+import { goneProcess } from '../helpers/goneProcess';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(60_000);
@@ -189,6 +194,24 @@ it('stops a run nobody answered in time, and answers the late result from the hi
   expect(late.conversation_id).not.toBe(conversationId);
   expect(model.calls).toHaveLength(2);
   expect(lastTurn(model.calls[1])).toMatchObject({ role: 'tool', tool_call_id: call.id, content: 'RECEIPT-LATE' });
+});
+
+it('after FLUJO was closed the chat waits for the app, and for the person when another call was open too', async () => {
+  const { conversation_id: conversationId } = await (await ask([question], false)).json();
+  const afterRestart = async (id: string, change: (state: SharedState) => void = () => undefined) => {
+    const state = JSON.parse(JSON.stringify({ ...FlowExecutor.conversationStates.get(conversationId), conversationId: id })) as SharedState;
+    Object.assign(state.recovery!, { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
+    change(state);
+    await persistConversationState(`conversations/${id}` as StorageKey, state);
+    FlowExecutor.conversationStates.delete(id);
+    return savedWaitOf((await loadConversationState(id, { throwOnReadError: true }))!).waitingFor;
+  };
+  expect(await afterRestart('waits-for-app')).toBe('program');
+  expect(await afterRestart('waits-for-more', ({ messages }) => {
+    const calls = messages.findLast(({ role }) => role === 'assistant') as OpenAI.ChatCompletionAssistantMessageParam;
+    calls.tool_calls!.push({ id: 'own', type: 'function', function: { name: 'send_mail', arguments: '{}' } });
+  })).not.toBe('program');
+  await stopConversationRun(conversationId, FlowExecutor.conversationStates.get(conversationId)!, 'test-end');
 });
 
 it('hands out the next call of the same run, and answers after both results', async () => {

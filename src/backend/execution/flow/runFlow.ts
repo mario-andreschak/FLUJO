@@ -85,7 +85,7 @@ import { isAnnounced, publishRunFlowEvent } from './runFlowEvents';
 import { unattendedDriveForward, type UnattendedProgress } from './unattendedDriveForward';
 import { waitForRetryWindow } from './retryAfter';
 import { findStagedHandoffAssistant, isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
-import { addLastWord, decisionsOfThisRun, describeRunError, outputLimitReachedSince, runSuccessOutput } from './runFlowResult';
+import { addLastWord, decisionsOfThisRun, describeRunError, runSuccessOutput, stateOfResult } from './runFlowResult';
 import { validateFlowRunInput } from './runInputValidation';
 import { assertLoadedStateMayRun, loadRunState } from './runStateLoading';
 import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
@@ -355,7 +355,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // message (the user's turn — seen as a duplicated bubble in the live view).
   // Everything present at run start counts as already known to the client
   // (it fetches full state on connect / shows the user message optimistically).
-  const messageIdsAtRunStart = new Set(sharedState.messages.map(message => message.id));
   const newMessages = new NewMessages(sharedState.messages);
 
   const emitNewMessages = (inputMessageIds?: ReadonlySet<string>) => {
@@ -1690,14 +1689,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     }
   };
 
-  const baseResult = {
-    conversationId: sharedState.conversationId || effectiveConvId,
-    messages: sharedState.messages as FlujoChatMessage[],
-    outputLimitReached: outputLimitReachedSince(sharedState.messages, messageIdsAtRunStart),
-    usage: sharedState.usage,
-    finalAction: currentAction,
-    sharedState,
-  };
+  const baseResult = stateOfResult(sharedState, effectiveConvId, currentAction, newMessages);
 
   // --- Paused debug ---
   if (sharedState.status === 'paused_debug') {
