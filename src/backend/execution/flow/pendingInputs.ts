@@ -248,14 +248,37 @@ export async function keepHelperChat(state: SharedState): Promise<void> {
 export async function savePendingInput(state: SharedState | undefined, asked: AskedInput): Promise<void> {
   const askedIn = askingChatOf(state);
   if (!state || !askedIn) return;
-  const { waiting, changed } = connectHelper(state);
-  const input = structuredClone({
-    ...asked, askedAt: Date.now(), askedBy: askerOf(state), ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
-  }) as PendingInput;
-  add(state, input);
-  let shown = input;
-  for (const parent of waiting) shown = addHelperInput(parent.state, shown, parent.helperId, parent.toolCallId);
-  await saveChats([...new Set([state, ...waiting.map((parent) => parent.state), ...changed])]);
+  const touched = [state, ...ancestorsOf(state)].map(chat => ({
+    chat,
+    pendingInputs: chat.pendingInputs,
+    helperCalls: chat.helperCalls,
+    ephemeral: chat.ephemeral,
+    updatedAt: chat.updatedAt,
+    appNamesAt: chat.appNamesAt,
+    recoveryUpdatedAt: chat.recovery?.updatedAt,
+  }));
+  try {
+    const { waiting, changed } = connectHelper(state);
+    const input = structuredClone({
+      ...asked, askedAt: Date.now(), askedBy: askerOf(state), ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
+    }) as PendingInput;
+    add(state, input);
+    let shown = input;
+    for (const parent of waiting) shown = addHelperInput(parent.state, shown, parent.helperId, parent.toolCallId);
+    await saveChats([...new Set([state, ...waiting.map((parent) => parent.state), ...changed])]);
+  } catch (error) {
+    for (const before of touched) {
+      before.chat.pendingInputs = before.pendingInputs;
+      before.chat.helperCalls = before.helperCalls;
+      before.chat.ephemeral = before.ephemeral;
+      before.chat.updatedAt = before.updatedAt;
+      before.chat.appNamesAt = before.appNamesAt;
+      if (before.chat.recovery && before.recoveryUpdatedAt !== undefined) {
+        before.chat.recovery.updatedAt = before.recoveryUpdatedAt;
+      }
+    }
+    throw error;
+  }
 }
 
 /** This call was cut off while it ran, and nobody knows whether it happened. An earlier approval of the call is used up. */

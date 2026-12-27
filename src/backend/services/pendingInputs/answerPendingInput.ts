@@ -10,6 +10,7 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { isAllowed, questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
+import { saveChatLater } from '@/backend/execution/flow/saveChatLater';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
   ancestorsOf, answerOpenCall, approvalResult, cutOffResult, hasResult, parkWaitingChat, saveAnswered, saveChats, settlePendingInput,
@@ -160,16 +161,26 @@ async function answerParkedChat(
   const isCutOff = input.kind === 'approval' && input.cutOff !== undefined;
   const action = receipt.action === 'happened' ? 'happened' : !approved ? 'reject' : isCutOff ? 'again' : 'approve';
   const call = ownCall && (approved ? runnableCall(state, ownCall) : isCutOff && state.staticHold?.toolCallId !== ownCall.id ? undefined : ownCall);
+  let decisionSaved = false;
   if (call) {
     state.pendingToolCalls = held.map((waiting) => waiting.id === call.id ? call : waiting);
     try {
-      await applyApprovalDecision(state, call.id, action, undefined, () => onToolStart(receipt), answer.kind === 'approval' ? answer.said : undefined);
+      await applyApprovalDecision(
+        state,
+        call.id,
+        action,
+        undefined,
+        () => onToolStart(receipt),
+        answer.kind === 'approval' ? answer.said : undefined,
+        () => { decisionSaved = true; },
+      );
     } catch (error) {
-      if (state.pendingToolCalls?.includes(call)) {
+      if (!decisionSaved) {
         takeBack();
-        state.pendingToolCalls = held;
+        Object.assign(state, before);
         throw error;
       }
+      saveChatLater(state.conversationId, error);
       log.warn('An approved tool ran, but its end could not be saved yet', { conversationId: state.conversationId, error });
     }
   } else {
@@ -182,9 +193,13 @@ async function answerParkedChat(
   try {
     await saveAnswered(changed);
   } catch (error) {
-    takeBack();
-    Object.assign(state, before);
-    throw error;
+    if (!decisionSaved) {
+      takeBack();
+      Object.assign(state, before);
+      throw error;
+    }
+    saveChatLater(state.conversationId, error);
+    log.warn('An approved tool ran, but its latest state could not be saved yet', { conversationId: state.conversationId, error });
   }
   await appendRawForState(state, messagesNotLogged(state))
     .catch((error) => log.warn('Could not write an answer into the chat log yet', { conversationId: state.conversationId, error }));

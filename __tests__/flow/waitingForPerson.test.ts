@@ -436,6 +436,22 @@ function fillDisk(conversationId: string): () => void {
   ];
   return () => spies.forEach((spy) => spy.mockRestore());
 }
+
+/** Lets a number of chat snapshots reach disk, then refuses the next one. */
+function failChatSaveAfter(conversationId: string, successfulWrites: number): {
+  failures: () => number;
+  restore: () => void;
+} {
+  const { rename } = fs;
+  let writes = 0;
+  let failures = 0;
+  const spy = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (!String(to).includes(conversationId) || writes++ < successfulWrites) return rename(from, to);
+    failures += 1;
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  });
+  return { failures: () => failures, restore: () => spy.mockRestore() };
+}
 /** The chat as it is on disk; a read that meets a write is tried again. */
 async function savedChat(conversationId: string): Promise<SharedState | undefined> {
   for (;;) {
@@ -738,20 +754,28 @@ describe('a disk that is full when the answer comes', () => {
     expect(toolCalls('send_it')).toHaveLength(1);
   });
 
-  it('goes on with an approved tool that ran, also when its end cannot be saved', async () => {
+  it('keeps an approval closed after its tool starts, also when its end cannot be saved', async () => {
+    const id = 'post-start-save-fails';
     script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]] };
-    void start('full-after', chatFlow('full-after', 'Ask main.'), { requireApproval: true });
+    void start(id, chatFlow(id, 'Ask main.'), { requireApproval: true });
     const [open] = await matters();
     await restart();
-    let makeRoom: (() => void) | undefined;
+    let saveFailure: ReturnType<typeof failChatSaveAfter> | undefined;
     mockCallTool.mockImplementation(async (server: string) => {
-      if (server === 'srv') makeRoom = fillDisk('full-after');
+      if (server === 'srv') saveFailure = failChatSaveAfter(id, 0);
       return { success: true, data: { content: [{ type: 'text', text: 'sent' }] } };
     });
     expect(await answer(open.id, { action: 'approve' })).toMatchObject({ input: { outcome: 'answered' } });
-    await waitUntil(() => flujo.getConversationStates().get('full-after')!.messages.some(({ role }) => role === 'tool'), { waitingFor: 'the result of the tool' })
-      .finally(() => makeRoom?.());
-    expect(resultOf(await finished('full-after'), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
+    try {
+      await waitUntil(() => (saveFailure?.failures() ?? 0) > 0, { waitingFor: 'the save after the tool started to fail', timeoutMs: 5_000 });
+      expect(await openMatters()).toEqual([]);
+      expect(await answer(open.id, { action: 'approve' })).toMatchObject({
+        input: { outcome: 'answered', repeat: true },
+      });
+    } finally {
+      saveFailure?.restore();
+    }
+    expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
     expect(toolCalls('send_it')).toHaveLength(1);
   });
 });

@@ -20,8 +20,9 @@
 (*   "done"    intent and registration released, slot still held until the *)
 (*             transaction settles (publishConversation's settle step)     *)
 (*                                                                         *)
-(* Faults: an append that fails and is rolled back, an outcome that stays  *)
-(* unknown (fence, intent kept), an unknown descriptor close (fence plus a *)
+(* Faults: an append that fails and is rolled back, including a late save *)
+(* after an approved tool starts; an outcome that stays unknown (fence,     *)
+(* intent kept), an unknown descriptor close (fence plus a                 *)
 (* quarantined writer slot), a lock file that fails to unlink, a process   *)
 (* crash, a foreign intent that keeps a writer waiting too long, and a     *)
 (* workspace capture (backup) that times out. Each fault budget is finite: *)
@@ -275,8 +276,9 @@ Settle(p, c) ==
   /\ UNCHANGED <<up, inc, demand, cover, intent, aged, lease, stale, admission,
                  capture, faults, crashes, captures>>
 
-\* A failed save is reported. A question is not shown and an answer is not
-\* consumed; the chat or run saves the pending work again.
+\* A failed initial prompt save is reported before the prompt is shown. After
+\* an approved tool starts, its answer stays consumed; saveChatLater asks this
+\* same healing path to save the latest closed state again.
 SaveAgain(p, c) ==
   /\ up[p] /\ fence[p][c] /\ phase[p][c] = "idle" /\ ~demand[p][c]
   /\ demand' = SetPC(demand, p, c, TRUE)

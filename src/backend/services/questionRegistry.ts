@@ -142,6 +142,16 @@ export function declinePendingQuestion(conversationId: string, questionId: strin
   return settle(key, pending, { action });
 }
 
+/** The prompt was not saved, so its live caller stops waiting without announcing an answer. */
+export function withdrawPendingQuestion(conversationId: string, questionId: string): boolean {
+  const key = keyOf(conversationId, questionId);
+  const pending = registry.get(key);
+  if (!pending) return false;
+  registry.delete(key);
+  pending.resolve({ action: 'decline' });
+  return true;
+}
+
 /** List the pending questions for one conversation (metadata + specs). */
 export function listPendingQuestions(conversationId: string): Array<{
   questionId: string;

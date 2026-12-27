@@ -626,6 +626,36 @@ it('one outbox scan retries a lasting storage error while later sweeps join it',
   }
 });
 
+it('repairs a plain file in place of the outbox folder and releases the shared scan', async () => {
+  const { startChatDelivery } = flujo.part<typeof import('@/backend/execution/flow/chatDelivery')>('backend/execution/flow/chatDelivery');
+  const folder = flujo.inDb('chat-outbox');
+  const parent = path.dirname(folder);
+  const before = new Set(await fs.readdir(parent));
+  await fs.rm(folder, { recursive: true, force: true });
+  await fs.writeFile(folder, 'not an outbox folder');
+
+  const scan = startChatDelivery();
+  try {
+    await waitUntil(async () => fs.lstat(folder).then(stat => stat.isDirectory(), () => false), {
+      waitingFor: 'the outbox folder to be repaired',
+      timeoutMs: 2_000,
+    });
+    const moved = (await fs.readdir(parent)).filter(name =>
+      !before.has(name) && name.startsWith('chat-outbox.corrupted.') && name.endsWith('.bak'));
+    expect(moved).toHaveLength(1);
+    expect(await fs.readFile(path.join(parent, moved[0]), 'utf8')).toBe('not an outbox folder');
+    await expect(scan).resolves.toBeUndefined();
+    await expect(startChatDelivery()).resolves.toBeUndefined();
+  } finally {
+    const repaired = await fs.lstat(folder).catch(() => undefined);
+    if (!repaired?.isDirectory()) {
+      await fs.rm(folder, { force: true });
+      await fs.mkdir(folder, { recursive: true });
+    }
+    await scan;
+  }
+});
+
 it('a message the agent could not take says so, and the ones behind it wait, also after a restart', async () => {
   flujo.ai.thinks = true;
   await send('first');

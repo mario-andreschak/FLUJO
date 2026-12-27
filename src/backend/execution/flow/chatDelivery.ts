@@ -10,7 +10,7 @@ import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { abortable } from '@/utils/abortable';
 import { createLogger } from '@/utils/logger';
 import { DamagedFileError } from '@/utils/storage/backend';
-import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getCurrentWorkspace, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { bringResult, promiseResult, takeBackResult } from './bringResult';
 import { isConversationDeleted } from './cancellation';
@@ -495,7 +495,7 @@ readChatNews('delivery', (event: FollowedEvent) => {
 async function scanChatDelivery(): Promise<void> {
   const chats = await retryTransientFileOperation(chatsWithOutbox, {
     label: 'chat-outbox-list',
-    isTransient: () => true,
+    isTransient: error => isTransientFileError(error) || fileErrorCode(error) === 'EIO',
     delaysMs: pauseAfter,
     onRetry: error => log.warn('Could not look for the messages that waited. It is tried again.', error),
   });
