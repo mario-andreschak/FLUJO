@@ -17,7 +17,7 @@ function talk() {
     scrollHeight: { get: () => height },
   });
   scroller.scrollTop = height - VIEW;
-  const scroll = createTalkScroll(scroller, content, { hasEnd: () => true, onFollowing: () => undefined, onMoved: () => undefined });
+  const scroll = createTalkScroll(scroller, content, { hasBegin: () => true, hasEnd: () => true, onFollowing: () => undefined, onMoved: () => undefined });
   scroll.settle();
   return {
     scroll,
@@ -81,7 +81,7 @@ describe('a question', () => {
     stands('[data-turn]', 0, above);
     stands('[data-asks]', above, height);
     stands('#town', above + 300, 60);
-    const scroll = createTalkScroll(scroller, content, { hasEnd: () => true, onFollowing: () => undefined, onMoved: () => undefined });
+    const scroll = createTalkScroll(scroller, content, { hasBegin: () => true, hasEnd: () => true, onFollowing: () => undefined, onMoved: () => undefined });
     scroll.settle();
     return {
       scroller, scroll, above,

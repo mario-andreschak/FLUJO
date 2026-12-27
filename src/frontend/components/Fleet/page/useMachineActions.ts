@@ -29,7 +29,7 @@ const DONE: Partial<Record<FleetMachineAction['action'], TranslationKey>> = {
   update: 'machines.did.update',
   resize: 'machines.did.resize',
   'set-power': 'machines.did.setPower',
-  delete: 'machines.did.delete',
+  delete: 'trash.deletedName',
 };
 
 /** What did not work when it was told may have come true since. */

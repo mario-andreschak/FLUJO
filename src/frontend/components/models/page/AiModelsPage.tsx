@@ -280,7 +280,7 @@ export default function AiModelsPage() {
                 />
                 {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('aiModels.nothingFound')}</Typography>}
                 <ModelList
-                  key={`${view}:${search}`}
+                  key={view}
                   sections={sections}
                   models={models}
                   openId={isMissing ? undefined : open?.id}
@@ -359,6 +359,7 @@ export default function AiModelsPage() {
       )}
       <Said>{added && t('aiModels.isConnected', { name: nameOfModel(added) })}</Said>
       {test.dialog}
+      {deletion.question}
       <UndoToast
         items={[...deletion.toasts, ...undos]}
         onDismiss={id => { deletion.dismiss(id); setUndos(items => items.filter(item => item.id !== id)); }}

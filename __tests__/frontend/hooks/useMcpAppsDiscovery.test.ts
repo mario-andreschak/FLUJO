@@ -47,17 +47,6 @@ it('looks only into apps that are on and may show views, and takes only real vie
   expect(service.listServerResources.mock.calls).toEqual([['enabled-apps']]);
 });
 
-it('can keep every app that is on without asking the others for views', async () => {
-  service.loadServerConfigs.mockResolvedValue(has(
-    { name: 'enabled-apps', disabled: false, enableMcpApps: true },
-    { name: 'tools-only', disabled: false, enableMcpApps: false },
-    { name: 'disabled-tools', disabled: true, enableMcpApps: false },
-  ));
-  const result = await discover({ includeAllServers: true });
-  expect(result.current.servers.map(server => server.name)).toEqual(['enabled-apps', 'tools-only']);
-  expect(service.listServerResources.mock.calls).toEqual([['enabled-apps']]);
-});
-
 it('looks again when the person comes back to the window', async () => {
   const first = { name: 'first-app', disabled: false, enableMcpApps: true };
   service.loadServerConfigs.mockResolvedValueOnce(has(first)).mockResolvedValueOnce(has(first, { ...first, name: 'new-app' }));

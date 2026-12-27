@@ -255,7 +255,8 @@ and opens the busiest pages again while twenty answers arrive. It writes
 `results.md`, `results.json` and a screenshot of each page to the evidence
 folder (`--size`, `--only /chat,/flows` and `--out DIR` change what it does).
 It fails when a page or a step in the chat fails, lets the person wait for more
-than 5 seconds (one second for a place or a word in the longest chat), blocks
+than 5 seconds (one second for a place or a word in the longest chat), stops for
+more than a tenth of a second in an answer of five million letters, blocks
 the server for more than a second, or when the page holds more than 400 MB of
 the longest chat or more and more of it. Compare every other number with an
 earlier run on the same computer.

@@ -1,7 +1,7 @@
 import chunk from 'lodash/chunk';
 import sortBy from 'lodash/sortBy';
 import sum from 'lodash/sum';
-import type { Edge, Node, Position } from '@xyflow/react';
+import type { Edge, Node, NodeHandle, Position } from '@xyflow/react';
 import type { FlowNode } from '@/frontend/types/flow/flow';
 import type { NamedApps } from '@/frontend/components/Agents/steps/stepWords';
 import type {
@@ -247,6 +247,17 @@ function simpleRelationEndpoints(relation: AutomationMapRelation): [string, stri
 
 type Side = 'left' | 'right' | 'top' | 'bottom';
 
+/** Where lines meet a card. The map makes only what is in view once it knows this and the size without measuring. */
+function handlesOf(height: number): NodeHandle[] {
+  const sides: Record<Side, [x: number, y: number]> = {
+    left: [0, height / 2], right: [SIMPLE_CARD_WIDTH, height / 2], top: [SIMPLE_CARD_WIDTH / 2, 0], bottom: [SIMPLE_CARD_WIDTH / 2, height],
+  };
+  return Object.entries(sides).flatMap(([side, [x, y]]): NodeHandle[] => [
+    { id: `relation-in-${side}`, type: 'target', position: side as Position, x, y },
+    { id: `relation-out-${side}`, type: 'source', position: side as Position, x, y },
+  ]);
+}
+
 /** Whether a straight line between two agents would run behind another one. */
 function hidesBehind(agents: Node[], { position: from }: Node, { position: to }: Node): boolean {
   if (from.y !== to.y && from.x !== to.x) return false;
@@ -321,6 +332,9 @@ export function buildSimpleMap(
         dimmed: !anyActive,
       } satisfies MapPackageData,
       style: { width, height, zIndex: -10 },
+      initialWidth: width,
+      initialHeight: height,
+      handles: [],
       selectable: false,
       draggable: false,
     });
@@ -339,7 +353,9 @@ export function buildSimpleMap(
         },
         data: card,
         style: { width: SIMPLE_CARD_WIDTH, zIndex: 5 },
+        initialWidth: SIMPLE_CARD_WIDTH,
         initialHeight: heightOfCard(card),
+        handles: handlesOf(heightOfCard(card)),
         draggable: false,
       });
     });

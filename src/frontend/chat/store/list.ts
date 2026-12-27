@@ -268,6 +268,12 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       await said.readAll();
       core.publish();
     },
+    /** Every chat of the shown list, also those that are not loaded yet. Nothing when the server said no or another list is shown. */
+    async everyChat(): Promise<readonly string[]> {
+      const of = query;
+      const ids = await asking.until(() => api.chatIds(of), { isFinal: isRefusal, onTrouble: trouble }).catch(() => []);
+      return query === of ? ids : [];
+    },
     readHelpers,
     /** Asks for the helpers of a chat until they come. Nothing when the server said no. */
     async helpersOf(chatId: string): Promise<ChatHelper[] | undefined> {

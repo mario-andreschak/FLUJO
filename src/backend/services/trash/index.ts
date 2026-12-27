@@ -105,8 +105,11 @@ export async function deleteTrashItemForGood(id: string): Promise<boolean> {
   return true;
 }
 
+const KINDS_WITH_MEMBERS = new Set(['package', 'outside-agent']);
+
 /** Everything that was deleted with an entry, for example the agents of a package, and then the entry itself. */
 export async function withTrashMembers<T>(item: StoredTrashItem<T>): Promise<StoredTrashItem<T>[]> {
+  if (!KINDS_WITH_MEMBERS.has(item.kind)) return [item];
   return [...(await readTrashItems<T>()).filter(({ parentId }) => parentId === item.id), item];
 }
 

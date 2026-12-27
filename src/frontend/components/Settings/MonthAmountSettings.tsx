@@ -33,7 +33,7 @@ export default function MonthAmountSettings() {
             description={`${t('settings.month.help')} ${t('settings.month.now', { sum: money(usd) })}`}
             placeholder={t('settings.month.none')}
             inputMode="decimal"
-            width={140}
+            width={180}
             stored={amount ? formatNumber(amount.usd, { useGrouping: false }) : ''}
             problemOf={(text) => {
               const wanted = amountOf(text);

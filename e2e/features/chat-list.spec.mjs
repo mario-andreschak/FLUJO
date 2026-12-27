@@ -230,7 +230,7 @@ test('the search finds a chat far below, and the arrows open it', async ({ page 
   await open(page);
   await page.getByRole('button', { name: 'Search chats' }).click();
   await page.keyboard.type('chat 987');
-  const found = list(page).getByRole('status');
+  const found = list(page).getByRole('status').filter({ hasNotText: 'Elsewhere in FLUJO' });
   await expect(found).toHaveText('20 chats');
   await page.keyboard.type('6');
   await expect(found).toHaveText('1 chat');

@@ -30,7 +30,7 @@ describe('a list the server read before a change was saved', () => {
     ['a save', () => flowService.saveChanges(before, after)],
     ['a new agent', () => flowService.addFlow({ ...after })],
     ['a star', () => flowService.setFlowLabels('writer', { favorite: true })],
-    ['a delete', () => flowService.deleteFlow('writer')],
+    ['a change made elsewhere', async () => flowService.forgetFlows()],
   ])('is asked for again after %s', async (_change, change) => {
     let answerFirstList: (list: unknown[]) => void = () => {};
     const lists = [new Promise<unknown[]>(resolve => { answerFirstList = resolve; }), Promise.resolve([after])];

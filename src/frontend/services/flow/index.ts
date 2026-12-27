@@ -15,7 +15,6 @@ import type { FlowPlace } from '@/shared/utils/flowPlaces';
 import { withoutSameSteps } from '@/shared/utils/mergeFlows';
 import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/services/flow/index');
@@ -64,12 +63,6 @@ export interface CreatedModelAgent {
   name: string;
 }
 
-export interface FlowDeleteResult {
-  success: boolean;
-  error?: string;
-  deleted?: DeletedSummary;
-}
-
 export class AnswerError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
 }
@@ -98,6 +91,11 @@ class FlowService {
   private recordSavedChange(updateCache: (flows: Flow[]) => Flow[] | null): void {
     this.savedChanges += 1;
     if (this.flowsCache) this.flowsCache = updateCache(this.flowsCache);
+  }
+
+  /** Something else than this service changed what is saved. */
+  forgetFlows(): void {
+    this.recordSavedChange(() => null);
   }
 
   /** Asks the server for all flows and rejects without an answer. A list asked for before a change was saved is asked for again. */
@@ -392,42 +390,6 @@ class FlowService {
     } catch (error) {
       log.warn('setFlowLabels: Failed to update flow:', error);
       return { success: false, error: error instanceof Error ? error.message : undefined };
-    }
-  }
-
-  /**
-   * Move a flow to the trash. `deleted` says what that did.
-   */
-  async deleteFlow(flowId: string): Promise<FlowDeleteResult> {
-    log.debug('deleteFlow: Entering method', { flowId });
-    try {
-      // Call the API to delete the flow
-      const response = await fetch(`/api/flow/${encodeURIComponent(flowId)}`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) {
-        // A proxy or crash can answer with a non-JSON body. The refusal itself
-        // still has to reach the caller as a readable failure.
-        const errorData = await response.json().catch(() => null) as { error?: unknown } | null;
-        return {
-          success: false,
-          error: typeof errorData?.error === 'string' && errorData.error
-            ? errorData.error
-            : 'Failed to delete flow',
-        };
-      }
-
-      this.recordSavedChange(flows => flows.filter(flow => flow.id !== flowId));
-
-      log.debug('deleteFlow: Flow deleted successfully', { flowId });
-      return { success: true, deleted: readDeletedHeader(response.headers) };
-    } catch (error) {
-      log.warn('deleteFlow: Failed to delete flow:', error);
-      return { 
-        success: false, 
-        error: error instanceof Error ? error.message : 'Failed to delete flow' 
-      };
     }
   }
 

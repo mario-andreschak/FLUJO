@@ -66,12 +66,13 @@ function Problem({ chatId, own, onOpen }: Pick<Ways, 'onOpen'> & { chatId: strin
   const { t } = useI18n();
   const { restoreChats } = useChatActions();
   const isDeleted = useChatStore(({ rows }) => rows.get(chatId)?.deletedAt !== undefined);
+  const deletedBy = useChatStore(({ rows }) => rows.get(chatId)?.deletedBy);
   const key = useChatStore(({ problems }) => problems.get(problemId('chat', chatId))?.key)
     ?? (isDeleted ? 'chat.page.chatDeleted' : own);
   if (!key) return null;
   return (
     <p className={styles.problem} role="status">
-      {t(key)}
+      {key === 'chat.page.chatDeleted' && deletedBy ? t('chat.page.deletedBy', { name: deletedBy }) : t(key)}
       {key === 'chat.page.chatDeleted' && (
         <QuietButton onClick={() => void restoreChats([chatId])}>{t('chat.list.restore')}</QuietButton>
       )}
@@ -129,6 +130,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
           chatId={chatId}
           onOpen={onOpen}
           onFind={() => talk?.find()}
+          onToBeginning={() => talk?.goToBeginning()}
           onOpenSetup={setSetupAt}
           onNotExported={setNotExported}
         />

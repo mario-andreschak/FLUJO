@@ -39,6 +39,7 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
     onReadBefore: (messageId: string) => void store.readBefore(chatId, messageId),
     onReadAfter: (messageId: string) => void store.readAfter(chatId, messageId),
     onReadAround: (messageId: string) => void store.readAround(chatId, messageId),
+    onReadFirst: () => void store.readFirst(chatId),
     onReadNewest: () => void store.readNewest(chatId),
     onLetGo: (messageIds: ReadonlySet<string>) => store.letGo(chatId, messageIds),
     onPlace: (place: ReadingColumnProps['place']) => store.setReadingPlace(chatId, place),

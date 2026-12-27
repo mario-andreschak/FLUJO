@@ -118,7 +118,10 @@ const ROWS_AT_MOST: Readonly<Record<string, number>> = { [needsYou.key]: 5, [wor
 export type GroupShows = 'first' | 'all' | 'none';
 
 export const GROUPS_THAT_FOLD = Object.keys(ROWS_AT_MOST);
-export const canFold = (group: ListGroup, rows: number): boolean => rows > (ROWS_AT_MOST[group.key] ?? Infinity);
+/** The line that shows the rest needs as much room as one row, so it stands only for more than one. */
+const isWorthALine = (hidden: number) => hidden > 1;
+
+export const canFold = (group: ListGroup, rows: number): boolean => isWorthALine(rows - (ROWS_AT_MOST[group.key] ?? Infinity));
 
 /** The groups on top with their first rows only, except those the person opened or closed. The opened chat is always there. */
 export function foldedEntries(entries: ListEntry[], shows: (group: string) => GroupShows, openedChat?: string): ListEntry[] {
@@ -129,7 +132,7 @@ export function foldedEntries(entries: ListEntry[], shows: (group: string) => Gr
     const atMost = isClosed ? 0 : ROWS_AT_MOST[group.key];
     const [first, rest] = [rows.slice(0, atMost), rows.slice(atMost)];
     const opened = rest.filter(row => openedChat !== undefined && chatsOf(row).includes(openedChat));
-    if (!isClosed && opened.length === rest.length) return rows;
+    if (!isClosed && !isWorthALine(rest.length - opened.length)) return rows;
     return [...first, ...opened, { id: `all ${group.key}`, group, twoLines: false, all: sumBy(rows, row => chatsOf(row).length) }];
   });
 }

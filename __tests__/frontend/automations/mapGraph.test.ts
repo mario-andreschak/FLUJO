@@ -186,6 +186,14 @@ describe('simple Automation Playground graph', () => {
     expect(expert.nodes.filter((node) => node.id === 'expert-flow:shared:frame')).toHaveLength(1);
   });
 
+  test('gives every card its size and the places of its lines, so that only what is in view has to be drawn', () => {
+    const { nodes } = buildSimpleMap(automationMap([entry('workspace'), entry('alpha', ['Alpha'])]), undefined);
+    for (const node of nodes) {
+      expect([node.initialWidth, node.initialHeight]).toEqual([expect.any(Number), expect.any(Number)]);
+      expect(node.handles).toBeDefined();
+    }
+  });
+
   test('groups workspace, single-package, and multi-package Flows into stable non-overlapping grids', () => {
     const data = automationMap([
       entry('workspace'),

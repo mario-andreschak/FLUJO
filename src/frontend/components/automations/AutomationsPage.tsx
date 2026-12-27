@@ -23,13 +23,10 @@ import { AUTOMATION_VIEWS, useAutomationAddress } from './page/useAutomationAddr
 import { useAutomationNames } from './page/useAutomationNames';
 import { stillWorks } from './page/StillWorks';
 import { useAutomations } from './page/useAutomations';
+import { useChangeSeveral } from './page/useChangeSeveral';
 import { useRest } from './page/useRest';
 import PlanTab from './plan/PlanTab';
 
-const deleteOne = async (id: string) => {
-  const { success, undoId, error = '' } = await plannedExecutionsService.delete(id);
-  return success ? { deleted: undoId ? { trashId: undoId } : undefined } : { error };
-};
 const clearStartsOf = async (id: string) => {
   const answer = await plannedExecutionsService.clearStarts(id);
   if ('error' in answer) return answer;
@@ -47,17 +44,21 @@ export default function AutomationsPage() {
   const { entries, paused, goesOnAt, at, timezone, failure, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const { agents, names } = useAutomationNames(entries, timezone);
   const rest = useRest(entries, change);
+  const changeOrSwitchOn: typeof change = (ids, changes) => changes.enabled ? rest.switchOn(ids) : change(ids, changes);
+  const several = useChangeSeveral(entries, changeOrSwitchOn);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
   const [newId, setNewId] = useState(() => uuid());
   const [left, setLeft] = useState<readonly AutomationWork[]>([]);
   const [resumed, setResumed] = useState<AutomationWork>();
   const deletion = useDeletion({
-    idOf, nameOf, deleteOne, stillOf: stillWorks, severalText: ({ length }) => tp('automations.page.deletedSeveral', length), failedText: t('trash.deleteFailed'), reload: load,
+    idOf, nameOf, kinds: ['automation'], kindOf: () => 'automation', stillOf: stillWorks,
+    countText: count => tp('agents.package.plannedExecutions', count), severalText: count => tp('automations.page.deletedSeveral', count),
+    failedText: t('trash.deleteFailed'), reload: load,
     onBack: ([first]) => address.openMade(first),
   });
   const clearing = useDeletion({
-    idOf, nameOf, deleteOne: clearStartsOf, severalText: () => '', failedText: t('automations.page.startsNotCleared'), reload: load,
+    idOf, nameOf, deleteOne: clearStartsOf, failedText: t('automations.page.startsNotCleared'), reload: load,
   });
 
   const { editId, isAdding, copyOf: sourceId, openId } = address;
@@ -136,7 +137,8 @@ export default function AutomationsPage() {
         at={at}
         names={names}
         address={address}
-        onChange={(ids, changes) => void (changes.enabled === false ? rest.switchOff(ids) : change(ids, changes))}
+        onChange={(ids, changes) => void (changes.enabled === false ? rest.switchOff(ids) : changeOrSwitchOn(ids, changes))}
+        onChangeSeveral={(ids, wanted) => 'enabled' in wanted && !wanted.enabled ? void rest.switchOff(ids) : several.changeSeveral(ids, wanted)}
         onPause={rest.pause}
         onDelete={remove}
         onClearStarts={entry => void clearing.remove([entry])}
@@ -206,9 +208,10 @@ export default function AutomationsPage() {
         onCancel={address.closeForm}
       />
       <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={load} />
+      {deletion.question}
       <UndoToast
-        items={[...deletion.toasts, ...clearing.toasts, ...rest.toasts, ...toasts]}
-        onDismiss={id => { forgetLeft(id); deletion.dismiss(id); clearing.dismiss(id); rest.dismiss(id); }}
+        items={[...deletion.toasts, ...clearing.toasts, ...rest.toasts, ...several.toasts, ...toasts]}
+        onDismiss={id => { forgetLeft(id); deletion.dismiss(id); clearing.dismiss(id); rest.dismiss(id); several.dismiss(id); }}
       />
     </>
   );

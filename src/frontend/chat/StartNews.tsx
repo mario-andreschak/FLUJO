@@ -7,11 +7,12 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLandscapeMode } from '@/frontend/contexts/ThemeContext';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
-import { areChatsKnown, doesSomethingGoOn } from './goesOn';
+import { doesSomethingGoOn } from './goesOn';
 import { WhatGoesOn } from './lazily';
 import { NewAnswers } from './NewAnswers';
 import { Notices } from './setup/Notices';
 import { SinceLastVisit } from './SinceLastVisit';
+import { areChatsKnown } from './store';
 import { useChatStore } from './store/react';
 import styles from './Start.module.css';
 

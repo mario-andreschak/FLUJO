@@ -6,6 +6,10 @@ import { openTalk } from '../support/talks/openTalk';
 import { placesOfFirstVisible } from './pictures.mjs';
 import { workWithoutBreak } from './workWithoutBreak';
 
+const hoursToMidday = 12 - new Date().getUTCHours();
+/** Long work goes back some hours, and a new day in it would be a line of its own. In these zones `-` is east. */
+test.use({ timezoneId: `Etc/GMT${hoursToMidday > 0 ? '-' : '+'}${Math.abs(hoursToMidday)}` });
+
 const flujo = flujoFor(test);
 
 async function open(page: Page, demo: DemoName) {
