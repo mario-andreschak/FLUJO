@@ -29,7 +29,7 @@ import { leaseForPerson } from '@/backend/services/mcp/appUse';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import type { AccountsFile } from '@/shared/types/accounts';
-import type { BackupJob } from '@/shared/types/backup';
+import { isAtWork, type BackupJob } from '@/shared/types/backup';
 import { StorageKey } from '@/shared/types/storage';
 import { saveItem } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
@@ -440,7 +440,7 @@ describe('backups', () => {
     expect(Object.keys(before).sort()).toEqual(['accounts/accounts.json', 'accounts/accounts.json.bak', 'workspaces/.sign-in.json']);
     const finished = async (id: string) => {
       let job: BackupJob | undefined;
-      await waitUntil(async () => { job = (await listBackups()).find(backup => backup.id === id); return job?.state !== 'running'; });
+      await waitUntil(async () => { job = (await listBackups()).find(backup => backup.id === id); return job !== undefined && !isAtWork(job); });
       expect(job).toMatchObject({ state: 'finished' });
       return id;
     };
