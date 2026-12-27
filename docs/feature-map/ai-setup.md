@@ -2,7 +2,7 @@
 
 Routes: `/models`, `/models?add=1`, `/models?add=manual`, `/models?edit=<id>`
 
-The AIs that chats and agents use, in one list. "Answers new chats" stands at the one a new chat begins with. A click opens an AI beside the list (on a narrow window: as its own page with "Back"), where everything about it can be changed. Changes save themselves; only the connection (service, address, key and model) has a Save button, because its fields work together. What was typed there and not saved stays while the person looks at another AI or page: the AI says "Not saved yet", and only "Save the connection" or Enter saves it, so half a key never takes the place of a working one. Deleting and moving happen at once and can be undone.
+The AIs that chats and agents use, in one list. "Answers new chats" stands at the one a new chat begins with. A click opens an AI beside the list (on a narrow window: as its own page with "Back"), where everything about it can be changed. Changes save themselves; only the connection (service, address, key and model) has a Save button, because its fields work together. What was typed there and not saved stays while the person looks at another AI or page: the AI says "Not saved yet", and only "Save the connection" or Enter saves it, so half a key never takes the place of a working one. Choosing "Keep them" after starting a large deletion leaves every unsaved connection exactly as typed. Deleting and moving happen at once and can be undone.
 
 ## Sub-features
 

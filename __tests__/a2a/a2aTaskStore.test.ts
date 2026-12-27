@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { A2AMessage, A2ATask } from '@/shared/types/a2a';
 import { getA2ATask, saveA2ATask, startA2ATask } from '@/backend/services/a2a/taskStore';
+import { listCollectionItems } from '@/utils/storage/backend';
+import { waitUntil } from '../helpers/waitFor';
 
 function message(index: number): A2AMessage {
   return {
@@ -33,7 +35,7 @@ describe('A2A task storage isolation and healing', () => {
 
   afterEach(async () => {
     delete process.env.FLUJO_DATA_DIR;
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
 
   it('isolates the same caller-supplied task id between callers', async () => {
@@ -81,6 +83,25 @@ describe('A2A task storage isolation and healing', () => {
     await expect(getA2ATask('shared-task-id', 'caller')).resolves.toMatchObject({
       status: { state: 'completed' },
     });
+  });
+
+  it('keeps a finished task and its settled id after seven days', async () => {
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await saveA2ATask(task('completed', [message(1)]), 'caller');
+      clock.mockReturnValue(now + 8 * 24 * 60 * 60 * 1000);
+      await saveA2ATask({ ...task('completed'), id: 'newer-task' }, 'caller');
+      await waitUntil(async () => (await listCollectionItems('a2a_tasks')).length === 1, { waitingFor: 'the old task to be packed' });
+
+      const work = jest.fn(async () => task('completed', [message(2)]));
+      const retried = await startA2ATask('shared-task-id', 'caller', work);
+      if (retried.live) await retried.live.finished;
+      expect(retried.taken).toMatchObject({ status: { state: 'completed' }, history: [{ messageId: 'message-1' }] });
+      expect(work).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it.each(['submitted', 'working'] as const)('says that a %s task ended with the restart of FLUJO', async (state) => {

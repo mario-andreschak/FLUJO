@@ -8,7 +8,7 @@ import { POST as INSTALL } from '@/app/api/mcp/installations/route';
 import { DELETE as END, GET as LOG, POST as START } from '@/app/api/mcp/servers/[name]/installation/route';
 import { GET as STATUS } from '@/app/api/mcp/status/route';
 import { mcpService } from '@/backend/services/mcp';
-import { getLifecycleDiagnostics } from '@/backend/services/mcp/lifecycleCoordinator';
+import { getLifecycleDiagnostics, holdRuntime } from '@/backend/services/mcp/lifecycleCoordinator';
 import { inTurn } from '@/backend/services/mcp/repositoryFolder';
 import { pauseInstallations, resumeInterruptedInstallations } from '@/backend/services/mcp/appInstallations';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
@@ -62,7 +62,7 @@ const request = (route: string, method = 'GET', body?: unknown) => new NextReque
   method, headers: { host: 'localhost:4200', 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 });
 const app = (name = 'notes') => ({ params: Promise.resolve({ name }) });
-const start = async (kind: AppInstallation['kind'], name?: string) => (await START(request('/', 'POST', { kind }), app(name))).status;
+const start = async (kind: AppInstallation['kind'], name?: string, doesNotWait?: boolean) => (await START(request('/', 'POST', { kind, doesNotWait }), app(name))).status;
 const status = async (name = 'notes') => ((await (await STATUS()).json()) as Record<string, AppStatus>)[name];
 const installation = async (name?: string) => (await status(name))?.installation;
 const ended = (name?: string) => waitUntil(async () => { const now = await installation(name); return !now || !(isInstalling(now) || now.state === 'stopped'); });
@@ -139,6 +139,62 @@ it('installs an app from a link and starts it, without a page that waits', async
   expect(await tools()).toEqual(['first']);
   expect(await config()).toMatchObject({ command: 'node', args: ['app.js'], source: { type: 'github', repositoryUrl: 'https://github.com/acme/notes' } });
 }, 90_000);
+
+describe('an update of an app that is in use', () => {
+  const calls = async () => (await mcpService.acquireServerLease('notes')).lease!;
+  const waits = () => waitUntil(async () => (await installation())?.isInUse === true, { waitingFor: 'the update to say that the app is in use' });
+
+  it('waits for a call that runs, says so, and goes on by itself', async () => {
+    await installed();
+    await publish('second');
+    const call = await calls();
+    expect(await start('update')).toBe(202);
+    await waits();
+    expect(await installation()).toMatchObject({ kind: 'update', state: 'waiting' });
+    expect([call.isStale(), await tools()]).toEqual([false, ['first']]);
+    call.release();
+    await ended();
+    expect([await installation(), await tools()]).toEqual([undefined, ['second']]);
+  }, 90_000);
+
+  it('goes on at once when a person does not want to wait', async () => {
+    await installed();
+    await publish('second');
+    const call = await calls();
+    await start('update');
+    await waits();
+    expect(await start('update', 'notes', true)).toBe(202);
+    await ended();
+    expect([call.isStale(), await tools()]).toEqual([true, ['second']]);
+    call.release();
+  }, 90_000);
+
+  it('can be stopped while it waits, and the call goes on', async () => {
+    await installed();
+    await publish('second');
+    const call = await calls();
+    await start('update');
+    await waits();
+    await END(request('/', 'DELETE'), app());
+    await waitUntil(async () => !isInstalling(await installation() ?? { state: 'stopped' }));
+    expect([call.isStale(), await tools()]).toEqual([false, ['first']]);
+    call.release();
+  }, 90_000);
+
+  it('does not wait for who only listens to the app or shows its views', async () => {
+    await installed();
+    await publish('second');
+    mcpService.pinServer('notes', 'trigger:new-notes');
+    const closeView = holdRuntime('notes', 'mcp-app-socket');
+    const began = Date.now();
+    await start('update');
+    await ended();
+    expect(await tools()).toEqual(['second']);
+    expect(Date.now() - began).toBeLessThan(25_000);
+    closeView();
+    mcpService.unpinServer('notes', 'trigger:new-notes');
+  }, 90_000);
+});
 
 it('updates a running app and has it on again', async () => {
   await installed();

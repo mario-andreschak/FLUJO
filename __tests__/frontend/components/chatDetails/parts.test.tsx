@@ -503,6 +503,20 @@ describe('Files', () => {
     expect(screen.queryByRole('button', { name: 'Redo' })).toBeNull();
   });
 
+  it.each([
+    ['an agent with memory', { kind: 'memory', id: 'mia', name: 'Mia' } as const],
+    ['a meeting', { kind: 'meeting', id: 'meeting', name: '' } as const],
+  ])('does not offer a dead-end way back for %s', async (_name, answerer) => {
+    await openedAt('files', ({ server, reads }) => {
+      server.changeSetup('a', { ...standInSetup, answerer });
+      server.addMessage('a', { id: 'asked', role: 'user', content: 'Make it blue' });
+      reads.give('resources', { resources: [] });
+      reads.give('files', changesOf([]));
+    });
+    await waitFor(() => section('Changed files · 0'));
+    expect(screen.queryByRole('heading', { name: 'Go back' })).toBeNull();
+  });
+
   it('finds an earlier message of the person to go back to, however long the work behind it is', async () => {
     await openedAt('files', ({ server, reads }) => {
       server.addMessage('a', { id: 'asked', role: 'user', content: 'Make it blue' });

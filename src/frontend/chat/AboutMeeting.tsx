@@ -14,14 +14,17 @@ import styles from './Start.module.css';
 /** What a new meeting is about. It is the text of the message box of Start, so nothing is lost on the way between them. */
 export function AboutMeeting() {
   const { t } = useI18n();
-  const { addDraftFiles, changeDraft, readDraftFile, removeDraftFile } = useChatActions();
+  const { addDraftFiles, changeDraft, getState, readDraftFile, removeDraftFile } = useChatActions();
   const { text = '', files = [] } = useChatStore(({ drafts }) => drafts.get(NEW_CHAT)) ?? {};
   const picker = useRef<HTMLInputElement>(null);
   const add = (added: File[]) => { if (added.length) addDraftFiles(NEW_CHAT, added); };
   const putIntoText = async ({ id }: DraftFile) => {
     const bytes = await readDraftFile(id);
     if (!bytes) return;
-    changeDraft(NEW_CHAT, { text: [text, await bytes.text()].filter(Boolean).join('\n') });
+    const words = await bytes.text();
+    const now = getState().drafts.get(NEW_CHAT);
+    if (!now?.files.some(file => file.id === id)) return;
+    changeDraft(NEW_CHAT, { text: [now.text, words].filter(Boolean).join('\n') });
     removeDraftFile(NEW_CHAT, id);
   };
   return (

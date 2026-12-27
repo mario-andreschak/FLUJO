@@ -1,3 +1,4 @@
+import sumBy from 'lodash/sumBy';
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { ChatSnapshot, MessagePage, SeenMessage } from '@/shared/types/chatPage';
 import { RequestError } from '@/frontend/utils/request';
@@ -12,10 +13,24 @@ import { PAGE_SIZE } from './pageSize';
 import { createNumberedCopy, type NumberedCopy } from './numberedCopy';
 import type { ReadingPlace } from './state';
 
-/** Chats that stay in memory, so that going back is instant: ten, and more where the browser says it has the room. */
-function chatsInMemory(): number {
-  const gigabytes = (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 0;
-  return Math.max(10, gigabytes * 5);
+const GIGABYTE = 1024 ** 3;
+
+/**
+ * How much the chats opened before may fill, so that going back is instant: a small part of the memory of this page.
+ * A browser that does not say how much that is has more of it the more processors the device has.
+ */
+function roomForChats(): number {
+  const { memory } = performance as Performance & { memory?: { jsHeapSizeLimit: number } };
+  return (memory?.jsHeapSizeLimit ?? (navigator.hardwareConcurrency || 1) * GIGABYTE / 4) / 32;
+}
+
+const sizes = new WeakMap<MessagePage, number>();
+function sizeOf(page: MessagePage): number {
+  const known = sizes.get(page);
+  if (known !== undefined) return known;
+  const size = JSON.stringify(page).length * 2;
+  sizes.set(page, size);
+  return size;
 }
 
 interface Options {
@@ -27,6 +42,8 @@ interface Options {
   onMoved: () => void;
   /** The stream has to follow another chat. Says whether it follows this one already. */
   onFollow: () => boolean;
+  /** Keeps the place where the person left a chat also for the next visit. */
+  onPlace: (chatId: string, place: ReadingPlace | undefined) => void;
   /** A message that would make this chat and that the server has not taken yet. */
   firstMessage: (chatId: string) => UnsentMessage | undefined;
   isMessageOnItsWay: (chatId: string) => boolean;
@@ -41,12 +58,14 @@ export type ChatListener = (word?: ChatWord) => void;
  * The opened chat, those shown beside it and the ones opened before. The words of the server are about the opened one.
  * Of another chat it says only that something happened in it, and whoever shows that chat reads it again.
  */
-export function createChats({ api, asking, core, list, matters, onMoved, onFollow, firstMessage, isMessageOnItsWay, deviceIsRead }: Options) {
+export function createChats({
+  api, asking, core, list, matters, onMoved, onFollow, onPlace, firstMessage, isMessageOnItsWay, deviceIsRead,
+}: Options) {
   const { server } = core;
   const copies = new Map<string, NumberedCopy<ChatWord>>();
   const places = new Map<string, ReadingPlace>();
   const lastSeen = new Map<string, SeenMessage>();
-  /** The person came to the opened chat together with their message: this is no later visit. */
+  /** What the person sees first of the opened chat is their own message at its end, so this is no later visit. */
   let cameWithMessage = false;
   const pageRequests = new Map<string, Promise<void>>();
   const listeners = new Map<string, Set<ChatListener>>();
@@ -55,8 +74,11 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     server.setContent(chatId, undefined);
   };
   const forgetOldest = () => {
-    for (const id of [...copies.keys()].slice(0, -chatsInMemory())) {
-      if (id !== core.openedChat() && !listeners.has(id)) forget(id);
+    let room = roomForChats();
+    for (const id of [...copies.keys()].reverse()) {
+      if (id === core.openedChat() || listeners.has(id)) continue;
+      room -= sumBy(server.content(id)?.pages, sizeOf);
+      if (room < 0) forget(id);
     }
   };
   const tell = (chatId: string, word?: ChatWord) => {
@@ -79,8 +101,15 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
 
   /** What the server says, unless this window knows of something newer. */
   const seenIn = (chatId: string, said = server.content(chatId)?.seen): SeenMessage | undefined => {
+    if (cameWithMessage && chatId === core.openedChat()) return undefined;
     const here = lastSeen.get(chatId);
     return here && here.at >= (said?.at ?? 0) ? here : said;
+  };
+
+  const setReadingPlace = (chatId: string, place: ReadingPlace | undefined) => {
+    if (place) places.set(chatId, place);
+    else places.delete(chatId);
+    onPlace(chatId, place);
   };
 
   /** The page with the place the person left, else the one where something new begins, else the newest one. */
@@ -89,6 +118,7 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     const content = server.content(chatId);
     const isOnScreen = content?.setup !== undefined && !content.catchingUp;
     const snapshot = await api.openChat(chatId, { around: place, limit: PAGE_SIZE });
+    if (place !== undefined && !places.has(chatId)) return readChat(chatId);
     const seen = seenIn(chatId, snapshot.seen);
     return place === undefined && !isOnScreen && seen && beginsAfter(snapshot, seen)
       ? api.openChat(chatId, { around: seen.messageId, limit: PAGE_SIZE })
@@ -296,7 +326,7 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     /** Everything up to this number of the chat was said. */
     caughtUp,
     /** The newest message of this chat that the person saw when they were here before. */
-    lastSeen: (chatId: string) => cameWithMessage && chatId === core.openedChat() ? undefined : seenIn(chatId),
+    lastSeen: (chatId: string) => seenIn(chatId),
     setLastSeen(chatId: string, messageId: string) {
       const { open, pages = [], outbox = [] } = core.state.getState().chats.get(chatId) ?? {};
       const at = [open, findMessage(pages, messageId)].find(message => message?.id === messageId)?.timestamp
@@ -305,9 +335,12 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     },
     readingPlace: (chatId: string) => places.get(chatId),
     /** Without a place the person reads at the end. */
-    setReadingPlace(chatId: string, place: ReadingPlace | undefined) {
-      if (place) places.set(chatId, place);
-      else places.delete(chatId);
+    setReadingPlace,
+    /** The person wrote something: they are at the end now, also when the chat is not there yet. */
+    readsAtEnd(chatId: string) {
+      if (server.content(chatId)?.setup) return;
+      if (places.has(chatId)) setReadingPlace(chatId, undefined);
+      if (chatId === core.openedChat()) cameWithMessage = true;
     },
     takePlaces(saved: readonly SavedPlace[]) {
       for (const { chat, messageId, offset } of saved) {

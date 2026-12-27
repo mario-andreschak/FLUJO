@@ -11,6 +11,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { z } from 'zod';
 import { createLogger } from '@/utils/logger';
+import { peekRuntime } from './lifecycleCoordinator';
 import { pinServer, unpinServer } from './mcpLeasePool';
 
 const log = createLogger('backend/services/mcp/serverBusy');
@@ -28,6 +29,12 @@ export function receiveServerBusy(serverName: string, params: unknown, isCurrent
   if (!isCurrent()) return;
   if ((params as { busy?: unknown } | undefined)?.busy === true) pinServer(serverName, BUSY_PIN);
   else unpinServer(serverName, BUSY_PIN);
+}
+
+/** A call runs, or work of the server's own. Who only listens or shows its views goes on with the next connection. */
+export function isAtWork(serverName: string): boolean {
+  const runtime = peekRuntime(serverName);
+  return runtime !== undefined && (runtime.leases > 0 || runtime.pins.has(BUSY_PIN));
 }
 
 /** The server's connection is gone, and with it any work of its own. */

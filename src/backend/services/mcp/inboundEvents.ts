@@ -21,7 +21,6 @@ const log = createLogger('backend/services/mcp/inboundEvents');
  * listen; with none listening a message is dropped and nothing runs.
  */
 export const CLAUDE_CHANNEL_METHOD = 'notifications/claude/channel';
-const MAX_EVENT_BYTES = 256 * 1024;
 const META_KEY = /^[A-Za-z0-9_]+$/;
 
 export interface McpInboundEvent {
@@ -66,7 +65,6 @@ export function parseClaudeChannelNotification(
       if (META_KEY.test(key) && typeof value === 'string') cleanMeta[key] = value;
     }
   }
-  if (Buffer.byteLength(JSON.stringify({ content, meta: cleanMeta })) > MAX_EVENT_BYTES) return null;
   const stableId = cleanMeta.event_id || cleanMeta.message_id;
   return {
     serverName,
@@ -132,7 +130,7 @@ export function receiveClaudeChannelNotification(
   }
   const event = parseClaudeChannelNotification(serverName, (notification as { params?: unknown } | undefined)?.params);
   if (!event) {
-    log.warn(`Dropped a malformed or oversized channel message from ${serverName}`);
+    log.warn(`Dropped a malformed channel message from ${serverName}`);
     return;
   }
   if (publishInboundEvent(event) === 0) {

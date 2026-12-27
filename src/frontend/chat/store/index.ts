@@ -17,7 +17,7 @@ import { createLanes } from './lanes';
 import { createChatList } from './list';
 import { createMatters } from './matters';
 import { createSending } from './sending';
-import { matterOfBox, type ProblemAbout, type ReadingPlace } from './state';
+import { matterOfBox, type ProblemAbout } from './state';
 import { createTalkActions } from './talkActions';
 import { createUndos } from './undo';
 import { createUploads } from './uploads';
@@ -70,6 +70,7 @@ export function createChatStore(
     api, asking, core, list, matters,
     onMoved: settle,
     onFollow: () => connection.follow(),
+    onPlace: (chatId, place) => void device.putPlace(chatId, place).catch(() => undefined),
     firstMessage: chatId => sending.firstMessage(chatId),
     isMessageOnItsWay: chatId => sending.isOnItsWay(chatId),
     deviceIsRead: () => deviceIsRead,
@@ -321,10 +322,7 @@ export function createChatStore(
     lastSeen: chats.lastSeen,
     setLastSeen: chats.setLastSeen,
     readingPlace: chats.readingPlace,
-    setReadingPlace(chatId: string, place: ReadingPlace | undefined) {
-      chats.setReadingPlace(chatId, place);
-      device.putPlace(chatId, place).catch(() => undefined);
-    },
+    setReadingPlace: chats.setReadingPlace,
     /** Remembers for this chat that parts of the talk are open, or closed, on this device also after a reload. */
     unfold(chatId: string, parts: string | readonly string[], open: boolean) {
       const { unfolded } = state.getState();

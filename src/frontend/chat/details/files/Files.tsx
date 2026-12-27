@@ -11,6 +11,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FileChange, FileChanges } from '@/shared/types/earlierFiles';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 import { withNames } from '../../store';
+import { useChatStore } from '../../store/react';
 import { EarlierWork, LongList, Quiet, Section, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
@@ -95,6 +96,8 @@ export default function Files({ chatId, talk }: PartProps) {
   const { t, formatNumber } = useI18n();
   const copy = useFiles(chatId);
   const changes = copy.value;
+  const answerer = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.kind);
+  const onlyForward = answerer === 'memory' || answerer === 'meeting';
   const hasChanges = Boolean(changes?.files.length);
   return (
     <>
@@ -116,7 +119,7 @@ export default function Files({ chatId, talk }: PartProps) {
           />
         </Section>
       )}
-      <GoBack chatId={chatId} talk={talk} />
+      {!onlyForward && <GoBack chatId={chatId} talk={talk} />}
     </>
   );
 }

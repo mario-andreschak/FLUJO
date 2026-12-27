@@ -40,6 +40,8 @@ function PartOfLink({ setFilter, showNeedsYou }: Pick<ListView, 'setFilter' | 's
     if (!part && !news) return;
     if (news) setFilter(news);
     else if (part === 'meetings') setFilter({ source: 'meeting' });
+    else if (part === 'answers') setFilter({ source: 'schedule' });
+    else if (part === 'working') setFilter({ state: 'working' });
     else if (part === 'connected') setFilter({ only: 'with-helpers' });
     else if (part) showNeedsYou(part);
     if (frame?.column === 'narrow') frame.setNarrow(false);

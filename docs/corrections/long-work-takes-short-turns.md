@@ -11,3 +11,5 @@ steps take: on a real clock, a busy computer looks like long work.
 Enforced by:
 - `__tests__/utils/shortTurn.test.ts`
 - `__tests__/mcp/appStatusesOnce.test.ts`
+- `__tests__/backend/services/goOnAfterRestartInShortTurns.test.ts`
+- `__tests__/fleet/fleetDescribe.test.ts`
