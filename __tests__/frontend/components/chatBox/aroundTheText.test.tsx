@@ -194,6 +194,22 @@ describe('who answers in a new chat', () => {
     expect(await answers('Claude')).toBeInTheDocument();
   });
 
+  it('somebody who may only look now asks for nothing they would be refused, also with choices from before', async () => {
+    const device = new StandInDevice();
+    const { store, unmount } = await openBox({ device });
+    act(() => store.changeDraft('new', { setup: { answerer: agent } }));
+    expect(await answers('Sales agent')).toBeInTheDocument();
+    unmount();
+    const before = knownWorkspaces.get();
+    act(() => knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may: ['read'] }]));
+    const asked: Parameters<typeof answerRequests>[0] = [];
+    answerRequests(asked);
+    await openBox({ device });
+    expect(await answers('Sales agent')).toBeInTheDocument();
+    expect(asked).toEqual([]);
+    act(() => knownWorkspaces.set(before));
+  });
+
   it.each([
     ['an AI', { kind: 'ai', id: 'removed', name: 'Old AI' } as const],
     ['an agent', { ...agent, id: 'removed' }],

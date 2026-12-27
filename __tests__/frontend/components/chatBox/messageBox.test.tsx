@@ -67,14 +67,6 @@ describe('sending', () => {
     await waitFor(() => expect(said(server)).toEqual(['Early']));
   });
 
-  it('only looks what a new chat begins with, so that it opens also for who may change nothing here', async () => {
-    const asked: Parameters<typeof answerRequests>[0] = [];
-    answerRequests(asked);
-    await openBox();
-    expect(await screen.findByRole('button', { name: 'Who answers: Claude' })).toBeInTheDocument();
-    expect(asked).toEqual([]);
-  });
-
   it('says that nobody is there who can answer, and keeps the words', async () => {
     answerRequests([], { '/v1/chat/new-chat': { answerer: { kind: 'ai', id: '', name: '' }, level: 'matters' } });
     const onNoAnswerer = jest.fn();
