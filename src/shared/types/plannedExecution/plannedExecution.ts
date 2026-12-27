@@ -1,3 +1,4 @@
+import get from 'lodash/get';
 import type { AppProblem } from '@/shared/types/execution/errors';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { WorkerRecoveryStatus } from './workerRecovery';
@@ -489,6 +490,18 @@ export function isPersonaControlledPlannedExecution(value: unknown): boolean {
     'personaArchived',
   ].some((field) => Object.prototype.hasOwnProperty.call(value, field));
 }
+
+/** Whether an agent with memory does this work or starts it. Such an agent lives in one workspace, so the work cannot be shared. */
+export const isBoundToAgentWithMemory = (work: unknown): boolean =>
+  isPersonaControlledPlannedExecution(work) || get(work, 'trigger.source.personaId') !== undefined;
+
+/** The agent with memory it waits for. */
+export const awaitedAgentWithMemory = ({ trigger }: Pick<PlannedExecution, 'trigger'>): string | undefined =>
+  trigger.type === 'flow-event' ? trigger.source.personaId : undefined;
+
+/** The agents with memory it cannot work without: the one that does the work and the one it waits for. */
+export const agentsWithMemoryOf = (execution: Pick<PlannedExecution, 'personaId' | 'trigger'>): string[] =>
+  [execution.personaId, awaitedAgentWithMemory(execution)].filter((id) => id !== undefined);
 
 /** Envelope persisted at db/planned_executions.json. */
 export interface PlannedExecutionsFile {

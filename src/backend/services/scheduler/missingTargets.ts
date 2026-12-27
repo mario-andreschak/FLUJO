@@ -4,14 +4,14 @@ import { mcpService } from '@/backend/services/mcp';
 import { goneThing } from '@/backend/services/missing/goneThings';
 import { modelService } from '@/backend/services/model';
 import type { GoneKind, GoneThing, MissingInChat } from '@/shared/types/gone';
-import { agentsInTrash } from './agentsInTrash';
-import { aisOfAutomation, isPersonaControlledPlannedExecution, type PlannedExecution } from '@/shared/types/plannedExecution';
+import { deletedAgentsWithMemory } from './agentsInTrash';
+import { agentsWithMemoryOf, aisOfAutomation, isPersonaControlledPlannedExecution, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
 
 /** Which automations name an agent, an app or an AI that is no longer here. Another AI answers meanwhile, if there is one. */
 export async function missingTargets(executions: readonly PlannedExecution[]): Promise<Map<string, MissingInChat>> {
   const [flows, configs, deletedAgents, models] = await Promise.all([
-    flowService.loadFlows(), mcpService.loadServerConfigs(), agentsInTrash(executions), modelService.loadModels(),
+    flowService.loadFlows(), mcpService.loadServerConfigs(), deletedAgentsWithMemory(executions), modelService.loadModels(),
   ]);
   const standIn = standInModel(models);
   const missing = new Map<string, MissingInChat>();
@@ -24,9 +24,14 @@ export async function missingTargets(executions: readonly PlannedExecution[]): P
   };
   for (const { id, flowId, trigger, ...execution } of executions) {
     const deletedAi = aisOfAutomation({ trigger, ...execution }).find(ai => !models.some(model => model.id === ai));
-    if (execution.personaId && deletedAgents.has(execution.personaId)) await isMissing(id, 'memory', execution.personaId);
-    else if (!isPersonaControlledPlannedExecution(execution) && !execution.modelId && !flows.some((flow) => flow.id === flowId)
-      && await agentIsGone(flowId)) await isMissing(id, 'agent', flowId);
+    const withMemory = agentsWithMemoryOf({ trigger, ...execution }).find(agent => deletedAgents.has(agent));
+    const ordinary = [
+      ...(isPersonaControlledPlannedExecution(execution) || execution.modelId ? [] : [flowId]),
+      ...(trigger.type === 'flow-event' && trigger.source.flowId ? [trigger.source.flowId] : []),
+    ].filter(agent => !flows.some(flow => flow.id === agent));
+    const [deletedAgent] = (await Promise.all(ordinary.map(async agent => (await agentIsGone(agent) ? [agent] : [])))).flat();
+    if (withMemory) await isMissing(id, 'memory', withMemory);
+    else if (deletedAgent !== undefined) await isMissing(id, 'agent', deletedAgent);
     else if ((trigger.type === 'mcp-poll' || trigger.type === 'mcp-event') && Array.isArray(configs)
       && !configs.some((config) => config.name === trigger.serverName)) await isMissing(id, 'app', trigger.serverName);
     else if (deletedAi) await isMissing(id, 'ai', deletedAi, standIn && { kind: 'ai', name: standIn.displayName || standIn.name });

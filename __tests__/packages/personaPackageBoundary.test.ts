@@ -57,8 +57,9 @@ describe('Persona package selection boundary', () => {
   });
 
   it.each([
-    ['anonymized', { personaArchived: true, personaRetired: true }],
-    ['retained tombstone', { personaId: 'persona_deleted', personaRetired: true }],
+    ['anonymized', { personaArchived: true, personaRetired: true, behaviorSlotKey: 'primary' }],
+    ['retained tombstone', { personaId: 'persona_deleted', personaRetired: true, behaviorSlotKey: 'primary' }],
+    ['waiting', { trigger: { type: 'flow-event', source: { personaId: 'persona_support' }, on: ['completed'] } }],
   ])('rejects a %s Persona plan instead of exporting its legacy Flow fallback', async (_label, markers) => {
     schedulerListMock.mockResolvedValue([{
       execution: {
@@ -66,7 +67,6 @@ describe('Persona package selection boundary', () => {
         name: 'Retired Persona plan',
         enabled: false,
         flowId: 'legacy-flow-must-not-run',
-        behaviorSlotKey: 'primary',
         prompt: 'private Persona prompt',
         trigger: { type: 'schedule', cron: '0 0 * * *' },
         createdAt: '2026-01-01T00:00:00.000Z',

@@ -77,6 +77,14 @@ describe('the list', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
+  it('says when the agent it waits for was deleted, and leads to another one', async () => {
+    renderPage([mail({ trigger: { type: 'flow-event', source: { personaId: 'jim' }, on: ['completed'] } }, { missing: { kind: 'memory', id: 'jim', name: 'Jim', trashId: 't1' } })], { address: '/automation/triggers?automation=mail' });
+    await waitFor(() => expect(within(rowOf('Morning mail')!).getByText('The agent it waits for was deleted')).toBeInTheDocument());
+    expect(await button('Bring it back')).toBeEnabled();
+    await press('Choose another agent');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
   it('says in one sentence and one button what the page is for, and still reaches the deleted ones', async () => {
     renderPage([]);
     expect(await screen.findByText(/lets an AI or an agent work by itself/)).toBeInTheDocument();
