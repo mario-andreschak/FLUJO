@@ -23,7 +23,7 @@ export default function MachineChangeMark({ kind, itemId }: { kind: MachineChang
       <QuietButton size="small" startIcon={<DevicesRounded />} aria-haspopup="dialog" onClick={() => setOpen(true)} sx={{ ml: -1, textAlign: 'left' }}>
         {line}
       </QuietButton>
-      {stale && <Typography variant="caption" color="warning.main" display="block">{t('machineChange.stale')}</Typography>}
+      {stale && <Typography variant="caption" color="warning.main" sx={{ display: 'block' }}>{t('machineChange.stale')}</Typography>}
       {open && <MachineChangeSheet change={change} onClose={() => setOpen(false)} />}
     </Box>
   );
