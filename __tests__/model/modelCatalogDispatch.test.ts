@@ -70,7 +70,7 @@ it('answers while the summary of the next fold is still being written, and its m
 
 it('admits a model with its guidance level and, for a fallback policy, its members (#1701)', async () => {
   const opus = { id: 'guidance-opus', name: 'claude-opus-5-5', provider: 'anthropic' as const, adapter: 'anthropic' as const, ApiKey: 'encrypted:fixture' };
-  const local = { id: 'guidance-local', name: 'qwen3:30b', provider: 'ollama' as const, ApiKey: '' };
+  const local = { id: 'guidance-local', name: 'qwen3:30b', provider: 'ollama' as const, ApiKey: 'encrypted:local' };
   const policy = { id: 'guidance-policy', name: 'policy/guided', ApiKey: '', fallbackPolicy: { modelIds: [opus.id, local.id] } };
   await withModelCatalogEdit(() => saveItem(StorageKey.MODELS, [opus, local, policy]));
 
