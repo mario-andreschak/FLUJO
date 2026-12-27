@@ -44,9 +44,9 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
   }, [params, changeDraft, getState, named]);
 
   /** Shows a chat, at a message when there is one, or without one the page for a new chat. */
-  const open = useCallback((chatId?: string, messageId?: string) => {
-    setPlace({ chatId, messageId });
-    writeAddress('pushState', chatAddress(chatId, { message: messageId }));
+  const open = useCallback((chatId?: string, messageId?: string, details?: string) => {
+    setPlace({ chatId, messageId, details });
+    writeAddress('pushState', chatAddress(chatId, { message: messageId, details }));
   }, [setPlace]);
   /** The first message made this chat out of the page the person is on, so there is no way back to it. */
   const { chatId, details } = place;

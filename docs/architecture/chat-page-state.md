@@ -342,9 +342,11 @@ in it, its app views and a goal somebody has begun to write. The page gives it
 the talk of another chat, the steps of the work and the way back to an earlier
 message (`ChatWithDetails`), because the parts of the page do not know each
 other. Other parts lead into it with `useDetails().open({ part, section })`, and
-to the view of an app with `openApp`. An app has one view, which gets each newer
-result. The way to the opened chat itself closes the panel: two talks of one
-chat would share its pages, and each would let go of what the other one shows.
+to the view of an app with `openApp`. A helper action that needs another chat and
+a part of Details changes both in one address, so the requested part also opens
+on a phone. An app has one view, which gets each newer result. The way to the
+opened chat itself closes the panel: two talks of one chat would share its pages,
+and each would let go of what the other one shows.
 
 ## Drafts
 

@@ -99,7 +99,7 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
       ...(startsAt ? { isOpen: true, part: startsAt } : {}),
     };
     return {
-      device: { ...device, isOpen: device.isOpen && !isClosedAtFirst() },
+      device: { ...device, isOpen: startsAt !== undefined || device.isOpen && !isClosedAtFirst() },
       saved: readWindow()[chatId] ?? nothingOpened,
     };
   }, [chatId, startsAt]);

@@ -17,7 +17,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
   ref?: Ref<ChatTalkHandle>;
   chatId: string;
   isInPanel?: boolean;
-  onOpen: (chatId: string, messageId?: string) => void;
+  onOpen: (chatId: string, messageId?: string, details?: DetailsPart) => void;
   onFollowUp: (chatId: string) => Promise<void>;
   onMoved?: (chatId?: string) => void;
   onWriteOn?: () => void;
@@ -32,8 +32,8 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
       else open({ part, item });
     };
     const showPart = (place: { part: DetailsPart; section?: 'people' }) => {
-      open(place);
-      if (isInPanel) onOpen(chatId);
+      if (isInPanel) onOpen(chatId, undefined, place.part);
+      else open(place);
     };
     const { workflows, teams } = getState().work.get(chatId) ?? {};
     switch (target.kind) {

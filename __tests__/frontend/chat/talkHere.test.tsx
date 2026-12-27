@@ -1,5 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
-import { act, render } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { ChatPage } from '@/frontend/chat/ChatPage';
 import { TalkHere } from '@/frontend/chat/TalkHere';
 import { DetailsProvider, useDetails, type DetailsControls } from '@/frontend/chat/details/place';
 import { createChatStore } from '@/frontend/chat/store';
@@ -9,6 +10,14 @@ import type { TalkTarget } from '@/frontend/chat/talk/types';
 import { settle } from './chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from './standInServer';
 import { letTheBrowserMeasure } from '../../helpers/browserParts';
+import { stubMatchMedia } from '../../helpers/scrollStub';
+
+jest.mock('next/navigation', () => jest.requireActual('../components/chatList/navigation'));
+jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/lazy', () => ({
+  ...jest.requireActual('@/frontend/lazy'),
+  lazyOptional: () => Object.assign(() => null, { bring: async () => true }),
+}));
 
 let mockShow: ((target: TalkTarget) => Promise<void>) | undefined;
 jest.mock('@/frontend/chat/talk/lazily', () => ({
@@ -58,6 +67,56 @@ it.each([
     await settle();
   });
 
-  expect(onOpen).toHaveBeenCalledWith('helper');
-  expect(details?.part).toBe(part);
+  expect(onOpen).toHaveBeenCalledWith('helper', undefined, part);
+  expect(details?.part).toBe('progress');
+});
+
+it('opens the helper and its requested Details part together on a phone', async () => {
+  const restoreMedia = stubMatchMedia(query => query.includes('max-width'));
+  const OriginalEventSource = globalThis.EventSource;
+  globalThis.EventSource = class {
+    onerror = null;
+    addEventListener() {}
+    close() {}
+  } as unknown as typeof EventSource;
+  let unmount: () => void = () => undefined;
+  window.history.replaceState(null, '', '/chat?conversation=parent');
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  try {
+    const server = new StandInServer();
+    server.addChat({ id: 'parent' });
+    server.addChat({ id: 'helper', parentConversationId: 'parent' });
+    const store = createChatStore(new StandInNetwork(server).api(), new StandInDevice().storage());
+    ({ unmount } = render(
+      <I18nProvider>
+        <ChatStoreProvider create={() => store}>
+          <ChatPage />
+        </ChatStoreProvider>
+      </I18nProvider>,
+    ));
+    await act(async () => { await settle(); });
+    const parentShow = mockShow!;
+
+    await act(async () => {
+      await parentShow({ kind: 'chat', id: 'helper', title: 'Helper' });
+      await settle();
+    });
+    await waitFor(() => expect(mockShow).not.toBe(parentShow));
+
+    await act(async () => {
+      await mockShow!({ kind: 'files' });
+      await settle();
+    });
+
+    await waitFor(() => expect(new URLSearchParams(window.location.search)).toEqual(
+      new URLSearchParams({ conversation: 'helper', details: 'files' }),
+    ));
+    expect(screen.getByRole<HTMLElement>('complementary', { name: 'Details' }).hidden).toBe(false);
+  } finally {
+    unmount();
+    restoreMedia();
+    if (OriginalEventSource) globalThis.EventSource = OriginalEventSource;
+    else Reflect.deleteProperty(globalThis, 'EventSource');
+  }
 });
