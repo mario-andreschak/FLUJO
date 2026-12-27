@@ -1,7 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen } from '@testing-library/react';
 import { goOnWriting, MESSAGE_FIELD } from '@/frontend/utils/messageField';
-import { messageWith, openTalk, wait, withMatter } from './openTalk';
+import { actionsOf, messageWith, openTalk, wait, withMatter } from './openTalk';
 import { answers, asks } from './talkFixtures';
 
 const TABBABLE = 'a[href], button, input, textarea, [tabindex="0"]';
@@ -59,6 +59,20 @@ it('goes from message to message with the arrow keys, and through what is in one
   press('ArrowLeft');
   press('ArrowLeft');
   expect(document.activeElement).toBe(messageWith('58'));
+});
+
+it('goes through the editor before it leaves the talk', async () => {
+  const { field } = await openBetween([asks('mine', 'Original'), answers('answer', 'Answer')]);
+  fireEvent.click((await actionsOf('mine')).getByRole('button', { name: 'Edit' }));
+  await wait();
+  expect(document.activeElement).toBe(screen.getByLabelText('Change your message'));
+
+  press('Tab');
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Send' }));
+  press('Tab');
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+  press('Tab');
+  expect(document.activeElement).toBe(field);
 });
 
 it('leaves the arrow keys to the browser while there is more of a message to read', async () => {

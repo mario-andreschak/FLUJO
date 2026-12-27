@@ -49,7 +49,7 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
     event.preventDefault();
   };
   return (
-    <div ref={bringIntoView} className={styles.editor}>
+    <div ref={bringIntoView} className={styles.editor} data-card tabIndex={-1}>
       <Field
         autoFocus
         multiline
