@@ -348,9 +348,10 @@ chat would share its pages, and each would let go of what the other one shows.
 ## Drafts
 
 Every change of a box is written to IndexedDB at once, one write at a time, and
-compared by time inside the transaction, so of two windows the newest wins. Sending
-clears the sent revision and older writes that were still on their way, but preserves
-a newer revision, so words another window wrote stay in the box. The bytes of a file are stored once and stay until no draft and no message on its
+has its own revision identity as well as its time. Of two windows the newest wins,
+but sending clears only the exact revision it sent, so words another window wrote
+stay in the box even when both changes have the same millisecond time. The bytes of
+a file are stored once and stay until no draft and no message on its
 way has the file. Drafts, unsent messages, reading places and what somebody
 opened in a talk belong to one workspace and, with sign-in for several people, to one person. A slow device
 does not hold up the page: after a second the chat opens at its end.

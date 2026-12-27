@@ -14,7 +14,7 @@ const file = (id: string) => ({ id, name: `${id}.txt`, size: 5, type: 'text/plai
 const message = (more: Partial<UnsentMessage> = {}): UnsentMessage => ({
   clientId: 'message-1', chat: 'a', text: 'Hello', when: 'now', createdAt: 10, ...more,
 });
-const revision = (updatedAt: number, chat = 'a') => ({ chat, updatedAt });
+const revision = (updatedAt: number, chat = 'a') => ({ chat, updatedAt, revision: undefined as string | undefined });
 
 describe('several people at one browser', () => {
   const { fetch } = globalThis;
@@ -197,13 +197,17 @@ describe('what this device keeps', () => {
     expect((await device.readAll()).drafts).toEqual([draft(6, 'New words')]);
   });
 
-  it('keeps words another window typed after the sent draft', async () => {
-    const device = createDeviceStorage(newName());
-    await device.putDraft(draft(5, 'Words from the other window'), nothing);
+  it('keeps words another window typed at the same millisecond as the sent draft', async () => {
+    const name = newName();
+    const [sending, typing] = [createDeviceStorage(name), createDeviceStorage(name)];
+    const sent = draft(5, 'Sent', { revision: 'sent-revision' });
+    const other = draft(5, 'Words from the other window', { revision: 'other-revision' });
+    await sending.putDraft(sent, nothing);
+    await typing.putDraft(other, nothing);
 
-    await device.putUnsent(message({ createdAt: 6 }), revision(4));
+    await sending.putUnsent(message({ createdAt: 6 }), { ...revision(5), revision: 'sent-revision' });
 
-    expect((await device.readAll()).drafts).toEqual([draft(5, 'Words from the other window')]);
+    expect((await typing.readAll()).drafts).toEqual([other]);
   });
 
   it('has the bytes of a file only as long as a draft has the file', async () => {

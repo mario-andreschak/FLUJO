@@ -5,6 +5,7 @@ import { workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
 import type { ConversationListItem, SendMessage } from '@/shared/types/chatPage';
 import {
   boxIn,
+  isDraftRevisionIncluded,
   isEmptyDraft,
   NEW_CHAT,
   type ChatDraft,
@@ -52,7 +53,7 @@ export interface LeftDrafts {
 
 /** What another window of this device changed. A draft without text and files is one that is gone. */
 export type DeviceNews = { draft: ChatDraft } | { sent: string };
-export type DraftRevision = Pick<ChatDraft, 'chat' | 'updatedAt'>;
+export type DraftRevision = Pick<ChatDraft, 'chat' | 'updatedAt' | 'revision'>;
 
 /** What must survive a reload but is not on the server: drafts, messages on their way, reading places, what is open. */
 export interface DeviceStorage {
@@ -108,8 +109,8 @@ async function dropDraft(transaction: IDBTransaction, chat: string, upTo: number
 async function dropSentDraft(transaction: IDBTransaction, sent: DraftRevision): Promise<ChatDraft | undefined> {
   const drafts = transaction.objectStore('drafts');
   const saved = await resultOf<ChatDraft | undefined>(drafts.get(sent.chat));
-  if (!saved || saved.updatedAt > sent.updatedAt) return saved;
-  drafts.put({ chat: sent.chat, text: '', files: [], updatedAt: sent.updatedAt });
+  if (!saved || !isDraftRevisionIncluded(saved, sent)) return saved;
+  drafts.put({ chat: sent.chat, text: '', files: [], updatedAt: sent.updatedAt, revision: sent.revision });
   await dropFiles(transaction, saved.files);
   return undefined;
 }
@@ -121,6 +122,7 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
   let name = typeof named === 'string' ? named : undefined;
   let opening: Promise<IDBDatabase> | undefined;
   const listeners = new Set<BroadcastChannel>();
+  const sentRevisions = new Map<string, DraftRevision>();
 
   const close = () => { opening = undefined; };
 
@@ -203,8 +205,10 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
         const drafts = transaction.objectStore('drafts');
         const bytes = transaction.objectStore('files');
         const saved = await resultOf<ChatDraft | undefined>(drafts.get(draft.chat));
+        const sent = sentRevisions.get(draft.chat);
+        if (sent && isDraftRevisionIncluded(draft, sent)) return false;
         if (saved && (saved.updatedAt > draft.updatedAt
-          || (saved.updatedAt === draft.updatedAt && isEmptyDraft(saved)))) return false;
+          || (isEmptyDraft(saved) && isDraftRevisionIncluded(draft, saved)))) return false;
         const known = new Set(saved?.files.map(file => file.id));
         for (const file of draft.files) {
           const blob = files.get(file.id);
@@ -230,8 +234,9 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
         }
         return draftOf === undefined ? undefined : dropSentDraft(transaction, draftOf);
       });
+      if (draftOf !== undefined) sentRevisions.set(draftOf.chat, draftOf);
       if (draftOf !== undefined) tell({
-        draft: preserved ?? { chat: draftOf.chat, text: '', files: [], updatedAt: draftOf.updatedAt },
+        draft: preserved ?? { chat: draftOf.chat, text: '', files: [], updatedAt: draftOf.updatedAt, revision: draftOf.revision },
       });
       return preserved;
     },

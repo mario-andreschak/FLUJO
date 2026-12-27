@@ -12,7 +12,7 @@ import type { DeviceNews, DeviceStorage, LeftDrafts, SavedList, SavedOpened, Sav
 import { beginningAgain, isBeginningAgain } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
-import { isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/store/state';
+import { isDraftRevisionIncluded, isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/store/state';
 import {
   type AnsweredBy,
   chatGroupOf,
@@ -1275,7 +1275,7 @@ export class StandInNetwork {
 /** The storage of one device, shared by its windows. */
 export class StandInDevice {
   readonly drafts = new Map<string, ChatDraft>();
-  private readonly clearedDrafts = new Map<string, number>();
+  private readonly clearedDrafts = new Map<string, Pick<ChatDraft, 'updatedAt' | 'revision'>>();
   readonly files = new Map<string, Blob>();
   readonly unsent = new Map<string, UnsentMessage>();
   readonly places = new Map<string, SavedPlace>();
@@ -1293,6 +1293,7 @@ export class StandInDevice {
   storage(): DeviceStorage {
     const page = Symbol('page');
     const listeners = new Set<(news: DeviceNews) => void>();
+    const sentRevisions = new Map<string, Pick<ChatDraft, 'updatedAt' | 'revision'>>();
     const later = async <Value>(work: () => Value): Promise<Value> => {
       await this.busy;
       if (this.broken) throw new Error('The disk is full.');
@@ -1309,7 +1310,7 @@ export class StandInDevice {
     const dropDraft = (chat: string, upTo = Infinity) => {
       const saved = this.drafts.get(chat);
       if (saved && saved.updatedAt <= upTo) this.drafts.delete(chat);
-      if ((this.clearedDrafts.get(chat) ?? Infinity) <= upTo) this.clearedDrafts.delete(chat);
+      if ((this.clearedDrafts.get(chat)?.updatedAt ?? Infinity) <= upTo) this.clearedDrafts.delete(chat);
       if (!saved || saved.updatedAt > upTo) return;
       dropFiles(saved.files);
     };
@@ -1327,8 +1328,10 @@ export class StandInDevice {
       })),
       putDraft: (draft, files) => later(() => {
         const saved = this.drafts.get(draft.chat);
+        const cleared = this.clearedDrafts.get(draft.chat);
         if ((saved?.updatedAt ?? 0) > draft.updatedAt
-          || (this.clearedDrafts.get(draft.chat) ?? 0) >= draft.updatedAt) return;
+          || cleared && isDraftRevisionIncluded(draft, cleared)
+          || sentRevisions.has(draft.chat) && isDraftRevisionIncluded(draft, sentRevisions.get(draft.chat)!)) return;
         for (const { id } of draft.files) {
           if (this.files.has(id) || !files.has(id)) continue;
           this.files.set(id, files.get(id)!);
@@ -1336,7 +1339,7 @@ export class StandInDevice {
         }
         if (isEmptyDraft(draft)) {
           this.drafts.delete(draft.chat);
-          this.clearedDrafts.set(draft.chat, draft.updatedAt);
+          this.clearedDrafts.set(draft.chat, draft);
         } else {
           this.drafts.set(draft.chat, copy(draft));
           this.clearedDrafts.delete(draft.chat);
@@ -1358,14 +1361,15 @@ export class StandInDevice {
         }
         if (draftOf === undefined) return undefined;
         const saved = this.drafts.get(draftOf.chat);
-        if (saved && saved.updatedAt > draftOf.updatedAt) {
+        if (saved && !isDraftRevisionIncluded(saved, draftOf)) {
           tell({ draft: saved });
           return saved;
         }
         this.drafts.delete(draftOf.chat);
-        this.clearedDrafts.set(draftOf.chat, draftOf.updatedAt);
+        this.clearedDrafts.set(draftOf.chat, draftOf);
+        sentRevisions.set(draftOf.chat, draftOf);
         dropFiles(saved?.files);
-        tell({ draft: { chat: draftOf.chat, text: '', files: [], updatedAt: draftOf.updatedAt } });
+        tell({ draft: { chat: draftOf.chat, text: '', files: [], updatedAt: draftOf.updatedAt, revision: draftOf.revision } });
         return undefined;
       }),
       dropUnsent: clientId => later(() => {

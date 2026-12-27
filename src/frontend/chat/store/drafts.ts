@@ -6,7 +6,7 @@ import { detailOf, type Asking } from './asking';
 import type { Core } from './core';
 import type { DeviceStorage, LeftDrafts } from './deviceStorage';
 import { withNames, withWords } from './mentions';
-import { isEmptyDraft, type ChatDraft, type DraftFile, type WrittenBefore } from './state';
+import { isDraftRevisionIncluded, isEmptyDraft, type ChatDraft, type DraftFile, type WrittenBefore } from './state';
 import type { Uploads } from './uploads';
 
 export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'mentions' | 'files' | 'skills' | 'setup' | 'typed'>>;
@@ -26,6 +26,7 @@ interface Options {
 /** What stands in the message boxes. Every change goes to this device at once, one write at a time. */
 export function createDrafts({ core, device, asking, uploads }: Options) {
   const drafts = new Map<string, ChatDraft>();
+  const writer = uuid();
   const writing = new Set<string>();
   const unsaved = new Set<string>();
   const beingWritten = new Set<ChatDraft>();
@@ -79,7 +80,7 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
   const later = (chat: string) => Math.max(Date.now(), (drafts.get(chat)?.updatedAt ?? 0) + 1);
 
   const change = (chat: string, next: Partial<ChatDraft>) => {
-    keep({ chat, text: '', files: [], ...drafts.get(chat), ...next, updatedAt: later(chat) });
+    keep({ chat, text: '', files: [], ...drafts.get(chat), ...next, updatedAt: later(chat), revision: writer });
     void save(chat);
   };
 
@@ -179,10 +180,10 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     empty(chat: string) {
       const draft = drafts.get(chat);
       const createdAt = later(chat);
-      const revision = draft ? { chat, updatedAt: draft.updatedAt } : undefined;
+      const revision = draft ? { chat, updatedAt: draft.updatedAt, revision: draft.revision } : undefined;
       const commands = draft?.commands;
       unsaved.delete(chat);
-      keep({ chat, text: '', files: [], commands, updatedAt: revision?.updatedAt ?? createdAt });
+      keep({ chat, text: '', files: [], commands, updatedAt: revision?.updatedAt ?? createdAt, revision: revision?.revision ?? writer });
       if (hasLeft) leaveUnwritten();
       if (commands?.length) change(chat, {});
       return { createdAt, revision };
@@ -200,7 +201,8 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       const newest = new Map(saved.map(draft => [draft.chat, draft]));
       for (const draft of heardBeforeReading.splice(0)) {
         const current = newest.get(draft.chat);
-        if (isNewerThan(draft, current) || (isEmptyDraft(draft) && draft.updatedAt === current?.updatedAt)) newest.set(draft.chat, draft);
+        if (isNewerThan(draft, current) && !isEmptyDraft(draft)
+          || current !== undefined && isEmptyDraft(draft) && isDraftRevisionIncluded(current, draft)) newest.set(draft.chat, draft);
       }
       for (const draft of newest.values()) {
         const { chat } = draft;
@@ -218,7 +220,8 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       if (!savedOnesAreRead) heardBeforeReading.push(draft);
       else {
         const current = drafts.get(draft.chat);
-        if (isNewerThan(draft, current) || (isEmptyDraft(draft) && draft.updatedAt === current?.updatedAt)) keep(draft);
+        if (isNewerThan(draft, current) && !isEmptyDraft(draft)
+          || current !== undefined && isEmptyDraft(draft) && isDraftRevisionIncluded(current, draft)) keep(draft);
       }
     },
     /**
