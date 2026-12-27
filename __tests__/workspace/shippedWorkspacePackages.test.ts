@@ -130,6 +130,10 @@ describe('workspace copies of shipped application packages', () => {
       await fs.writeFile(path.join(fixture, 'stampedInspection.mjs'), ts.transpileModule(stampSource, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
       }).outputText);
+      const youngSource = await fs.readFile(path.join(process.cwd(), 'src/utils/youngFile.ts'), 'utf8');
+      await fs.writeFile(path.join(fixture, 'youngFile.mjs'), ts.transpileModule(youngSource, {
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+      }).outputText);
       const diagnosticSource = await fs.readFile(path.join(process.cwd(), 'src/backend/services/security/bundledConsentDiagnostic.ts'), 'utf8');
       await fs.writeFile(path.join(fixture, 'bundledConsentDiagnostic.mjs'), ts.transpileModule(diagnosticSource, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -165,6 +169,7 @@ describe('workspace copies of shipped application packages', () => {
             '@/utils/logger': path.join(fixture, 'logger.mjs'),
             '@/utils/oneAfterTheOther': path.join(fixture, 'oneAfterTheOther.mjs'),
             '@/utils/realpath': path.join(fixture, 'realpath.mjs'),
+            '@/utils/youngFile': path.join(fixture, 'youngFile.mjs'),
             '../../../utils/realpath': path.join(fixture, 'realpath.mjs'),
             '@/utils/transientFileRetry': path.join(fixture, 'transientFileRetry.mjs') } },
         module: { rules: [{ test: /\\.mjs$/, type: 'javascript/auto', parser: { createRequire: true }, resolve: { fullySpecified: false } }] },

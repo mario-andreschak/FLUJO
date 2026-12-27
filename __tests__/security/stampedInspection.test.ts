@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { stampedInspections, type InspectionRecorder } from '@/backend/services/security/stampedInspection';
+import { untilTimesTell } from '../helpers/untilTimesTell';
 
 let root: string;
 let file: string;
@@ -30,10 +31,11 @@ async function hashFile(recorder: InspectionRecorder, gate?: Promise<void>): Pro
   return `${digest}:${answer ?? 'none'}`;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-stamped-inspection-')));
   file = path.join(root, 'inspected.txt');
   fs.writeFileSync(file, 'first revision');
+  await untilTimesTell(root);
   store = stampedInspections<string>(`test-${path.basename(root)}`);
   runs = 0;
 });
@@ -56,6 +58,40 @@ test('a changed file forces a new inspection and a new result', async () => {
   const second = await store.inspect('key', recorder => hashFile(recorder));
   expect(runs).toBe(2);
   expect(second).not.toBe(first);
+});
+
+/** Every file as it was at `moment`: a change within one step of the file times shows in nothing but the content. */
+function withFrozenTimes(moment: fs.BigIntStats): void {
+  const { ctimeNs, mtimeNs } = moment;
+  const frozen = (stat: fs.BigIntStats) => Object.assign(stat, { ctimeNs, mtimeNs });
+  const { lstat, open } = fs.promises;
+  jest.spyOn(fs.promises, 'lstat').mockImplementation((async (name: fs.PathLike) => frozen(await lstat(name, { bigint: true }))) as unknown as typeof lstat);
+  jest.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+    const handle = await open(...args);
+    const stat = handle.stat.bind(handle);
+    return Object.assign(handle, { stat: async () => frozen(await stat({ bigint: true })) });
+  });
+}
+
+test.each([
+  ['shortly before', async () => {}],
+  ['during a long inspection', async () => {
+    fs.writeFileSync(file, 'while it is read');
+    await untilTimesTell(root);
+  }],
+])('a file that changed %s is inspected again, because its times may not tell about the next change', async (_when, whileInspecting) => {
+  const inspect = async (recorder: InspectionRecorder) => {
+    if (runs === 0) {
+      await whileInspecting();
+      fs.writeFileSync(file, 'other revision');
+      withFrozenTimes(fs.lstatSync(file, { bigint: true }));
+    }
+    return hashFile(recorder);
+  };
+  const first = await store.inspect('key', inspect);
+  fs.writeFileSync(file, 'third revision');
+  expect(await store.inspect('key', inspect)).not.toBe(first);
+  expect(runs).toBe(2);
 });
 
 test('a file replaced by one of the same size and time is still a new identity', async () => {

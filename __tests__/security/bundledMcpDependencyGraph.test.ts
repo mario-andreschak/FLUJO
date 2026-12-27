@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { inspectBundledMcpDependencyGraph } from '@/backend/services/security/bundledMcpDependencyGraph';
+import { untilTimesTell } from '../helpers/untilTimesTell';
 
 let root: string;
 let directory: string;
@@ -149,6 +150,7 @@ function countOpens(): () => number {
 }
 
 test('an unchanged graph is not walked again', async () => {
+  await untilTimesTell(root);
   const first = await inspectBundledMcpDependencyGraph(root, [directory]);
   const opens = countOpens();
   const second = await inspectBundledMcpDependencyGraph(root, [directory]);
@@ -185,6 +187,7 @@ test('a dependency that appears where Node looks first forces a new walk and a n
 });
 
 test('parallel checks of the same graph share one walk', async () => {
+  await untilTimesTell(root);
   const parallel = countOpens();
   const results = await Promise.all([0, 1, 2].map(() => inspectBundledMcpDependencyGraph(root, [directory])));
   const shared = parallel();
