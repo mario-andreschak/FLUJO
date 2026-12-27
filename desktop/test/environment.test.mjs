@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -83,7 +83,8 @@ test('uses the data of the FLUJO that install.sh installed, unless ~/.flujo alre
   await put('{}', ...db, 'mcp_servers.json');
   await put('what Finder notes', ...db, 'conversations', '.DS_Store');
   await put('what Finder notes', '.flujo', 'workspaces', '.DS_Store');
-  await mkdir(path.join(HOME, ...db, 'flows'));
+  const [, supplied] = /DEFAULT_FLUJO_AGENT_ID = '([^']+)'/.exec(await readFile(new URL('../../src/shared/flujoAgent.ts', import.meta.url), 'utf8'));
+  await put('{}', ...db, 'flows', `${supplied}.json`);
   for (const platform of ['linux', 'darwin']) assert.deepEqual(await look(platform), found);
 
   for (const [text, ...place] of [

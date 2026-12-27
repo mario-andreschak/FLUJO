@@ -54,7 +54,7 @@ The app works with the same data as your other FLUJO installs. If you used `fluj
 Linux/macOS script before, it opens the chats, agents and keys from that folder. Otherwise they are in `~/.flujo`, as with
 `npx flujo-ai`.
 
-On Linux and macOS, `~/.flujo` comes first when it already has a chat, an agent or an AI of yours, or when you chose
+On Linux and macOS, `~/.flujo` comes first when it already has a chat, an AI or an agent of yours, or when you chose
 another folder there. You can choose another place under **Settings**, "Folder for your data". If the app cannot tell where
 FLUJO was installed, it asks you for the folder.
 

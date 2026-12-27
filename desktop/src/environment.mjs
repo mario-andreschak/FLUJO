@@ -62,6 +62,9 @@ function setupPlaces({ LOCALAPPDATA: local, HOME: home }, platform) {
   return home && { note: path.join(home, '.local', 'share', 'flujo-cli', 'install-manifest.json'), offered: path.join(home, 'FLUJO') };
 }
 
+/** The agent FLUJO brings along, see DEFAULT_FLUJO_AGENT_ID in src/shared/flujoAgent.ts. */
+const SUPPLIED_AGENT = 'default-agent-flujo.json';
+
 /**
  * Whether FLUJO in this folder already has something of the person: a chat, an agent, an AI, or another place they chose for
  * their data. Only opening FLUJO leaves nothing of it. What cannot be looked at counts as theirs.
@@ -76,7 +79,7 @@ async function holdsSomething(folder) {
     for (const workspace of await names('workspaces')) {
       const db = ['workspaces', workspace, 'db'];
       const [chats, agents, ais] = await Promise.all([names(...db, 'conversations'), names(...db, 'flows'), text(...db, 'models.json')]);
-      if (chats.length || agents.length || ais.includes('{')) return true;
+      if (chats.length || agents.some((agent) => agent !== SUPPLIED_AGENT) || ais.includes('{')) return true;
     }
     return false;
   } catch { return true; }
