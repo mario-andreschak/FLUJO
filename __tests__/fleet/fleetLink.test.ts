@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type { FleetLinkRecord } from '@/shared/types/fleet';
 import { setAdvertisedAddresses, setAdvertisedPower } from '@/backend/services/fleet/advertised';
 import { FleetError } from '@/backend/services/fleet/errors';
-import { fleetFetch, fleetJson, fleetReachability, setFleetTransportForTests } from '@/backend/services/fleet/client';
+import { fleetFetch, fleetJson, fleetReachability, noteLinkProblem, noteLinkSeen, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { getThisMachine, thisMachineId } from '@/backend/services/fleet/identity';
 import { answeringCall, hasOpenInbox } from '@/backend/services/fleet/inbox';
@@ -376,6 +376,15 @@ describe('a call its caller cancels', () => {
       setFleetTransportForTests(route);
     }
   });
+});
+
+it('keeps a machine that is called directly as such when it also opens a line here', async () => {
+  await a.run(() => fleetJson(ids.b, '/v1/models'));
+  const link = (await a.run(() => getLink(ids.b)))!;
+  const routeAfterItsLine = () => a.run(() => { noteLinkSeen(link, 'reverse'); return fleetReachability(link).route; });
+  expect(routeAfterItsLine()).toBe('direct');
+  a.run(() => noteLinkProblem(link, { code: 'PEER_UNREACHABLE', message: 'No answer.' }));
+  expect(routeAfterItsLine()).toBe('reverse');
 });
 
 describe('reverse inbox', () => {
