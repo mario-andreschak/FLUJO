@@ -46,6 +46,7 @@ import { lineBrokeMessage, MAX_TIMEOUT_MS, serverGoneMessage, toolTimeoutMessage
 import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { stoppedCallText, withOutput } from '@/shared/utils/stoppedCall';
+import { signInRefusal, wantsSignIn } from './missingSignIn';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { keepFilesOfCall, type KeptCall } from '@/backend/services/earlierFiles/filesOfCall';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -205,6 +206,7 @@ export async function callTool(
     if (source === "app" || source === "model") {
       const listed = await listServerTools(client, serverName, "all");
       if (listed.error) {
+        if (wantsSignIn(client, new Error(listed.error))) return signInRefusal(serverName, toolName);
         return {
           success: false,
           error: `Could not verify MCP App access to tool '${toolName}' on '${serverName}': ${listed.error}`,
@@ -476,6 +478,7 @@ export async function callTool(
       log.warn(`Stopped waiting for tool ${toolName}: ${serverName} gave no sign of life`);
       return { success: false, error: serverGoneMessage(serverName), errorType: 'server-gone', toolName, statusCode: 504 };
     }
+    if (wantsSignIn(client, error)) return signInRefusal(serverName, toolName);
     if (brokeDuringRequest(error)) return { success: false, error: lineBrokeMessage(serverName), errorType: 'server-gone', toolName, statusCode: 504 };
 
     // SDK request timer fired (-32001). The SDK has already sent a
