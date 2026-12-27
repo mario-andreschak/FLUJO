@@ -27,6 +27,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
   const [detail, setDetail] = useState<MachineChangeDetail | null>(null);
   const [problem, setProblem] = useState<{ during: 'read' | 'undo' | 'keep'; problem: FleetProblem } | null>(null);
   const [filesLeft, setFilesLeft] = useState<readonly string[]>([]);
+  const [changedAgain, setChangedAgain] = useState(false);
   const [busy, setBusy] = useState<'undo' | 'keep' | null>(null);
   const [round, setRound] = useState(0);
   const latestAt = change.by.at(-1)?.at;
@@ -46,12 +47,20 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
   }, [change.id, latestAt, round, translate]);
 
   const settle = async (action: 'undo' | 'keep') => {
+    if (!detail) return;
     setBusy(action);
     setProblem(null);
-    const result = await fleetRequest<MachineChangeActionAnswer>(FLEET_API.change(change.id), { method: 'POST', body: { action } }, t);
+    setChangedAgain(false);
+    const result = await fleetRequest<MachineChangeActionAnswer>(FLEET_API.change(change.id), { method: 'POST', body: { action, revision: detail.revision } }, t);
     setBusy(null);
     if (!result.ok) {
       setProblem({ during: action, problem: result.problem });
+      return;
+    }
+    if (result.data.changed) {
+      setDetail(null);
+      setChangedAgain(true);
+      setRound(value => value + 1);
       return;
     }
     setFilesLeft(result.data.filesLeft);
@@ -80,6 +89,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
           <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>{t(change.kind === 'files' ? 'machineChange.explain.files' : `machineChange.explain.${change.what}`)}</Typography>
         </Box>
         {detail?.goesOn && <Alert severity="info">{t('machineChange.goesOn', { name: change.by.at(-1)?.name ?? '' })}</Alert>}
+        {changedAgain && <Alert severity="info">{t('machineChange.changedAgain')}</Alert>}
         {problem && (
           <FleetProblemAlert
             problem={problem.problem}

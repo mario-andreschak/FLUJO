@@ -12,7 +12,7 @@ import { changedFile } from '../../helpers/changedFile';
 import type { FleetEvent, MachineChangeDetail, MachineChangeView } from '@/shared/types/fleet';
 
 const change = (extra: Partial<MachineChangeView> = {}): MachineChangeView => ({
-  id: `agent-${'a'.repeat(40)}`, kind: 'agent', itemId: 'a1', name: 'Writer', what: 'changed',
+  id: `agent-${'a'.repeat(40)}`, revision: 'shown-revision', kind: 'agent', itemId: 'a1', name: 'Writer', what: 'changed',
   by: [{ machineId: 'm_abcdefghijklmnopqrstuvwxyz', name: 'Studio PC', at: Date.now() }], ...extra,
 });
 const detail = (extra: Partial<MachineChangeDetail> = {}): MachineChangeDetail => ({
@@ -68,7 +68,7 @@ describe('the mark on a card', () => {
     changes = [];
     fireEvent.click(within(dialog).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: /Studio PC/ })).toBeNull());
-    expect(post).toHaveBeenCalledWith(`/api/fleet/changes/${change().id}`, { action: 'undo' });
+    expect(post).toHaveBeenCalledWith(`/api/fleet/changes/${change().id}`, { action: 'undo', revision: 'shown-revision' });
     expect(reload).toHaveBeenCalledTimes(1);
     expect(cardClicked).not.toHaveBeenCalled();
   });

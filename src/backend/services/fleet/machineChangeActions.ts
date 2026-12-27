@@ -27,7 +27,7 @@ import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { deleteItem } from './deleteItem';
 import { FleetError, sentenceOf } from './errors';
 import {
-  contentOf, filesOfMachines, forgetMachineChanges, getMachineChange, machineChangeView, settingContent, settleFiles, type MachineChange, type PersonaParts,
+  contentOf, filesOfMachines, forgetMachineChanges, getMachineChange, machineChangeRevision, machineChangeView, settingContent, settleFiles, type MachineChange, type PersonaParts,
 } from './machineChanges';
 
 /** Showing and taking back what the work of linked machines changed here (#1926). */
@@ -286,9 +286,10 @@ async function leaveTrash({ kind, itemId }: MachineChange): Promise<void> {
  * not be put back: the change goes on with only these, so another try leaves the others alone. What has changed since
  * somebody last looked at the change was never shown, so it stays and becomes a change of its own.
  */
-export async function undoMachineChange(id: string): Promise<string[]> {
+export async function undoMachineChange(id: string, revision?: string): Promise<string[] | null> {
   const change = await getMachineChange(id);
   if (!change) throw gone();
+  if (revision !== undefined && machineChangeRevision(change) !== revision) return null;
   switch (change.kind) {
     case 'agent': await undoAgent(change); break;
     case 'model': await undoModel(change); break;
@@ -303,7 +304,10 @@ export async function undoMachineChange(id: string): Promise<string[]> {
 }
 
 /** The person looked at the change and leaves it as it is. */
-export async function keepMachineChange(id: string): Promise<void> {
+export async function keepMachineChange(id: string, revision?: string): Promise<boolean> {
   const change = await getMachineChange(id);
-  if (change) await settle(change);
+  if (!change) return true;
+  if (revision !== undefined && machineChangeRevision(change) !== revision) return false;
+  await settle(change);
+  return true;
 }

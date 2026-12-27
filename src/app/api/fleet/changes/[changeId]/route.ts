@@ -32,11 +32,15 @@ async function POST_handler(request: Request, context: RouteContext): Promise<Re
   if (!body.ok) return body.response;
   try {
     const { changeId } = await context.params;
-    let filesLeft: string[] = [];
-    if (body.value.action === 'undo') filesLeft = await undoMachineChange(changeId);
-    else if (body.value.action === 'keep') await keepMachineChange(changeId);
-    else throw FleetError.of('INVALID_REQUEST', 'Say what to do with the change: "undo" or "keep".');
-    return fleetAnswer({ filesLeft } satisfies MachineChangeActionAnswer);
+    if (typeof body.value.revision !== 'string' || !body.value.revision) {
+      throw FleetError.of('INVALID_REQUEST', 'Send the revision of the change that was shown.');
+    }
+    let filesLeft: string[] | null = [];
+    if (body.value.action === 'undo') filesLeft = await undoMachineChange(changeId, body.value.revision);
+    else if (body.value.action === 'keep') {
+      if (!await keepMachineChange(changeId, body.value.revision)) filesLeft = null;
+    } else throw FleetError.of('INVALID_REQUEST', 'Say what to do with the change: "undo" or "keep".');
+    return fleetAnswer(filesLeft === null ? { filesLeft: [], changed: true } : { filesLeft } satisfies MachineChangeActionAnswer);
   } catch (error) {
     return fleetFailure(error);
   }

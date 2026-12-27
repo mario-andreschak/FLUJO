@@ -110,6 +110,19 @@ describe('an agent', () => {
     expect(await listMachineChanges()).toEqual([]);
   }));
 
+  it('leaves a newer change for the person when Undo or Keep was for an older view', inWorkspace(async () => {
+    await save(agent('a1', 'mine'));
+    await asStudio(() => save(agent('a1', 'theirs')));
+    const [seen] = await listMachineChanges();
+    await asStudio(() => save(agent('a1', 'newer')));
+
+    expect(await undoMachineChange(seen.id, seen.revision)).toBeNull();
+    expect(await promptOf('a1')).toBe('newer');
+    expect(await keepMachineChange(seen.id, seen.revision)).toBe(false);
+    const [newer] = await listMachineChanges();
+    expect(newer.revision).not.toBe(seen.revision);
+  }));
+
   it('finds a step again when their work wrote the whole agent anew', inWorkspace(async () => {
     await save(agent('a1', 'mine'));
     const anew = agent('a1', 'theirs');

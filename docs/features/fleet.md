@@ -369,9 +369,11 @@ and settings too. FLUJO notes each change (`machineChanges.ts`), so the person
 sees who made it and can take it back:
 
 - The note keeps the item as it was before the first change the person has
-  not looked at yet, and every machine that changed it since. It ends when
-  the person changes the item, presses "Keep it" or "Undo", or when the item is
-  back to how it was. Running a changed item later is the person's own work;
+  not looked at yet, and every machine that changed it since. Each view carries
+  its revision. If it changes again before "Keep it" or "Undo", no action is
+  taken and the difference updates first. Otherwise the note ends when the
+  person changes the item, chooses an action, or when the item is back to how
+  it was. Running a changed item later is the person's own work;
   nothing is refused or held back.
 - Notes lie beside the items (`db/machine-changes/` of the workspace), so
   copies, exports and packages never carry them. Keys inside a note stay as
@@ -411,7 +413,7 @@ sees who made it and can take it back:
 |---|---|---|
 | `GET /api/fleet/changes` | | `{ changes: MachineChangeView[] }`, newest first |
 | `GET /api/fleet/changes/[changeId]` | | `MachineChangeDetail`: the values that differ, or the file difference, and `canUndo` |
-| `POST /api/fleet/changes/[changeId]` | `{ action: 'undo' \| 'keep' }` | `{ ok: true }` |
+| `POST /api/fleet/changes/[changeId]` | `{ action: 'undo' \| 'keep', revision }` | `{ filesLeft, changed? }` |
 
 ### Introductions (#1945)
 
