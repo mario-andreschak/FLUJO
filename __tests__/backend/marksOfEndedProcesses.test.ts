@@ -6,6 +6,7 @@ import { acquireDurableClaudeSession, sessionValueHash } from '@/backend/service
 import { _resetWorkspaceMigrationState, migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
 import { getWorkspaceDataDir, getWorkspacesDir } from '@/utils/workspace';
 import { useTemporaryDataDir } from '../accounts/helpers';
+import { waitUntil } from '../helpers/waitFor';
 
 let data: Awaited<ReturnType<typeof useTemporaryDataDir>>;
 beforeEach(async () => {
@@ -40,6 +41,42 @@ it('opens the workspace folders although an ended start left its mark', async ()
     await migrateWorkspaceLayout();
     await expect(fs.access(lock)).rejects.toMatchObject({ code: 'ENOENT' });
   }
+});
+
+it('does not take a workspace migration lock while its owner mark is still being published', async () => {
+  const lock = path.join(getWorkspacesDir(), '.workspace-layout.lock');
+  const owner = path.join(lock, 'pid');
+  await fs.mkdir(lock, { recursive: true });
+  const self = await getRuntimeProcessIdentity();
+  const readFile = fs.readFile.bind(fs);
+  const writeFile = fs.writeFile.bind(fs);
+  const rm = fs.rm.bind(fs);
+  let firstRead = true;
+  let ownerWritten = false;
+  let publishFinished = false;
+  let stolen = false;
+  const reading = jest.spyOn(fs, 'readFile').mockImplementation((async (file, ...rest: []) => {
+    if (String(file) === owner && firstRead) {
+      firstRead = false;
+      void writeFile(owner, `${self.pid}\n${JSON.stringify(self)}`).then(() => { ownerWritten = true; }, () => undefined)
+        .finally(() => { publishFinished = true; });
+      throw Object.assign(new Error('not published yet'), { code: 'ENOENT' });
+    }
+    return readFile(file, ...rest);
+  }) as typeof fs.readFile);
+  const removing = jest.spyOn(fs, 'rm').mockImplementation((async (target, options) => {
+    if (String(target) === lock && !ownerWritten) stolen = true;
+    return rm(target, options);
+  }) as typeof fs.rm);
+
+  _resetWorkspaceMigrationState();
+  const migration = migrateWorkspaceLayout();
+  await waitUntil(() => publishFinished || stolen, { waitingFor: 'the owner mark to be published' });
+  if (ownerWritten) await rm(lock, { recursive: true, force: true });
+  await migration;
+  reading.mockRestore();
+  removing.mockRestore();
+  expect(stolen).toBe(false);
 });
 
 it('goes on with a chat whose answer was cut by a hard end', async () => {

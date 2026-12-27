@@ -241,24 +241,31 @@ async function lockOwner(): Promise<{ pid: number } & Partial<RuntimeProcessIden
 async function acquireLock(): Promise<() => Promise<void>> {
   await fs.mkdir(getWorkspacesDir(), { recursive: true });
   const self = await getRuntimeProcessIdentity();
-  for (let attempt = 0; attempt < 50; attempt++) {
-    try {
-      await fs.mkdir(lockPath());
-      await fs.writeFile(ownerPath(), `${self.pid}\n${JSON.stringify(self)}`, 'utf8');
-      return async () => {
-        if ((await lockOwner())?.processInstanceId === self.processInstanceId) await fs.rm(lockPath(), { recursive: true, force: true });
-      };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      const owner = await lockOwner();
-      if (!owner || !await isRuntimeProcessIdentityAlive(owner)) {
-        await fs.rm(lockPath(), { recursive: true, force: true });
-        continue;
+  const prepared = await fs.mkdtemp(`${lockPath()}.`);
+  let published = false;
+  try {
+    await fs.writeFile(path.join(prepared, 'pid'), `${self.pid}\n${JSON.stringify(self)}`, 'utf8');
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try {
+        await fs.rename(prepared, lockPath());
+        published = true;
+        return async () => {
+          if ((await lockOwner())?.processInstanceId === self.processInstanceId) await fs.rm(lockPath(), { recursive: true, force: true });
+        };
+      } catch (error) {
+        if (!await lstatOptional(lockPath())) throw error;
+        const owner = await lockOwner();
+        if (owner && !await isRuntimeProcessIdentityAlive(owner)) {
+          await fs.rm(lockPath(), { recursive: true, force: true });
+          continue;
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
       }
-      await new Promise(resolve => setTimeout(resolve, 100));
     }
+    throw new WorkspaceMigrationLockedError('Another FLUJO process is moving the workspace folders.');
+  } finally {
+    if (!published) await fs.rm(prepared, { recursive: true, force: true });
   }
-  throw new WorkspaceMigrationLockedError('Another FLUJO process is moving the workspace folders.');
 }
 
 async function clearOldTransactionArtifacts(
