@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { setImmediate as nextTurn } from 'node:timers/promises';
 import sumBy from 'lodash/sumBy';
 import { withoutOldSessions } from '@/backend/services/model/adapters/responsesSessionState';
 import { followAppNames } from './appNamesInChat';
@@ -9,7 +8,7 @@ import { withConversationExecutionLock } from './conversationExecutionLock';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
 import { KindInChats } from './grownChat';
-import { inShortTurns } from '@/utils/shortTurn';
+import { inShortTurns, shortTurn } from '@/utils/shortTurn';
 import {
   chatHistory,
   isInModelContext,
@@ -207,7 +206,7 @@ function mayHoldMessage(segment: ConversationMessageSegment, id: string): boolea
 
 /**
  * Keeps every group that is saved unchanged. New messages can no longer change in place, and join
- * the group before them while it has room. Other work runs after each new group.
+ * the group before them while it has room. Other work runs in between.
  */
 async function groupMessages(home: string, messages: readonly FlujoChatMessage[], present: ReadonlySet<string>): Promise<MessageGroup[]> {
   const groups: MessageGroup[] = [];
@@ -221,6 +220,7 @@ async function groupMessages(home: string, messages: readonly FlujoChatMessage[]
       at += saved.messages.length;
       continue;
     }
+    await shortTurn();
     const message = freezeFinishedMessage(messages[at++]), bytes = jsonBytes(message);
     const last = groups.at(-1);
     if (last && last.messages.length < SEGMENT_MESSAGES && last.bytes + bytes <= SEGMENT_BYTES) {
@@ -228,7 +228,6 @@ async function groupMessages(home: string, messages: readonly FlujoChatMessage[]
       open.messages.push(message);
       open.bytes += bytes;
     } else {
-      if (open) await nextTurn();
       groups.push(open = { messages: [message], bytes });
     }
   }
@@ -282,9 +281,12 @@ export function captureChat(state: object): CapturedChat {
 
 const messagesForAiOnly = new KindInChats(({ role }) => role === 'system');
 
-function holdsEvery(logged: readonly FlujoChatMessage[], messages: readonly FlujoChatMessage[]): boolean {
-  const ids = new Set(logged.map(message => message.id));
-  return messages.every(message => message.role === 'system' || ids.has(message.id));
+async function holdsEvery(logged: readonly FlujoChatMessage[], messages: readonly FlujoChatMessage[]): Promise<boolean> {
+  const ids = new Set<string>();
+  await inShortTurns(logged, message => { ids.add(message.id); });
+  let holds = true;
+  await inShortTurns(messages, message => { holds &&= message.role === 'system' || ids.has(message.id); });
+  return holds;
 }
 
 /**
@@ -297,7 +299,7 @@ export async function writeConversationFile(conversationId: string, metadata: ob
   await withWorkspaceMutation(() => withConversationPublicationIntent(conversationId, async () => {
     const present = await filesOf(home);
     const { covered } = chat.history;
-    chat.history.holdsChat ||= holdsEvery(chat.logged, chat.messages);
+    chat.history.holdsChat ||= await holdsEvery(chat.logged, chat.messages);
     const groups: MessageGroup[] = [];
     let saved: SavedChat = { ...state, messages: chat.messages as FlujoChatMessage[] };
     try {
