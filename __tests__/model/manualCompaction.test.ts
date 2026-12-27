@@ -180,7 +180,7 @@ describe('manual compaction preview', () => {
   } as SharedState['messages'][number]);
 
   it('shows exactly the fold "/compact" then makes', async () => {
-    const preview = previewManualCompaction(source, undefined, model.contextWindow);
+    const preview = await previewManualCompaction(source, undefined, model.contextWindow);
     expect(preview).toEqual({ estimatedTokens: expect.any(Number), summarizedMessages: 3, keptRecentMessages: 1, standingInstructions: 1 });
     const state = seed('previewed', { requestedAt: 1 });
     const folded = await compact('previewed', source);
@@ -195,7 +195,7 @@ describe('manual compaction preview', () => {
       call('a-call-1', 'call-1', 2), result('t-1', 'call-1', 3),
       call('a-call-2', 'call-2', 4), result('t-2', 'call-2', 5),
     ];
-    const preview = previewManualCompaction(working, undefined, model.contextWindow);
+    const preview = await previewManualCompaction(working, undefined, model.contextWindow);
     expect(preview).toMatchObject({ summarizedMessages: 3, keptRecentMessages: 3 });
     seed('working', { requestedAt: 1 });
     const folded = await compact('working', working);
@@ -206,14 +206,14 @@ describe('manual compaction preview', () => {
   it('counts only what is new since the last fold, and nothing while only the newest exchange is left', async () => {
     const state = seed('again', { requestedAt: 1 });
     await compact('again', source);
-    expect(previewManualCompaction(source, state.contextCheckpoints, model.contextWindow))
+    expect(await previewManualCompaction(source, state.contextCheckpoints, model.contextWindow))
       .toMatchObject({ summarizedMessages: 0, keptRecentMessages: 1 });
     const later: SharedState['messages'] = [...source,
       { id: 'a-answer', role: 'assistant', content: 'Done.', timestamp: 5 },
       { id: 'u-next', role: 'user', content: 'And now the next part.', timestamp: 6 },
     ];
-    expect(previewManualCompaction(later, state.contextCheckpoints, model.contextWindow))
+    expect(await previewManualCompaction(later, state.contextCheckpoints, model.contextWindow))
       .toMatchObject({ summarizedMessages: 2, keptRecentMessages: 1, standingInstructions: 1 });
-    expect(previewManualCompaction([source[3]], undefined).summarizedMessages).toBe(0);
+    expect(await previewManualCompaction([source[3]], undefined)).toMatchObject({ summarizedMessages: 0 });
   });
 });

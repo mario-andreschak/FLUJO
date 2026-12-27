@@ -7,6 +7,7 @@ import type { Model } from '@/shared/types/model';
 import type { ModelAdapter, ModelProvider } from '@/shared/types/model/provider';
 import type { StorageKey } from '@/shared/types/storage/storage';
 import { createLogger } from '@/utils/logger';
+import { shortTurn } from '@/utils/shortTurn';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { listRunResources, writeRunResource } from '@/backend/services/runResources';
 import type { ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
@@ -397,6 +398,7 @@ export async function buildWireContext(
   const startedAt = Date.now();
   try {
     const result = await buildTurnContext({ messages: source, previous, whole: history?.whole, force: forced, ...input }, foldDeps);
+    await shortTurn();
     if (result.adopted) addCost(cost, result.adopted.cost);
     if (result.rolled && result.checkpoint) result.checkpoint = { ...result.checkpoint, runtimeWindow: told };
 

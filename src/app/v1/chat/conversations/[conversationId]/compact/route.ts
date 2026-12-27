@@ -4,7 +4,10 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { previewManualCompaction } from '@/backend/execution/flow/compaction/manualRequest';
 import { buildContextInfo } from '@/backend/execution/flow/conversationContextInfo';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { loadConversationFileMetadata, type ConversationMetadata } from '@/backend/execution/flow/conversationFiles';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { persistConversationAtRest } from '@/backend/execution/flow/persistConversationState';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
@@ -12,13 +15,12 @@ import type { ManualCompactionResponse } from '@/shared/types/contextCompaction'
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
-import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/compact/route');
 
 type Refusal = { error: string; reason: 'persona_owned' | 'read_only' | 'protected' };
 
-function refusal(state: SharedState): Refusal | null {
+function refusal(state: SharedState | ConversationMetadata<SharedState>): Refusal | null {
   if (state.personaArchived) return { error: 'This conversation is read-only.', reason: 'read_only' };
   if (isAnsweredByPersona(state)) {
     return { error: 'A Persona manages the memory of its own conversations.', reason: 'persona_owned' };
@@ -49,14 +51,19 @@ async function POST_handler(
     return NextResponse.json({ error: 'Invalid conversationId' }, { status: 400 });
   }
 
+  const notFound = () => NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  const live = getConversationStates().get(conversationId);
+  const chat = live ?? await loadConversationFileMetadata<SharedState>(conversationId);
+  if (!chat) return notFound();
+  const denied = refusal(chat);
+  if (denied) return NextResponse.json(denied, { status: 409 });
+  const notThisComputer = isPersonaOwnedConversationState(chat) ? assertLocalRequest(request, { strictLoopback: true }) : null;
+  if (notThisComputer) return notThisComputer;
+
   const requestedAt = Date.now();
   const respond = async (state: SharedState, running: boolean, apply: () => Promise<void>) => {
-    const denied = refusal(state);
-    if (denied) return NextResponse.json(denied, { status: 409 });
-    const notThisComputer = isPersonaOwnedConversationState(state) ? assertLocalRequest(request, { strictLoopback: true }) : null;
-    if (notThisComputer) return notThisComputer;
     const contextInfo = await buildContextInfo(state).catch(() => undefined);
-    const preview = previewManualCompaction(state.messages ?? [], state.contextCheckpoints, contextInfo?.contextWindow);
+    const preview = await previewManualCompaction(state.messages ?? [], state.contextCheckpoints, contextInfo?.contextWindow);
     await apply();
     log.info('Recorded a manual compaction request', { conversationId, running });
     return NextResponse.json({ status: 'requested', running, preview } satisfies ManualCompactionResponse);
@@ -64,7 +71,6 @@ async function POST_handler(
 
   // A run holds the conversation lease until it ends. Its next model call
   // reads the live state, which the run itself saves at its next boundary.
-  const live = FlowExecutor.conversationStates.get(conversationId);
   if (live && isConversationExecutionLocked(conversationId)) {
     return respond(live, true, async () => {
       live.compactionRequest = { requestedAt };
@@ -72,12 +78,11 @@ async function POST_handler(
   }
 
   return withConversationExecutionLock(conversationId, async () => {
-    const saved = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
-    if (!saved) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-    const cached = FlowExecutor.conversationStates.get(conversationId);
-    return respond(cached ?? saved, false, async () => {
-      await saveConversationFile(conversationId, { ...saved, compactionRequest: { requestedAt } });
-      if (cached) cached.compactionRequest = { requestedAt };
+    const state = await loadConversationState(conversationId, { throwOnReadError: true });
+    if (!state) return notFound();
+    return respond(state, false, async () => {
+      state.compactionRequest = { requestedAt };
+      await persistConversationAtRest(conversationId, state);
     });
   });
 }

@@ -208,12 +208,14 @@ function layerSizer(messages: readonly FlujoChatMessage[], start: number, bounda
 }
 
 /** The standing rules a checkpoint keeps after folding these messages. */
-function foldedRules(
+async function foldedRules(
   folded: readonly FlujoChatMessage[],
   previous: ContextCheckpoint | undefined,
   chars: (share: number) => number,
-): StandingRule[] {
-  return standingRulesWithin(mergeRules(previous?.rules ?? [], ruleCandidates(folded)),
+): Promise<StandingRule[]> {
+  const lasting: FlujoChatMessage[] = [];
+  await inShortTurns(folded, message => { if (setsLastingRule(message)) lasting.push(message); });
+  return standingRulesWithin(mergeRules(previous?.rules ?? [], ruleCandidates(lasting)),
     rule => rule.text.length, Math.max(4_096, chars(LAYER_SHARES.rules) * 2)).kept;
 }
 
@@ -417,9 +419,7 @@ async function fold(
     };
   }
 
-  const lasting: FlujoChatMessage[] = [];
-  await inShortTurns(messages.slice(start, boundary + 1), message => { if (setsLastingRule(message)) lasting.push(message); });
-  const rules = foldedRules(lasting, previous, chars);
+  const rules = await foldedRules(messages.slice(start, boundary + 1), previous, chars);
   const turns = newestWithin([...(previous?.turns ?? []), ...entries], entry => entry.length,
     Math.max(8_192, chars(LAYER_SHARES.turns) * 2)).kept;
   if (open) {
@@ -517,16 +517,18 @@ export interface ForcedFoldPlan {
  * The fold "/compact" makes at the next model call, worked out without
  * writing anything: the same boundary as `buildTurnContext` with `force`.
  */
-export function planForcedFold(
+export async function planForcedFold(
   messages: readonly FlujoChatMessage[],
   previous: ContextCheckpoint | undefined,
   budget: ContextBudget,
-): ForcedFoldPlan {
+): Promise<ForcedFoldPlan> {
   const leading = leadingSystemCount(messages);
   const boundary = previous ? findIndexFromEnd(messages, previous.boundaryId, leading) : -1;
   const checkpoint = boundary >= leading ? previous : undefined;
   const start = checkpoint ? boundary + 1 : leading;
-  const cut = chooseBoundary(messages, start, 0, new Measure(budget, messages.slice(0, leading)));
+  const measure = new Measure(budget, messages.slice(0, leading));
+  await measure.weigh(messages.slice(start));
+  const cut = chooseBoundary(messages, start, 0, measure);
   if (cut === undefined || cut < start) {
     const request = checkpoint && openRequest(messages, checkpoint, boundary, leading);
     return { folded: [], kept: [...(request ? [request] : []), ...messages.slice(start)], rules: checkpoint?.rules.length ?? 0 };
@@ -536,7 +538,7 @@ export function planForcedFold(
   return {
     folded: messages.slice(start, cut + 1),
     kept: [...(request ? [request] : []), ...messages.slice(cut + 1)],
-    rules: foldedRules(messages.slice(start, cut + 1), checkpoint, layerSizer(messages, start, cut, budget)).length,
+    rules: (await foldedRules(messages.slice(start, cut + 1), checkpoint, layerSizer(messages, start, cut, budget))).length,
   };
 }
 
