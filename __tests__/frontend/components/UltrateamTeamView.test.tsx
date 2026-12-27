@@ -26,9 +26,11 @@ jest.mock('@xyflow/react', () => ({
 import { UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 import TalkGraph from '@/frontend/components/Ultrateam/TalkGraph';
 import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 import { showDetails } from '../../helpers/showDetails';
 
 jest.mock('@/frontend/services/reach');
+jest.mock('@/frontend/utils/saveAsFile', () => ({ saveAsFile: jest.fn() }));
 
 const TEAM = 'team-k1-0123abcd';
 
@@ -62,7 +64,7 @@ const history: UltrateamEvent[] = [
   { ...message(4, 'boss', 'bea', 'Thanks, everyone.', 'team'), groupId: 'g1' } as MessageEvent,
 ];
 
-type Route = (init?: RequestInit) => { status?: number; body: unknown };
+type Route = (init?: RequestInit, query?: URLSearchParams) => { status?: number; body: unknown };
 let routes: Record<string, Route>;
 const calls: Array<{ url: string; init?: RequestInit }> = [];
 let stream: ReturnType<typeof installChangeStream>;
@@ -84,7 +86,7 @@ beforeEach(() => {
     const url = String(input);
     calls.push({ url, init });
     const route = routes[url.split('?')[0]];
-    const answer = route ? route(init) : { status: 500, body: { error: `no route ${url}` } };
+    const answer = route ? route(init, new URLSearchParams(url.split('?')[1])) : { status: 500, body: { error: `no route ${url}` } };
     const status = answer.status ?? 200;
     return { ok: status < 400, status, json: async () => structuredClone(answer.body) } as Response;
   }) as typeof fetch;
@@ -230,6 +232,7 @@ describe('the team view', () => {
       fireEvent.keyDown(screen.getByLabelText('What should be done?'), { key: 'Escape' });
       expect(screen.queryByRole('form', { name: 'Add task' })).toBeNull();
       expect(onKeyDown).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Add task' })).toHaveFocus();
       expect(await open()).toHaveValue('Check the spelling');
       unmount();
       render(<UltrateamTeamView teamId={TEAM} />);
@@ -241,13 +244,33 @@ describe('the team view', () => {
 
     it('shows what was handed in for a task, also after the team was stopped, and lets the team go on', async () => {
       const [first, ...others] = teamView().tasks;
-      const stopped = teamView({ status: 'stopped', tasks: [{ ...first, handedIn: 'v1', handIn: { summary: 'Part one is done.', files: [{ path: 'one.md', text: 'Plug it in.' }, { path: 'photo.png' }] } }, ...others] });
+      const stopped = teamView({ status: 'stopped', tasks: [{ ...first, handedIn: 'v1', handIn: { summary: 'Part one is done.', files: [{ path: 'one.md', text: 'Plug it in.' }, { path: 'photo.png' }, { path: 'long.txt' }, { path: 'old.bin' }, { path: 'huge.log' }] } }, ...others] });
       await openBoard(stopped);
+      const whole: Record<string, { text?: string; base64?: string }> = {
+        'photo.png': { base64: 'UE5H' }, 'long.txt': { text: 'A long story.' }, 'huge.log': { text: Array.from({ length: 100_000 }, (_, line) => `Line ${line}\n`).join('') },
+      };
+      routes[`/api/ultrateam/${TEAM}`] = (init, query) => {
+        const file = query?.get('file');
+        const tasks = file ? [{ ...first, handIn: { summary: '', files: [{ path: file, ...whole[file] }] } }, ...others] : stopped.tasks;
+        return { body: { team: { ...stopped, tasks } } };
+      };
       fireEvent.click(screen.getByText('Write part one'));
       expect(await screen.findByText('Part one is done.')).toBeTruthy();
       await unfold('one.md');
       expect(screen.getByText('Plug it in.')).toBeTruthy();
-      expect(screen.getByText('photo.png (cannot be shown here)')).toBeTruthy();
+      expect(calls.some(({ url }) => url.includes('file='))).toBe(false);
+      await unfold('long.txt');
+      expect(await screen.findByText('A long story.')).toBeTruthy();
+      await unfold('photo.png');
+      expect(await screen.findByRole('img', { name: 'photo.png' })).toHaveAttribute('src', 'data:image/png;base64,UE5H');
+      expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'photo.png');
+      await unfold('old.bin');
+      expect(await screen.findByText('old.bin (cannot be shown here)')).toBeTruthy();
+      await unfold('huge.log');
+      expect(await screen.findByText(/^Line 0\n/, { normalizer: (text) => text })).toBeTruthy();
+      expect(document.body.textContent).not.toContain('Line 99999');
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      expect(saveAsFile).toHaveBeenCalledWith(expect.objectContaining({ size: whole['huge.log'].text!.length }), 'huge.log');
       fireEvent.click(screen.getByRole('button', { name: 'Go on' }));
       await waitFor(() => expect(sent()).toEqual([{ action: 'resume' }]));
     });
@@ -343,8 +366,25 @@ describe('the team view', () => {
       expect(within(members).getAllByRole('button').map((button) => button.textContent)).toEqual(['bosslead · Smart', 'beabuilder · Same as the chat', 'Nobody for now', 'Cancel']);
       fireEvent.click(within(members).getByRole('button', { name: /^bea/ }));
       await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', name: 'bea' }]));
+      expect(screen.getByRole('button', { name: 'More for Write part one' })).toHaveFocus();
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
       await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', name: 'ana' }));
+    });
+
+    it.each(['Give to…', 'Change the text'])('brings the keyboard back to the button that opened "%s"', async (name) => {
+      await openBoard(withJob());
+      const form = () => screen.findByRole(name === 'Give to…' ? 'group' : 'form', { name });
+      const more = screen.getByRole('button', { name: 'More for Write part one' });
+      await choose('Write part one', name);
+      await waitFor(async () => expect(await form()).toContainElement(document.activeElement as HTMLElement));
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(more).toHaveFocus();
+
+      fireEvent.click(screen.getByText('Write part one'));
+      const [button] = within(more.closest('li')!).getAllByRole('button', { name });
+      fireEvent.click(button);
+      fireEvent.keyDown(await form(), { key: 'Escape' });
+      expect(button).toHaveFocus();
     });
 
     it('takes a task back and brings it back', async () => {

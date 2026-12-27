@@ -104,11 +104,14 @@ describe('teams on another machine', () => {
   });
 
   it('asks the other machine for what was changed about one task (#1918)', async () => {
-    jest.mocked(fleetJson).mockResolvedValueOnce({ team: {} });
+    jest.mocked(fleetJson).mockResolvedValue({ team: {} });
     await readTeamOn(MACHINE, TEAM, 'team-b', 'part-1');
     const address = new URL(String(jest.mocked(fleetJson).mock.lastCall![1]), 'http://machine');
     expect(address.pathname).toBe(`/api/ultrateam/${TEAM}`);
     expect(address.searchParams.get('changesOf')).toBe('part-1');
+    expect(address.searchParams.has('file')).toBe(false);
+    await readTeamOn(MACHINE, TEAM, 'team-b', 'part-1', 'docs/one file.md');
+    expect(new URL(String(jest.mocked(fleetJson).mock.lastCall![1]), 'http://machine').searchParams.get('file')).toBe('docs/one file.md');
   });
 
   it('reads a page of the team\'s board events there', async () => {

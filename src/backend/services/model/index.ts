@@ -346,6 +346,18 @@ class ModelService {
     return this.saveUpdate({ id, changes });
   }
 
+  /** The other AIs of the same service with the same key or token. */
+  async othersWithSameKey(id: string): Promise<string[]> {
+    const models = await this.loadModels();
+    const chosen = models.find(model => model.id === id);
+    if (!chosen?.ApiKey) return [];
+    const readable = async ({ ApiKey }: Model) => await resolveAndDecryptApiKey(ApiKey) ?? ApiKey;
+    const key = await readable(chosen);
+    const same = await Promise.all(models.map(async model =>
+      model !== chosen && model.provider === chosen.provider && !isOwnerCredentialBoundModel(model) && Boolean(model.ApiKey) && await readable(model) === key));
+    return models.flatMap((model, index) => same[index] ? [model.id] : []);
+  }
+
   private async saveUpdate(requested: Model | SomeChanges, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
     try {
       return await withModelCatalogEdit(() => this.updateModelWithinLease(requested, rules));

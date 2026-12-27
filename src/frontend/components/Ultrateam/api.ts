@@ -47,9 +47,10 @@ export async function readTeam(teamId: string, place: TeamPlace = {}): Promise<T
   return answerOf<TeamRead>(response);
 }
 
-/** One task with what was changed about it since it was given out, newest first, and with what was handed in for it. */
-export async function readTask(teamId: string, taskId: string, place: TeamPlace): Promise<UltrateamViewTask | undefined> {
-  const response = await fetch(teamUrl(teamId, place, '', new URLSearchParams({ changesOf: taskId })), { cache: 'no-store' });
+/** One task with what was changed about it since it was given out, newest first, and with what was handed in for it: `file` whole, or all of it as far as it is short. */
+export async function readTask(teamId: string, taskId: string, place: TeamPlace, file?: string): Promise<UltrateamViewTask | undefined> {
+  const query = new URLSearchParams({ changesOf: taskId, ...(file === undefined ? {} : { file }) });
+  const response = await fetch(teamUrl(teamId, place, '', query), { cache: 'no-store' });
   const { team } = await answerOf<TeamRead>(response);
   return [...team.tasks, ...(team.takenBack ?? [])].find((task) => task.taskId === taskId);
 }

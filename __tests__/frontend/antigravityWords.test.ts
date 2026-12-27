@@ -14,7 +14,7 @@ it.each(SUPPORTED_LOCALES)('says in every language why Antigravity could not ans
 
 it('a chat says what to do about Antigravity itself, and tells a used-up plan like that of any AI', () => {
   const { t } = wordsIn('de');
-  const title = (code: string, errorClass: 'provider' | 'rate_limit') => endedWords({ lastError: { message: 'raw', code, errorClass } }, { t, locale: 'de' })?.title;
+  const title = (code: string, errorClass: 'provider' | 'rate_limit') => endedWords({ lastError: { message: 'raw', code, errorClass }, source: 'chat' }, { t, locale: 'de' })?.title;
   expect(title('agy_outdated', 'provider')).toMatch(/„agy update“/);
   expect(title('quota_exhausted', 'rate_limit')).toBe(t('chat.card.error.rate_limit'));
 });

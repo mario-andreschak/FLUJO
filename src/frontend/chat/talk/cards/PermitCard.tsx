@@ -19,7 +19,7 @@ export function PermitCard({ matter }: { matter: Matter }) {
   return (
     <AskCard
       from={from}
-      title={waitingWords({ waitingAbout: { permission, skill } }, i18n)!}
+      title={waitingWords({ waitingAbout: { permission, skill }, source: matter.source }, i18n)!}
       why={permission
         ? t(`chat.permission.${permission}Help`)
         : [skill?.description, t('chat.card.aboutSkills')].filter(Boolean).join(' ')}

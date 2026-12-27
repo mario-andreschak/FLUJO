@@ -11,6 +11,7 @@ export function useApps() {
   const [store] = useState(storeOfWorkspace);
   const { view: { items: apps, ...view }, change } = useChangesStore(store);
   useUpToDate(['servers'], store.refresh);
+  useUpToDate(['connections', 'servers'], store.look);
   useUpToDate(['agents', 'automations', 'personas', 'servers'], store.readUsage);
   return { store, apps, ...view, change };
 }

@@ -33,9 +33,10 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
   const [reading, setReading] = useState<Pick<Reading<Loaded>, 'value' | 'failure'>>({ value: undefined, failure: undefined });
   const active = useRef<AbortController | null>(null);
   const read = useCallback(async () => {
+    const isOpening = active.current === null;
     active.current?.abort();
     const { signal } = active.current = new AbortController();
-    const next = await loadAccounts(signal).then(value => ({ value }), (failure: unknown) => ({ failure }));
+    const next = await loadAccounts(signal, isOpening).then(value => ({ value }), (failure: unknown) => ({ failure }));
     if (signal.aborted) return true;
     setReading(before => ({ value: before.value, failure: undefined, ...next }));
     return 'value' in next;

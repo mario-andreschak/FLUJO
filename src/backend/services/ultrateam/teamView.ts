@@ -16,13 +16,13 @@ import type { UltrateamRecord } from './teamStore';
 
 const MESSAGES_SHOWN = 50;
 
-/** `changesOf` names a task to show with everything that was changed about it, and with what was handed in for it. */
-export async function viewUltrateam(record: UltrateamRecord, changesOf?: string): Promise<UltrateamView> {
+/** `changesOf` names a task to show with everything that was changed about it, and with what was handed in for it: `file` whole, or all of it as far as it is short. */
+export async function viewUltrateam(record: UltrateamRecord, changesOf?: string, file?: string): Promise<UltrateamView> {
   const view = await withUltrateamBoard(record.teamId, async (team) => {
     const { view } = await readUltrateamSummaryView(record, team, busyUltrateamMembers(record.teamId), runningTestsState);
     if (changesOf) {
       await addTaskChanges(view, record, team, changesOf);
-      await addHandIn(view, team, changesOf);
+      await addHandIn(view, team, changesOf, file);
     }
     return view;
   });

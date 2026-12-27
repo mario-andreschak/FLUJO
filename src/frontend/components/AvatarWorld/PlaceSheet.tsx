@@ -11,7 +11,7 @@ import { LANDMARK_POSITIONS, PLACE_KINDS, PLACE_ROUTES, usePlaceLabels, type Wor
 import styles from './world.module.css';
 
 const changedBy: Record<AvatarWorldObject['kind'], ChangeTopic[]> = {
-  app: ['servers'], artifact: ['chats'], automation: ['automations'], flow: ['agents'], meeting: ['meetings', 'chats'], package: ['agents'], persona: ['personas'],
+  app: ['connections', 'servers'], artifact: ['chats'], automation: ['automations'], flow: ['agents'], meeting: ['meetings', 'chats'], package: ['agents'], persona: ['personas'],
 };
 
 const stateNames: Partial<Record<string, TranslationKey>> = {

@@ -1,12 +1,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import FileStatesSettings from '@/frontend/components/Settings/FileStatesSettings';
-import type { FileChange } from '@/shared/types/earlierFiles';
+import type { FileAsBefore, FileChange } from '@/shared/types/earlierFiles';
 import { changedFile } from '../../helpers/changedFile';
 
 const originalFetch = global.fetch;
 let kept: number;
 let isFull: boolean;
 let apart: FileChange[];
+let asBefore: FileAsBefore[];
 let fails: boolean;
 let calls: Array<[string, unknown]>;
 
@@ -14,13 +15,14 @@ beforeEach(() => {
   kept = 7;
   isFull = false;
   apart = [];
+  asBefore = [];
   fails = false;
   calls = [];
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     if (!init?.method || init.method === 'GET') {
       const answers: Record<string, unknown> = {
         '/api/snapshots': { count: kept, size: 2_000_000, most: 5_000_000_000, isFull, canOpenFolder: true },
-        '/api/snapshots?apart': { files: apart, isElsewhere: false, goesOn: false },
+        '/api/snapshots?apart': { files: apart, asBefore, isElsewhere: false, goesOn: false },
         '/api/snapshots?saved': { limits: null },
       };
       return { ok: true, json: async () => answers[url] };
@@ -85,4 +87,14 @@ it('lists what programs outside FLUJO changed, and brings a file back', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Undo: /work/Brief.txt' }));
   expect(await screen.findByText(/lies next to it: \/work\/Brief \(2026-12-26 14\.30\)\.txt/)).toBeInTheDocument();
   expect(calls).toEqual([['/api/snapshots', { bringBack: ['/work/Brief.txt'] }]]);
+});
+
+it('takes the way back of a file back too, also after the page was opened again', async () => {
+  asBefore = [{ path: '/work/a.txt', shown: '/work/a.txt', at: 1 }, { path: '/work/Brief.txt', shown: '/work/Brief.txt', at: 2, back: 7 }];
+  render(<FileStatesSettings />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Redo: /work/Brief.txt' }));
+  expect(screen.getByText(/^Undone · /)).toBeInTheDocument();
+  expect(screen.queryByText('/work/a.txt')).not.toBeInTheDocument();
+  expect(await screen.findByText(/lies next to it/)).toBeInTheDocument();
+  expect(calls).toEqual([['/api/snapshots', { redo: 7 }]]);
 });

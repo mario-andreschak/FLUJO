@@ -4,6 +4,7 @@ import { Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
 import { Field, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ResolveResult } from '@/frontend/services/packages';
+import { wordsOfKey } from '../wordsOfKey';
 import AddPrivateText from './AddPrivateText';
 import LookAgain from './LookAgain';
 import { shownSecretName } from './packageParts';
@@ -35,7 +36,7 @@ export default function WhatStaysOut({ contents, found, texts }: { contents: Pac
                 label={(
                   <>
                     <Typography sx={{ overflowWrap: 'anywhere' }}>{shownSecretName(name)}</Typography>
-                    <Typography variant="body2" color="textSecondary">{isAsked ? description : t('packages.wizard.excluded')}</Typography>
+                    <Typography variant="body2" color="textSecondary">{isAsked ? wordsOfKey(description, t) : t('packages.wizard.excluded')}</Typography>
                   </>
                 )}
                 sx={{ display: 'flex', '& .MuiFormControlLabel-label': { minWidth: 0 } }}

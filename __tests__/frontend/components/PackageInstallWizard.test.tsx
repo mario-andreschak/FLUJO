@@ -90,9 +90,10 @@ describe('PackageInstallWizard', () => {
     expect(onClose).not.toHaveBeenCalled();
     cleanup();
 
-    install.mockResolvedValueOnce(looked({ installedVersion: '1.0.0', leftOut: [{ of: 'Author AI', setting: 'telepathy' }], missingApps: ['notes'], models: [{ id: 'm1', displayName: 'Author AI', onlyThere: true }], installedModels: [{ id: 'mine', displayName: 'My AI', name: 'my-ai' }] }));
+    install.mockResolvedValueOnce(looked({ installedVersion: '1.0.0', leftOut: [{ of: 'Author AI', setting: 'telepathy' }, { of: 'Author AI', setting: 'clairvoyance' }, { of: '', setting: 'spells' }], missingApps: ['notes'], models: [{ id: 'm1', displayName: 'Author AI', onlyThere: true }], installedModels: [{ id: 'mine', displayName: 'My AI', name: 'my-ai' }] }));
     show();
-    expect(await screen.findByText('Author AI: telepathy')).toBeInTheDocument();
+    expect(await screen.findByText('Author AI: 2 settings')).toBeInTheDocument();
+    expect(screen.getByText('The package itself: 1 setting')).toBeInTheDocument();
     expect(screen.getByText(/uses apps that are not here: notes/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Instead of Author AI' }));

@@ -667,6 +667,52 @@ describe('AI', () => {
     await says(chat, { type: 'model:dispatch-result', node: { nodeId: 'work' }, dispatchId: 'one', outcome: 'completed' });
     expect(screen.getByText(/^Answered/)).toBeVisible();
   });
+
+  it.each([['the last message that was sent', 'm11'], ['the end of the chat, when that message is gone', 'gone']])('reads what the AI answered long ago, from %s', async (_name, lastSent) => {
+    const entry = {
+      id: 'one', conversationId: 'a', node: { nodeId: 'work', nodeName: 'Work' }, modelId: 'm', modelName: 'AI one', timestamp: 1_011.5,
+      outcome: 'completed', attempt: 1, canonicalMessageCount: 1, wireMessageCount: 1, mediaCount: 0, archiveVersion: 2,
+    };
+    jest.spyOn(chatService, 'getModelTurnInspection').mockResolvedValue(
+      { entry, media: [], source: {}, canonical: { items: () => [{ id: 'm10' }, { id: lastSent }] } } as unknown as ModelTurnInspection,
+    );
+    await openedAt('ai', ({ server, reads }) => {
+      for (let index = 0; index < 600; index += 1) {
+        server.addMessage('a', { id: `m${index}`, role: index % 4 ? 'assistant' : 'user', content: `Text ${index}`, processNodeId: 'work', timestamp: 1_000 + index });
+      }
+      reads.give('', { id: 'a', messages: [] });
+      reads.give('model-turns', { conversationId: 'a', turns: [entry] });
+    });
+    await press(/AI one/);
+    const answered = await waitFor(() => section('What the AI answered'));
+    expect(await answered.findByText('Text 13')).toBeVisible();
+  });
+
+  it('reads only what is new while no answer is there, and shows it when it comes', async () => {
+    const entry = {
+      id: 'one', conversationId: 'a', node: { nodeId: 'gone', nodeName: 'Gone' }, modelId: 'm', modelName: 'AI one', timestamp: 1_011.5,
+      outcome: 'completed', attempt: 1, canonicalMessageCount: 1, wireMessageCount: 1, mediaCount: 0, archiveVersion: 2,
+    };
+    jest.spyOn(chatService, 'getModelTurnInspection').mockResolvedValue(
+      { entry, media: [], source: {}, canonical: { items: () => [{ id: 'm11' }] } } as unknown as ModelTurnInspection,
+    );
+    const chat = await openedAt('ai', ({ server, reads }) => {
+      for (let index = 0; index < 600; index += 1) {
+        server.addMessage('a', { id: `m${index}`, role: index % 4 ? 'assistant' : 'user', content: `Text ${index}`, processNodeId: 'work', timestamp: 1_000 + index });
+      }
+      reads.give('', { id: 'a', messages: [] });
+      reads.give('model-turns', { conversationId: 'a', turns: [entry] });
+    });
+    await press(/AI one/);
+    await waitFor(() => expect(screen.queryByText('What the AI answered')).toBeNull());
+    const before = chat.network.count('messages');
+    expect(before).toBeGreaterThan(2);
+    await doing(() => chat.server.addMessage('a', { id: 'other', role: 'assistant', content: 'Another step', processNodeId: 'work', timestamp: 2_000 }));
+    expect(chat.network.count('messages')).toBe(before + 1);
+    await doing(() => chat.server.addMessage('a', { id: 'late', role: 'assistant', content: 'The late answer', processNodeId: 'gone', timestamp: 2_001 }));
+    const answered = await waitFor(() => section('What the AI answered'));
+    expect(await answered.findByText('The late answer')).toBeVisible();
+  });
 });
 
 describe('Step by step', () => {
