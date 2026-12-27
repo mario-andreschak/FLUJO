@@ -1640,7 +1640,7 @@ export class MCPService {
     ));
     const { lease, refusal, ownFiles, error: leaseError } = protectedDispatch ? await acquire() : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
     if (refusal) return { ...refusal, toolName };
-    const handedOver = ownFiles ? { ...carried, roots: ownFiles } : carried;
+    const handedOver = { ...carried, ...ownFiles };
     if (lease) {
       client = lease.client;
     } else if (!client) {
@@ -1928,18 +1928,18 @@ export class MCPService {
     source: ToolCallSource = 'host',
     conversationId?: string,
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source, conversationId), `${serverName}::${uri}`);
+    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source, conversationId]), () => this.readResourceUncached(serverName, uri, source, conversationId), `${serverName}::${uri}`);
   }
 
   private async readResourceUncached(
     serverName: string, uri: string, source: ToolCallSource, conversationId: string | undefined,
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
-    const acquired = await this.acquireServerLease(serverName, undefined, { file: uri, chatFolders: () => foldersOfChat(() => this.getServerConfig(serverName), conversationId) });
+    const acquired = await this.acquireServerLease(serverName, undefined, { chatFolders: () => foldersOfChat(() => this.getServerConfig(serverName), conversationId) });
     if (acquired.refusal) return { ...acquired.refusal, data: undefined };
     if (!acquired.lease) return { success: false, errorCode: acquired.errorCode, ...refusalOf(acquired, 'Server not connected') };
     try {
-      const result = await readResourceFn(acquired.lease.client, serverName, uri, source);
+      const result = await readResourceFn(acquired.lease.client, serverName, uri, source, acquired.ownFiles);
       log.info(`readResource: Read resource ${uri} on ${serverName}`);
       return result;
     } finally {

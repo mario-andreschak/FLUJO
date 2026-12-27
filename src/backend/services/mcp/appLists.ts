@@ -40,7 +40,7 @@ export async function listWithReconnect<T extends { error?: string }>(
     if (!acquired.lease) return { result: { ...emptyResult, ...refusalOf(acquired, 'Server not connected') } };
     const lease = acquired.lease;
     try {
-      const result = await lister(lease.client, serverName, acquired.ownFiles ? { ...folders, roots: acquired.ownFiles } : folders);
+      const result = await lister(lease.client, serverName, { ...folders, ...acquired.ownFiles });
       if (lease.isStale() || apps.getClient(serverName) !== lease.client) {
         return { client: lease.client, result: { ...emptyResult, error: 'MCP connection changed during discovery. Try again.' } };
       }

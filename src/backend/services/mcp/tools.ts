@@ -320,6 +320,7 @@ export async function callTool(
                 // Under "Folder access: auto", the folders a project chat's
                 // call is limited to; the servers only let them narrow.
                 ...(folders.roots && !isolated && !trustedHost ? { roots: folders.roots } : {}),
+                ...(folders.ownFilesOnly ? { ownFilesOnly: true } : {}),
               },
             },
           }

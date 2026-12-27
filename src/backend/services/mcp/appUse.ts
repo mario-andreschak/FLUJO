@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
 import { APP_NEEDS_RIGHT, needsRightText, type AppForPeople, type AppForPeopleAnswer } from '@/shared/types/mcp/appUse';
 import { resolveNonSecretGlobalVars } from '@/backend/utils/resolveGlobalVars';
@@ -10,7 +9,7 @@ import { serverRelayOf } from '../fleet/relayPaths';
 import { relayedServerReachesAll } from '../fleet/relayTokens';
 import { isInFolders, ownFolders } from '../projects/ownFolders';
 import type { AcquireResult } from './mcpLeasePool';
-import { serverLimitsEachCall, type ToolCallFolders } from './roots';
+import { serverKeepsToOwnFiles, type ToolCallFolders } from './roots';
 import { SHIPPED_MCP_SERVERS, shippedDescriptorForConfig, startsAsShipped, type ShippedMcpServerDescriptor } from './shippedServers';
 
 /** Tools that only end what the same run began. Nobody needs a right to clean up. */
@@ -22,7 +21,7 @@ const shippedProgram = (config: MCPServerConfig) =>
   config.transport === 'stdio' && config.isolation === undefined ? shippedDescriptorForConfig(config) : undefined;
 
 /** Whether an app here is one of FLUJO's own that reach every file of this computer. */
-export function programReachesAll(config: MCPServerConfig): boolean {
+function programReachesAll(config: MCPServerConfig): boolean {
   const app = shippedProgram(config);
   return app !== undefined && reachesAll(app);
 }
@@ -86,19 +85,13 @@ export async function onlyFoldersFor(project: string | undefined): Promise<strin
 export interface AppLease extends AcquireResult {
   /** The answer in place of the app's own, for somebody who may not use it. */
   refusal?: MCPServiceResponse & { error: string };
-  /** The only folders this use may touch. */
-  ownFiles?: string[];
+  /** What travels with this use when it may touch only the person's own files. */
+  ownFiles?: ToolCallFolders;
 }
 
 export interface AppUseRequest {
   tool?: string;
-  /** The address of a file that is read as such, without a tool. */
-  file?: string;
   chatFolders?: () => Promise<ToolCallFolders>;
-}
-
-function pathOf(address: string): string {
-  try { return fileURLToPath(address); } catch { return ''; }
 }
 
 /**
@@ -114,7 +107,7 @@ export async function assertMayStartApp(config: MCPServerConfig): Promise<void> 
 
 /** The one way to a running app: `acquire` is asked only for somebody who may use it. */
 export async function leaseForPerson(
-  config: MCPServerConfig | null, { tool, file, chatFolders = async () => ({}) }: AppUseRequest, acquire: () => Promise<AcquireResult>,
+  config: MCPServerConfig | null, { tool, chatFolders = async () => ({}) }: AppUseRequest, acquire: () => Promise<AcquireResult>,
 ): Promise<AppLease> {
   if (!config || (tool !== undefined && ENDS_OWN_WORK.has(tool))) return acquire();
   const refuse = (): AppLease => {
@@ -123,10 +116,9 @@ export async function leaseForPerson(
   };
   const use = await appUse(config, chatFolders);
   if (use.kind === 'refused') return refuse();
-  if (use.kind === 'own-files' && file?.startsWith('file:') && !await isInFolders(pathOf(file), use.folders)) return refuse();
   const acquired = await acquire();
   if (use.kind === 'all' || !acquired.lease) return acquired;
-  if (serverLimitsEachCall(config, acquired.lease.client)) return { ...acquired, ownFiles: use.folders };
+  if (serverKeepsToOwnFiles(config, acquired.lease.client)) return { ...acquired, ownFiles: { roots: use.folders, ownFilesOnly: true } };
   acquired.lease.release();
   return refuse();
 }

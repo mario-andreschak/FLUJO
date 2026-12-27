@@ -156,7 +156,7 @@ the work is for. What that means depends on the app:
 | App | Without host access |
 |---|---|
 | bash, browser, and the same apps of a linked machine | They stay visible but do nothing. A chat says so in one sentence, and the agent goes on without them |
-| filesystem | Works in the files of this workspace and in the project of the chat, nowhere else |
+| filesystem | Works in the files of this workspace and in the project of the chat, nowhere else. What Git keeps for itself there (`.git`) it reads and does not change |
 | flujo | Works, with what the person may do in FLUJO |
 | Programs an admin or somebody with host access added | The whole team can use them. Their page says so |
 

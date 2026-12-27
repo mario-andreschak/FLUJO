@@ -11,7 +11,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAccess';
 import { fleetJson } from './client';
 import { FleetError, problemFrom } from './errors';
-import { programReachesAll } from '@/backend/services/mcp/appUse';
+import { wholeComputerApp } from '@/backend/services/mcp/appUse';
 import { isBuiltInFlujoServer } from './fleetCaller';
 import { listLinks } from './links';
 import { describeManaged } from './machines';
@@ -65,9 +65,9 @@ export async function localOffers(forScopes?: readonly FleetScope[]): Promise<Fl
     agents: (Array.isArray(flows) ? flows : []).map(flow => ({
       id: flow.id, name: flow.name, callAs: `flow-${flowApiName(flow)}`, ...(flow.id === DEFAULT_FLUJO_AGENT_ID ? { isDefault: true } : {}),
     })),
-    tools: (Array.isArray(servers) ? servers : [])
+    tools: await Promise.all((Array.isArray(servers) ? servers : [])
       .filter(server => !forScopes || forScopes.includes('impersonate') || !isBuiltInFlujoServer(server))
-      .map(server => ({ name: server.name, enabled: !server.disabled, wholeComputer: programReachesAll(server) })),
+      .map(async server => ({ name: server.name, enabled: !server.disabled, wholeComputer: await wholeComputerApp(server) !== undefined }))),
   };
 }
 

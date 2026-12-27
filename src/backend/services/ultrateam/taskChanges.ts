@@ -55,16 +55,18 @@ async function keepChangeMaker(teamId: string, { taskId, revision }: BoardTask, 
 
 /** Changes the task for the person or the chat's agent; the answer is the new task made from it when it was done already. */
 export async function changeUltrateamTask(teamId: string, input: TaskChangeInput, by: 'person' | 'chat'): Promise<BoardTask> {
-  const record = await teamToChange(teamId);
-  const taskId = words(input.taskId, 'taskId is the task on the team\'s board')?.trim();
-  if (!taskId) throw new UltrateamActionError('taskId is the task on the team\'s board.');
-  const text = words(input.text, 'text is what should be done');
-  const doneWhen = words(input.acceptance, 'acceptance is what counts as done');
-  if (input.takenBack !== undefined && typeof input.takenBack !== 'boolean') throw new UltrateamActionError('takenBack is true or false.');
-  const assignee = input.name === undefined || input.name === null ? input.name : memberWhoTakesWork(record, input.name).name;
-  if (taskId === ULTRATEAM_GOAL_TASK && (assignee !== undefined || input.takenBack !== undefined)) {
-    throw new UltrateamActionError('The whole job stays with the lead. You can change its text, or stop the team.', 409, 'team-job-stays');
-  }
+  const { taskId, text, doneWhen, assignee } = await teamToChange(teamId, (team) => {
+    const taskId = words(input.taskId, 'taskId is the task on the team\'s board')?.trim();
+    if (!taskId) throw new UltrateamActionError('taskId is the task on the team\'s board.');
+    const text = words(input.text, 'text is what should be done');
+    const doneWhen = words(input.acceptance, 'acceptance is what counts as done');
+    if (input.takenBack !== undefined && typeof input.takenBack !== 'boolean') throw new UltrateamActionError('takenBack is true or false.');
+    const assignee = input.name === undefined || input.name === null ? input.name : memberWhoTakesWork(team, input.name).name;
+    if (taskId === ULTRATEAM_GOAL_TASK && (assignee !== undefined || input.takenBack !== undefined)) {
+      throw new UltrateamActionError('The whole job stays with the lead. You can change its text, or stop the team.', 409, 'team-job-stays');
+    }
+    return { taskId, text, doneWhen, assignee };
+  });
   return withUltrateamBoard(teamId, async (team) => {
     const board = team.supervisor();
     const { tasks }: { tasks: BoardTask[] } = await board.call('factory_workflow', { action: 'list' });

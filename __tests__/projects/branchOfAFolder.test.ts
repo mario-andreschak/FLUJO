@@ -48,6 +48,20 @@ it('is looked at again soon when Git could not say it', async () => {
   expect(knownBranch(folder)).toBe('main');
 });
 
+it('is read without starting a program that the settings of the repository name', async () => {
+  const { knownBranch, lookForBranch } = parts();
+  const started = path.join(folder, 'started');
+  await fs.writeFile(path.join(folder, 'page.txt'), 'hello');
+  await simpleGit(folder).raw(['add', '.']);
+  await fs.appendFile(path.join(folder, '.git', 'config'), `[core]\n\tfsmonitor = "echo x > '${started.replaceAll('\\', '/')}' #"\n`);
+  lookForBranch(folder, 'one');
+  await isTold('one');
+  expect(knownBranch(folder)).toBe('main');
+  await expect(fs.access(started)).rejects.toThrow();
+  await simpleGit(folder).raw(['status']);
+  await expect(fs.access(started)).resolves.toBeUndefined();
+});
+
 it('is not looked for again in a folder that has none', async () => {
   const { knownBranch, lookForBranch } = parts();
   await fs.rm(path.join(folder, '.git'), { recursive: true });

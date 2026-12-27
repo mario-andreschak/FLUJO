@@ -74,9 +74,15 @@ export interface ProjectGitStatus {
   worktrees: ProjectWorktree[];
 }
 
+/** A folder is a repository only through its `.git`. Else a few files with the right names, which anybody may write, would tell Git what to start. */
+const ONLY_THROUGH_DOT_GIT = 'safe.bareRepository';
+
 /** Git for read-only queries (bounded) or, with `mutation`, for changes (never killed mid-way). */
 function git(baseDir: string, mutation = false): SimpleGit {
-  return simpleGit({ baseDir, config: [LONG_PATHS], ...(!mutation && { timeout: { block: GIT_READ_TIMEOUT_MS } }) });
+  return simpleGit({
+    baseDir, config: [LONG_PATHS, `${ONLY_THROUGH_DOT_GIT}=explicit`], allowConfig: [ONLY_THROUGH_DOT_GIT],
+    ...(!mutation && { timeout: { block: GIT_READ_TIMEOUT_MS } }),
+  });
 }
 
 interface WorkingTreeStatus {
@@ -198,6 +204,12 @@ async function listBranches(repo: SimpleGit): Promise<{ branches: string[]; remo
 export async function readProjectGit(dir: string): Promise<ProjectGitStatus | null> {
   // One folder after the other: while Git starts, everything else FLUJO does waits.
   return await isInRepository(dir) ? runInWriteChain('project-git', () => readRepository(dir)) : null;
+}
+
+/** Learns only on which branch a folder is. Git looks at no file for that, so it starts none of the programs a repository may name. */
+export async function readBranch(dir: string): Promise<void> {
+  const branch = await isInRepository(dir) ? await runInWriteChain('project-git', () => git(dir).raw(['branch', '--show-current'])) : '';
+  rememberBranches([{ path: dir, branch: branch.trim() || null }]);
 }
 
 async function readRepository(dir: string): Promise<ProjectGitStatus | null> {

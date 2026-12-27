@@ -192,9 +192,28 @@ it('lets no other website start a chat with an address alone, also when an older
       expect((await ask(chat, { 'user-agent': BROWSER, ...page }, method)).status).toBe(403);
     }
   }
+  const fromMail = await ask(chat, { 'user-agent': BROWSER, 'sec-fetch-site': 'none' });
+  expect(fromMail.status).toBe(403);
+  expect((await fromMail.json()).error).toMatch(/link in a mail/);
+  expect((await ask('/v1/chat/completion%73?model=a&message=b', { 'user-agent': BROWSER, 'sec-fetch-site': 'none' })).status).toBe(403);
+  expect(isLetIn(await ask(chat, { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; en-US) PowerShell/7.5.0' }))).toBe(true);
+  expect(isLetIn(await ask(chat, { 'user-agent': BROWSER, 'sec-fetch-site': 'same-origin' }))).toBe(true);
+  expect((await list()).turnedAway.map(({ website }) => website)).toEqual([SITE, 'null']);
   await allow(SITE);
   expect(isLetIn(await ask(chat, { 'user-agent': BROWSER, referer: `${SITE}/` }))).toBe(true);
   expect(isLetIn(await ask('/v1/models', { 'user-agent': BROWSER }))).toBe(true);
+});
+
+it.each(['/api/browse?path=', '/api/data-folder?look=', '/api/projects?folder='])('looks into a folder that an address names only for its own page and for programs: %s', async (address) => {
+  const place = `${address}${encodeURIComponent('\\\\somebody\\share')}`;
+  for (const page of [{}, { referer: `${SITE}/` }, { 'sec-fetch-site': 'none' }] as Headers[]) {
+    expect((await ask(place, { 'user-agent': BROWSER, ...page })).status).toBe(403);
+  }
+  for (const page of [{ referer: 'http://localhost:4200/' }, { 'sec-fetch-site': 'same-origin' }] as Headers[]) {
+    expect(isLetIn(await ask(place, { 'user-agent': BROWSER, ...page }))).toBe(true);
+  }
+  expect(isLetIn(await ask(place))).toBe(true);
+  expect(isLetIn(await ask(address.split('?')[0], { 'user-agent': BROWSER, 'sec-fetch-site': 'none' }))).toBe(true);
 });
 
 it('keeps every other address for FLUJO itself, also for an allowed website', async () => {

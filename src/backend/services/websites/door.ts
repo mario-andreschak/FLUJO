@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { isRequestHostAllowed, otherWebsiteOf } from '@/utils/http/localRequest';
-import { isChatPath } from '@/utils/http/publicApiAllowlist';
+import { NAMELESS_WEBSITE } from '@/shared/types/websites';
 import { areKeysInUse, isWebsiteAllowed, noteTurnedAway } from './index';
 
 /** Lets the page that asks read the answer, and no other page. */
@@ -13,17 +13,16 @@ function readableBy(request: Request): Record<string, string> {
 /** Goes on to the AI and agent addresses. */
 export const letIn = (request: Request): NextResponse => NextResponse.next({ headers: readableBy(request) });
 
-/** An older browser, and any over plain http, names no website when it only opens an address. Opening this one gives an agent work. */
-const opensChat = ({ method, url, headers }: Request): boolean => (method === 'GET' || method === 'HEAD')
-  && isChatPath(new URL(url).pathname) && (headers.get('user-agent') ?? '').startsWith('Mozilla/');
-
 const turnAway = (error: string): NextResponse =>
   NextResponse.json({ error }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
 
 /** The answer to another website that may not use the AI and agent addresses; null when it may, and for everybody else. */
 export async function turnAwayWebsite(request: Request, hasKey: boolean): Promise<NextResponse | null> {
-  const website = otherWebsiteOf(request, opensChat(request));
+  const website = otherWebsiteOf(request);
   if (!website || hasKey) return null;
+  if (website === NAMELESS_WEBSITE && request.headers.get('sec-fetch-site') === 'none') {
+    return turnAway('Only opening this address starts no agent, because a link in a mail could do that too. Send the request from a program, or write in a chat.');
+  }
   if (await areKeysInUse()) return turnAway('A website needs a key of this FLUJO. Send it as "Authorization: Bearer <key>".');
   if (await isWebsiteAllowed(website)) return null;
   noteTurnedAway(website);

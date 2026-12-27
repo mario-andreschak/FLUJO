@@ -49,15 +49,21 @@ export function getDataDir(): string {
  */
 export const CALL_FOLDERS_CAPABILITY = 'io.flujo/call-folders';
 export const CALL_FOLDERS_CAPABILITIES = { [CALL_FOLDERS_CAPABILITY]: { version: 1 } };
+/** Declared beside it by the file server, which also honours `ownFilesOnly` below. */
+export const OWN_FILES_CAPABILITY = 'io.flujo/own-files';
+export const OWN_FILES_CAPABILITIES = { ...CALL_FOLDERS_CAPABILITIES, [OWN_FILES_CAPABILITY]: { version: 1 } };
 
 /**
  * What FLUJO sends with one tool call as `_meta.flujo`: the calling chat's
  * project folder (`cwd`) and, when folder access is "Auto" and the chat has a
- * project, the folders the call is limited to (`roots`).
+ * project, the folders the call is limited to (`roots`). `ownFilesOnly` marks a
+ * call for somebody who may start no program on this computer: it changes files
+ * in `roots`, but nothing that would start one.
  */
 export interface CallFolders {
   projectDir?: string;
   roots?: string[];
+  ownFilesOnly?: boolean;
 }
 
 const callFoldersContext = new AsyncLocalStorage<CallFolders>();
@@ -95,7 +101,7 @@ export function callRootsOf(meta: unknown): string[] | undefined {
 
 /** The project folder and per-call roots FLUJO sent with a tool call. */
 export function callFoldersOf(meta: unknown): CallFolders {
-  return { projectDir: projectDirOf(meta), roots: callRootsOf(meta) };
+  return { projectDir: projectDirOf(meta), roots: callRootsOf(meta), ownFilesOnly: flujoMetaOf(meta)?.ownFilesOnly === true };
 }
 
 /** Run one tool call with the folders FLUJO sent for it. */
@@ -113,11 +119,17 @@ export function currentProjectDir(): string | undefined {
   return callFoldersContext.getStore()?.projectDir;
 }
 
+/** Whether the call in progress is for somebody who may start no program on this computer. */
+export function isForOwnFilesOnly(): boolean {
+  return callFoldersContext.getStore()?.ownFilesOnly === true;
+}
+
 /**
  * Limit `roots` to the folders the call in progress was given: the overlap of
  * both lists, so a per-call folder can never widen access. With no overlap
  * the call gets `fallback`: the operator ceiling when one is set (what the
- * same folders would give as configured roots), else nothing at all.
+ * same folders would give as configured roots), else nothing at all. A call
+ * for somebody's own files never gets more than those.
  */
 export function narrowToCallRoots(roots: readonly string[], fallback: readonly string[] = []): string[] {
   const callRoots = callFoldersContext.getStore()?.roots;
@@ -127,7 +139,7 @@ export function narrowToCallRoots(roots: readonly string[], fallback: readonly s
     ...roots.filter((root) => callRoots.some((candidate) => isInside(candidate, root))),
   ];
   const narrowed = Array.from(new Set(overlap));
-  return narrowed.length > 0 ? narrowed : [...fallback];
+  return narrowed.length > 0 || isForOwnFilesOnly() ? narrowed : [...fallback];
 }
 
 /** What a tool says when the chat's folder lies outside the folders it may use. */

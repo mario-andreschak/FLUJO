@@ -120,6 +120,12 @@ describe('what this machine offers a linked machine', () => {
     expect((await localOffers()).tools.map((tool) => tool.name)).toEqual(['my-flujo', 'github']);
   });
 
+  it('says of an app it passes on from a third machine that it reaches a whole computer', async () => {
+    const passedOn = { ...GITHUB, name: 'far-bash', transport: 'streamable', serverUrl: `http://localhost:4200/api/fleet/machines/${PEER}/mcp/bash` } as unknown as MCPServerConfig;
+    jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([passedOn]);
+    expect((await localOffers(['read', 'tools'])).tools).toEqual([{ name: 'far-bash', enabled: true, wholeComputer: true }]);
+  });
+
   it('never offers a model of another machine on, so two machines cannot ask each other in a circle (#1954)', async () => {
     const own = { id: 'haiku', name: 'claude-haiku', displayName: 'Claude Haiku', provider: 'anthropic' };
     const fleet = { id: `fleet:${PEER}:0123456789ab`, name: 'model-Qwen', displayName: 'Qwen · Box', provider: 'fleet', adapter: 'fleet',

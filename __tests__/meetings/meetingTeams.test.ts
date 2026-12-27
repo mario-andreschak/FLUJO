@@ -43,7 +43,7 @@ import { sweepUltrateams } from '@/backend/services/ultrateam/teamRunner';
 import { listMeetingUltrateams, loadUltrateam, mutateUltrateam } from '@/backend/services/ultrateam/teamStore';
 import { resumeUltrateam, startUltrateam, startUltrateamTeam, stopUltrateam } from '@/backend/services/ultrateam';
 import { executeUltrateamTool } from '@/backend/services/ultrateam/teamTools';
-import { messageUltrateamLead } from '@/backend/services/ultrateam/teamMembers';
+import { messageUltrateamLead, setUltrateamMember } from '@/backend/services/ultrateam/teamMembers';
 import { saveUltrateamSettings } from '@/backend/services/ultrateam/teamSettings';
 import { currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
@@ -426,6 +426,11 @@ describe('where several people work', () => {
     const { teamId } = await as('ben', () => startUltrateam(`meeting-${id}`, TEAM, { sink: { kind: 'meeting', meetingId: id } }));
     await waitUntil(() => people.length === 1);
     await as('ben', () => messageUltrateamLead(teamId, 'Please hurry.'));
+    expect(teamTurn.mock.calls[0][0].signal.aborted).toBe(false);
+
+    await expect(as('cleo', () => messageUltrateamLead(teamId, ' '))).rejects.toMatchObject({ code: 'team-says-something' });
+    await expect(as('cleo', () => setUltrateamMember(teamId, { name: 'nobody', effort: 'high' }))).rejects.toMatchObject({ code: 'team-member-gone' });
+    expect((await loadUltrateam(teamId))!.startedBy).toBe('ben');
     expect(teamTurn.mock.calls[0][0].signal.aborted).toBe(false);
 
     workForThePlanner();

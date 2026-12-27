@@ -27,7 +27,7 @@ import {
   folderOfWork,
   readEffectiveChatBinding,
 } from '@/backend/services/projects/projectStore';
-import { MCP_CALL_FOLDERS_CAPABILITY, mcpFolderAccessOf, type McpFolderAccess } from '@/shared/config/mcpFolderAccess';
+import { MCP_CALL_FOLDERS_CAPABILITY, MCP_OWN_FILES_CAPABILITY, mcpFolderAccessOf, type McpFolderAccess } from '@/shared/config/mcpFolderAccess';
 
 const log = createLogger('backend/services/mcp/roots');
 
@@ -67,15 +67,24 @@ export async function loadMcpFolderAccess(): Promise<McpFolderAccess> {
 
 type CapabilityOwner = { getServerCapabilities?: () => unknown };
 
+function declares(config: MCPServerConfig, owner: CapabilityOwner | undefined, capability: string): boolean {
+  if (!isProjectAwareServer(config)) return false;
+  const capabilities = owner?.getServerCapabilities?.() as { experimental?: Record<string, unknown> } | undefined;
+  return Boolean(capabilities?.experimental?.[capability]);
+}
+
 /**
  * Whether this connection's server honours the folders FLUJO sends with each
  * call. Only FLUJO's own bash and filesystem servers do, and only a copy that
  * says so: an older or hand-edited workspace copy ignores them.
  */
 export function serverLimitsEachCall(config: MCPServerConfig, owner?: CapabilityOwner): boolean {
-  if (!isProjectAwareServer(config)) return false;
-  const capabilities = owner?.getServerCapabilities?.() as { experimental?: Record<string, unknown> } | undefined;
-  return Boolean(capabilities?.experimental?.[MCP_CALL_FOLDERS_CAPABILITY]);
+  return declares(config, owner, MCP_CALL_FOLDERS_CAPABILITY);
+}
+
+/** The same for a call that may touch only the own files of somebody who may start no program (`ownFilesOnly`). */
+export function serverKeepsToOwnFiles(config: MCPServerConfig, owner?: CapabilityOwner): boolean {
+  return declares(config, owner, MCP_OWN_FILES_CAPABILITY);
 }
 
 /**
@@ -173,6 +182,8 @@ export interface ToolCallFolders {
   cwd?: string;
   /** Under "auto", the folders a project chat's call is limited to. */
   roots?: string[];
+  /** For somebody who may start no program here: nothing is changed that would start one, such as the settings of Git. */
+  ownFilesOnly?: true;
 }
 
 /** Under "auto", when a call's chat folder cannot be looked up: the projects, else the data folder. */

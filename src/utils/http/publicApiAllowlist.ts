@@ -106,8 +106,19 @@ export function isPublicOpenAiPath(pathname: string): boolean {
   return PUBLIC_OPENAI_EXACT_PATHS.includes(normalizePath(pathname));
 }
 
-/** The one address where already a GET gives an agent work. */
-export const isChatPath = (pathname: string): boolean => normalizePath(pathname) === '/v1/chat/completions';
+/** Addresses that look into the folder they are given. It may lie on another computer, which then learns who asks. */
+const LOOKS_INTO: Readonly<Record<string, string>> = { '/api/browse': 'path', '/api/data-folder': 'look', '/api/projects': 'folder' };
+
+function decoded(pathname: string): string {
+  try { return decodeURI(pathname); } catch { return pathname; }
+}
+
+/** Whether it is enough to open this address: it gives an agent work, or looks into a folder that somebody named. */
+export function actsWhenOpened(address: string): boolean {
+  const { pathname, searchParams } = new URL(address);
+  const place = normalizePath(decoded(pathname));
+  return place === '/v1/chat/completions' || (place in LOOKS_INTO && searchParams.has(LOOKS_INTO[place]));
+}
 
 /** The addresses other programs use for the AIs and agents of this FLUJO. `services/websites` says which websites may. */
 export function isAiOrAgentPath(pathname: string): boolean {

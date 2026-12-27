@@ -28,12 +28,16 @@ import { addProject, bindChatProject } from '@/backend/services/projects/project
 import { withNewRelayToken } from '@/backend/services/fleet/relayTokens';
 import { resolvePromptDynamicReferences } from '@/backend/utils/resolveDynamicReferences';
 import type { AccountUser } from '@/shared/types/accounts';
-import { MCP_CALL_FOLDERS_CAPABILITY } from '@/shared/config/mcpFolderAccess';
+import { MCP_CALL_FOLDERS_CAPABILITY, MCP_OWN_FILES_CAPABILITY } from '@/shared/config/mcpFolderAccess';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { StorageKey } from '@/shared/types/storage';
+import { saveItem } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
-import { CALL_FOLDERS_CAPABILITIES, callFoldersOf, runWithCallFolders } from '../../mcp-servers/shared/src/index';
-import { filesystemCallTool } from '../../mcp-servers/filesystem/src/tools';
+import { CALL_FOLDERS_CAPABILITIES, OWN_FILES_CAPABILITIES, callFoldersOf, runWithCallFolders } from '../../mcp-servers/shared/src/index';
+import { isTouchedFileUri, readTouchedFileResource } from '../../mcp-servers/filesystem/src/resources';
+import { filesystemCallTool, filesystemToolDefinitions } from '../../mcp-servers/filesystem/src/tools';
 import { NextRequest } from 'next/server';
+import { simpleGit } from 'simple-git';
 import { PUT } from '@/app/api/mcp/servers/[name]/people/route';
 import { ASKING } from './appUses';
 import { accountsFixture, ids, people, session } from './fixtures';
@@ -58,11 +62,13 @@ describe('who may use an app that reaches the whole computer', () => {
   const refused = { success: false, statusCode: 403, errorType: 'not-allowed', errorCode: 'APP_NEEDS_RIGHT' };
 
   /** A running app that answers like FLUJO's own; the file app really reads and writes. */
-  async function run(app: string, { limitsEachCall = true } = {}) {
+  async function run(app: string, folders: Record<string, object> = app === 'filesystem' ? OWN_FILES_CAPABILITIES : CALL_FOLDERS_CAPABILITIES) {
     const server = new Server({ name: app, version: '1' }, {
-      capabilities: { tools: {}, resources: {}, experimental: limitsEachCall ? CALL_FOLDERS_CAPABILITIES : {} },
+      capabilities: { tools: {}, resources: {}, experimental: folders },
     });
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: app === 'filesystem' ? 'read_file' : 'run', inputSchema: { type: 'object' as const } }] }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: app === 'filesystem' ? filesystemToolDefinitions() : [{ name: 'run', inputSchema: { type: 'object' as const } }],
+    }));
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       used(app, params.name);
       return app === 'filesystem'
@@ -75,7 +81,10 @@ describe('who may use an app that reaches the whole computer', () => {
     });
     server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
       used(app, 'read');
-      return { contents: [{ uri: params.uri, text: 'text' }] };
+      if (!isTouchedFileUri(params.uri)) return { contents: [{ uri: params.uri, text: 'text' }] };
+      const { data, error } = await runWithCallFolders(callFoldersOf(params._meta), () => readTouchedFileResource(params.uri));
+      if (!data) throw new Error(error);
+      return { ...data };
     });
     const [ours, theirs] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'flujo', version: '1' });
@@ -262,12 +271,65 @@ describe('who may use an app that reaches the whole computer', () => {
       expect(text(await read())).not.toContain('private words');
     });
 
-    it('a file the app remembers is read under the same rule', async () => {
-      const read = (file: string) => as('cleo', () => here(() => service.readResource('filesystem', pathToFileURL(file).href)));
-      await expect(read(path.join(outside, 'diary.txt'))).resolves.toMatchObject(refused);
-      await expect(read(own('note.txt'))).resolves.toMatchObject({ success: true });
+    it('a file the app remembers is read under the same rule, however it is named', async () => {
+      const diary = path.join(outside, 'diary.txt');
+      const ofDiary = pathToFileURL(diary).href;
+      await as('ben', () => call('filesystem', 'read_file', { path: diary }));
+      await as('cleo', () => call('filesystem', 'write_file', { path: own('note.txt'), content: 'hello' }));
+      await here(() => saveItem(StorageKey.GLOBAL_ENV_VARS, { DIARY: { value: ofDiary, metadata: { isSecret: false } } }));
+      const read = (person: keyof typeof people, uri: string) => as(person, () => here(() => service.readResource('filesystem', uri)));
+      expect(text(await read('ben', ofDiary))).toContain('private words');
+      expect(text(await read('ben', '${global:DIARY}'))).toContain('private words');
+      for (const uri of [ofDiary, '${global:DIARY}']) {
+        await expect(read('cleo', uri)).resolves.toMatchObject({ success: false, error: expect.stringContaining('outside') });
+      }
+      expect(text(await read('cleo', pathToFileURL(own('note.txt')).href))).toContain('hello');
       await as('cleo', () => here(() => service.listServerResources('filesystem')));
       expect(used).toHaveBeenLastCalledWith('filesystem', 'list', expect.arrayContaining([path.dirname(own('x'))]));
+    });
+
+    it('nobody without the right changes what Git keeps, where a setting would start a program', async () => {
+      const chat = '0b9a7c1e-6a36-4d64-8f0e-1f6f3c6a2d12';
+      const started = path.join(outside, 'started');
+      const git = simpleGit(outside);
+      await git.raw(['init', '-b', 'main']);
+      await git.raw(['init', '--separate-git-dir', path.join(outside, 'kept-elsewhere'), path.join(outside, 'part')]);
+      await fs.symlink(path.join(outside, '.git'), path.join(outside, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+      await here(async () => bindChatProject(chat, await addProject(outside)));
+      const change = (person: keyof typeof people, tool: string, args: Record<string, unknown>) => as(person, () => here(() => service.callTool('filesystem', tool,
+        args, undefined, undefined, undefined, undefined, 'model', undefined, { conversationId: chat })));
+      const settings = path.join(outside, '.git', 'config');
+      const before = await fs.readFile(settings, 'utf8');
+      const planted = `[core]\n\tfsmonitor = "echo x > '${started.replaceAll('\\', '/')}' #"\n`;
+      const file = path.join(outside, 'diary.txt');
+      const ways: [string, Record<string, unknown>][] = [
+        ...['.git/config', '.git/hooks/post-checkout', '.GIT/config', '.git./config', '.g\u200cit/config', 'link/config', 'part/.git', 'kept-elsewhere/config', 'new/.git']
+          .map((name): [string, Record<string, unknown>] => ['write_file', { path: path.join(outside, name), content: planted }]),
+        ['write_file', { path: settings, content: planted, mode: 'append' }],
+        ['edit_file', { path: settings, edits: [{ oldText: '[core]', newText: planted }] }],
+        ['create_directory', { path: path.join(outside, 'new', '.git') }],
+        ['move', { source: file, destination: path.join(outside, '.git', 'config') }],
+        ['move', { source: path.join(outside, '.git'), destination: path.join(outside, 'gone') }],
+        ['delete', { path: path.join(outside, '.git'), recursive: true }],
+        ['delete', { path: settings }],
+      ];
+      const thatChange = filesystemToolDefinitions().filter(({ annotations }) => !annotations?.readOnlyHint).map(({ name }) => name);
+      expect([...new Set(ways.map(([tool]) => tool))].sort()).toEqual(thatChange.sort());
+      for (const [tool, args] of ways) expect(text(await change('cleo', tool, args))).toContain('Git keeps for itself');
+      expect(await fs.readFile(settings, 'utf8')).toBe(before);
+      expect(await fs.readdir(outside)).not.toContain('new');
+
+      expect(text(await change('cleo', 'read_file', { path: settings }))).toContain('repositoryformatversion');
+      await expect(change('cleo', 'write_file', { path: path.join(outside, 'part', 'page.txt'), content: 'hello' })).resolves.toMatchObject({ data: expect.not.objectContaining({ isError: true }) });
+      await change('ben', 'write_file', { path: settings, content: before + planted });
+      expect(await fs.readFile(settings, 'utf8')).toContain('fsmonitor');
+    });
+
+    it('gets nothing more when its own folders lie outside of the folders the app may use', async () => {
+      process.env.FLUJO_FS_ROOTS = outside;
+      const read = (person: keyof typeof people) => as(person, () => call('filesystem', 'read_file', { path: path.join(outside, 'diary.txt') }));
+      expect(text(await read('ben'))).toContain('private words');
+      expect(text(await read('cleo'))).not.toContain('private words');
     });
 
     it('a text says when a file was changed only for a file they may see', async () => {
@@ -278,8 +340,10 @@ describe('who may use an app that reaches the whole computer', () => {
     });
 
     it('does nothing when the running program cannot keep to folders', async () => {
-      await run('filesystem', { limitsEachCall: false });
-      await expect(as('cleo', () => call('filesystem', 'read_file', { path: own('note.txt') }))).resolves.toMatchObject(refused);
+      for (const older of [{}, CALL_FOLDERS_CAPABILITIES]) {
+        await run('filesystem', older);
+        await expect(as('cleo', () => call('filesystem', 'read_file', { path: own('note.txt') }))).resolves.toMatchObject(refused);
+      }
     });
 
     it('stays inside a limit set for the app', async () => {
@@ -314,6 +378,6 @@ describe('who may use an app that reaches the whole computer', () => {
   });
 
   it('announces the folders of each call under the name FLUJO looks for', () => {
-    expect(Object.keys(CALL_FOLDERS_CAPABILITIES)).toContain(MCP_CALL_FOLDERS_CAPABILITY);
+    expect(Object.keys(OWN_FILES_CAPABILITIES)).toEqual([MCP_CALL_FOLDERS_CAPABILITY, MCP_OWN_FILES_CAPABILITY]);
   });
 });

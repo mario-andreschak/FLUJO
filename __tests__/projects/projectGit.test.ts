@@ -61,6 +61,18 @@ describe('project Git integration', () => {
     await expect(readProjectGit(path.join(parent, 'deleted'))).resolves.toBeNull();
   });
 
+  it('takes no settings from files that only look like a repository', async () => {
+    const inside = path.join(repo, 'inside');
+    const started = path.join(parent, 'started');
+    await simpleGit(repo).raw(['init', '--bare', inside]);
+    await fs.writeFile(path.join(inside, 'config'), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "echo x > '${started.replaceAll('\\', '/')}' #"\n`);
+    await simpleGit(inside).raw(['add', 'config']);
+    await expect(fs.access(started)).resolves.toBeUndefined();
+    await fs.rm(started);
+    await expect(readProjectGit(inside)).rejects.toMatchObject({ code: 'GIT_FAILED' });
+    await expect(fs.access(started)).rejects.toThrow();
+  });
+
   it('finds the repository behind a link to a folder inside it', async () => {
     const inside = path.join(repo, 'inside');
     await fs.mkdir(inside);

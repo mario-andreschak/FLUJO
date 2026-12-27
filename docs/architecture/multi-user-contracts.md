@@ -241,7 +241,8 @@ way to a running app, for a tool call, a file, a prompt or an event. Without
 host access an app of FLUJO's own that `reaches` the whole computer answers
 `APP_NEEDS_RIGHT`, unless an admin opened it for this workspace
 (`appsForEverybody.ts`), and the filesystem app gets the folders of each call
-(`io.flujo/call-folders`). FLUJO's own programs may therefore be started for anyone;
+(`io.flujo/call-folders`) and keeps to them, away from the files Git keeps for
+itself (`io.flujo/own-files`). FLUJO's own programs may therefore be started for anyone;
 every other local program still needs host access when it starts. Work that goes
 on later runs through `continueWorkOf` for the person who began it. "When files
 change" asks `mayLookAt` when it is saved and each time it looks.
