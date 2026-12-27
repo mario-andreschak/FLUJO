@@ -1,4 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
+import { RequestError } from '@/frontend/utils/request';
+import { refusal } from '@/shared/refusal';
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { ConnectMenu, ConnectPage } from '@/frontend/chat/setup/ConnectPages';
@@ -265,6 +267,20 @@ describe('Claude', () => {
     expect(isSignedIn.mock.calls.length).toBeGreaterThan(1);
     expect(onConnected).not.toHaveBeenCalled();
     fireEvent.click(await button('I am signed in'));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledTimes(1));
+  });
+
+  test('a new sign-in that could not be used says why and can be used by hand', async () => {
+    let isThere = false;
+    const connectSubscription = jest.fn(async () => claude);
+    connectSubscription.mockRejectedValueOnce(new RequestError(refusal('old-token-kept', 'No', { names: 'Opus' }), 200));
+    const { onConnected } = await open({ isSignedIn: async () => isThere, connectSubscription });
+    isThere = true;
+    await aMoment();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^This worked, but not for Opus/);
+    await aMoment();
+    expect(connectSubscription).toHaveBeenCalledTimes(1);
+    fireEvent.click(await button('Use'));
     await waitFor(() => expect(onConnected).toHaveBeenCalledTimes(1));
   });
 

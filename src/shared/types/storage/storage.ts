@@ -13,6 +13,8 @@ export enum StorageKey {
   /** The saved OpenRouter model whose connection the World voice uses. */
   AVATAR_VOICE = 'avatar_voice',
   FLOWS = 'flows',
+  /** The person deleted the agent FLUJO comes with, so no start makes it anew. */
+  BUILT_IN_AGENT_DELETED = 'built_in_agent_deleted',
   TICKETS = 'tickets',
   /** Starts of automations that still have to run, one file each. */
   SCHEDULER_STARTS = 'scheduler-starts',

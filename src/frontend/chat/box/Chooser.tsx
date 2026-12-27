@@ -69,7 +69,7 @@ export function Chooser({ label, value, icon, open, onOpen, onClose, className, 
         action={popover}
         open={open}
         onClose={onClose}
-        anchorEl={place}
+        anchorEl={open ? place : undefined}
         anchorOrigin={{ vertical: isBelow ? 'bottom' : 'top', horizontal: 'left' }}
         transformOrigin={{ vertical: isBelow ? 'top' : 'bottom', horizontal: 'left' }}
         transitionDuration={0}

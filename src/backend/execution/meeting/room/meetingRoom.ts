@@ -15,7 +15,7 @@ import { emptyChat } from '../../flow/chatSetup/createChat';
 import { outsideConversationExecutionLock, withConversationExecutionLock } from '../../flow/conversationExecutionLock';
 import { appendAsOne, appendRawForState, replaceConversationTranscript } from '../../flow/conversationLog';
 import { markTerminal } from '../../flow/conversationStateCache';
-import { openConversationIndex } from '../../flow/conversationIndex';
+import { openWholeConversationIndex } from '../../flow/conversationIndex';
 import { getConversationStates } from '../../flow/conversationStateRegistry';
 import { deletedConversations } from '../../flow/conversationTrash';
 import { executionEventBus } from '../../flow/engine/ExecutionEventBus';
@@ -271,7 +271,7 @@ export function lookAfterOldMeetings(putDateRight: (meetingId: string) => Promis
       looked.delete(workspace);
       return;
     }
-    const chats = await openConversationIndex();
+    const chats = await openWholeConversationIndex();
     for (const { id, mode, lastEventSeq, completedAt, updatedAt } of await listMeetings()) {
       if (completedAt !== undefined && completedAt !== updatedAt) {
         await putDateRight(id).catch(error => log.warn(`The date of meeting ${id} could not be put right yet.`, error));

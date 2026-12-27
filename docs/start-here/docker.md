@@ -11,7 +11,7 @@ services:
     init: true
     stop_grace_period: 30s
     # The first port and FLUJO_PORT_ON_THIS_COMPUTER belong together: 127.0.0.1 lets only this computer in, and the setting
-    # tells FLUJO so. When you open the port to others, delete the setting.
+    # tells FLUJO so. When you open the port to others, make the setting empty: "".
     ports:
       - "127.0.0.1:4200:4200"
       - "127.0.0.1:4201:4201"
@@ -71,14 +71,40 @@ this page: FLUJO would look empty. Nothing is gone when that happened. With the 
 Up to version 3.51 the `docker-compose.yml` of the repository kept chats, agents, apps and settings of each workspace, but
 not what belongs to FLUJO as a whole: the list of people who sign in, the connections to your other machines, the accounts
 for rented machines, the sign-in with Google and the start settings. The next update takes those away with the old container.
-To take them along, run this once, in this order, **before** you update:
+To take them along, do these steps once, **before** you update:
 
-```bash
-docker compose exec flujo tar -C /app/data --exclude=./workspaces -cf /app/data/workspaces/from-old-container.tar .
-git pull --ff-only
-docker compose run --rm --entrypoint sh flujo -c "tar -C /app/data -xf /app/data/workspaces/from-old-container.tar && rm /app/data/workspaces/from-old-container.tar"
-docker compose up --build --detach
-```
+1. Pack them and get the new `docker-compose.yml`. `git stash` puts aside what you changed in the files of FLUJO, such as
+   the port. If you changed nothing, it does nothing.
+
+   ```bash
+   docker compose exec flujo tar -C /app/data --exclude=./workspaces -cf /app/data/workspaces/from-old-container.tar .
+   git stash
+   git pull --ff-only
+   ```
+
+2. If you had changed `docker-compose.yml`, `git stash show -p` shows your changes. Write them into the new file. Leave its
+   line `- flujo-data:/app/data` as it is. If your port is open to others, make its setting for that empty:
+   `FLUJO_PORT_ON_THIS_COMPUTER: ""`.
+3. Unpack them. Go on only when this shows no error:
+
+   ```bash
+   docker compose run --rm --entrypoint sh flujo -c "tar -C /app/data -xf /app/data/workspaces/from-old-container.tar"
+   ```
+
+4. Start the new version. With the ready image, the command is `docker compose pull; docker compose up --detach`.
+
+   ```bash
+   docker compose up --build --detach
+   ```
+
+5. Look whether everything is there. Then delete the packed file, because it holds keys too:
+
+   ```bash
+   docker compose exec flujo rm /app/data/workspaces/from-old-container.tar
+   ```
+
+If something is missing, the packed file still has it. See that `docker-compose.yml` has the line `- flujo-data:/app/data`,
+do steps 3 and 4 again, and then `docker compose restart`.
 
 If you start FLUJO with `docker run` and without a volume, Docker keeps nothing at all. Make the `docker-compose.yml` from
 the top of this page in an empty folder. Then, in that folder, stop the old container (`flujo` stands for its name), copy
@@ -107,10 +133,10 @@ agents.
 If you use another port of this computer, change it in both lines: `"127.0.0.1:8080:4200"` and
 `FLUJO_PORT_ON_THIS_COMPUTER: "127.0.0.1:8080"`.
 
-To open FLUJO for others, delete the setting, turn on sign-in under **Settings → People**, choose who can open it under
-**Settings → Privacy and access**, and only then take the `127.0.0.1` out of the line of the port. Delete the setting
-also when another program on this computer, such as a reverse proxy, passes FLUJO on to others. Read
-[Network access](network.md) and the [security policy](../../SECURITY.md) first.
+To open FLUJO for others, make the setting empty (`FLUJO_PORT_ON_THIS_COMPUTER: ""`), turn on sign-in under
+**Settings → People**, choose who can open it under **Settings → Privacy and access**, and only then take the `127.0.0.1`
+out of the line of the port. Make the setting empty also when another program on this computer, such as a reverse proxy,
+passes FLUJO on to others. Read [Network access](network.md) and the [security policy](../../SECURITY.md) first.
 
 ## An AI that runs on this computer
 

@@ -161,6 +161,9 @@ async function ensureFlowsMigrated(): Promise<void> {
  * This is the core backend service that handles all flow operations
  */
 export class FlowService { // Add export keyword here
+  /** With their workspaces. Several agents may come back at once, so their names are taken before they are in the list. */
+  private readonly beingSaved = new Map<Flow, string>();
+
   private async ownerExists(flow: Flow): Promise<boolean> {
     if (!flow.personaOwnership) return true;
     const { getPersona, getPersonaDeletionTombstone } = await import('@/backend/services/enduringAgents/store');
@@ -289,13 +292,16 @@ export class FlowService { // Add export keyword here
     }
   }
 
-  /** Part of every save and delete, whose lock it runs in: afterwards the others no longer show who had the plain name. */
-  private async keepProgramNames(): Promise<void> {
+  /** Part of every save and delete, whose lock it runs in: afterwards the others no longer show who had the plain name. Returns them all. */
+  private async keepProgramNames(): Promise<Flow[]> {
     try {
-      await this.storeProgramNames((await this.cachedFlows()).newlyNamed);
+      const { flows, newlyNamed } = await this.cachedFlows();
+      await this.storeProgramNames(newlyNamed);
+      return flows;
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) throw error;
       log.warn('Could not save the names for programs of agents with equal names', error);
+      return [];
     }
   }
 
@@ -474,8 +480,11 @@ export class FlowService { // Add export keyword here
           throw new Error('The Flow owner is missing or being deleted.');
         }
       }
-      await this.keepProgramNames();
-      flow.apiName = apiNameToStore(flow, await this.loadFlows(), item => item.name);
+      const flows = await this.keepProgramNames();
+      const workspace = getCurrentWorkspace();
+      const comingToo = [...this.beingSaved].flatMap(([other, itsWorkspace]) => itsWorkspace === workspace ? [other] : []);
+      flow.apiName = apiNameToStore(flow, [...flows, ...comingToo], item => item.name);
+      this.beingSaved.set(flow, workspace);
       if (!flow.apiName) delete flow.apiName;
 
       if (previous && versionedContent(previous) !== versionedContent(flow)) {
@@ -527,6 +536,8 @@ export class FlowService { // Add export keyword here
         success: false, 
         ...refusalOf(error, 'Failed to save flow') 
       };
+    } finally {
+      this.beingSaved.delete(flow);
     }
   }
 
