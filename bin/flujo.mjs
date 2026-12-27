@@ -38,6 +38,7 @@ import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } fr
 import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { isKept, keep } from './keeper.mjs';
 import { launcherPort, nextFreePort, portProblem } from './launcher-port.mjs';
+import { openPageWhenReady } from './open-page.mjs';
 import { OWN_MARK } from './process-tree.mjs';
 import { loadSaved, leaveOutWhatFailed, whereToStart } from './start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
@@ -254,10 +255,10 @@ const registered = instance.register(child.pid).catch(() => {
 });
 process.once('exit', instance.cleanup);
 
-let openerTimer;
+let stopOpening = () => {};
 const stopping = stopServerWithLauncher(child, {
   startedAt, run: launched[OWN_MARK], dataRoot: process.env.FLUJO_DATA_DIR, hearsMessages: desktop || kept,
-  onStop: () => { instance.cleanup(); clearTimeout(openerTimer); },
+  onStop: () => { instance.cleanup(); stopOpening(); },
 });
 if (desktop) {
   void tellDesktop({ type: 'flujo:starting', url });
@@ -272,7 +273,7 @@ child.on('error', (error) => {
 child.on('exit', async (code, signal) => {
   await registered;
   instance.cleanup();
-  clearTimeout(openerTimer);
+  stopOpening();
   await stopping.ended();
   const askedBy = stopping.askedBy();
   const isTriedAgain = code !== START_AGAIN && !stopping.wasAsked() && await whatWorks.noteFailure().catch(() => false);
@@ -280,21 +281,4 @@ child.on('exit', async (code, signal) => {
   else await endAs(startAgain ? await startAgain(false) : { code: isTriedAgain ? TRY_AGAIN : START_AGAIN, signal: null });
 });
 
-// --- browser auto-open (best-effort) ---------------------------------------
-if (!noOpen) {
-  const openCommand =
-    process.platform === 'win32' ? { cmd: 'cmd', args: ['/c', 'start', '""', url] }
-    : process.platform === 'darwin' ? { cmd: 'open', args: [url] }
-    : { cmd: 'xdg-open', args: [url] };
-  // Give `next start` a moment to bind the port before opening the browser.
-  openerTimer = setTimeout(() => {
-    try {
-      const opener = spawn(openCommand.cmd, openCommand.args, { stdio: 'ignore', detached: true });
-      opener.on('error', () => { /* no browser / headless — ignore */ });
-      opener.unref();
-    } catch {
-      /* best-effort only */
-    }
-  }, 2000);
-  openerTimer.unref();
-}
+if (!noOpen) stopOpening = openPageWhenReady(url);

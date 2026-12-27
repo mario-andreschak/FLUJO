@@ -621,10 +621,7 @@ if [ ! -f "\$FLUJO_HOME/package.json" ]; then
   exit 1
 fi
 cd "\$FLUJO_HOME" || exit 1
-echo "Starting FLUJO ... opening http://localhost:4200"
-if command -v xdg-open >/dev/null 2>&1; then (xdg-open http://localhost:4200 >/dev/null 2>&1 &)
-elif command -v open >/dev/null 2>&1; then (open http://localhost:4200 >/dev/null 2>&1 &)
-fi
+export FLUJO_OPENS_PAGE=1
 exec npm start -- "\$@"
 EOF
 chmod +x "$LAUNCHER"
