@@ -16,6 +16,8 @@ it('materializes fresh authority from actual ProcessNode preparation and passes 
     flowId: 'flow', conversationId: 'prompt-conversation', ephemeral: true,
     flowSnapshot: { id: 'flow', name: 'Flow', nodes: [], edges: [] } as unknown as Flow,
     title: 'Prompt policy', createdAt: 1, updatedAt: 1, frozenSystemPrompts: { process: 'old instructions' },
+    modelOverrides: { temperature: 0.7, maxTokens: 500 },
+    requestModelOverrides: { temperature: 0.2, maxTokens: 50 },
   } as SharedState;
   jest.spyOn(promptRenderer, 'renderPrompt').mockResolvedValue('new instructions');
   jest.spyOn(promptRenderer, 'resolveChatMessageReferences').mockImplementation(async text => text);
@@ -31,7 +33,9 @@ it('materializes fresh authority from actual ProcessNode preparation and passes 
   expect(state.messages.some(message => typeof message.content === 'string' && message.content.startsWith('[System update]'))).toBe(false);
   const call = jest.spyOn(ModelHandler, 'callModel').mockRejectedValue(new Error('isolated-policy-boundary'));
   await node.execCore(prep, params).catch(() => undefined);
-  expect(call).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'new instructions', systemPromptPolicy: 'per-turn' }));
+  expect(call).toHaveBeenCalledWith(expect.objectContaining({
+    prompt: 'new instructions', systemPromptPolicy: 'per-turn', modelOverrides: { temperature: 0.2, maxTokens: 50 },
+  }));
 });
 
 it.each(['Literal @receipt.txt', 'Literal ${global:UNDEFINED_PROMPT_REFERENCE}'])(

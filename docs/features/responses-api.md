@@ -36,14 +36,15 @@ Direct models and policies need **Other programs may use your AI models directly
 - **Images** in `input_image` parts, including images returned by a tool.
 - **PDF files** in `input_file` parts with `file_data`. FLUJO does not keep OpenAI file ids or fetch file urls, so `file_id` and `file_url` are refused by name.
 - **Usage** is reported when the provider reports it.
-- **Limits.** `max_output_tokens` ends a long answer as `incomplete` with reason `max_output_tokens`.
+- **Limits.** `max_output_tokens` applies to each AI answer in a flow. An answer that reaches it ends as `incomplete` with reason `max_output_tokens`.
 
 ## What is different
 
 - **Flows run their own tools.** A `flow-` model uses the tools its flow has, and the tools a client offers go along. Only the calls of the client's tools come back to it; the flow's own steps never do.
 - **Little server-side history.** FLUJO keeps a response only while it waits for the client's tool results, for up to 30 minutes and also across a restart, as one packed file in the workspace: `previous_response_id` continues it with just those results, and `POST /v1/responses/{id}/cancel` gives it up and stops the run waiting for them. Deleting its chat removes it. Any other `previous_response_id` is refused with `400 previous_response_not_found`: send the whole conversation in `input`.
-- **`tool_choice`.** `"none"` offers no tools. A request that demands a tool FLUJO leaves out (see the next point) is refused with `400 unsupported_tool_type`, and the message names the tool. Other values are ignored and the model decides.
+- **`tool_choice`.** `"auto"` lets the model decide and `"none"` offers no tools. A request that demands a tool FLUJO leaves out (see the next point) is refused with `400 unsupported_tool_type`, and the message names the tool. Other choices are refused by name because FLUJO cannot enforce them.
 - **Hosted tools** that run at OpenAI (`web_search`, `file_search`, `code_interpreter`, `image_generation`, `mcp`, `tool_search`, and `shell` in a container) and types FLUJO does not know are left out, never in silence: the response header `x-flujo-ignored-tools` names them, and a `model-` or `policy/` id also tells its model which tools it does not have, so it can say so instead of making up a result. A flow follows only its own instructions, so its model gets no such note. Codex always sends some of these, so a request that only offers them still gets its answer.
+- **Request settings.** FLUJO supports `input`, `instructions`, `max_output_tokens`, `metadata`, `model`, `previous_response_id`, `stream`, `temperature`, plain `text`, `tool_choice` and `tools`. It refuses every other request parameter by name instead of ignoring it. In particular, `conversation` is refused with a sentence that says to send the conversation items in `input`.
 - **Reasoning items** in the history are skipped, and no reasoning summary events are sent.
 
 ## Fleet models

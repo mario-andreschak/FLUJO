@@ -70,6 +70,18 @@ describe('recording a finished turn for an outside chat app', () => {
     sharedState: { status, messages: [{ id: 'last', role: 'assistant' }] },
   });
 
+  it('applies a request output limit to every AI answer and reports when it was reached', async () => {
+    jest.mocked(runFlow).mockResolvedValue({
+      ...finished('completed'),
+      sharedState: { status: 'completed', messages: [{ id: 'last', role: 'assistant', content: 'hi', cutOff: 'length' }] },
+    } as never);
+
+    const response = await processChatCompletion({ ...request, max_tokens: 50 } as never, false, false, false);
+
+    expect(runFlow).toHaveBeenCalledWith(expect.objectContaining({ requestModelOverrides: { maxTokens: 50 } }));
+    expect(await response.json()).toMatchObject({ choices: [{ finish_reason: 'length' }] });
+  });
+
   it('records a finished reply that was not streamed', async () => {
     const externalTurn = turn();
     jest.mocked(runFlow).mockResolvedValue(finished('completed') as never);

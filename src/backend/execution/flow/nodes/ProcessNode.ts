@@ -1012,8 +1012,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     ...(sharedState.temperatureOverrideOnce !== undefined
       ? { temperatureOverride: sharedState.temperatureOverrideOnce }
       : {}),
-    ...(sharedState.modelOverrides !== undefined
-      ? { modelOverrides: sharedState.modelOverrides }
+    ...(sharedState.modelOverrides !== undefined || sharedState.requestModelOverrides !== undefined
+      ? { modelOverrides: { ...sharedState.modelOverrides, ...sharedState.requestModelOverrides } }
       : {}),
   };
   // The admitted model may contain an encrypted or legacy plaintext ApiKey.

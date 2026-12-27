@@ -1200,6 +1200,8 @@ export interface SharedState extends DebuggerStateView {
     appNamesAt?: number;
     /** Per-conversation generation overrides (Quick Chat composer controls). */
     modelOverrides?: ConversationModelOverrides;
+    /** Generation settings for the outside request whose run is still active. */
+    requestModelOverrides?: ConversationModelOverrides;
     /** What a person chose for this chat and the fields above and `requireApproval` cannot say. */
     chosen?: ChosenForChat;
     /** Somebody tries the agent while they build it. */

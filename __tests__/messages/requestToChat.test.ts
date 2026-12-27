@@ -7,14 +7,13 @@ describe('translateMessagesRequest', () => {
   it('maps the system prompt, plain messages and sampling settings', () => {
     const translated = translateMessagesRequest({
       model: 'model-Test',
-      system: [{ type: 'text', text: 'Be kind', cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'Be brief' }],
+      system: [{ type: 'text', text: 'Be kind' }, { type: 'text', text: 'Be brief' }],
       messages: [
         { role: 'user', content: 'Hi' },
         { role: 'assistant', content: [{ type: 'thinking', thinking: 'hmm', signature: 'x' }, { type: 'text', text: 'Hello' }] },
         { role: 'user', content: [{ type: 'text', text: 'How are you?' }] },
       ],
-      max_tokens: 32000, temperature: 0.2, top_p: 0.9, stream: true,
-      metadata: { user_id: 'user_abc' }, thinking: { type: 'enabled', budget_tokens: 1000 }, stop_sequences: ['END'],
+      max_tokens: 32000, temperature: 0.2, stream: true,
     });
     expect(translated.chat).toEqual({
       model: 'model-Test',
@@ -24,8 +23,39 @@ describe('translateMessagesRequest', () => {
         { role: 'assistant', content: 'Hello' },
         { role: 'user', content: 'How are you?' },
       ],
-      stream: true, max_tokens: 32000, temperature: 0.2, top_p: 0.9, user: 'user_abc',
+      stream: true, max_tokens: 32000, temperature: 0.2,
     });
+  });
+
+  it.each([
+    ['cache_control', { type: 'ephemeral' }], ['container', 'container_1'], ['diagnostics', {}],
+    ['inference_geo', 'us'], ['metadata', { user_id: 'user_1' }], ['output_config', {}],
+    ['service_tier', 'standard_only'], ['speed', 'fast'], ['stop_sequences', ['END']],
+    ['thinking', { type: 'enabled', budget_tokens: 1024 }], ['top_k', 10], ['top_p', 0.9], ['unknown_option', true],
+  ])('refuses the unsupported %s parameter by name', (param, value) => {
+    try {
+      translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], [param]: value });
+      throw new Error('expected the request to be rejected');
+    } catch (error) {
+      expect(error).toBeInstanceOf(MessagesRequestError);
+      expect(error).toMatchObject({ param });
+      expect((error as Error).message).toContain(param);
+    }
+  });
+
+  it.each([
+    ['max_tokens', 0], ['temperature', 'warm'], ['stream', 'yes'], ['thread', { type: 'unknown' }],
+  ])('refuses an invalid supported %s value by name', (param, value) => {
+    expect(() => translateMessagesRequest({
+      model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], [param]: value,
+    })).toThrow(expect.objectContaining({ param }));
+  });
+
+  it('refuses tool choices it cannot enforce', () => {
+    expect(() => translateMessagesRequest({
+      model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], tools: [{ name: 'Read', input_schema: {} }],
+      tool_choice: { type: 'tool', name: 'Read' },
+    })).toThrow('tool_choice');
   });
 
   it('keeps system messages sent inside the conversation in place', () => {
@@ -286,8 +316,9 @@ describe('tools Anthropic defines and the app runs (#1980)', () => {
     const bash = { type: 'bash_20250124', name: 'bash' };
     expect(() => translate([bash, search], undefined, { tool_choice: { type: 'tool', name: 'web_search' } })).toThrow(/^tool_choice: .*web_search_20250305/);
     expect(() => translate([search], undefined, { tool_choice: { type: 'any' } })).toThrow(MessagesRequestError);
-    for (const tool_choice of [{ type: 'auto' }, { type: 'any' }, { type: 'tool', name: 'bash' }]) {
-      expect(translate([bash, search], undefined, { tool_choice }).chat.tools).toHaveLength(1);
+    expect(translate([bash, search], undefined, { tool_choice: { type: 'auto' } }).chat.tools).toHaveLength(1);
+    for (const tool_choice of [{ type: 'any' }, { type: 'tool', name: 'bash' }]) {
+      expect(() => translate([bash, search], undefined, { tool_choice })).toThrow('tool_choice');
     }
   });
 });

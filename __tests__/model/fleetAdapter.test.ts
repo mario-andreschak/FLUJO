@@ -161,7 +161,6 @@ describe('what is sent', () => {
       stream: true,
       metadata: { fleetAgent: 'true', requireApproval: 'false', fleetAskId: expect.stringMatching(/^resp_[0-9a-f]{32}$/) },
       tools: [{ type: 'function', name: 'local_tool', description: 'Reads the marker here.', parameters: { type: 'object', properties: {} } }],
-      parallel_tool_calls: true,
       input: [
         { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'What is in marker.txt?' }] },
         { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Let me look. It says MARKER-1.' }] },

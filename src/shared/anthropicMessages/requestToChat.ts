@@ -43,6 +43,9 @@ interface Reading {
 const THINKING_BLOCKS: ReadonlySet<unknown> = new Set(['thinking', 'redacted_thinking']);
 const EMPTY_OBJECT_SCHEMA = { type: 'object', properties: {} };
 const TEXT_JOINER = '\n\n';
+const SUPPORTED_PARAMETERS = new Set([
+  'max_tokens', 'messages', 'model', 'stream', 'system', 'temperature', 'thread', 'tool_choice', 'tools',
+]);
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -58,6 +61,29 @@ function positiveInteger(value: unknown): number | undefined {
 
 function finiteNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function refuseUnsupportedParameters(body: JsonObject): void {
+  const unsupported = Object.keys(body).find(param => !SUPPORTED_PARAMETERS.has(param));
+  if (unsupported) {
+    throw new MessagesRequestError(`${unsupported}: FLUJO does not support this parameter.`, unsupported);
+  }
+}
+
+function validateSupportedParameterValues(body: JsonObject): void {
+  if (body.max_tokens !== undefined && positiveInteger(body.max_tokens) === undefined) {
+    throw new MessagesRequestError('max_tokens: must be a positive integer.', 'max_tokens');
+  }
+  if (body.temperature !== undefined && finiteNumber(body.temperature) === undefined) {
+    throw new MessagesRequestError('temperature: must be a number.', 'temperature');
+  }
+  if (body.stream !== undefined && typeof body.stream !== 'boolean') {
+    throw new MessagesRequestError('stream: must be true or false.', 'stream');
+  }
+  if (body.thread !== undefined && (!isObject(body.thread)
+      || (body.thread.type !== 'create' && body.thread.type !== 'continue'))) {
+    throw new MessagesRequestError('thread: must have type create or continue.', 'thread');
+  }
 }
 
 function blocksOf(content: unknown, param: string): unknown[] {
@@ -291,6 +317,8 @@ function toolsDisabled(toolChoice: unknown): boolean {
 }
 
 export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRequest {
+  refuseUnsupportedParameters(body);
+  validateSupportedParameterValues(body);
   const model = text(body.model)?.trim();
   if (!model) {
     throw new MessagesRequestError('model: is required. Use flow-<name>, model-<name> or policy/<name>, as listed by GET /v1/models.', 'model');
@@ -301,6 +329,11 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
   const bindings = new ToolBindings();
   const converted = toolsDisabled(body.tool_choice) ? { tools: [], leftOut: [] } : convertTools(body.tools, bindings);
   refuseDemandedLeftOutTool(body.tool_choice, converted);
+  if (body.tool_choice !== undefined && (!isObject(body.tool_choice)
+      || (body.tool_choice.type !== 'auto' && body.tool_choice.type !== 'none')
+      || Object.keys(body.tool_choice).some(key => key !== 'type'))) {
+    throw new MessagesRequestError('tool_choice: FLUJO supports only auto and none.', 'tool_choice');
+  }
 
   const reading: Reading = { bindings, leftOutBlocks: [] };
   const messages: ChatMessage[] = [];
@@ -321,8 +354,6 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
   const ignoredTools = leftOutToolLabels(converted.leftOut);
   const maxTokens = positiveInteger(body.max_tokens);
   const temperature = finiteNumber(body.temperature);
-  const topP = finiteNumber(body.top_p);
-  const user = isObject(body.metadata) ? text(body.metadata.user_id) : undefined;
   return {
     chat: {
       model,
@@ -330,8 +361,6 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
       stream: body.stream === true,
       ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
       ...(temperature !== undefined ? { temperature } : {}),
-      ...(topP !== undefined ? { top_p: topP } : {}),
-      ...(user ? { user } : {}),
       ...(converted.tools.length > 0 ? { tools: converted.tools } : {}),
     },
     bindings,
