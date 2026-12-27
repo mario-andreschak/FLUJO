@@ -365,7 +365,8 @@ describe('metadata-only statistics store', () => {
     await expect(readStatisticsEvents('2026-07-30')).resolves.toEqual([first, second]);
   });
 
-  it('keeps append failures best-effort and isolated from callers', async () => {
+  it('keeps append failures isolated and retries them after storage recovers', async () => {
+    jest.useFakeTimers();
     const blockedPath = path.join(tempDir, 'not-a-directory');
     await fs.writeFile(blockedPath, 'occupied', 'utf8');
     _setStatisticsDirForTests(blockedPath);
@@ -373,9 +374,12 @@ describe('metadata-only statistics store', () => {
     expect(() => recordStatisticsEvent(runStarted('best-effort'))).not.toThrow();
     await expect(flushStatisticsEvents()).resolves.toBeUndefined();
 
-    _setStatisticsDirForTests(tempDir);
-    await expect(appendStatisticsEvent(runStarted('after-failure'))).resolves.toBeUndefined();
-    await expect(readStatisticsEvents('2026-07-30')).resolves.toHaveLength(1);
+    await fs.unlink(blockedPath);
+    await fs.mkdir(blockedPath);
+    await jest.advanceTimersByTimeAsync(1_000);
+    await expect(flushStatisticsEvents()).resolves.toBeUndefined();
+    await expect(readStatisticsEvents('2026-07-30')).resolves.toMatchObject([{ runId: 'best-effort' }]);
+    jest.useRealTimers();
   });
 
   it('creates stable installation-local credential groups without storing credentials', async () => {

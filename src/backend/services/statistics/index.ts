@@ -11,7 +11,7 @@ import {
 } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
 import { loadItem, writeFileAtomic } from '@/utils/storage/backend';
-import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
+import { bindToCurrentWorkspace, getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import { eventsOf, forgetPersonaInTotals, packFinishedDays } from './days';
 import {
@@ -195,9 +195,15 @@ export async function anonymizeStatisticsPersonaAttribution(personaId: string): 
 
 /** Enqueue an event without allowing storage failure to alter execution. */
 export function recordStatisticsEvent(event: StatisticsEvent): void {
-  void appendStatisticsEvent(event).catch(() => {
-    log.warn('Statistics event append failed', { type: event.type });
+  const retry = bindToCurrentWorkspace((failures = 0): void => {
+    void appendStatisticsEvent(event).catch(() => {
+      if (failures === 0) log.warn('Statistics event append failed; it will be retried', { type: event.type });
+      const delay = Math.min(1_000 * 2 ** failures, 60_000);
+      const timer = setTimeout(() => retry(failures + 1), delay);
+      timer.unref();
+    });
   });
+  retry();
 }
 
 export const flushStatisticsEvents = allTurnsTaken;
