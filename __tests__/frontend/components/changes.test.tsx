@@ -15,8 +15,8 @@ const show = (state: DocumentVisibilityState) => act(async () => {
 
 let stream: ReturnType<typeof installChangeStream>;
 
-function Piece({ topics, read }: { topics: ChangeTopic[]; read: () => unknown }) {
-  useUpToDate(topics, read, { apartMs: 2_000 });
+function Piece({ topics, read, apartMs = 2_000 }: { topics: ChangeTopic[]; read: () => unknown; apartMs?: number }) {
+  useUpToDate(topics, read, { apartMs });
   return null;
 }
 
@@ -145,6 +145,24 @@ it('tries a failed read again with longer pauses, but not while nobody sees the 
   await show('visible');
   await passTime(0);
   expect(read).toHaveBeenCalledTimes(5);
+});
+
+it('asks again as soon for what is rarely read as for everything else, and at once when another part can read again', async () => {
+  const works = { numbers: false, goals: false };
+  const numbers = jest.fn(async () => works.numbers);
+  const goals = jest.fn(async () => works.goals);
+  await openPage(<><Piece topics={['usage']} read={numbers} apartMs={10_000} /><Piece topics={['goals']} read={goals} /></>);
+  await act(async () => { stream.open()[0].hello(); });
+  await passTime(2_000);
+  expect(numbers).toHaveBeenCalledTimes(2);
+  await passTime(40_000);
+  const [before, beforeGoals] = [numbers.mock.calls.length, goals.mock.calls.length];
+  works.numbers = true;
+  works.goals = true;
+  await act(async () => { stream.open()[0].changed('goals'); });
+  await passTime(100);
+  expect(goals).toHaveBeenCalledTimes(beforeGoals + 1);
+  expect(numbers).toHaveBeenCalledTimes(before + 1);
 });
 
 it.each<[string, () => void]>([

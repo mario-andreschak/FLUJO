@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, IconButton, MenuItem, Slider, Stack, TextField, Typography } from '@mui/material';
+import { Box, IconButton, MenuItem, Slider, Stack, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import PauseRounded from '@mui/icons-material/PauseRounded';
 import { BaseEdge, Handle, Position, ReactFlow, ReactFlowProvider, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
-import { CutText } from '@/frontend/components/ui';
+import { CutText, Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { frameLoop } from '@/frontend/hooks/timing';
 import type { UltrateamView, UltrateamViewRole } from '@/shared/types/ultrateam';
@@ -218,9 +218,9 @@ export default function TalkGraph({ team, messages, machines, teamMachineName }:
               />
             </ForOneself>
             <ForOneself>
-              <TextField select size="small" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} slotProps={{ htmlInput: { 'aria-label': t('ultrateam.graph.speed') } }}>
+              <Field isLabelHidden label={t('ultrateam.graph.speed')} select size="small" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>
                 {REPLAY_SPEEDS.map((value) => <MenuItem key={value} value={value}>{`${value}×`}</MenuItem>)}
-              </TextField>
+              </Field>
             </ForOneself>
           </Stack>
           <Box role="status" aria-live="polite">

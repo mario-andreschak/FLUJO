@@ -9,8 +9,10 @@ eight seconds, and linked computers gave up asking (#1972).
 everything a page or a machine description needs at once, however many messages there
 are, and an unchanged board is not read again. `events({ last })` gives the newest
 events; reading from the beginning until a time limit runs out showed the oldest ones.
+What `BesideTeam` does not offer yet is added to flujo-factory. Opening the board in FLUJO
+itself, with `FactoryWorkflow` or SQLite, holds up everybody again.
 
 Enforced by:
-- `@typescript-eslint/no-restricted-imports` for `FactoryTeam` in `eslint.config.mjs`
+- `@typescript-eslint/no-restricted-imports` for `FactoryTeam`, `FactoryWorkflow` and `node:sqlite` in `eslint.config.mjs`
 - `__tests__/ultrateam/teamLooksRealBoard.test.ts`
 - `__tests__/ultrateam/testRunOnBusyBoard.test.ts`

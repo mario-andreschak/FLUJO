@@ -35,6 +35,10 @@ import {
 import { modelCache, filterModels } from './cache';
 import { keyForDestination, keyNeededMessage, type KeyRequest } from './storedKey';
 import { testModelConnection } from './testConnection';
+import { checkKeyOf } from './keyCheck';
+import { noteKeyAnswer } from './refusedKeys';
+import { credentialFingerprint } from '@/backend/services/statistics';
+import type { KeyAnswer } from '@/shared/types/model/keyCheck';
 import { keyDestinationName } from '@/shared/types/model/keyDestination';
 import { ModelTestResult } from '@/shared/types/model/response';
 import { getCompletionAdapter, type ModelCaller } from './adapters';
@@ -80,7 +84,7 @@ async function noteModelSave(before: Model | null, after: Model | null): Promise
   return noteItemSave('model', { itemId: id, name: displayName || name, before, after });
 }
 
-/** What a save may carry beside the model itself; neither is stored. */
+/** What a save may carry beside the model itself; none of it is stored. */
 type ModelToSave = Model & {
   /** Copy the stored key of this model (a duplicate). */
   credentialSourceId?: unknown;
@@ -254,7 +258,7 @@ class ModelService {
       // point that prevents an unencrypted key from being written to disk. A duplicate
       // arrives with the masked placeholder and names its source: its stored key is
       // copied server-side, so the browser never holds it (#1278).
-      const { credentialSourceId, keyChosenHere, ...incoming } = model as ModelToSave;
+      const { credentialSourceId, keyChosenHere, keyRefused: _refused, ...incoming } = model as ModelToSave;
       const { ApiKey, keyNeeded } = await this.resolveApiKeyForSave({
         given: incoming.ApiKey ?? '',
         chosenHere: keyChosenHere === true,
@@ -378,7 +382,7 @@ class ModelService {
 
       // Load current models
       const models = await this.loadModels();
-      const { keyChosenHere, ...model } = requestedModel(requested, models) as ModelToSave;
+      const { keyChosenHere, keyRefused: _refused, ...model } = requestedModel(requested, models) as ModelToSave;
       
       // Check if model exists
       const existingModel = models.find(m => m.id === model.id);
@@ -808,7 +812,7 @@ class ModelService {
         }
       : undefined;
 
-    return testModelConnection({
+    const result = await testModelConnection({
       modelName,
       baseUrl,
       apiKey: resolvedApiKey,
@@ -817,6 +821,25 @@ class ModelService {
       // Native adapters need a Model-shaped object to run via getCompletionAdapter.
       model: mergedModel,
     });
+    const status = result.sdk.error?.status;
+    if (storedModel && resolvedApiKey) await this.noteKeyAnswerOf(storedModel, resolvedApiKey, status === 401 ? 'refused' : result.sdk.ok ? 'works' : 'unknown');
+    return result;
+  }
+
+  /** Remembers the answer only for the key that is saved, not for one that was just tried. */
+  private async noteKeyAnswerOf({ id, ApiKey }: Model, key: string, answer: KeyAnswer): Promise<void> {
+    const [tried, saved] = await Promise.all([key, await resolveAndDecryptApiKey(ApiKey)].map(credentialFingerprint));
+    if (tried && tried === saved) await noteKeyAnswer(id, tried, answer);
+  }
+
+  /** What the service of an AI says about its saved key. */
+  async checkSavedKey(modelId: string, signal?: AbortSignal): Promise<KeyAnswer> {
+    const model = (await this.loadModels()).find(({ id }) => id === modelId);
+    const key = model?.ApiKey && !isOwnerCredentialBoundModel(model) ? await resolveAndDecryptApiKey(model.ApiKey) : null;
+    if (!model || !key) return 'unknown';
+    const answer = await checkKeyOf(model, key, signal);
+    await this.noteKeyAnswerOf(model, key, answer);
+    return answer;
   }
 
   /**

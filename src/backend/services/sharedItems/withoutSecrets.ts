@@ -123,8 +123,9 @@ const UUID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i;
 /** `${global:NAME}` and `${NAME}` name a value. Which version of a program runs is not secret. */
 const NOT_SECRET = /\$\{[^}]*\}|\bsha(?:256|512)[:-][\w+/=]+|(?<=\bgit\S*[@#])[0-9a-f]{40}\b/gi;
 
-/** Letters and digits as only chance mixes them. In names people make, a capital begins a word and a number or two stand between them. */
+/** Letters and digits as only chance mixes them. In names people make, a capital begins a word and a number or two stand between them, and no number of theirs has 24 digits. */
 function isRandomWord(word: string): boolean {
+  if (/\d{24}/.test(word)) return true;
   if (word.length < 16 || !/\d/.test(word) || !/[a-z]/i.test(word)) return false;
   return /^[0-9a-f]+$/i.test(word) || (word.match(/\d(?=[A-Za-z])|[A-Za-z](?=\d)|[a-z](?=[A-Z](?![a-z]))/g) ?? []).length >= 4;
 }

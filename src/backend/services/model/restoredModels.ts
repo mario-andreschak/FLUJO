@@ -27,6 +27,19 @@ function anew(archived: Model): Model {
   return { ...archived, ...(baseUrl ? { baseUrl } : {}) };
 }
 
+/** Puts AIs back as they were, those that are here in their place. */
+export function putModels(models: readonly Model[]): Promise<void> {
+  return withModelCatalogEdit(async () => {
+    const back = new Map(models.map(model => [model.id, model]));
+    const next = (await loadStoredModels()).models.map(model => {
+      const before = back.get(model.id);
+      back.delete(model.id);
+      return before ?? model;
+    });
+    await saveItem(StorageKey.MODELS, withModelApiNames([...next, ...back.values()]));
+  });
+}
+
 /** Puts the AIs of a backup together with those that are here. Added ones stay; missing ones come back to their place. */
 export function restoreModels(backup: Model[]): Promise<void> {
   return withModelCatalogEdit(async () => {

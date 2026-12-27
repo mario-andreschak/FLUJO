@@ -1,7 +1,8 @@
 "use client";
 
 import React from 'react';
-import { MenuItem, Stack, TextField } from '@mui/material';
+import { MenuItem, Stack } from '@mui/material';
+import Field from './Field';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MoreMenu, { type MoreMenuItem } from './MoreMenu';
 import SearchField from './SearchField';
@@ -28,16 +29,17 @@ export default function ListTools<View extends string>({ search, found, onSearch
       <Stack direction="row" useFlexGap spacing={1} sx={{ flex: 1, minWidth: 0, flexWrap: 'wrap', alignItems: 'center' }}>
         <SearchField search={search} found={found} onSearch={onSearch} sx={{ flex: '1 1 152px', minWidth: 0 }} />
         <ForOneself>
-          <TextField
+          <Field
+            isLabelHidden
+            label={t('ui.list.show')}
             select
             size="small"
             value={view}
             onChange={(event) => onView(event.target.value as View)}
-            slotProps={{ htmlInput: { 'aria-label': t('ui.list.show') } }}
             sx={{ flex: '0 1 auto', minWidth: 0 }}
           >
             {views.map(({ key, label }) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
-          </TextField>
+          </Field>
         </ForOneself>
       </Stack>
       <MoreMenu label={t('ui.list.more')} items={more} />

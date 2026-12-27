@@ -203,8 +203,10 @@ export const STAGES = [
       const sentBack = team.tasks.find((task) => task.taskId === PARTS[1].taskId);
       if (sentBack?.round !== 2) throw new Error(`Part two should have been handed in twice: ${JSON.stringify(sentBack)}`);
       if (!team.tasks.every((task) => task.column === 'done')) throw new Error(`Not every task is accepted: ${JSON.stringify(notes.team.tasks)}`);
-      const said = (from, to, text) => team.messages.some((message) => message.from === from && message.to === to && message.text === text);
-      if (!said('ana', 'ben', QUESTION) || !said('ben', 'ana', ANSWER)) throw new Error(`The builders did not message each other: ${JSON.stringify(team.messages)}`);
+      const { events } = await (await fetch(routeUrl(baseUrl, `api/ultrateam/${team.teamId}/events?limit=1000`), { signal: AbortSignal.timeout(30_000) })).json();
+      const messages = events.filter((event) => event.type === 'message_sent');
+      const said = (from, to, text) => messages.some((message) => message.from === from && message.to === to && message.text === text);
+      if (!said('ana', 'ben', QUESTION) || !said('ben', 'ana', ANSWER)) throw new Error(`The builders did not message each other: ${JSON.stringify(messages)}`);
       await unfold(page, /^Messages \(/);
       await seeText(teamView(page), QUESTION);
       await seeText(teamView(page), ANSWER);

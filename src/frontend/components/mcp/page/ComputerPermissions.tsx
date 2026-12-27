@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Chip, MenuItem, Stack, Typography } from '@mui/material';
+import { Field } from '@/frontend/components/ui';
 import { jsonOf } from '@/frontend/chat/setup/http';
 import { isForbidden, Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
@@ -52,17 +53,18 @@ export default function ComputerPermissions() {
           )}
         </Stack>
         {!reason && (
-          <TextField
+          <Field
+            isLabelHidden
+            label={label}
             select
             size="small"
             value={permission.everyone ? 'everyone' : 'ask'}
             onChange={event => void save(capability, event.target.value === 'everyone', ids)}
-            slotProps={{ htmlInput: { 'aria-label': label } }}
             sx={{ width: { xs: '100%', md: 280 } }}
           >
             <MenuItem value="ask">{t('mcp.computer.ask')}</MenuItem>
             <MenuItem value="everyone">{t('mcp.computer.everyone')}</MenuItem>
-          </TextField>
+          </Field>
         )}
       </Stack>
     );

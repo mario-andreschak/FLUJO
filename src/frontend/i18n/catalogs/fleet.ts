@@ -3,24 +3,6 @@ import type { MessageRow } from '../schema';
 // Columns: English, Spanish, German, French, Italian, Portuguese (Brazil), Simplified Chinese.
 export const fleetMessageRows = {
 
-  'fleet.page.loadFailed': [
-    "Your machines could not be loaded.",
-    "No se pudieron cargar tus máquinas.",
-    "Deine Rechner konnten nicht geladen werden.",
-    "Impossible de charger vos machines.",
-    "Non è stato possibile caricare le tue macchine.",
-    "Não foi possível carregar suas máquinas.",
-    "无法加载你的机器。",
-  ],
-  'fleet.page.stale': [
-    "Could not ask again. This is how it was at {when}.",
-    "No se pudo volver a preguntar. Así estaba a las {when}.",
-    "Es ließ sich nicht erneut nachfragen. So war es um {when}.",
-    "Impossible de redemander. Voici l’état à {when}.",
-    "Non è stato possibile chiedere di nuovo. Era così alle {when}.",
-    "Não foi possível perguntar de novo. Era assim às {when}.",
-    "无法再次询问。这是 {when} 的状态。",
-  ],
   'fleet.secrets.basicTitle': [
     "The keys for your machines have basic protection on this computer",
     "Las claves de tus máquinas solo tienen protección básica en este ordenador",
