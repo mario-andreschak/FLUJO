@@ -61,6 +61,11 @@ export function chatUsageOf({ usage }: FlujoChatMessage) {
   };
 }
 
+/** The latest message whose AI call reported what it used. A model that runs its own tool loop reports it only on the saved message. */
+export function latestCallOf(messages: readonly FlujoChatMessage[]): FlujoChatMessage | undefined {
+  return messages.findLast(({ role, usage }) => role === 'assistant' && usage);
+}
+
 interface HandOut {
   calls: RunAwaitingCallerToolsEvent['calls'];
   text: string;
