@@ -4,9 +4,11 @@ import pick from 'lodash/pick';
 import { isInside } from '@/backend/services/mcp/internal/confinement';
 import { runtimeEnvironmentKeys, shippedDescriptorForConfig, shippedServerEnv } from '@/backend/services/mcp/shippedServers';
 import { isGlobalReference } from '@/backend/services/sharedItems/secrets';
+import { decryptApiKey } from '@/backend/services/model/encryption';
 import { appWithoutSecrets, Missing, scrubUrl } from '@/backend/services/sharedItems/withoutSecrets';
 import type { MCPServerConfig, MCPStdioConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
+import { ANY_KEY, needsNoKey } from '@/shared/types/model/connection';
 import { plainMcpValues } from '@/utils/mcp/values';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 
@@ -78,14 +80,17 @@ const hasNoSecret = (address: string): boolean => {
   return missing.list.length === 0;
 };
 
+export type ModelInBackup = Partial<Model> & { keyWasSet?: true };
+
 /** An AI without its key. The name of a shared key and an address without a secret in it come along. */
-function modelForBackup(entry: unknown): unknown {
+function modelForBackup(entry: unknown, keyWasSet = false): ModelInBackup {
   const { ApiKey, baseUrl } = asRecord(entry) as Partial<Model>;
   return {
     ...asRecord(redactBackupCredentials(entry)),
     ...(typeof baseUrl === 'string' && baseUrl && hasNoSecret(baseUrl) ? { baseUrl } : {}),
     ...(isGlobalReference(ApiKey) ? { ApiKey } : {}),
-  };
+    ...(keyWasSet ? { keyWasSet: true } : {}),
+  } as ModelInBackup;
 }
 
 /** What an app is in its own workspace, and what a copy for other people leaves out. */
@@ -139,6 +144,17 @@ function appForBackup(entry: unknown): AppInBackup {
   return { ...askingForWhatIsGone(app, clean), ...(app.oauthTokens ? { signedIn: true } : {}) } as AppInBackup;
 }
 
+export async function ordinaryBackupDataForWrite(selection: string, value: unknown): Promise<unknown> {
+  if (selection !== 'models' || !Array.isArray(value)) return ordinaryBackupData(selection, value);
+  return Promise.all(value.map(async entry => {
+    const model = asRecord(entry) as Partial<Model>;
+    const storedKey = typeof model.ApiKey === 'string' ? model.ApiKey : '';
+    const keyWasSet = storedKey.trim() !== '' && !isGlobalReference(storedKey) && needsNoKey(model as Model)
+      && await decryptApiKey(storedKey) !== ANY_KEY;
+    return modelForBackup(entry, keyWasSet);
+  }));
+}
+
 export function ordinaryBackupData(selection: string, value: unknown): unknown {
   if (selection === 'globalEnvVars') {
     // Unmarked legacy variables can contain credentials: no values are exported.
@@ -146,6 +162,6 @@ export function ordinaryBackupData(selection: string, value: unknown): unknown {
     return Object.fromEntries(Object.keys(value).map(name => [name, { value: WITHHELD_VARIABLE.value, metadata: { ...WITHHELD_VARIABLE.metadata } }]));
   }
   if (selection === 'mcpServers') return Object.fromEntries(Object.entries(asRecord(value)).map(([name, app]) => [name, appForBackup(app)]));
-  if (selection === 'models' && Array.isArray(value)) return value.map(modelForBackup);
+  if (selection === 'models' && Array.isArray(value)) return value.map(entry => modelForBackup(entry));
   return redactBackupCredentials(value);
 }
