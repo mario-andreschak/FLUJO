@@ -47,11 +47,10 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
   }, [change.id, latestAt, round, translate]);
 
   const settle = async (action: 'undo' | 'keep') => {
-    if (!detail) return;
     setBusy(action);
     setProblem(null);
     setChangedAgain(false);
-    const result = await fleetRequest<MachineChangeActionAnswer>(FLEET_API.change(change.id), { method: 'POST', body: { action, revision: detail.revision } }, t);
+    const result = await fleetRequest<MachineChangeActionAnswer>(FLEET_API.change(change.id), { method: 'POST', body: { action, revision: (detail ?? change).revision } }, t);
     setBusy(null);
     if (!result.ok) {
       setProblem({ during: action, problem: result.problem });

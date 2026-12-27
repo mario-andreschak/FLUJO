@@ -92,6 +92,16 @@ describe('the mark on a card', () => {
     expect(screen.queryByText(/may be out of date/)).toBeNull();
   });
 
+  it('keeps it also while the difference cannot be read', async () => {
+    const read = global.fetch;
+    global.fetch = jest.fn((url: string, init?: RequestInit) => (
+      init?.method === 'POST' || url.endsWith('/changes') ? read(url, init) : Promise.reject(new Error('offline')))) as unknown as typeof fetch;
+    show(<MachineChangeMark kind="agent" itemId="a1" />);
+    fireEvent.click(await screen.findByRole('button'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep it' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(`/api/fleet/changes/${change().id}`, { action: 'keep', revision: change().revision }));
+  });
+
   it('says why an undo failed and lets the person try again', async () => {
     post.mockReturnValueOnce({ status: 409, body: { problem: { code: 'MACHINE_BUSY', message: '"Writer" is working right now.', at: '' } } });
     show(<MachineChangeMark kind="agent" itemId="a1" />);
