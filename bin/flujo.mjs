@@ -91,9 +91,12 @@ if (argv[0] === 'users') {
 
 // Validate explicit options before loading settings or touching user storage.
 const noOpen = argv.includes('--no-open');
-function invalidPort() {
-  console.error('[FLUJO] Invalid port. Use an integer from 1 to 65535.');
-  process.exit(1);
+function checkedPortOrEnd(value) {
+  try { return launcherPort(value); }
+  catch {
+    console.error(`[FLUJO] ${terminalText('invalidPort')}`);
+    process.exit(1);
+  }
 }
 for (let index = 0; index < argv.length; index += 1) {
   const argument = argv[index];
@@ -102,11 +105,10 @@ for (let index = 0; index < argv.length; index += 1) {
   if (argument === '--port' || argument === '-p') requestedPort = argv[++index];
   else if (argument.startsWith('--port=')) requestedPort = argument.slice('--port='.length);
   else {
-    console.error('[FLUJO] Unknown option. Use flujo --port 4200 or flujo --no-open.');
+    console.error(`[FLUJO] ${terminalText('unknownOption', { option: argument })}`);
     process.exit(1);
   }
-  try { launcherPort(requestedPort); }
-  catch { invalidPort(); }
+  checkedPortOrEnd(requestedPort);
 }
 
 // The package installation is read-only. Load the standard Next.js dotenv
@@ -138,8 +140,7 @@ catch (error) { await endWithoutFolder(`the data folder ${process.env.FLUJO_DATA
 const start = kept && givenEnvironment.FLUJO_START ? JSON.parse(givenEnvironment.FLUJO_START) : place.start;
 const whatWorks = await leaveOutWhatFailed({ directory: bootstrapRoot, given: givenEnvironment });
 let { port } = place;
-try { port = launcherPort(port); }
-catch { invalidPort(); }
+port = checkedPortOrEnd(port);
 process.env.FLUJO_DATA_DIR = place.dataRoot;
 
 /** Ends as the FLUJO it stands for: on Mac and Linux with the same signal, on Windows with a number. */
