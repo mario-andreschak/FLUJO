@@ -183,7 +183,11 @@ it('says in the language of the page why something stays and why something canno
   const answer = (id: string, things: readonly ThingToDelete[], more: Partial<Deletion>): Deletion => ({ id, things, done: things.length, isDone: true, deleted: [], kept: [], ...more });
   remove.mockImplementation(async function* (id, things) {
     yield answer(id, things, {
-      deleted: [{ trashId: 'one' }], kept: [{ id: names[1], reason: { error: 'The program says no.', code: 'app-gone' } }],
+      deleted: [{ trashId: 'one' }], kept: [
+        { id: names[1], reason: { error: 'The program says no.', code: 'app-gone' } },
+        { id: names[2], reason: { error: 'ENOSPC', code: 'disk-full' } },
+        { id: names[3], reason: { error: 'Raw words\nin two lines' } },
+      ],
     });
   });
   undo.mockImplementation(async function* (id) {
@@ -191,8 +195,11 @@ it('says in the language of the page why something stays and why something canno
   });
   show('app');
   fireEvent.click(screen.getByRole('button', { name: 'Delete 10' }));
-  expect(await screen.findByText(/This app is not connected any more/)).toHaveTextContent('Not deleted');
+  expect(await screen.findByText(/This app is not connected any more/)).toHaveTextContent(/Not deleted.*not connected any more.*free space on the disk/);
   expect(document.body).not.toHaveTextContent('The program says no.');
+  expect(document.body).not.toHaveTextContent('ENOSPC');
+  fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+  expect(screen.getByText(/Raw words/).textContent).toBe('Raw words\nin two lines');
   fireEvent.click(undoButton());
   expect(await screen.findByText(/This is not in the trash any more/)).toBeInTheDocument();
 });

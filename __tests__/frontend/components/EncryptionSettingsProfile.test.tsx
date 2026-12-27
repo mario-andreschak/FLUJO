@@ -114,9 +114,9 @@ describe('system key protection (#1443)', () => {
 
   test('explains plainly when the store does not answer, without offering the recovery key panel', async () => {
     serve({ initialized: true, locked: true, protection: 'os-store',
-      systemKey: { ...systemKey, problem: 'Windows did not hand over FLUJO\'s key just now.' } });
+      systemKey: { ...systemKey, problem: 'English words of the server', problemKind: 'unavailable' } });
     render(<EncryptionSettings open />);
-    expect(await screen.findByText(/settings.systemKey.locked/)).toHaveTextContent('Windows did not hand over FLUJO\'s key just now.');
+    expect(await screen.findByText(/settings.systemKey.locked/)).toHaveTextContent('encryption.systemKey.problem.unavailable');
     expect(screen.queryByRole('button', { name: 'settings.systemKey.show' })).not.toBeInTheDocument();
   });
 

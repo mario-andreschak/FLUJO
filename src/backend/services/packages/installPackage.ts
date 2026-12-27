@@ -44,6 +44,7 @@ import type {
   InstallPreview,
   InstallSummary,
 } from '@/shared/types/package/install';
+import { refusal, type Refusal } from '@/shared/refusal';
 export type { InstallStep, InstallSummary } from '@/shared/types/package/install';
 import { createHash } from 'node:crypto';
 import sortBy from 'lodash/sortBy';
@@ -235,7 +236,7 @@ export interface UninstallSummary {
    */
   usage?: PackageUsage;
   /** Why the uninstall stopped before removing anything, in plain words. */
-  refusal?: string;
+  refusal?: Refusal;
 }
 
 export interface InstalledPackageInfo {
@@ -1053,7 +1054,7 @@ export async function uninstallPackage(
   const editor = options.editor ?? null;
   const leaving = leavingFor(record);
 
-  const refuse = (reason: string): UninstallSummary => {
+  const refuse = (reason: Refusal): UninstallSummary => {
     summary.ok = false;
     summary.hasErrors = true;
     summary.refusal = reason;
@@ -1064,7 +1065,7 @@ export async function uninstallPackage(
       summary.usage = usage ?? await findPackageUsage(packageName, leaving);
     } catch (err) {
       log.warn('uninstallPackage: could not re-read where the package is used', err);
-      return refuse('Something started using this package while it was being removed. Remove it again to choose what each place uses.');
+      return refuse(refusal('OPTIONS_CHANGED', 'Something started using this package while it was being removed. Remove it again to choose what each place uses.'));
     }
     summary.ok = false;
     summary.hasErrors = true;
@@ -1076,12 +1077,12 @@ export async function uninstallPackage(
     usage = await findPackageUsage(packageName, leaving);
   } catch (err) {
     log.warn('uninstallPackage: could not check where the package is used', err);
-    if (plan) return refuse("Could not check where this package's flows and apps are used. Nothing was removed. Try again in a moment.");
+    if (plan) return refuse({ error: "Could not check where this package's flows and apps are used. Nothing was removed. Try again in a moment." });
   }
   if (plan && usage && !packageUsageIsEmpty(usage)) {
     const check = checkPackagePlan(usage, plan);
     if (check === 'unanswered') return stopInUse(usage);
-    if (check) return refuse(check);
+    if (check) return refuse(refusal('PACKAGE_UNINSTALL_REFUSED', check));
   }
   const deleted = deletedSummary(
     (flow) => usesFlow(flow, leaving.flowIds)

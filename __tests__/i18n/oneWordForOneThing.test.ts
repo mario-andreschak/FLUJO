@@ -1,6 +1,10 @@
 import type { SupportedLocale } from '@/frontend/i18n/locales';
 import { catalogs } from '../helpers/catalogs';
 
+/** `\b` sees no border beside a letter with an accent. Here it stands for each place where a letter meets none. */
+const BORDER = String.raw`(?:(?<=\p{L})(?!\p{L})|(?<!\p{L})(?=\p{L}))`;
+const withBorders = (word: RegExp) => new RegExp(word.source.replaceAll(String.raw`\b`, BORDER), `${word.flags}u`);
+
 interface RetiredWord { readonly word: RegExp; readonly use: string; readonly fitsForDevelopers?: true }
 
 const FOR_DEVELOPERS = /^docs\./;
@@ -30,6 +34,8 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
     { word: /\bservidor(?:es)? MCP\b|\baplicaci(?:ón|ones)\b/i, use: 'app', fitsForDevelopers: true },
     { word: /\bajustes\b/i, use: 'configuración' },
     { word: /\bconexi(?:ón|ones) de IA\b/i, use: 'modelo de IA' },
+    { word: /(?<!\/)\bultrateams?\b|\benjambres?\b/i, use: 'equipo de IA' },
+    { word: /\bexperimental(?:es)?\b|\bbeta\b/i, use: 'no such note: what is there works' },
   ],
   de: [
     { word: /Unterhaltung(?:en)?\b|Konversation/i, use: 'Chat' },
@@ -47,6 +53,7 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
     { word: /Statistik/i, use: 'Verbrauch' },
     { word: /Einzelheiten/i, use: 'Details' },
     { word: /Host-Zugriff/i, use: 'darf diesen Computer benutzen' },
+    { word: /experimentell|\bBeta\b/i, use: 'no such note: what is there works' },
   ],
   fr: [
     { word: /\bconversations?\b|\bdiscussions?\b/i, use: 'chat' },
@@ -55,6 +62,8 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
     { word: /\bserveurs? MCP\b|\bapplications?\b|\bapplis?\b/i, use: 'app', fitsForDevelopers: true },
     { word: /\bréglages\b/i, use: 'paramètres' },
     { word: /\bconnexions? (?:d’|à l’)IA\b/i, use: 'modèle d’IA' },
+    { word: /(?<!\/)\bultrateams?\b|\bessaims?\b/i, use: 'équipe d’IA' },
+    { word: /\bexpérimenta(?:le?s?|ux)\b|\bbêta\b/i, use: 'no such note: what is there works' },
   ],
   it: [
     { word: /\bconversazion[ei]\b/i, use: 'chat' },
@@ -62,14 +71,18 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
     { word: /\bnod[oi]\b|\bpassagg(?:io|i)\b(?! all’altra)/i, use: 'passo' },
     { word: /\bserver MCP\b|\bapplicazion[ei]\b/i, use: 'app', fitsForDevelopers: true },
     { word: /\bmodell[oi] (?:IA|AI)\b|\bconnession[ei] (?:IA|AI|di IA|all’IA)\b/i, use: 'modello di IA' },
+    { word: /(?<!\/)\bultrateams?\b|\bsciam[ei]\b/i, use: 'squadra di IA' },
+    { word: /\bsperimental[ei]\b|\bbeta\b/i, use: 'no such note: what is there works' },
   ],
   pt: [
     { word: /\bconversas?\b/i, use: 'chat' },
     { word: /\bfluxos? de trabalho\b|\bfluxos\b|\bsub(?:fluxo|agente)s?\b/i, use: 'agente, or ajudante' },
-    { word: /\bnós? de\b|\bnó\b|\betapas?\b/i, use: 'passo' },
+    { word: /\bnós?\b|\betapas?\b/i, use: 'passo' },
     { word: /\bservidor(?:es)? MCP\b|\baplicativos?\b|\baplicaç(?:ão|ões)\b/i, use: 'app', fitsForDevelopers: true },
     { word: /\b(?:definições|ajustes)\b/i, use: 'configurações' },
     { word: /\bconex(?:ão|ões) (?:de|com a) IA\b/i, use: 'modelo de IA' },
+    { word: /(?<!\/)\bultrateams?\b|\benxames?\b/i, use: 'equipe de IA' },
+    { word: /\bexperimenta(?:l|is)\b|\bbeta\b/i, use: 'no such note: what is there works' },
   ],
   'zh-CN': [
     { word: /对话|会话/, use: '聊天' },
@@ -77,21 +90,40 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
     { word: /节点/, use: '步骤' },
     { word: /MCP 服务器|应用程序/, use: '应用', fitsForDevelopers: true },
     { word: /计算机/, use: '电脑' },
+    { word: /(?<!\/)ultrateam|蜂群/i, use: 'AI 团队' },
+    { word: /实验性|测试版|\bbeta\b/i, use: 'no such note: what is there works' },
   ],
 };
+
+/** Old words in a sentence, each of which has to be found. */
+const OLD_SENTENCES: Record<SupportedLocale, readonly string[]> = {
+  en: ['Add a node here', 'Fleet (beta)'],
+  es: ['Añade un nodo', 'La conversación', 'Función experimental', 'Inicia un Ultrateam'],
+  de: ['Startknoten', 'Neue Unterhaltung', 'Experimentelle Funktion', 'Ein Ultrateam starten'],
+  fr: ['Ajoutez un nœud', 'Nouvelle conversation', 'Fonction expérimentale', 'Lancer un Ultrateam'],
+  it: ['Il prossimo passaggio', 'Nuova conversazione', 'Funzione sperimentale', 'Avvia un Ultrateam'],
+  pt: ['Adicione um nó aqui', 'Escolha o nó.', 'Nó inicial', 'Os nós do agente', 'Nova conversa', 'Função experimental', 'Inicie um Ultrateam'],
+  'zh-CN': ['新会话', '添加节点', '实验性功能', '启动 Ultrateam'],
+};
+const retiredIn = (locale: SupportedLocale, text: string) => RETIRED[locale].map((retired) => ({ ...retired, found: withBorders(retired.word).exec(text)?.[0] }))
+  .filter(({ found }) => found !== undefined);
 
 const WITHOUT_VALUES = /\{\w+\}/g;
 
 const cases = (Object.keys(RETIRED) as SupportedLocale[]).map((locale) => [locale] as const);
 
 describe('One word for one thing', () => {
+  it.each(cases)('%s: the old words are found', (locale) => {
+    expect(OLD_SENTENCES[locale].filter((sentence) => retiredIn(locale, sentence).length === 0)).toEqual([]);
+  });
+
   it.each(cases)('%s: no text says it with an old word', (locale) => {
     const wrong = Object.entries(catalogs[locale]).flatMap(([key, text]) => {
       if (WORDS_PEOPLE_SEARCH_FOR.test(key)) return [];
       const shown = text.replace(WITHOUT_VALUES, '');
-      return RETIRED[locale]
-        .filter(({ word, fitsForDevelopers }) => word.test(shown) && !(fitsForDevelopers && FOR_DEVELOPERS.test(key)))
-        .map(({ word, use }) => `${key} says “${word.exec(shown)?.[0]}”. Say: ${use}.`);
+      return retiredIn(locale, shown)
+        .filter(({ fitsForDevelopers }) => !(fitsForDevelopers && FOR_DEVELOPERS.test(key)))
+        .map(({ found, use }) => `${key} says “${found}”. Say: ${use}.`);
     });
 
     expect(wrong).toEqual([]);

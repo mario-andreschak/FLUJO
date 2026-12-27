@@ -4,7 +4,7 @@ import { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { maskServerHeaders } from '@/utils/mcp/headers';
 import { MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
-import { refusalOf } from '@/shared/refusal';
+import { refusalOf, type Refusal } from '@/shared/refusal';
 
 /**
  * Shared helpers for the MCP REST routes.
@@ -60,15 +60,15 @@ export function redactServerConfig(config: MCPServerConfig): MCPServerConfig {
  * Look up a single server configuration by name.
  *
  * Returns `{ config }` when found, `{ config: undefined }` when the server does not
- * exist, or `{ error }` when the underlying config store could not be read.
+ * exist, or `{ refused }` when the underlying config store could not be read.
  */
 export async function getServerConfigByName(
   name: string
-): Promise<{ config?: MCPServerConfig; error?: string }> {
+): Promise<{ config?: MCPServerConfig; refused?: Refusal }> {
   const configs = await mcpService.loadServerConfigs();
 
   if (!Array.isArray(configs)) {
-    return refusalOf(configs, 'Failed to load server configs');
+    return { refused: refusalOf(configs, 'Failed to load server configs') };
   }
 
   return { config: configs.find((c) => c.name === name) };

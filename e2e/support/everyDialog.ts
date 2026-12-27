@@ -47,6 +47,8 @@ interface Walk {
   /** Where the buttons are that this walk presses. */
   within?: string;
   look: (where: string) => Promise<void>;
+  /** A button could not be pressed, so nobody looked at what it opens. */
+  notPressed: (where: string) => void;
   /** What was opened before, also at another address of the same page. It is not opened twice. */
   seen: Set<string>;
   /** From now on nothing that is pressed changes anything. */
@@ -66,7 +68,7 @@ export async function showPage(page: Page, { open, onlyLook }: Pick<Walk, 'open'
 }
 
 /** Shows a page as `showPage` does, and one after the other everything that a button on it, on its sheets or in its menus opens. */
-export async function walkThrough(page: Page, address: string, { look, seen, within = 'main', ...walk }: Walk) {
+export async function walkThrough(page: Page, address: string, { look, notPressed, seen, within = 'main', ...walk }: Walk) {
   /** Goes to a place by the buttons that lead there. Nothing when one of them is not there (any more). */
   const goTo = async (way: readonly string[]): Promise<boolean> => {
     await showPage(page, walk);
@@ -112,14 +114,18 @@ export async function walkThrough(page: Page, address: string, { look, seen, wit
 
     for (const name of names) {
       const button = [pathname, ...way, name].join('\n');
+      const where = [address, ...way, name].join(' › ');
       if (seen.has(button)) continue;
       seen.add(button);
       const isPressed = await comeBack() && await press(name, depth);
-      if (!isPressed && !(await goTo(way) && await press(name, depth))) continue;
+      if (!isPressed && !(await goTo(way) && await press(name, depth))) {
+        notPressed(where);
+        continue;
+      }
       const there = await placeNow(depth + 1);
       if (seen.has(there)) continue;
       seen.add(there);
-      await look([address, ...way, name].join(' › '));
+      await look(where);
       const leadsOn = await opened(page, `${SHEETS}, ${MENU_ITEMS}`).count() > 0 && await opened(page, '[role="listbox"]').count() === 0;
       const [firstHere] = names;
       const [firstThere] = await openersOf(depth + 1);

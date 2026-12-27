@@ -174,6 +174,22 @@ describe('deleting', () => {
     expect(server.wholeList().sort()).toEqual(['chat-0', 'chat-1']);
   });
 
+  it('is undone last when the page goes away and its requests break off before anybody hears that it goes', async () => {
+    const server = new StandInServer();
+    server.addChats(2);
+    const page = await openWindow(server);
+    page.network.loseNextAnswer('deleteChats');
+    void page.store.deleteChats(['chat-0']);
+    void page.store.restoreChats(['chat-0']);
+    await settle(1);
+    expect([page.network.count('deleteChats'), page.network.count('restoreChats')]).toEqual([1, 0]);
+    window.dispatchEvent(new Event('pagehide'));
+    page.stop();
+    await settle(1);
+    expect([page.network.count('deleteChats'), page.network.count('restoreChats')]).toEqual([2, 1]);
+    expect(server.wholeList().sort()).toEqual(['chat-0', 'chat-1']);
+  });
+
   it('that waits for its next try is asked for once more when the page goes away', async () => {
     const server = new StandInServer();
     server.addChats(1);

@@ -9,7 +9,7 @@ import type { DeletableKind, Deletion, ThingToDelete } from '@/shared/types/dele
 import type { DeletedAnswer } from '@/shared/types/trash';
 import { DeleteQuestion, needsQuestion } from './DeleteQuestion';
 import { useDeletedNotices } from './useDeletedNotices';
-import { reasonOf } from '@/frontend/utils/request';
+import { reasonOf, reasonOfAll } from '@/frontend/utils/request';
 
 type Named = Pick<ThingToDelete, 'id' | 'name'>;
 
@@ -72,7 +72,7 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
   const end = async (itemIds: readonly string[], reasons: readonly string[]) => {
     await reload();
     stay(itemIds);
-    if (reasons.length) setFailed({ text: failedText, reason: [...new Set(reasons)].join('\n') });
+    if (reasons.length) setFailed({ text: failedText, reason: reasonOfAll(reasons) });
   };
 
   /** Deletes on the server, or goes on watching what a page before this one began. */
@@ -151,7 +151,7 @@ export function useDeletion<Item>(page: Page<Item> & (Many<Item> | One)) {
     onBack?.(itemIds);
     if (isRefused) change(id, { undo: undefined, isDone: true });
     else dismiss(id);
-    if (reasons.length) setFailed({ text: t('trash.restoreFailed'), reason: [...new Set(reasons)].join('\n') });
+    if (reasons.length) setFailed({ text: t('trash.restoreFailed'), reason: reasonOfAll(reasons) });
     return reasons.length === 0;
   };
 

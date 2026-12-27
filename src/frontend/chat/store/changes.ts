@@ -43,8 +43,8 @@ interface Options {
  */
 export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
   const accepted = new Map<OwnChange, () => boolean>();
-  /** They wait for another change, or for the next try. */
-  const notOnTheirWay = new Set<{ request: () => Promise<unknown> }>();
+  /** In the order the person made them. Who is not on the way waits for another change, or for the next try. */
+  const unanswered = new Map<{ request: () => Promise<unknown> }, { isOnItsWay: boolean }>();
 
   const settle = () => {
     for (const [change, isIn] of [...accepted]) {
@@ -66,7 +66,9 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
     settleWhen,
     /** The page goes away, and nothing waits any more. What the person did is asked for at once, in its order. */
     leave() {
-      for (const { request } of notOnTheirWay) void request().catch(() => undefined);
+      for (const [{ request }, { isOnItsWay }] of unanswered) {
+        if (!isOnItsWay) void request().catch(() => undefined);
+      }
     },
     /** Returns the server's answer, or nothing when it said no. */
     async make<Answer extends ChangeAnswer>(order: ChangeOrder<Answer>): Promise<Answer | undefined> {
@@ -79,13 +81,13 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
       core.publish();
       asking.wake();
       let reached = mark(order.chats);
-      notOnTheirWay.add(order);
+      unanswered.set(order, { isOnItsWay: false });
       const ask = async () => {
-        notOnTheirWay.delete(order);
+        unanswered.set(order, { isOnItsWay: true });
         try {
           return await order.request();
         } catch (error) {
-          notOnTheirWay.add(order);
+          unanswered.set(order, { isOnItsWay: false });
           throw error;
         }
       };
@@ -110,7 +112,7 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
         core.publish();
         return undefined;
       } finally {
-        notOnTheirWay.delete(order);
+        unanswered.delete(order);
       }
     },
   };

@@ -62,7 +62,7 @@ export default function InstallResult({ result, name, onShow, onAgain, onClose }
     <Stack spacing={2}>
       {result.ok
         ? <Alert severity={open.length > 0 ? 'warning' : 'success'}>{t(open.length > 0 ? 'packages.install.partial' : 'packages.install.success', { name })}</Alert>
-        : <Alert severity="error"><Reason says={t('packages.install.failed')}>{`\n${result.errors.join('\n')}`}</Reason></Alert>}
+        : <Alert severity="error"><Reason says={t('packages.install.failed')}>{result.errors.join('\n')}</Reason></Alert>}
       <Steps steps={open} />
       {result.package && result.kept && <KeptChanges packageName={result.package.name} kept={result.kept} />}
       {result.missingGlobals.length > 0 && <Alert severity="warning">{t('packages.install.missingGlobals', { names: formatList(result.missingGlobals) })}</Alert>}

@@ -238,7 +238,7 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       const list = board.tasks;
       Object.defineProperty(board, 'tasks', { configurable: true, get: () => { throw new Error('The board is busy.'); } });
       try {
-        await refused(retireUltrateamMember(TEAM, 'bea'), /bea stays on the team for now: its open work could not be checked \(The board is busy\.\)/, 409);
+        await refused(retireUltrateamMember(TEAM, 'bea'), /bea stays on the team for now, because its open work could not be checked: The board is busy\./, 409);
       } finally {
         Object.defineProperty(board, 'tasks', { configurable: true, writable: true, value: list });
       }

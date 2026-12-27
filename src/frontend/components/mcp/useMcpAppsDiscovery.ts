@@ -9,7 +9,7 @@ import {
   isMcpAppMimeType,
   isUiResourceUri,
 } from '@/shared/utils/mcpApps';
-import { reasonOf } from '@/frontend/utils/request';
+import { reasonOf, reasonText } from '@/frontend/utils/request';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOnReturn } from '@/frontend/hooks/useOnReturn';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
@@ -81,11 +81,7 @@ export const appNameFromUri = (uri: string): string => {
   }
 };
 
-const readableError = (error: unknown, fallback: string): string => {
-  if (typeof error === 'string' && error.trim()) return error;
-  if (error instanceof Error && error.message.trim()) return reasonOf(error);
-  return `${fallback}\n`;
-};
+const readableError = (error: unknown, fallback: string): string => error ? reasonOf(error) : reasonText(fallback);
 
 interface DiscoveryRequest extends Required<Omit<UseMcpAppsDiscoveryOptions, 'active'>> {
   refresh: boolean;

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
 import type { RegistryListResponse, RegistryServerResult } from '@/utils/mcp/registry';
-import { reasonOf } from '@/frontend/utils/request';
+import { reasonOf, RequestError } from '@/frontend/utils/request';
 
 const PER_PAGE = 30;
 const TYPING_MS = 300;
@@ -17,7 +17,7 @@ async function read(search: string, cursor?: string, signal?: AbortSignal): Prom
   // The place in the list is only kept for a while; then the search starts anew and adds what is not shown yet.
   if (response.status === 410 && cursor) return read(search, undefined, signal);
   const answer = await response.json() as RegistryListResponse & { success?: boolean; error?: string };
-  if (!response.ok || answer.success === false) throw new Error(answer.error || String(response.status));
+  if (!response.ok || answer.success === false) throw new RequestError(answer, response.status);
   const results = answer.servers ?? [];
   return { results, next: results.length ? answer.metadata?.nextCursor : undefined };
 }

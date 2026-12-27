@@ -8,6 +8,7 @@ import { getEffectiveMcpAppConsent } from '@/backend/mcpApps/appConsent';
 import { deriveVerifiedMcpAppOriginKey } from '@/backend/mcpApps/appOrigin';
 import { connectionName } from '@/backend/services/mcp/connectionNames';
 import { getCurrentWorkspace } from '@/utils/workspace';
+import { refusalOf } from '@/shared/refusal';
 import {
   deriveSandboxPublicUrl,
   ensureSandboxForOriginKey,
@@ -106,7 +107,7 @@ async function GET_handler(request: NextRequest) {
   const verifiedResource = extractAppHtml(resource.data, uri);
   if ('error' in verifiedResource) {
     return NextResponse.json(
-      { error: verifiedResource.error },
+      refusalOf(verifiedResource),
       {
         status: 422,
         headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' },

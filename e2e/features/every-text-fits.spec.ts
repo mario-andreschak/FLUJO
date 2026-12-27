@@ -120,6 +120,7 @@ for (const words of ['German', 'longest'] as const) {
       test.setTimeout(40 * MINUTE);
       const widths = testInfo.project.name === 'desktop' ? [1440, 1024] : [390];
       const cut: string[] = [];
+      const notPressed: string[] = [];
       const known = new Set<string>();
       for (const width of widths) {
         const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'de-DE', reducedMotion: 'reduce' });
@@ -150,7 +151,7 @@ for (const words of ['German', 'longest'] as const) {
             await page.screenshot({ path: testInfo.outputPath(`${cut.length}.png`) });
           };
           if (words === 'longest' && width !== 1440) {
-            await walkThrough(page, address, { within, look, seen, ...goTo });
+            await walkThrough(page, address, { within, look, notPressed: where => { notPressed.push(`${width} px, ${where}`); }, seen, ...goTo });
           } else {
             await showPage(page, goTo);
             await look(address);
@@ -158,6 +159,7 @@ for (const words of ['German', 'longest'] as const) {
         }
         await context.close();
       }
+      if (notPressed.length > 0) console.log(`Could not be pressed, so nobody looked behind them:\n${notPressed.join('\n')}`);
       expect(cut).toEqual([]);
     });
   }

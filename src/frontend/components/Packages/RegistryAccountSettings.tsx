@@ -103,7 +103,7 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
         setMessage({ type: 'success', text: t('packages.account.signedIn') });
         setPassword('');
       } else if (result.status === 'confirmation_required') {
-        setMessage({ type: 'info', text: result.message || t('packages.account.checkInbox') });
+        setMessage({ type: 'info', text: t('packages.account.checkInbox') });
         setPassword('');
       } else {
         setMessage({ type: 'error', text: t('packages.account.authFailed'), reason: result.message });
@@ -152,10 +152,10 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
       setMessage(
         result.success
           ? { type: 'success', text: t('packages.account.confirmationSent') }
-          : { type: 'error', text: result.message || t('packages.account.resendFailed') },
+          : { type: 'error', text: t('packages.account.resendFailed'), reason: result.message },
       );
-    } catch {
-      setMessage({ type: 'error', text: t('packages.account.resendFailed') });
+    } catch (err) {
+      setMessage({ type: 'error', text: t('packages.account.resendFailed'), reason: reasonOf(err) });
     } finally {
       setBusy(false);
     }
@@ -176,8 +176,8 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
         type: result.success ? 'info' : 'error',
         text: t(result.success ? 'packages.account.resetSent' : 'packages.account.resetFailed'),
       });
-    } catch {
-      setMessage({ type: 'error', text: t('packages.account.resetFailed') });
+    } catch (err) {
+      setMessage({ type: 'error', text: t('packages.account.resetFailed'), reason: reasonOf(err) });
     } finally {
       setBusy(false);
     }
@@ -191,10 +191,10 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
       setMessage(
         result.success
           ? { type: 'success', text: t('packages.account.urlSaved') }
-          : { type: 'error', text: result.message || t('packages.account.invalidUrl') },
+          : { type: 'error', text: t('packages.account.invalidUrl'), reason: result.message },
       );
-    } catch {
-      setMessage({ type: 'error', text: t('packages.account.saveFailed') });
+    } catch (err) {
+      setMessage({ type: 'error', text: t('packages.account.saveFailed'), reason: reasonOf(err) });
     } finally {
       setBusy(false);
     }

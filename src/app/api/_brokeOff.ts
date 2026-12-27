@@ -1,9 +1,13 @@
 import { isDiskFull } from '@/utils/transientFileRetry';
-import { refusal, refusalOf } from '@/shared/refusal';
+import { brokenOff, refusal, RefusedError, type Refusal } from '@/shared/refusal';
 
-/** The answer when something broke off. What passes by itself says so; everything else keeps the words of the route. */
+const statusOf = (error: unknown, { code }: Refusal): number => {
+  if (code === 'PERSONA_RUNTIME_LOCK_TIMEOUT') return 503;
+  return code === 'disk-full' ? 507 : error instanceof RefusedError ? error.status : 500;
+};
+
+/** The answer of a route when something broke off. What passes by itself says so; everything else keeps the words of the route. */
 export function brokeOff(error: unknown, words: string): Response {
-  if (refusalOf(error).code === 'PERSONA_RUNTIME_LOCK_TIMEOUT') return Response.json(refusalOf(error), { status: 503 });
-  if (isDiskFull(error)) return Response.json({ error: 'There is not enough free space on the disk.' }, { status: 507 });
-  return Response.json({ error: words }, { status: 500 });
+  const answer = isDiskFull(error) ? refusal('disk-full', 'There is not enough free space on the disk.') : brokenOff(error, words);
+  return Response.json(answer, { status: statusOf(error, answer) });
 }

@@ -134,7 +134,7 @@ class MCPService {
       
       if (responseBody.error) {
         log.warn(`Error listing tools for server ${serverName}:`, responseBody.error);
-        return { tools: [], error: String(responseBody.error) };
+        return { tools: [], error: new RequestError(data, response.status).message };
       }
       
       // Ensure tools is always an array
@@ -209,7 +209,7 @@ class MCPService {
               typeof (template as Record<string, unknown>).uriTemplate === 'string'
             ))
           : [],
-        error: responseBody.error === undefined ? undefined : String(responseBody.error),
+        error: responseBody.error === undefined ? undefined : new RequestError(data, response.status).message,
       };
 
       if (!result.error && !conversationId) {

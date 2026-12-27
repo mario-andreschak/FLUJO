@@ -45,11 +45,11 @@ const byStatus: Readonly<Record<number, TranslationKey>> = {
   507: 'refused.diskFull',
 };
 
-/**
- * Why something did not work, as one text: the first line is a sentence for the person, and may be empty; the lines
- * after it are the words of the program. A text of one line has only the words of the program.
- */
-export const reasonText = (says = '', details = '') => `${says}\n${details}`;
+/** Stands between the two parts of a reason. No program writes it, so any other text is only the words of a program. */
+const PARTS = '\u2028';
+
+/** Why something did not work, as one text: a sentence for the person, which may be empty, and the words of the program. */
+export const reasonText = (says = '', details = '') => `${says}${PARTS}${details}`;
 
 /** Something did not work, and the page has a sentence for it. The message is a reason that `reasonParts` takes apart. */
 export class ToldError extends Error {
@@ -83,18 +83,27 @@ export class RequestError extends ToldError {
 
 /** A sentence for the person, and the words of the program that belong behind "Details". */
 export function reasonParts(reason: string): { says?: string; details?: string } {
-  const [first, ...rest] = reason.split('\n');
-  if (rest.length === 0) return { details: first || undefined };
-  return { says: first || undefined, details: rest.join('\n').trim() || undefined };
+  const [first, second] = reason.split(PARTS);
+  return second === undefined ? { details: first || undefined } : { says: first || undefined, details: second || undefined };
 }
 
-/** Why something did not work, for `reasonParts`: from an error, or from a `Refusal` in an answer. */
+/** What each browser says when FLUJO cannot be reached. Any other TypeError is a fault in the page. */
+const isNotReached = (error: unknown): error is TypeError =>
+  error instanceof TypeError && /fetch|network|load failed|connect/i.test(error.message);
+
+/** Why something did not work, for `reasonParts`: from an error, from a `Refusal` in an answer, or a reason as it is. */
 export function reasonOf(error: unknown): string {
-  if (error instanceof TypeError) return reasonText(pageWords('chat.page.notReached'), error.message);
+  if (isNotReached(error)) return reasonText(pageWords('chat.page.notReached'), error.message);
   if (error instanceof ToldError) return error.message;
   if (isRecord(error) && !(error instanceof Error)) return new RequestError(error, 0).message;
-  const words = error instanceof Error ? error.message : String(error);
-  return words.includes('\n') ? reasonText(undefined, words) : words;
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Several reasons as one: every sentence for the person, and what the programs wrote. */
+export function reasonOfAll(errors: readonly unknown[]): string {
+  const parts = errors.map((error) => reasonParts(reasonOf(error)));
+  const all = (part: 'says' | 'details', between: string) => [...new Set(parts.flatMap(({ [part]: text }) => text ?? []))].join(between);
+  return reasonText(all('says', ' '), all('details', '\n'));
 }
 
 /** What FLUJO answers, or the reason it says no. */

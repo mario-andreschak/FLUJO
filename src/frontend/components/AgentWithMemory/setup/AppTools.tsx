@@ -45,8 +45,7 @@ function Tools({ grant, app, save, onOpen }: AppToolsProps) {
   if (error) {
     return (
       <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
-        <Typography role="alert">{t('agentPage.apps.toolsFailed')}</Typography>
-        <Reason>{error}</Reason>
+        <Typography component="div" role="alert"><Reason says={t('agentPage.apps.toolsFailed')}>{error}</Reason></Typography>
         <QuietButton onClick={retryLoadTools}>{t('ui.tryAgain')}</QuietButton>
       </Stack>
     );

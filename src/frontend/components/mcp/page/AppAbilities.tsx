@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
-import { Fold, QuietButton } from '@/frontend/components/ui';
+import { Fold, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
@@ -13,7 +13,6 @@ import { isInTrouble, type AppConfig, type AppState } from './appFacts';
 import AppPrompt from './AppPrompt';
 import AppSkill from './AppSkill';
 import AppView from './AppView';
-import PlainText from './PlainText';
 import ToolTry from './ToolTry';
 import { useAbilities } from './useAbilities';
 import type { ToolToTry } from './useAppAddress';
@@ -52,8 +51,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
         {isAsked && !value && <Typography role="status" color="textSecondary" sx={{ minHeight: roomFor(status?.toolCount ?? 0) }}>{t('common.loading')}</Typography>}
         {value?.failed && (
           <div role="alert">
-            <Typography color="textSecondary">{t('apps.abilities.failed')}</Typography>
-            <PlainText>{value.failed}</PlainText>
+            <Typography component="div" color="textSecondary"><Reason says={t('apps.abilities.failed')}>{value.failed}</Reason></Typography>
             <QuietButton onClick={readAgain}>{t('common.tryAgain')}</QuietButton>
           </div>
         )}
@@ -131,7 +129,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
             ),
           }))}
         />
-        {skills.failed && <Typography role="alert" color="textSecondary">{t('apps.skills.failed')} {skills.failed}</Typography>}
+        {skills.failed && <Typography component="div" role="alert" color="textSecondary"><Reason says={t('apps.skills.failed')}>{skills.failed}</Reason></Typography>}
       </Stack>
     </Fold>
   );

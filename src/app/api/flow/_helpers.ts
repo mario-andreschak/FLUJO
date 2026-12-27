@@ -6,6 +6,7 @@
  */
 
 import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
+import { brokeOff } from '@/app/api/_brokeOff';
 import { refusalOf } from '@/shared/refusal';
 
 /**
@@ -22,5 +23,5 @@ export function json(body: unknown, status = 200, headers?: Record<string, strin
 export function failed(error: unknown): Response {
   return error instanceof AgentNotReadableError
     ? json(refusalOf(error), 503)
-    : json({ error: 'Internal server error' }, 500);
+    : brokeOff(error, 'Internal server error');
 }

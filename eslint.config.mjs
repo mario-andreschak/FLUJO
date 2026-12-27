@@ -380,6 +380,12 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/app/**/*.ts'],
+    rules: {
+      'flujo/refusal-answered-whole': 'error',
+    },
+  },
+  {
     // FLUJO keeps its own names for steps ("Start Node") and shows them through stepWords.ts.
     // What Ask FLUJO reads is written for the AI, and the API reference for developers.
     files: ['src/frontend/**/*.{ts,tsx}', 'src/app/**/*.tsx'],

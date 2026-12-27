@@ -45,6 +45,7 @@ import { newestName } from './connectionNames';
 import { forgetRetiringServer, keepRetiringServer, retiringServerConfig } from './retiringServers';
 import { bundledWorkloadEndsWithin } from './trustedHost';
 import { appOff } from './appRefusals';
+import { refusalOf, type Refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/mcp/mcpLeasePool');
 
@@ -87,7 +88,7 @@ export interface McpLease {
 /** The connect/lookup surface the pool needs; MCPService satisfies it. */
 export interface LeaseBackend {
   getClient(serverName: string): Client | undefined;
-  connectServer(serverName: string): Promise<{ success: boolean; error?: string; errorCode?: string }>;
+  connectServer(serverName: string): Promise<{ success: boolean; errorCode?: string } & Partial<Refusal>>;
   /** `onlyIf` is asked right before the close begins; false leaves the server running. */
   disconnectServer(
     serverName: string,
@@ -96,10 +97,9 @@ export interface LeaseBackend {
   isServerDisabled(serverName: string): Promise<boolean>;
 }
 
-export interface AcquireResult {
+export interface AcquireResult extends Partial<Refusal> {
   success: boolean;
   lease?: McpLease;
-  error?: string;
   errorCode?: string;
 }
 
@@ -310,7 +310,7 @@ export async function acquireLease(
     counters().failures += 1;
     return {
       success: false,
-      error: result.error ?? `Could not establish an MCP connection to '${serverName}'.`,
+      ...refusalOf(result, `Could not establish an MCP connection to '${serverName}'.`),
       ...(result.errorCode ? { errorCode: result.errorCode } : {}),
     };
   }
