@@ -211,16 +211,14 @@ describe('receiveItems', () => {
     ]);
   });
 
-  it('records the final failure when a later part of a Persona does not arrive', async () => {
+  it('says at once what each part of a copy brought, also when no further part comes', async () => {
     const before = recentFleetEvents(500).length;
-    const item = { kind: 'persona' as const, id: 'writer' };
-    await receiveItems(principal('manage'), {
-      items: [transfer('persona', 'writer', { memory: 'broken' })],
-      progress: { continues: false, results: [{ item, name: 'Writer', ok: true }] },
-    });
-    expect(recentFleetEvents(500).slice(before)).toEqual([expect.objectContaining({
-      copy: { direction: 'from', items: [{ item, name: 'Writer', ok: false }] },
-    })]);
+    await receiveItems(principal('manage'), { items: [transfer('model', 'haiku', { id: 'haiku', name: 'claude-haiku', displayName: 'Haiku' })] });
+    await receiveItems(principal('manage'), { items: [transfer('persona', 'writer', { memory: 'broken' })] });
+    expect(recentFleetEvents(500).slice(before).map(({ copy }) => copy?.items)).toEqual([
+      [{ item: { kind: 'model', id: 'haiku' }, name: 'Haiku', ok: true }],
+      [expect.objectContaining({ item: { kind: 'persona', id: 'writer' }, ok: false })],
+    ]);
   });
 
   it('refuses a broken request as a whole', async () => {

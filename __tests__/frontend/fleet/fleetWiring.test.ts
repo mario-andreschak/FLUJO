@@ -113,6 +113,16 @@ describe('the activity list', () => {
     expect(eventLine(copied, 'Travel laptop', t, locale, label)).toBe(expected);
   });
 
+  it('names a copied setting as its page does, not by its key', () => {
+    const copied = event({
+      kind: 'copy', toMachineId: IDS.laptop, text: 'Copied 1 item to Travel laptop.',
+      copy: { direction: 'to', items: [{ item: { kind: 'setting', id: 'speech_settings' }, name: 'speech_settings', ok: true }] },
+    } as Partial<FleetEvent>);
+    const line = eventLine(copied, 'Travel laptop', es, 'es', label);
+    expect(line).toContain('Travel laptop');
+    expect(line).not.toContain('speech_settings');
+  });
+
   it('says what an agent deleted on another machine', () => {
     const deleted = event({ kind: 'change', toMachineId: IDS.laptop, changed: { kind: 'model', what: 'deleted', name: 'My GPT' }, text: 'Deleted the AI model "My GPT" on Travel laptop.' });
     expect(eventLine(deleted, 'Travel laptop', es, 'es', label)).toBe('Eliminado en Travel laptop: Modelo de IA «My GPT»');

@@ -428,6 +428,10 @@ interface RelayState {
   refused: Set<string>;
 }
 
+/** The clock of this relay differs from the one here. The machine behind it may say the same of its own. */
+const isClockOf = (relay: FleetLinkRecord, error: unknown): error is FleetError =>
+  error instanceof FleetError && error.problem.code === 'CLOCK_SKEW' && error.problem.saidBy === relay.machineId;
+
 /**
  * Other linked machines that keep an open line here and pass the call on to the target (down the target's line
  * there, or to an address of it they checked): they are awake and need no address check. The one that passed the
@@ -446,7 +450,7 @@ async function throughLineRelays(attempt: Attempt, relayed: string, state: Relay
       state.refused.add(relay.machineId);
       noteRelayRefusal(attempt, relay, relayRefusalOf(answer, target));
     } catch (error) {
-      if (!(error instanceof FleetError) || error.problem.code !== 'CLOCK_SKEW') throw error;
+      if (!isClockOf(relay, error)) throw error;
       state.refused.add(relay.machineId);
       noteLinkProblem(relay, error.problem);
     }
@@ -478,12 +482,12 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
         } else noteAddressFailed(relay.machineId, address, error.message);
         continue;
       }
-      const code = error instanceof FleetError ? error.problem.code : undefined;
-      if (code === 'CLOCK_SKEW') {
+      if (isClockOf(relay, error)) {
         state.refused.add(relay.machineId);
-        noteLinkProblem(relay, (error as FleetError).problem);
+        noteLinkProblem(relay, error.problem);
         continue;
       }
+      const code = error instanceof FleetError ? error.problem.code : undefined;
       if (code !== 'NOT_LINKED' && !(attempt.idempotent && code === 'PEER_UNREACHABLE')) throw error;
       notes.failures.push(`through ${linkName(relay)}: ${(error as FleetError).problem.message}`);
       state.refused.add(relay.machineId);

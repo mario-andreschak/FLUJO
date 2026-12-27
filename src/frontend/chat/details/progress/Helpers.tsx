@@ -7,7 +7,7 @@ import { chatService } from '@/frontend/services/chat';
 import { waitingWords } from '@/frontend/utils/waitingWords';
 import { chatStateOf, nameOfHelper, type ChatHelper } from '@/shared/types/chatPage';
 import type { UltrateamView } from '@/shared/types/ultrateam';
-import { sayStep } from '@/shared/utils/stepLineOf';
+import { sayStep } from '@/frontend/utils/shippedApps';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
 import { Buttons, Card, LongList, Section, Took, Trouble, Waiting, type MarkState } from '../pieces';

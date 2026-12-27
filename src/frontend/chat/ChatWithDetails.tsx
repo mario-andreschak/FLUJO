@@ -3,18 +3,26 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatRun, MessagePage } from '@/shared/types/chatPage';
+import { CONTEXT_SUMMARY } from '@/shared/utils/stepLineOf';
 import { isFromPerson } from '@/shared/utils/talkTurns';
 import { WithDetails } from './details/Details';
 import { Quiet, Trouble } from './details/pieces';
 import { DetailsProvider, type DetailsPart } from './details/place';
-import type { TalkForDetails, WorkTurn } from './details/types';
+import type { TalkForDetails, WorkStep, WorkTurn } from './details/types';
 import { NEW_CHAT, problemId } from './store';
 import { useChatActions, useChatStore } from './store/react';
 import { HeldCard } from './talk/lazily';
 import { textOf } from './talk/messageContent';
 import { GoBackSheet } from './talk/places/GoBackSheet';
-import { stepsOf, turnsOf } from './talk/turns';
-import type { TalkTurn } from './talk/types';
+import { turnsOf } from './talk/turns';
+import type { TalkPart, TalkTurn } from './talk/types';
+
+function workStepsOf(part: TalkPart): WorkStep[] {
+  if (part.kind === 'steps') return part.steps.map(({ result, ...step }) => ({ ...step, ...(result ? { result: textOf(result) } : {}) }));
+  if (part.kind !== 'slot' || part.slot.kind !== 'summary') return [];
+  const { id, timestamp } = part.slot.message;
+  return [{ id, toolName: CONTEXT_SUMMARY, startedAt: timestamp, endedAt: timestamp, state: 'done', helpers: [] }];
+}
 
 function workTurnOf(turn: TalkTurn): WorkTurn {
   const { key, request, startedAt, endedAt, live } = turn;
@@ -24,7 +32,7 @@ function workTurnOf(turn: TalkTurn): WorkTurn {
     startedAt,
     endedAt,
     live,
-    steps: stepsOf(turn).map(({ result, ...step }) => ({ ...step, ...(result ? { result: textOf(result) } : {}) })),
+    steps: turn.parts.flatMap(workStepsOf),
   };
 }
 

@@ -14,7 +14,7 @@ import { stopConversationRun } from '@/backend/execution/flow/stopConversationRu
 import { chatAboveOf, errorOf } from '@/backend/execution/flow/summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
-import type { ShownServerName } from '@/backend/services/fleet/fleetServerNames';
+import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
@@ -35,7 +35,7 @@ type WaitingChat = Readonly<Omit<SharedState, 'messages'>>;
 /** A pause asks nobody anything. */
 type AskedInput = Exclude<PendingInput, PendingPause>;
 const isAsked = (input: PendingInput): input is AskedInput => input.kind !== 'pause';
-type AppNames = ReadonlyMap<string, string | ShownServerName>;
+type AppNames = Awaited<ReturnType<typeof shownAppNames>>;
 
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
@@ -88,14 +88,7 @@ function detailsOf(input: AskedInput, state: WaitingChat | undefined, appNames: 
   if (input.kind === 'approval') {
     const { asks } = input.toolCall;
     const { toolName: tool, app, arguments: given } = factsOfHeldCall(state, input.toolCall);
-    const named = app && appNames.get(app);
-    const shown = typeof named === 'string' ? named : named?.shownAs;
-    const request = {
-      tool,
-      app: app && (shown ?? app),
-      ...(typeof named === 'object' && named.baseName ? { baseName: named.baseName } : {}),
-      arguments: given,
-    };
+    const request = { tool, app: app && (appNames.get(app) ?? app), arguments: given };
     if (input.cutOff) return {
       kind: 'decision', text, options: { ...request, ...input.cutOff } satisfies MatterOptions['decision'], actions: ['happened', 'again', 'stop'],
     };
@@ -199,7 +192,7 @@ export async function chatsThatAsk(): Promise<Set<string>> {
  * What is open in one chat, not in its helpers. `onlyHere`: only the person at this computer sees and answers it, as
  * all that a Persona asks. `standsFor`: the ids at the end of the matters of linked machines it asks for.
  */
-export async function openMattersOf(id: string, namesOfApps: () => Promise<AppNames>): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
+export async function openMattersOf(id: string, namesOfApps: typeof shownAppNames): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
   const chats = await openConversationIndex(id);
   const row = chats.get(id);
   const live = liveInputs(id);

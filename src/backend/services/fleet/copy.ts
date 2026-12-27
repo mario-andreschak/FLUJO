@@ -16,7 +16,6 @@ import type { Flow } from '@/shared/types/flow';
 import { fleetJson } from './client';
 import { FleetError, fleetProblem, problemFrom } from './errors';
 import { noteDescriptionChanged } from './describeFreshness';
-import { onePerCopyItem } from './copyResults';
 import { recordFleetEvent } from './events';
 import { getLink } from './links';
 import { askToSendKeys } from './agentCopy';
@@ -300,6 +299,17 @@ function requestsOf(items: readonly FleetTransferItem[]): FleetTransferItem[][] 
   return [...requests, ...items.filter(item => item.item.kind === 'persona').map(item => [item])];
 }
 
+/** One line per item: an item that went over in several parts arrived when all of them did. */
+function onePerItem(results: readonly FleetCopyResultItem[]): FleetCopyResultItem[] {
+  const lines = new Map<string, FleetCopyResultItem>();
+  for (const result of results) {
+    const line = lines.get(keyOf(result.item));
+    if (!line) lines.set(keyOf(result.item), result);
+    else if (line.ok && !result.ok) lines.set(keyOf(result.item), { ...line, ok: false, problem: result.problem });
+  }
+  return [...lines.values()];
+}
+
 /** The link things are sent over, or why that machine takes none from this one. */
 export async function linkForCopy(machineId: string, withSecrets: boolean): Promise<{ link: FleetLinkRecord; name: string }> {
   const link = await getLink(machineId);
@@ -338,29 +348,20 @@ export async function copyToMachine(
   if (request.agent) await askToSendKeys(request.agent, name, items, signal);
   const delivered: FleetCopyResultItem[] = [];
   let listedThere = false;
-  const requests = requestsOf(items);
-  for (const [at, part] of requests.entries()) {
+  for (const part of requestsOf(items)) {
     try {
       const encrypted = part.some(({ item, carriesSecrets }) => carriesSecrets || item.kind === 'persona');
       const answer = await fleetJson<FleetCopyResult>(machineId, receivePath(encrypted), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          withSecrets: request.withSecrets,
-          ...(request.agent ? { byAgent: true } : {}),
-          progress: {
-            continues: at < requests.length - 1,
-            results: onePerCopyItem([...delivered, ...failures]),
-          },
-          items: part,
-        }),
+        body: JSON.stringify({ withSecrets: request.withSecrets, ...(request.agent ? { byAgent: true } : {}), items: part }),
         timeoutMs: RECEIVE_TIMEOUT_MS,
       });
       if (Array.isArray(answer?.results)) delivered.push(...answer.results);
       listedThere ||= answer?.listedThere === true;
     } catch (error) {
       const problem = problemFrom(error);
-      delivered.push(...part.map(item => failed(item.item, problem, item.neededBy)));
+      delivered.push(...part.map(item => ({ ...failed(item.item, problem, item.neededBy), name: item.name })));
     }
   }
   if (items.length > 0) noteDescriptionChanged(machineId);
@@ -369,7 +370,7 @@ export async function copyToMachine(
     const login = await readCodexLogin();
     if (login) await noteLoginCopied(machineId, login);
   }
-  const results = onePerCopyItem([...delivered, ...failures]);
+  const results = onePerItem([...delivered, ...failures]);
   const failedCount = results.filter(result => !result.ok).length;
   recordFleetEvent({
     kind: 'copy', toMachineId: machineId,

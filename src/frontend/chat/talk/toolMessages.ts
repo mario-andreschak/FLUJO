@@ -25,7 +25,6 @@ export function toolOf({ mcpToolCalls }: FlujoChatMessage, call: Call) {
     toolName: target?.toolName ?? call.function.name,
     app: target?.serverName,
     appShownAs: target?.shownAs,
-    appBaseName: target?.baseName,
     machine: target?.machine,
     arguments: call.function.arguments,
   };

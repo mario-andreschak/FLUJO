@@ -27,14 +27,12 @@ export function byAutomation(message: FlujoChatMessage): AutomationMessage | und
   return message.role === 'user' ? automationMessageOf(writtenIn(message)) : undefined;
 }
 
-const LEGACY_TEAM_COMPLETION_SUFFIX = /\n\nWrite the final answer for the person from this\.[\s\S]*$/;
+/** Older messages of a team hold only the words for the AI. These ends of them were never meant for the person. */
+const WORDS_FOR_AI = /(?:\n\nWrite the final answer for the person from this\.| To go on (?:at once|without that machine), team_member \{teamId|\n\nAnswer with team_message \(teamId )[\s\S]*$/;
 
 export function textOf(message: FlujoChatMessage): string {
   const text = byAutomation(message)?.told ?? writtenIn(message);
-  if (message.agentMessage) {
-    const shown = message.agentMessage.shown ?? text.replace(SENDER_LINE, '');
-    return message.agentMessage.kind === 'completion' ? shown.replace(LEGACY_TEAM_COMPLETION_SUFFIX, '') : shown;
-  }
+  if (message.agentMessage) return message.agentMessage.shown ?? text.replace(SENDER_LINE, '').replace(WORDS_FOR_AI, '');
   return message.role === 'assistant' ? withoutHelperNotes(text) : text;
 }
 

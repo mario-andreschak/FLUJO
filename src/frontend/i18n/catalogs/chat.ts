@@ -231,7 +231,7 @@ export const chatMessageRows = {
   'chat.step.now.usedTool': ['Using a tool', 'Usando una herramienta', 'Benutzt ein Werkzeug', 'Utilisation d’un outil', 'Usa uno strumento', 'Usando uma ferramenta', '正在使用一个工具'],
   'chat.step.now.usedInApp': ['Using {tool} in {app}', 'Usando {tool} en {app}', 'Benutzt {tool} in {app}', 'Utilisation de {tool} dans {app}', 'Usa {tool} in {app}', 'Usando {tool} em {app}', '正在 {app} 中使用 {tool}'],
   'chat.page.untitled': ['Chat without a name', 'Chat sin nombre', 'Chat ohne Namen', 'Chat sans nom', 'Chat senza nome', 'Chat sem nome', '未命名的聊天'],
-  'chat.page.errorDetails': ['What happened', 'Qué ha pasado', 'Was geschehen ist', 'Ce qui s’est passé', 'Che cosa è successo', 'O que aconteceu', '发生了什么'],
+  'chat.page.errorDetails': ['Details', 'Detalles', 'Details', 'Détails', 'Dettagli', 'Detalhes', '详细信息'],
   'chat.attachments.text': ["Sent as text", "Se envía como texto", "Wird als Text gesendet", "Envoyé en texte", "Inviato come testo", "Enviado como texto", "以文本发送"],
   'chat.attachments.textExtracted': ["Text extracted", "Texto extraído", "Text herausgelesen", "Texte extrait", "Testo estratto", "Texto extraído", "已提取文本"],
   'chat.attachments.archive.one': ["{count} file listed, text read", "{count} archivo listado, texto leído", "{count} Datei aufgelistet, Text gelesen", "{count} fichier listé, texte lu", "{count} file elencato, testo letto", "{count} arquivo listado, texto lido", "已列出 {count} 个文件并读取文本"],

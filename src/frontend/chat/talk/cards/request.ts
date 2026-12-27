@@ -1,6 +1,6 @@
 import type { TranslationKey } from '@/frontend/i18n';
 import type { Translator } from '@/frontend/i18n/core';
-import { appNameInWords } from '@/frontend/utils/shippedApps';
+import { appNameInWords, valuesInWords } from '@/frontend/utils/shippedApps';
 import type { MatterOptions } from '@/shared/types/chatPage';
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import { innerCall, stepLineOf, type StepSentence } from '@/shared/utils/stepLineOf';
@@ -26,7 +26,9 @@ const questions: Partial<Record<StepSentence['key'], TranslationKey>> = {
   'chat.step.askedNamedHelper': 'chat.card.mayAskNamedHelper',
 };
 
-export function questionForAction({ key, values }: StepSentence): { key: TranslationKey; values?: Record<string, string> } | undefined {
+export function questionForAction(action: StepSentence, t: Translator): { key: TranslationKey; values?: Record<string, string> } | undefined {
+  const { key } = action;
+  const values = valuesInWords(action, t);
   const question = questions[key];
   if (question) return { key: question, values };
   if (key === 'chat.step.usedInApp') return { key: 'chat.card.mayUseInApp', values };
@@ -113,21 +115,19 @@ const fieldsOf = (value: unknown): Record<string, unknown> =>
 type ToolCall = MatterOptions['approval'];
 
 /** The tool with the app it belongs to in front of it. */
-export function toolWithApp({ tool, app, baseName }: ToolCall, t: Translator): string {
-  const parts = partsOf(tool);
-  if (app) return [appNameInWords(app, t, baseName), ...parts].join(' · ');
-  return parts.length > 1 ? [appNameInWords(parts[0], t), ...parts.slice(1)].join(' · ') : tool;
+export function toolWithApp({ tool, app }: ToolCall, t: Translator): string {
+  const [name, ...parts] = [...(app ? [app] : []), ...partsOf(tool)];
+  return [parts.length ? appNameInWords(name, t) : name, ...parts].join(' · ');
 }
 
 export function toolRequestOf(call: ToolCall, t: Translator): ToolRequest {
   const { tool: toolName, arguments: args } = call;
   const given = givenIn(innerCall({ toolName, arguments: args }).arguments);
   const base = { whole: wholeOf(given), given: fieldsOf(given) };
-  const appShownAs = call.app && appNameInWords(call.app, t, call.baseName);
-  const action = stepLineOf({ toolName, app: call.app, appShownAs, arguments: args, helperName: call.asks?.helper });
-  const question = questionForAction(action);
+  const action = stepLineOf({ toolName, app: call.app, arguments: args, helperName: call.asks?.helper });
+  const question = questionForAction(action, t);
   const [tool, rawApp = call.app] = partsOf(toolName).reverse();
-  const app = rawApp && appNameInWords(rawApp, t, rawApp === call.app ? call.baseName : undefined);
+  const app = rawApp && appNameInWords(rawApp, t);
   if (question) return { ...base, ...question, plan: planOf(action.key, given), by: app && toolWithApp(call, t) };
   return app
     ? { ...base, key: 'chat.card.mayUseInApp', values: { tool, app } }

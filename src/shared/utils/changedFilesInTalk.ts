@@ -12,10 +12,12 @@ export function withChangedFiles(message: FlujoChatMessage, files: readonly Chan
   return { ...message, changedFiles: [...message.changedFiles?.filter(known => !isSaidAgain(known)) ?? [], ...files] };
 }
 
+const without = ({ answerAgainFiles: _offered, ...message }: FlujoChatMessage): FlujoChatMessage => message as FlujoChatMessage;
+
 /** In another chat the line says what was done. What takes it back is kept with the chat it was done in. */
 export function withoutWayBack(message: FlujoChatMessage): FlujoChatMessage {
-  if (!message.changedFiles) return message;
-  return { ...message, changedFiles: message.changedFiles.map(({ file: _file, call: _call, ...told }) => told) };
+  if (!message.changedFiles) return without(message);
+  return { ...without(message), changedFiles: message.changedFiles.map(({ file: _file, call: _call, ...told }) => told) };
 }
 
 /** The person took changes back, or took that back in turn. */

@@ -239,6 +239,25 @@ describe('a place in the talk', () => {
     expect(opened()).toBe('chat');
   });
 
+  it('shows the other answer where the one before it stood, not the question above it', async () => {
+    const { server, onOpenChat, showChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
+    await click('Answer again', await actionsOf('4'));
+    const other = onOpenChat.mock.calls.at(-1)![0] as string;
+    server.addMessage(other, answers('5'));
+    server.finishRun(other);
+    await showChat(other);
+    const tops: Record<string, number> = { 3: 40, 4: 300, 5: 120 };
+    const layout = jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: Element) {
+      const { message } = (this as HTMLElement).dataset;
+      return new DOMRect(0, message ? tops[message] ?? 0 : 0, 600, 20);
+    });
+    await click('Answer before', within(screen.getByRole('group', { name: 'Answers to this message' })));
+    expect(onOpenChat.mock.calls.at(-1)).toEqual(['chat']);
+    await showChat('chat');
+    expect(screen.getByTestId('talk-scroller').scrollTop).toBe(300 - 120);
+    layout.mockRestore();
+  });
+
   it('shows that another answer is on its way for as long as the server needs, and takes no second wish meanwhile', async () => {
     const { network, onOpenChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
     const at = (id: string, name: string) => within(messageWith(id)).getByRole('button', { name });
@@ -554,7 +573,7 @@ describe('a place in the talk', () => {
     const sheet = await goBackTo('3');
     expect(sheet.getByRole('alert').textContent).toContain('FLUJO does not answer right now. Try again.');
     expect(sheet.queryByText('Bad gateway')).toBeNull();
-    await click('What happened');
+    await click('Details');
     expect(sheet.getByText('Bad gateway')).toBeTruthy();
     await click('Try again', sheet);
     expect(sheet.getByRole('button', { name: 'Go back' })).toBeTruthy();

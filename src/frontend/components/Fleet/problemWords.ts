@@ -126,10 +126,9 @@ function keysLine(keys: NonNullable<FleetEvent['keys']>, workspace: string | und
 }
 
 function copyItemName({ item, name }: NonNullable<FleetEvent['copy']>['items'][number], t: Translator): string {
-  if (name) return name;
   if (item.kind === 'setting') return settingName(item.id, t);
   if (item.kind === 'login' && item.id === 'codex') return t('fleet.activity.copy.codexLogin');
-  return item.id;
+  return name ?? item.id;
 }
 
 function copyLine(event: FleetEvent, machine: string, t: Translator, locale: SupportedLocale): string {

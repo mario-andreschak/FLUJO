@@ -299,18 +299,6 @@ describe('app names from another machine', () => {
     return Object.fromEntries(list.map(entry => [entry.name, entry.shownName ?? entry.name]));
   };
 
-  it('gives the app list the built-in app identity apart from the machine name', async () => {
-    store.servers = [{
-      ...app('filesystem-studio-pc', MACHINE, 'filesystem-studio-pc'),
-      serverUrl: `http://127.0.0.1:4200/api/fleet/machines/${MACHINE}/mcp/filesystem`,
-    }];
-    jest.mocked(listLinks).mockResolvedValue([link(undefined, MACHINE, 'Studio PC')]);
-    const [listed] = await (await appListRoute(new Request('http://localhost:4200/api/mcp/servers'))).json() as Array<{
-      shownName?: string; baseName?: string;
-    }>;
-    expect(listed).toMatchObject({ shownName: 'filesystem · Studio PC', baseName: 'filesystem' });
-  });
-
   it('follows a renamed machine, for apps saved now and by older versions', async () => {
     await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
     jest.mocked(listLinks).mockResolvedValue([link(undefined, MACHINE, 'GPU Box', 'Rechner im Arbeitszimmer')]);

@@ -67,10 +67,21 @@ describe('a step of the talk', () => {
   });
 
   it('says the app of another machine by the name it is listed with', async () => {
-    const call = { mcpToolCalls: { c: { serverName: 'filesystem-laptop', toolName: 'note', shownAs: 'filesystem · Laptop', baseName: 'filesystem' } } };
+    const call = { mcpToolCalls: { c: { serverName: 'filesystem-laptop', toolName: 'note', shownAs: 'filesystem · Laptop' } } };
     await openTalk([asks('1'), { ...calls('2', 'c', 'filesystem-laptop_note'), ...call }, results('3', 'c'), answers('4')]);
     await click(/1 action/);
     expect(screen.getByText('Used note in Files · Laptop')).toBeTruthy();
+  });
+
+  it('says that name also for many steps in one line', async () => {
+    const used = (id: string) => [
+      { ...calls(id, `c${id}`, 'filesystem-laptop_note', { text: id }), mcpToolCalls: { [`c${id}`]: { serverName: 'filesystem-laptop', toolName: `note_${id}`, shownAs: 'filesystem · Laptop' } } },
+      results(`${id}r`, `c${id}`),
+    ];
+    await openTalk([asks('1'), ...used('2'), ...used('3'), answers('4')]);
+    await click(/2 actions/);
+    expect(screen.getByText('Used Files · Laptop 2 times')).toBeTruthy();
+    expect(screen.queryByText(/filesystem/)).toBeNull();
   });
 
   it('uses the Apps page name for a built-in app', async () => {

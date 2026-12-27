@@ -29,6 +29,15 @@ it('keeps what an approval would do for the chat list', () => {
   });
 });
 
+it('names the app of another machine as the lists do', () => {
+  const call = {
+    id: 'call', type: 'function', function: { name: 'n', arguments: '{}' },
+    asks: { tool: 'note', app: 'notes-laptop', appShownAs: 'notes · Laptop', reason: 'every' },
+  } as const;
+  expect(waitOfCall({ toolNameMap: { n: { server: 'notes-laptop', tool: 'note' } } }, call).waitingAbout?.action)
+    .toEqual({ key: 'chat.step.usedInApp', values: { tool: 'note', app: 'notes · Laptop' } });
+});
+
 describe('automation conversation sidebar titles', () => {
   it.each(['running', 'completed', 'capped', 'awaiting_tool_approval', 'error'] as const)(
     'are the name of the automation, also in a chat from before FLUJO named it so (%s)',

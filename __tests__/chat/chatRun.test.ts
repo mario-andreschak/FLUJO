@@ -28,14 +28,6 @@ describe('what a chat works on', () => {
     expect(after(begun, status(facts))).toMatchObject({ waitsFor });
   });
 
-  it('names a summary in Steps once, from when it starts until it is ready', () => {
-    const starts = status({ kind: 'context_compaction', state: 'compacting', node: { nodeId: 'agent', nodeName: 'Agent' } });
-    const finishes = status({ kind: 'context_compaction', state: 'finished', node: { nodeId: 'agent', nodeName: 'Agent' } });
-    expect(after(begun, starts, starts, finishes)?.steps).toEqual([expect.objectContaining({
-      id: 'context-summary:agent', toolName: 'context_summary', state: 'done', endedAt: 3,
-    })]);
-  });
-
   it('names the app that is being updated, until it is ready', () => {
     const wait = (state: string) => status({ kind: APP_UPDATE_WAIT_STATUS, state, app: 'Notes' });
     expect(after(begun, wait('waiting'))).toMatchObject({ waitsFor: 'app', app: 'Notes' });

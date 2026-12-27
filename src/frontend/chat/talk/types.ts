@@ -216,8 +216,8 @@ export interface ReadingColumnProps {
   onReadFirst: () => void;
   onReadNewest: () => void;
   onReadHelper?: (chatId: string) => void;
-  /** Another version of a message stands in another version of the chat. */
-  onOpenVersion?: (chatId: string, messageId: string) => void;
+  /** Another version of a message stands in another version of the chat. `answerAt`: where its answer is to stand on the screen. */
+  onOpenVersion?: (chatId: string, messageId: string, answerAt?: number) => void;
   /** These messages are far from what the person reads. */
   onLetGo: (messageIds: ReadonlySet<string>) => void;
   onPlace: (place: ReadingPlace | undefined) => void;

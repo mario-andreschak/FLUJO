@@ -1,23 +1,34 @@
-import { DEFAULT_LOCALE, resolveLocale } from '@/frontend/i18n';
+import { DEFAULT_LOCALE, resolveLocale, type TranslationKey } from '@/frontend/i18n';
 import type { Translator } from '@/frontend/i18n/core';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Only an open page asks for the list of apps, and every reader of that list gets these names from here.
 import { translate } from '@/frontend/i18n/loadedWords';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { StepSentence } from '@/shared/utils/stepLineOf';
 
 const PACKAGE = /^@(?:mario\.andreschak|flujo-ai)\/mcp-(flujo|filesystem|bash|browser)$/;
 export interface NamedApp {
   name: string;
   shownName?: string;
-  baseName?: string;
   source?: MCPServerConfig['source'];
 }
 type ShippedApp = 'flujo' | 'filesystem' | 'bash' | 'browser';
 const SHIPPED_APPS: ReadonlySet<string> = new Set<ShippedApp>(['flujo', 'filesystem', 'bash', 'browser']);
 
-export function appNameInWords(name: string, t: Translator, baseName = name): string {
-  if (!SHIPPED_APPS.has(baseName)) return name;
-  const translated = t(`apps.shipped.${baseName as ShippedApp}`);
-  return name === baseName ? translated : name.startsWith(`${baseName} · `) ? `${translated}${name.slice(baseName.length)}` : name;
+/** The name of an app as the page Apps says it. One on another machine has that machine behind its own name. */
+export function appNameInWords(name: string, t: Translator): string {
+  const [app, ...machine] = name.split(' · ');
+  return SHIPPED_APPS.has(app) ? [t(`apps.shipped.${app as ShippedApp}`), ...machine].join(' · ') : name;
+}
+
+/** A step in the language of the person, or in the words of the program that works. `isNow`: it goes on. */
+export function sayStep(step: StepSentence | string, t: Translator, isNow: boolean): string {
+  if (typeof step === 'string') return step;
+  return t(isNow ? step.key.replace('chat.step.', 'chat.step.now.') as TranslationKey : step.key, valuesInWords(step, t));
+}
+
+/** What goes into the sentence of a step, with the app by its name. */
+export function valuesInWords({ values }: StepSentence, t: Translator): StepSentence['values'] {
+  return values?.app ? { ...values, app: appNameInWords(values.app, t) } : values;
 }
 
 /** Which of the apps that come with FLUJO this is. */
@@ -30,11 +41,8 @@ export function shippedAppOf({ source }: Pick<NamedApp, 'source'>): ShippedApp |
 export function namedInWords<App extends NamedApp>(app: App): App {
   const locale = resolveLocale(document.documentElement.dataset.locale) ?? DEFAULT_LOCALE;
   const t: Translator = (key, values) => translate(locale, key, values);
-  if (app.baseName) {
-    const shownName = appNameInWords(app.shownName ?? app.name, t, app.baseName);
-    return shownName === (app.shownName ?? app.name) ? app : { ...app, shownName };
-  }
+  if (app.shownName) return { ...app, shownName: appNameInWords(app.shownName, t) };
   const shipped = shippedAppOf(app);
-  if (!shipped || app.name !== shipped || app.shownName) return app;
-  return { ...app, shownName: translate(locale, `apps.shipped.${shipped}`) };
+  if (!shipped || app.name !== shipped) return app;
+  return { ...app, shownName: appNameInWords(shipped, t) };
 }

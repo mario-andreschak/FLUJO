@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type OpenAI from 'openai';
 import { refusalText } from '@/shared/utils/refusalText';
-import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
+import type { AskedCall, HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { CutOffCall } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
@@ -327,9 +327,9 @@ export function factsOfHeldCall(
   const known = state?.toolNameMap?.[name];
   const called = known?.tool ?? name;
   const named = toolAndAppOf({ toolName: called });
-  const { tool, app } = asks ?? { tool: named.tool, app: known?.server ?? named.app };
+  const { tool, app, appShownAs }: Pick<AskedCall, 'tool' | 'app' | 'appShownAs'> = asks ?? { tool: named.tool, app: known?.server ?? named.app };
   const given = tool === called ? args : innerCall({ toolName: called, arguments: args }).arguments;
-  return { toolName: tool, app, arguments: given };
+  return { toolName: tool, app, appShownAs, arguments: given };
 }
 
 /** The tool as its app calls it. An AI gets a name of its own for it. */

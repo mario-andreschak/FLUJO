@@ -1,3 +1,4 @@
+import type { ToolOfApp } from '@/shared/types/execution/events';
 import { ownStepName } from '@/utils/shared/stepNames';
 import { HANDOFF_TOOL_PREFIX, SUBFLOW_TOOL_PREFIX } from './handoffNaming';
 
@@ -8,7 +9,7 @@ export interface StepFacts {
   arguments?: string;
   /** The app the tool belongs to, when the name of the tool does not say it. */
   app?: string;
-  /** The name a person knows that app by. */
+  /** The name a person knows that app by: the one the tool belongs to in the end, when the call is passed on. */
   appShownAs?: string;
   helperName?: string;
   /** The step of the agent the work was passed on to, as the person called it. Empty when nobody named it. */
@@ -26,17 +27,8 @@ export interface StepSentence {
   values?: Record<string, string>;
 }
 
-type Word = StepSentence['key'] extends `chat.step.${infer Name}` ? Name : never;
-
-/** A step in the language of the person, or in the words of the program that works. `isNow`: it goes on. */
-export function sayStep(
-  step: StepSentence | string,
-  t: (key: StepSentence['key'] | `chat.step.now.${Word}`, values?: StepSentence['values']) => string,
-  isNow: boolean,
-) {
-  if (typeof step === 'string') return step;
-  return t(isNow ? `chat.step.now.${step.key.slice('chat.step.'.length) as Word}` : step.key, step.values);
-}
+/** The step that made a summary of the older messages for the AI. */
+export const CONTEXT_SUMMARY = 'context_summary';
 
 type Kind =
   | 'read' | 'write' | 'change' | 'folder' | 'delete' | 'run' | 'wait' | 'stop' | 'script' | 'search' | 'look' | 'web' | 'page'
@@ -91,8 +83,8 @@ function snake(name: string): string {
 }
 
 /** What an event of a run says about its tool. */
-export const factsOf = ({ name, tool, app }: { name: string; tool?: string; app?: string }): Pick<StepFacts, 'toolName' | 'app'> =>
-  ({ toolName: tool ?? name, ...(app ? { app } : {}) });
+export const factsOf = ({ name, tool, app, appShownAs }: { name: string } & ToolOfApp): Pick<StepFacts, 'toolName' | 'app' | 'appShownAs'> =>
+  ({ toolName: tool ?? name, ...(app ? { app } : {}), ...(appShownAs ? { appShownAs } : {}) });
 
 /**
  * `mcp__files__read_file` and `files__read_file` are the tool `read_file` of the app `files`, and so was
@@ -202,7 +194,7 @@ function forwarded(facts: StepFacts): StepFacts | undefined {
   } catch {
     inner = facts.arguments;
   }
-  return { ...facts, toolName, arguments: inner, app: first(given, 'server', 'server_name'), appShownAs: undefined };
+  return { ...facts, toolName, arguments: inner, app: first(given, 'server', 'server_name') };
 }
 
 /** The call itself, where the AI made it through a tool that passes calls on. */
@@ -223,7 +215,7 @@ function sentenceOf(outer: StepFacts, folder: string | undefined, words: Words):
   const name = snake(tool);
   const given = argumentsOf(facts.arguments);
 
-  if (name === 'context_summary') return { key: 'chat.step.summarized' };
+  if (name === CONTEXT_SUMMARY) return { key: 'chat.step.summarized' };
   if (name.startsWith(HANDOFF_TOOL_PREFIX)) {
     return withTarget(
       facts.goesTo ?? ownStepName(plain(name.slice(HANDOFF_TOOL_PREFIX.length))), 'chat.step.wentOn', 'chat.step.wentOnNext', 'step',

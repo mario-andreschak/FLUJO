@@ -125,6 +125,8 @@ export interface FleetProblem {
   refusal?: { code: ProblemCode; values?: ProblemValues };
   /** CLOCK_SKEW: how far the clock of the machine that says so is ahead of the caller's; below zero, behind it. */
   clockAheadMs?: number;
+  /** CLOCK_SKEW: the machine that says so. A relay passes on what the machine behind it says. */
+  saidBy?: string;
   at: string;
 }
 
@@ -880,8 +882,6 @@ export interface FleetReceiveRequest {
   withSecrets: boolean;
   /** An agent on the sending machine made this copy, so it belongs in the list of changes made by other machines. */
   byAgent?: boolean;
-  /** Earlier part results and whether another request follows, so the receiver records one final outcome. */
-  progress?: { continues: boolean; results: FleetCopyResultItem[] };
   items: FleetTransferItem[];
 }
 

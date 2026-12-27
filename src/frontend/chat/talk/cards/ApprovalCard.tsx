@@ -123,7 +123,7 @@ function FlujoCard({ matter, call, asks, own }: { matter: Matter; call: MatterOp
   const i18n = useI18n();
   const { t } = i18n;
   const { given, whole } = toolRequestOf(call, t);
-  const app = call.app && appNameInWords(call.app, t, call.baseName);
+  const app = call.app && appNameInWords(call.app, t);
   const { title, lines, said } = flujoQuestionOf(own, given, asks, i18n);
   return (
     <Decide
@@ -153,7 +153,7 @@ export function ApprovalCard({ matter }: { matter: Matter }) {
   if (call.tool === SEND_KEYS) return <SendKeysCard matter={matter} {...JSON.parse(call.arguments!) as SendKeysQuestion} />;
   if (call.asks?.own) return <FlujoCard matter={matter} call={call} asks={call.asks} own={call.asks.own} />;
   const request = toolRequestOf(call, t);
-  const app = call.app && appNameInWords(call.app, t, call.baseName);
+  const app = call.app && appNameInWords(call.app, t);
   const helper = call.asks?.helper;
   const asks = call.asks && helper
     ? { ...call.asks, tool: helper, always: call.asks.always && { ...call.asks.always, tool: helper } } : call.asks;

@@ -106,8 +106,6 @@ export type MCPManagerConfig = {
   name: string;
   /** Worked out for the app list, never saved: the name a person sees when it is not `name`. */
   shownName?: string;
-  /** Worked out for a linked app, never saved: its name before the machine detail was added. */
-  baseName?: string;
   /** What the person called this server when that cannot be its `name`: another one had it, or an address cannot hold it. Set by FLUJO. */
   givenName?: string;
   /** What the app was called before, and until when: chats that kept a copy of their agent from that time still mean it. With `stillUsed`, something saved may still have that name. Set by FLUJO. */

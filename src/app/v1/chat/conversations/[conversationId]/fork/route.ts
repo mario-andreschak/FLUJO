@@ -27,11 +27,13 @@ async function endReplaced(conversationId: string): Promise<void> {
   else if (isUnderWay({ status })) await stopChat(conversationId, `corrected-${conversationId}`);
 }
 
+/** What this answer changed, and what the answers before it had changed, as far as it is still so. */
 function filesOfAnswer(messages: ReturnType<typeof shownMessages>, at: number): ChangedFileInTalk[] {
   const after = messages.slice(at + 1);
   const next = after.findIndex(startsTurn);
   return (next < 0 ? after : after.slice(0, next))
     .flatMap(message => message.changedFiles ?? [])
+    .concat(messages[at].answerAgainFiles ?? [])
     .filter(({ back, call }) => back === undefined && call !== undefined);
 }
 

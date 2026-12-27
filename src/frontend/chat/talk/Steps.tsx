@@ -10,8 +10,8 @@ import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
 import { useServerNow } from '@/frontend/services/serverClock';
-import { appNameInWords } from '@/frontend/utils/shippedApps';
-import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
+import { appNameInWords, sayStep } from '@/frontend/utils/shippedApps';
+import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { DayMark } from './DayMark';
 import { isOtherDay } from './days';
 import { GapMark } from './GapMark';
@@ -70,10 +70,7 @@ const StepRow = memo(function StepRow({ step, onStay }: StepRowProps) {
   const id = idToOpen('step', step);
   const canOpen = step.helpers.length > 0 || renderStep !== undefined;
   const isOpen = canOpen && unfolded.has(id);
-  const shownApp = step.appShownAs ?? step.app;
-  const sentence = stepLineOf({
-    ...step, helperName: step.helpers[0]?.name, appShownAs: shownApp && appNameInWords(shownApp, t, step.appBaseName),
-  }, folder);
+  const sentence = stepLineOf({ ...step, helperName: step.helpers[0]?.name }, folder);
   const line = (
     <>
       <span className={styles.mark} aria-hidden="true">{marks[step.state]}</span>

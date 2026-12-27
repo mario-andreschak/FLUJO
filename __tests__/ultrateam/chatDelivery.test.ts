@@ -108,6 +108,14 @@ describe('a team message that starts a chat turn', () => {
     expect(textOf(teamChatMessage(team(), completion))).toBe(result);
   });
 
+  it.each([
+    ['Which style?', '\n\nAnswer with team_message (teamId team-1, recipient ana, replyTo m1).'],
+    ['ana paused its work.', ' To go on at once, team_member {teamId:"team-1", action:"replace", name:"ana"} gives the seat a fresh agent.'],
+  ])('hides the instruction for the agent in a saved message from a member: %s', (said, instruction) => {
+    const chat = teamChatMessage(team(), { id: 'old', kind: 'message', senderConversationId: 'c-ana', senderName: 'ana', content: said + instruction });
+    expect(textOf(chat)).toBe(said);
+  });
+
   it('keeps the message when reading its chat fails once, then delivers it once the read works', async () => {
     const record = { ...team(), outbox: [message] };
     records.set(record.teamId, record);

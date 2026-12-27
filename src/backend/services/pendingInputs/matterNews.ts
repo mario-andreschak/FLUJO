@@ -5,7 +5,7 @@ import { loadConversationMarks, markOf, newestMarks, type PersonMarks } from '@/
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { isMachineId } from '@/backend/services/fleet/identity';
 import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
-import { shownApps } from '@/backend/services/fleet/shownServerName';
+import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { chatOfEnd, MISSING, machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
 import type { Persona } from '@/shared/types/enduringAgent';
 import { StorageKey } from '@/shared/types/storage';
@@ -201,7 +201,7 @@ async function lookAtMissing(news: MatterNews): Promise<void> {
   }
 }
 
-async function lookAt(news: MatterNews, chatOrMachine: string, namesOfApps: typeof shownApps): Promise<{ chatOrMachine: string; open: OpenMatters }> {
+async function lookAt(news: MatterNews, chatOrMachine: string, namesOfApps: typeof shownAppNames): Promise<{ chatOrMachine: string; open: OpenMatters }> {
   const open = isMachineId(chatOrMachine)
     ? { matters: await lookAtMachine(news, chatOrMachine), onlyHere: false }
     : await openMattersOf(chatOrMachine, namesOfApps);
@@ -223,8 +223,8 @@ async function lookAtChanged(news: MatterNews): Promise<void> {
       seen.add(chatOrMachine);
       news.changed.delete(chatOrMachine);
     }
-    let names: ReturnType<typeof shownApps> | undefined;
-    const namesOfApps = () => names ??= shownApps();
+    let names: ReturnType<typeof shownAppNames> | undefined;
+    const namesOfApps = () => names ??= shownAppNames();
     try {
       for await (const { chatOrMachine, open } of readAhead([...looked], each => lookAt(news, each, namesOfApps))) {
         if (!isMachineId(chatOrMachine)) noteAskedHere(news, chatOrMachine, open.standsFor);
@@ -278,7 +278,7 @@ async function openNewsOf(chat: string): Promise<MatterNews> {
   void openNews().catch(error => log.warn('Could not look at what waits for a person. The next one who asks looks again.', error));
   const chats = await openConversationIndex(chat);
   for (const id of [chat, ...helpersBelow(chats, [chat])]) {
-    const open = await openMattersOf(id, shownApps);
+    const open = await openMattersOf(id, shownAppNames);
     if (!news.loaded) take(news, id, open);
   }
   return news;

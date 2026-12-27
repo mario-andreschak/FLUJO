@@ -34,10 +34,12 @@ describe('the words for a tool request', () => {
     const t: Translator = (key, values) => translate('de', key, values);
     const call = { tool: 'create_directory', app: 'filesystem', arguments: '{"path":"new"}' };
     expect(toolWithApp(call, t)).toBe('Dateien · create_directory');
-    expect(toolWithApp({ tool: 'read_file', app: 'filesystem · Laptop', baseName: 'filesystem' }, t)).toBe('Dateien · Laptop · read_file');
+    expect(toolWithApp({ tool: 'read_file', app: 'filesystem · Laptop' }, t)).toBe('Dateien · Laptop · read_file');
     expect(toolWithApp({ ...call, tool: 'filesystem__create_directory', app: undefined }, t)).toBe('Dateien · create_directory');
     const request = toolRequestOf(call, t);
     expect(t(request.key, request.values)).toBe('Diesen Ordner erstellen?');
+    const unknown = toolRequestOf({ tool: 'unpack', app: 'filesystem · Laptop' }, t);
+    expect(unknown.values).toMatchObject({ app: 'Dateien · Laptop' });
   });
 });
 
@@ -357,7 +359,7 @@ describe('what waits for the person', () => {
     await wait();
     const card = screen.getByRole('region', { name: /^A step of this agent should call a helper/ });
     expect(within(card).getByRole('link', { name: 'Open the agent' }).getAttribute('href')).toBe('/flows?flow=a1&mode=edit&step=s1');
-    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['What happened', 'Try again']);
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
     expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
 
@@ -369,7 +371,7 @@ describe('what waits for the person', () => {
     const card = screen.getByRole('region', { name: 'The AI did not accept your sign-in' });
     expect(within(card).getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe('/models?edit=m%201&repair=key');
     expect(within(card).queryByText(/401 bad key/)).toBeNull();
-    await click('What happened');
+    await click('Details');
     expect(within(card).getByText(/401 bad key/)).toBeTruthy();
     const writeText = jest.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -390,7 +392,7 @@ describe('what waits for the person', () => {
     });
     const card = screen.getByRole('region', { name: title });
     expect(within(card).getByText('The page has no table')).toBeTruthy();
-    await click('What happened');
+    await click('Details');
     expect(within(card).getByText(/Reading the page/)).toBeTruthy();
   });
 
@@ -400,7 +402,7 @@ describe('what waits for the person', () => {
       options: { error: { message: 'raw words', code: 'HOST_ACCESS_REQUIRED', errorClass: 'authorization' } },
     });
     const card = screen.getByRole('region', { name: /^Only someone who may use the computer FLUJO runs on can do this/ });
-    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['What happened', 'Try again']);
+    expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Details', 'Try again']);
     expect(within(card).queryByRole('link')).toBeNull();
     expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
@@ -775,7 +777,7 @@ describe('what is finished', () => {
     expect(screen.getByText(/^Another program has a\.docx open/)).toBeTruthy();
     back.mockRejectedValueOnce(new Error('offline'));
     await click('Undo: a.docx');
-    await click('What happened');
+    await click('Details');
     expect(screen.getByText(/offline/)).toBeTruthy();
   });
 
@@ -1003,13 +1005,13 @@ describe('work that ended before it was done', () => {
     expect(card.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
-  it.each(['interrupted', 'retryable_failure'] as const)('leads to the meeting when it ended, and says its reason under "What happened", also when it was %s', async (classification) => {
+  it.each(['interrupted', 'retryable_failure'] as const)('leads to the meeting when it ended, and says its reason under "Details", also when it was %s', async (classification) => {
     await openTalk(undefined, on => on.changeRow('chat', {
       source: 'meeting', status: 'error', lastError: { message: 'The plan has no goal.' }, recovery: { classification } as ConversationListItem['recovery'],
     }));
     const card = within(screen.getByRole('region', { name: 'The meeting could not go on' }));
     expect(card.getByText(/In the meeting you see what happened/)).toBeTruthy();
-    await click('What happened', card);
+    await click('Details', card);
     expect(card.getByText(/The plan has no goal\./)).toBeTruthy();
   });
 
@@ -1024,7 +1026,7 @@ describe('work that ended before it was done', () => {
     expect(card.queryByRole('link', { name: 'Open the AI' })).toBeNull();
     expect(card.getByText(/^Laptop is 1 hour ahead of this computer\. Let both computers/)).toBeTruthy();
     expect(card.queryByText(/caller's time/)).toBeNull();
-    await click('What happened', card);
+    await click('Details', card);
     expect(card.getByText(/The caller's time was 12:00/)).toBeTruthy();
   });
 
@@ -1052,7 +1054,7 @@ describe('an AI that does not answer', () => {
     const line = screen.getByText(/The AI does not answer\. Next try: /).textContent!;
     expect(line.startsWith(begin)).toBe(true);
     expect(line).not.toContain('when it is back');
-    await click('What happened');
+    await click('Details');
     expect(screen.getByText('Overloaded')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Show Laptop' })).toBeTruthy();
   });
@@ -1064,7 +1066,7 @@ describe('an AI that does not answer', () => {
     server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: { message: 'Unknown test: sequence' } });
     await wait();
     expect(screen.getByText(/The AI does not answer\. Next try: /)).toBeTruthy();
-    await click('What happened');
+    await click('Details');
     expect(screen.getByText('Unknown test: sequence')).toBeTruthy();
     await click('Use another AI');
     server.event('chat', { type: 'model:start' });
@@ -1215,7 +1217,7 @@ describe('work that goes on step by step', () => {
     expect(within(card).getByRole('button', { name: 'Go on' })).toBeTruthy();
     await click('Next step');
     expect(step).toHaveBeenCalledWith('chat');
-    await click('What happened', within(card));
+    await click('Details', within(card));
     expect(within(card).getByRole('alert').textContent).toContain('It broke');
     await click('Next step');
     act(() => { server.event('chat', { type: 'run:paused', reason: 'debug', held: { does: 'answered', step: 'Check them' } }); });

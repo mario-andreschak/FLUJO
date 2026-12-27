@@ -4,7 +4,6 @@ import { questionForAction } from '@/frontend/chat/talk/cards/request';
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { sayRest } from '@/frontend/utils/meetingWords';
-import { appNameInWords } from '@/frontend/utils/shippedApps';
 import { isProblemCode, type ProblemCode } from '@/shared/problemCodes';
 import type { ConversationListItem, Matter, MissingThing } from '@/shared/types/chatPage';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
@@ -127,9 +126,7 @@ export function waitingWords(asked: Asked, i18n: Pick<ReturnType<typeof useI18n>
   if (waitingAbout?.helper) return t('chat.list.wantsHelper', { helper: waitingAbout.helper });
   if (waitingAbout?.own) return t('chat.list.wantsTo', { what: t(`flujo.does.${waitingAbout.own}`) });
   if (waitingFor === 'approval' && waitingAbout?.action) {
-    const { key, values } = waitingAbout.action;
-    const app = values?.app;
-    const question = questionForAction({ key, values: app ? { ...values, app: appNameInWords(app, t) } : values });
+    const question = questionForAction(waitingAbout.action, t);
     if (question) return t(question.key, question.values);
   }
   if (waitingFor !== 'approval' || !waitingText) return waitingText;
