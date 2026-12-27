@@ -102,6 +102,14 @@ test('a new token counts for every AI that had the same one as the AI it brings'
   expect(saved[0]).toMatchObject({ id: 'known', displayName: 'Mine', ApiKey: 'token' });
 });
 
+test('names the AIs that keep the old token, once all of the others have the new one', async () => {
+  saved = ['sonnet', 'opus'].map(name => ({ id: name, name, displayName: name, provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: name === 'sonnet' ? 'masked' : '' }));
+  const change = service.changeModel.getMockImplementation()!;
+  service.changeModel.mockImplementation(async (id, changes) => ({ ...await change(id, changes), ...(id === 'sonnet' ? { keptOldKey: ['Mine', 'Yours'] } : {}) }));
+  await expect(signingInAgain(saved[0]).connectWithKey('claude-subscription', { apiKey: 'token' })).rejects.toMatchObject({ code: 'old-token-kept', answer: { values: { names: 'Mine, Yours' } } });
+  expect(saved.map(({ ApiKey }) => ApiKey)).toEqual(['token', 'token']);
+});
+
 test('two that connect the same at once add it once', async () => {
   const { connectWithKey } = createConnecting();
   await Promise.all([connectWithKey('openrouter-free', { apiKey: 'one' }), connectWithKey('openrouter-free', { apiKey: 'one' })]);
