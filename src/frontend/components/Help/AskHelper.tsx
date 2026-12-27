@@ -7,10 +7,13 @@ import { v4 as uuidv4 } from 'uuid';
 import { useChatModels } from '@/frontend/components/Chat/hooks/useChatModels';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
 import { chatService } from '@/frontend/services/chat';
+import { request } from '@/frontend/utils/request';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 
 const TITLE_LENGTH = 60;
+const ITS_AGENT = '/api/flow/built-in';
 
 /** Returns once FLUJO has the question. The answer goes on without this page. */
 async function startAnswer(conversationId: string, text: string): Promise<void> {
@@ -38,6 +41,8 @@ export default function AskHelper() {
   const { selectable, loading, failed } = useChatModels('');
   const needsAi = !loading && !failed && selectable.length === 0;
   const emptyChat = useRef<string>(undefined);
+  const agent = useReading<{ isDeleted: boolean }>(ITS_AGENT, undefined, ['agents']);
+  const isDeleted = agent.value?.isDeleted === true;
 
   const ask = async () => {
     const text = question.trim();
@@ -47,6 +52,7 @@ export default function AskHelper() {
     const chat = emptyChat.current ?? uuidv4();
     const now = Date.now();
     try {
+      if (isDeleted) agent.show(await request(ITS_AGENT, 'POST'));
       if (!emptyChat.current) {
         await chatService.createConversation({ id: chat, title: text.slice(0, TITLE_LENGTH), flowId: DEFAULT_FLUJO_AGENT_ID, createdAt: now, updatedAt: now });
         emptyChat.current = chat;
@@ -92,7 +98,8 @@ export default function AskHelper() {
         placeholder={t('help.ask.example')}
         sx={{ flex: '1 1 260px', minWidth: 0 }}
       />
-      <MainButton type="submit" disabled={!question.trim() || isSending}>{t('help.ask.send')}</MainButton>
+      <MainButton type="submit" disabled={!question.trim() || isSending}>{t(isDeleted ? 'help.ask.bringBack' : 'help.ask.send')}</MainButton>
+      {isDeleted && <Typography color="textSecondary" sx={{ flexBasis: '100%' }}>{t('help.ask.deleted')}</Typography>}
       {hasFailed && <Typography role="alert" color="error" sx={{ flexBasis: '100%' }}>{t('help.ask.failed')}</Typography>}
     </Box>
   );

@@ -92,7 +92,7 @@ const comparePlaces = (left: NamePlace, right: NamePlace) =>
 export async function searchChats(search: ChatSearch, personas: boolean, signal: AbortSignal): Promise<ChatSearchAnswer> {
   const { filter, words, inTitle, inText, withoutTitles, eachHelper, limit, after } = search;
   if (words.length === 0) return { hits: [] };
-  const { rows, chats } = await chatsInList(filter, personas, eachHelper);
+  const { rows, chats } = await chatsInList(filter, personas, { eachHelper });
   const named = inTitle ? await chatsByName(rows, chats, words) : [];
   const foundChat = (chat: ConversationListItem): FoundChat => {
     const { personaId, personaArchived }: NonNullable<FoundChat['persona']> = chats.get(chat.id) ?? {};
@@ -133,7 +133,7 @@ export async function searchChats(search: ChatSearch, personas: boolean, signal:
 export async function idsOfList(query: ChatListQuery, personas: boolean, signal: AbortSignal): Promise<string[]> {
   const { q = '', ...filter } = query;
   const words = searchWords(q);
-  const { rows } = await chatsInList(query, personas);
+  const { rows } = await chatsInList(query, personas, { whole: true });
   const { hits } = await searchChats({
     filter, words, inTitle: true, inText: areLookedForInText(words), withoutTitles: true, eachHelper: false, limit: Infinity,
   }, personas, signal);
