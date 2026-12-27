@@ -36,6 +36,10 @@
   width: 100%;
 }
 
+.latest {
+  width: 100%;
+}
+
 [data-full] > .title {
   margin: 20px auto 14px;
   font-size: 22px;

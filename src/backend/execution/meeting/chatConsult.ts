@@ -133,6 +133,7 @@ export async function buildConsultPromptFromConversation(
       transcript || '(No prior messages in the conversation yet.)',
       goal && `The goal of this chat:\n${goal.text}`,
       `Question / Request:\n${ask || DEFAULT_ASK}`,
+      'You are asked for your opinion. Read and search as much as you need. Everything else, such as changing a file, first asks the person, so do it only when the question calls for it.',
     ].filter(Boolean).join('\n\n'),
     upToMessageId: read.at(-1)?.id,
     ...(state.flowId && !quickModelId ? { hostFlowId: state.flowId } : {}),
@@ -163,9 +164,10 @@ const DEFAULT_ASK = 'Provide a concise, independent second opinion on the conver
 interface PassiveChatAgentEntry {
   id: string;
   senderConversationId: string;
-  senderName: string;
+  senderName?: string;
   content: string;
-  kind: 'message' | 'completion';
+  kind: 'asked' | 'opinion' | 'completion';
+  asked?: string[];
   fleetRun?: FleetRunInfo;
 }
 
@@ -190,9 +192,10 @@ async function appendPassiveMessagesToChat(
     ...(entry.fleetRun ? { fleetRun: entry.fleetRun } : {}),
     agentMessage: {
       senderConversationId: entry.senderConversationId,
-      senderName: entry.senderName,
+      ...(entry.senderName ? { senderName: entry.senderName } : {}),
       recipientConversationId: conversationId,
       kind: entry.kind,
+      ...(entry.asked ? { asked: entry.asked } : {}),
     },
   });
   const missingFrom = (state: Pick<SharedState, 'messages'>) => {
@@ -234,6 +237,22 @@ async function appendPassiveMessagesToChat(
   });
 }
 
+const isStart = ({ type }: MeetingEvent): boolean => type === 'meeting:started';
+
+/** What the person wanted to know from the others. */
+function questionOf({ id, mode, origin, participants }: MeetingRecord, event: MeetingEvent): PassiveChatAgentEntry | undefined {
+  const asksAgain = event.type === 'meeting:resumed' && event.direction;
+  if (mode !== 'consult' || !(isStart(event) || asksAgain)) return undefined;
+  const asked = participants.filter(({ status }) => status !== 'left').map(({ name }) => name);
+  return {
+    id: `${answerIdsOf(id)}${asksAgain ? event.eventId : 'question'}`,
+    senderConversationId: origin!.conversationId,
+    content: `[The person asked ${asked.join(', ')} for a second opinion]\n${asksAgain || origin!.ask || ''}`,
+    kind: 'asked',
+    asked,
+  };
+}
+
 function chatEntryOf(meeting: MeetingRecord, event: MeetingEvent): PassiveChatAgentEntry | undefined {
   if (event.type === 'participant:spoke' && event.content.trim()) {
     const participant = meeting.participants.find((candidate) => candidate.id === event.participantId);
@@ -242,7 +261,7 @@ function chatEntryOf(meeting: MeetingRecord, event: MeetingEvent): PassiveChatAg
       senderConversationId: participant?.conversationId ?? event.participantId,
       senderName: event.participantName,
       content: `[Second opinion from ${event.participantName}]\n${event.content.trim()}`,
-      kind: 'message',
+      kind: 'opinion',
       ...(event.fleetRun ? { fleetRun: event.fleetRun } : {}),
     };
   }
@@ -255,11 +274,11 @@ function chatEntryOf(meeting: MeetingRecord, event: MeetingEvent): PassiveChatAg
       kind: 'completion',
     };
   }
-  return undefined;
+  return questionOf(meeting, event);
 }
 
 /**
- * Brings every answer of a meeting into the chat it was asked from. The meeting remembers how far the chat has them
+ * Brings what was asked and every answer of a meeting into the chat it was asked from. The meeting remembers how far the chat has them
  * saved, so this can run again at any time (after a restart, when the meeting is opened) without losing or repeating
  * an answer.
  */
@@ -270,7 +289,10 @@ export async function mirrorAnswersToOriginChat(
   const meeting = await getMeeting(meetingId);
   if (!meeting?.origin?.conversationId || (meeting.mirroredSeq ?? -1) >= meeting.lastEventSeq) return;
   const events = await readMeetingEvents(meetingId, { fromSeq: (meeting.mirroredSeq ?? -1) + 1 });
+  // It starts anew after every restart, and the person asked only once.
+  const firstStart = events.some(isStart) ? (await readMeetingEvents(meetingId)).find(isStart) : undefined;
   const entries = events
+    .filter((event) => !isStart(event) || event.seq === firstStart?.seq)
     .map((event) => chatEntryOf(meeting, event))
     .filter((entry): entry is PassiveChatAgentEntry => entry !== undefined);
   if (events.length === 0) return;

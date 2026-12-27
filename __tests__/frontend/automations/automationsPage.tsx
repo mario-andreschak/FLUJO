@@ -13,6 +13,7 @@ import { plannedExecutionsService, type PlannedExecutionListEntry, type PlannedE
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
+import type { NewChat } from '@/shared/types/chatPage';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
 import type { StatisticsSummary } from '@/shared/types/statistics';
@@ -44,12 +45,13 @@ export const flows = [{ id: 'research', name: 'Research assistant' }, { id: 'wri
 const emptyMap = { paused: false, flows: [], executions: [], relations: [], waves: [] } as unknown as AutomationMapResponse;
 
 /** A FLUJO that keeps what the page changes. */
-export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', timezone, readFlows, withMemory = [], startsWithComputer = null, ais = [], month = {} }: {
+export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', timezone, readFlows, withMemory = [], startsWithComputer = null, ais = [], newChat = { level: 'matters' } as NewChat, month = {} }: {
   address?: string; /** Where the person was before. */ before?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; timezone?: string;
   /** For a window that knows no agents yet. */
   readFlows?: () => Promise<Flow[]>;
   withMemory?: Persona[] | Promise<Persona[]>;
   ais?: Model[];
+  newChat?: NewChat;
   /** `null` without the desktop app. */
   startsWithComputer?: boolean | null;
   /** What the runs of this month used. */
@@ -92,6 +94,7 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
     if (init?.method === 'PUT') ({ starts } = JSON.parse(String(init.body)) as { starts: boolean });
     const answer = url === '/api/start-with-computer' ? { starts }
       : url.startsWith('/api/statistics?') ? { summary: { runs: 0, usage: { totalTokens: 0 }, ...month } }
+      : url === '/v1/chat/new-chat' ? newChat
       : { tickets: [] };
     return { ok: true, status: 200, json: async () => answer } as Response;
   }) as typeof fetch);

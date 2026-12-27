@@ -4,7 +4,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { SetupChange } from '@/shared/types/chatPage';
 import styles from './Cards.module.css';
 
-const levels = { ask: 'chat.card.levelAsk', matters: 'chat.card.levelMatters', never: 'chat.card.levelNever' } as const;
+const levels = { ask: 'chat.card.levelAsk', looks: 'chat.card.levelLooks', matters: 'chat.card.levelMatters', never: 'chat.card.levelNever' } as const;
 
 /** What counts from here on. */
 export function SetupLine({ id, change }: { id: string; change: SetupChange }) {

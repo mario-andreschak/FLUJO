@@ -10,7 +10,7 @@ const PAGES_WITH_HEAD = [
   ...PLACES.map(([, path]) => path), '/statistics/all', '/docs/api', '/personas', '/harness',
   '/automation/triggers?view=day', '/automation/triggers?view=map', '/executions',
 ];
-const PAGES = ['/', ...PAGES_WITH_HEAD, '/chain-chat', '/chat', '/world', '/no-such-page'];
+const PAGES = ['/', ...PAGES_WITH_HEAD, '/chat', '/world', '/no-such-page'];
 const WORKING = 50;
 let environment;
 

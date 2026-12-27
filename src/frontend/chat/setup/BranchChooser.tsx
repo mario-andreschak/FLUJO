@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { MenuItem, Typography } from '@mui/material';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { bringIntoView } from '@/frontend/utils/bringIntoView';
 import {
   folderName,
   switchableBranches,
@@ -99,7 +100,7 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
         slotProps={{ htmlInput: { spellCheck: false } }}
       />
       {newBranch && (
-        <div className={styles.actions}>
+        <div ref={bringIntoView} className={styles.actions}>
           <QuietButton loading={doing.isBusy} onClick={() => start('addWorktree')}>
             {t('chat.setup.makeCopy')}
           </QuietButton>

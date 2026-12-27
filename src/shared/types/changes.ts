@@ -17,7 +17,10 @@ export const CHANGE_TOPICS = [
   'keys',
   'meetings', 'models',
   // Who may sign in, the teams and whose workspace is whose.
-  'people', 'personas',
+  'people',
+  // How often this computer asks at least, and what was allowed for good.
+  'permissions',
+  'personas',
   // The phones that get messages from here.
   'phones',
   'projects', 'saving', 'servers', 'teams',

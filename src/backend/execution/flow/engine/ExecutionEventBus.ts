@@ -47,6 +47,8 @@ interface BufferedConversationEvent extends EventSnapshot { seq: number; onlyFor
 export interface ReplayWindow { firstSeq: number; nextSeq: number; epoch?: string }
 
 interface ConversationChannel {
+  workspace: string;
+  conversationId: string;
   emitter: EventEmitter;
   seq: number;
   buffer: BufferedConversationEvent[];
@@ -193,7 +195,7 @@ export class ExecutionEventBus {
       // seq:0 is a placeholder; the first emit overwrites it with the durable
       // high-water mark (allocateSeq()+1), so a recreated channel never resets
       // the sequence a subscriber sees.
-      channel = { emitter, seq: 0, buffer: [], utf8Bytes: 0,
+      channel = { workspace: getCurrentWorkspace(), conversationId, emitter, seq: 0, buffer: [], utf8Bytes: 0,
         releaseSequence: bindToCurrentWorkspace(() => releaseConversationSequence(conversationId)) };
       this.channels.set(key, channel);
     }
@@ -344,6 +346,12 @@ export class ExecutionEventBus {
       emitter.off('beside', listener);
       stop();
     };
+  }
+
+  /** The chats of this workspace that a window shows right now. */
+  followedChats(): string[] {
+    return [...this.channels.values()].flatMap(({ workspace, conversationId, emitter }) =>
+      workspace === getCurrentWorkspace() && emitter.listenerCount('beside') > 0 ? [conversationId] : []);
   }
 
   /** Everything after this number, or undefined when some of it is not held any more. */

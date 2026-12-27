@@ -64,7 +64,7 @@ const refsMessageRows = {
   'agentBuild.refs.run': ['This run', 'Esta ejecución', 'Dieser Lauf', 'Cette exécution', 'Questa esecuzione', 'Esta execução', '本次运行'],
   'agentBuild.refs.steps': ['Steps of this agent', 'Pasos de este agente', 'Schritte dieses Agenten', 'Étapes de cet agent', 'Passi di questo agente', 'Passos deste agente', '此智能体的步骤'],
   'agentBuild.refs.ais': ['AIs', 'IA', 'KIs', 'IA', 'IA', 'IAs', 'AI'],
-  'agentBuild.refs.current.conversation': ['This chat', 'Este chat', 'Dieser Chat', 'Cette chat', 'Questa chat', 'Este chat', '此聊天'],
+  'agentBuild.refs.current.conversation': ['This chat', 'Este chat', 'Dieser Chat', 'Ce chat', 'Questa chat', 'Este chat', '此聊天'],
   'agentBuild.refs.current.flows': ['This agent', 'Este agente', 'Dieser Agent', 'Cet agent', 'Questo agente', 'Este agente', '此智能体'],
   'agentBuild.refs.current.node': ['This step', 'Este paso', 'Dieser Schritt', 'Cette étape', 'Questo passo', 'Este passo', '此步骤'],
   'agentBuild.refs.current.model': ['The AI of this step', 'La IA de este paso', 'Die KI dieses Schritts', 'L’IA de cette étape', 'L’IA di questo passo', 'A IA deste passo', '此步骤的 AI'],

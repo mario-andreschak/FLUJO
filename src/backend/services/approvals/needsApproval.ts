@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { flujoToolIsAbout, whatFlujoToolDoes } from '@/shared/flujoTools';
 import type { LostFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
-import { APPROVAL_LEVELS, type ApprovalLevel, type AskedCall, type AskedKind, type PermissionScope } from '@/shared/types/approval';
+import { stricterLevel, type ApprovalLevel, type AskedCall, type AskedKind, type PermissionScope } from '@/shared/types/approval';
 import type { FileFate } from '@/shared/types/earlierFiles';
 import { changesWhatRuns, HOLDS_VARIABLES, lastingPattern, lineEffects, type Effect } from './commandRules';
 import { SOME_FOLDER, type ShellGrammar, type Word } from './shellLine';
@@ -55,10 +55,6 @@ export interface Decision {
   /** This computer asks, whatever the chat says. */
   isDemanded?: boolean;
 }
-
-/** The stricter of two levels. */
-export const stricterLevel = (a: ApprovalLevel, b: ApprovalLevel): ApprovalLevel =>
-  APPROVAL_LEVELS[Math.min(APPROVAL_LEVELS.indexOf(a), APPROVAL_LEVELS.indexOf(b))];
 
 /** Asking the person, looking for tools, reading lists and what FLUJO keeps of this chat, and waiting for a tool. */
 const NEVER_ASKED = new Set([
@@ -460,6 +456,12 @@ async function questionsOf(action: ToolAction, place: ChatPlace): Promise<Questi
   }
 }
 
+/** Whether it only reads and searches. What the other kinds of apps do beyond that matters anyway. */
+async function isOnlyALook(action: ToolAction, place: ChatPlace): Promise<boolean> {
+  const touched = action.kind === 'files' || action.kind === 'shell' ? await filesTouchedBy(action, place) : undefined;
+  return !touched || (touched.files.length === 0 && !touched.isOpenEnded);
+}
+
 /** Whether this sends, pays, publishes or changes something for somebody else, so that a second time could hurt them. */
 export async function reachesOthers(action: ToolAction, place: ChatPlace): Promise<boolean> {
   const matters = await questionsOf(action, place);
@@ -488,12 +490,17 @@ export async function needsApproval(
   const strictest = stricterLevel(level, atLeast);
   if (strictest === 'never' || onlyLooks(action)) return { ask: false };
   const matters = await questionsOf(action, place);
-  const every = (): Question => ({ reason: 'every', lasting: action.kind === 'shell' ? lastingCommand(action, place) : {} });
-  const asked = (at: ApprovalLevel): Question[] => at === 'never' ? [] : matters.length > 0 || at === 'matters' ? matters : [every()];
-  const [demanded] = asked(atLeast);
+  const any = (reason: 'every' | 'looks'): Question => ({ reason, lasting: action.kind === 'shell' ? lastingCommand(action, place) : {} });
+  const asked = async (at: ApprovalLevel): Promise<Question[]> => {
+    if (at === 'never') return [];
+    if (matters.length > 0 || at === 'matters') return matters;
+    if (at === 'ask') return [any('every')];
+    return await isOnlyALook(action, place) ? [] : [any('looks')];
+  };
+  const [demanded] = await asked(atLeast);
   if (demanded) return { ask: true, isDemanded: true, question: { reason: demanded.reason, ...(demanded.about ? { about: demanded.about } : {}), ...(demanded.lost ? { lost: demanded.lost } : {}) } };
   let changed: Question | undefined;
-  for (const question of asked(level)) {
+  for (const question of await asked(level)) {
     const given = question.lasting && permissions.filter(({ reason, only }) => reason === question.reason && covers(only, question, place.isWindows));
     if (given?.some(({ definition }) => definition === definitionNow)) continue;
     if (!given?.length) return { ask: true, question };

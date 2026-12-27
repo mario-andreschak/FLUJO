@@ -42,7 +42,7 @@ function ownerName({ workspaces, users, teams }: AccountsFile, me: string, works
 }
 
 /** Only the workspaces this person may open. Unknown and forbidden names look the same. */
-async function visibleWorkspaces(request: Request | undefined, person: SignedIn | null): Promise<(WorkspaceInfo & { may?: WorkspaceRight[]; owner?: WorkspaceOwnerName })[]> {
+async function visibleWorkspaces(request: Request | undefined, person: SignedIn | null): Promise<(WorkspaceInfo & { may?: WorkspaceRight[]; admins?: string[]; owner?: WorkspaceOwnerName })[]> {
   const workspaces = await listWorkspaces();
   if (!person) return workspaces;
   const current = await signedInPerson(request);
@@ -54,9 +54,11 @@ async function visibleWorkspaces(request: Request | undefined, person: SignedIn 
     ...(hasHostAccess(current.user) ? ['host' as const] : []),
     ...(current.user.role === 'admin' ? ['installation' as const] : []),
   ];
+  const admins = current.accounts.users.filter(({ role, disabled }) => role === 'admin' && !disabled).map(({ displayName }) => displayName);
   return workspaces.filter(workspace => allowed.has(workspace.name)).map(workspace => ({
     ...workspace,
     may: [...workspaceActions(current.accounts, current.user, workspace.name), ...elsewhere],
+    admins,
     owner: ownerName(current.accounts, current.user.id, workspace.name),
   }));
 }

@@ -39,7 +39,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A meeting needs
 ## Gotchas
 
 - "Start the meeting" begins at once and uses the AIs. The box on Start sends the same way while a meeting is chosen there.
-- They use their apps without asking the person first, except where this computer always asks (Settings → "When it asks you").
+- They ask the person as it is chosen for the meeting ("When it asks you" in the panel and below the box); a meeting begins with what the person chose last. Meetings from before that choice do not ask.
 - On a FLUJO without an AI the panel says "A meeting needs at least two." and "Start the meeting" stays off. "Add somebody" → "Connect an AI" is the way on.
 - "On other machines and services" asks every linked machine first, which can take a while when one is away. Outside agents do not wait for them.
 - A meeting that runs updates by itself. Wait for "The meeting is over" before the last picture.

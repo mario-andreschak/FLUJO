@@ -5,7 +5,7 @@ import { Alert, Box, Typography } from '@mui/material';
 import { v4 as uuid } from 'uuid';
 import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
-import { forgetLastAnswerer } from '@/frontend/chat/setup/lastSetup';
+import { reasonOf } from '@/frontend/utils/request';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
@@ -66,7 +66,7 @@ export default function AiModelsPage() {
   const address = useModelAddress();
   const { models: known, isLoaded, failure, problems, gone, load, save, change, saveTogether, forgetGone } = useModels();
   useAfterMachineChangeUndone('model', load);
-  const { subscriptions } = useSetupServices();
+  const { subscriptions, forgetLastAnswerer } = useSetupServices();
   const found = useReading('found', subscriptions);
   const flows = useReading('flows', loadFlows);
   const withMemory = useReading('withMemory', loadWithMemory);
@@ -77,7 +77,7 @@ export default function AiModelsPage() {
   const deletion = useModelDeletion({ save, reload: load, onBack: ([first]) => setFocusId(first) });
   const { leaving } = deletion;
   const models = useMemo(() => known.filter(({ id }) => !leaving.has(id)), [known, leaving]);
-  const answerer = useNewChatAi(models, flows.value ?? NO_AGENTS);
+  const { ai: answerer, readAgain: readAnswererAgain } = useNewChatAi(models, flows.value ?? NO_AGENTS);
   const [undos, setUndos] = useState<UndoToastItem[]>([]);
   const [failed, setFailed] = useState<string>();
   const [search, setSearch] = useState('');
@@ -181,10 +181,13 @@ export default function AiModelsPage() {
     if (address.openId !== model.id) address.openModel(model.id);
   };
   const move = async (model: Model, changes: ModelChanges) => {
-    if (changes.before === models[0].id && canAnswerChats(model, models)) forgetLastAnswerer();
     change(model.id, changes);
+    if (changes.before === models[0].id && canAnswerChats(model, models)) {
+      await forgetLastAnswerer().catch(error => setFailed(reasonOf(error)));
+    }
     await save();
     void flows.readAgain();
+    void readAnswererAgain();
   };
   const duplicate = async ({ favorite: _starred, ...source }: Model) => {
     setFailed(undefined);

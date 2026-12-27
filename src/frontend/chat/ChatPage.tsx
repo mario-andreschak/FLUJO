@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { MenuButton, QuietButton } from '@/frontend/components/ui';
@@ -8,6 +9,7 @@ import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { hasNoChatHere } from '@/shared/types/chatPage';
+import { isFromPerson } from '@/shared/utils/talkTurns';
 import { CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { ChatElsewhere } from './ChatElsewhere';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
@@ -24,20 +26,27 @@ import { VersionNote } from './setup/VersionNote';
 import { SetupSheetOfChat } from './setup/lazily';
 import { useFolderThere } from './setup/useFolderThere';
 import type { SetupPlace } from './setup/SetupSheet';
-import { useSetupOfChat } from './setup/useSetup';
-import { NEW_CHAT, problemId, stateOfChat } from './store';
+import { useSetupOfChat, useUsualAnswerer } from './setup/useSetup';
+import { NEW_CHAT, problemId, stateOfChat, type ChatPageState } from './store';
 import { useChatActions, useChatStore } from './store/react';
 import type { ChatTalkHandle } from './talk/ChatTalk';
+import { textOf } from './talk/messageContent';
+import { useEscapeStops } from './useEscapeStops';
 import { TalkHere } from './TalkHere';
 import { useFollowUp } from './useFollowUp';
 import { useSeen } from './useSeen';
 import { useOpenedChat, type MeetingOfLink, type OpenedPlace } from './useOpenedChat';
 import { useStart } from './useStart';
 import { useTellTry } from './useTellTry';
+import { useWhoAnswers } from './useWhoAnswers';
 import styles from './ChatPage.module.css';
 
 const parts = ['progress', 'files', 'steps', 'ai'] satisfies DetailsPart[];
 const partOf = (name: string | undefined): DetailsPart | undefined => parts.find(part => part === name);
+
+/** What the person wrote in a chat, the last first. */
+const earlierWordsOf = ({ chats }: ChatPageState, chatId: string | undefined) =>
+  (chats.get(chatId ?? '')?.pages ?? []).flatMap(({ messages }) => messages).filter(isFromPerson).map(textOf).filter(Boolean).toReversed();
 
 const sectionOf = { goal: 'goal', team: 'team', workflow: 'workflows' } as const;
 
@@ -65,6 +74,7 @@ interface Ways {
 function Problem({ chatId, own, onOpen }: Pick<Ways, 'onOpen'> & { chatId: string; own: TranslationKey | undefined }) {
   const { t } = useI18n();
   const { restoreChats } = useChatActions();
+  const isLookOnly = useIsLookOnly();
   const isDeleted = useChatStore(({ rows }) => rows.get(chatId)?.deletedAt !== undefined);
   const deletedBy = useChatStore(({ rows }) => rows.get(chatId)?.deletedBy);
   const key = useChatStore(({ problems }) => problems.get(problemId('chat', chatId))?.key)
@@ -73,10 +83,10 @@ function Problem({ chatId, own, onOpen }: Pick<Ways, 'onOpen'> & { chatId: strin
   return (
     <p className={styles.problem} role="status">
       {key === 'chat.page.chatDeleted' && deletedBy ? t('chat.page.deletedBy', { name: deletedBy }) : t(key)}
-      {key === 'chat.page.chatDeleted' && (
+      {key === 'chat.page.chatDeleted' && !isLookOnly && (
         <QuietButton onClick={() => void restoreChats([chatId])}>{t('chat.list.restore')}</QuietButton>
       )}
-      {key === 'chat.page.chatNotHere' && <QuietButton onClick={() => onOpen()}>{t('chat.list.new')}</QuietButton>}
+      {key === 'chat.page.chatNotHere' && !isLookOnly && <QuietButton onClick={() => onOpen()}>{t('chat.list.new')}</QuietButton>}
     </p>
   );
 }
@@ -96,17 +106,22 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
   const isStart = chatId === undefined;
   const box = useRef<MessageBoxHandle>(null);
   const [talk, setTalk] = useState<ChatTalkHandle | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const { getState } = useChatActions();
+  useEscapeStops(chatId, page);
   const { open: openDetails } = useDetails();
   const [notExported, setNotExported] = useKeyedState(chatId, false);
   const start = useStart({ isShown: isStart, box, onStarted: onBecome, onOpenChat: onOpen });
   const beginMeeting = useEffectEvent(start.openMeeting);
   useEffect(() => {
     if (!meetingOfLink) return;
-    beginMeeting(meetingOfLink.withWhom);
+    beginMeeting(meetingOfLink.withWhom, meetingOfLink.folder);
     onMeetingBegun();
   }, [meetingOfLink, onMeetingBegun]);
   const inHandOfChat = useSetupOfChat(chatId);
   const inHand = isStart ? start.inHand : inHandOfChat;
+  const whoInChat = useWhoAnswers({ chatId, inHand: inHandOfChat, isShown: !isStart && inHandOfChat !== undefined, box });
+  useUsualAnswerer(chatId, whoInChat.isNobody ? inHandOfChat : undefined);
   const isLoaded = inHandOfChat !== undefined;
   const folderThere = useFolderThere(inHand?.setup);
   const writeOn = useCallback(() => box.current?.focus(), []);
@@ -123,7 +138,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
   }, [mapOf, openDetails, t]);
 
   return (
-    <div className={styles.chat} data-new={isStart || undefined} data-full={(isStart && start.isFull) || undefined} data-chat={chatId} data-state={state}>
+    <div ref={page} className={styles.chat} data-new={isStart || undefined} data-full={(isStart && start.isFull) || undefined} data-chat={chatId} data-state={state}>
       {isStart ? <header className={styles.headOfStart}><MenuButton /></header> : (
         <ChatHead
           key={chatId}
@@ -159,6 +174,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
           onChoose={() => (isStart ? start.openSetup : setSetupAt)('folder')}
         />
       )}
+      {!isStart && <div className={styles.question}>{whoInChat.question}</div>}
       <MessageBox
         ref={box}
         chatId={chatId}
@@ -182,7 +198,8 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
         onOpenChat={onOpen}
         onMoved={onBecome}
         onMeeting={isStart ? start.openMeeting : undefined}
-        onNoAnswerer={start.onNoAnswerer}
+        onNoAnswerer={isStart ? start.onNoAnswerer : whoInChat.ask}
+        earlierWords={() => earlierWordsOf(getState(), chatId)}
         onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
       />
       {isStart ? start.below : <SetupSheetOfChat chatId={chatId} at={setupAt} onClose={() => setSetupAt(undefined)} />}
@@ -201,9 +218,9 @@ export function ChatPage() {
   const chatHere = isElsewhere ? undefined : chatId;
   const keyboardHeight = useKeyboardHeight();
   useEffect(() => openChat(chatHere), [openChat, chatHere]);
-  const followUp = useFollowUp(useCallback(() => {
+  const followUp = useFollowUp(useCallback(folder => {
     open();
-    setMeetingOfLink({});
+    setMeetingOfLink({ folder });
   }, [open]));
   const [setupAt, setSetupAt] = useKeyedState<SetupPlace | undefined>(chatHere, undefined);
   const openSetup = useCallback(() => setSetupAt('setup'), [setSetupAt]);

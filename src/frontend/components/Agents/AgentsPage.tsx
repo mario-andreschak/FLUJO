@@ -196,11 +196,11 @@ export default function AgentsPage() {
         onInstall={chosen => setToInstall(waiting => chosen ? [chosen] : waiting.slice(1))}
         onConnectAi={() => setConnecting(true)}
         onChanged={() => { void readAgain(); void ais.readAgain(); void apps.readAgain(); }}
+        onMade={setMade}
         onBuilt={(made, isClosed) => {
           setBuilt(made);
           if (isClosed) setReady(made.agent);
         }}
-        onMade={setMade}
         onPackageRemoved={(name, deleted, readPackages) => {
           offerUndo(saysDeleted(name, deleted), () => trashService.restore(deleted.trashId).then(readPackages));
           void readAgain();

@@ -520,7 +520,7 @@ describe('Files', () => {
 
   it('goes back to a message of the person as in the talk, also while the agent works', async () => {
     const chat = await openedAt('files', ({ server, reads }) => {
-      server.addMessage('a', { id: 'first', role: 'user', content: 'Make a page' });
+      server.addMessage('a', { id: 'first', role: 'user', content: 'Make a page like [@Shop](/chat?conversation=other)' });
       server.addMessage('a', { id: 'made', content: 'Here it is' });
       server.addMessage('a', { id: 'asked', role: 'user', content: 'Make it blue' });
       server.startRun('a');
@@ -533,7 +533,7 @@ describe('Files', () => {
     await click(sheet.getByRole('button', { name: 'Stop the agent' }));
     await click(await sheet.findByRole('button', { name: 'Go back' }));
     await waitFor(() => expect(goBack.queryByText('Make it blue')).toBeNull());
-    expect(goBack.getByText('Make a page')).toBeVisible();
+    expect(goBack.getByText('Make a page like @Shop')).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(chat.page.store.getState().undos.size).toBe(1);
   });

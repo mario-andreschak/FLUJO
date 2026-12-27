@@ -21,7 +21,7 @@ import { FileNotUploaded, type Uploads } from './uploads';
 
 /** The text and the files as they stand in the box: with names, and also with files that are still on their way. */
 export type MessageToSend =
-  & Pick<SendMessage, 'text' | 'when' | 'appContexts' | 'to'>
+  & Pick<SendMessage, 'text' | 'when' | 'appContexts' | 'to' | 'isTrial'>
   & Partial<Pick<ChatDraft, 'mentions' | 'files' | 'skills'>>;
 export type FirstMessage = Omit<MessageToSend, 'when'> & { setup: ChatSetup };
 

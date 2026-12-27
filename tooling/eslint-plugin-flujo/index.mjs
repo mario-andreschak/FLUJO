@@ -15,6 +15,7 @@ import freeMemoryThroughHelper from './rules/free-memory-through-helper.mjs';
 import heardAsSeen from './rules/heard-as-seen.mjs';
 import jsonBodyThroughHelper from './rules/json-body-through-helper.mjs';
 import lazyLoadNeedsBoundary from './rules/lazy-load-needs-boundary.mjs';
+import letterKeysThroughHelper from './rules/letter-keys-through-helper.mjs';
 import mcpFeatureDefaults from './rules/mcp-feature-defaults.mjs';
 import noAgyCredentialAccess from './rules/no-agy-credential-access.mjs';
 import noAdhocStartupErrorMatch from './rules/no-adhoc-startup-error-match.mjs';
@@ -72,6 +73,7 @@ const flujoPlugin = {
     'heard-as-seen': heardAsSeen,
     'json-body-through-helper': jsonBodyThroughHelper,
     'lazy-load-needs-boundary': lazyLoadNeedsBoundary,
+    'letter-keys-through-helper': letterKeysThroughHelper,
     'mcp-feature-defaults': mcpFeatureDefaults,
     'no-agy-credential-access': noAgyCredentialAccess,
     'no-adhoc-startup-error-match': noAdhocStartupErrorMatch,

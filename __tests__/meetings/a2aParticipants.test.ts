@@ -72,7 +72,7 @@ async function eventsOf<T extends MeetingEvent['type']>(id: string, type: T): Pr
 }
 
 const seat = async (id: string, index = 0) => (await getMeeting(id))!.participants[index];
-const answersInTheChat = async () => (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage).map((message) => String(message.content));
+const answersInTheChat = async () => (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage?.kind === 'opinion').map((message) => String(message.content));
 
 /** The power goes, and the agents know nothing of a Stop that comes after it. */
 async function powerLoss(id: string): Promise<MeetingEngine> {

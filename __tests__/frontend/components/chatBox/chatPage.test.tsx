@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FrameWithChats } from '@/frontend/chat/ChatFrame';
 import { ChatPage } from '@/frontend/chat/ChatPage';
 import { createChatStore } from '@/frontend/chat/store';
@@ -206,6 +206,96 @@ describe('a recording that is not finished when the first message makes the chat
     expect(await screen.findByText(/^Your recording is added as a file/)).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /^Remove / })).toBeInTheDocument();
     expect([...store.getState().drafts.keys()]).toEqual([openedChat()]);
+  });
+});
+
+describe('the keys people know from other chats', () => {
+  const field = () => messageField() as HTMLTextAreaElement;
+  const talkOf = (server: StandInServer) => {
+    server.addChat({ id: 'a', title: 'The garden', messages: [
+      { id: 'q1', timestamp: 1, role: 'user', content: 'Plan the beds\nand the paths' },
+      { id: 'a1', timestamp: 2, role: 'assistant', content: 'Three beds' },
+      { id: 'q2', timestamp: 3, role: 'user', content: 'Now ask [@Gardener](/flows/g) about water' },
+    ] });
+  };
+  beforeEach(() => stubMatchMedia(query => query.includes('min-width: 1000px')));
+
+  it('Escape stops the work from anywhere in the chat, and only once nothing is open that it closes', async () => {
+    const { server } = await openPage('a', stand => { talkOf(stand); stand.startRun('a'); });
+    act(() => field().focus());
+    await user.type('/');
+    await screen.findByRole('listbox');
+    await user.press('Escape');
+    expect(server.talk('a').run).toBeDefined();
+    await user.press('Escape');
+    await waitFor(() => expect(server.talk('a').run).toBeUndefined());
+  });
+
+  it('Escape in the search of the list only ends the search', async () => {
+    const { server } = await openPage('a', stand => { talkOf(stand); stand.startRun('a'); });
+    await user.press('k', { ctrlKey: true });
+    expect(await screen.findByRole('searchbox', { name: 'Search chats' })).toHaveFocus();
+    await user.press('Escape');
+    expect(screen.queryByRole('searchbox', { name: 'Search chats' })).toBeNull();
+    expect(server.talk('a').run).toBeDefined();
+  });
+
+  it('the up arrow in the empty box brings back what was sent, with its names, and the down arrow empties it again', async () => {
+    const { store } = await openPage('a', talkOf);
+    act(() => field().focus());
+    await user.press('ArrowUp');
+    expect(field()).toHaveValue('Now ask @Gardener about water');
+    expect(store.getState().drafts.get('a')?.mentions).toEqual({ Gardener: '[@Gardener](/flows/g)' });
+    await user.press('ArrowUp');
+    expect(field()).toHaveValue('Plan the beds\nand the paths');
+    expect(fireEvent.keyDown(field(), { key: 'ArrowUp' })).toBe(true);
+    await user.press('ArrowDown');
+    expect(field()).toHaveValue('Now ask @Gardener about water');
+    await user.press('ArrowDown');
+    expect(field()).toHaveValue('');
+  });
+
+  it('never takes away what the person wrote themselves', async () => {
+    await openPage('a', talkOf);
+    act(() => field().focus());
+    await user.type('My own');
+    await user.press('ArrowUp');
+    expect(field()).toHaveValue('My own');
+  });
+
+  it('one key begins a new chat and one searches, on any keyboard; pressed again the browser has them', async () => {
+    await openPage('a', talkOf);
+    await user.press('Щ', { ctrlKey: true, shiftKey: true, code: 'KeyO' });
+    expect(await newChat()).toBeVisible();
+    expect(openedChat()).toBeNull();
+    act(() => field().focus());
+    expect(fireEvent.keyDown(field(), { key: 'O', ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(fireEvent.keyDown(field(), { key: 'k', ctrlKey: true, altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(field(), { key: 'k', ctrlKey: true })).toBe(false);
+    const search = await screen.findByRole('searchbox', { name: 'Search chats' });
+    await waitFor(() => expect(search).toHaveFocus());
+    expect(fireEvent.keyDown(search, { key: 'k', ctrlKey: true })).toBe(true);
+  });
+
+  it('"?" and Ctrl+/ show all keys, but a question mark in a text is a question mark', async () => {
+    await openPage('a', talkOf);
+    act(() => field().focus());
+    await user.press('?');
+    expect(screen.queryByRole('dialog', { name: 'Keys' })).toBeNull();
+    await user.press('/', { ctrlKey: true, shiftKey: true });
+    expect(await screen.findByRole('dialog', { name: 'Keys' })).toHaveTextContent('Ctrl+Shift+O');
+    await user.press('Escape');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keys' })).toBeNull());
+    act(() => field().blur());
+    await user.press('?');
+    expect(await screen.findByRole('dialog', { name: 'Keys' })).toBeVisible();
+  });
+
+  it('the tips of the buttons say their keys', async () => {
+    await openPage('a', stand => { talkOf(stand); stand.startRun('a'); });
+    expect(screen.getByRole('button', { name: 'Stop' })).toHaveAttribute('title', 'Stop (Esc)');
+    expect(screen.getByRole('link', { name: 'New chat' })).toHaveAttribute('title', 'New chat (Ctrl+Shift+O)');
+    expect(screen.getByRole('button', { name: 'Search chats' })).toHaveAttribute('title', 'Search chats (Ctrl+K)');
   });
 });
 

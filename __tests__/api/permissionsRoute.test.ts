@@ -9,6 +9,8 @@ jest.mock('@/backend/services/accounts/hostAccess', () => ({ mayStartHostProgram
 
 import { DELETE, GET, PUT } from '@/app/api/permissions/route';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { allowForGood } from '@/backend/services/approvals/permissions';
 
 let dataDir: string;
@@ -60,6 +62,17 @@ it('sets how often this computer asks at least, only for someone who may start p
   expect((await PUT(request('PUT', '', { atLeast: 'never' }))).status).toBe(403);
   expect(await (await GET(request('GET'))).json()).toMatchObject({ atLeast: 'matters', mayChangeAtLeast: false });
   mockMayStart.mockResolvedValue(true);
+});
+
+it('tells the windows that show a chat how often this computer asks from now on', async () => {
+  const chat = (conversationId: string) => ({ conversationId, status: 'completed', messages: [], createdAt: 1, updatedAt: 1, requireApproval: false }) as never;
+  await Promise.all(['shown', 'closed'].map((id) => saveConversationFile(id, chat(id))));
+  const heard: unknown[] = [];
+  const stop = executionEventBus.follow('shown', (event) => heard.push(event));
+  await PUT(request('PUT', '', { atLeast: 'ask' }));
+  stop();
+  expect(heard).toEqual([expect.objectContaining({ type: 'setup', conversationId: 'shown', setup: expect.objectContaining({ level: 'never', atLeast: 'ask' }) })]);
+  expect(executionEventBus.followedChats()).toEqual([]);
 });
 
 it.each([['GET', GET], ['DELETE', DELETE], ['PUT', PUT]])('%s is closed to other websites and while FLUJO is locked', async (method, handler) => {

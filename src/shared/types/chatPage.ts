@@ -2,7 +2,7 @@
  * What the chat page and the server say to each other. The words, the numbers and what happens after a gap or a
  * restart are explained in docs/architecture/chat-page-state.md.
  */
-import type { AskedCall } from '@/shared/types/approval';
+import { stricterLevel, type ApprovalLevel, type AskedCall, type DemandedLevel } from '@/shared/types/approval';
 import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import type { ProblemCode } from '@/shared/problemCodes';
 import { isMachineId, type FleetErrorText } from '@/shared/fleetModels';
@@ -490,7 +490,9 @@ export interface ChatSetup {
     name: string;
     branch?: string;
   };
-  level: 'ask' | 'matters' | 'never';
+  level: ApprovalLevel;
+  /** How often this computer asks at least, whatever `level` says. Missing: it leaves that to every chat. */
+  atLeast?: DemandedLevel;
   options?: {
     effort?: string;
     speed?: string;
@@ -511,6 +513,12 @@ export interface ChatSetup {
   /** Something the next answer needs was deleted. Nobody sends it; the server says it. */
   missing?: MissingInChat;
 }
+
+/** The level that counts, whatever was chosen. */
+export const levelThatCounts = ({ level, atLeast }: Pick<ChatSetup, 'level' | 'atLeast'>): ApprovalLevel => atLeast ? stricterLevel(level, atLeast) : level;
+
+/** What a new chat begins with. */
+export type NewChat = Pick<ChatSetup, 'answerer' | 'folder' | 'level' | 'atLeast' | 'meeting' | 'missing'>;
 
 /** Who and what gave an answer. It is written once, when the answer starts, and never changes. */
 export interface AnsweredBy {
@@ -622,6 +630,8 @@ export interface SendMessage {
   timeZone?: string;
   /** In a meeting: the one who is to answer. Without it everybody hears it and may answer. */
   to?: { id: string; name: string };
+  /** The chat only tries an agent, so the next new chat does not begin like it. */
+  isTrial?: true;
 }
 
 export interface OutboxEntry extends Pick<SendMessage, 'to'> {

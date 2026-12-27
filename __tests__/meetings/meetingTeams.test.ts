@@ -61,7 +61,7 @@ async function eventsOf<T extends MeetingEvent['type']>(meetingId: string, type:
   return (await readMeetingEvents(meetingId)).filter((event): event is Extract<MeetingEvent, { type: T }> => event.type === type);
 }
 
-const chatMessages = async () => (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage);
+const chatMessages = async () => (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage && message.agentMessage.kind !== 'asked');
 
 async function saveChat(messages: FlujoChatMessage[]): Promise<void> {
   const state: SharedState = {

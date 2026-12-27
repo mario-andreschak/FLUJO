@@ -201,6 +201,13 @@
   flex: 1 1 180px;
 }
 
+.demand {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  padding-bottom: 8px;
+}
+
 .toolRow.toolRow {
   align-items: flex-start;
   margin-right: 0;

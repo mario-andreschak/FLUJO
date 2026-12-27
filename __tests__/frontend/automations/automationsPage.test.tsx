@@ -2,7 +2,6 @@
 
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { rememberSetup } from '@/frontend/chat/setup/lastSetup';
 import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
@@ -10,6 +9,7 @@ import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService, type PlannedExecutionListResponse } from '@/frontend/services/plannedExecutions';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
+import type { NewChat } from '@/shared/types/chatPage';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { StatisticsSummary } from '@/shared/types/statistics';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
@@ -680,6 +680,7 @@ describe('the form', () => {
   it('gives unsaved work back every time it is closed, and never puts it into another form', async () => {
     const { update } = renderPage([mail(), report()]);
     await press('New automation');
+    await screen.findByRole('textbox', { name: 'Message to the agent' });
     type('Message to the agent', 'Half a thought');
     await press('Cancel');
     await press('Undo');
@@ -935,9 +936,9 @@ it('makes up for a missed start by itself when it runs once a day at most, until
   expect(create.mock.calls[0][0].trigger).toMatchObject({ cron: '0 9 * * 1', catchUp: false });
 });
 
-it('begins with who answered last, the folder and the level of the last new chat, and lets an AI work without an agent', async () => {
-  rememberSetup({ answerer: { kind: 'agent', id: 'write', name: 'Writer' }, folder: { path: 'C:/work/Invoices', name: 'Invoices' }, level: 'ask' });
-  const { create } = renderPage([], { address: '/automation/triggers?add=1', ais: [{ id: 'claude', name: 'claude', displayName: 'Claude' } as Model] });
+it('begins with who answers a new chat, its folder and when it asks, and lets an AI work without an agent', async () => {
+  const newChat: NewChat = { answerer: { kind: 'agent', id: 'write', name: 'Writer' }, folder: { path: 'C:/work/Invoices', name: 'Invoices' }, level: 'ask' };
+  const { create } = renderPage([], { address: '/automation/triggers?add=1', newChat, ais: [{ id: 'claude', name: 'claude', displayName: 'Claude' } as Model] });
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Who answers' })).toHaveValue('Writer'));
   expect(await button('Folder: Invoices')).toBeInTheDocument();
   expect(await button('When it asks you: Ask first')).toBeInTheDocument();
@@ -947,7 +948,7 @@ it('begins with who answered last, the folder and the level of the last new chat
   expect(create.mock.calls[0][0]).toMatchObject({ flowId: '', modelId: 'claude', workFolder: 'C:/work/Invoices', approvalPolicy: 'pause' });
 });
 
-it('asks when it matters where nobody chose anything yet, as a new chat does', async () => {
+it('takes the first agent when nobody answers a new chat yet', async () => {
   const { create } = renderPage([], { address: '/automation/triggers?add=1' });
   expect(await button('When it asks you: Ask when it matters')).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Who answers' })).toHaveValue('Research assistant'));
@@ -957,9 +958,8 @@ it('asks when it matters where nobody chose anything yet, as a new chat does', a
 });
 
 it('names nobody who answers before everybody who can is known, and never one that is turned off', async () => {
-  rememberSetup({ answerer: { kind: 'memory', id: 'mia', name: 'Mia' } });
   const { promise: withMemory, resolve: bring } = Promise.withResolvers<Persona[]>();
-  renderPage([], { address: '/automation/triggers?add=1', withMemory });
+  renderPage([], { address: '/automation/triggers?add=1', withMemory, newChat: { answerer: { kind: 'memory', id: 'mia', name: 'Mia' }, level: 'matters' } });
   const who = await screen.findByRole('combobox', { name: 'Who answers' });
   await seconds(1);
   expect(who).toHaveValue('');

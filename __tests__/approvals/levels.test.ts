@@ -25,6 +25,7 @@ it.each(APPROVAL_LEVELS)('keeps "%s" so that an outside program still reads yes 
 it('takes a yes of an outside program for the strictest level, unless the person chose the middle one', () => {
   expect(requestedLevel(true)).toBe('ask');
   expect(requestedLevel(true, 'matters')).toBe('matters');
+  expect(requestedLevel(true, 'looks')).toBe('looks');
   expect(requestedLevel(true, 'never')).toBe('ask');
   expect(requestedLevel(false, 'ask')).toBe('never');
 });

@@ -13,7 +13,7 @@ import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { useGone } from '@/frontend/hooks/useGone';
 import type { PartToTry } from '@/frontend/utils/chatAddresses';
 import { lazyEssential } from '@/frontend/lazy';
-import { fieldOf } from '@/frontend/utils/keyboard';
+import { fieldOf, isShortcut } from '@/frontend/utils/keyboard';
 import { trashService } from '@/frontend/services/trash';
 import { reasonOf } from '@/frontend/utils/request';
 import type { AgentRow } from '@/shared/types/agents';
@@ -75,10 +75,9 @@ export default function AgentPage(props: AgentPageProps) {
 function useUndoKeys({ changedAt, undo, redo }: AgentDocument) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const key = event.key.toLowerCase();
-      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
+      const isRedo = isShortcut(event, 'y') || isShortcut(event, 'z', true);
+      if (event.defaultPrevented || !(isRedo || isShortcut(event, 'z'))) return;
       if (fieldOf(event.target)) return;
-      const isRedo = key === 'y' || event.shiftKey;
       const offered = newestOffer();
       if (!isRedo && offered && offered.at >= (changedAt() ?? 0)) return;
       event.preventDefault();

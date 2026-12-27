@@ -1,7 +1,8 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { tellShownSetups } from '@/backend/execution/flow/chatSetup/tellSetup';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { permissionsView, setAtLeast, takePermissionBack } from '@/backend/services/approvals/permissions';
-import { APPROVAL_LEVELS } from '@/shared/types/approval';
+import { LEVELS_TO_CHOOSE } from '@/shared/types/approval';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -36,10 +37,11 @@ async function PUT_handler(request: Request) {
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
   const wanted = (body.value as { atLeast?: unknown } | null)?.atLeast;
-  const atLeast = APPROVAL_LEVELS.find((level) => level === wanted);
-  if (!atLeast) return Response.json({ error: `atLeast must be one of: ${APPROVAL_LEVELS.join(', ')}` }, { status: 400 });
+  const atLeast = LEVELS_TO_CHOOSE.find((level) => level === wanted);
+  if (!atLeast) return Response.json({ error: `atLeast must be one of: ${LEVELS_TO_CHOOSE.join(', ')}` }, { status: 400 });
   if (!await mayStartHostProgram()) return Response.json(refusal('ADMIN_REQUIRED', 'Only an admin can change how often this computer asks.'), { status: 403 });
   await setAtLeast(atLeast);
+  await tellShownSetups();
   return answer(request);
 }
 

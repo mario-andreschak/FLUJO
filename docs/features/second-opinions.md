@@ -16,8 +16,14 @@ Several are asked at the same time, and none sees what the others answer. An AI 
 [another machine](./fleet.md) and an [outside agent](./a2a.md) are offered here too once they
 are among your AI models.
 
+They give an opinion: they work in the folder of the chat, and read and search there by
+themselves. Before anything else, such as changing a file or running a program, they ask you,
+with a card in this chat, also when the chat itself is set to "Don't ask". A chat that is set
+to "Ask first" makes them ask before everything.
+
 While they work, one line at the end of the chat says who is asked. When they are done it
-says "Answer from ...", and the answers are in the chat as messages, each with its name. The
+says "Answer from ...". Your question stands in the chat ("You asked ... for an
+opinion"), and below it every answer with the name of the AI. The
 chat's AI reads them with your next message; they never start an answer by themselves.
 
 | On the line | What it does |

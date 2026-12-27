@@ -321,7 +321,7 @@ export const tellOf = ({ tell, saveConversations, approvalPolicy }: Pick<Planned
 const DAY_MS = 24 * 60 * 60_000;
 
 /** When an automation asks, in the levels of a chat. */
-export const POLICY_OF_LEVEL = { never: 'auto', matters: 'matters', ask: 'pause' } as const satisfies Record<ChatSetup['level'], PlannedExecution['approvalPolicy']>;
+export const POLICY_OF_LEVEL = { never: 'auto', matters: 'matters', looks: 'pause', ask: 'pause' } as const satisfies Record<ChatSetup['level'], PlannedExecution['approvalPolicy']>;
 
 /** A run from its beginning until its record is there. */
 export interface RunNow {

@@ -915,6 +915,17 @@ tester.run('address-through-helper', rules['address-through-helper'], {
   ],
 });
 
+tester.run('letter-keys-through-helper', rules['letter-keys-through-helper'], {
+  valid: [
+    ui("if (isShortcut(event, 'k')) search();"),
+    ui("if (event.key === 'Escape' || event.key === '/') close();"),
+  ],
+  invalid: [
+    uiBad("if (event.ctrlKey && event.key.toLowerCase() === 'k') search();", 'direct'),
+    uiBad("if (event.ctrlKey && event.key === 'k') search();", 'direct'),
+  ],
+});
+
 tester.run('no-blur-or-slow-motion', rules['no-blur-or-slow-motion'], {
   valid: [
     ui("const style = { transition: 'color 150ms ease', filter: 'none', backdropFilter: 'none' };"),

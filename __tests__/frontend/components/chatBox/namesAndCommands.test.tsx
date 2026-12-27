@@ -1,3 +1,4 @@
+import { NOBODY } from '@/frontend/chat/setup/answerers';
 import { createRef } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 import type { MessageBoxHandle } from '@/frontend/chat/box/MessageBox';
@@ -17,14 +18,14 @@ describe('names and commands', () => {
     await openBox({ server, chat: 'a' });
     await user.type('Ask @sal');
     await option(/Sales report/);
-    expect(screen.getAllByRole('option').map(item => item.textContent)).toEqual(['Sales agentWrites offers', 'Sales report']);
+    expect(screen.getAllByRole('option').map(item => item.textContent)).toEqual(['Sales agentAgent · Writes offers', 'Sales reportChat']);
     await user.press('ArrowDown');
     await user.press('Enter');
     expect(messageField()).toHaveValue('Ask @Sales report ');
     await user.type('@cart');
     await option(/src\/cart\.ts/);
     await user.press('Tab');
-    expect(messageField()).toHaveValue('Ask @Sales report @src/cart.ts ');
+    expect(messageField()).toHaveValue('Ask @Sales report @cart.ts ');
     await user.press('Enter');
     await waitFor(() => expect(said(server)).toEqual(['Ask [@Sales report](/chat?conversation=other&workspace=default-workspace) `src/cart.ts`']));
   });
@@ -33,7 +34,7 @@ describe('names and commands', () => {
     const server = openedChat();
     await openBox({ server, chat: 'a' });
     await user.type('@cal');
-    await user.click(await option(/^calendar$/));
+    await user.click(await option(/^calendar ?App$/));
     expect(jest.mocked(global.fetch).mock.calls.flat()).toContain('/api/reference-search/apps?conversationId=a');
     await waitFor(() => expect(server.talk('a').setup.apps).toEqual([{ server: 'calendar' }]));
   });
@@ -42,7 +43,7 @@ describe('names and commands', () => {
     const server = openedChat({ apps: [{ server: 'calendar', tools: ['list_events'] }] });
     await openBox({ server, chat: 'a' });
     await user.type('Use @event');
-    await user.click(await option(/^add_event ?calendar · Writes a meeting/));
+    await user.click(await option(/^add_event ?Tool · calendar · Writes a meeting/));
     await waitFor(() => expect(server.talk('a').setup.apps).toEqual([{ server: 'calendar', tools: ['list_events', 'add_event'] }]));
     await user.type('with @holi');
     await user.click(await option(/^Team holidays/));
@@ -53,11 +54,43 @@ describe('names and commands', () => {
     ]));
   });
 
+  it('the best name stands first whatever it is, a file is there once, and the AI gets its path', async () => {
+    const at = (path: string) => ({ path: `C:\\work\\shop\\${path.replaceAll('/', '\\')}`, name: path.split('/').at(-1)!, isDirectory: false });
+    answerRequests([], {
+      parts: [
+        { kind: 'resource', id: 'file:///C:/work/shop/src/checkout.ts', name: 'checkout.ts', about: 'Read by the filesystem server' },
+        { kind: 'resource', id: 'file:///c%3A/work/shopping/checkout%20list.txt', name: 'checkout list.txt' },
+        { kind: 'tool', id: 'pay', name: 'pay', about: 'Pays at the checkout' },
+      ],
+      files: [at('test/checkout.test.ts'), at('src/checkout.ts'), at('src/pages/page-0.tsx')],
+    });
+    const server = openedChat({ folder: { path: 'C:\\work\\shop', name: 'shop' } });
+    server.addChat({ id: 'later', title: 'A fast checkout' });
+    server.addChat({ id: 'other', title: 'Checkout is slow' });
+    await openBox({ server, chat: 'a' });
+    await user.type('Explain @checkout');
+    await option(/^Checkout is slow/);
+    await option(/^pay/);
+    await waitFor(() => expect(screen.getAllByRole('option').map(item => item.textContent)).toEqual([
+      'checkout.tssrc/checkout.ts',
+      'checkout.test.tstest/checkout.test.ts',
+      'checkout list.txtc:/work/shopping/checkout list.txt',
+      'Checkout is slowChat',
+      'A fast checkoutChat',
+      'payTool · calendar · Pays at the checkout',
+    ]));
+    await user.press('Enter');
+    expect(messageField()).toHaveValue('Explain @checkout.ts ');
+    await user.press('Enter');
+    await waitFor(() => expect(said(server)).toEqual(['Explain `src/checkout.ts`']));
+    expect(server.talk('a').setup.apps).toEqual([]);
+  });
+
   it('a saved variable is named without its value', async () => {
     const server = openedChat();
     await openBox({ server, chat: 'a', variables: { SHOP_KEY: { value: '', metadata: { isSecret: true } } } });
     await user.type('Sign in with @shop');
-    await user.click(await option(/^SHOP_KEY ?The AI sees only the name/));
+    await user.click(await option(/^SHOP_KEY ?Saved variable · The AI sees only the name/));
     await user.press('Enter');
     await waitFor(() => expect(said(server)).toEqual(['Sign in with `${global:SHOP_KEY}`']));
   });
@@ -69,10 +102,10 @@ describe('names and commands', () => {
     const names = () => screen.getAllByRole('option').map(item => item.textContent);
     await user.type('@cart');
     await option(/src\/cart\.ts/);
-    expect(names()).toEqual(['src/cart.ts']);
+    expect(names()).toEqual(['cart.tssrc/cart.ts']);
     goOn();
     await option(/docs\/cart\.md/);
-    expect(names()).toEqual(['src/cart.ts', 'docs/cart.md']);
+    expect(names()).toEqual(['cart.tssrc/cart.ts', 'cart.mddocs/cart.md']);
   });
 
   it('an "@" that is no name leaves the sentence and Enter alone', async () => {
@@ -135,7 +168,7 @@ describe('names and commands', () => {
     answerRequests([], { '/api/flow': new Error('away'), '/v1/personas': new Error('away') });
     await openBox({ server: openedChat(), chat: 'a' });
     await user.type('@cal');
-    await option(/^calendar$/);
+    await option(/^calendar ?App$/);
   });
 
   it('takes the "/" away again when nothing was chosen from the list of commands', async () => {
@@ -211,8 +244,7 @@ describe('names and commands', () => {
     await screen.findByRole('button', { name: 'Who answers: Claude' });
     await user.type('/goal Ship it');
     await user.press('Enter');
-    await waitFor(() => expect(asked).toHaveLength(1));
-    expect(asked[0].path).toBe(`/v1/chat/conversations/${started[0]}/goal`);
+    await waitFor(() => expect(asked.at(-1)?.path).toBe(`/v1/chat/conversations/${started[0]}/goal`));
     expect(talkOf().messages.map(message => message.content)).toEqual(['Ship it']);
   });
 
@@ -231,7 +263,7 @@ describe('names and commands', () => {
     await waitFor(() => expect(network.count('deleteMessage')).toBeGreaterThan(0));
     await act(async () => {});
     expect([...store.getState().drafts].map(([chat, { text }]) => [chat, text])).toEqual([['new', '/goal Ship it']]);
-    expect(asked).toEqual([]);
+    expect(asked.filter(({ path }) => path.endsWith('/goal'))).toEqual([]);
   });
 
   it('/new opens Start and /fork a copy of the chat, and on Start neither is offered', async () => {
@@ -257,7 +289,7 @@ describe('names and commands', () => {
   });
 
   it('a goal nobody can work on yet stays in the box', async () => {
-    answerRequests([], { '/api/model': [] });
+    answerRequests([], { '/api/model': [], '/v1/chat/new-chat': { answerer: NOBODY, level: 'matters' } });
     const onNoAnswerer = jest.fn();
     const { started } = await openBox({ onNoAnswerer });
     await user.type('/goal Ship it');

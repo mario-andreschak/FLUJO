@@ -63,6 +63,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { pageWords } from '@/frontend/i18n/pageWords';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useDebouncedValue, useLater } from '@/frontend/hooks/timing';
+import { isShortcut } from '@/frontend/utils/keyboard';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 
 export interface GlobalReferenceEditorRef {
@@ -763,8 +764,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
     if (!disabled && event.nativeEvent.isTrusted && !event.nativeEvent.isComposing
       && !ReactEditor.isComposing(editor)
       && event.currentTarget.ownerDocument.activeElement === event.currentTarget) {
-      if (event.key.toLowerCase() === 'a' && event.ctrlKey !== event.metaKey
-        && !event.altKey && !event.shiftKey) {
+      if (isShortcut(event.nativeEvent, 'a')) {
         // A pending render can replace native Select All before selectionchange
         // reaches Slate. Keep the model and DOM together within this key event.
         const range = Editor.range(editor, []);
