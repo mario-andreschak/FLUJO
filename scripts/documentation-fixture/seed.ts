@@ -1,3 +1,4 @@
+import { savedLevel } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { createPersonaFromRole, createPublicRole, saveMemoryItems } from '@/backend/services/enduringAgents';
 import { renameThisMachine } from '@/backend/services/fleet/identity';
@@ -164,7 +165,7 @@ async function seedChats(request: DocumentationRequest, today: number, agents: M
   for (const { key, title, agent, hoursAgo, lines, asks } of CHATS) {
     const seeder = new ChatSeeder({ size: SIZES.little, seed: request.seed, today, agents: [agents.get(agent)!], projects: [], automations: [] });
     chats[key] = await seeder.chat(key, title, today - hoursAgo * HOUR, lines.length, (state, dice): Partial<SharedState> => {
-      const talk = { messages: messagesOf(lines, state.updatedAt, dice, state.currentNodeId), requireApproval: 'matters' as const };
+      const talk = { messages: messagesOf(lines, state.updatedAt, dice, state.currentNodeId), ...savedLevel('matters', state) };
       return asks ? { ...talk, ...waitsForAnswerTo(() => asks)({ ...state, ...talk }, dice) } : talk;
     });
   }
