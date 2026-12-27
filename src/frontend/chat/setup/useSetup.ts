@@ -5,6 +5,7 @@ import isEmpty from 'lodash/isEmpty';
 import keys from 'lodash/keys';
 import omit from 'lodash/omit';
 import pick from 'lodash/pick';
+import { useMay } from '@/frontend/access/rights';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { MissingInChat } from '@/shared/types/gone';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
@@ -63,8 +64,9 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   const { value: usual, readAgain: lookAgain } = useReading(isWanted ? `${needsAgent}` : null, () => services.newChat(), WHAT_COUNTS);
   const chosen = useMemo(
     () => own?.answerer && isMeeting(own.answerer) ? pick(own, 'folder') : pick(own, 'answerer', 'folder'), [own]);
+  const mayBeginChat = useMay('edit');
   const { value: known } = useReading(
-    isWanted && !isEmpty(chosen) ? JSON.stringify([chosen, 'folder' in chosen, needsAgent]) : null,
+    isWanted && mayBeginChat && !isEmpty(chosen) ? JSON.stringify([chosen, 'folder' in chosen, needsAgent]) : null,
     () => services.newChat(chosen), WHAT_COUNTS,
   );
   const isLooking = usual === undefined;
