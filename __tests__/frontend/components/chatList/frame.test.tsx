@@ -9,7 +9,7 @@ jest.mock('next/navigation', () => jest.requireActual('./navigation'));
 
 function server() {
   const stand = new StandInServer();
-  stand.addChat({ id: 'One', title: 'One' });
+  stand.addChat({ id: 'One', title: 'One', messages: [{ id: 'm-1', role: 'user', content: 'Hello', timestamp: 1 }] as never });
   stand.addChat({ id: 'Two', title: 'Two', waitingFor: 'question' });
   return stand;
 }
@@ -98,6 +98,17 @@ describe('the column on a phone', () => {
     expect(shownNames()).toEqual(['Two', 'One']);
     act(() => window.history.pushState(null, '', '/settings'));
     await pass(1_000);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('makes room for a copy, which opens', async () => {
+    window.history.replaceState(null, '', '/');
+    await openPage(server());
+    fireEvent.click(menu());
+    await menuOf('One');
+    await choose('Duplicate');
+    await pass(1_000);
+    expect(window.location.pathname).toBe('/chat');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
