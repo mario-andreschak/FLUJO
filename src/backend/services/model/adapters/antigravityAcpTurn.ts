@@ -4,6 +4,7 @@ import type { BridgeTool } from './codexToolBridge';
 import { antigravityRoundsUsedUp, type AntigravityRounds } from './antigravityRounds';
 import type { AgyMcpTarget, AgyPermissionRequest, AgySessionUpdate } from './antigravityAcpConnection';
 import { markAntigravitySignInRequired, type AntigravityLease } from './antigravityAcpPool';
+import type { AntigravityPicture } from './antigravityPictures';
 import {
   antigravityProblem, antigravityTextProblem, isAgentNotice, isAntigravityProblem, requestProblem, rpcError,
 } from './antigravityAcpErrors';
@@ -169,6 +170,10 @@ export class AntigravityAcpTurn {
     return this.gotAnswer;
   }
 
+  get takesPictures(): boolean {
+    return this.options.lease.takesPictures;
+  }
+
   /** A prompt is open and can take steering. */
   get open(): boolean {
     return this.running && this.queue.length > 0 && !this.cancelling && !this.failureValue;
@@ -204,17 +209,17 @@ export class AntigravityAcpTurn {
     this.graceTimer.unref?.();
   }
 
-  private send(text: string): PendingPrompt {
+  private send(text: string, pictures: readonly AntigravityPicture[]): PendingPrompt {
     if (Buffer.byteLength(text) > MAX_PROMPT_BYTES) throw new Error('Antigravity CLI input exceeded its limit.');
     this.sent = true;
-    const response = this.options.lease.prompt(text, Infinity);
+    const response = this.options.lease.prompt(text, Infinity, pictures);
     response.catch(() => {});
     return { response };
   }
 
   /** A second prompt while one runs: agy merges it into the running turn. */
-  steer(text: string, steered: (result: SteerResult) => void): void {
-    const pending: PendingPrompt = { ...this.send(text), steered };
+  steer(text: string, steered: (result: SteerResult) => void, pictures: readonly AntigravityPicture[] = []): void {
+    const pending: PendingPrompt = { ...this.send(text, pictures), steered };
     // Without a prompt left open, the steer starts the next turn in the session: taken once it is sent.
     if (!this.queue.length) {
       pending.steered = undefined;
@@ -229,7 +234,7 @@ export class AntigravityAcpTurn {
   }
 
   /** Send the prompt and wait until the turn's last prompt, steering included, ended. */
-  async run(text: string): Promise<AntigravityTurnOutcome> {
+  async run(text: string, pictures: readonly AntigravityPicture[] = []): Promise<AntigravityTurnOutcome> {
     if (this.failureValue) throw this.failureValue;
     // Stopped before the prompt went out: agy is never asked.
     if (this.cancelling) return { stopReason: 'cancelled', usage: [], usageComplete: true, cancelledByFlujo: true };
@@ -238,7 +243,7 @@ export class AntigravityAcpTurn {
     let usageComplete = true;
     let last: PromptResponse | undefined;
     try {
-      this.queue.push(this.send(text));
+      this.queue.push(this.send(text, pictures));
       while (this.queue.length) {
         const current = this.queue[0];
         let response: PromptResponse;

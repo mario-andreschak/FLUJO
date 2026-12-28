@@ -190,7 +190,7 @@ export async function spawnAgy(profile: AntigravityProfile, extraArgs: readonly 
 
 export interface AntigravityConnection {
   readonly agentVersion: string;
-  readonly capabilities: { logout: boolean };
+  readonly capabilities: { logout: boolean; pictures: boolean };
   authenticate(): Promise<void>;
   logout(): Promise<void>;
   stop(): Promise<void>;
@@ -501,6 +501,7 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
   options.signal?.addEventListener('abort', () => { void stop(); }, { once: true });
 
   let agentVersion: string;
+  let takesPictures: boolean;
   let canLogout: boolean;
   try {
     const reply = await request<InitializeResponse>('initialize', {
@@ -510,6 +511,7 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
     });
     agentVersion = await checkAgentInfo(reply, profile, qualifiedVersion);
     canLogout = Boolean(reply.agentCapabilities?.auth?.logout);
+    takesPictures = Boolean(reply.agentCapabilities?.promptCapabilities?.image);
   } catch (error) {
     await stop();
     if (options.signal?.aborted) throw antigravityAbortError();
@@ -518,7 +520,7 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
 
   const account = profile.mode === 'account';
   return {
-    profile, exited, agentVersion, capabilities: { logout: canLogout },
+    profile, exited, agentVersion, capabilities: { logout: canLogout, pictures: takesPictures },
     get alive() { return alive; },
     get failure() { return failure; },
     request,

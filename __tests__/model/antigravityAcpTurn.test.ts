@@ -33,7 +33,7 @@ function setup(script: (context: Script) => Promise<PromptResponse>, options: { 
   const prompts: string[] = [];
   const lease = {
     sessionId: 's1', profile: { id: 'account', mode: 'account', root: 'r', geminiDir: 'g', workDir: 'w', logDir: 'l' },
-    continued: false, models: undefined, agentVersion: '1.5.22', toolNames: new Set(options.tools ?? ['srv__lookup']),
+    continued: false, models: undefined, agentVersion: '1.5.22', toolNames: new Set(options.tools ?? ['srv__lookup']), takesPictures: true,
     bind: jest.fn((value: AntigravityTurnBinding, cancel: () => void) => { binding = value; cancelTurn = cancel; }),
     prompt: jest.fn((text: string) => {
       prompts.push(text);
@@ -378,7 +378,7 @@ describe('steering, cancel and deadline', () => {
       const running = turn.run('x');
       await jest.advanceTimersByTimeAsync(60 * 60_000);
       expect(lease.cancel).not.toHaveBeenCalled();
-      expect(lease.prompt).toHaveBeenCalledWith(expect.any(String), Infinity);
+      expect(lease.prompt).toHaveBeenCalledWith(expect.any(String), Infinity, []);
       finish();
       await expect(running).resolves.toMatchObject({ stopReason: 'end_turn', cancelledByFlujo: false });
     } finally {

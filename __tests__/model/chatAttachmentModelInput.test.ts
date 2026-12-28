@@ -8,6 +8,9 @@ jest.mock('@/backend/services/chatAttachments/pdfPageImages', () => {
   return { ...actual, cachedPdfPages: jest.fn(actual.cachedPdfPages) };
 });
 
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
+import { normalizeMessageInput } from '@/backend/services/model/adapters/messageNormalization';
+import { picturesForAntigravity } from '@/backend/services/model/adapters/antigravityPictures';
 import { modelHearsAudio } from '@/backend/services/chatAttachments/audioInput';
 import { cachedPdfPages } from '@/backend/services/chatAttachments/pdfPageImages';
 import { adaptMediaInputsForModel, modelReadsPdf, modelSeesImages, pagePictureCount } from '@/backend/services/chatAttachments/modelInput';
@@ -149,6 +152,13 @@ describe('PDF pages as pictures for models that see images but cannot read PDFs 
       // A US Letter page, drawn 1400 pixels tall.
       expect([metadata.width, metadata.height]).toEqual([1081, 1400]);
     }
+  });
+
+  it('sends both through the Google sign-in too, as pictures Antigravity takes', async () => {
+    const adapted = await adaptMediaInputsForModel(await pdfMessage(), { provider: 'antigravity-cli', adapter: 'antigravity-cli', ...antigravityInputs() }, loadLimits);
+    const { text, images } = normalizeMessageInput(adapted);
+    expect(text).toContain('Tomatoes did well');
+    expect(picturesForAntigravity(images, true)).toMatchObject({ pictures: [{ type: 'image' }, { type: 'image' }], notes: [] });
   });
 
   it('draws a scanned page so the model can see what is on it', async () => {

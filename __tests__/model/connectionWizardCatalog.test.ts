@@ -92,8 +92,8 @@ describe('guided model bundles', () => {
     expect(models.every(model => model.provider === 'antigravity-cli' && model.adapter === 'antigravity-cli')).toBe(true);
     expect(models.every(model => model.ApiKey === '' && model.baseUrl === '')).toBe(true);
     expect(models.every(model => model.temperature === undefined && model.reasoningEffort === undefined)).toBe(true);
-    expect(models.every(model => model.visionInputCapability === 'unsupported')).toBe(true);
-    for (const model of models) expect(model.inputModalities).toEqual(['text']);
+    expect(models.every(model => model.visionInputCapability === 'supported')).toBe(true);
+    for (const model of models) expect(model.inputModalities).toEqual(['text', 'image']);
     expect(new Set(models.map(model => model.id)).size).toBe(models.length);
   });
 

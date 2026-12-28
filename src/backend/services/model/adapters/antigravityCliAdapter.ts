@@ -37,6 +37,7 @@ import { antigravityAbortError, antigravityProblem, isAntigravityProblem } from 
 import { antigravityContinueNote, AntigravityRestarts } from './antigravityRestart';
 import { AntigravityRounds } from './antigravityRounds';
 import { leaseAntigravitySession, type AntigravityLease } from './antigravityAcpPool';
+import { picturesForAntigravity, type AntigravityPicture } from './antigravityPictures';
 import {
   AntigravityAcpTurn, antigravityToolGuide, frameAntigravityPrompt, mapAntigravityUsage, reportedAntigravityCounters, type AntigravityTurnOutcome,
 } from './antigravityAcpTurn';
@@ -156,9 +157,9 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       clientToolRelay,
     } = input;
     const fullInput = normalizeMessageInput(messages, runResourceMarkers);
-    const attachments = messages.flatMap(message => message.role === 'user' ? extractMediaParts(message.content) : []);
-    if (fullInput.images.length || attachments.length || messages.some(message => extractNativeMediaParts(message.content).length > 0)) {
-      throw new Error('Antigravity CLI connections currently support text input only. Use a native Gemini connection for image, document, audio, or video attachments.');
+    const others = messages.flatMap(message => message.role === 'user' ? extractMediaParts(message.content) : []).filter(({ type }) => type !== 'image');
+    if (others.length || messages.some(message => extractNativeMediaParts(message.content).length > 0)) {
+      throw new Error('Antigravity CLI connections take text and pictures. Use a native Gemini connection for document, audio, or video attachments.');
     }
     if (apiKey.includes('${global:')) throw antigravityProblem('api_key_missing');
     const callerNames = callerToolNames({ tools, toolNameMap, localToolExecutors, clientToolRelay });
@@ -709,13 +710,14 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         flushText();
         for (const message of batch.messages) recordSteeringMessage(message);
         const steer = normalizeMessageInput(steeringMessages(batch), runResourceMarkers);
-        turn.steer(frameAntigravityPrompt(steer.text), result => {
+        const { pictures, notes } = picturesForAntigravity(steer.images, turn.takesPictures);
+        turn.steer(frameAntigravityPrompt([steer.text, ...notes].join('\n')), result => {
           steering = undefined;
           if (result === 'accepted') { void batch.acknowledge(); return; }
           if (result === 'rejected') { batch.requeue(); return; }
           fatalError = new UncertainSteeringSubmissionError(new Error('Antigravity steering may have reached the CLI.'));
           stopTurn(fatalError as Error);
-        });
+        }, pictures);
       },
       onError: error => { fatalError = error; stopTurn(error); },
     });
@@ -754,7 +756,8 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         opened = await openAntigravitySession(conversationId!, nodeId!);
         if (!opened) return undefined;
         let found = findAntigravityResume(opened.record, { prefixHash, profileId: profile.id, messages: durableMessages, leadingSystemMessageCount });
-        if (found && !normalizeMessageInput([...found.delta, ...ephemeralTail], runResourceMarkers).text.trim()) found = undefined;
+        const news = found && normalizeMessageInput([...found.delta, ...ephemeralTail], runResourceMarkers);
+        if (news && !news.text.trim() && !news.images.length) found = undefined;
         return { session: opened, ...(found ? { resume: found } : {}) };
       } catch {
         await opened?.release().catch(() => {});
@@ -762,7 +765,9 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         return undefined;
       }
     };
-    const promptFor = async (continued: boolean, continueNote: string | undefined): Promise<{ prompt: string; wireMessages: OpenAI.ChatCompletionMessageParam[] }> => {
+    const promptFor = async ({ continued, takesPictures }: AntigravityLease, continueNote: string | undefined): Promise<{
+      prompt: string; pictures: AntigravityPicture[]; wireMessages: OpenAI.ChatCompletionMessageParam[];
+    }> => {
       let wireMessages: OpenAI.ChatCompletionMessageParam[] = continueNote
         ? [...runMessages, ...transcript as OpenAI.ChatCompletionMessageParam[], { role: 'user', content: continueNote }]
         : resume && continued ? [...resume.delta, ...ephemeralTail] : runMessages;
@@ -807,12 +812,13 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         }
       }
       const normalized = normalizeMessageInput(wireMessages, effectiveMarkers);
+      const { pictures, notes } = picturesForAntigravity(normalized.images, takesPictures);
       // A continued session already holds the tool list from its first prompt.
       const prompt = frameAntigravityPrompt([
         normalized.systemPrompt ? `<system_instructions>\n${normalized.systemPrompt}\n</system_instructions>` : '',
-        continued ? '' : antigravityToolGuide(toolDefinitions), normalized.text,
+        continued ? '' : antigravityToolGuide(toolDefinitions), normalized.text, ...notes,
       ].filter(Boolean).join('\n\n'));
-      return { prompt, wireMessages };
+      return { prompt, pictures, wireMessages };
     };
     const restartAllowed = (): boolean => !fatalError && !abortController.signal.aborted && !endSpawning
       && !handoffCalls.length && !endedByCaller && !shouldEndAgenticTurn?.();
@@ -854,7 +860,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               deadlineAt: Date.now() + ANTIGRAVITY_STARTUP_TIMEOUT_MS,
             });
             if (resume && !continueNote && !lease.continued) log.warn('Antigravity CLI could not reopen the saved conversation; sending the full conversation');
-            const { prompt, wireMessages } = await promptFor(lease.continued, continueNote);
+            const { prompt, pictures, wireMessages } = await promptFor(lease, continueNote);
             const turn = new AntigravityAcpTurn({
               lease, account: !apiKey, rounds,
               tools: new Map(bridgeTools.map(tool => [tool.name, tool.handler])), onText, onToolBoundary,
@@ -862,7 +868,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             activeTurn = turn;
             outcome = await observeSdkRequest(input, {
               adapter: 'antigravity-cli', operation: 'agy acp session/prompt',
-              request: { model: model.name, ...(effort ? { effort } : {}), prompt, maxTurns,
+              request: { model: model.name, ...(effort ? { effort } : {}), prompt, ...(pictures.length ? { pictures: pictures.length } : {}), maxTurns,
                 conversation: lease.continued ? 'resumed' : 'new', tools: toolDefinitions },
               wireMessages: [...wireMessages],
             }, async () => {
@@ -872,7 +878,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
                 checkpointKept = false;
                 await session.forget().catch(() => log.warn('Antigravity session checkpoint could not be cleared; a cut turn is still never resumed'));
               }
-              return turn.run(prompt);
+              return turn.run(prompt, pictures);
             });
             if (fatalError) throw fatalError;
             if (abortController.signal.aborted) throw antigravityAbortError();

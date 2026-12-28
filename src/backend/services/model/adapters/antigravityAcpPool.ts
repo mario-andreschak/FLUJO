@@ -11,6 +11,7 @@ import { freeMemoryBytes, measuredFreeMemoryBytes } from '@/utils/freeMemory';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import { antigravityEffortVariant, isAntigravityEffort, type AntigravityEffort } from '@/shared/types/model/antigravityEffort';
 import { startCodexToolBridge, type BridgeTool, type CodexToolBridge } from './codexToolBridge';
+import type { AntigravityPicture } from './antigravityPictures';
 import { assertAntigravitySignInUse, isAntigravityRecheck } from './antigravitySignIn';
 import {
   isAgyRequestTimeout, openAgyConnection, type AgyConnection, type AgyPermissionRequest, type AgyPurpose,
@@ -540,7 +541,9 @@ export interface AntigravityLease {
   /** Exposed names of the bridge tools, for telling FLUJO's tools from others. */
   readonly toolNames: ReadonlySet<string>;
   bind(binding: AntigravityTurnBinding, cancelTurn: () => void): void;
-  prompt(text: string, timeoutMs: number): Promise<PromptResponse>;
+  /** Whether this agy takes pictures with a prompt. */
+  readonly takesPictures: boolean;
+  prompt(text: string, timeoutMs: number, pictures?: readonly AntigravityPicture[]): Promise<PromptResponse>;
   cancel(): Promise<void>;
   /** After a clean turn with a saved checkpoint the session is parked; otherwise it is closed and its files deleted. After Google `refused` it, a copy of its record stays for a week. */
   release(keep: boolean, options?: { refused?: boolean }): Promise<void>;
@@ -568,18 +571,19 @@ function leaseOf(session: OpenSession, connection: AgyConnection, continued: boo
   let released = false;
   return {
     sessionId: session.id, profile: session.front.profile, continued, models, agentVersion: connection.agentVersion, toolNames,
+    takesPictures: connection.capabilities.pictures,
     bind: (binding, cancelTurn) => {
       session.bound = binding;
       session.inTurn = AsyncLocalStorage.snapshot();
       session.cancelTurn = cancelTurn;
     },
-    prompt: async (text, timeoutMs) => {
+    prompt: async (text, timeoutMs, pictures = []) => {
       if (!session.turnRunning) {
         session.turnRunning = true;
         await markAgyTurnRunning(session.front.profile, session.id)
           .catch(() => log.warn('FLUJO could not note a running Antigravity turn; if agy stops during it, the turn may continue on its own.'));
       }
-      return connection.request<PromptResponse>('session/prompt', { sessionId: session.id, prompt: [{ type: 'text', text }] }, timeoutMs);
+      return connection.request<PromptResponse>('session/prompt', { sessionId: session.id, prompt: [{ type: 'text', text }, ...pictures] }, timeoutMs);
     },
     cancel: () => connection.notify('session/cancel', { sessionId: session.id }).catch(() => {}),
     release: async (keep, { refused = false } = {}) => {
