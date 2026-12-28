@@ -19,7 +19,7 @@ configure({ asyncUtilTimeout: 5_000 });
 const saysAboutKeys = (answer: KeyAnswer) => jest.spyOn(getModelService(), 'checkSavedKey').mockResolvedValue(answer);
 const field = () => screen.findByLabelText('Key');
 const typeKey = async (key: string) => { fireEvent.change(await field(), { target: { value: key } }); };
-const save = () => { fireEvent.click(screen.getByRole('button', { name: 'Save the connection' })); };
+const save = () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); };
 
 beforeEach(() => {
   jest.restoreAllMocks();
