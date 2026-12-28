@@ -212,8 +212,11 @@ export async function serveChatPage(api: ChatPageApi, others = installation) {
         const url = new URL(route.request().url());
         if (isOfChats(url) || `${route.request().method()} ${url.pathname}` in others) {
           const there = { url: `http://127.0.0.1:${port}${url.pathname}${url.search}` };
+          const isConnected = () => route.request().frame().evaluate(() => navigator.onLine);
           if (route.request().method() === 'GET') await route.continue(there);
-          else await route.fulfill({ response: await route.fetch(there) });
+          else if (await isConnected()) {
+            await route.fetch(there).then(response => route.fulfill({ response }), () => route.abort('connectionreset'));
+          } else await route.abort('internetdisconnected');
         } else await route.fallback();
       });
     },
