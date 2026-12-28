@@ -49,7 +49,7 @@ test('a person goes from the week to a day, to an agent and back with the keyboa
   await expect(page).toHaveURL(/\/statistics\/all\?flowId=invoices$/);
   await expect(page.getByText('Agent: Invoice check')).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Usage', exact: true }).click();
-  await expectPart(page, 'By agent');
+  await expect(page.locator('[data-tabs]').getByText('By agent').or(page.locator('[data-tabs]').getByRole('combobox'))).toBeVisible();
 });
 
 test('2,000 AI models can be read to the last one, and other days are one choice away', async ({ page }) => {

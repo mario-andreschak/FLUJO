@@ -75,7 +75,7 @@ test('shows in high contrast what is open and what is chosen', async ({ page }) 
   await expect(chosen).toBeVisible();
   expect(await chosen.evaluate(element => getComputedStyle(element).backgroundColor))
     .not.toBe(await page.getByRole('option', { selected: false }).first().evaluate(element => getComputedStyle(element).backgroundColor));
-  const main = page.getByRole('dialog', { name: 'Add an AI' }).getByRole('button', { name: 'Add', exact: true, includeHidden: true });
+  const main = page.getByRole('dialog', { name: 'Add an AI', includeHidden: true }).getByRole('button', { name: 'Add', exact: true, includeHidden: true });
   expect(await main.evaluate(element => getComputedStyle(element).borderTopWidth)).toBe('1px');
 });
 
