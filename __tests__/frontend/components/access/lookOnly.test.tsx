@@ -3,7 +3,7 @@ import { Switch, TextField } from '@mui/material';
 import LookOnly, { ForOneself, LookOnlyNotice } from '@/frontend/access/LookOnly';
 import Needs from '@/frontend/access/Needs';
 import GlobalReferenceEditor from '@/frontend/components/shared/GlobalReferenceEditor';
-import { Field, MainButton, MoreMenu, QuietButton, Sidebar } from '@/frontend/components/ui';
+import { Field, MainButton, MoreMenu, QuietButton, Sidebar, TabbedContent } from '@/frontend/components/ui';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { WorkspaceRight } from '@/shared/types/accounts';
 
@@ -56,6 +56,20 @@ it('shows a person who may only look everything, with fields and switches off an
   expect(screen.getByRole('button', { name: 'Compare' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'More' }));
   expect(screen.getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(['All tests', 'Copy link']);
+});
+
+it('lets a person who may only look choose between the parts of a page on a phone too', () => {
+  window.matchMedia = (query: string) => ({ matches: query.includes('max-width'), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
+  allow(['read']);
+  const onSelect = jest.fn();
+  render(
+    <LookOnly>
+      <TabbedContent label="Parts" tabs={[{ key: 'list', label: 'List' }, { key: 'day', label: 'Day' }]} selected="list" onSelect={onSelect}>Content</TabbedContent>
+    </LookOnly>,
+  );
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Parts' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Day' }));
+  expect(onSelect).toHaveBeenCalledWith('day');
 });
 
 it('puts the sentence who may in the place of what only an admin of the workspace may do', () => {
