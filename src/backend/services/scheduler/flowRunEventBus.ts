@@ -112,7 +112,8 @@ export type FlowRunEventListener = (event: FlowEvent) => unknown;
  * (armed flow-event triggers) that live on whichever instance armed them.
  */
 export class FlowRunEventBus {
-  private listeners = new Set<FlowRunEventListener>();
+  private listeners = new Map<FlowRunEventListener, string | undefined>();
+  private deliveredByReceipt = new Map<string, Set<FlowRunEventListener | string>>();
 
   /** Notify every current subscriber. A throwing listener never blocks others. */
   publish(event: FlowEvent): void {
@@ -128,7 +129,7 @@ export class FlowRunEventBus {
     );
     // Snapshot so a listener that unsubscribes (or arms another) during
     // dispatch can't mutate the set mid-iteration.
-    for (const listener of [...this.listeners]) {
+    for (const listener of [...this.listeners.keys()]) {
       try {
         const result = listener(event);
         if (
@@ -148,20 +149,63 @@ export class FlowRunEventBus {
   }
 
   /**
-   * Durable-publisher variant: wait until every listener has acknowledged the
-   * event. Persona flow-event listeners resolve only after mailbox admission,
-   * allowing the scheduler outbox receipt to be retired safely.
+   * Durable-publisher variant: wait until every listener has settled.
+   * Listeners that already accepted a receipt are skipped on replay, and any
+   * listener failure is surfaced once every sibling listener has had its turn.
    */
-  async publishDurably(event: FlowEvent): Promise<void> {
-    for (const listener of [...this.listeners]) {
-      await listener(event);
+  async publishDurably(
+    event: FlowEvent,
+    options?: { keepDeliveryState?: boolean },
+  ): Promise<void> {
+    const receiptId = !isFlowSignalEvent(event) && event.deliveryId ? event.deliveryId : undefined;
+    const delivered = receiptId ? this.deliveredByReceipt.get(receiptId) : undefined;
+    const pending = [...this.listeners.entries()].filter(
+      ([listener, key]) => !delivered?.has(key ?? listener),
+    );
+    if (pending.length === 0) {
+      if (receiptId && !options?.keepDeliveryState) {
+        this.deliveredByReceipt.delete(receiptId);
+      }
+      return;
+    }
+    const results = await Promise.allSettled(
+      pending.map(async ([listener]) => listener(event)),
+    );
+    let firstError: unknown;
+    let hasFailure = false;
+    let acknowledged = delivered;
+    for (let i = 0; i < results.length; i += 1) {
+      const result = results[i];
+      if (result.status === 'fulfilled') {
+        if (receiptId) {
+          if (!acknowledged) {
+            acknowledged = new Set();
+            this.deliveredByReceipt.set(receiptId, acknowledged);
+          }
+          const [listener, key] = pending[i];
+          acknowledged.add(key ?? listener);
+        }
+      } else if (!hasFailure) {
+        hasFailure = true;
+        firstError = result.reason;
+      }
+    }
+    if (hasFailure) {
+      throw firstError;
+    }
+    if (receiptId && !options?.keepDeliveryState) {
+      this.deliveredByReceipt.delete(receiptId);
     }
   }
 
+  forgetDelivery(deliveryId: string): void {
+    this.deliveredByReceipt.delete(deliveryId);
+  }
+
   /** Subscribe; returns an idempotent unsubscribe. */
-  subscribe(listener: FlowRunEventListener): () => void {
+  subscribe(listener: FlowRunEventListener, key?: string): () => void {
     const scopedListener = bindToCurrentWorkspace(listener);
-    this.listeners.add(scopedListener);
+    this.listeners.set(scopedListener, key);
     return () => {
       this.listeners.delete(scopedListener);
     };

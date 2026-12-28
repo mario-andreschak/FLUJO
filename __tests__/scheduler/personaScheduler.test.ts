@@ -1483,4 +1483,366 @@ describe('SchedulerService Persona dispatch adapter', () => {
     ]);
     expect(events).toContain(record.runId);
   });
+
+  it('does not deadlock when a chained Persona flow-event automation writes run history during admission', async () => {
+    const lockChains = new Map<string, Promise<unknown>>();
+    mockWithPersonaRuntimeLock.mockImplementation(<T>(
+      id: string,
+      task: (lock: { assertOwned(): Promise<void> }) => Promise<T>,
+    ): Promise<T> => {
+      const previous = lockChains.get(id) ?? Promise.resolve();
+      const run = previous.catch(() => undefined).then(() => task({ assertOwned: async () => undefined }));
+      const settled = run.then(() => undefined, () => undefined);
+      lockChains.set(id, settled);
+      void settled.finally(() => {
+        if (lockChains.get(id) === settled) lockChains.delete(id);
+      });
+      return run;
+    });
+
+    const upstream = (await scheduler.create(scheduleInput({
+      id: 'exec_upstream_chain',
+      personaId: PERSONA_ID,
+    }))).execution!;
+    const downstream = (await scheduler.create(scheduleInput({
+      id: 'exec_downstream_rejected',
+      personaId: PERSONA_ID,
+      trigger: {
+        type: 'flow-event',
+        source: { executionId: upstream.id },
+        on: ['completed'],
+      },
+      aiGate: { mode: 'llm-gate', modelId: 'checker', condition: 'only urgent' },
+    }))).execution!;
+
+    mockCheckCondition.mockResolvedValue({ fire: false, reason: 'not urgent' });
+    await scheduler.start();
+    try {
+      const result = await Promise.race([
+        scheduler.fire(upstream, {
+          kind: 'schedule',
+          summary: 'Upstream tick',
+          deliveryId: 'upstream-chain-delivery',
+        }, 'run_upstream_chain'),
+        new Promise<'deadlocked'>((resolve) => setTimeout(() => resolve('deadlocked'), 400)),
+      ]);
+
+      expect(result).not.toBe('deadlocked');
+      expect((result as RunRecord).status).toBe('completed');
+      expect(readRuns(upstream.id)).toEqual([
+        expect.objectContaining({ runId: 'run_upstream_chain', status: 'completed' }),
+      ]);
+      expect(readRuns(downstream.id)).toEqual([
+        expect.objectContaining({ status: 'skipped', conditionRejected: true }),
+      ]);
+    } finally {
+      await scheduler.rest(true);
+    }
+  });
+
+  it('retries failed terminal publications with growing pauses without re-firing ordinary automations or blocking later chains', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const settleIo = async () => {
+      for (let i = 0; i < 10; i += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+    try {
+      const upstreamA = (await scheduler.create(scheduleInput({
+        id: 'exec_chain_a',
+        personaId: PERSONA_ID,
+      }))).execution!;
+      const failingPersonaB = (await scheduler.create(scheduleInput({
+        id: 'exec_chain_b_flaky',
+        personaId: PERSONA_ID,
+        trigger: {
+          type: 'flow-event',
+          source: { executionId: upstreamA.id },
+          on: ['completed'],
+        },
+        aiGate: { mode: 'llm-gate', modelId: 'checker', condition: 'ready' },
+      }))).execution!;
+      const ordinaryD = (await scheduler.create(scheduleInput({
+        id: 'exec_chain_d_ordinary',
+        personaId: undefined,
+        trigger: {
+          type: 'flow-event',
+          source: { executionId: upstreamA.id },
+          on: ['completed'],
+        },
+      }))).execution!;
+      const upstreamC = (await scheduler.create(scheduleInput({
+        id: 'exec_chain_c',
+        personaId: PERSONA_ID,
+      }))).execution!;
+      const downstreamE = (await scheduler.create(scheduleInput({
+        id: 'exec_chain_e',
+        personaId: PERSONA_ID,
+        trigger: {
+          type: 'flow-event',
+          source: { executionId: upstreamC.id },
+          on: ['completed'],
+        },
+      }))).execution!;
+
+      mockCheckCondition
+        .mockRejectedValueOnce(new Error('checker down 1'))
+        .mockRejectedValueOnce(new Error('checker down 2'))
+        .mockRejectedValueOnce(new Error('checker down 3'))
+        .mockRejectedValueOnce(new Error('checker down 4'))
+        .mockResolvedValue({ fire: true, reason: 'recovered' });
+
+      await scheduler.start();
+
+      await scheduler.fire(upstreamA, {
+        kind: 'schedule',
+        summary: 'A tick',
+        deliveryId: 'delivery-a',
+      }, 'run_chain_a');
+
+      await settleIo();
+      expect(mockRunFlow).toHaveBeenCalledTimes(1);
+      expect(mockCheckCondition).toHaveBeenCalledTimes(1);
+
+      await scheduler.fire(upstreamC, {
+        kind: 'schedule',
+        summary: 'C tick',
+        deliveryId: 'delivery-c',
+      }, 'run_chain_c');
+      await settleIo();
+      const submittedIds = () => mockSubmitPersonaFlowDispatch.mock.calls.map(
+        ([input]) => input.flowInput.plannedExecutionId,
+      );
+      expect(submittedIds()).toContain(downstreamE.id);
+      expect(submittedIds()).not.toContain(failingPersonaB.id);
+      expect(readRuns(downstreamE.id)).toHaveLength(1);
+      const callsBeforeRetries = mockCheckCondition.mock.calls.length;
+      expect(callsBeforeRetries).toBe(3);
+
+      // First automatic retry waits 1 minute from A's failure and fails (checker down 4).
+      await jest.advanceTimersByTimeAsync(59_000);
+      await settleIo();
+      expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries);
+      await jest.advanceTimersByTimeAsync(1_000);
+      await settleIo();
+      expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries + 1);
+      expect(submittedIds()).not.toContain(failingPersonaB.id);
+
+      // Second automatic retry waits 2 minutes (growing pause) and succeeds.
+      await jest.advanceTimersByTimeAsync(119_000);
+      await settleIo();
+      expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries + 1);
+      await jest.advanceTimersByTimeAsync(1_000);
+      await settleIo();
+      expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries + 2);
+      expect(submittedIds()).toContain(failingPersonaB.id);
+      expect(mockRunFlow).toHaveBeenCalledTimes(1);
+      expect(storage.get('scheduler-terminal-publication-outbox')).toEqual({
+        version: 1,
+        pending: {},
+      });
+      void ordinaryD;
+    } finally {
+      await scheduler.rest(true);
+      jest.useRealTimers();
+    }
+  });
+
+  it('preserves capped status and cappedReason in completeApprovedPersonaRun without emitting an error event', async () => {
+    const execution = (await scheduler.create(scheduleInput({
+      id: 'exec_persona_capped_approval',
+      personaId: PERSONA_ID,
+    }))).execution!;
+    mockLoadConversationState.mockResolvedValue({
+      status: 'awaiting_tool_approval',
+      pendingToolCalls: [{
+        id: 'call_capped_approval',
+        type: 'function',
+        function: { name: 'send_email', arguments: '{}' },
+      }],
+    });
+    mockSubmitPersonaFlowDispatch.mockResolvedValueOnce({
+      dispatch: {
+        ...completedDispatch({
+          personaId: PERSONA_ID,
+          kind: 'scheduled',
+          source: { kind: 'schedule', sourceId: `${execution.id}:${execution.generationId}` },
+          relationKey: `planned-execution:${execution.id}:${execution.generationId}`,
+          summary: 'Approval',
+          flowInput: { conversationId: 'conv_capped_approval', runId: 'run_capped_approval' },
+        }, 'capped_wait'),
+        state: 'waiting',
+        waitingReason: 'approval',
+        outcome: {
+          status: 'awaiting_tool_approval',
+          conversationId: 'conv_capped_approval',
+          runId: 'run_capped_approval',
+          personaId: PERSONA_ID,
+          activityId: 'activity_capped_wait',
+          behaviorRevisionId: 'revision_capped_wait',
+        },
+      },
+      decision: 'queued',
+    });
+
+    const record = await scheduler.fire(execution, {
+      kind: 'schedule',
+      summary: 'Approval',
+      deliveryId: 'schedule-capped-approval',
+    }, 'run_capped_approval');
+    const pending = (storage.get('pending_approvals') as Record<string, any>)[record.conversationId];
+
+    const events: string[] = [];
+    const unsubscribe = getFlowRunEventBus().subscribe((event) => {
+      if ('status' in event) events.push(`${event.runId}:${event.status}`);
+    });
+    try {
+      await scheduler.completeApprovedPersonaRun({
+        executionId: execution.id,
+        runId: record.runId,
+        status: 'capped',
+        cappedReason: 'maxTurns',
+        stalled: true,
+        finishedAt: '2026-08-09T13:00:00.000Z',
+        outputText: 'Reached turn limit.',
+        conversationId: record.conversationId,
+        firedAt: record.firedAt,
+        triggerSummary: record.triggerSummary,
+        personaAttribution: {
+          personaId: PERSONA_ID,
+          activityId: record.activityId!,
+          behaviorRevisionId: record.behaviorRevisionId!,
+        },
+        terminalPublication: pending.terminalPublication,
+      });
+    } finally {
+      unsubscribe();
+    }
+
+    expect(readRuns(execution.id)).toEqual([
+      expect.objectContaining({
+        runId: record.runId,
+        status: 'capped',
+        cappedReason: 'maxTurns',
+        stalled: true,
+        outputText: 'Reached turn limit.',
+      }),
+    ]);
+    expect(readRuns(execution.id)[0].error).toBeUndefined();
+    expect(events).toEqual([]);
+  });
+
+  it('waits for an actively running Persona automation before starting an Exclusive automation, and starts it once the Persona waits for a person or finishes', async () => {
+    const personaExec = (await scheduler.create(scheduleInput({
+      id: 'exec_persona_running_exclusive',
+      personaId: PERSONA_ID,
+    }))).execution!;
+    const exclusiveExec = (await scheduler.create(scheduleInput({
+      id: 'exec_exclusive_waits_persona',
+      personaId: undefined,
+      startRestriction: 'exclusive',
+    }))).execution!;
+
+    let personaDispatchState: Record<string, any>;
+    mockSubmitPersonaFlowDispatch.mockImplementationOnce(async (input: Record<string, any>) => {
+      personaDispatchState = {
+        ...completedDispatch(input, 'live_running'),
+        state: 'running',
+        completedAt: undefined,
+        outcome: undefined,
+      };
+      return { dispatch: personaDispatchState, decision: 'queued' };
+    });
+    mockGetPersonaFlowDispatch.mockImplementation(async () => personaDispatchState);
+
+    const personaRun = scheduler.fire(personaExec, {
+      kind: 'schedule',
+      summary: 'Persona tick',
+      deliveryId: 'delivery-persona-running',
+    }, 'run_persona_running');
+    await waitUntil(() => mockSubmitPersonaFlowDispatch.mock.calls.length === 1);
+    expect(scheduler.isRunning(personaExec.id)).toBe(true);
+
+    const exclusiveRun = scheduler.fire(exclusiveExec, {
+      kind: 'schedule',
+      summary: 'Exclusive tick',
+    }, 'run_exclusive_waits');
+    await waitUntil(() => scheduler.inspectOperations([]).exclusiveWaiting === 1, {
+      waitingFor: 'exclusive automation to wait for running Persona',
+    });
+    expect(mockRunFlow).not.toHaveBeenCalled();
+
+    personaDispatchState = {
+      ...personaDispatchState!,
+      state: 'completed',
+      completedAt: 2,
+      outcome: {
+        status: 'completed',
+        conversationId: personaDispatchState!.flowInput.conversationId,
+        runId: personaDispatchState!.flowInput.runId,
+        outputText: 'done',
+        personaId: PERSONA_ID,
+        activityId: 'activity_live_running',
+        behaviorRevisionId: 'revision_pinned_live_running',
+      },
+    };
+    await personaRun;
+    const exclusiveRecord = await exclusiveRun;
+    expect(exclusiveRecord.status).toBe('completed');
+    expect(mockRunFlow).toHaveBeenCalledTimes(1);
+
+    // Now test transitioning to waiting-for-person (asks: true): not running, so Exclusive starts.
+    mockLoadConversationState.mockResolvedValue({
+      status: 'awaiting_tool_approval',
+      pendingToolCalls: [{ id: 'call_ask', type: 'function', function: { name: 'send_email', arguments: '{}' } }],
+    });
+    mockSubmitPersonaFlowDispatch.mockImplementationOnce(async (input: Record<string, any>) => {
+      personaDispatchState = {
+        ...completedDispatch(input, 'live_asking'),
+        state: 'running',
+        completedAt: undefined,
+        outcome: undefined,
+      };
+      return { dispatch: personaDispatchState, decision: 'queued' };
+    });
+    const askingRun = scheduler.fire(personaExec, {
+      kind: 'schedule',
+      summary: 'Persona asks',
+      deliveryId: 'delivery-persona-asking',
+    }, 'run_persona_asking');
+    await waitUntil(() => mockSubmitPersonaFlowDispatch.mock.calls.length === 2);
+
+    const exclusiveWhileAsking = scheduler.fire(exclusiveExec, {
+      kind: 'schedule',
+      summary: 'Exclusive while asking',
+    }, 'run_exclusive_asking');
+    await waitUntil(() => scheduler.inspectOperations([]).exclusiveWaiting === 1, {
+      waitingFor: 'exclusive automation to wait until Persona asks',
+    });
+    expect(mockRunFlow).toHaveBeenCalledTimes(1);
+
+    personaDispatchState = {
+      ...personaDispatchState!,
+      state: 'waiting',
+      waitingReason: 'approval',
+      outcome: {
+        status: 'awaiting_tool_approval',
+        conversationId: personaDispatchState!.flowInput.conversationId,
+        runId: personaDispatchState!.flowInput.runId,
+        personaId: PERSONA_ID,
+        activityId: 'activity_live_asking',
+        behaviorRevisionId: 'revision_pinned_live_asking',
+      },
+    };
+    await askingRun;
+    expect(scheduler.inspectOperations([]).runningRuns).toBe(0);
+    const secondExclusive = await exclusiveWhileAsking;
+    expect(secondExclusive.status).toBe('completed');
+    expect(mockRunFlow).toHaveBeenCalledTimes(2);
+
+    // Clean up the background approval watcher so it does not outlive the test.
+    mockLoadConversationState.mockResolvedValue(undefined);
+    touchConversationsInIndex([personaDispatchState!.flowInput.conversationId]);
+    await waitUntil(() => !scheduler.isFollowingApproval(personaDispatchState!.flowInput.conversationId));
+  });
 });

@@ -39,11 +39,10 @@ import { answerPendingInput } from '@/backend/services/pendingInputs/answerPendi
 import { findLiveApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { refusal, refusalOf } from '@/shared/refusal';
+import { pausedUntil } from '@/backend/execution/flow/pendingInputs';
+import { approvedTerminalOutcome } from '../_terminalOutcome';
 
 const log = createLogger('app/api/approvals/[id]/route');
-
-/** Final assistant output is truncated to this many chars in run history. */
-const MAX_STORED_OUTPUT_CHARS = 4096;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -109,17 +108,6 @@ async function answerAskedCalls(
   }
   log.info('Answered an approval from the inbox', { approvalId, conversationId, action });
   return json({ status: 'running', approvalId, conversationId, live: true });
-}
-
-function deriveOutputText(state: SharedState | undefined): string | undefined {
-  if (!state) return undefined;
-  const last = state.messages[state.messages.length - 1];
-  const text =
-    last && last.role === 'assistant' && typeof last.content === 'string' ? last.content : undefined;
-  if (!text) return undefined;
-  return text.length > MAX_STORED_OUTPUT_CHARS
-    ? `${text.slice(0, MAX_STORED_OUTPUT_CHARS)}…`
-    : text;
 }
 
 /**
@@ -263,6 +251,13 @@ async function POST_handler(
         }, 202);
       }
     }
+    if (state && pausedUntil(state) !== undefined) {
+      return json({
+        status: 'running',
+        approvalId: id,
+        conversationId: entry.conversationId,
+      }, 202);
+    }
     if (!state || state.status !== 'awaiting_tool_approval' || !state.pendingToolCalls) {
       if (state?.personaAttribution && state.status !== 'awaiting_tool_approval') {
         const { personaId, activityId, behaviorRevisionId } = state.personaAttribution;
@@ -270,18 +265,12 @@ async function POST_handler(
           || state.status === 'error'
           || state.status === 'capped';
         if (terminalState && activityId && behaviorRevisionId) {
-          const finalStatus: 'completed' | 'error' =
-            state.status === 'completed' ? 'completed' : 'error';
+          const outcome = approvedTerminalOutcome(state);
           await getSchedulerService().completeApprovedPersonaRun({
             executionId: entry.plannedExecutionId,
             runId: entry.runId,
-            status: finalStatus,
+            ...outcome,
             finishedAt: new Date().toISOString(),
-            outputText: deriveOutputText(state),
-            usage: state.usage,
-            error: finalStatus === 'completed'
-              ? undefined
-              : `Run ended with status "${state.status}" after approval`,
             conversationId: entry.conversationId,
             firedAt: entry.createdAt,
             triggerSummary: entry.triggerSummary,
@@ -290,7 +279,7 @@ async function POST_handler(
           });
           await removePendingApproval(entry.approvalId);
           return json({
-            status: finalStatus,
+            status: outcome.status,
             approvalId: id,
             conversationId: entry.conversationId,
             recovered: true,
@@ -426,14 +415,31 @@ async function POST_handler(
         }, 202);
       }
       const finalState = await loadConversationState(entry.conversationId);
+      if (finalState && pausedUntil(finalState) !== undefined) {
+        return json({
+          status: 'running',
+          approvalId: id,
+          conversationId: entry.conversationId,
+          dispatchId: dispatch.id,
+        }, 202);
+      }
       if (finalState?.status === 'awaiting_tool_approval') {
         const remaining = pendingToolCallsMeta(finalState);
-        const saved = await putPendingApproval({ ...resumedEntry, pendingToolCalls: remaining });
+        if (remaining.length > 0) {
+          const saved = await putPendingApproval({ ...resumedEntry, pendingToolCalls: remaining });
+          return json({
+            status: 'awaiting_tool_approval',
+            approvalId: approvalReceiptOf(saved),
+            conversationId: entry.conversationId,
+            pendingToolCalls: remaining,
+            dispatchId: dispatch.id,
+          });
+        }
         return json({
           status: 'awaiting_tool_approval',
-          approvalId: approvalReceiptOf(saved),
+          approvalId: id,
           conversationId: entry.conversationId,
-          pendingToolCalls: remaining,
+          pendingToolCalls: [],
           dispatchId: dispatch.id,
         });
       }
@@ -449,18 +455,12 @@ async function POST_handler(
           dispatchId: dispatch.id,
         }, 202);
       }
-      const finalStatus: 'completed' | 'error' =
-        finalState?.status === 'completed' && dispatch.state === 'completed'
-          ? 'completed'
-          : 'error';
-      const outputText = deriveOutputText(finalState);
+      const outcome = approvedTerminalOutcome(finalState, dispatch);
       await getSchedulerService().completeApprovedPersonaRun({
         executionId: entry.plannedExecutionId,
         runId: entry.runId,
-        status: finalStatus,
+        ...outcome,
         finishedAt: new Date().toISOString(),
-        outputText,
-        usage: finalState?.usage,
         conversationId: entry.conversationId,
         firedAt: entry.createdAt,
         triggerSummary: entry.triggerSummary,
@@ -469,20 +469,18 @@ async function POST_handler(
           activityId,
           behaviorRevisionId,
         },
-        error: finalStatus === 'completed'
-          ? undefined
-          : dispatch.error?.message
-            ?? `Run ended with status "${finalState?.status ?? dispatch.state}" after approval`,
         terminalPublication: entry.terminalPublication,
       });
       await removePendingApproval(entry.approvalId);
       return json({
-        status: finalStatus,
+        status: outcome.status,
         approvalId: id,
         conversationId: entry.conversationId,
         dispatchId: dispatch.id,
       });
     }
+
+    const followedByScheduler = Boolean(getSchedulerService().isFollowingApproval?.(entry.conversationId));
 
     for (const toolCallId of targetIds) {
       // Check every Human step answer first, so a refusal leaves the whole batch untouched.
@@ -546,37 +544,45 @@ async function POST_handler(
     // Determine the terminal outcome and reconcile the run-history record.
     const finalState = await loadConversationState(entry.conversationId);
 
+    if (finalState && pausedUntil(finalState) !== undefined) {
+      return json({
+        status: 'running',
+        approvalId: id,
+        conversationId: entry.conversationId,
+      }, 202);
+    }
+
     if (finalState?.status === 'awaiting_tool_approval') {
-      // The resumed run paused again on a later tool: keep it in the inbox,
-      // under a new receipt for the new batch.
       const remaining = pendingToolCallsMeta(finalState);
-      const saved = await putPendingApproval({ ...entry, pendingToolCalls: remaining });
+      if (remaining.length > 0) {
+        const saved = await putPendingApproval({ ...entry, pendingToolCalls: remaining });
+        return json({
+          status: 'awaiting_tool_approval',
+          approvalId: approvalReceiptOf(saved),
+          conversationId: entry.conversationId,
+          pendingToolCalls: remaining,
+        });
+      }
       return json({
         status: 'awaiting_tool_approval',
-        approvalId: approvalReceiptOf(saved),
+        approvalId: id,
         conversationId: entry.conversationId,
-        pendingToolCalls: remaining,
+        pendingToolCalls: [],
       });
     }
 
-    const finalStatus: 'completed' | 'error' =
-      finalState?.status === 'completed' ? 'completed' : 'error';
-    const outputText = deriveOutputText(finalState);
-    await updateRunRecord(entry.plannedExecutionId, entry.runId, {
-      status: finalStatus,
-      finishedAt: new Date().toISOString(),
-      outputText,
-      usage: finalState?.usage,
-      error:
-        finalStatus === 'completed'
-          ? undefined
-          : `Run ended with status "${finalState?.status ?? 'unknown'}" after approval`,
-      pendingApproval: undefined,
-    });
-    await removePendingApproval(entry.approvalId);
+    const outcome = approvedTerminalOutcome(finalState);
+    if (!followedByScheduler) {
+      await updateRunRecord(entry.plannedExecutionId, entry.runId, {
+        ...outcome,
+        finishedAt: new Date().toISOString(),
+        pendingApproval: undefined,
+      });
+      await removePendingApproval(entry.approvalId);
+    }
 
     return json({
-      status: finalStatus,
+      status: outcome.status,
       approvalId: id,
       conversationId: entry.conversationId,
     });

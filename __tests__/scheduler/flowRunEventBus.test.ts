@@ -91,4 +91,28 @@ describe('FlowRunEventBus', () => {
     const second = getFlowRunEventBus();
     expect(first).toBe(second);
   });
+
+  it('publishDurably notifies every listener despite failures and skips acknowledged listeners on replay', async () => {
+    const bus = new FlowRunEventBus();
+    const ordinaryBefore = jest.fn();
+    const flaky = jest.fn()
+      .mockRejectedValueOnce(new Error('temporary admission error'))
+      .mockResolvedValueOnce(undefined);
+    const ordinaryAfter = jest.fn();
+
+    bus.subscribe(ordinaryBefore);
+    bus.subscribe(flaky);
+    bus.subscribe(ordinaryAfter);
+
+    const event = makeEvent({ deliveryId: 'terminal-replay-once' });
+    await expect(bus.publishDurably(event)).rejects.toThrow('temporary admission error');
+    expect(ordinaryBefore).toHaveBeenCalledTimes(1);
+    expect(flaky).toHaveBeenCalledTimes(1);
+    expect(ordinaryAfter).toHaveBeenCalledTimes(1);
+
+    await expect(bus.publishDurably(event)).resolves.toBeUndefined();
+    expect(ordinaryBefore).toHaveBeenCalledTimes(1);
+    expect(flaky).toHaveBeenCalledTimes(2);
+    expect(ordinaryAfter).toHaveBeenCalledTimes(1);
+  });
 });
