@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { ChangesStore, SaveProblem } from '@/frontend/utils/changesStore';
-import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
+import { getSelectedWorkspace, onWorkspaceTestReset } from '@/frontend/utils/workspaceSelection';
 import { useDebouncedCallback } from './timing';
 
 /** A person who types is done after this pause. */
 const TYPING_MS = 500;
 
 /** One store for each workspace, so changes that wait for FLUJO go on after the page is left. */
-export function storePerWorkspace<Store>(make: () => Store): () => Store {
+export function storePerWorkspace<Store>(make: () => Store, onReset?: (store: Store) => void): () => Store {
   const stores = new Map<string, Store>();
+  onWorkspaceTestReset(() => {
+    if (onReset) for (const store of stores.values()) onReset(store);
+    stores.clear();
+  });
   return () => {
     const workspace = getSelectedWorkspace();
     const store = stores.get(workspace) ?? make();
