@@ -321,10 +321,22 @@ const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary
   ({ triggerSummary: summary, cause: cause ?? { kind } });
 
 /** The failures a person can solve: by asking somebody who may more, at an app of the agent, or at the AI that was asked last. */
-function failureReason({ error, modelsUsed, sharedState }: FlowRunResult): AutomationReason | undefined {
+async function failureReason(
+  { error, flowNotFound, modelsUsed, sharedState }: FlowRunResult,
+  execution?: Pick<PlannedExecution, 'flowId' | 'modelId'>,
+): Promise<AutomationReason | undefined> {
   if (sharedState && isStoppedConversation(sharedState)) return { kind: 'stopped' };
+  if (flowNotFound) return { kind: 'agent-gone' };
+  const end = sharedState?.lastError ?? (error && normalizeChatError(error));
+  if (!execution?.modelId && execution?.flowId) {
+    if (end?.code === 'answerer_missing') return { kind: 'agent-gone' };
+    if (end?.code === 'helper_missing') {
+      const { flowService } = await import('@/backend/services/flow');
+      if (!(await flowService.getFlow(execution.flowId))) return { kind: 'agent-gone' };
+    }
+  }
   const modelId = modelsUsed?.at(-1);
-  return reasonOfEnd(sharedState?.lastError ?? (error && normalizeChatError(error)), modelId);
+  return reasonOfEnd(end, modelId);
 }
 
 function reasonOfEnd(error: EndReason | undefined, modelId?: string): AutomationReason | undefined {
@@ -936,7 +948,7 @@ export class SchedulerService {
           execution.id,
           armFileWatch(
             trigger,
-            bind(async ({ events, observedAt }) => {
+            bind(async ({ events, observedAt }, hasMoreReady) => {
               this.startProblems.delete(execution.id);
               const payload: TriggerFirePayload = {
                 kind: 'file',
@@ -958,17 +970,28 @@ export class SchedulerService {
                   }),
                 ),
               };
-              const intent = await putDurableFileWatchIntent({
-                schemaVersion: 1,
-                id: `file-intent-${payload.deliveryId}`,
-                execution,
-                payload: payload as TriggerFirePayload & { kind: 'file'; deliveryId: string },
-                createdAt: observedAt,
-              });
-              void this.admitDurableFileWatchIntent(intent).catch((error) => {
-                this.setStartProblem(execution.id, error, { kind: 'goes-on' });
-                log.warn(`File-watch intent ${intent.id} remains pending:`, error);
-              });
+              try {
+                await putDurableFileWatchIntent({
+                  schemaVersion: 1,
+                  id: `file-intent-${payload.deliveryId}`,
+                  execution,
+                  payload: payload as TriggerFirePayload & { kind: 'file'; deliveryId: string },
+                  createdAt: observedAt,
+                });
+              } catch (error) {
+                void this.reconcileDurableFileWatchIntents(false);
+                throw error;
+              }
+              if (!hasMoreReady) {
+                const pendingIntents = (await listDurableFileWatchIntents())
+                  .filter((item) => item.execution.id === execution.id);
+                for (const item of pendingIntents) {
+                  void this.admitDurableFileWatchIntent(item).catch((error) => {
+                    this.setStartProblem(execution.id, error, { kind: 'goes-on' });
+                    log.warn(`File-watch intent ${item.id} remains pending:`, error);
+                  });
+                }
+              }
             }),
             bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
             bind(() => { this.startProblems.delete(execution.id); })
@@ -2000,8 +2023,12 @@ export class SchedulerService {
         ...(steer ? { steerConversationId: steer } : {}),
       };
     }
-    if (trigger?.type === 'mcp-poll' && !trigger.cron) {
-      return { ...trigger, cron: intervalMsToCron(trigger.intervalMs) };
+    if (trigger?.type === 'mcp-poll') {
+      return {
+        ...trigger,
+        ...(trigger.cron ? {} : { cron: intervalMsToCron(trigger.intervalMs) }),
+        evaluate: trigger.evaluate ?? { mode: 'on-change' },
+      };
     }
     return trigger;
   }
@@ -2866,20 +2893,6 @@ export class SchedulerService {
           continue;
         }
         live.execution = current;
-        if (start.steer) {
-          const { steerEventWithRuntime } = await import('./eventSteering');
-          const { steer } = start;
-          const { kind } = await runForAutomationStarter(current.startedBy, () => steerEventWithRuntime(steer));
-          const at = new Date().toISOString();
-          if (kind === 'delivered') {
-            return { runId: start.runId, conversationId: start.steer.conversationId, firedAt: at, finishedAt: at,
-              status: 'completed', ...whatStarted(start.payload) };
-          }
-          if (kind === 'busy') {
-            await this.tryAgainLater(live, attempts++);
-            continue;
-          }
-        }
         const outcome = await this.fireInternal(current, start.payload, start.runId, undefined, live);
         if (typeof outcome !== 'string') {
           if (problem && this.startProblems.get(start.executionId)?.message === problem) {
@@ -3385,7 +3398,6 @@ export class SchedulerService {
         plannedExecutionId: execution.id,
         plannedExecutionName: execution.name,
         ...(superExclusive ? { superExclusive } : {}),
-        parentRunId: payload.parentConversationId,
         chainDepth: payload.chainDepth ?? 0,
         ...approval,
         debug: false,
@@ -3776,6 +3788,25 @@ export class SchedulerService {
       this.startProblems.delete(execution.id);
     }
 
+    if (live?.start.steer) {
+      const { steerEventWithRuntime } = await import('./eventSteering');
+      const { steer } = live.start;
+      const { kind } = await steerEventWithRuntime(steer);
+      const at = new Date().toISOString();
+      if (kind === 'delivered') {
+        return {
+          runId,
+          conversationId: steer.conversationId,
+          firedAt: at,
+          finishedAt: at,
+          status: 'completed',
+          ...whatStarted(payload),
+        };
+      }
+      if (kind === 'busy') return 'later';
+      live.start.steer = undefined;
+    }
+
     const isChainedFire = payload.kind === 'flow-event';
     const bypassRestrictions = payload.kind === 'manual' || isChainedFire;
     let workspaceBarrierRelease: (() => void) | null = null;
@@ -4125,7 +4156,7 @@ export class SchedulerService {
       return record;
     }
 
-    const reason = result.status === 'error' ? failureReason(result) : undefined;
+    const reason = result.status === 'error' ? await failureReason(result, execution) : undefined;
     return {
       runId,
       conversationId,

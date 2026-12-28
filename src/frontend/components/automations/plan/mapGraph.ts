@@ -473,7 +473,11 @@ function layoutExpertFlow(entry: AutomationMapFlow, executions: AutomationMapExe
 
 function nodeForBoundary(entry: AutomationMapFlow, boundary: 'start' | 'completion'): FlowNode | undefined {
   const preferred = boundary === 'start' ? 'start' : 'finish';
-  return entry.flow.nodes.find((node) => node.type === preferred) as FlowNode | undefined;
+  const direct = entry.flow.nodes.find((node) => node.type === preferred) as FlowNode | undefined;
+  if (direct || boundary === 'start') return direct;
+  const steps = stepsOf(entry);
+  const sources = new Set((entry.flow.edges ?? []).filter((edge) => edge.sourceHandle !== 'mcp-output').map((edge) => edge.source));
+  return (steps.findLast((step) => !sources.has(step.id)) ?? steps.at(-1)) as FlowNode | undefined;
 }
 
 function endpointNodeId(
@@ -484,8 +488,9 @@ function endpointNodeId(
   if (endpoint.kind === 'flow-node') return namespaceNode(endpoint.flowId, endpoint.nodeId);
   if (endpoint.kind === 'flow-boundary') {
     const entry = flowById.get(endpoint.flowId);
-    const node = entry ? nodeForBoundary(entry, endpoint.boundary) : undefined;
-    return node ? namespaceNode(endpoint.flowId, node.id) : null;
+    if (!entry) return null;
+    const node = nodeForBoundary(entry, endpoint.boundary);
+    return node ? namespaceNode(endpoint.flowId, node.id) : `expert-flow:${endpoint.flowId}:frame`;
   }
   const execution = executionById.get(endpoint.executionId);
   if (!execution) return null;
