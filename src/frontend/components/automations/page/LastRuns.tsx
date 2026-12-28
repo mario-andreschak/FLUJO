@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Box, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
+import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import type { PlannedExecution, RunNow, ShownRun } from '@/shared/types/plannedExecution';
 import { isMissed } from './automationState';
 import RunningRuns from './RunningRuns';
@@ -23,12 +23,11 @@ interface Runs {
 }
 
 /** The runs of one automation, the newest first, as far back as FLUJO has them. */
-export default function LastRuns({ execution, lastRunId, now, at, names, onRun }: {
+export default function LastRuns({ execution, lastRun, now, at, names, onRun }: {
   execution: PlannedExecution;
   /** The ones that go on. */
   now: readonly RunNow[];
-  /** A new one makes the list read again. */
-  lastRunId?: string;
+  lastRun: PlannedExecutionListEntry['lastRun'];
   at: number;
   names: PageNames;
   /** Starts it now, with the data of a run that was broken off when it is named. */
@@ -50,7 +49,8 @@ export default function LastRuns({ execution, lastRunId, now, at, names, onRun }
       return before && known >= 0 ? { shown: [...newest, ...before.shown.slice(known + 1)], older: before.older } : { shown: newest, older: answer.older };
     });
   }), [id]);
-  useEffect(() => { void read(); }, [read, lastRunId]);
+  const news = JSON.stringify([lastRun?.runId, lastRun?.status, lastRun?.finishedAt, lastRun?.interrupted, now.map(({ runId }) => runId)]);
+  useEffect(() => { void read(); }, [read, news]);
 
   const showMore = async () => {
     if (!runs) return;
@@ -96,7 +96,7 @@ export default function LastRuns({ execution, lastRunId, now, at, names, onRun }
         <Box sx={{ textAlign: 'right' }}><QuietButton onClick={() => void showMore()}>{t('automations.run.more')}</QuietButton></Box>
       )}
       <RunSheet
-        record={openRun}
+        record={openRun && (runs?.shown.find(({ runId }) => runId === openRun.runId) ?? openRun)}
         execution={execution}
         at={at}
         names={names}
