@@ -8,11 +8,13 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { assertOwnerCredentialAdapterRoute, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { mcpService } from '@/backend/services/mcp';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
+import { captureAdapterToolResult } from '@/backend/services/runResources/capture';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
@@ -255,13 +257,14 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       if (toolSignal.aborted) throw antigravityAbortError();
       recordToolCall(ti, messageId);
     };
-    const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { failed: boolean }): void => {
+    const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { failed: boolean; media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
       if (!unansweredTools.has(ti.id)) return;
       recordMessage({
         role: 'tool',
         tool_call_id: ti.id,
         content: ti.resultContent,
         ...(ti.failed ? { toolFailed: true } : {}),
+        ...(ti.media?.length ? { media: ti.media } : {}),
         ...(ti.ui ? { ui: ti.ui } : {}),
       });
       unansweredTools.delete(ti.id);
@@ -399,12 +402,15 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               log.debug('Antigravity CLI local tool call', { tool: fnName });
               const toolStartedAt = Date.now();
               let resultContent: string;
+              let localMedia: CallToolResult['content'] = [];
               let isError = false;
               let failed = false;
               try {
                 const localResult = await awaitTool(() => localExec(args ?? {}, { signal: requestSignal ? AbortSignal.any([toolSignal, requestSignal]) : toolSignal, toolCallId: callId }));
-                failed = (localResult as CallToolResult | undefined)?.isError === true;
-                resultContent = savedToolResult(localResult);
+                const split = splitToolResultMedia(localResult as CallToolResult);
+                localMedia = split.mediaItems;
+                failed = split.textResult?.isError === true;
+                resultContent = savedToolResult(split.textResult);
                 if (toolSignal.aborted) throw antigravityAbortError();
                 if (afterToolDispatch) await awaitTool(afterToolDispatch);
               } catch (err) {
@@ -413,7 +419,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
                 isError = true;
                 failed = true;
               }
-              recordToolResult({ id: callId, resultContent, failed });
+              recordToolResult({ id: callId, resultContent, failed, media: extractNativeMediaParts(localMedia) });
               if (runId) {
                 recordStatisticsEvent(createStatisticsEvent({
                   type: 'tool.invocation',
@@ -427,7 +433,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               }
               return isError
                 ? { content: [{ type: 'text', text: resultContent }], isError: true }
-                : { content: [{ type: 'text', text: toolResultModelText(resultContent) }] };
+                : { content: [{ type: 'text', text: toolResultModelText(resultContent) }, ...localMedia] };
             },
           };
         }
@@ -523,19 +529,38 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             }
             let callResult: CallToolResult;
             let resultContent: string;
+            let capturedMedia: import('@/shared/types/model/media').ModelMediaPart[] = [];
             if (result.success) {
-              callResult = result.data as CallToolResult;
-              // Media is exempt from the size bound, same rationale as the
-              // subscription path: base64 measured against a byte budget
-              // silently deleted every real image (a ~37 KB picture already
-              // blows the 50 KB default once stringified). Bound the text,
-              // forward the media blocks untouched over the MCP bridge.
-              const { mediaItems, textResult } = splitToolResultMedia(callResult);
-              resultContent = JSON.stringify(textResult);
-              // Tool-boundary bound (#251), same as the subscription path: this
-              // bypasses ModelHandler's processToolCalls, so bound here or the
-              // guarantee silently wouldn't apply on Antigravity CLI runs.
+              const rawCallResult = result.data as CallToolResult;
               const resultStore = toolResults?.store ?? conversationId;
+              const captured = await captureAdapterToolResult({
+                rawResult: rawCallResult,
+                resultStore,
+                server,
+                toolName: originalTool,
+                toolCallId: callId,
+                nodeId: callerNodeId,
+                commitDurableMutation,
+                onCaptured: conversationId
+                  ? entry => executionEventBus.emit(conversationId, {
+                      type: 'resource:write',
+                      ...(callerNodeId || nodeId ? { node: { nodeId: (callerNodeId ?? nodeId)! } } : {}),
+                      server: 'flujo',
+                      uri: entry.uri,
+                      name: entry.name,
+                      mimeType: entry.mimeType,
+                      size: entry.size,
+                      source: 'tool-result',
+                      toolCallId: callId,
+                    })
+                  : undefined,
+              });
+              const { effectiveResult, liveMediaItems, textResult } = captured;
+              capturedMedia = captured.capturedMedia;
+              callResult = effectiveResult !== rawCallResult && liveMediaItems.length > 0
+                ? { ...effectiveResult, content: [...effectiveResult.content, ...liveMediaItems] }
+                : effectiveResult;
+              resultContent = JSON.stringify(textResult);
               if (resultStore) {
                 const bound = async () => {
                   try {
@@ -562,9 +587,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
                   : await bound();
                 if (bounded?.spilled) {
                   resultContent = bounded.content;
-                  // The resource receipt replaces the text payload in both MCP
-                  // representations; retaining structuredContent would resend it.
-                  callResult = withBoundedToolText(callResult, mediaItems, bounded.content);
+                  callResult = withBoundedToolText(effectiveResult, liveMediaItems, bounded.content);
                 }
               }
             } else {
@@ -590,6 +613,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               id: callId,
               resultContent,
               failed: callResult.isError === true,
+              ...(capturedMedia.length ? { media: capturedMedia } : {}),
               ...(ui ? { ui } : {}),
             });
             return callResult;

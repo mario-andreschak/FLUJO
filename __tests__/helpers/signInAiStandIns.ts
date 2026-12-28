@@ -318,7 +318,7 @@ export class SignInAiStandIns {
   summariesCount = 0;
   thinks = false;
   nextAction: TurnAction | undefined;
-  private readonly held: HeldTurn[] = [];
+  readonly held: HeldTurn[] = [];
   private controlServer!: Server;
   private responsesServer!: Server;
   private geminiServer!: Server;

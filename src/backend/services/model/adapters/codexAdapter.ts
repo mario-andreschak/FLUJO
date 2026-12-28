@@ -20,6 +20,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
+import { captureAdapterToolResult } from '@/backend/services/runResources/capture';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
@@ -685,20 +686,39 @@ export class CodexAdapter implements CompletionAdapter {
             }
             let callResult: CallToolResult;
             let resultContent: string;
+            let capturedMedia: import('@/shared/types/model/media').ModelMediaPart[] = [];
             if (result.success) {
-              callResult = result.data as CallToolResult;
-              // Media is exempt from the size bound, same rationale as the
-              // subscription path: base64 measured against a byte budget
-              // silently deleted every real image (a ~37 KB picture already
-              // blows the 50 KB default once stringified). Bound the text,
-              // forward the media blocks untouched over the MCP bridge.
-              const { mediaItems, textResult } = splitToolResultMedia(callResult);
+              const rawCallResult = result.data as CallToolResult;
+              const resultStore = !executionExtensionContext ? (toolResults?.store ?? conversationId) : undefined;
+              const captured = await captureAdapterToolResult({
+                rawResult: rawCallResult,
+                resultStore,
+                server,
+                toolName: originalTool,
+                toolCallId: callId,
+                nodeId: callerNodeId,
+                commitDurableMutation,
+                onCaptured: conversationId && !executionExtensionContext
+                  ? entry => executionEventBus.emit(conversationId, {
+                      type: 'resource:write',
+                      ...(callerNodeId || nodeId ? { node: { nodeId: (callerNodeId ?? nodeId)! } } : {}),
+                      server: 'flujo',
+                      uri: entry.uri,
+                      name: entry.name,
+                      mimeType: entry.mimeType,
+                      size: entry.size,
+                      source: 'tool-result',
+                      toolCallId: callId,
+                    })
+                  : undefined,
+              });
+              const { effectiveResult, liveMediaItems, textResult } = captured;
+              capturedMedia = captured.capturedMedia;
+              callResult = effectiveResult !== rawCallResult && liveMediaItems.length > 0
+                ? { ...effectiveResult, content: [...effectiveResult.content, ...liveMediaItems] }
+                : effectiveResult;
               resultContent = JSON.stringify(textResult);
-              // Tool-boundary bound (#251), same as the subscription path: this
-              // bypasses ModelHandler's processToolCalls, so bound here or the
-              // guarantee silently wouldn't apply on Codex runs.
-              const resultStore = toolResults?.store ?? conversationId;
-              if (resultStore && !executionExtensionContext) {
+              if (resultStore) {
                 const bound = async () => {
                   try {
                     const settings = await getRunResourceSettings();
@@ -723,7 +743,7 @@ export class CodexAdapter implements CompletionAdapter {
                   : await bound();
                 if (bounded?.spilled) {
                   resultContent = bounded.content;
-                  callResult = withBoundedToolText(callResult, mediaItems, bounded.content);
+                  callResult = withBoundedToolText(effectiveResult, liveMediaItems, bounded.content);
                 }
               }
             } else {
@@ -749,6 +769,7 @@ export class CodexAdapter implements CompletionAdapter {
               id: callId,
               resultContent,
               failed: callResult.isError === true,
+              ...(capturedMedia.length ? { media: capturedMedia } : {}),
               ...(ui ? { ui } : {}),
             });
             return callResult;

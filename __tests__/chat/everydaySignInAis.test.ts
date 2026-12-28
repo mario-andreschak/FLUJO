@@ -406,4 +406,62 @@ describe('session continuity, app tool media, steering with files, and mid-chat 
     expect(turn2.text).toContain(`Second turn ${tag}`);
     expect(turn2.resumed).toBe(true);
   });
+
+  it.each(SIGN_IN_AIS)('%s: app tool returning a picture and a PDF saves them in the chat, survives branch + delete + restart, and read_resource returns image pixels', async ai => {
+    const tag = `blob-${ai}-${chats}`;
+    const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+    const pdfBytes = await fs.readFile(path.join(fixturesDir, 'sample.pdf'));
+
+    standIns.thinks = true;
+    await flujo.api().sendMessage(chat, {
+      clientId: 'b1',
+      text: `Make media ${tag}`,
+      when: 'now',
+      setup: setupWith(ai, { apps: [{ server: 'signapp' }] }),
+    });
+    await standIns.goOn(`Make media ${tag}`, {
+      toolCalls: [
+        { name: 'make_blob', args: { data: bmpBytes.toString('base64'), mimeType: 'image/bmp' } },
+        { name: 'make_blob', args: { data: pdfBytes.toString('base64'), mimeType: 'application/pdf', asFile: true } },
+      ],
+    });
+    await standIns.goOn('flujo://run/', `Created picture and PDF ${tag}.`);
+    standIns.thinks = false;
+    await flujo.rest();
+
+    const snap = await open(chat);
+    const picToolMsg = snap.messages.find(m => m.role === 'tool' && (m.media?.length ?? 0) > 0)!;
+    expect(picToolMsg).toBeDefined();
+    expect(picToolMsg.media![0]!.resourceUri).toMatch(new RegExp(`^flujo://run/${chat}/`));
+    const pdfToolMsg = snap.messages.find(m => m.role === 'tool' && String(m.content).includes('application/pdf'));
+    expect(pdfToolMsg).toBeDefined();
+    expect(String(pdfToolMsg!.content)).toMatch(new RegExp(`flujo://run/${chat}/`));
+
+    const branchChat = `${chat}-branch`;
+    const lastId = snap.messages.at(-1)!.id;
+    await flujo.api().branchChat(chat, lastId, branchChat);
+    await flujo.api().deleteChats([chat]);
+    await flujo.api().deleteForGood([chat]);
+    if (ai === 'antigravity-sign-in') await restartFlujo();
+
+    const branchSnap = await open(branchChat);
+    const branchPicUri = branchSnap.messages.find(m => m.role === 'tool' && (m.media?.length ?? 0) > 0)!.media![0]!.resourceUri!;
+
+    standIns.thinks = true;
+    await flujo.api().sendMessage(branchChat, { clientId: 'b2', text: `Inspect picture ${tag}`, when: 'now' });
+    await standIns.goOn(`Inspect picture ${tag}`, {
+      toolCalls: [{ name: 'read_resource', args: { uri: branchPicUri } }],
+    });
+    await waitUntil(() => (standIns.lastTurn()?.pictures.length ?? 0) > 0 && standIns.isThinkingAbout('read_resource') || standIns.held.length > 0, {
+      timeoutMs: 8_000,
+      waitingFor: 'read_resource to deliver image pixels to sign-in AI',
+    });
+    const inspectTurn = standIns.held[0]?.turn ?? standIns.lastTurn()!;
+    expect(inspectTurn.pictures.length).toBeGreaterThan(0);
+    expect(inspectTurn.pictures[0]!.bytes).toBeGreaterThan(0);
+    standIns.held.splice(0).forEach(h => h.resolve({ text: `Inspected ${tag}.` }));
+    standIns.thinks = false;
+    await flujo.rest();
+    expect((await open(branchChat)).messages.some(m => textOf(m).includes(`Inspected ${tag}.`))).toBe(true);
+  });
 });

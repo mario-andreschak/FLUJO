@@ -3,6 +3,7 @@ import { refusalText } from '@/shared/utils/refusalText';
 import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import OpenAI from 'openai';
 import { v4 as uuidv4, v5 as uuidv5 } from 'uuid';
@@ -23,6 +24,7 @@ import { collectClaudeAllowance, claudeAllowanceSnapshot, claudeRateLimitSignals
 import { allowanceAccountKey, recordAllowanceSnapshot, recordAllowanceSignal } from '@/backend/services/model/allowance/store';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
+import { captureAdapterToolResult } from '@/backend/services/runResources/capture';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { resolveToolResultBound, type StepToolResultLimit } from '@/shared/toolResultLimit';
@@ -428,6 +430,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     nativeToolPort,
     nativeOriginalProcessHost,
     clientToolRelay,
+    commitDurableMutation,
     // Note: `maxTokens` is intentionally NOT destructured/applied here — and
     // neither is `temperature`. This is an agentic adapter: unlike the
     // request/response adapters (OpenAI/Anthropic/Gemini) that issue a single
@@ -989,27 +992,39 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           }
           let callResult: CallToolResult;
           let resultContent: string;
+          let capturedMedia: import('@/shared/types/model/media').ModelMediaPart[] = [];
           if (result.success) {
-            callResult = result.data as CallToolResult;
-            // Media is split out BEFORE anything is measured or stringified.
-            // The Agent SDK accepts native image/audio blocks inside a
-            // tool_result, so this path is one of the few that can give the
-            // model real vision — but base64 counted against a byte budget
-            // destroyed exactly that: a ~37 KB image already exceeds the 50 KB
-            // default once JSON-stringified, so the bound replaced the whole
-            // content array (picture included) with a text marker. Bounding is
-            // a guard against TEXT flooding the context; media has its own
-            // size story and must be exempt from it.
-            const { mediaItems, textResult } = splitToolResultMedia(callResult);
-            // Match the OpenAI path's tool-result encoding (JSON of the result
-            // data), minus the media payloads — this string is also what gets
-            // recorded into the transcript, which should never carry base64.
+            const rawCallResult = result.data as CallToolResult;
+            const resultStore = !executionExtensionContext ? (toolResults?.store ?? conversationId) : undefined;
+            const captured = await captureAdapterToolResult({
+              rawResult: rawCallResult,
+              resultStore,
+              server,
+              toolName: originalTool,
+              toolCallId: callId,
+              nodeId: callerNodeId,
+              settings: runResourceSettings,
+              commitDurableMutation,
+              onCaptured: conversationId && !executionExtensionContext
+                ? entry => executionEventBus.emit(conversationId, {
+                    type: 'resource:write',
+                    ...(callerNodeId || nodeId ? { node: { nodeId: (callerNodeId ?? nodeId)! } } : {}),
+                    server: 'flujo',
+                    uri: entry.uri,
+                    name: entry.name,
+                    mimeType: entry.mimeType,
+                    size: entry.size,
+                    source: 'tool-result',
+                    toolCallId: callId,
+                  })
+                : undefined,
+            });
+            const { effectiveResult, liveMediaItems, textResult } = captured;
+            capturedMedia = captured.capturedMedia;
+            callResult = effectiveResult !== rawCallResult && liveMediaItems.length > 0
+              ? { ...effectiveResult, content: [...effectiveResult.content, ...liveMediaItems] }
+              : effectiveResult;
             resultContent = JSON.stringify(textResult);
-            // Tool-boundary bound (#251): this path bypasses ModelHandler's
-            // processToolCalls, so without bounding here the guarantee would
-            // silently not apply on Claude-subscription runs. Spill oversized
-            // results to a run resource and show a head+tail preview instead.
-            const resultStore = toolResults?.store ?? conversationId;
             if (resultStore) {
               try {
                 const settings = runResourceSettings ?? await getRunResourceSettings();
@@ -1028,12 +1043,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
                 });
                 if (bounded.spilled) {
                   resultContent = bounded.content;
-                  // callResult is what the SDK feeds the MODEL, so it must be
-                  // bounded too (not just the recorded transcript) or the model
-                  // still sees the full result on this path. Media blocks are
-                  // re-attached verbatim: the text was too big, the picture was
-                  // never the problem.
-                  callResult = withBoundedToolText(callResult, mediaItems, bounded.content);
+                  callResult = withBoundedToolText(effectiveResult, liveMediaItems, bounded.content);
                 }
               } catch (err) {
                 log.warn('boundToolResult failed on subscription path; keeping full result', err);
@@ -1064,6 +1074,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             id: callId,
             resultContent,
             failed: callResult.isError === true,
+            ...(capturedMedia.length ? { media: capturedMedia } : {}),
             ...(ui ? { ui } : {}),
           });
           return callResult;
