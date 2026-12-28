@@ -49,13 +49,15 @@ async function askRegistry(): Promise<string> {
   }
 }
 
-/** The version names the folder it is fetched into. */
-const VERSION = /^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/m;
+/** The version names the folder it is fetched into, so it can be nothing but a version. */
+function versionIn(answer: string): string {
+  const version = /^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/m.exec(answer)?.[0];
+  if (!version) throw new RenewalFailure('notReady', answer);
+  return version;
+}
 
 async function newestPackage(): Promise<NewestVersion | undefined> {
-  const answer = await askRegistry();
-  const version = VERSION.exec(answer)?.[0];
-  if (!version) throw new RenewalFailure('notReady', answer);
+  const version = versionIn(await askRegistry());
   if (compareVersions(version, runningVersion().version) <= 0) return undefined;
   return { version, notes: await releaseNotes(version) };
 }
@@ -78,7 +80,7 @@ async function newestOnBranch(): Promise<NewestVersion | undefined> {
   const changes = Number(await runGit(['rev-list', '--count', `HEAD..${NEWEST}`], getAppDir()));
   if (!changes) return undefined;
   const [revision, manifest] = await Promise.all([inCopy('rev-parse', NEWEST), inCopy('show', `${NEWEST}:package.json`)]);
-  return { version: (JSON.parse(manifest) as { version: string }).version, revision: revision.trim(), changes, notes: [] };
+  return { version: versionIn((JSON.parse(manifest) as { version: string }).version), revision: revision.trim(), changes, notes: [] };
 }
 
 /**

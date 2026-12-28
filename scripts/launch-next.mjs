@@ -207,9 +207,8 @@ async function launchNext(passthroughArgs) {
   if (problem) {
     const running = await findLocalInstance({ dataRoot });
     if (running) {
-      const url = `http://localhost:${running.port}`;
-      console.log(terminalText('alreadyRuns', { url }));
-      openPage(url);
+      console.log(terminalText('alreadyRuns', { url: `http://localhost:${running.port}` }));
+      openPage(running.port);
     } else {
       console.error(terminalText(problem === 'notAllowed' ? 'portNotAllowed' : 'portTaken', { port, free: await nextFreePort(port) }));
       process.exitCode = 1;
@@ -274,7 +273,7 @@ async function launchNext(passthroughArgs) {
     startedAt, run: launched?.[OWN_MARK], dataRoot, noteFailure: whatWorks.noteFailure, startAgain: keeper?.keep ?? (process.env.FLUJO_CONTAINER ? () => beginAnew(givenEnvironment) : undefined),
   });
 
-  if (opensPage) child.once('exit', openPageWhenReady(`http://localhost:${port}`));
+  if (opensPage) child.once('exit', openPageWhenReady(port));
 
   child.on('error', error => {
     console.error('[FLUJO] Failed to launch next:', error);
