@@ -117,9 +117,21 @@ test('the runtime line of Test model names the checked version, or FLUJO\'s own 
 });
 
 test('catalog rejects drift and forged entitlement while preserving free-text custom choices', () => {
-  const catalog = { models: [{ id: 'custom/model', name: 'Custom model' }], entitlementVerified: false };
-  expect(normalizeAntigravityCatalog(catalog)[0].id).toBe('custom/model');
-  for (const value of [null, [], { ...catalog, entitlementVerified: true }, { models: [] }, { ...catalog, models: [{ id: 'bad\nslug', name: 'Bad' }] }]) {
+  const catalog = { models: [{ id: 'custom/model', name: 'Custom model' }, { id: 'gpt-oss-120b', name: 'GPT-OSS 120B' }], entitlementVerified: false };
+  const normalized = normalizeAntigravityCatalog(catalog);
+  expect(normalized[0]).toMatchObject({
+    id: 'custom/model',
+    inputModalities: ['text', 'image'],
+    visionInputCapability: 'supported',
+    supportsTools: true,
+  });
+  expect(normalized[1]).toMatchObject({
+    id: 'gpt-oss-120b',
+    inputModalities: ['text'],
+    visionInputCapability: 'unsupported',
+    supportsTools: true,
+  });
+  for (const value of [null, [], { ...catalog, entitlementVerified: true }, { models: [] }, { models: [{ id: 'bad\nslug', name: 'Bad' }] }]) {
     expect(() => normalizeAntigravityCatalog(value)).toThrow(/unsupported model catalog/);
   }
 });

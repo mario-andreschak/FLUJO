@@ -243,7 +243,7 @@ it('adapts PDF attachments into page pictures when falling back to an Antigravit
   const call = jest.fn().mockRejectedValueOnce(limited()).mockResolvedValueOnce(result);
   const messages: CompletionInput['messages'] = [{
     role: 'user',
-    content: [{ type: 'file', file: { file_data: `data:application/pdf;base64,${pdf.toString('base64')}`, filename: 'report.pdf' } }] as unknown as CompletionInput['messages'][number]['content'],
+    content: [{ type: 'file', file: { file_data: `data:application/pdf;base64,${pdf.toString('base64')}`, filename: 'report.pdf' } }],
   }];
   const receipt = await new FallbackAdapter(() => ({ createCompletion: call })).createCompletion(input({ model: pdfPolicy, messages }));
   expect(receipt.routing?.selectedModelId).toBe('agy');

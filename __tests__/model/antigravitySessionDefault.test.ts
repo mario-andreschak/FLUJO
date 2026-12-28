@@ -165,7 +165,7 @@ it('recognizes a saved Antigravity checkpoint after an earlier PDF so a long his
       content: [
         { type: 'text', text: 'Read this PDF.' },
         { type: 'file', file: { file_data: `data:application/pdf;base64,${pdf.toString('base64')}`, filename: 'report.pdf' } },
-      ] as unknown as SharedState['messages'][number]['content'],
+      ],
     },
     ...Array.from({ length: 10 }, (_, index) => ([
       { role: 'assistant' as const, content: '', tool_calls: [{ id: `c_${index}`, type: 'function' as const, function: { name: 'flujo__call_mcp_tool', arguments: '{}' } }], id: `a_${index}`, timestamp: 2 + index * 2 },

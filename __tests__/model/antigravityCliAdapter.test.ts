@@ -1,4 +1,6 @@
 import type { ToolDecision } from '@/shared/types/approval';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { buildApiContent } from '@/shared/chatAttachments/apiContent';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -687,11 +689,16 @@ describe('pictures', () => {
             id: 'steer-files',
             role: 'user',
             timestamp: 2,
-            content: [
-              { type: 'text', text: 'Use this report and clip too.' },
-              { type: 'file', file: { file_data: `data:application/pdf;base64,${pdf.toString('base64')}`, filename: 'report.pdf' } },
-              { type: 'video_url', video_url: { url: 'data:video/mp4;base64,AAAA', mime_type: 'video/mp4' } },
-            ] as unknown as NonNullable<Awaited<ReturnType<ModelSteering['take']>>>['messages'][number]['content'],
+            content: buildApiContent({
+              id: 'steer-files',
+              role: 'user',
+              timestamp: 2,
+              content: 'Use this report and clip too.',
+              attachments: [
+                { id: 'f1', type: 'document', content: `data:application/pdf;base64,${pdf.toString('base64')}`, originalName: 'report.pdf', mimeType: 'application/pdf' },
+                { id: 'f2', type: 'video', content: 'data:video/mp4;base64,AAAA', originalName: 'clip.mp4', mimeType: 'video/mp4' },
+              ],
+            }) as Extract<FlujoChatMessage, { role: 'user' }>['content'],
           }],
           acknowledge: async () => {},
           beforeSend: async () => {},
