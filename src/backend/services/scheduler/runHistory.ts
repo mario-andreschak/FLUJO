@@ -1,6 +1,6 @@
 import { promises as fs } from 'fs';
 import path from 'path';
-import { saveItem, loadItem, clearItem } from '@/utils/storage/backend';
+import { DamagedFileError, saveItem, loadItem, clearItem } from '@/utils/storage/backend';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { RunRecord } from '@/shared/types/plannedExecution';
@@ -13,8 +13,9 @@ import {
 import { deletePackedPages, historyPage, inPages, listPackedPages, packEntries, readPackedPage, recentCount, writePackedPage, type HistoryPage } from '@/utils/storage/packedPages';
 import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-import type { FlowRunEvent } from './flowRunEventBus';
+import { getFlowRunEventBus, type FlowRunEvent } from './flowRunEventBus';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 const log = createLogger('backend/services/scheduler/runHistory');
 
@@ -82,10 +83,16 @@ const runPagesDir = (executionId: string) => {
 const runIdOf = (record: RunRecord) => record.runId;
 
 /** The last run of each automation, so that the list of all automations does not read every history. Next bundles this module more than once. */
-const shared = globalThis as typeof globalThis & { __flujoLastRuns?: Map<string, Promise<RunRecord | null>> };
+const shared = globalThis as typeof globalThis & {
+  __flujoLastRuns?: Map<string, Promise<RunRecord | null>>;
+  __flujoInFlightTerminalPublications?: Map<string, true>;
+};
 const lastRuns = shared.__flujoLastRuns ??= new Map();
+const inFlightTerminalPublications = shared.__flujoInFlightTerminalPublications ??= new Map();
 registerWorkspaceCache(lastRuns);
+registerWorkspaceCache(inFlightTerminalPublications);
 const lastRunKey = (executionId: string) => workspaceCacheKey('last-run', executionId);
+const inFlightPublicationKey = (receiptId: string) => workspaceCacheKey('terminal-publication', receiptId);
 
 async function saveRuns(executionId: string, records: RunRecord[]): Promise<void> {
   await saveItem(runsKey(executionId), records);
@@ -118,9 +125,11 @@ async function saveRecentRuns(
   await saveRuns(executionId, recent);
 }
 
-/** One of the RUNS_PER_PAGE newest runs, also when long outputs already moved it into a packed page. */
-export async function findRunRecord(executionId: string, runId: string): Promise<RunRecord | undefined> {
-  const recent = await loadRunRecords(executionId);
+async function findRunRecordIn(
+  executionId: string,
+  runId: string,
+  recent: readonly RunRecord[],
+): Promise<RunRecord | undefined> {
   let found = recent.find(record => record.runId === runId);
   let seen = recent.length;
   if (found || seen >= RUNS_PER_PAGE) return found;
@@ -132,6 +141,11 @@ export async function findRunRecord(executionId: string, runId: string): Promise
     if (found || seen >= RUNS_PER_PAGE) break;
   }
   return found;
+}
+
+/** One of the RUNS_PER_PAGE newest runs, also when long outputs already moved it into a packed page. */
+export async function findRunRecord(executionId: string, runId: string): Promise<RunRecord | undefined> {
+  return findRunRecordIn(executionId, runId, await loadRunRecords(executionId));
 }
 
 const appendChains = new Map<string, Promise<unknown>>();
@@ -200,12 +214,9 @@ export async function anonymizeRunHistoryPersonaAttribution(
         terminalReceipts: 0,
       };
       for (const executionId of await listRunHistoryExecutionIds()) {
-        const stored = await loadItem<unknown>(runsKey(executionId), []);
-        if (!Array.isArray(stored)) {
-          throw new Error(`Run history ${executionId} is not an array.`);
-        }
+        const stored = await loadRunRecordsForChange(executionId);
         let changed = false;
-        const records = (stored as RunRecord[]).map((record) => {
+        const records = stored.map((record) => {
           const anonymized = anonymizeRunRecord(record, personaId);
           if (anonymized.changed) {
             changed = true;
@@ -249,12 +260,27 @@ export async function anonymizeRunHistoryPersonaAttribution(
   ))();
 }
 
+/** A damaged history begins anew. Every other failed read throws, so nobody writes over runs that are only out of reach. */
+async function loadRunRecordsForChange(executionId: string): Promise<RunRecord[]> {
+  try {
+    const stored = await retryTransientFileOperation(
+      () => loadItem<RunRecord[]>(runsKey(executionId), []),
+      { label: 'run-history-read' },
+    );
+    return Array.isArray(stored) ? stored : [];
+  } catch (error) {
+    if (!(error instanceof DamagedFileError)) throw error;
+    log.error(`The run history of ${executionId} is damaged and begins anew:`, error);
+    return [];
+  }
+}
+
 /** The newest runs, all those that wait for a person among them. */
 export async function loadRunRecords(executionId: string): Promise<RunRecord[]> {
   try {
-    return await loadItem<RunRecord[]>(runsKey(executionId), []);
+    return await loadRunRecordsForChange(executionId);
   } catch (error) {
-    // A corrupt history file must never break the scheduler or the UI list.
+    // A history out of reach must never break the scheduler or the UI list.
     log.error(`Failed to load run history for ${executionId}:`, error);
     return [];
   }
@@ -285,7 +311,7 @@ export async function appendRunRecords(executionId: string, added: readonly RunR
   const append = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
     TERMINAL_PUBLICATION_LOCK_ID,
     async (lock) => {
-      const records = await loadRunRecords(executionId);
+      const records = await loadRunRecordsForChange(executionId);
       for (const record of added) {
         const index = records.findIndex((candidate) => candidate.runId === record.runId);
         if (index < 0) records.push(record);
@@ -304,7 +330,7 @@ export async function removeRunRecords(executionId: string, runIds: readonly str
     async (lock) => {
       const missing = new Set(runIds);
       const without = (records: RunRecord[]) => records.filter(({ runId }) => !missing.has(runId));
-      const recent = await loadRunRecords(executionId);
+      const recent = await loadRunRecordsForChange(executionId);
       let kept = without(recent);
       let left = missing.size - (recent.length - kept.length);
       const directory = runPagesDir(executionId);
@@ -354,9 +380,9 @@ export async function upsertStableRunRecord(
   const upsert = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
     TERMINAL_PUBLICATION_LOCK_ID,
     async (lock) => {
-      const records = await loadRunRecords(executionId);
+      const records = await loadRunRecordsForChange(executionId);
       const index = records.findIndex((candidate) => candidate.runId === record.runId);
-      const existing = index < 0 ? await findRunRecord(executionId, record.runId) : records[index];
+      const existing = index < 0 ? await findRunRecordIn(executionId, record.runId, records) : records[index];
       if (existing && isPublishableTerminal(existing)) {
         result = {
           record: existing,
@@ -407,52 +433,99 @@ export async function upsertStableRunRecord(
   return result;
 }
 
+export async function hasPendingTerminalPublications(): Promise<boolean> {
+  const outbox = await loadTerminalPublicationOutbox();
+  return Object.keys(outbox.pending).length > 0;
+}
+
 /**
  * Publish recoverable terminal receipts in creation order. Publication is
- * intentionally at-least-once: a crash after the synchronous bus publish but
- * before receipt removal replays the same event.deliveryId. Persona consumers
- * use that stable identity for mailbox deduplication.
+ * intentionally at-least-once: a crash after bus publication but before receipt
+ * removal replays the same event.deliveryId. The lock is held only while
+ * reading or updating storage, never while listeners run.
  */
 export async function drainStableTerminalPublications(
   publish: (event: FlowRunEvent) => void | Promise<void>,
+  options?: { onAcknowledged?: (receiptId: string) => void },
 ): Promise<number> {
-  return bindToCurrentWorkspace(() => withPersonaRuntimeLock(
-    TERMINAL_PUBLICATION_LOCK_ID,
-    async (lock) => {
+  return bindToCurrentWorkspace(async () => {
+    let firstError: unknown;
+    let hasFailure = false;
+    const recordFailure = (receiptId: string, error: unknown) => {
+      log.warn(`Terminal publication ${receiptId} remains pending:`, error);
+      if (!hasFailure) {
+        hasFailure = true;
+        firstError = error;
+      }
+    };
+
+    const taken: Array<{ key: string; receipt: StableTerminalPublicationReceipt }> = [];
+    await withPersonaRuntimeLock(TERMINAL_PUBLICATION_LOCK_ID, async (lock) => {
       const outbox = await loadTerminalPublicationOutbox();
       const receipts = Object.values(outbox.pending)
         .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-      let published = 0;
       for (const receipt of receipts) {
-        // A crash after the write-ahead receipt but before the terminal row
-        // leaves an orphan pending receipt. Its canonical record repairs that
-        // missing transition before publication, without a source retry.
-        const stored = await findRunRecord(receipt.executionId, receipt.runId);
-        if (!stored || !isPublishableTerminal(stored)) {
-          if (
-            receipt.record.runId !== receipt.runId
-            || !isPublishableTerminal(receipt.record)
-            || receipt.event.runId !== receipt.runId
-          ) {
-            throw new Error(`Corrupt terminal publication receipt ${receipt.id}.`);
+        const key = inFlightPublicationKey(receipt.id);
+        if (inFlightTerminalPublications.has(key)) continue;
+        try {
+          // A crash after the write-ahead receipt but before the terminal row
+          // leaves an orphan pending receipt. Its canonical record repairs that
+          // missing transition before publication, without a source retry.
+          const records = await loadRunRecordsForChange(receipt.executionId);
+          const stored = await findRunRecordIn(receipt.executionId, receipt.runId, records);
+          if (!stored || !isPublishableTerminal(stored)) {
+            if (
+              receipt.record.runId !== receipt.runId
+              || !isPublishableTerminal(receipt.record)
+              || receipt.event.runId !== receipt.runId
+            ) {
+              throw new Error(`Corrupt terminal publication receipt ${receipt.id}.`);
+            }
+            const priorIndex = records.findIndex((candidate) => candidate.runId === receipt.runId);
+            if (priorIndex < 0) records.push(receipt.record);
+            else records[priorIndex] = receipt.record;
+            await saveRecentRuns(receipt.executionId, records, lock);
           }
-          const records = await loadRunRecords(receipt.executionId);
-          const priorIndex = records.findIndex((candidate) => candidate.runId === receipt.runId);
-          if (priorIndex < 0) records.push(receipt.record);
-          else records[priorIndex] = receipt.record;
-          await saveRecentRuns(receipt.executionId, records, lock);
+          inFlightTerminalPublications.set(key, true);
+          taken.push({ key, receipt });
+        } catch (error) {
+          recordFailure(receipt.id, error);
         }
-
-        await publish(receipt.event);
-        delete outbox.pending[receipt.id];
-        await lock.assertOwned();
-        // Persist after EACH publish to minimize the duplicate replay window.
-        await saveItem(TERMINAL_PUBLICATION_OUTBOX_KEY, outbox);
-        published += 1;
       }
-      return published;
-    },
-  ))();
+    });
+
+    let published = 0;
+    try {
+      for (const { key, receipt } of taken) {
+        try {
+          await publish(receipt.event);
+          await withPersonaRuntimeLock(TERMINAL_PUBLICATION_LOCK_ID, async (lock) => {
+            const outbox = await loadTerminalPublicationOutbox();
+            if (receipt.id in outbox.pending) {
+              delete outbox.pending[receipt.id];
+              await lock.assertOwned();
+              await saveItem(TERMINAL_PUBLICATION_OUTBOX_KEY, outbox);
+            }
+          });
+          options?.onAcknowledged?.(receipt.id);
+          published += 1;
+        } catch (error) {
+          recordFailure(receipt.id, error);
+        } finally {
+          inFlightTerminalPublications.delete(key);
+        }
+      }
+    } finally {
+      for (const { key } of taken) {
+        inFlightTerminalPublications.delete(key);
+      }
+    }
+
+    if (hasFailure) {
+      throw firstError;
+    }
+    return published;
+  })();
 }
 
 /**
@@ -472,7 +545,7 @@ export async function updateRunRecord(
   const update = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
     TERMINAL_PUBLICATION_LOCK_ID,
     async (lock) => {
-      const records = await loadRunRecords(executionId);
+      const records = await loadRunRecordsForChange(executionId);
       const index = records.findIndex(r => r.runId === runId);
       if (index < 0) {
         updated = null;
@@ -493,7 +566,7 @@ export async function loadLastRunRecord(executionId: string): Promise<RunRecord 
   const key = lastRunKey(executionId);
   const known = lastRuns.get(key);
   if (known) return known;
-  const read = loadItem<RunRecord[]>(runsKey(executionId), []).then(records => records.at(-1) ?? null);
+  const read = loadRunRecordsForChange(executionId).then(records => records.at(-1) ?? null);
   lastRuns.set(key, read);
   return read.catch(error => {
     if (lastRuns.get(key) === read) lastRuns.delete(key);
@@ -505,16 +578,18 @@ export async function loadLastRunRecord(executionId: string): Promise<RunRecord 
 export async function deleteRunHistory(executionId: string): Promise<void> {
   await withPersonaRuntimeLock(TERMINAL_PUBLICATION_LOCK_ID, async (lock) => {
     const outbox = await loadTerminalPublicationOutbox();
-    let changed = false;
+    const removedIds: string[] = [];
     for (const [id, receipt] of Object.entries(outbox.pending)) {
       if (receipt.executionId === executionId) {
         delete outbox.pending[id];
-        changed = true;
+        removedIds.push(id);
       }
     }
-    if (changed) {
+    if (removedIds.length > 0) {
       await lock.assertOwned();
       await saveItem(TERMINAL_PUBLICATION_OUTBOX_KEY, outbox);
+      const bus = getFlowRunEventBus();
+      for (const id of removedIds) bus.forgetDelivery(id);
     }
     await lock.assertOwned();
     await clearItem(runsKey(executionId));

@@ -38,6 +38,8 @@ export interface FlowEventDeps {
   onSkip: (message: string, reason: AutomationReason) => void;
   /** Surface a trigger-level problem (e.g. a bad regex) to the UI. */
   onError: (message: string, reason?: AutomationReason) => void;
+  /** Stable listener identity across re-arms for durable outbox replay. */
+  listenerKey?: string;
 }
 
 /** Truncate text carried into the fired run's prompt/context. */
@@ -242,7 +244,7 @@ export function armFlowEvent(config: FlowEventTriggerConfig, deps: FlowEventDeps
       // rejected listener promise without changing its fire-and-forget API.
       throw error;
     }
-  });
+  }, deps.listenerKey);
 
   return {
     dispose: () => unsubscribe(),

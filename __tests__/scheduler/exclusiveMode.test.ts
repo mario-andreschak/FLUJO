@@ -20,6 +20,7 @@
  */
 import { SchedulerService } from '@/backend/services/scheduler';
 import type { RunRecord } from '@/shared/types/plannedExecution';
+import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 
 // --- in-memory storage ----------------------------------------------------
 
@@ -45,6 +46,11 @@ let onRunStarted: Array<() => void> = [];
 const runFlowMock = jest.fn();
 jest.mock('@/backend/execution/flow/runFlow', () => ({
   runFlow: (...args: unknown[]) => runFlowMock(...args),
+}));
+
+const loadConversationStateMock = jest.fn();
+jest.mock('@/backend/execution/flow/loadConversationState', () => ({
+  loadConversationState: (...args: unknown[]) => loadConversationStateMock(...args),
 }));
 
 // --- encryption lock state (flippable) ------------------------------------
@@ -124,6 +130,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
   beforeEach(() => {
     store.clear();
     runFlowMock.mockReset();
+    loadConversationStateMock.mockReset().mockResolvedValue(undefined);
     pendingRuns = [];
     onRunStarted = [];
     locked = false;
@@ -556,6 +563,59 @@ describe('SchedulerService exclusive mode (#171)', () => {
     await runsStarted(2);
     pendingRuns[1](completedResult);
     expect((await pe).status).toBe('completed');
+  });
+
+  it('treats a run waiting for a person as idle, and waits for a resumed post-approval run before starting an Exclusive automation', async () => {
+    let convId = '';
+    let convState: Record<string, unknown> = {
+      status: 'awaiting_tool_approval',
+      messages: [],
+      pendingToolCalls: [{ id: 'call-1', type: 'function', function: { name: 'send_email', arguments: '{}' } }],
+    };
+    loadConversationStateMock.mockImplementation(async (id: string) => (
+      id === convId ? { conversationId: convId, ...convState } : undefined
+    ));
+
+    runFlowMock.mockImplementationOnce(async (flowInput: { conversationId: string }) => {
+      convId = flowInput.conversationId;
+      return {
+        status: 'awaiting_tool_approval',
+        outputText: '',
+        messages: [],
+        conversationId: convId,
+        pendingToolCalls: convState.pendingToolCalls,
+        sharedState: { conversationId: convId, ...convState },
+      };
+    });
+    const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
+    const { execution: exc } = await scheduler.create(input({ name: 'exc', startRestriction: 'exclusive' }));
+
+    const paused = await scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
+    expect(paused.status).toBe('needs_approval');
+    expect(scheduler.inspectOperations([]).runningRuns).toBe(0);
+
+    // While normal only waits for a person, an Exclusive automation can start immediately.
+    runFlowMock.mockResolvedValueOnce(completedResult);
+    const duringWait = await scheduler.fire(exc!, { kind: 'schedule', summary: 'e-while-asking' });
+    expect(duringWait.status).toBe('completed');
+    expect(runFlowMock).toHaveBeenCalledTimes(2);
+
+    // Person answers: conversation transitions to 'running' (tracked only in scheduler.open with asks: false).
+    convState = { ...convState, status: 'running', pendingToolCalls: [] };
+    touchConversationsInIndex([convId]);
+    await until(() => scheduler.inspectOperations([]).runningRuns === 1);
+
+    runFlowMock.mockResolvedValueOnce(completedResult);
+    const duringResume = scheduler.fire(exc!, { kind: 'schedule', summary: 'e-while-resumed' });
+    await parkedFires(1);
+    expect(runFlowMock).toHaveBeenCalledTimes(2);
+
+    // Resumed run finishes -> followQuestion removes it from open and drains exclusive.
+    convState = { ...convState, status: 'completed', pendingToolCalls: [], messages: [{ role: 'assistant', content: 'done' }] };
+    touchConversationsInIndex([convId]);
+    const afterResume = await duringResume;
+    expect(afterResume.status).toBe('completed');
+    expect(runFlowMock).toHaveBeenCalledTimes(3);
   });
 });
 jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
