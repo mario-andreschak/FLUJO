@@ -513,3 +513,70 @@ describe('payloads x core talk actions', () => {
     expect((await open(chat)).messages.find(m => m.id === firstId)?.disabled).toBeFalsy();
   });
 });
+
+describe('answers that changed files', () => {
+  it.each(['chat-and-files', 'chat-only'] as const)(
+    'go back and undo on an answer that changed files (%s) keeps the changed-files record and survives restart',
+    async mode => {
+      const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', `work-folder-${chats}`);
+      await fs.mkdir(folder, { recursive: true });
+      const filePath = path.join(folder, 'plan.txt');
+      await fs.writeFile(filePath, 'before\n', 'utf8');
+
+      const { addProject, removeProject } = flujo.part<typeof import('@/backend/services/projects/projectStore')>(
+        'backend/services/projects/projectStore',
+      );
+      const project = await addProject(folder);
+      try {
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const writeFileTool = encodeToolName('filesystem', 'write_file');
+        const folderSetup: ChatSetup = {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: 'filesystem' }],
+          folder: { path: folder, name: 'work' },
+          level: 'never',
+        };
+
+        await flujo.api().sendMessage(chat, { clientId: 't1', text: 'hello folder', when: 'now', setup: folderSetup });
+        await flujo.rest();
+
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chat, { clientId: 't2', text: `write plan ${chats}`, when: 'now' });
+        await flujo.ai.goOn(`write plan ${chats}`, [
+          { name: writeFileTool, args: { path: filePath, content: 'after\n', mode: 'overwrite' } },
+        ]);
+        await flujo.ai.goOn(`write plan ${chats}`, 'Updated plan.txt.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        expect(await fs.readFile(filePath, 'utf8')).toBe('after\n');
+        const activeChanged = async () =>
+          (await open(chat)).messages.flatMap(m => m.changedFiles ?? []).filter(f => f.back === undefined);
+        expect((await activeChanged()).length).toBeGreaterThan(0);
+
+        const preview = await flujo.api().previewGoBack(chat, 't2');
+        expect(preview.files.some(f => f.shown.endsWith('plan.txt'))).toBe(true);
+        const opId = randomUUID();
+        await flujo.api().goBack(chat, 't2', preview.previewId, mode, opId);
+        expect(await fs.readFile(filePath, 'utf8')).toBe(mode === 'chat-and-files' ? 'before\n' : 'after\n');
+
+        await flujo.restart();
+        await flujo.api().undoGoBack(chat, opId);
+        expect(await fs.readFile(filePath, 'utf8')).toBe('after\n');
+        expect((await activeChanged()).length).toBeGreaterThan(0);
+
+        await flujo.restart();
+        expect((await activeChanged()).length).toBeGreaterThan(0);
+      } finally {
+        const store = flujo.part<typeof import('@/backend/services/projects/projectStore')>(
+          'backend/services/projects/projectStore',
+        );
+        await store.removeProject(project).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+  );
+});
+
