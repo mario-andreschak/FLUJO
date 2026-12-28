@@ -12,6 +12,7 @@ import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoo
 import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
 import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { createHash } from 'crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type {
   PlannedExecution,
   RunRecord,
@@ -1547,6 +1548,9 @@ describe('SchedulerService Persona dispatch adapter', () => {
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
     };
+    const askedAndWaiting = (times: number) => waitUntil(() => (
+      mockCheckCondition.mock.calls.length === times && scheduler['terminalPublicationRetryTimer'] !== undefined
+    ), { waitingFor: `question ${times} and the pause after it` });
     try {
       const upstreamA = (await scheduler.create(scheduleInput({
         id: 'exec_chain_a',
@@ -1600,32 +1604,29 @@ describe('SchedulerService Persona dispatch adapter', () => {
         deliveryId: 'delivery-a',
       }, 'run_chain_a');
 
-      await settleIo();
+      await askedAndWaiting(1);
       expect(mockRunFlow).toHaveBeenCalledTimes(1);
-      expect(mockCheckCondition).toHaveBeenCalledTimes(1);
 
       await scheduler.fire(upstreamC, {
         kind: 'schedule',
         summary: 'C tick',
         deliveryId: 'delivery-c',
       }, 'run_chain_c');
-      await settleIo();
+      await askedAndWaiting(3);
       const submittedIds = () => mockSubmitPersonaFlowDispatch.mock.calls.map(
         ([input]) => input.flowInput.plannedExecutionId,
       );
+      await waitUntil(() => readRuns(downstreamE.id).length === 1);
       expect(submittedIds()).toContain(downstreamE.id);
       expect(submittedIds()).not.toContain(failingPersonaB.id);
-      expect(readRuns(downstreamE.id)).toHaveLength(1);
-      const callsBeforeRetries = mockCheckCondition.mock.calls.length;
-      expect(callsBeforeRetries).toBe(3);
+      const callsBeforeRetries = 3;
 
       // First automatic retry waits 1 minute from A's failure and fails (checker down 4).
       await jest.advanceTimersByTimeAsync(59_000);
       await settleIo();
       expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries);
       await jest.advanceTimersByTimeAsync(1_000);
-      await settleIo();
-      expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries + 1);
+      await askedAndWaiting(callsBeforeRetries + 1);
       expect(submittedIds()).not.toContain(failingPersonaB.id);
 
       // Second automatic retry waits 2 minutes (growing pause) and succeeds.
@@ -1633,14 +1634,10 @@ describe('SchedulerService Persona dispatch adapter', () => {
       await settleIo();
       expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries + 1);
       await jest.advanceTimersByTimeAsync(1_000);
-      await settleIo();
+      await waitUntil(() => isDeepStrictEqual(storage.get('scheduler-terminal-publication-outbox'), { version: 1, pending: {} }));
       expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries + 2);
       expect(submittedIds()).toContain(failingPersonaB.id);
       expect(mockRunFlow).toHaveBeenCalledTimes(1);
-      expect(storage.get('scheduler-terminal-publication-outbox')).toEqual({
-        version: 1,
-        pending: {},
-      });
       void ordinaryD;
     } finally {
       await scheduler.rest(true);
