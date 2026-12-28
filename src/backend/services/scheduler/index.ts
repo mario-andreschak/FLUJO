@@ -948,7 +948,7 @@ export class SchedulerService {
           execution.id,
           armFileWatch(
             trigger,
-            bind(async ({ events, observedAt }) => {
+            bind(async ({ events, observedAt }, hasMoreReady) => {
               this.startProblems.delete(execution.id);
               const payload: TriggerFirePayload = {
                 kind: 'file',
@@ -970,17 +970,28 @@ export class SchedulerService {
                   }),
                 ),
               };
-              const intent = await putDurableFileWatchIntent({
-                schemaVersion: 1,
-                id: `file-intent-${payload.deliveryId}`,
-                execution,
-                payload: payload as TriggerFirePayload & { kind: 'file'; deliveryId: string },
-                createdAt: observedAt,
-              });
-              void this.admitDurableFileWatchIntent(intent).catch((error) => {
-                this.setStartProblem(execution.id, error, { kind: 'goes-on' });
-                log.warn(`File-watch intent ${intent.id} remains pending:`, error);
-              });
+              try {
+                await putDurableFileWatchIntent({
+                  schemaVersion: 1,
+                  id: `file-intent-${payload.deliveryId}`,
+                  execution,
+                  payload: payload as TriggerFirePayload & { kind: 'file'; deliveryId: string },
+                  createdAt: observedAt,
+                });
+              } catch (error) {
+                void this.reconcileDurableFileWatchIntents(false);
+                throw error;
+              }
+              if (!hasMoreReady) {
+                const pendingIntents = (await listDurableFileWatchIntents())
+                  .filter((item) => item.execution.id === execution.id);
+                for (const item of pendingIntents) {
+                  void this.admitDurableFileWatchIntent(item).catch((error) => {
+                    this.setStartProblem(execution.id, error, { kind: 'goes-on' });
+                    log.warn(`File-watch intent ${item.id} remains pending:`, error);
+                  });
+                }
+              }
             }),
             bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
             bind(() => { this.startProblems.delete(execution.id); })

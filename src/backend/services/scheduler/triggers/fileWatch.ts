@@ -59,7 +59,7 @@ export function globToRegExp(glob: string): RegExp {
  */
 export function armFileWatch(
   config: FileWatchTriggerConfig,
-  onFire: (payload: FileWatchFire) => void | Promise<void>,
+  onFire: (payload: FileWatchFire, hasMoreReady?: boolean) => void | Promise<void>,
   onError: (message: string, reason?: AutomationReason) => void,
   onReady: () => void = () => undefined
 ): ArmedTrigger {
@@ -111,12 +111,16 @@ export function armFileWatch(
   let timer: NodeJS.Timeout | null = null;
   let disposed = false;
   let retryMs = INITIAL_RETRY_MS;
+  let lastEventAt = 0;
 
   const scheduleFlush = (after = debounceMs) => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => { void flush(); }, after);
     timer.unref?.();
   };
+
+  const isBatchReady = (batch: FileWatchFire): boolean =>
+    batch.events.length >= MAX_BATCHED_EVENTS || Date.now() - lastEventAt >= debounceMs;
 
   const flush = async () => {
     timer = null;
@@ -125,19 +129,29 @@ export function armFileWatch(
     }
     flushing = true;
     let next = debounceMs;
-    const batch = pending[0];
     try {
-      // Persona callers persist a durable batch intent here. Do not release the
-      // process-local batch until that write has completed successfully.
-      await onFire(batch);
-      pending.shift();
-      retryMs = INITIAL_RETRY_MS;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      log.warn(`Failed to persist file-watch batch for ${root}: ${message}`);
-      onError(message, { kind: 'tries-again' });
-      next = Math.max(debounceMs, retryMs);
-      retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
+      while (!disposed && pending.length > 0) {
+        const batch = pending[0];
+        if (!isBatchReady(batch)) {
+          next = Math.max(0, debounceMs - (Date.now() - lastEventAt));
+          break;
+        }
+        const hasMoreReady = pending.length > 1 && isBatchReady(pending[1]);
+        try {
+          // Persona callers persist a durable batch intent here. Do not release the
+          // process-local batch until that write has completed successfully.
+          await onFire(batch, hasMoreReady);
+          pending.shift();
+          retryMs = INITIAL_RETRY_MS;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          log.warn(`Failed to persist file-watch batch for ${root}: ${message}`);
+          onError(message, { kind: 'tries-again' });
+          next = Math.max(debounceMs, retryMs);
+          retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
+          break;
+        }
+      }
     } finally {
       flushing = false;
       if (!disposed && pending.length > 0) scheduleFlush(next);
@@ -168,13 +182,14 @@ export function armFileWatch(
         return;
       }
     }
+    lastEventAt = Date.now();
     let batch = pending.at(-1);
     if (!batch || batch.events.length >= MAX_BATCHED_EVENTS || (flushing && batch === pending[0])) {
-      batch = { events: [], observedAt: new Date().toISOString() };
+      batch = { events: [], observedAt: new Date(lastEventAt).toISOString() };
       pending.push(batch);
     }
     batch.events.push({ event, path: filePath });
-    scheduleFlush();
+    if (!flushing) scheduleFlush();
   });
 
   watcher.once('ready', onReady);

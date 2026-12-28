@@ -907,6 +907,112 @@ const rows: EverydayAutomationRow[] = [
       }
     },
   },
+  {
+    what: 'watches a folder that appears later, waits for a file being written, and keeps all five hundred files of a burst across a restart',
+    state: 'watched folder missing at first, file still being written when seen, five hundred files changing at once, and FLUJO restarting right as the first batch starts',
+    run: async () => {
+      const createdIds: string[] = [];
+      const dropDir = path.join(await fs.realpath(process.env.FLUJO_DATA_DIR!), nextId('watch-drop'));
+      try {
+        // 1. Folder does not exist yet -> lastTriggerError is reported, then clears as soon as the folder is created
+        const fileAuto = (await plannedExecutionsService.create({
+          name: 'Drop Watcher',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Process incoming drop batch',
+          tell: 'never',
+          trigger: {
+            type: 'file-watch',
+            path: dropDir,
+            glob: '*.txt',
+            events: ['add', 'change'],
+            debounceMs: 1200,
+          },
+        })).execution!;
+        createdIds.push(fileAuto.id);
+
+        await waitUntil(
+          async () => Boolean((await entryOf(fileAuto.id)).status.lastTriggerError),
+          { timeoutMs: 10_000, waitingFor: 'missing watched folder error' },
+        );
+
+        await fs.mkdir(dropDir, { recursive: true });
+        await waitUntil(
+          async () => !(await entryOf(fileAuto.id)).status.lastTriggerError,
+          { timeoutMs: 10_000, waitingFor: 'watcher to arm once folder appears' },
+        );
+
+        // 2. A file written in pieces + non-matching .tmp files
+        const partialFile = path.join(dropDir, 'gradual.txt');
+        const handle = await fs.open(partialFile, 'w');
+        await handle.write('first-half-');
+        await handle.sync();
+        await waitUntil(
+          async () => (await fs.stat(partialFile)).size > 0,
+          { timeoutMs: 5_000, waitingFor: 'first chunk on disk' },
+        );
+        await handle.write('second-half');
+        await handle.close();
+
+        const firstRuns = await waitForRuns(
+          fileAuto.id,
+          r => r.some(x => x.status === 'completed'),
+          'gradual file completed run',
+        );
+        expect(firstRuns).toHaveLength(1);
+        expect(await fs.readFile(partialFile, 'utf8')).toBe('first-half-second-half');
+
+        // 3. Drop 500 .txt files + 5 .tmp files at once, wait for Batch #1 to start thinking, and immediately restart FLUJO!
+        const toldStart = flujo.ai.told.length;
+        flujo.ai.thinks = true;
+        await Promise.all([
+          ...Array.from({ length: 500 }, (_, i) =>
+            fs.writeFile(path.join(dropDir, `burst-${String(i).padStart(3, '0')}.txt`), `payload-${i}`, 'utf8'),
+          ),
+          ...Array.from({ length: 5 }, (_, i) =>
+            fs.writeFile(path.join(dropDir, `ignored-${i}.tmp`), 'temp', 'utf8'),
+          ),
+        ]);
+
+        await waitUntil(
+          () => flujo.ai.isThinkingAbout('Process incoming drop batch'),
+          { timeoutMs: 15_000, waitingFor: 'first batch of 500-file burst to start' },
+        );
+
+        // Restart FLUJO immediately while Batch #1 is in flight (well before 9 * 1200ms could elapse)
+        flujo.ai.thinks = false;
+        await restartFlujo();
+
+        // Remaining 9 batches (450 files) must all have been durably persisted before Batch #1 yielded, so they run automatically!
+        const afterRestartRuns = await waitForRuns(
+          fileAuto.id,
+          r => r.filter(x => x.status === 'completed').length >= 10 && r.some(x => x.interrupted),
+          '9 remaining batches of 500-file burst after restart',
+        );
+        const interruptedBatch = afterRestartRuns.find(x => x.interrupted)!;
+        expect(interruptedBatch).toBeDefined();
+
+        // Click "Run again" on the interrupted Batch #1 so its 50 files also complete!
+        const rerun = await plannedExecutionsService.runNow(fileAuto.id, interruptedBatch.runId);
+        expect(rerun.success).toBe(true);
+        await waitForRuns(
+          fileAuto.id,
+          r => r.filter(x => x.status === 'completed').length >= 11 && !r.some(x => x.interrupted),
+          'retried interrupted batch to complete',
+        );
+
+        const burstPrompts = flujo.ai.told.slice(toldStart).join('\n');
+        const seenBurstFiles = new Set(Array.from(burstPrompts.matchAll(/burst-\d{3}\.txt/g), m => m[0]));
+        expect(seenBurstFiles.size).toBe(500);
+        expect(burstPrompts).not.toContain('ignored-');
+      } finally {
+        flujo.ai.finishAll();
+        await cleanupAutomations(createdIds);
+        await fs.rm(dropDir, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+  },
 ];
 
 describe('everyday automations', () => {
@@ -914,3 +1020,4 @@ describe('everyday automations', () => {
     await run();
   });
 });
+
