@@ -6,6 +6,7 @@ import {
   type DetectedSubscription,
   type SubscriptionProvider,
 } from '@/shared/types/model/subscriptions';
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
 import { ANTIGRAVITY_CLI_DEFAULT_MODEL } from '@/shared/types/model/provider';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
@@ -113,8 +114,7 @@ const MODEL_TEMPLATES: Record<SubscriptionProvider, Omit<Model, 'id' | 'name'>> 
     ApiKey: '',
     baseUrl: '',
     promptTemplate: '',
-    inputModalities: ['text'],
-    visionInputCapability: 'unsupported',
+    ...antigravityInputs(),
     supportsTools: true,
   },
 };

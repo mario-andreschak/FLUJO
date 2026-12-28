@@ -422,7 +422,7 @@ describe('who may sign in or out', () => {
 
 describe('signing out through ACP logout', () => {
   function connection(logout: boolean, authenticate: () => Promise<void> = async () => undefined) {
-    const fake = { agentVersion: '1.5.22', capabilities: { logout }, authenticate: jest.fn(authenticate), logout: jest.fn(async () => undefined), stop: jest.fn() };
+    const fake = { agentVersion: '1.5.22', capabilities: { logout, pictures: true }, authenticate: jest.fn(authenticate), logout: jest.fn(async () => undefined), stop: jest.fn() };
     jest.mocked(withAntigravityConnection).mockImplementation(async (_profile, _purpose, task) => task(fake));
     return fake;
   }

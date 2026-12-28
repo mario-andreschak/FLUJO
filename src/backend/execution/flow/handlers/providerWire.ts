@@ -137,11 +137,8 @@ export async function prepareProviderWire(
       : worksOnAnotherComputer(routeAdapter) ? withoutWorkingFolder(wireInputMessages) : wireInputMessages,
     routeAdapter === 'gemini', projectedSourceIndexes, routeAdapter !== 'a2a',
   );
-  // Antigravity CLI rejects unsupported attachments explicitly in its preflight.
-  // Filtering them here would turn an image request into text before that
-  // check and allow a response from a model that never received the image.
   // An outside agent says on its card which files it takes; its adapter reads that.
-  let apiMessages: OpenAI.ChatCompletionMessageParam[] = routeAdapter === 'antigravity-cli' || routeAdapter === 'a2a'
+  let apiMessages: OpenAI.ChatCompletionMessageParam[] = routeAdapter === 'a2a'
     ? projectedMessages
     : await adaptMediaInputsForModel(projectedMessages, model);
   let effectiveTools: OpenAI.ChatCompletionFunctionTool[] | undefined = tools;

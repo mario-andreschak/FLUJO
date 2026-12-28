@@ -222,7 +222,11 @@ test('agy\'s messages and tool calls run in the context of the turn holding the 
     tools: new Map([['srv__lookup', async () => ({ content: [{ type: 'text' as const, text: `tool in ${turn.getStore()}` }] })]]),
   }, () => {}));
   await expect(turn.run('the bridge server', () => tool.handler({}))).resolves.toEqual({ content: [{ type: 'text', text: 'tool in second turn' }] });
-  await turn.run('a third turn', () => opened.prompt('x', 10_000));
+  const picture = { type: 'image' as const, data: 'YQ==', mimeType: 'image/png' };
+  expect(opened.takesPictures).toBe(true);
+  await turn.run('a third turn', () => opened.prompt('x', 10_000, [picture]));
+  const asked = (await peerLog()).findLast(({ message }) => message?.method === 'session/prompt');
+  expect(asked?.message?.params).toMatchObject({ prompt: [{ type: 'text', text: 'x' }, picture] });
   expect(seen).toContain('update in second turn');
   await opened.release(false);
 });
@@ -657,7 +661,7 @@ describe('the computer\'s Google sign-in', () => {
 
   test('a short-lived connection for sign-out is initialized, not authenticated, and stopped afterwards', async () => {
     const result = await withAntigravityConnection(antigravityAccountProfile(), 'sign-in', async connection => {
-      expect(connection.capabilities).toEqual({ logout: true });
+      expect(connection.capabilities).toEqual({ logout: true, pictures: true });
       await connection.authenticate();
       await connection.logout();
       return connection.agentVersion;
