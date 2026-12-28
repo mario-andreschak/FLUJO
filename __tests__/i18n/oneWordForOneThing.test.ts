@@ -52,6 +52,7 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
     { word: /KI-(?:Verbindung|Einrichtung)/i, use: 'KI-Modell' },
     { word: /Statistik/i, use: 'Verbrauch' },
     { word: /Einzelheiten/i, use: 'Details' },
+    { word: /\b[Aa]ngehalten\b|\bAnhalten\b/, use: 'pausiert, Pausieren, or gestoppt' },
     { word: /Host-Zugriff/i, use: 'darf diesen Computer benutzen' },
     { word: /experimentell|\bBeta\b/i, use: 'no such note: what is there works' },
   ],
@@ -99,7 +100,7 @@ const RETIRED: Record<SupportedLocale, readonly RetiredWord[]> = {
 const OLD_SENTENCES: Record<SupportedLocale, readonly string[]> = {
   en: ['Add a node here', 'Fleet (beta)'],
   es: ['Añade un nodo', 'La conversación', 'Función experimental', 'Inicia un Ultrateam'],
-  de: ['Startknoten', 'Neue Unterhaltung', 'Experimentelle Funktion', 'Ein Ultrateam starten'],
+  de: ['Startknoten', 'Neue Unterhaltung', 'Experimentelle Funktion', 'Ein Ultrateam starten', 'Alle Automationen sind angehalten'],
   fr: ['Ajoutez un nœud', 'Nouvelle conversation', 'Fonction expérimentale', 'Lancer un Ultrateam'],
   it: ['Il prossimo passaggio', 'Nuova conversazione', 'Funzione sperimentale', 'Avvia un Ultrateam'],
   pt: ['Adicione um nó aqui', 'Escolha o nó.', 'Nó inicial', 'Os nós do agente', 'Nova conversa', 'Função experimental', 'Inicie um Ultrateam'],

@@ -17,7 +17,7 @@ beforeEach(() => { jest.useFakeTimers(); window.localStorage.clear(); });
 afterEach(() => { jest.useRealTimers(); saving.mockReset(); });
 
 it.each([
-  ['Colours', 'Dark', StorageKey.THEME, 'dark'],
+  ['Colors', 'Dark', StorageKey.THEME, 'dark'],
   ['Landscape', 'Off', StorageKey.LIVING_WORLD_ENABLED, 'off'],
 ])('says that %s is saved only once FLUJO has it, and tries again until then', async (label, choice, key, value) => {
   saving.mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(undefined);
