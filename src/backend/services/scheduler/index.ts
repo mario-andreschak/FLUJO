@@ -1463,7 +1463,7 @@ export class SchedulerService {
       const file = await this.loadFile();
       const execution = file.executions.find(candidate => candidate.id === id);
       if (!execution) throw new Error('Planned execution not found');
-      if (input.enabled && this.hasOpenRun(id)) throw new Error('Plan has a live run; enrollment cannot replace it');
+      if (input.enabled && this.isRunning(id)) throw new Error('Plan has a live run; enrollment cannot replace it');
       await lock.assertOwned();
       await enrollWorkerRecovery(execution, input.enabled, input.expectedGenerationId, input.expectedDefinitionSha256);
     });
@@ -2159,14 +2159,9 @@ export class SchedulerService {
 
   // --- overlap tracking (issue #121) ---------------------------------------
 
-  /** True while a run of this automation is actively executing (not merely waiting for a person). */
+  /** True while a run of this automation is not over, also while it waits for the answer of a person. */
   isRunning(id: string): boolean {
-    return (this.running.get(id)?.size ?? 0) > 0 || this.openRunsOf(id).some(({ asks }) => !asks);
-  }
-
-  /** True while a run of this automation is not over, including while it waits for a person. */
-  private hasOpenRun(id: string): boolean {
-    return this.isRunning(id) || this.openRunsOf(id).length > 0;
+    return this.running.has(id) || this.openRunsOf(id).length > 0;
   }
 
   private openRunsOf(id: string): OpenRun[] {
@@ -2373,7 +2368,7 @@ export class SchedulerService {
   /** Sends the first start waiting for this automation on its way, once nothing of it runs or is being checked. */
   private drainQueue(id: string): void {
     const next = this.queued.get(id)?.[0];
-    if (next && !this.hasOpenRun(id) && !this.isBeingChecked(id)) next.wake?.();
+    if (next && !this.isRunning(id) && !this.isBeingChecked(id)) next.wake?.();
   }
 
   // --- exclusive mode (issue #171) -----------------------------------------
@@ -3100,7 +3095,7 @@ export class SchedulerService {
       throw new TypeError('Durable Persona admission requires a Persona target.');
     }
     const known = this.effectiveRunId(execution, payload, runId);
-    if (!isWorkerMode() && this.hasOpenRun(execution.id) && !this.openRunsOf(execution.id).some(open => open.runId === known)) {
+    if (!isWorkerMode() && this.isRunning(execution.id) && !this.openRunsOf(execution.id).some(open => open.runId === known)) {
       const queued = await this.queueFire(execution, payload, runId);
       return { runId: queued.runId, completion: queued.completion };
     }
@@ -3578,7 +3573,7 @@ export class SchedulerService {
         ? 'queue'
         : configuredStrategy;
     if (strategy === 'parallel') return undefined;
-    const isAtWork = this.hasOpenRun(execution.id);
+    const isAtWork = this.isRunning(execution.id);
     if (!isAtWork && !(strategy === 'queue' && this.hasStartBefore(live))) return undefined;
     const reason: AutomationReason = { kind: this.openRunsOf(execution.id).some(({ asks }) => asks) ? 'waits-for-answer' : 'still-running' };
     return this.standBack(strategy, reason, execution, payload, runId, firedAt, live);

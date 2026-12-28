@@ -12,6 +12,7 @@ let failHistoryWrite = false;
 let failOutboxAck = false;
 
 jest.mock('@/utils/storage/backend', () => ({
+  DamagedFileError: class extends Error {},
   loadItem: jest.fn(async (key: string, defaultValue: unknown) => {
     if (failHistoryRead && key === 'planned-execution-runs/execution_outbox') {
       throw Object.assign(new Error('EBUSY: history momentarily locked'), { code: 'EBUSY' });

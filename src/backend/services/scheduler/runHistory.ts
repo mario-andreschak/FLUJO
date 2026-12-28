@@ -1,6 +1,6 @@
 import { promises as fs } from 'fs';
 import path from 'path';
-import { saveItem, loadItem, clearItem } from '@/utils/storage/backend';
+import { DamagedFileError, saveItem, loadItem, clearItem } from '@/utils/storage/backend';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { RunRecord } from '@/shared/types/plannedExecution';
@@ -260,15 +260,19 @@ export async function anonymizeRunHistoryPersonaAttribution(
   ))();
 }
 
+/** A damaged history begins anew. Every other failed read throws, so nobody writes over runs that are only out of reach. */
 async function loadRunRecordsForChange(executionId: string): Promise<RunRecord[]> {
-  const stored = await retryTransientFileOperation(
-    () => loadItem<RunRecord[]>(runsKey(executionId), []),
-    { label: 'run-history-read' },
-  );
-  if (!Array.isArray(stored)) {
-    throw new Error(`Run history ${executionId} is not an array.`);
+  try {
+    const stored = await retryTransientFileOperation(
+      () => loadItem<RunRecord[]>(runsKey(executionId), []),
+      { label: 'run-history-read' },
+    );
+    return Array.isArray(stored) ? stored : [];
+  } catch (error) {
+    if (!(error instanceof DamagedFileError)) throw error;
+    log.error(`The run history of ${executionId} is damaged and begins anew:`, error);
+    return [];
   }
-  return stored;
 }
 
 /** The newest runs, all those that wait for a person among them. */
@@ -276,7 +280,7 @@ export async function loadRunRecords(executionId: string): Promise<RunRecord[]> 
   try {
     return await loadRunRecordsForChange(executionId);
   } catch (error) {
-    // A corrupt history file must never break the scheduler or the UI list.
+    // A history out of reach must never break the scheduler or the UI list.
     log.error(`Failed to load run history for ${executionId}:`, error);
     return [];
   }

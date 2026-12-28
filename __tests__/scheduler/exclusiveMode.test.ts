@@ -592,7 +592,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
 
     const paused = await scheduler.fire(normal!, { kind: 'schedule', summary: 'n1' });
     expect(paused.status).toBe('needs_approval');
-    expect(scheduler.isRunning(normal!.id)).toBe(false);
+    expect(scheduler.inspectOperations([]).runningRuns).toBe(0);
 
     // While normal only waits for a person, an Exclusive automation can start immediately.
     runFlowMock.mockResolvedValueOnce(completedResult);
@@ -603,7 +603,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
     // Person answers: conversation transitions to 'running' (tracked only in scheduler.open with asks: false).
     convState = { ...convState, status: 'running', pendingToolCalls: [] };
     touchConversationsInIndex([convId]);
-    await until(() => scheduler.isRunning(normal!.id));
+    await until(() => scheduler.inspectOperations([]).runningRuns === 1);
 
     runFlowMock.mockResolvedValueOnce(completedResult);
     const duringResume = scheduler.fire(exc!, { kind: 'schedule', summary: 'e-while-resumed' });

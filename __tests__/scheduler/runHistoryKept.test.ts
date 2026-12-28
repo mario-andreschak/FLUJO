@@ -137,7 +137,7 @@ describe('the run history of an automation', () => {
     expect(await fs.readdir(files())).toEqual([]);
   });
 
-  it('refuses to overwrite prior runs when the history file cannot be read, while keeping damaged files readable as empty for listings', async () => {
+  it('refuses to overwrite prior runs when the history file cannot be read', async () => {
     await runs(3);
     const planFile = path.join(files(), 'plan.json');
     const busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
@@ -173,7 +173,16 @@ describe('the run history of an automation', () => {
 
     expect((await loadRunRecords('plan')).map((record) => record.runId)).toEqual(['run-0', 'run-1', 'run-2', 'run-3']);
 
-    await fs.writeFile(planFile, '{damaged json');
+  });
+
+  it('begins anew when its file is damaged, and keeps a copy of it', async () => {
+    await runs(3);
+    await fs.writeFile(path.join(files(), 'plan.json'), '{damaged json');
     expect(await loadRunRecords('plan')).toEqual([]);
+    await appendRunRecord('plan', run(3));
+    await updateRunRecord('plan', 'run-3', { outputText: 'changed' });
+    expect(await loadRunRecords('plan')).toEqual([expect.objectContaining({ runId: 'run-3', outputText: 'changed' })]);
+    const copy = (await fs.readdir(files())).find(name => name.includes('.corrupted.'));
+    expect(await fs.readFile(path.join(files(), copy!), 'utf8')).toBe('{damaged json');
   });
 });

@@ -1835,7 +1835,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
       },
     };
     await askingRun;
-    expect(scheduler.isRunning(personaExec.id)).toBe(false);
+    expect(scheduler.inspectOperations([]).runningRuns).toBe(0);
     const secondExclusive = await exclusiveWhileAsking;
     expect(secondExclusive.status).toBe('completed');
     expect(mockRunFlow).toHaveBeenCalledTimes(2);
