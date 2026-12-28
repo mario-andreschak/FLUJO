@@ -13,6 +13,10 @@ jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({ executio
 jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({ cancelPersonaFlowDispatch: jest.fn(), submitPersonaFlowDispatch: jest.fn() }));
 jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMessage: jest.fn(), clearSteeringInbox: jest.fn() }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({ repairDanglingToolCalls: jest.fn(), appendRawForState: jest.fn() }));
+jest.mock('@/backend/execution/flow/conversationFiles', () => {
+  const files = jest.requireActual('@/backend/execution/flow/conversationFiles');
+  return { ...files, withConversationFile: jest.fn(files.withConversationFile) };
+});
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({}));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({
   openConversationIndex: async () => ({ get: () => undefined, helpersOf: () => [], ids: () => [] }),
@@ -25,6 +29,7 @@ import { POST as cancel } from '@/app/v1/chat/conversations/[conversationId]/can
 import { POST as inject } from '@/app/v1/chat/conversations/[conversationId]/inject/route';
 import { DELETE as bulkDelete } from '@/app/v1/chat/conversations/route';
 import { loadItem } from '@/utils/storage/backend';
+import { withConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -43,14 +48,16 @@ beforeEach(() => {
 afterEach(() => ids.forEach(unmarkConversationDeleted));
 
 it('cold cancel and inject change nothing when the chat cannot be read', async () => {
-  (loadItem as jest.Mock).mockRejectedValue(new Error('disk trouble'));
+  const read = jest.mocked(withConversationFile);
   for (const handler of [cancel, inject]) {
+    read.mockClear();
+    read.mockRejectedValueOnce(new Error('cannot be read'));
     const response = await handler(makeLocalRequest({ body: { content: 'steer' } }), {
       params: Promise.resolve({ conversationId: 'cold-pressure' }),
     });
     expect(response.ok).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
   }
-  expect(loadItem).toHaveBeenCalledTimes(2);
   expect(FlowExecutor.conversationStates.size).toBe(0);
   for (const effect of [persistConversationState, executionEventBus.emit, cancelPersonaFlowDispatch,
     submitPersonaFlowDispatch, enqueueSteeringMessage, putConversationsInTrash]) expect(effect).not.toHaveBeenCalled();

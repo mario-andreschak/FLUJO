@@ -121,8 +121,8 @@ describe('a place in the talk', () => {
 
   it('is found among the loaded messages while the server cannot search', async () => {
     const { network } = await openTalk(long);
-    network.refuseNext('findInChat', 404);
-    network.refuseNext('findInChat', 404);
+    network.refuseNext('findInChat', 503);
+    network.refuseNext('findInChat', 503);
     fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
     write('Find in this chat', 'answer 19');
     await wait(300);
@@ -130,6 +130,21 @@ describe('a place in the talk', () => {
     await wait(4000);
     expect(screen.getByText('6 messages')).toBeTruthy();
     expect(screen.queryByText(/Only the messages loaded here/)).toBeNull();
+  });
+
+  it('is asked for less and less often while the server fails, and not any more once it says no', async () => {
+    const { network } = await openTalk(long);
+    await find('');
+    for (const status of [503, 503, 503, 404]) network.refuseNext('findInChat', status);
+    write('Find in this chat', 'answer 19');
+    await wait(300);
+    network.calls.findInChat = 0;
+    const askedAfter = async (time: number) => {
+      await wait(time);
+      return network.count('findInChat');
+    };
+    expect([await askedAfter(3_000), await askedAfter(3_500), await askedAfter(3_000), await askedAfter(13_000)]).toEqual([1, 1, 2, 3]);
+    expect(await askedAfter(300_000)).toBe(3);
   });
 
   it('is where the person goes back to: files are named first, the words return into the box, and all of it can be undone', async () => {
