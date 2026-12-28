@@ -3,6 +3,8 @@ import { getPersona, getPersonaDeletionTombstone } from '@/backend/services/endu
 import { flowService } from '@/backend/services/flow/index';
 import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { mcpService } from '@/backend/services/mcp';
+import { appCalled } from '@/backend/services/mcp/appNames';
+import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
 import { modelService } from '@/backend/services/model';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -11,7 +13,7 @@ import type { Flow } from '@/shared/types/flow';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { isFleetModel } from '@/shared/fleetModels';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
-import { isQuickChatFlowId, quickChatFlowId, withQuickChatModel } from '@/utils/shared/quickChat';
+import { isQuickChatFlowId, QUICK_CHAT_DISCOVERY_TOOLS, quickChatFlowId, withQuickChatModel } from '@/utils/shared/quickChat';
 import { savedLevel } from '../approvalSetting';
 import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withAdditions, withoutAdditions } from './agentCopy';
@@ -37,12 +39,19 @@ async function appsForChat(wanted: Apps, chat: Chat): Promise<{ apps: Apps; tool
   if (wanted.length === 0) return { apps: [], tools: {} };
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) throw new ChatSetupError(configs.error ?? 'Could not load the connected apps. Try again.', 503);
+  const resolvedWanted: Apps = [];
+  for (const entry of wanted) {
+    const server = appCalled(configs, entry.server)?.name ?? entry.server;
+    if (!resolvedWanted.some((other) => other.server === server)) {
+      resolvedWanted.push(server === entry.server ? entry : { ...entry, server });
+    }
+  }
   const connected = new Set(configs.filter(({ disabled }) => !disabled).map(({ name }) => name));
   const inCopy = new Map((chat.flowSnapshot ? appsOfAgent(chat.flowSnapshot) : []).map(({ server, tools }) => [server, tools]));
   const had = new Set([...inCopy.keys(), ...(chat.chosen?.apps ?? []).map(({ server }) => server)]);
-  const lost = wanted.find(({ server }) => !connected.has(server) && !had.has(server));
+  const lost = resolvedWanted.find(({ server }) => !connected.has(server) && !had.has(server));
   if (lost) throw new ChatSetupError(`The app "${lost.server}" is not connected here.`, 404, 'app_missing', { name: lost.server });
-  const apps = wanted.filter(({ server }) => connected.has(server));
+  const apps = resolvedWanted.filter(({ server }) => connected.has(server));
   const tools: Record<string, string[] | undefined> = {};
   await Promise.all(apps.map(async ({ server, tools: picked }) => {
     const isAway = async () => Boolean((await mcpService.getServerStatus(server)).away);
@@ -78,6 +87,7 @@ async function withAi(conversationId: string, chat: Chat, now: ChatSetup, wanted
     return known && [isFleetModel(known), materializeFallbackPolicy(known, models).supportsTools !== false];
   };
   const keepsCopy = copy !== undefined
+    && !wanted.apps.some((app) => !app.tools)
     && isDeepStrictEqual([now.instructions, now.apps], [wanted.instructions, wanted.apps])
     && (isSame || isDeepStrictEqual(canUseApps(now.answerer.id), canUseApps(wanted.answerer.id)));
 
@@ -188,4 +198,50 @@ export async function newestCopy(chat: Chat): Promise<Flow | undefined> {
   if (!saved) return undefined;
   if (chat.flowSnapshot && agentVersionOf(withoutAdditions(chat.flowSnapshot, chat.chosen)) === agentVersionOf(saved)) return chat.flowSnapshot;
   return withAdditions(saved, chat.chosen ?? {}, (await appsForChat(chat.chosen?.apps ?? [], chat)).tools);
+}
+
+export async function refreshChosenAppTools(chat: Chat): Promise<Flow | undefined> {
+  const chosenApps = chat.chosen?.apps;
+  if (!chat.flowSnapshot || !chosenApps?.some((app) => !app.tools)) return undefined;
+  const configs = await mcpService.loadServerConfigs();
+  if (!Array.isArray(configs)) return undefined;
+  const discoveryName = configs.find((config) => !config.disabled && config.transport === 'stdio'
+    && shippedDescriptorForConfig(config)?.packageId === '@mario.andreschak/mcp-flujo')?.name;
+  const freshTools = new Map<string, string[]>();
+  await Promise.all(chosenApps.filter((app) => !app.tools).map(async ({ server }) => {
+    const resolved = appCalled(configs, server)?.name ?? server;
+    const config = configs.find((item) => item.name === resolved && !item.disabled);
+    if (!config || (await mcpService.getServerStatus(resolved)).away) return;
+    const listed = await mcpService.listServerTools(resolved);
+    if (!listed.error) freshTools.set(resolved, listed.tools.map(({ name }) => name));
+  }));
+  if (freshTools.size === 0) return undefined;
+  if (isQuickChatFlowId(chat.flowId)) {
+    let changed = false;
+    const nodes = chat.flowSnapshot.nodes.map((node) => {
+      const bound = node.data.properties?.boundServer;
+      const live = typeof bound === 'string' ? freshTools.get(bound) : undefined;
+      if (!live) return node;
+      const enabledTools = bound === discoveryName
+        ? [...new Set([...live, ...QUICK_CHAT_DISCOVERY_TOOLS])]
+        : live;
+      if (isDeepStrictEqual(node.data.properties?.enabledTools, enabledTools)) return node;
+      changed = true;
+      return { ...node, data: { ...node.data, properties: { ...node.data.properties, enabledTools } } };
+    });
+    return changed ? { ...chat.flowSnapshot, nodes } : undefined;
+  }
+  const base = withoutAdditions(chat.flowSnapshot, chat.chosen);
+  const currentTools: Record<string, string[] | undefined> = Object.fromEntries(
+    appsOfAgent(chat.flowSnapshot).map(({ server, tools }) => [server, tools]),
+  );
+  for (const { server, tools } of chosenApps) {
+    const resolved = appCalled(configs, server)?.name ?? server;
+    currentTools[resolved] = tools ?? freshTools.get(resolved) ?? currentTools[resolved];
+  }
+  const rebuilt = withAdditions(base, {
+    ...chat.chosen,
+    apps: chosenApps.map((app) => ({ ...app, server: appCalled(configs, app.server)?.name ?? app.server })),
+  }, currentTools);
+  return agentVersionOf(rebuilt) !== agentVersionOf(chat.flowSnapshot) ? rebuilt : undefined;
 }

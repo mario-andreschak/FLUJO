@@ -825,6 +825,136 @@ else {
       }
     },
   ],
+  [
+    'app chosen in AI and agent chats: update app to add a tool between turns, rename while open chat tabs still send the old name, narrow tools, and toggle app off and on across restart',
+    async () => {
+      const scriptPath = path.join(rootDir, 'toolbox-r5.mjs');
+      await fs.writeFile(scriptPath, `
+const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+const ver = process.env.TOOLBOX_VERSION || 'v1';
+function handle(msg) {
+  if (msg.id === undefined) return;
+  if (msg.method === 'initialize') {
+    reply(msg.id, { protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'toolbox', version: ver } });
+  } else if (msg.method === 'tools/list') {
+    const tools = [{ name: 'v1_echo', description: 'Echo v1', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } }];
+    if (ver === 'v2') {
+      tools.push({ name: 'v2_search', description: 'Search v2', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } });
+    }
+    reply(msg.id, { tools });
+  } else if (msg.method === 'tools/call') {
+    const { name, arguments: a = {} } = msg.params || {};
+    reply(msg.id, { content: [{ type: 'text', text: name + ':' + (a.text || a.q || 'ok') + ':' + ver }] });
+  } else {
+    reply(msg.id, {});
+  }
+}
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => {
+  buf += chunk;
+  for (let i = buf.indexOf('\\n'); i >= 0; i = buf.indexOf('\\n')) {
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (line) handle(JSON.parse(line));
+  }
+});
+`, 'utf8');
+
+      const appName = 'toolbox-r5';
+      expect(await pageMcp.createServerConfig({
+        name: appName,
+        transport: 'stdio',
+        command: process.execPath,
+        args: [scriptPath],
+        env: { TOOLBOX_VERSION: 'v1' },
+        disabled: false,
+      } as unknown as MCPServerConfig)).toMatchObject({ success: true });
+
+      const store = new AppsStore(pageMcp);
+      await store.loadAll();
+
+      // 1. Start both an AI Quick Chat and an Agent Chat with the whole app chosen, and call v1_echo
+      const aiChat = 'chat-ai-r5';
+      const agentChat = 'chat-agent-r5';
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(aiChat, {
+        clientId: 'a1',
+        text: 'try v1 in ai chat',
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: appName }], level: 'never' },
+      });
+      await flujo.ai.goOn('try v1 in ai chat', [{ name: encodeTool(appName, 'v1_echo'), args: { text: 'one' } }]);
+      await flujo.ai.goOn('v1_echo:one:v1', 'v1 worked in AI chat.');
+
+      await flujo.api().sendMessage(agentChat, {
+        clientId: 'g1',
+        text: 'try v1 in agent chat',
+        when: 'now',
+        setup: { answerer: { kind: 'agent', id: 'agent', name: 'Agent' }, apps: [{ server: appName }], level: 'never' },
+      });
+      await flujo.ai.goOn('try v1 in agent chat', [{ name: encodeTool(appName, 'v1_echo'), args: { text: 'two' } }]);
+      await flujo.ai.goOn('v1_echo:two:v1', 'v1 worked in agent chat.');
+      await flujo.rest();
+
+      // 2. Update the app on the Apps page so it now exposes v2_search too
+      expect((await store.saveTogether(appName, { env: { TOOLBOX_VERSION: 'v2' } } as Partial<MCPServerConfig>)).problem).toBeUndefined();
+      const listedV2 = await pageMcp.listServerTools(appName);
+      expect(listedV2.tools.map(t => t.name)).toEqual(['v1_echo', 'v2_search']);
+
+      // 3. Send a normal follow-up message in BOTH chats without touching the app picker — both must offer & run v2_search!
+      await flujo.api().sendMessage(aiChat, { clientId: 'a2', text: 'now search in ai chat', when: 'now' });
+      await flujo.ai.goOn('now search in ai chat', [{ name: encodeTool(appName, 'v2_search'), args: { q: 'notes' } }]);
+      await flujo.ai.goOn('v2_search:notes:v2', 'v2 search worked in AI chat.');
+
+      await flujo.api().sendMessage(agentChat, { clientId: 'g2', text: 'now search in agent chat', when: 'now' });
+      await flujo.ai.goOn('now search in agent chat', [{ name: encodeTool(appName, 'v2_search'), args: { q: 'plans' } }]);
+      await flujo.ai.goOn('v2_search:plans:v2', 'v2 search worked in agent chat.');
+      await flujo.rest();
+
+      // 4. Rename the app while open chat tabs still hold `appName` in their picker state
+      const renamed = 'toolbox-pro-r5';
+      expect((await store.saveTogether(appName, { name: renamed })).problem).toBeUndefined();
+
+      const narrowed = await flujo.api().changeSetup(aiChat, { apps: [{ server: appName, tools: ['v2_search'] }] });
+      expect(narrowed.setup.apps).toEqual([{ server: renamed, tools: ['v2_search'] }]);
+
+      await flujo.api().sendMessage(aiChat, { clientId: 'a3', text: 'check narrowed tools', when: 'now' });
+      await flujo.ai.goOn('check narrowed tools', [{ name: encodeTool(renamed, 'v1_echo'), args: { text: 'blocked' } }]);
+      await waitUntil(() => flujo.ai.told.at(-1)?.includes('not found') || flujo.ai.told.at(-1)?.includes('not available') || flujo.ai.told.at(-1)?.includes('Unknown tool'), {
+        waitingFor: 'disabled tool v1_echo to be refused',
+      });
+      expect(flujo.ai.told.at(-1)).not.toContain('v1_echo:blocked');
+      await flujo.ai.goOn('check narrowed tools', [{ name: encodeTool(renamed, 'v2_search'), args: { q: 'only-v2' } }]);
+      await flujo.ai.goOn('v2_search:only-v2:v2', 'Only v2_search was allowed.');
+
+      const staleNewChat = 'chat-stale-r5';
+      await flujo.api().sendMessage(staleNewChat, {
+        clientId: 's1',
+        text: 'new chat with former app name',
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: appName }], level: 'never' },
+      });
+      await flujo.ai.goOn('new chat with former app name', [{ name: encodeTool(renamed, 'v2_search'), args: { q: 'found' } }]);
+      await flujo.ai.goOn('v2_search:found:v2', 'Former app name resolved in new chat setup.');
+      await flujo.rest();
+
+      // 5. Turn the whole app off, survive restart disabled, turn it back on, and use it again
+      expect((await store.saveTogether(renamed, { disabled: true })).problem).toBeUndefined();
+      await restartFlujo();
+      const storeAfter = new AppsStore(pageMcp);
+      await storeAfter.loadAll();
+      expect(storeAfter.getView().items.find(a => a.name === renamed)?.disabled).toBe(true);
+
+      expect((await storeAfter.saveTogether(renamed, { disabled: false })).problem).toBeUndefined();
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(aiChat, { clientId: 'a4', text: 'after re-enable', when: 'now' });
+      await flujo.ai.goOn('after re-enable', [{ name: encodeTool(renamed, 'v2_search'), args: { q: 'back' } }]);
+      await flujo.ai.goOn('v2_search:back:v2', 'Back online after restart.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+    },
+  ],
 ];
 
 describe('everyday apps and packages', () => {
