@@ -2606,6 +2606,7 @@ button {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  text-align: center;
   background:
     radial-gradient(700px 520px at 50% 44%, rgba(19, 70, 93, .56), rgba(4, 8, 15, .96) 73%),
     #04070d;
@@ -2619,8 +2620,9 @@ button {
 }
 
 .poster > img {
-  width: 185px;
-  height: 185px;
+  flex: none;
+  width: clamp(48px, 24vh, 185px);
+  height: clamp(48px, 24vh, 185px);
   object-fit: cover;
   filter: drop-shadow(0 25px 45px rgba(0, 0, 0, .55)) drop-shadow(0 0 30px rgba(75, 217, 234, .33));
 }
@@ -2648,6 +2650,7 @@ button {
 
 .big-play {
   display: grid;
+  flex: none;
   place-items: center;
   width: 94px;
   height: 94px;
@@ -2803,9 +2806,9 @@ button {
 
 .voice-picker {
   position: relative;
-  width: 102px;
+  width: 146px;
   height: 40px;
-  flex: 0 0 102px;
+  flex: 0 0 146px;
   overflow: hidden;
   border: 1px solid rgba(108, 154, 211, .2);
   border-radius: 10px;
@@ -2847,6 +2850,7 @@ button {
   background: transparent;
   font-size: 11px;
   font-weight: 800;
+  text-overflow: ellipsis;
   appearance: none;
   cursor: pointer;
 }
@@ -2986,9 +2990,9 @@ button {
   }
 
   .voice-picker {
-    width: 72px;
+    width: 104px;
     height: 34px;
-    flex-basis: 72px;
+    flex-basis: 104px;
   }
 
   .voice-picker > span {
@@ -3011,6 +3015,58 @@ button {
 
   .poster {
     bottom: 58px;
+  }
+}
+
+@media (max-width: 480px) {
+  .controls {
+    justify-content: space-between;
+  }
+
+  .timecode,
+  .poster-hint {
+    display: none;
+  }
+
+  .poster h1 {
+    font-size: clamp(24px, 10vw, 48px);
+    white-space: nowrap;
+  }
+
+  .poster p {
+    padding: 0 20px;
+  }
+
+  .timeline {
+    position: absolute;
+    inset: -17px 12px auto;
+    height: 34px;
+  }
+}
+
+@media (max-height: 380px) {
+  .poster > img,
+  .poster > p,
+  .poster-kicker,
+  .poster-hint {
+    display: none;
+  }
+
+  .poster h1 {
+    margin: 0 0 12px;
+    font-size: clamp(24px, 9vw, 44px);
+    white-space: nowrap;
+  }
+
+  .big-play {
+    width: 52px;
+    height: 52px;
+  }
+
+  .big-play svg {
+    width: 24px;
+    height: 24px;
+    margin-left: 4px;
   }
 }
 
