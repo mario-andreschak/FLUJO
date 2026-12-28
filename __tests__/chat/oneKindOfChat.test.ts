@@ -519,17 +519,17 @@ describe('apps', () => {
 
   const toolsIn = (chat: string) => {
     const app = getConversationStates().get(chat)?.flowSnapshot?.nodes.find(({ data }) => data.properties?.boundServer === 'mail');
-    return app?.data.properties?.enabledTools;
+    return app && (app.data.properties?.enabledTools ?? 'all');
   };
 
   it.each([['an AI', 'ai-with-apps', ai('one')], ['an agent', 'agent-with-apps', agent('first')]])(
     'never keep %s from being changed, also when they do not answer or are gone', async (_who, chat, answerer) => {
       await chats.newChat(chat);
       await chats.setup(chat, { answerer, apps: [{ server: 'mail' }] });
-      expect(toolsIn(chat)).toEqual(['read', 'send']);
+      expect(toolsIn(chat)).toBe('all');
       answers = undefined;
       expect((await chats.setup(chat, { instructions: 'Be brief.' })).apps).toEqual([{ server: 'mail' }]);
-      expect(toolsIn(chat)).toEqual(['read', 'send']);
+      expect(toolsIn(chat)).toBe('all');
       expect((await chats.changeSetup(chat, { apps: [{ server: 'mail' }, { server: 'calendar' }] })).status).toBe(503);
 
       connected = [];
@@ -558,15 +558,34 @@ describe('apps', () => {
     answers = undefined;
     await chats.setup('whole-app', { apps: [{ server: 'mail' }] });
     expect(allowed()).toEqual([['read'], 'all']);
-    await chats.setup('whole-app', { instructions: 'Be kind.' });
-    expect(allowed()).toEqual([['read'], 'all']);
-
     answers = ['read', 'send'];
     await chats.setup('whole-app', { instructions: 'Be quick.' });
+    expect(allowed()).toEqual([['read'], 'all']);
+    await chats.setup('whole-app', { apps: [{ server: 'mail', tools: ['read', 'send'] }] });
     expect(allowed()).toEqual([['read'], ['send']]);
-    answers = undefined;
-    await chats.setup('whole-app', { instructions: 'Be calm.' });
-    expect(allowed()).toEqual([['read'], ['send']]);
+  });
+
+  it('are never asked again for a chat that has them, whatever is changed in it', async () => {
+    await chats.newChat('asks-once');
+    await chats.setup('asks-once', { answerer: ai('one'), apps: [{ server: 'mail' }] });
+    jest.mocked(mcpService.listServerTools).mockClear();
+    await chats.setup('asks-once', { instructions: 'Be brief.' });
+    await chats.setup('asks-once', { answerer: agent('first') });
+    expect(toolsIn('asks-once')).toBe('all');
+    expect(mcpService.listServerTools).not.toHaveBeenCalled();
+  });
+
+  it('give all of FLUJO to a chat that has the whole app FLUJO, and only the search for apps to every other one', async () => {
+    connected.push({
+      ...mail, name: 'FLUJO', command: 'node', args: ['./dist/index.js'], source: { type: 'marketplace', id: '@mario.andreschak/mcp-flujo' },
+    });
+    const ofFlujo = (chat: string) => getConversationStates().get(chat)!.flowSnapshot!.nodes
+      .filter(({ data }) => data.properties?.boundServer === 'FLUJO').map(({ data }) => data.properties?.enabledTools ?? 'all');
+    await chats.newChat('all-of-flujo');
+    await chats.setup('all-of-flujo', { answerer: ai('one'), apps: [{ server: 'FLUJO' }] });
+    expect(ofFlujo('all-of-flujo')).toEqual(['all']);
+    await chats.setup('all-of-flujo', { apps: [] });
+    expect(ofFlujo('all-of-flujo')).toEqual([QUICK_CHAT_DISCOVERY_TOOLS]);
   });
 
   it('are found by an agent as by the chat or the AI it was made of, with a checklist and its instructions', async () => {
@@ -622,7 +641,7 @@ describe('apps', () => {
 
     await chats.setup('to-save', { apps: [{ server: 'mail' }] });
     const withApp = await flowService.getFlow(await save('to-save'));
-    expect(appsOfAgent(withoutAdditions(withApp!))).toEqual([{ server: 'mail', tools: ['read', 'send'] }]);
+    expect(appsOfAgent(withoutAdditions(withApp!))).toEqual([{ server: 'mail' }]);
 
     await chats.connectAi('warm', { provider: 'gemini', adapter: 'gemini', name: 'gemini-3-flash-preview' });
     await chats.newChat('with-options');

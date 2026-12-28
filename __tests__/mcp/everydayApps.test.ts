@@ -163,8 +163,6 @@ async function waitForBundleReady(store: AppsStore, name: string): Promise<void>
   }, { waitingFor: `bundle app "${name}" to finish installing` });
 }
 
-export { execFileSync, pathToFileURL, rootDir };
-
 beforeAll(async () => {
   savedHome = process.env.HOME;
   beforeDom = {

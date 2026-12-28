@@ -21,7 +21,7 @@ import { releaseWaitingSubflows } from '../subflowHumanWait';
 import type { SharedState } from '../types';
 import { rememberChangeOf } from './lastChoices';
 import { orNone } from './options';
-import { newestCopy, prepareSetup, refreshChosenAppTools, type PrepareOptions } from './prepareSetup';
+import { newestCopy, prepareSetup, type PrepareOptions } from './prepareSetup';
 import { changeSetupOfRoom } from './setupOfRoom';
 import { asNextAnswerFinds, followsSavedAgent, hasNobody, memoryAgentOf, savedAgentInstead, setupFieldsOf, setupOfChat, writeSetupFields } from './setupOfChat';
 import { tellSetup } from './tellSetup';
@@ -196,13 +196,6 @@ export async function takeNextSetup(
     chat.nextSetup = chosen;
   }
   await takeNewestCopy(conversationId, chat);
-  if (!memory) {
-    const refreshed = await refreshChosenAppTools(chat).catch(() => undefined);
-    if (refreshed) {
-      forgetPromptsOfAgent(chat);
-      chat.flowSnapshot = refreshed;
-    }
-  }
 }
 
 /** Gives a chat that works with the newest version of its agent a copy of that, which stays while this answer is given. */

@@ -4,6 +4,7 @@ import { readAppStatuses } from './appStatuses';
 import { rememberToolCount } from './toolCounts';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import * as serviceSkills from './serviceSkills';
+import * as serviceViews from './serviceViews';
 import { mcpProtocolError } from './protocolErrors';
 import { isUnparsableStdioLine, logTransportError, transportForHostInspection } from './transportInspection';
 import { clearLegacyInferredOAuthScopesForHeaderAuth, hasConfiguredAuthorizationHeader } from './headerAuthScopes';
@@ -1787,68 +1788,11 @@ export class MCPService {
     }
   }
 
-  /**
-   * Call a tool on behalf of an MCP App frame.
-   *
-   * The app supplies only a tool name and arguments; `serverName` comes from
-   * the host frame that instantiated it. The low-level call verifies
-   * `_meta.ui.visibility` against definitions listed from that exact client
-   * immediately before dispatch. A failed authorization listing is safe to
-   * reconnect and retry once because the tool has not executed yet.
-   */
-  async callToolFromApp(
-    serverName: string,
-    toolName: string,
-    args: ToolArgs,
-    timeout?: number,
-    signal?: AbortSignal,
-    ownerScope?: string,
+  callToolFromApp(
+    serverName: string, toolName: string, args: ToolArgs, timeout?: number, signal?: AbortSignal, ownerScope?: string,
     onProgress?: (progress: ToolCallProgress) => void,
   ): Promise<MCPServiceResponse> {
-    serverName = await this.currentName(serverName);
-    const appAccess = await this.checkMcpAppAccess(serverName);
-    if (appAccess) return appAccess;
-
-    let result = await this.callTool(
-      serverName,
-      toolName,
-      args,
-      timeout,
-      onProgress,
-      undefined,
-      signal,
-      "app",
-      ownerScope,
-    );
-
-    if (result.errorType !== "tool-authorization-list") {
-      return result;
-    }
-
-    log.warn(
-      `callToolFromApp: visibility lookup failed for ${serverName}/${toolName}; reconnecting and retrying once before dispatch`,
-    );
-    const reconnect = await this.forceReconnect(serverName);
-    if (!reconnect.success) {
-      return {
-        success: false,
-        ...refusalOf(reconnect, result.error),
-        statusCode: result.statusCode,
-      };
-    }
-
-    result = await this.callTool(
-      serverName,
-      toolName,
-      args,
-      timeout,
-      onProgress,
-      undefined,
-      signal,
-      "app",
-      ownerScope,
-    );
-    return result;
+    return serviceViews.callToolFromApp(this, { serverName, toolName, args, timeout, signal, ownerScope, onProgress });
   }
 
   /**
@@ -1864,30 +1808,8 @@ export class MCPService {
     return !!config && mcpAppsEnabled(config);
   }
 
-  private async checkMcpAppAccess(
-    serverName: string,
-  ): Promise<MCPServiceResponse | null> {
-    if (await this.isMcpAppAccessEnabled(serverName)) return null;
-
-    const error = `MCP Apps are not enabled for server '${serverName}'. Enable them on the MCP page before opening or using this app.`;
-    log.warn(`MCP App access denied: ${error}`);
-    return { success: false, error, statusCode: 403 };
-  }
-
-  /**
-   * Read a resource on behalf of an MCP App View. Unlike host/control-plane
-   * resource reads, this re-checks the server's current opt-in on every request
-   * so disabling MCP Apps revokes already-persisted or already-open Views.
-   */
-  async readResourceFromApp(
-    serverName: string,
-    uri: string,
-  ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    serverName = await this.currentName(serverName);
-    const appAccess = await this.checkMcpAppAccess(serverName);
-    if (appAccess)
-      return appAccess as MCPServiceResponse<MCPReadResourceResult>;
-    return this.readResource(serverName, uri, 'app');
+  readResourceFromApp(serverName: string, uri: string): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+    return serviceViews.readResourceFromApp(this, serverName, uri);
   }
 
   /**
