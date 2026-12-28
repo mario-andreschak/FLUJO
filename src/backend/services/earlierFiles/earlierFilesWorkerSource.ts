@@ -240,7 +240,7 @@ const emptyPages = () => sql('PRAGMA freelist_count').get().freelist_count;
 const freeNow = () => freeOnDisk() + emptyPages() * sql('PRAGMA page_size').get().page_size;
 
 function forget({ id, hash, size, spare }) {
-  if (!hash) fs.rmSync(placeOf(id), { force: true });
+  if (!hash) removeFile(placeOf(id));
   sql('UPDATE state SET content=NULL WHERE content=?').run(id);
   sql('DELETE FROM content WHERE id=?').run(id);
   total -= size;
@@ -391,7 +391,7 @@ async function copyBeside(file, state, how) {
       setContent(state, content);
       if (before) forget(before);
     });
-  } finally { fs.rmSync(part, { force: true }); }
+  } finally { removeFile(part); }
 }
 
 function canLink(file, place) {
@@ -1141,31 +1141,77 @@ async function patiently(work) {
   }
 }
 
+function makeWritable(file) {
+  const stat = safely(() => fs.lstatSync(file));
+  if (!stat || stat.isSymbolicLink() || (stat.mode & 0o200) === 0o200) return undefined;
+  const before = stat.mode & 0o7777;
+  safely(() => fs.chmodSync(file, before | 0o200));
+  return before;
+}
+
+function removeFile(file) {
+  if (process.platform === 'win32') makeWritable(file);
+  fs.rmSync(file, { force: true });
+}
+
+async function withWritableAbove(file, ownFolders, work) {
+  if (!ownFolders || ownFolders.size === 0) return work();
+  const dirs = [], changed = [];
+  for (let dir = path.dirname(file), above = ''; dir !== above; above = dir, dir = path.dirname(dir)) {
+    if (ownFolders.has(dir)) dirs.push(dir);
+  }
+  if (dirs.length === 0) return work();
+  try {
+    for (let i = dirs.length - 1; i >= 0; i--) {
+      const dir = dirs[i], stat = safely(() => fs.lstatSync(dir));
+      if (!stat || stat.isSymbolicLink() || !stat.isDirectory() || (stat.mode & 0o700) === 0o700) continue;
+      const before = stat.mode & 0o7777;
+      safely(() => { fs.chmodSync(dir, before | 0o700); changed.push([dir, before]); });
+    }
+    return await work();
+  } finally {
+    for (let i = changed.length - 1; i >= 0; i--) safely(() => fs.chmodSync(changed[i][0], changed[i][1]));
+  }
+}
+
 const HALF_DONE = /^\.[0-9a-f-]{36}\.flujo$/;
 function dropHalfDone(dir) {
-  for (const name of safely(() => fs.readdirSync(dir)) ?? []) if (HALF_DONE.test(name)) safely(() => fs.rmSync(path.join(dir, name)));
+  for (const name of safely(() => fs.readdirSync(dir)) ?? []) if (HALF_DONE.test(name)) safely(() => removeFile(path.join(dir, name)));
 }
 
 /** Puts a state somewhere, in one step. elsewhere: a file that still holds it. False when it is not kept any more. */
-async function put(file, state, elsewhere) {
-  if (state.kind === 'folder') { fs.mkdirSync(file, { recursive: true }); return true; }
+async function put(file, state, elsewhere, ownFolders) {
+  if (state.kind === 'folder') {
+    return withWritableAbove(file, ownFolders, () => {
+      fs.mkdirSync(file, { recursive: true });
+      if (state.mode) safely(() => fs.chmodSync(file, state.mode & 0o7777));
+      return true;
+    });
+  }
   const isInStore = isKept(state), content = contentRow(state.content);
   if (!isInStore && !elsewhere) return false;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const beside = path.join(path.dirname(file), '.' + randomUUID() + '.flujo');
-  try {
-    if (state.kind === 'link') {
-      const leadsTo = safely(() => fs.statSync(path.resolve(path.dirname(file), state.target)));
-      fs.symlinkSync(state.target, beside, leadsTo?.isDirectory() ? 'junction' : 'file');
-    } else {
-      if (isInStore && content.hash) fs.writeFileSync(beside, sql('SELECT data FROM content WHERE id=?').get(content.id).data);
-      else await copyOrLink(isInStore ? content : undefined, isInStore ? placeOf(content.id) : elsewhere, beside);
-      fs.chmodSync(beside, state.mode & 0o7777);
-      fs.utimesSync(beside, state.changed / 1000, state.changed / 1000);
-    }
-    await patiently(() => fs.renameSync(beside, file));
-    return true;
-  } finally { fs.rmSync(beside, { force: true }); }
+  return withWritableAbove(file, ownFolders, async () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const beside = path.join(path.dirname(file), '.' + randomUUID() + '.flujo');
+    try {
+      if (state.kind === 'link') {
+        const leadsTo = safely(() => fs.statSync(path.resolve(path.dirname(file), state.target)));
+        fs.symlinkSync(state.target, beside, leadsTo?.isDirectory() ? 'junction' : 'file');
+      } else {
+        if (isInStore && content.hash) fs.writeFileSync(beside, sql('SELECT data FROM content WHERE id=?').get(content.id).data);
+        else await copyOrLink(isInStore ? content : undefined, isInStore ? placeOf(content.id) : elsewhere, beside);
+        if (process.platform === 'win32') makeWritable(beside);
+        fs.utimesSync(beside, state.changed / 1000, state.changed / 1000);
+        fs.chmodSync(beside, state.mode & 0o7777);
+      }
+      const before = process.platform === 'win32' ? makeWritable(file) : undefined;
+      try { await patiently(() => fs.renameSync(beside, file)); } catch (error) {
+        if (before !== undefined) safely(() => fs.chmodSync(file, before));
+        throw error;
+      }
+      return true;
+    } finally { removeFile(beside); }
+  });
 }
 
 /** On a full disk a second name for what is kept does as well: whatever changes the file next makes it a copy first. */
@@ -1200,8 +1246,13 @@ const orderOf = ({ was, left }) => !was ? left?.kind === 'folder' ? 2 : 1 : 0;
 async function bringBack(question) {
   const { selection, paths, call } = question;
   await catchUp(selection);
-  const isWanted = file => paths.includes(file) || paths.some(folder => file.startsWith(startOf(folder)));
-  const wanted = withMoves(await filesOf(selection)).filter(entry => paths ? isWanted(entry.file) : !entry.isUnsure && !entry.from?.isUnsure)
+  const isWanted = ({ file, was, left }) => paths.includes(file) || paths.some(folder => file.startsWith(startOf(folder)))
+    || (!was && left?.kind === 'folder' && paths.some(one => one.startsWith(startOf(file))));
+  const all = withMoves(await filesOf(selection));
+  const ownFolders = new Set(all.flatMap(entry => entry.from ? [entry, entry.from] : [entry])
+    .filter(({ was, left }) => { const folder = left ?? was; return folder?.kind === 'folder' && (folder.mode & 0o700) !== 0o700; })
+    .map(({ file }) => file));
+  const wanted = all.filter(entry => paths ? isWanted(entry) : !entry.isUnsure && !entry.from?.isUnsure)
     .flatMap(entry => entry.from ? [entry, entry.from] : [entry]);
   wanted.sort((left, right) => orderOf(left) - orderOf(right) || (orderOf(left) === 2 ? right.file.length - left.file.length : left.file.length - right.file.length));
   const id = question.again ??= beginCall({ ...call, isBack: true });
@@ -1211,7 +1262,7 @@ async function bringBack(question) {
     const { file, chain, from, was, left } = entry;
     if (from && from.outcome !== 'back' && from.outcome !== 'beside') entry.outcome = from.outcome;
     else if (!was && lost.has(left.inode)) entry.outcome = 'notKept';
-    else Object.assign(entry, await bringFileBack(id, entry).catch(error => {
+    else Object.assign(entry, await bringFileBack(id, entry, ownFolders).catch(error => {
       if (error.errcode !== undefined) throw error;
       if (!HELD.has(error.code) && error.code !== 'ENOSPC') trouble(error);
       return { outcome: error.code === 'ENOSPC' ? 'noRoom' : 'held' };
@@ -1234,35 +1285,52 @@ async function keepBefore(call, file) {
   if (cannot) throw cannot.error;
 }
 
-async function bringFileBack(call, entry) {
+async function bringFileBack(call, entry, ownFolders) {
   const { file, to } = entry, { was, now, other } = asItStands(entry);
   if (holdsStill(was, file, now)) return { outcome: 'back' };
   if (other && was && !other.isHere) {
     await keepBefore(call, file);
-    await put(file, other);
+    await put(file, other, undefined, ownFolders);
   }
   if (other && (!was || was.kind === 'folder' || isAsKept(was, other))) return { outcome: 'stays' };
   if (!was) {
     await keepBefore(call, file);
-    if (now.kind !== 'folder') await patiently(() => fs.rmSync(file, { force: true }));
-    else try { fs.rmdirSync(file); } catch (error) { if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error; }
+    await withWritableAbove(file, ownFolders, async () => {
+      if (now.kind !== 'folder') {
+        const before = process.platform === 'win32' ? makeWritable(file) : undefined;
+        try { await patiently(() => fs.rmSync(file, { force: true })); } catch (error) {
+          if (before !== undefined) safely(() => fs.chmodSync(file, before));
+          throw error;
+        }
+      } else {
+        const before = process.platform === 'win32' ? makeWritable(file) : undefined;
+        try { fs.rmdirSync(file); } catch (error) {
+          if (before !== undefined) safely(() => fs.chmodSync(file, before));
+          if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error;
+        }
+      }
+    });
     return { outcome: 'back' };
   }
   const place = other ? nameBeside(file, was) : file;
   const elsewhere = to && holdsStill(was, to.file, safely(() => standsAt(to.file))) ? to.file : undefined;
   await keepBefore(call, place);
-  if (!(elsewhere && await moveBack(call, elsewhere, place)) && !await put(place, was, elsewhere)) return { outcome: 'notKept' };
+  if (!(elsewhere && await moveBack(call, elsewhere, place, ownFolders)) && !await put(place, was, elsewhere, ownFolders)) return { outcome: 'notKept' };
   return other ? { outcome: 'beside', beside: place } : { outcome: 'back' };
 }
 
 /** A file that was only moved gets its earlier name again. False when that lies on another disk. */
-async function moveBack(call, from, file) {
+async function moveBack(call, from, file, ownFolders) {
   await keepAll(asBefore(call, [{ file: from, how: 'moved' }]));
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  try { await patiently(() => fs.renameSync(from, file)); return true; } catch (error) {
-    if (error.code !== 'EXDEV') throw error;
-    return false;
-  }
+  return withWritableAbove(from, ownFolders, () => withWritableAbove(file, ownFolders, async () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const before = process.platform === 'win32' ? makeWritable(file) : undefined;
+    try { await patiently(() => fs.renameSync(from, file)); return true; } catch (error) {
+      if (before !== undefined) safely(() => fs.chmodSync(file, before));
+      if (error.code !== 'EXDEV') throw error;
+      return false;
+    }
+  }));
 }
 
 // ---------------------------------------------------------------- what cannot come back

@@ -280,6 +280,179 @@ const ROWS: readonly Row[] = [
       expect(await fs.readFile(path.join(mergeDir, 'conflict.txt'), 'utf8')).toBe(conflictedBytes);
     },
   ],
+  [
+    'tricky files: empty, CRLF+BOM, UTF-16LE, PNG, PDF, executable, read-only file and read-only folder, symlink, .gitignore, hidden, umlauts/emoji/spaces/long path, and capital-letter rename across restart',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('tricky-files');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+
+      const emptyFile = path.join(dir, 'empty.txt');
+      const bomCrlfFile = path.join(dir, 'bom-crlf.txt');
+      const bomCrlfBytes = Buffer.from('\uFEFFZeile 1\r\nZeile 2\r\n', 'utf8');
+      const utf16File = path.join(dir, 'utf16le.txt');
+      const utf16Bytes = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Grüße aus Köln!\r\n', 'utf16le')]);
+      const pngFile = path.join(dir, 'bild.png');
+      const pngBytes = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+        'base64',
+      );
+      const pdfFile = path.join(dir, 'vertrag.pdf');
+      const pdfBytes = Buffer.concat([Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n'), Buffer.from([0x00, 0xff, 0x80, 0xfe]), Buffer.from('\n%%EOF\n')]);
+      const progFile = path.join(dir, 'run.sh');
+      const progBytes = Buffer.from('#!/bin/sh\necho v1\n', 'utf8');
+      const roFile = path.join(dir, 'locked.cfg');
+      const roBytes = Buffer.from('readonly=1\n', 'utf8');
+      const heldDir = path.join(dir, 'held-dir');
+      const heldFile = path.join(heldDir, 'open.txt');
+      const heldBytes = Buffer.from('before-hold\n', 'utf8');
+      const gitignoreFile = path.join(dir, '.gitignore');
+      const ignoredFile = path.join(dir, 'build.log');
+      const hiddenFile = path.join(dir, '.env.local');
+      const linkTarget1 = path.join(dir, 'target-v1.txt');
+      const linkFile = path.join(dir, 'latest-link');
+      const specialDir = path.join(dir, 'Übersicht 2026 🚀', 'a'.repeat(55), 'b'.repeat(55));
+      const specialFile = path.join(specialDir, 'größe & maße ✨.txt');
+      const specialBytes = Buffer.from('Original mit Ümläuten & Emoji 🎉\n', 'utf8');
+      const lowerCaseFile = path.join(dir, 'notiz.txt');
+      const upperCaseFile = path.join(dir, 'Notiz.txt');
+
+      await fs.writeFile(emptyFile, '');
+      await fs.writeFile(bomCrlfFile, bomCrlfBytes);
+      await fs.writeFile(utf16File, utf16Bytes);
+      await fs.writeFile(pngFile, pngBytes);
+      await fs.writeFile(pdfFile, pdfBytes);
+      await fs.writeFile(progFile, progBytes);
+      await fs.chmod(progFile, 0o755);
+      await fs.writeFile(roFile, roBytes);
+      await fs.chmod(roFile, 0o444);
+      await fs.mkdir(heldDir, { recursive: true });
+      await fs.writeFile(heldFile, heldBytes);
+      await fs.writeFile(gitignoreFile, '*.log\n', 'utf8');
+      await fs.writeFile(ignoredFile, 'kept despite gitignore\n', 'utf8');
+      await fs.writeFile(hiddenFile, 'SECRET=one\n', 'utf8');
+      await fs.writeFile(linkTarget1, 'v1\n', 'utf8');
+      await fs.symlink('target-v1.txt', linkFile);
+      await fs.mkdir(specialDir, { recursive: true });
+      await fs.writeFile(specialFile, specialBytes);
+      await fs.writeFile(lowerCaseFile, 'klein geschrieben\n', 'utf8');
+
+      const chatId = nextId('tricky-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'tr1',
+        text: 'transform all tricky files',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await flujo.ai.goOn('transform all tricky files', [
+        { name: encodeTool('filesystem', 'read_file'), args: { path: 'bild.png' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'empty.txt', content: 'not empty now\n' } },
+        { name: encodeTool('filesystem', 'edit_file'), args: { path: 'bom-crlf.txt', edits: [{ oldText: 'Zeile 2', newText: 'Zeile Zwei' }] } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'utf16le.txt', content: 'overwritten ascii\n' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'bild.png', content: 'corrupted-not-png' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'build.log', content: 'changed ignored log\n' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: '.env.local', content: 'SECRET=two\n' } },
+        {
+          name: encodeTool('filesystem', 'write_file'),
+          args: { path: path.relative(dir, specialFile), content: 'Verändert!\n' },
+        },
+        {
+          name: encodeTool('filesystem', 'write_file'),
+          args: { path: 'held-dir/open.txt', content: 'changed-while-free\n' },
+        },
+        {
+          name: encodeTool('bash', 'run'),
+          args: {
+            shell: 'bash',
+            command: [
+              'rm -f vertrag.pdf',
+              'printf "#!/bin/sh\\necho v2\\n" > run.sh && chmod 644 run.sh',
+              'chmod 644 locked.cfg && printf "readonly=2\\n" > locked.cfg && chmod 444 locked.cfg',
+              'mkdir -p ro-out && printf "generated\\n" > ro-out/gen.txt && chmod 444 ro-out/gen.txt && chmod 555 ro-out',
+              'ln -sfn target-v2.txt latest-link',
+              'mv notiz.txt Notiz.txt',
+            ].join(' && '),
+          },
+        },
+      ]);
+      await flujo.ai.goOn('transform all tricky files', 'Transformed everything.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const changed = await chatService.getChangedFiles(chatId);
+      const pngEntry = changed.files.find(f => f.path === pngFile);
+      expect(pngEntry?.added).toBeUndefined();
+      expect((await chatService.getStepsOfFile(chatId, pngFile))[0]?.noLines).toBe('binary');
+      expect((await chatService.getStepsOfFile(chatId, pdfFile))[0]?.noLines).toBe('binary');
+      expect(
+        (await chatService.getStepsOfFile(chatId, utf16File))[0]?.lines.some(l => l.text.includes('Grüße aus Köln!')),
+      ).toBe(true);
+      expect(changed.files.some(f => f.path === ignoredFile)).toBe(true);
+      expect(changed.files.some(f => f.path === hiddenFile)).toBe(true);
+      expect(changed.files.some(f => f.path === specialFile)).toBe(true);
+
+      const roOutDir = path.join(dir, 'ro-out');
+      const roOutFile = path.join(roOutDir, 'gen.txt');
+      expect((await fs.stat(roOutDir)).mode & 0o777).toBe(0o555);
+      expect((await fs.stat(roOutFile)).mode & 0o777).toBe(0o444);
+
+      await restartFlujo();
+
+      if (process.platform !== 'win32') await fs.chmod(heldDir, 0o555);
+      try {
+        const allPaths = (await chatService.getChangedFiles(chatId)).files.map(f => f.path);
+        const undo = await chatService.bringFilesBack(chatId, allPaths);
+        const byPath = Object.fromEntries(undo.files.map(f => [f.path, f.outcome]));
+        if (process.platform !== 'win32') {
+          expect(byPath[heldFile]).toBe('held');
+          await fs.chmod(heldDir, 0o755);
+          const retryHeld = await chatService.bringFilesBack(chatId, [heldFile]);
+          expect(retryHeld.files.map(f => f.outcome)).toEqual(['back']);
+        }
+        for (const [p, outcome] of Object.entries(byPath)) {
+          if (p !== heldFile) expect(outcome).toBe('back');
+        }
+
+        expect((await fs.readFile(emptyFile)).length).toBe(0);
+        expect(Buffer.compare(await fs.readFile(bomCrlfFile), bomCrlfBytes)).toBe(0);
+        expect(Buffer.compare(await fs.readFile(utf16File), utf16Bytes)).toBe(0);
+        expect(Buffer.compare(await fs.readFile(pngFile), pngBytes)).toBe(0);
+        expect(Buffer.compare(await fs.readFile(pdfFile), pdfBytes)).toBe(0);
+        expect(Buffer.compare(await fs.readFile(progFile), progBytes)).toBe(0);
+        expect((await fs.stat(progFile)).mode & 0o111).not.toBe(0);
+        expect(Buffer.compare(await fs.readFile(roFile), roBytes)).toBe(0);
+        expect((await fs.stat(roFile)).mode & 0o777).toBe(0o444);
+        expect(Buffer.compare(await fs.readFile(heldFile), heldBytes)).toBe(0);
+        await expect(fs.stat(roOutFile)).rejects.toThrow();
+        await expect(fs.stat(roOutDir)).rejects.toThrow();
+        expect(await fs.readFile(ignoredFile, 'utf8')).toBe('kept despite gitignore\n');
+        expect(await fs.readFile(hiddenFile, 'utf8')).toBe('SECRET=one\n');
+        expect(await fs.readlink(linkFile)).toBe('target-v1.txt');
+        expect(Buffer.compare(await fs.readFile(specialFile), specialBytes)).toBe(0);
+        expect(await fs.readFile(lowerCaseFile, 'utf8')).toBe('klein geschrieben\n');
+        if (lowerCaseFile.toLowerCase() !== upperCaseFile.toLowerCase() || process.platform === 'linux') {
+          await expect(fs.lstat(upperCaseFile)).rejects.toThrow();
+        }
+
+        const redo = await chatService.bringFilesBack(chatId, undefined, [undo.id]);
+        expect(redo.files.every(r => r.outcome === 'back')).toBe(true);
+        expect(await fs.readFile(roOutFile, 'utf8')).toBe('generated\n');
+        expect((await fs.stat(roOutFile)).mode & 0o777).toBe(0o444);
+        expect((await fs.stat(roOutDir)).mode & 0o777).toBe(0o555);
+
+        const undoAgain = await chatService.bringFilesBack(
+          chatId,
+          (await chatService.getChangedFiles(chatId)).files.map(f => f.path),
+        );
+        expect(undoAgain.files.every(r => r.outcome === 'back')).toBe(true);
+        await expect(fs.stat(roOutDir)).rejects.toThrow();
+      } finally {
+        if (process.platform !== 'win32') await fs.chmod(heldDir, 0o755).catch(() => undefined);
+      }
+    },
+  ],
 ];
 
 describe('everyday files and bringing them back', () => {
