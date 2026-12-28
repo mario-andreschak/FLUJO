@@ -1,0 +1,259 @@
+/** @jest-environment node */
+/**
+ * Everyday combinations in meetings, second opinions and AI teams:
+ * the page's own store and services against the real FLUJO server,
+ * real routes, real runs, real files and restarts. Only the AI is played.
+ */
+import { randomUUID } from 'node:crypto';
+import { createChatStore, type ChatStore } from '@/frontend/chat/store';
+import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
+import type { MeetingPlan } from '@/shared/types/meeting';
+import type { Model } from '@/shared/types/model';
+import { StandInDevice } from '../frontend/chat/standInServer';
+import { RealChatServer, realSetup } from '../helpers/realChatServer';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.setTimeout(45_000);
+
+interface Row {
+  what: string;
+  state: string;
+  run: () => Promise<void>;
+}
+
+let flujo: RealChatServer;
+let page: ChatStore;
+let leavePage: () => void;
+let seq = 0;
+const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
+
+const longFileOf = (marker: string) => `${'H'.repeat(401_000)}\n${marker}\n`;
+
+async function ensureSecondAi(id = 'played-two'): Promise<void> {
+  const models = (await (await fetch('/api/model')).json()) as Model[];
+  if (models.some(m => m.id === id)) return;
+  const played = models.find(m => m.id === 'played')!;
+  const res = await fetch('/api/model', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id,
+      name: 'Played Two',
+      provider: 'openai',
+      adapter: 'openai',
+      ApiKey: 'played',
+      baseUrl: played.baseUrl,
+    } satisfies Model),
+  });
+  expect(res.status).toBe(201);
+}
+
+async function uploadBytes(name: string, body: Buffer | string, type: string): Promise<FileReference> {
+  const id = randomUUID();
+  const bytes = typeof body === 'string' ? Buffer.from(body, 'utf8') : body;
+  const up = await fetch(`/api/uploads/${id}?offset=0&size=${bytes.byteLength}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: new Uint8Array(bytes),
+  });
+  expect(up.status).toBe(200);
+  const res = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, {
+    method: 'PUT',
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()) as FileReference;
+}
+
+function lastUriFor(needle: string): string {
+  const prompt = [...flujo.ai.told].reverse().find(entry => entry.includes(needle)) ?? '';
+  const match = /flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/.exec(prompt);
+  if (!match) throw new Error(`No flujo://run URI found in prompt matching "${needle}"`);
+  return match[0];
+}
+
+const saidIn = async (chatId: string) =>
+  (await flujo.api().openChat(chatId, {})).messages.flatMap(({ agentMessage, content }) =>
+    agentMessage ? [`${agentMessage.senderName}: ${String(content)}`] : [],
+  );
+
+const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string) =>
+  waitUntil(reached, { timeoutMs: 8_000, waitingFor });
+
+async function answerAi(needle: string, said: Parameters<RealChatServer['ai']['goOn']>[1] = 'Done.'): Promise<void> {
+  await wait(
+    () => flujo.ai.isThinkingAbout(needle),
+    `AI prompt "${needle}" (open=${flujo.ai.open.length})`,
+  );
+  await flujo.ai.goOn(needle, said);
+}
+
+const roomEnds = (chatId: string) =>
+  wait(async () => (await flujo.api().openChat(chatId, {})).run === undefined, `${chatId} to finish running`);
+
+async function bootUltrateam(): Promise<void> {
+  await flujo
+    .part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam')
+    .sweepUltrateamRuntime();
+}
+
+async function restartFlujo(): Promise<void> {
+  leavePage();
+  await flujo.restart();
+  await bootUltrateam();
+  page = createChatStore(flujo.api(), new StandInDevice().storage());
+  leavePage = page.start();
+}
+
+beforeAll(async () => {
+  Object.assign(globalThis, {
+    window: Object.assign(new EventTarget(), { location: new URL('http://localhost') }),
+    document: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
+    requestAnimationFrame: setTimeout,
+    cancelAnimationFrame: clearTimeout,
+  });
+  flujo = await RealChatServer.start();
+  await ensureSecondAi();
+  await bootUltrateam();
+});
+
+afterAll(() => flujo.close());
+
+beforeEach(() => {
+  page = createChatStore(flujo.api(), new StandInDevice().storage());
+  leavePage = page.start();
+});
+
+afterEach(async () => {
+  leavePage();
+  flujo.ai.thinks = false;
+  flujo.ai.finishAll();
+  await flujo.rest();
+});
+
+const rows: Row[] = [
+  {
+    what: 'sends a large document into a meeting and into a chat whose second opinion becomes a meeting',
+    state: 'participants read the stored file with read_resource across promotion and restart',
+    run: async () => {
+      // 1. Direct meeting with a >400 KB text file whose tail is stored in flujo://run/...
+      const meetingChat = nextId('doc-meeting');
+      const planDoc = await uploadBytes('plan.txt', longFileOf('Roadmap line 150'), 'text/plain');
+      const plan: MeetingPlan = {
+        participants: [
+          { id: 'ada', name: 'Ada', flowId: 'agent' },
+          { id: 'ben', name: 'Ben', modelId: 'played-two' },
+        ],
+        policy: { maxRounds: 1 },
+      };
+      const meetingSetup: ChatSetup = {
+        answerer: { kind: 'meeting', id: 'meeting', name: '' },
+        apps: [],
+        level: 'never',
+        meeting: plan,
+      };
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(meetingChat, {
+        clientId: 'm-doc-1',
+        text: 'Read Roadmap line 150 in plan.txt and tell me what it says.',
+        files: [planDoc],
+        when: 'now',
+        setup: meetingSetup,
+      });
+
+      await wait(() => flujo.ai.isThinkingAbout('You are Ada'), 'Ada prompt');
+      const meetingFileUri = lastUriFor('You are Ada');
+      await answerAi('You are Ada', [
+        { name: 'read_resource', args: { uri: meetingFileUri, search_text: 'Roadmap line 150' } },
+      ]);
+      await wait(() => flujo.ai.isThinkingAbout('Roadmap line 150'), 'Ada turn after read_resource');
+      expect([...flujo.ai.told].at(-1)).not.toContain('is not part of this run');
+      await answerAi('Roadmap line 150', 'Ada read Roadmap line 150.');
+
+      await answerAi('You are Ben', [
+        { name: 'read_resource', args: { uri: meetingFileUri, search_text: 'Roadmap line 150' } },
+      ]);
+      await wait(() => flujo.ai.isThinkingAbout('Roadmap line 150'), 'Ben turn after read_resource');
+      expect([...flujo.ai.told].at(-1)).not.toContain('is not part of this run');
+      await answerAi('Roadmap line 150', 'Ben verified Roadmap line 150.');
+      await roomEnds(meetingChat);
+      expect(await saidIn(meetingChat)).toEqual([
+        'Ada: Ada read Roadmap line 150.',
+        'Ben: Ben verified Roadmap line 150.',
+      ]);
+
+      // 2. Chat with a >400 KB file -> Ask another AI (second opinion) -> Continue as a meeting
+      const originChat = nextId('doc-origin');
+      const specDoc = await uploadBytes('spec.txt', longFileOf('Architecture line 175'), 'text/plain');
+      flujo.ai.thinks = false;
+      await flujo.api().sendMessage(originChat, {
+        clientId: 'o-doc-1',
+        text: 'Check spec.txt.',
+        files: [specDoc],
+        when: 'now',
+        setup: realSetup,
+      });
+      await roomEnds(originChat);
+
+      page.openChat(originChat);
+      const stopFollowingOpinions = page.followWork(originChat, 'opinions');
+      try {
+        await wait(() => page.getState().chats.get(originChat)?.setup !== undefined, 'origin chat to open on page');
+
+        flujo.ai.thinks = true;
+        await page.askAnotherAi(originChat, 'o-doc-1', {
+          answerers: [{ kind: 'agent', id: 'agent', name: 'Guest' }],
+          question: 'Verify Architecture line 175 in spec.txt.',
+        });
+
+        await wait(
+          () => flujo.ai.isThinkingAbout('Verify Architecture line 175 in spec.txt.'),
+          'second-opinion Guest prompt',
+        );
+        const originFileUri = lastUriFor('Verify Architecture line 175 in spec.txt.');
+        await answerAi('Verify Architecture line 175 in spec.txt.', [
+          { name: 'read_resource', args: { uri: originFileUri, search_text: 'Architecture line 175' } },
+        ]);
+        await wait(() => flujo.ai.isThinkingAbout('Architecture line 175'), 'Guest turn after read_resource');
+        expect([...flujo.ai.told].at(-1)).not.toContain('is not part of this run');
+        await answerAi('Architecture line 175', 'Guest confirmed Architecture line 175.');
+
+        await wait(
+          () => page.getState().work.get(originChat)?.opinions?.[0]?.state === 'answered',
+          'second opinion to finish on page',
+        );
+        const opinionId = page.getState().work.get(originChat)!.opinions![0]!.id;
+
+        // Continue the second opinion as a meeting and let the host seat read the origin chat's file too
+        await page.actOnSecondOpinion(originChat, opinionId, 'make-meeting');
+        const hostName = (await flujo.api().meeting(opinionId)).participants[1]!.name;
+        await page.goOnWithMeeting(opinionId, 1);
+
+        await answerAi('You are Guest', 'Guest stands by line 175.');
+        await answerAi(`You are ${hostName}`, [
+          { name: 'read_resource', args: { uri: originFileUri, search_text: 'Architecture line 175' } },
+        ]);
+        await wait(() => flujo.ai.isThinkingAbout('Architecture line 175'), 'promoted host turn after read_resource');
+        expect([...flujo.ai.told].at(-1)).not.toContain('is not part of this run');
+        await answerAi('Architecture line 175', 'Host also read Architecture line 175.');
+        await roomEnds(opinionId);
+
+        stopFollowingOpinions();
+        await restartFlujo();
+        expect(await saidIn(meetingChat)).toEqual([
+          'Ada: Ada read Roadmap line 150.',
+          'Ben: Ben verified Roadmap line 150.',
+        ]);
+        expect(await saidIn(opinionId)).toContain(`${hostName}: Host also read Architecture line 175.`);
+      } finally {
+        stopFollowingOpinions();
+      }
+    },
+  },
+];
+
+describe('everyday work in meetings, second opinions and AI teams', () => {
+  it.each(rows)('$what ($state)', async ({ run }) => {
+    await run();
+  });
+});

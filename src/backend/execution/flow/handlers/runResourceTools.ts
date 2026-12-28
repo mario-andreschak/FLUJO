@@ -12,6 +12,7 @@ import {
   fileFromPerson,
 } from '@/backend/services/runResources';
 import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
+import { chatAboveOf, isRunOfAutomation } from '../summarizeConversation';
 import { ToolDefinition, ResourceNodeReference, MCPNodeReference, type SharedState } from '../types';
 import { getConversationStates } from '../conversationStateRegistry';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
@@ -431,13 +432,31 @@ async function executeReadResource(
 /** Whether `chatId` started this run, directly or through the runs in between. */
 async function startedFrom(runId: string, chatId: string): Promise<boolean> {
   const { loadConversationStateReadOnly } = await import('../loadConversationState');
+  const { getMeeting } = await import('@/backend/services/meetings/store');
   const visited = new Set<string>();
-  for (let id: string | undefined = runId; id && !visited.has(id);) {
+  const queue = [runId];
+  for (let id = queue.shift(); id; id = queue.shift()) {
     if (id === chatId) return true;
+    if (visited.has(id)) continue;
     visited.add(id);
-    const state: Pick<SharedState, 'parentConversationId' | 'parentRunId'> | undefined
-      = getConversationStates().get(id) ?? await loadConversationStateReadOnly(id).catch(() => undefined);
-    id = state?.parentConversationId ?? state?.parentRunId;
+    const state: Pick<
+      SharedState,
+      'parentConversationId' | 'parentRunId' | 'meetingParticipant' | 'meetingRoom' | 'source' | 'plannedExecutionId'
+    > | undefined = getConversationStates().get(id) ?? await loadConversationStateReadOnly(id).catch(() => undefined);
+    if (state && isRunOfAutomation(state)) continue;
+    const meeting = !state || state.source === 'meeting' || state.meetingRoom !== undefined
+      ? await getMeeting(id).catch(() => null)
+      : null;
+    for (const next of [
+      state && chatAboveOf(state),
+      state?.parentRunId,
+      state?.meetingParticipant?.meetingId,
+      state?.meetingRoom?.from?.chat,
+      meeting?.origin?.conversationId,
+      meeting?.parentMeetingId,
+    ]) {
+      if (next && !visited.has(next)) queue.push(next);
+    }
   }
   return false;
 }
