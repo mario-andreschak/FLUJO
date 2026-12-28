@@ -223,11 +223,8 @@ export function synthesizeQuickChatFlow(
       return { flow: null, error: 'The FLUJO discovery connection is unavailable.' };
     }
     const existing = serverRefs.find((server) => server.name === discoveryServer);
-    if (existing) {
-      existing.tools = [...new Set([...(existing.tools ?? serverTools[discoveryServer] ?? []), ...QUICK_CHAT_DISCOVERY_TOOLS])];
-    } else {
-      serverRefs.push({ name: discoveryServer, tools: [...QUICK_CHAT_DISCOVERY_TOOLS] });
-    }
+    if (!existing) serverRefs.push({ name: discoveryServer, tools: [...QUICK_CHAT_DISCOVERY_TOOLS] });
+    else if (existing.tools) existing.tools = [...new Set([...existing.tools, ...QUICK_CHAT_DISCOVERY_TOOLS])];
   }
 
   const spec: FlowSpec = {

@@ -82,12 +82,13 @@ import { modelService } from '@/backend/services/model';
 import { keyNeededAt } from '@/backend/services/model/storedKey';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
+import { currentAppNames } from '@/backend/services/mcp/appNames';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { deleteFlowAndMoveUses, findFlowUsage, needingAnotherFlow, usesFlow } from '@/backend/services/flow/flowDeletion';
 import { deleteMcpServerAndMoveUses, findMcpServerUsage, needingAnotherApp } from '@/backend/services/mcp/serverDeletion';
 import type { SharedEditor } from '@/backend/services/sharedItems/guard';
 import type { PackageUninstallPlan, PackageUsage } from '@/shared/types/package/uninstall';
-import { changeInstallRecords, withAppNamesHere } from './installRecords';
+import { changeInstallRecords, shiftPackageAppNames, withAppNamesHere } from './installRecords';
 import { PackageChanges, partKey, takeOver, type KeptChange, type Settings, type Together } from './keepChanges';
 import { at, buildDependencyIndex, serverSecretRefs } from './valueUses';
 import {
@@ -1245,8 +1246,13 @@ async function uninstallPackageInTurn(
 }
 
 /** Brings the record of a deleted package back, unless the package was installed again. */
-export async function restoreInstalledPackage(record: DeletedPackage): Promise<void> {
-  await changeInstallRecords((records) => { records[record.packageName] ??= record; });
+export async function restoreInstalledPackage(record: DeletedPackage, deletedAt?: number): Promise<void> {
+  const names = deletedAt !== undefined && record.entities?.servers?.length
+    ? await currentAppNames(record.entities.servers, deletedAt)
+    : new Map<string, string>();
+  const next = names.size > 0 ? structuredClone(record) : record;
+  if (names.size > 0) shiftPackageAppNames(next, names);
+  await changeInstallRecords((records) => { records[next.packageName] ??= next; });
 }
 
 // ---------------------------------------------------------------------------

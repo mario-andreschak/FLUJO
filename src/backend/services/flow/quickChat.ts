@@ -47,7 +47,7 @@ export type BuildQuickChatResult = BuildQuickChatSuccess | BuildQuickChatFailure
 export async function buildQuickChatFlow(
   selection: QuickChatSelection,
   { tools, isDiscoveryOptional = false }: {
-    /** The names of the tools of apps that need not be asked again; without names, an app comes with all it has. */
+    /** The names of the picked tools of apps that need not be asked again; without names, an app comes with all it has. */
     tools?: Readonly<Record<string, string[] | undefined>>;
     /** Without FLUJO's own connection the AI answers without looking for apps itself. */
     isDiscoveryOptional?: boolean;
@@ -90,6 +90,7 @@ export async function buildQuickChatFlow(
     if (tools && selected.name in tools) {
       const names = tools[selected.name];
       if (names) serverTools[selected.name] = names;
+      else delete serverTools[selected.name];
       continue;
     }
     const listed = await mcpService.listServerTools(selected.name);
