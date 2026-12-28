@@ -89,7 +89,8 @@ test('every sheet closed too early comes back, and its message never lies over t
     await page.getByRole('button', { name: 'New automation', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'New automation' });
     await sheet.getByLabel('Message to the agent').fill(text);
-    await sheet.getByRole('button', { name: 'Cancel' }).click({ timeout: 5_000 });
+    await sheet.getByRole('button', { name: 'Create', exact: true }).click({ trial: true, timeout: 5_000 });
+    await sheet.getByRole('button', { name: 'Close', exact: true }).first().click({ timeout: 5_000 });
     await expect(sheet).toHaveCount(0);
   }
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
@@ -99,8 +100,11 @@ test('every sheet closed too early comes back, and its message never lies over t
 });
 
 test('Back and Delete stay on the page after a change of the tab', async ({ page }) => {
+  const isPhone = page.viewportSize().width < 640;
+  const openReport = () => rows(page).filter({ hasText: 'Weekly report' }).click();
   await open(page);
-  await rows(page).filter({ hasText: 'Weekly report' }).click();
+  await openReport();
+  if (isPhone) await page.getByRole('main').getByRole('button', { name: 'Back', exact: true }).click();
   await choosePart(page, 'Day');
   await pageButton(page, /Morning news/).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'Morning news', exact: true }).click();
@@ -108,6 +112,7 @@ test('Back and Delete stay on the page after a change of the tab', async ({ page
   await page.goBack();
   await expectPart(page, 'Day');
   await choosePart(page, 'List');
+  if (isPhone) await openReport();
   await page.getByRole('button', { name: 'More for Weekly report' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
