@@ -44,7 +44,7 @@ export function saveFollowedFleetModelNames(): Promise<void> {
   if (running) return running;
   const run = (async () => {
     try {
-      const models = await modelService.loadModels();
+      const models = await modelService.loadModels({ withoutFollowedNames: true });
       for (const [id, displayName] of renamed(models, await machineNames())) {
         const model = models.find(item => item.id === id);
         if (!model?.fleet) continue;

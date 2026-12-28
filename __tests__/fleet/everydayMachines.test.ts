@@ -16,9 +16,11 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
   patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
 }));
 
-import { existsSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, promises as fsp, mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
+import { textOf } from '@/frontend/chat/talk/messageContent';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
@@ -26,7 +28,7 @@ import { PlayedAi, RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 import { currentDataDir, makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
-jest.setTimeout(60_000);
+jest.setTimeout(110_000);
 
 interface Row {
   what: string;
@@ -37,15 +39,110 @@ interface Row {
 const HOME_ORIGIN = 'https://home.fleet.test';
 const OFFICE_ORIGIN = 'https://office.fleet.test';
 const NAT_ORIGIN = 'https://nat.fleet.test';
-const OFFICE_WORKSPACE = 'office-workspace';
-const NAT_WORKSPACE = 'nat-workspace';
+const OFFICE_WORKSPACE = 'default-workspace';
+const NAT_WORKSPACE = 'default-workspace';
 
-let home: RealChatServer;
+type AiToolCall = { name: string; args: Record<string, unknown> };
+type AiAnswer = string | { calls: AiToolCall[] };
+type AiMatch = string | ((turn: string, tools: string[]) => boolean);
+type ScriptedAi = PlayedAi & {
+  reply: (match: AiMatch, out: AiAnswer | ((turn: string, tools: string[]) => AiAnswer)) => void;
+  clearReplies: () => void;
+};
+
+function toolNamed(tools: readonly string[], suffix: string): string {
+  return (
+    tools.find(name => name === suffix || name.endsWith(`_${suffix}`) || name.includes(`_${suffix}_`)) ??
+    tools.find(name => name.includes(suffix)) ??
+    suffix
+  );
+}
+
+function installAiReplies(ai: PlayedAi): ScriptedAi {
+  const { Readable } = require('node:stream') as typeof import('node:stream');
+  const rules: Array<{ match: (turn: string, tools: string[]) => boolean; out: (turn: string, tools: string[]) => AiAnswer }> = [];
+  const toolsByTurn = new Map<string, string[]>();
+  const origHear = ai.hear.bind(ai);
+  const pick = (turn: string): string | AiToolCall[] => {
+    const tools = toolsByTurn.get(turn) ?? [];
+    for (let i = rules.length - 1; i >= 0; i -= 1) {
+      if (rules[i]!.match(turn, tools)) {
+        const val = rules[i]!.out(turn, tools);
+        return typeof val === 'string' ? val : val.calls;
+      }
+    }
+    return 'Done.';
+  };
+  const openQueue = () => (ai as unknown as { open: Array<{ text: string; answer: (said: unknown) => void }> }).open;
+  let captureLock = Promise.resolve();
+  ai.hear = async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const raw = Buffer.concat(chunks);
+    let turnKey = '';
+    try {
+      const parsed = JSON.parse(raw.toString('utf8')) as {
+        messages?: unknown[];
+        tools?: Array<{ function?: { name?: string } }>;
+      };
+      turnKey = JSON.stringify(parsed.messages ?? []);
+      const names = (parsed.tools ?? [])
+        .map(t => t?.function?.name)
+        .filter((n): n is string => typeof n === 'string');
+      toolsByTurn.set(turnKey, names);
+    } catch {
+      /* non-json */
+    }
+    const replay = Object.assign(Readable.from([raw]), {
+      headers: req.headers,
+      method: req.method,
+      url: req.url,
+    }) as unknown as import('node:http').IncomingMessage;
+    if (ai.thinks || ai.refusesWith !== undefined || rules.length === 0) return origHear(replay, res);
+    let latest: { text: string; answer: (said: unknown) => void } | undefined;
+    const runCapture = async () => {
+      if (ai.thinks || ai.refusesWith !== undefined) {
+        await origHear(replay, res);
+        return;
+      }
+      ai.thinks = true;
+      try {
+        await origHear(replay, res);
+        latest = openQueue().pop();
+      } finally {
+        ai.thinks = false;
+      }
+    };
+    const next = captureLock.then(runCapture, runCapture);
+    captureLock = next.then(() => undefined, () => undefined);
+    await next;
+    if (latest) latest.answer(pick(latest.text));
+  };
+  ai.finishAll = () => {
+    ai.thinks = false;
+    for (const item of openQueue().splice(0)) item.answer(pick(item.text));
+  };
+  return Object.assign(ai, {
+    reply(match: AiMatch, out: AiAnswer | ((turn: string, tools: string[]) => AiAnswer)) {
+      rules.push({
+        match: typeof match === 'string' ? (t: string) => t.includes(match) : match,
+        out: typeof out === 'function' ? out : () => out,
+      });
+    },
+    clearReplies() {
+      rules.length = 0;
+      toolsByTurn.clear();
+    },
+  });
+}
+let homeAi: ScriptedAi;
 let office: TestMachine;
 let natPeer: TestMachine;
-let officeAi: PlayedAi;
+let officeAi: ScriptedAi;
 let officeProviderServer: import('node:http').Server;
 let officeProviderPort = 0;
+let officeProjectsRoot = '';
+let homeProjectsRoot = '';
 let baseFetch: typeof fetch;
 let seq = 0;
 const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
@@ -54,7 +151,13 @@ const networkState = {
   officeDown: false,
   officeAsleep: false,
   officeBusyStatus: 0 as 0 | 429 | 503,
+  officeOlderFlujo: false,
   natDown: false,
+  openOfficeStreams: new Set<AbortController>(),
+  breakOpenOfficeStreams() {
+    for (const ctrl of [...this.openOfficeStreams]) ctrl.abort();
+    this.openOfficeStreams.clear();
+  },
 };
 
 const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 8_000) =>
@@ -171,6 +274,53 @@ async function seedPeerWorkspace(machine: TestMachine, workspace: string): Promi
         edges: [{ id: 'start-work', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
       } as unknown as Flow);
       await migrateShippedMcpServers();
+      if (machine === office) {
+        const { addProject } = home.part<typeof import('@/backend/services/projects/projectStore')>(
+          'backend/services/projects/projectStore',
+        );
+        await addProject(officeProjectsRoot);
+        const { mcpService } = home.part<typeof import('@/backend/services/mcp')>('backend/services/mcp');
+        const configs = await mcpService.loadServerConfigs();
+        if (Array.isArray(configs)) {
+          const fsCfg = configs.find(c => c.name === 'filesystem');
+          if (fsCfg && 'command' in fsCfg) {
+            await mcpService.updateServerConfig('filesystem', {
+              ...fsCfg,
+              env: { ...(fsCfg.env ?? {}), FLUJO_FS_ROOTS: officeProjectsRoot },
+            });
+          }
+          const bashCfg = configs.find(c => c.name === 'bash');
+          if (bashCfg && 'command' in bashCfg) {
+            await mcpService.updateServerConfig('bash', {
+              ...bashCfg,
+              env: {
+                ...(bashCfg.env ?? {}),
+                FLUJO_BASH_ROOTS: officeProjectsRoot,
+                FLUJO_FS_ROOTS: officeProjectsRoot,
+              },
+            });
+          }
+        }
+        await flowService.saveFlow({
+          id: 'office-fs-agent',
+          name: 'Office File Builder',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('fs', 'mcp', { boundServer: 'filesystem', enabledTools: ['read_file', 'write_file', 'list_dir'] }),
+            mkNode('sh', 'mcp', { boundServer: 'bash', enabledTools: ['run'] }),
+            mkNode('work', 'process', {
+              boundModel: 'office-played',
+              promptTemplate: 'You are the Office File Builder.',
+              allowQuestion: true,
+            }),
+          ],
+          edges: [
+            { id: 'start-work', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'fs-work', source: 'fs', target: 'work', data: { edgeType: 'mcp' } },
+            { id: 'sh-work', source: 'sh', target: 'work', data: { edgeType: 'mcp' } },
+          ],
+        } as unknown as Flow);
+      }
     });
   });
 }
@@ -211,7 +361,58 @@ function installTwoMachineFetch(): void {
           headers: { 'content-type': 'application/json' },
         });
       }
-      return dispatchToMachine(office, OFFICE_WORKSPACE, requestOf(resolved.href, init));
+      if (networkState.officeOlderFlujo && resolved.pathname.endsWith('/rpc') && init?.body) {
+        const parsed = JSON.parse(typeof init.body === 'string' ? init.body : Buffer.from(init.body as Uint8Array).toString('utf8')) as {
+          id?: string;
+          path?: string;
+        };
+        if (parsed.path?.startsWith('/api/ultrateam')) {
+          return new Response(JSON.stringify({ error: 'Not found' }), {
+            status: 404,
+            headers: { 'content-type': 'application/json', 'x-flujo-fleet-rpc': parsed.id ?? 'old' },
+          });
+        }
+      }
+      const lineStop = new AbortController();
+      networkState.openOfficeStreams.add(lineStop);
+      const combinedSignal = init?.signal ? AbortSignal.any([init.signal, lineStop.signal]) : lineStop.signal;
+      const res = await dispatchToMachine(office, OFFICE_WORKSPACE, requestOf(resolved.href, { ...init, signal: combinedSignal }));
+      if (!res.body) {
+        networkState.openOfficeStreams.delete(lineStop);
+        return res;
+      }
+      const reader = res.body.getReader();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          lineStop.signal.addEventListener(
+            'abort',
+            () => {
+              networkState.openOfficeStreams.delete(lineStop);
+              void reader.cancel().catch(() => undefined);
+              try {
+                controller.error(new Error('Simulated line break'));
+              } catch {
+                /* already closed */
+              }
+            },
+            { once: true },
+          );
+        },
+        async pull(controller) {
+          const next = await reader.read();
+          if (next.done) {
+            networkState.openOfficeStreams.delete(lineStop);
+            controller.close();
+          } else {
+            controller.enqueue(next.value);
+          }
+        },
+        cancel(reason) {
+          networkState.openOfficeStreams.delete(lineStop);
+          return reader.cancel(reason);
+        },
+      });
+      return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
     }
 
     if (resolved.origin === NAT_ORIGIN) {
@@ -230,19 +431,20 @@ async function stopAllFleetRuntimes(): Promise<void> {
   await natPeer.run(async () => stopRuntime());
   stopRuntime();
 }
-
 async function restartHome(): Promise<void> {
   await stopAllFleetRuntimes();
   globalThis.fetch = baseFetch;
   await home.restart();
   process.env.__NEXT_PRIVATE_ORIGIN = home.address;
+  await seedPeerWorkspace(office, OFFICE_WORKSPACE);
+  await seedPeerWorkspace(natPeer, NAT_WORKSPACE);
   installTwoMachineFetch();
 }
 
 beforeAll(async () => {
   process.env.FLUJO_FLEET_SEAL_SECRET = SEAL_SECRET;
   const http = require('node:http') as typeof import('node:http');
-  officeAi = new PlayedAi();
+  officeAi = installAiReplies(new PlayedAi());
   officeProviderServer = http.createServer((req, res) => {
     void officeAi.hear(req, res).catch(() => res.destroy());
   });
@@ -257,21 +459,56 @@ beforeAll(async () => {
   });
 
   home = await RealChatServer.start();
+  homeAi = installAiReplies(home.ai);
   process.env.__NEXT_PRIVATE_ORIGIN = home.address;
   office = await makeMachine('office');
   natPeer = await makeMachine('nat');
+  officeProjectsRoot = path.join(office.dir, 'projects');
+  mkdirSync(officeProjectsRoot, { recursive: true });
+  officeProjectsRoot = realpathSync(officeProjectsRoot);
+  homeProjectsRoot = path.join(home.inDb(), 'home-projects');
+  mkdirSync(homeProjectsRoot, { recursive: true });
+  homeProjectsRoot = realpathSync(homeProjectsRoot);
+  await home
+    .part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore')
+    .addProject(homeProjectsRoot);
   await seedPeerWorkspace(office, OFFICE_WORKSPACE);
   await seedPeerWorkspace(natPeer, NAT_WORKSPACE);
   installTwoMachineFetch();
 });
 
+async function closeInMemoryTeams(): Promise<void> {
+  const map = (
+    globalThis as {
+      __flujoUltrateams?: Map<
+        string,
+        {
+          busy: Map<string, unknown>;
+          loops: Map<string, AbortController>;
+          team: { close: () => Promise<void> };
+        }
+      >;
+    }
+  ).__flujoUltrateams;
+  if (!map) return;
+  for (const live of map.values()) {
+    for (const [name, ctrl] of live.loops) {
+      if (!live.busy.has(name)) ctrl.abort();
+    }
+    await live.team.close().catch(() => undefined);
+  }
+  map.clear();
+}
+
 afterAll(async () => {
   globalThis.fetch = baseFetch;
-  const stopRuntime = () =>
-    home.part<typeof import('@/backend/services/fleet/runtime')>('backend/services/fleet/runtime').stopFleetRuntime();
-  await office.run(async () => stopRuntime());
-  await natPeer.run(async () => stopRuntime());
-  stopRuntime();
+  await closeInMemoryTeams();
+  await stopAllFleetRuntimes();
+  await home
+    .part<typeof import('@/backend/services/earlierFiles/earlierFilesWorker')>(
+      'backend/services/earlierFiles/earlierFilesWorker',
+    )
+    .withoutEarlierFiles(async () => undefined);
   await home.close();
   officeProviderServer.closeAllConnections();
   await new Promise<void>(resolve => officeProviderServer.close(() => resolve()));
@@ -282,7 +519,11 @@ afterEach(async () => {
   networkState.officeDown = false;
   networkState.officeAsleep = false;
   networkState.officeBusyStatus = 0;
+  networkState.officeOlderFlujo = false;
   networkState.natDown = false;
+  networkState.openOfficeStreams.clear();
+  homeAi.clearReplies();
+  officeAi.clearReplies();
   home.ai.thinks = false;
   home.ai.finishAll();
   officeAi.thinks = false;
@@ -374,7 +615,7 @@ const rows: Row[] = [
       expect(((await unlinkRes.json()) as { peerTold: boolean }).peerTold).toBe(true);
 
       // Office MUST cancel the detached run for the unlinked machine at once!
-      await wait(() => officeAi.open.length === 0, 'Office to abort work for unlinked machine', 4_000);
+      await wait(() => officeAi.thinkersAbout('') === 0, 'Office to abort work for unlinked machine', 4_000);
 
       // Home's chat turn MUST end promptly with an error (not hang waiting for Office!)
       await wait(
@@ -457,6 +698,179 @@ const rows: Row[] = [
       const linksAfter = (await (await fetch('/api/fleet/links')).json()) as { links: Array<{ machineId: string }> };
       expect(linksAfter.links.map(l => l.machineId)).not.toContain(officeId);
       expect(linksAfter.links.map(l => l.machineId)).not.toContain(natId);
+    },
+  },
+  {
+    what: 'links two machines, names both sides, uses the remote AI, saved agent and app in a real chat, and reconnects after disconnect',
+    state: 'renamed machine updates Fleet model display names, remote AI/agent/app run end-to-end with caller tools and remote tool approval, and connectAgain restores the link across restart',
+    run: async () => {
+      const officeId = await linkHomeToOffice('Office Initial');
+
+      const nameThisRes = await homeOwnerFetch('/api/fleet/this', {
+        method: 'PATCH',
+        body: JSON.stringify({ name: 'Home Studio' }),
+      });
+      expect(nameThisRes.status).toBe(200);
+      expect(((await nameThisRes.json()) as { card: { name: string } }).card.name).toBe('Home Studio');
+
+      const useModelRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/use`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'model', id: 'office-played' }),
+      });
+      expect(useModelRes.status).toBe(201);
+      const { localId: remoteModelId } = (await useModelRes.json()) as { localId: string };
+
+      const useAgentRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/use`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'agent', id: 'office-fs-agent' }),
+      });
+      expect(useAgentRes.status).toBe(201);
+      const { localId: remoteAgentId } = (await useAgentRes.json()) as { localId: string };
+
+      const useAppRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/use`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'tool-server', id: 'filesystem' }),
+      });
+      expect(useAppRes.status).toBe(201);
+      const { localId: remoteAppKey } = (await useAppRes.json()) as { localId: string };
+
+      const renameOfficeRes = await homeOwnerFetch(`/api/fleet/links/${officeId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: 'Office Rig' }),
+      });
+      expect(renameOfficeRes.status).toBe(200);
+
+      const { modelService } = home.part<typeof import('@/backend/services/model')>('backend/services/model');
+      const loadedModels = await modelService.loadModels();
+      const renamedModel = loadedModels.find(m => m.id === remoteModelId);
+      expect(renamedModel?.displayName).toContain('Office Rig');
+
+      const useCallerAgentRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/use`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'agent', id: 'office-agent' }),
+      });
+      expect(useCallerAgentRes.status).toBe(201);
+      const { localId: callerAgentId } = (await useCallerAgentRes.json()) as { localId: string };
+
+      const homeNotePath = path.join(homeProjectsRoot, 'home-context.txt');
+      await fsp.writeFile(homeNotePath, 'SECRET_FROM_HOME_DISK=amber-42\n', 'utf8');
+
+      officeAi.reply(
+        turn => turn.includes('Read Home note from Office') && !turn.includes('amber-42'),
+        (_turn, tools) => ({
+          calls: [{ name: toolNamed(tools, 'read_file'), args: { path: homeNotePath } }],
+        }),
+      );
+      officeAi.reply(turn => turn.includes('amber-42'), 'Office read amber-42 via Home caller tool.');
+
+      const callerChatId = nextId('fleet-caller-tool-chat');
+      await home.api().sendMessage(callerChatId, {
+        clientId: 'fc-1',
+        text: 'Read Home note from Office',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: callerAgentId, name: 'Office Specialist · Office Rig' },
+          apps: [{ server: 'filesystem', tools: ['read_file'] }],
+          level: 'never',
+        },
+      });
+      await home.rest();
+      const callerTalk = (await home.api().messages(callerChatId, { limit: 20 })).messages.map(textOf).join('\n');
+      expect(callerTalk).toContain('Office read amber-42 via Home caller tool.');
+
+      officeAi.reply(
+        turn => turn.includes('Run Office shell with approval') && !turn.includes('OFFICE_UNAME_OK'),
+        (_turn, tools) => ({
+          calls: [
+            {
+              name: toolNamed(tools, 'run'),
+              args: { command: 'node -e "process.stdout.write(\'OFFICE_UNAME_OK\')"', cwd: officeProjectsRoot },
+            },
+          ],
+        }),
+      );
+      officeAi.reply(
+        turn => turn.includes('OFFICE_UNAME_OK'),
+        'Approved and ran OFFICE_UNAME_OK on Office Rig.',
+      );
+
+      const agentChatId = nextId('fleet-agent-chat');
+      await home.api().sendMessage(agentChatId, {
+        clientId: 'fa-1',
+        text: 'Run Office shell with approval',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: remoteAgentId, name: 'Office File Builder · Office Rig' },
+          apps: [],
+          level: 'matters',
+        },
+      });
+
+      let remoteApprovalId = '';
+      await wait(async () => {
+        const matters = (await home.api().needsYou()).matters;
+        const approval = matters.find(m => m.chat === agentChatId && m.kind === 'approval' && !m.answeredAt);
+        if (!approval) return false;
+        remoteApprovalId = approval.id;
+        return true;
+      }, 'remote Office tool approval to appear in Home chat');
+
+      await home.api().answerMatter(remoteApprovalId, { action: 'approve' });
+      await home.rest();
+
+      const agentTalk = (await home.api().messages(agentChatId, { limit: 30 })).messages.map(textOf).join('\n');
+      expect(agentTalk).toContain('Approved and ran OFFICE_UNAME_OK on Office Rig.');
+
+      const officeRemoteFile = path.join(officeProjectsRoot, 'via-remote-app.txt');
+      await fsp.writeFile(officeRemoteFile, 'READ_VIA_OFFICE_MCP_PROXY=crystal-9\n', 'utf8');
+      homeAi.reply(
+        turn => turn.includes('Read Office file through remote app') && !turn.includes('crystal-9'),
+        (_turn, tools) => ({
+          calls: [{ name: toolNamed(tools, 'read_file'), args: { path: officeRemoteFile } }],
+        }),
+      );
+      homeAi.reply(turn => turn.includes('crystal-9'), 'Home read crystal-9 from Office filesystem app.');
+
+      const appChatId = nextId('fleet-app-chat');
+      await home.api().sendMessage(appChatId, {
+        clientId: 'app-1',
+        text: 'Read Office file through remote app',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'Played' },
+          apps: [{ server: remoteAppKey, tools: ['read_file'] }],
+          level: 'never',
+        },
+      });
+      await home.rest();
+      const appTalk = (await home.api().messages(appChatId, { limit: 20 })).messages.map(textOf).join('\n');
+      expect(appTalk).toContain('Home read crystal-9 from Office filesystem app.');
+
+      networkState.officeDown = true;
+      const unlinkRes = await homeOwnerFetch(`/api/fleet/links/${officeId}`, { method: 'DELETE' });
+      expect(unlinkRes.status).toBe(200);
+      networkState.officeDown = false;
+
+      const reconnectRes = await homeOwnerFetch(`/api/fleet/links/deleted/${officeId}`, { method: 'POST' });
+      expect(reconnectRes.status).toBe(200);
+
+      await restartHome();
+
+      officeAi.reply('Reconnected Office model works after restart', 'Office Rig model answered after reconnect and restart.');
+      const modelChatId = nextId('fleet-model-chat');
+      await home.api().sendMessage(modelChatId, {
+        clientId: 'm-1',
+        text: 'Reconnected Office model works after restart',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: remoteModelId, name: 'office-played · Office Rig' },
+          apps: [],
+          level: 'never',
+        },
+      });
+      await home.rest();
+      const modelTalk = (await home.api().messages(modelChatId, { limit: 20 })).messages.map(textOf).join('\n');
+      expect(modelTalk).toContain('Office Rig model answered after reconnect and restart.');
     },
   },
 ];
