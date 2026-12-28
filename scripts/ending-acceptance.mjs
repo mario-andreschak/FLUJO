@@ -129,11 +129,15 @@ Add-Type -Namespace Flujo -Name Console -MemberDefinition @'
 '@
 `;
 
-/** What a person does to the window of a program. */
+/** What a person does to the window of a program. A program that is ending gives its window back first (6), then it is gone (87). */
 const inConsole = (pid, action) => `${CONSOLE_API}
 $action = '${action}'
 [void][Flujo.Console]::FreeConsole()
-if (-not [Flujo.Console]::AttachConsole(${pid})) { throw "No console: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
+if (-not [Flujo.Console]::AttachConsole(${pid})) {
+  $why = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+  if ($why -in 6, 87) { exit 0 }
+  throw "No console: $why"
+}
 [void][Flujo.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
 $window = [Flujo.Console]::GetConsoleWindow()
 if ($action -eq 'close') {
