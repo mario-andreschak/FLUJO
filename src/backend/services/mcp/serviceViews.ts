@@ -1,8 +1,9 @@
 // What the views of an app do through the MCP service: they run its tools and read what it holds.
 import { refusalOf } from '@/shared/refusal';
-import type { MCPReadResourceResult, MCPServiceResponse, ToolCallProgress } from '@/shared/types/mcp';
+import type { MCPReadResourceResult, MCPServiceResponse } from '@/shared/types/mcp';
 import { createLogger } from '@/utils/logger';
 import type { ToolCallSource } from './appsProtocol';
+import type { ToolCallProgress } from './tools';
 
 const log = createLogger('backend/services/mcp/serviceViews');
 
