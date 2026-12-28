@@ -353,6 +353,84 @@ const rows: EverydayRow[] = [
       expect((await flowService.readFlow(agent.id))!.nodes.find(n => n.id === firstId)?.data.type).toBe('process');
     },
   },
+  {
+    what: 'edits, saves, duplicates, deletes with Undo, restarts, and runs a very large agent',
+    state: 'very large (200 steps)',
+    run: async () => {
+      const start = flowService.createStartNode();
+      const steps = Array.from({ length: 199 }, (_, i) =>
+        makeStep(
+          'static',
+          {
+            label: `Step ${i + 1}`,
+            properties: {
+              entries: i === 0 ? [{ kind: 'message', role: 'user', content: 'Entered step 1.' }] : [],
+            },
+          },
+          { x: 250, y: 330 + i * 180 },
+        ),
+      );
+      const finalAi = makeStep(
+        'process',
+        {
+          label: 'Step 200',
+          properties: { boundModel: 'played', inputMode: 'full-history', promptTemplate: 'Summarize 200 steps.' },
+        },
+        { x: 250, y: 330 + 199 * 180 },
+      );
+      const finish = makeStep('finish', {}, { x: 250, y: 330 + 200 * 180 });
+      const allNodes = [start, ...steps, finalAi, finish];
+      const allEdges = allNodes.slice(0, -1).map((node, idx) => ({
+        id: `e-${idx}`,
+        source: node.id,
+        sourceHandle: `${node.data.type}-bottom`,
+        target: allNodes[idx + 1].id,
+        targetHandle: `${allNodes[idx + 1].data.type}-top`,
+        data: { edgeType: 'standard' },
+      }));
+      const large: Flow = {
+        id: randomUUID(),
+        name: 'Two Hundred Steps',
+        nodes: allNodes,
+        edges: allEdges,
+      };
+      expect((await flowService.addFlow(large)).success).toBe(true);
+
+      const doc = openDoc((await flowService.readFlow(large.id))!);
+      doc.change(cur =>
+        changeStep(cur, steps[149].id, data =>
+          withValues(data, { entries: [{ kind: 'message', role: 'user', content: 'Marker at step 150.' }] }),
+        ),
+      );
+      doc.change(cur => withInstructions(cur, finalAi.id, 'Summarize all 200 steps clearly.'));
+      await doc.flush();
+      expect(doc.getState().saving).toBe('saved');
+
+      const reloaded = (await flowService.readFlow(large.id))!;
+      expect(reloaded.nodes).toHaveLength(allNodes.length);
+      expect(reloaded.edges).toHaveLength(allEdges.length);
+
+      const chatId = nextId('large-200-chat');
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'run-200',
+        text: 'Traverse all 200 steps',
+        when: 'after',
+        setup: { answerer: { kind: 'agent', id: large.id, name: large.name }, apps: [], level: 'never' },
+      });
+      await waitForAssistant(chatId, 'Done.');
+      await flujo.rest();
+      const heard = flujo.ai.told.at(-1)!;
+      expect(heard).toContain('Entered step 1.');
+      expect(heard).toContain('Marker at step 150.');
+      expect(heard).toContain('Summarize all 200 steps clearly.');
+
+      const delId = nextId('del-200');
+      await deleteWithUndoService(delId, [{ kind: 'agent', id: large.id, name: large.name }]);
+      await undoDeletionService(delId);
+      await restartFlujo();
+      expect((await flowService.readFlow(large.id))?.nodes).toHaveLength(allNodes.length);
+    },
+  },
 ];
 
 describe('everyday work with agents, their steps, and agents with memory', () => {

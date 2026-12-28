@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { STEP_KINDS, type StepKind } from '@/shared/types/flow/stepKinds';
 import type { SharedState } from './types';
 import { NewMessages } from './conversationMessages';
 import { countStepNotice, limitLandingMessages, logLandingMessages } from './flujoControlMessage';
@@ -50,7 +51,7 @@ function passContent(state: SharedState, added: FlujoChatMessage[]): string {
 
 /** Passes without tool work before the run slows down; it grows with the flow, whose steps may hand off more often. */
 function unhurriedPasses(state: SharedState): number {
-  const steps = (state.flowSnapshot?.nodes ?? []).filter((node) => node.type === 'process' || node.type === 'subflow').length;
+  const steps = (state.flowSnapshot?.nodes ?? []).filter((node) => STEP_KINDS.includes((node.type ?? node.data?.type) as StepKind)).length;
   return 50 + 10 * Math.max(1, steps);
 }
 
@@ -67,13 +68,15 @@ export function createRunPassGuard(state: () => SharedState) {
   const rounds = new Set<string>();
   let passes: Array<{ step: string; content: string }> = [];
   let action: string | undefined;
+  let repeated = false;
   let landingPasses: number | undefined;
   return {
     recordAction(nextAction: string): void { action = nextAction; },
     /** A long run of passes without tool work goes on, with growing pauses between them. */
     pauseMs(): number {
+      if (!repeated || landingPasses !== undefined) return 0;
       const over = passes.length - unhurriedPasses(state());
-      return landingPasses !== undefined || over <= 0 ? 0 : Math.min(LONGEST_IDLE_PAUSE_MS, 1_000 * 2 ** (over - 1));
+      return over <= 0 ? 0 : Math.min(LONGEST_IDLE_PAUSE_MS, 1_000 * 2 ** (over - 1));
     },
     next(): RunPassDecision {
       // Its AI gave no answer, so this is the last pass again.
@@ -88,9 +91,11 @@ export function createRunPassGuard(state: () => SharedState) {
       if (added.some(didToolWork)) {
         passes = [];
         rounds.clear();
+        repeated = false;
       }
       const step = JSON.stringify([current.currentNodeId ?? null, action ?? null]);
       const lastHere = passes.findLastIndex((pass) => pass.step === step);
+      repeated = lastHere >= 0;
       passes.push({ step, content: passes.length > 0 ? passContent(current, added) : '' });
       if (lastHere < 0) return 'continue';
       const round = passes.slice(lastHere + 1).map((pass) => pass.content).join();
