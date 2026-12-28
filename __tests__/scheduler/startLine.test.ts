@@ -151,6 +151,23 @@ describe('a start that waits', () => {
     }).pending).toEqual({});
   });
 
+  it.each([['parallel', 2, 0], ['queue', 1, 1]] as const)('has the next changed files in the line while a run goes on: %s', async (overlapStrategy, atOnce, inLine) => {
+    const execution = await create({ trigger: { type: 'file-watch', path: 'C:\\watched', events: ['add'] }, overlapStrategy });
+    const fire = mockFileFires.at(-1)!;
+    const put = (name: string, observedAt: string) => fire({ events: [{ event: 'add', path: `C:\\watched\\${name}` }], observedAt });
+    await put('first.txt', '2026-12-27T12:00:00.000Z');
+    await waitUntil(() => mockRuns.length === 1);
+    await put('second.txt', '2026-12-27T12:05:00.000Z');
+    await waitUntil(() => mockRuns.length === atOnce && (waiting(execution) ?? 0) === inLine && startFiles().length === 2);
+    await waitUntil(() => Object.keys((store.get('scheduler-file-watch-intents') as { pending: object }).pending).length === 0);
+    mockRuns[0].finish();
+    await waitUntil(() => mockRuns.length === 2);
+    mockRuns[1].finish();
+    await waitUntil(() => startFiles().length === 0);
+    expect(mockRuns.map(({ prompt }) => /first|second/.exec(prompt)?.[0])).toEqual(['first', 'second']);
+    expect(history(execution.id)).toHaveLength(2);
+  });
+
   it('runs after a restart with the settings saved then', async () => {
     const execution = await create();
     await scheduler.setPaused(true);

@@ -7,9 +7,39 @@ import type { FlowRunResult } from '@/backend/execution/flow/runFlowContract';
 import { describeRunError } from '@/backend/execution/flow/runFlowResult';
 import { completedOutputFromState } from '@/backend/execution/flow/subflowRecovery';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { getPersonaFlowDispatch, type PersonaFlowDispatchRecord } from '@/backend/services/enduringAgents/personaDispatcher';
+import { onStoredChange } from '@/utils/storage/storedChanges';
+import { getCurrentWorkspace } from '@/utils/workspace';
 
-const LOOK_AGAIN_MS = 50;
+const FIRST_LOOK_MS = 50;
+const LAST_LOOK_MS = 5_000;
+
+/** Ends each wait when this work is saved. Another process may save it too, so it also ends by itself, less and less often. */
+function followDispatch(id: string) {
+  const workspace = getCurrentWorkspace();
+  let isSaved = false;
+  let wake = () => {};
+  let pause = FIRST_LOOK_MS;
+  const stop = onStoredChange((change) => {
+    if (change.id !== id || change.collection !== ENDURING_AGENT_COLLECTIONS.flowDispatches || change.workspace !== workspace) return;
+    isSaved = true;
+    wake();
+  });
+  return {
+    stop,
+    async savedAgain(): Promise<void> {
+      let timer: NodeJS.Timeout | undefined;
+      if (!isSaved) await new Promise<void>((resolve) => {
+        wake = resolve;
+        timer = setTimeout(resolve, pause);
+      });
+      clearTimeout(timer);
+      pause = isSaved ? FIRST_LOOK_MS : Math.min(pause * 2, LAST_LOOK_MS);
+      isSaved = false;
+    },
+  };
+}
 
 /** The chat once it is so. Undefined when it is not saved. */
 async function chatOnce(conversationId: string, isSo: (status: SharedState['status']) => boolean): Promise<SharedState | undefined> {
@@ -65,30 +95,40 @@ export async function whenAtRest(result: FlowRunResult): Promise<FlowRunResult> 
 
 /** The work of an agent with memory once its question is answered. Undefined when its chat was deleted. */
 export async function dispatchOnceAnswered(id: string, conversationId: string): Promise<PersonaFlowDispatchRecord | undefined> {
-  for (;;) {
-    const chat = await chatOnce(conversationId, status => status !== 'awaiting_tool_approval');
-    const dispatch = await getPersonaFlowDispatch(id);
-    if (!chat || !dispatch) return undefined;
-    if (dispatch.state !== 'waiting' || dispatch.waitingReason !== 'approval') return dispatch;
-    await new Promise<void>((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
+  const { savedAgain, stop } = followDispatch(id);
+  try {
+    for (;;) {
+      const chat = await chatOnce(conversationId, status => status !== 'awaiting_tool_approval');
+      const dispatch = await getPersonaFlowDispatch(id);
+      if (!chat || !dispatch) return undefined;
+      if (dispatch.state !== 'waiting' || dispatch.waitingReason !== 'approval') return dispatch;
+      await savedAgain();
+    }
+  } finally {
+    stop();
   }
 }
 
 /** The same for the work of an agent with memory. */
 export async function dispatchAtRest(started: PersonaFlowDispatchRecord): Promise<PersonaFlowDispatchRecord> {
+  const { savedAgain, stop } = followDispatch(started.id);
   let dispatch = started;
-  for (;;) {
-    const goesOn = dispatch.state === 'queued' || dispatch.state === 'running'
-      || (dispatch.state === 'waiting' && (dispatch.waitingReason === 'delivery' || dispatch.waitingReason === 'interrupted'));
-    if (!goesOn) {
-      const chatId = dispatch.state === 'waiting' && dispatch.waitingReason === 'approval' ? dispatch.outcome?.conversationId : undefined;
-      const chat = chatId ? await loadConversationState(chatId) : undefined;
-      if (!chat || shownStatus(chat) !== 'running') return dispatch;
-      await chatAtRest(chatId!);
+  try {
+    for (;;) {
+      const goesOn = dispatch.state === 'queued' || dispatch.state === 'running'
+        || (dispatch.state === 'waiting' && (dispatch.waitingReason === 'delivery' || dispatch.waitingReason === 'interrupted'));
+      if (!goesOn) {
+        const chatId = dispatch.state === 'waiting' && dispatch.waitingReason === 'approval' ? dispatch.outcome?.conversationId : undefined;
+        const chat = chatId ? await loadConversationState(chatId) : undefined;
+        if (!chat || shownStatus(chat) !== 'running') return dispatch;
+        await chatAtRest(chatId!);
+      }
+      await savedAgain();
+      const current = await getPersonaFlowDispatch(dispatch.id);
+      if (!current) throw new Error(`Persona dispatch ${dispatch.id} disappeared.`);
+      dispatch = current;
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
-    const current = await getPersonaFlowDispatch(dispatch.id);
-    if (!current) throw new Error(`Persona dispatch ${dispatch.id} disappeared.`);
-    dispatch = current;
+  } finally {
+    stop();
   }
 }
