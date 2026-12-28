@@ -3,15 +3,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { previewManualCompaction } from '@/backend/execution/flow/compaction/manualRequest';
 import { buildContextInfo } from '@/backend/execution/flow/conversationContextInfo';
-import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationFileMetadata, type ConversationMetadata } from '@/backend/execution/flow/conversationFiles';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { persistConversationAtRest } from '@/backend/execution/flow/persistConversationState';
+import { changeAtRest, saveDuringRun } from '@/backend/execution/flow/conversationChange';
+import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
+import type { StorageKey } from '@/shared/types/storage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
@@ -61,30 +63,26 @@ async function POST_handler(
   const notThisComputer = isPersonaOwnedConversationState(chat) ? assertLocalRequest(request, { strictLoopback: true }) : null;
   if (notThisComputer) return notThisComputer;
 
-  const requestedAt = Date.now();
-  const respond = async (state: SharedState, running: boolean, apply: () => Promise<void>) => {
+  const compactionRequest = { requestedAt: Date.now() };
+  const respond = async (state: SharedState, running: boolean) => {
+    log.info('Recorded a manual compaction request', { conversationId, running });
     const contextInfo = await buildContextInfo(state).catch(() => undefined);
     const preview = await previewManualCompaction(state.messages ?? [], state.contextCheckpoints, contextInfo?.contextWindow);
-    await apply();
-    log.info('Recorded a manual compaction request', { conversationId, running });
     return NextResponse.json({ status: 'requested', running, preview } satisfies ManualCompactionResponse);
   };
 
-  // A run holds the conversation lease until it ends. Its next model call
-  // reads the live state, which the run itself saves at its next boundary.
-  if (live && isConversationExecutionLocked(conversationId)) {
-    return respond(live, true, async () => {
-      live.compactionRequest = { requestedAt };
-    });
-  }
+  // A run holds the conversation lease until it ends, and its next model call
+  // reads the live state. When it makes none any more, the next answer finds
+  // the request in the saved chat.
+  const atWork = await saveDuringRun(conversationId, { compactionRequest },
+    state => persistConversationState(`conversations/${conversationId}` as StorageKey, state));
+  if (atWork) return respond(atWork, true);
 
   return withConversationExecutionLock(conversationId, async () => {
     const state = await loadConversationState(conversationId, { throwOnReadError: true });
     if (!state) return notFound();
-    return respond(state, false, async () => {
-      state.compactionRequest = { requestedAt };
-      await persistConversationAtRest(conversationId, state);
-    });
+    await changeAtRest(conversationId, state, () => { state.compactionRequest = compactionRequest; });
+    return respond(state, false);
   });
 }
 

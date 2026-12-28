@@ -74,7 +74,7 @@ describe('POST /v1/chat/conversations/:id/compact', () => {
     expect(await saved()).toMatchObject({ compactionRequest: cached.compactionRequest });
   });
 
-  it('hands the request to a running reply without waiting for it to finish', async () => {
+  it('hands the request to a running reply without waiting for it to finish, and saves it in case that one asks its AI nothing more', async () => {
     const live = state({ status: 'running' });
     conversationStates.set(ID, live);
     let release!: () => void;
@@ -82,7 +82,7 @@ describe('POST /v1/chat/conversations/:id/compact', () => {
     const response = await compact();
     expect(await response.json()).toMatchObject({ status: 'requested', running: true });
     expect(live.compactionRequest).toEqual({ requestedAt: expect.any(Number) });
-    expect(await saved()).not.toHaveProperty('compactionRequest');
+    expect(await saved()).toMatchObject({ compactionRequest: live.compactionRequest });
     release();
     await running;
   });

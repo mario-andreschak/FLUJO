@@ -6,7 +6,6 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { submitPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
 import { FlujoChatMessage } from '@/shared/types/chat';
@@ -19,8 +18,6 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 import { sendMessage, sentMessageOf } from '@/backend/execution/flow/chatMessages';
 import { answerChatRequest } from '@/backend/execution/flow/chatRequestError';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
-import { personOf } from '@/backend/services/accounts/person';
-import { isForSomebodyElse, whoseWorkNow } from '@/backend/services/accounts/whoseWork';
 import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/inject/route');
@@ -37,17 +34,13 @@ function injectionIdempotencyKey(
 }
 
 /**
- * Mid-run steering: hand a user message to a run that is ALREADY in flight.
- *
- * The run loop folds it into the transcript at its next safe boundary (between
- * tool batches / before the next model call), so a correction reaches the model
- * that is going the wrong way instead of waiting for the whole run to finish
- * and then starting a separate turn.
+ * Hands a user message to whoever works in the conversation. It is sent like any
+ * other message that is not to wait: the run takes it at its next step, and when
+ * the run ends in that very moment, or nobody works, it starts work of its own.
  *
  * Persona-backed conversations use their trusted durable attribution and
  * mailbox, which also permits related input to coalesce while the Activity is
- * waiting. When nobody works in the conversation, the message is sent like any
- * other one and starts the work.
+ * waiting.
  */
 async function POST_handler(
   request: NextRequest,
@@ -79,9 +72,7 @@ async function POST_handler(
   // Persona Activities own a durable mailbox and may be executing in another
   // process, so their persisted attribution is sufficient for admission. The
   // Persona runtime validates that the related Activity is still live/waiting.
-  // Persona-less steering deliberately retains the legacy local-only rule.
-  const liveState = FlowExecutor.conversationStates.get(conversationId);
-  const sharedState = liveState ?? await loadPersistedState(conversationId);
+  const sharedState = FlowExecutor.conversationStates.get(conversationId) ?? await loadPersistedState(conversationId);
   if (!sharedState) {
     log.info('Inject rejected — no live state for conversation', { requestId, conversationId });
     return NextResponse.json(
@@ -112,8 +103,7 @@ async function POST_handler(
   // optimistically and dedupes by id, so reusing it merges the canonical copy
   // into that bubble instead of rendering the message twice.
   const messageId = body.id || crypto.randomUUID();
-  if ((!sharedState.personaAttribution && (!liveState || sharedState.status !== 'running' || isForSomebodyElse(whoseWorkNow(), sharedState)))
-    || (sharedState.personaAttribution && !relatedAction)) {
+  if (!sharedState.personaAttribution || !relatedAction) {
     return answerChatRequest(async () => {
       const { entry } = await sendMessage(
         conversationId, sentMessageOf({ clientId: messageId, text: content, when: 'now' }), currentAccountPrincipal()?.userId);
@@ -121,72 +111,50 @@ async function POST_handler(
     });
   }
 
-  if (sharedState.personaAttribution && relatedAction) {
-    const submission = await submitPersonaFlowDispatch({
-      personaId: sharedState.personaAttribution.personaId,
-      idempotencyKey: injectionIdempotencyKey(conversationId, messageId, content),
-      kind: 'assignment',
-      source: { kind: 'chat', sourceId: conversationId },
-      relationKey: conversationId,
-      relatedAction,
-      summary: relatedAction === 'steer'
-        ? 'Mid-run conversation steering'
-        : 'Conversation input while Activity is waiting',
-      flowInput: {
-        messages: [{
-          id: messageId,
-          role: 'user',
-          content,
-          // The dispatcher replaces this with its durable creation timestamp
-          // before delivery. A constant keeps identical retries hash-identical.
-          timestamp: 0,
-          injected: true,
-        } as FlujoChatMessage],
-        mode: 'conversation',
-        conversationId,
-        userTurn: true,
-        source: 'chat',
-      },
-    }, { waitForCompletion: false });
-
-    log.info('Submitted durable Persona conversation input', {
-      requestId,
+  const submission = await submitPersonaFlowDispatch({
+    personaId: sharedState.personaAttribution.personaId,
+    idempotencyKey: injectionIdempotencyKey(conversationId, messageId, content),
+    kind: 'assignment',
+    source: { kind: 'chat', sourceId: conversationId },
+    relationKey: conversationId,
+    relatedAction,
+    summary: relatedAction === 'steer'
+      ? 'Mid-run conversation steering'
+      : 'Conversation input while Activity is waiting',
+    flowInput: {
+      messages: [{
+        id: messageId,
+        role: 'user',
+        content,
+        // The dispatcher replaces this with its durable creation timestamp
+        // before delivery. A constant keeps identical retries hash-identical.
+        timestamp: 0,
+        injected: true,
+      } as FlujoChatMessage],
+      mode: 'conversation',
       conversationId,
-      messageId,
-      dispatchId: submission.dispatch.id,
-      routingDecision: submission.decision,
-    });
-    if (relatedAction === 'steer') await endWaitsForNewMessage(conversationId);
+      userTurn: true,
+      source: 'chat',
+    },
+  }, { waitForCompletion: false });
 
-    return NextResponse.json({
-      status: submission.dispatch.state,
-      accepted: true,
-      conversation_id: conversationId,
-      message_id: messageId,
-      dispatch_id: submission.dispatch.id,
-      routing_decision: submission.decision,
-    }, { status: 202 });
-  }
-
-  const writtenBy = await personOf();
-  const message: FlujoChatMessage = {
-    id: messageId,
-    role: 'user',
-    content,
-    timestamp: Date.now(),
-    injected: true,
-    ...(writtenBy ? { writtenBy } : {}),
-  };
-
-  enqueueSteeringMessage(conversationId, message);
-  await endWaitsForNewMessage(conversationId);
-  log.info('Queued steering message for live run', { requestId, conversationId, messageId: message.id });
+  log.info('Submitted durable Persona conversation input', {
+    requestId,
+    conversationId,
+    messageId,
+    dispatchId: submission.dispatch.id,
+    routingDecision: submission.decision,
+  });
+  if (relatedAction === 'steer') await endWaitsForNewMessage(conversationId);
 
   return NextResponse.json({
-    status: 'queued',
+    status: submission.dispatch.state,
+    accepted: true,
     conversation_id: conversationId,
-    message_id: message.id,
-  });
+    message_id: messageId,
+    dispatch_id: submission.dispatch.id,
+    routing_decision: submission.decision,
+  }, { status: 202 });
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

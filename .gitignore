@@ -218,6 +218,9 @@ memory-experiment-results.json
 /fleet
 /antigravity
 /keys
+/snapshots-in-progress
+/.mcp-server-tasks
+/.worker-local-recovery
 .tmp-sandbox-harness/sandbox.html
 
 # Persona endurance test artifacts

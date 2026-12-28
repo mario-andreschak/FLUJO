@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { isTextFile, readAttachment } from '@/backend/services/chatAttachments/readAttachment';
-import { fileFromPerson, getRunResourceLocalPath, writeRunResource } from '@/backend/services/runResources';
+import {
+  copyFileFromPerson, fileFromPerson, getRunResourceLocalPath, writeRunResource, type WriteRunResourceResult,
+} from '@/backend/services/runResources';
 import { DiskFullError, isUploadId, uploadedFile, uploadPath } from '@/backend/services/uploads';
 import { buildApiContent, type Attachment } from '@/shared/chatAttachments/apiContent';
 import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
@@ -11,12 +14,39 @@ import { fileErrorCode } from '@/utils/transientFileRetry';
 import { ChatRequestError } from './chatRequestError';
 import type { WaitingMessage } from './chatOutboxStore';
 
-const contentUrl = ({ conversationId, id }: RunResourceEntry) =>
+const contentUrl = ({ conversationId, id }: Pick<RunResourceEntry, 'conversationId' | 'id'>) =>
   `/v1/chat/conversations/${encodeURIComponent(conversationId)}/resources/${id}/content`;
 
 const notHere = ({ name }: FileReference) => new ChatRequestError(400, `${name} is not here.`, 'file-gone');
 
-async function keepFile(chat: string, file: FileReference): Promise<FileReference> {
+function isStored(kept: WriteRunResourceResult, { size = 0 }: FileReference): RunResourceEntry {
+  if ('skipped' in kept) throw new DiskFullError(size, 0);
+  return kept;
+}
+
+/** The address of a picture or sound that holds the whole file. Messages from before FLUJO kept files with a chat have it. */
+const WHOLE_FILE = /^data:([^;,]+);base64,/;
+
+async function keepWholeFile(chat: string, file: FileReference): Promise<FileReference | undefined> {
+  const [start, mimeType] = WHOLE_FILE.exec(file.href ?? '') ?? [];
+  if (!start) return undefined;
+  const name = file.name || mimeType.replace('/', '.');
+  const { id, size, uri, conversationId } = isStored(await writeRunResource({
+    conversationId: chat, name: `${name} (${randomUUID().slice(0, 8)})`, mimeType, kind: 'blob',
+    data: { base64: file.href!.slice(start.length) }, producedBy: { source: 'user-input' },
+  }), file);
+  return { ...file, id, name, mimeType, size, uri, href: contentUrl({ conversationId, id }) };
+}
+
+/** A file of an earlier message goes along again, also with a message of another chat. */
+async function keepAgain(chat: string, file: FileReference): Promise<FileReference | undefined> {
+  const copy = file.uri ? await copyFileFromPerson(file.uri, chat) : null;
+  if (!copy) return undefined;
+  const kept = isStored(copy, file);
+  return { ...file, id: kept.id, size: kept.size, uri: kept.uri, href: contentUrl(kept) };
+}
+
+async function keepUpload(chat: string, file: FileReference): Promise<FileReference> {
   if (!isUploadId(file.id)) throw notHere(file);
   const uploaded = await uploadedFile(file.id);
   if (uploaded && file.size !== undefined && uploaded.size !== file.size) throw notHere(file);
@@ -25,9 +55,12 @@ async function keepFile(chat: string, file: FileReference): Promise<FileReferenc
   return { ...file, size: kept.size, uri: kept.uri, href: contentUrl(kept) };
 }
 
+const keepFile = async (chat: string, file: FileReference): Promise<FileReference> =>
+  await keepAgain(chat, file) ?? await keepWholeFile(chat, file) ?? await keepUpload(chat, file);
+
 /** Moves an upload into the files of the chat. Asked again, it finds what was kept. */
 async function keep(chat: string, file: FileReference, { upload, id, isText }: { upload: string; id: string; isText: boolean }): Promise<RunResourceEntry> {
-  const kept = await writeRunResource({
+  return isStored(await writeRunResource({
     conversationId: chat,
     name: `${file.name} (${id.slice(0, 8)})`,
     mimeType: isText ? 'text/plain' : file.mimeType,
@@ -37,9 +70,7 @@ async function keep(chat: string, file: FileReference, { upload, id, isText }: {
   }).catch(error => {
     if (fileErrorCode(error) === 'ENOENT') throw notHere(file);
     throw error;
-  });
-  if ('skipped' in kept) throw new DiskFullError(file.size ?? 0, 0);
-  return kept;
+  }), file);
 }
 
 /** The files of a message stay with its chat from now on, for as long as the chat exists. */
@@ -60,7 +91,7 @@ async function attachmentOf(chat: string, file: FileReference): Promise<Attachme
   const { attachment, wholeText, needsFile } = await readAttachment({ ...file, path, size: entry.size });
   const stored: StoredAttachmentFile[] = [];
   if (wholeText) {
-    const { uri } = await keep(chat, file, { upload: wholeText, id: `${file.id}-text`, isText: true });
+    const { uri } = await keep(chat, { ...file, name: `${file.name}.txt` }, { upload: wholeText, id: `${file.id}-text`, isText: true });
     stored.push({ uploadId: wholeText, text: true, uri });
   }
   if (needsFile) stored.push({ uploadId: file.id, uri: entry.uri, ...(attachment.note?.code === 'text' ? { text: true } : {}) });

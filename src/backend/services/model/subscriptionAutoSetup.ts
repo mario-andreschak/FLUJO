@@ -200,7 +200,9 @@ async function addModels(dependencies: AutoSetupDependencies): Promise<Model[]> 
   return added;
 }
 
-const runs = new Map<string, { running?: Promise<Model[]>; retryAt: number }>();
+type Runs = Map<string, { running?: Promise<Model[]>; retryAt: number }>;
+/** The start of FLUJO and the first page look at the same time, each with a copy of this module of its own. */
+const runs = ((globalThis as { __flujoSubscriptionLooks?: Runs }).__flujoSubscriptionLooks ??= new Map());
 
 /**
  * While the workspace has no models, add one for every subscription that is

@@ -1,6 +1,6 @@
 // Stands in for bin/flujo.mjs: the same messages and a small web server, steered by PLAY.
 import { spawn } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 
 const play = process.env.PLAY;
@@ -13,6 +13,7 @@ if (play === 'shared') {
   process.exit(0);
 }
 if (play === 'broken') process.exit(3);
+if (play === 'asks for a start' && readFileSync(process.env.STARTS, 'utf8').length <= 6) process.exit(Number(process.env.ENDS_WITH));
 if (play === 'link to nowhere') {
   await say({ type: 'flujo:linkToNowhere', link: '/home/me/.flujo', target: '/media/disk/flujo' });
   process.exit(1);

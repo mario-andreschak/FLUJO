@@ -6,7 +6,7 @@ import minBy from 'lodash/minBy';
 import orderBy from 'lodash/orderBy';
 import pick from 'lodash/pick';
 import sortBy from 'lodash/sortBy';
-import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
+import { choosesConversationsInList, exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
 import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
@@ -139,6 +139,7 @@ function chatsOf(
     runsOf: source.runsOf,
     *ids() { for (const id of source.ids()) if (this.get(id)) yield id; },
     async learn(ids) {
+      if (!choosesConversationsInList()) return refused.clear();
       for (const id of ids) {
         await shortTurn();
         if (await exposeExecutionConversationInList(id)) refused.delete(id);

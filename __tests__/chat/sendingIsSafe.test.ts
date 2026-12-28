@@ -6,9 +6,13 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { addProject, removeProject } from '@/backend/services/projects/projectStore';
+import { filesOf } from '@/frontend/chat/talk/messageContent';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
+import { StorageKey } from '@/shared/types/storage';
+import { saveItem } from '@/utils/storage/backend';
 import { RealChatServer, realSetup, type Cut } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -43,19 +47,19 @@ const theAiAsks = (clientId: string) =>
 /** Like an app: what it shows goes along with the message. */
 const appContexts = { 'map::ui://map/view': { structuredContent: { place: 'Bogota' } } };
 
-const upload = async (name: string, content: string, type = 'text/plain') => {
+const upload = async (name: string, content: string | Buffer<ArrayBuffer>, type = 'text/plain') => {
   const id = randomUUID();
   const response = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, { method: 'PUT', body: content });
   expect(response.status).toBe(200);
   return response.json() as Promise<NonNullable<SendMessage['files']>[number]>;
 };
 
-const sendAsOtherPrograms = (clientId: string) => fetch('/v1/chat/completions', {
+const sendAsOtherPrograms = (clientId: string, content: unknown = `${clientId} of ${chat}`) => fetch('/v1/chat/completions', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
     model: 'flow-Agent', flujo: true, processNodeId: null, conversation_id: chat, stream: false, metadata: { flujo: 'true', conversationId: chat },
-    messages: [{ id: clientId, role: 'user', content: `${clientId} of ${chat}`, timestamp: Date.now() }],
+    messages: [{ id: clientId, role: 'user', content, timestamp: Date.now() }],
   }),
 });
 
@@ -519,6 +523,13 @@ describe('a full disk', () => {
   });
 });
 
+/** A Word document with this many lines. */
+const documentOf = (lines: number) => new JSZip().file('word/document.xml', [
+  '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>',
+  ...Array.from({ length: lines }, (_, line) => `<w:p><w:r><w:t>Line ${line} of the plan</w:t></w:r></w:p>`),
+  '</w:body></w:document>',
+].join('')).generateAsync({ type: 'nodebuffer' }) as Promise<Buffer<ArrayBuffer>>;
+
 describe('files', () => {
   it('go along by their name, once, and stay with the chat', async () => {
     const file = await upload('plan.txt', 'Dig the hole on Tuesday.');
@@ -545,6 +556,55 @@ describe('files', () => {
     await isSaid('first');
     await flujo.rest();
     expect(flujo.ai.told.at(-1)).toContain(`The whole text is kept with this chat as ${entry.files![0].uri}`);
+  });
+
+  it('of a long document stay as they are beside its whole text', async () => {
+    await saveItem(StorageKey.SPEECH_SETTINGS, { chatAttachments: { maxTextCharacters: 10_000 } });
+    const long = await documentOf(3_000);
+    const { entry } = await send('first', { files: [await upload('plan.docx', long)] });
+    await isSaid('first');
+    await flujo.rest();
+    await saveItem(StorageKey.SPEECH_SETTINGS, {});
+    expect(flujo.ai.told.at(-1)).toContain('The whole text is kept with this chat as ');
+    expect(Buffer.from(await (await fetch(entry.files![0].href!)).arrayBuffer()).equals(long)).toBe(true);
+  });
+
+  it.each(['goes on in another version of the chat', 'comes into the same chat again'])('go along when their message is corrected and %s', async where => {
+    await send('first', { files: [await upload('plan.txt', 'Dig the hole on Tuesday.')] });
+    await isSaid('first');
+    await flujo.rest();
+    const files = filesOf((await open()).messages[0]);
+    if (where === 'goes on in another version of the chat') {
+      const before = chat;
+      chat = `${chat}-corrected`;
+      await flujo.api().correctMessage(before, 'first', chat);
+    }
+    const { entry } = await send('better', { when: 'now', files });
+    await isSaid(...where === 'goes on in another version of the chat' ? ['better'] : ['first', 'better']);
+    await flujo.rest();
+    expect(entry.files).toEqual([expect.objectContaining({ name: 'plan.txt', uri: expect.stringContaining(`flujo://run/${chat}/`) })]);
+    expect(flujo.ai.told.at(-1)!.split(`better of ${chat}`)[1]).toContain('Dig the hole on Tuesday.');
+    expect(await (await fetch(entry.files![0].href!)).text()).toBe('Dig the hole on Tuesday.');
+  });
+
+  it('of a message that holds the whole picture itself, as older chats do, go along with its correction', async () => {
+    const picture = await fs.readFile(path.join(__dirname, '..', 'fixtures', 'chat-attachments', 'sample.bmp'));
+    await send('first');
+    await isSaid('first');
+    await flujo.rest();
+    await sendAsOtherPrograms('second', [
+      { type: 'text', text: `second of ${chat}` },
+      { type: 'image_url', image_url: { url: `data:image/bmp;base64,${picture.toString('base64')}` } },
+    ]);
+    await flujo.rest();
+    const files = filesOf((await open()).messages.find(({ id }) => id === 'second')!);
+    const before = chat;
+    chat = `${chat}-corrected`;
+    await flujo.api().correctMessage(before, 'second', chat);
+    const { entry } = await send('better', { when: 'now', files });
+    await isSaid('first', 'better');
+    expect(entry.files).toEqual([expect.objectContaining({ name: 'image.bmp', mimeType: 'image/bmp', size: picture.length })]);
+    expect(Buffer.from(await (await fetch(entry.files![0].href!)).arrayBuffer()).equals(picture)).toBe(true);
   });
 
   it('keep nobody waiting while they are read', async () => {

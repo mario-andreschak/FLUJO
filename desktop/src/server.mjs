@@ -21,6 +21,9 @@ export const TIMING = Object.freeze({
   tryMs: 5_000,
 });
 
+/** What a launcher ends with when FLUJO asks for another start: START_AGAIN and TRY_AGAIN of bin/versions.mjs. */
+export const ASKS_FOR_A_START = Object.freeze([75, 76]);
+
 /** Whether FLUJO answers at this address. Sign-in and lock screens count; a server still starting does not. */
 export async function answers(url, request = fetch) {
   try {
@@ -118,7 +121,9 @@ export class FlujoServer extends EventEmitter {
         this.#child = null;
         this.#setNotSaved(undefined);
       }
-      if (current() && !shared) this.#endedByItself(code, broken);
+      if (!current() || shared) return;
+      if (ASKS_FOR_A_START.includes(code)) this.start();
+      else this.#endedByItself(code, broken);
     };
     child.once('error', () => ended(null));
     // What it said last, such as "already running", can still be on its way when the exit is seen.
