@@ -1,12 +1,14 @@
 import { Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
+import { collect } from '@/backend/utils/collect';
+import { isTar, tarEntries } from '@/backend/utils/tarEntries';
 import { classifyAttachment, formatBytes, looksLikeText, type AttachmentClassification } from '@/shared/chatAttachments/formats';
 import { isCompoundFile } from './compoundFile';
 import { extractLegacyOfficeText } from './legacyOffice';
 import { detectOfficeKind, extractOfficeText } from './officeText';
 import { extractPdfText } from './pdfText';
 import type { TextBudget } from './textBudget';
-import { collect, openZip, unpacked } from './zipEntries';
+import { openZip, unpacked } from './zipEntries';
 
 /**
  * ZIP, TAR, TAR.GZ and GZ files: a list of everything inside, then the text of
@@ -30,94 +32,6 @@ interface ListedEntry {
   fence?: string;
 }
 
-const PIECE_BYTES = 64 * 1024;
-const TAR_BLOCK = 512;
-
-class PieceReader {
-  private rest: Buffer = Buffer.alloc(0);
-  private readonly source: AsyncIterator<Buffer>;
-
-  constructor(source: AsyncIterable<Buffer>) {
-    this.source = source[Symbol.asyncIterator]();
-  }
-
-  /** Between 1 and `most` bytes; none at the end. */
-  async piece(most: number): Promise<Buffer> {
-    while (this.rest.length === 0) {
-      const { value, done } = await this.source.next();
-      if (done) return this.rest;
-      this.rest = value;
-    }
-    const piece = this.rest.subarray(0, Math.min(most, PIECE_BYTES));
-    this.rest = this.rest.subarray(piece.length);
-    return piece;
-  }
-
-  async block(): Promise<Buffer> {
-    const pieces: Buffer[] = [];
-    for (let missing = TAR_BLOCK; missing > 0;) {
-      const piece = await this.piece(missing);
-      if (piece.length === 0) break;
-      pieces.push(piece);
-      missing -= piece.length;
-    }
-    return Buffer.concat(pieces);
-  }
-
-  async close(): Promise<void> {
-    await this.source.return?.();
-  }
-}
-
-function isTar(block: Buffer): boolean {
-  return block.length === TAR_BLOCK && block.toString('latin1', 257, 262) === 'ustar';
-}
-
-function tarString(block: Buffer, start: number, length: number): string {
-  const raw = block.subarray(start, start + length);
-  const end = raw.indexOf(0);
-  return raw.subarray(0, end >= 0 ? end : raw.length).toString('utf8');
-}
-
-/** Sizes of 8 GB and more are stored as a binary number. */
-function tarSize(header: Buffer): number {
-  return header[124] & 0x80
-    ? Number(header.readBigUInt64BE(128))
-    : parseInt(tarString(header, 124, 12).trim() || '0', 8) || 0;
-}
-
-async function* tarEntries(tar: AsyncIterable<Buffer>): AsyncGenerator<ArchiveEntry> {
-  const reader = new PieceReader(tar);
-  let left = 0;
-  async function* content(): AsyncGenerator<Buffer> {
-    while (left > 0) {
-      const piece = await reader.piece(left);
-      if (piece.length === 0) return;
-      left -= piece.length;
-      yield piece;
-    }
-  }
-  let longName: string | undefined;
-  for (;;) {
-    const header = await reader.block();
-    if (header.length < TAR_BLOCK || header.every(byte => byte === 0)) return reader.close();
-    const size = tarSize(header);
-    const type = String.fromCharCode(header[156] || 48);
-    const prefix = tarString(header, 345, 155);
-    const path = longName ?? (prefix ? `${prefix}/${tarString(header, 0, 100)}` : tarString(header, 0, 100));
-    longName = undefined;
-    left = size;
-    if (type === 'L' || type === 'x') {
-      const text = (await collect(content(), PIECE_BYTES))?.toString('utf8') ?? '';
-      longName = (type === 'L' ? text.replace(/\0+$/, '') : /(?:^|\n)\d+ path=([^\n]*)\n/.exec(text)?.[1]) || undefined;
-    } else if (type === '0' || type === '7') {
-      yield { path, size, content: content() };
-    }
-    left += (TAR_BLOCK - size % TAR_BLOCK) % TAR_BLOCK;
-    for await (const _rest of content()) { /* what nobody read, and the padding */ }
-  }
-}
-
 async function startsAsText(content: AsyncIterable<Buffer>): Promise<boolean> {
   for await (const piece of content) return looksLikeText(piece.subarray(0, 4096));
   return true;
@@ -132,10 +46,7 @@ async function openArchive(bytes: Uint8Array, name: string): Promise<() => Itera
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const gzipped = bytes[0] === 0x1f && bytes[1] === 0x8b;
   const source = (): AsyncIterable<Buffer> => (gzipped ? Readable.from([buffer]).pipe(createGunzip()) : Readable.from([buffer]));
-  const reader = new PieceReader(source());
-  const tar = isTar(await reader.block());
-  await reader.close();
-  if (tar) return () => tarEntries(source());
+  if (await isTar(source())) return () => tarEntries(source());
   const inner = (name.split(/[\\/]/).pop() ?? name).replace(/\.(t?gz|gzip)$/i, '') || 'file';
   const path = classifyAttachment(inner).family === 'binary' && await startsAsText(source()) ? `${inner}.txt` : inner;
   return () => [{ path, content: source() }];

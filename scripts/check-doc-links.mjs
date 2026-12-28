@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { withoutTags } from './withoutTags.mjs';
 
 const IGNORED_FOLDERS = new Set(['.git', '.next', 'node_modules']);
 const lines = (text) => String(text ?? '').split(/\r?\n/);
@@ -22,7 +23,7 @@ function linksInMarkdown(text) {
     }
     if (fenced) return;
     const line = source.replace(/\`[^\`]*\`/g, '');
-    for (const match of line.matchAll(/!?\[[^\]]*\]\(\s*(?:<([^>]+)>|((?:\\.|[^\s)])+))(?:\s+["'][^)]*["'])?\s*\)/g)) {
+    for (const match of line.matchAll(/!?\[[^\]]*\]\(\s*(?:<([^>]+)>|((?:\\.|[^\s)\\])+))(?:\s+["'][^)]*["'])?\s*\)/g)) {
       found.push({ target: match[1] ?? match[2], line: index + 1 });
     }
     const definition = /^\s{0,3}\[[^\]]+\]:\s*(?:<([^>]+)>|(\S+))/.exec(line);
@@ -71,9 +72,7 @@ function headingSlugs(markdown) {
     if (fenced) continue;
     const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(source);
     if (!heading) continue;
-    const base = heading[1]
-      .replace(/`([^`]*)`/g, (_, code) => code.replace(/[<>]/g, ''))
-      .replace(/<[^>]*>/g, '')
+    const base = withoutTags(heading[1].replace(/`([^`]*)`/g, (_, code) => code.replace(/[<>]/g, '')))
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '')
       .trim()

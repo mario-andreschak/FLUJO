@@ -173,9 +173,6 @@ Things that trip up a run:
 
 - Below 1000 px wide the left column is behind the menu button ("Open the
   menu"). The default 1280 x 720 shows it beside the page.
-- On a fresh instance the guided tour opens by itself on the home page and its
-  popup blocks clicks. Start journeys on another page, or click "Close tour"
-  first.
 - Git Bash turns an argument that starts with `/` into a Windows path. Write
   routes without the slash (`flows`, `roles/new`) or run from PowerShell; the
   driver stops with a hint if it gets a rewritten path.

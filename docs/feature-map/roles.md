@@ -25,7 +25,7 @@ A template says what an agent does and how it works: a name, a text and the apps
 Preconditions: a throwaway instance from the verify-flujo skill. No model is needed to write a template. "Apps it should have" is missing while no app is connected.
 
 - **Open the list**: `node scripts/flujo-drive.mjs open "/flows?new=template"` → "Start from a template" with "New template".
-- **Write one, use it, delete it and bring it back**: `node scripts/flujo-drive.mjs steps /roles --file docs/feature-map/steps/roles-template.json` starts at the old address, writes the template "Reader", makes an agent from it whose step says what the template says, then deletes the template and takes that back with "Undo".
+- **Write one, use it, delete it and bring it back** (needs the stand-in model; `npm run journey:feature-steps` connects it): `node scripts/flujo-drive.mjs steps /roles --file docs/feature-map/steps/roles-template.json` starts at the old address, writes the template "Reader", makes an agent from it whose step says what the template says, then deletes the template and takes that back with "Undo".
 - **Proof**: a screenshot of the template and of the agent made from it.
 
 ## Gotchas

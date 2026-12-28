@@ -23,3 +23,21 @@ it.each([403, 423])('returns gate%d before reading request or fetching source', 
   expect((await POST(request({ repositoryUrl: 'https://github.com/a/b' }))).status).toBe(status);
   expect(review).not.toHaveBeenCalled();
 });
+it('keeps the line open while a long check runs, and ends the check when nobody waits any more', async () => {
+  jest.useFakeTimers();
+  try {
+    let finish: (value: unknown) => void = () => undefined;
+    review.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const response = await POST(request({ repositoryUrl: 'https://github.com/a/b' }));
+    const reader = response.body!.getReader();
+    const first = reader.read();
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(new TextDecoder().decode((await first).value)).toBe(' ');
+    const signal = review.mock.calls[0][2] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    await reader.cancel();
+    expect(signal.aborted).toBe(true);
+    finish({ status: 'cancelled', limitations: [] });
+    await jest.advanceTimersByTimeAsync(60_000);
+  } finally { jest.useRealTimers(); }
+});
