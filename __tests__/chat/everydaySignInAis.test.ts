@@ -464,4 +464,88 @@ describe('session continuity, app tool media, steering with files, and mid-chat 
     await flujo.rest();
     expect((await open(branchChat)).messages.some(m => textOf(m).includes(`Inspected ${tag}.`))).toBe(true);
   });
+
+  it.each(SIGN_IN_AIS)('%s: writing "now" while the AI still answers (live steering) with a picture and with a PDF delivers real media, not raw base64 JSON', async ai => {
+    const tag = `steer-${ai}-${chats}`;
+    const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+    const pdfBytes = await fs.readFile(path.join(fixturesDir, 'sample.pdf'));
+
+    standIns.thinks = true;
+    await flujo.api().sendMessage(chat, {
+      clientId: 's1',
+      text: `Working ${tag}`,
+      when: 'now',
+      setup: setupWith(ai),
+    });
+    await waitUntil(() => standIns.isThinkingAbout(`Working ${tag}`), { waitingFor: 's1 thinking' });
+
+    const pic = await upload(`steer-pic-${tag}.bmp`, bmpBytes, 'image/bmp');
+    await flujo.api().sendMessage(chat, {
+      clientId: 's2',
+      text: `Steer with pic ${tag}`,
+      when: 'now',
+      files: [pic],
+    });
+
+    await waitUntil(
+      () => standIns.turns.some(t => t.steered.some(s => s.text.includes(`Steer with pic ${tag}`))),
+      { timeoutMs: 8_000, waitingFor: 'live steer with picture to arrive' },
+    );
+    const activeTurn = standIns.turns.find(t => t.steered.some(s => s.text.includes(`Steer with pic ${tag}`)))!;
+    const steeredPic = activeTurn.steered.find(s => s.text.includes(`Steer with pic ${tag}`))!;
+    expect(steeredPic.text).not.toContain('"type":"image_url"');
+    expect(steeredPic.pictures.length).toBeGreaterThan(0);
+    expect(steeredPic.pictures[0]!.bytes).toBeGreaterThan(0);
+
+    await standIns.goOn(`Working ${tag}`, `Finished steered ${tag}`);
+    if (standIns.isThinkingAbout(`Steer with pic ${tag}`)) {
+      await standIns.goOn(`Steer with pic ${tag}`, `Finished steered ${tag}`);
+    }
+    standIns.thinks = false;
+    await flujo.rest();
+
+    // Follow-up turn after live steering still continues the CLI session!
+    await flujo.api().sendMessage(chat, { clientId: 's3', text: `After steer ${tag}`, when: 'now' });
+    await flujo.rest();
+    expect(standIns.lastTurn()!.resumed).toBe(true);
+
+    // Steer with a PDF
+    const pdfChat = `${chat}-pdf`;
+    standIns.thinks = true;
+    await flujo.api().sendMessage(pdfChat, {
+      clientId: 'p1',
+      text: `Working pdf ${tag}`,
+      when: 'now',
+      setup: setupWith(ai),
+    });
+    await waitUntil(() => standIns.isThinkingAbout(`Working pdf ${tag}`), { waitingFor: 'p1 thinking' });
+
+    const pdf = await upload(`steer-doc-${tag}.pdf`, pdfBytes, 'application/pdf');
+    await flujo.api().sendMessage(pdfChat, {
+      clientId: 'p2',
+      text: `Steer with pdf ${tag}`,
+      when: 'now',
+      files: [pdf],
+    });
+    await waitUntil(
+      () => standIns.turns.some(t => t.steered.some(s => s.text.includes(`Steer with pdf ${tag}`))),
+      { timeoutMs: 8_000, waitingFor: 'live steer with pdf to arrive' },
+    );
+    const activePdfTurn = standIns.turns.find(t => t.steered.some(s => s.text.includes(`Steer with pdf ${tag}`)))!;
+    const steeredPdf = activePdfTurn.steered.find(s => s.text.includes(`Steer with pdf ${tag}`))!;
+    expect(steeredPdf.text).not.toContain('"file_data":"data:application/pdf');
+    if (ai === 'claude-sign-in') {
+      expect((steeredPdf.documents ?? []).length).toBeGreaterThan(0);
+    } else {
+      expect(steeredPdf.text).toContain('Tomatoes did well');
+      expect(steeredPdf.pictures.length).toBeGreaterThan(0);
+    }
+
+    await standIns.goOn(`Working pdf ${tag}`, `Finished pdf steer ${tag}`);
+    if (standIns.isThinkingAbout(`Steer with pdf ${tag}`)) {
+      await standIns.goOn(`Steer with pdf ${tag}`, `Finished pdf steer ${tag}`);
+    }
+    standIns.thinks = false;
+    await flujo.rest();
+  });
 });

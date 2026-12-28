@@ -43,7 +43,7 @@ import {
 import { CompletionAdapter, CompletionInput, CompletionResult, ToolResourceMarker, type SteeringDelivery } from './types';
 import { callerToolNames, callerToolResultText } from './callerTools';
 import { ClaudeCallerToolSteps } from './claudeCallerToolSteps';
-import { steeringSource, steeringText, watchSteering } from './liveSteering';
+import { prepareSteeringWireMessages, steeringSource, steeringTextOfMessages, watchSteering } from './liveSteering';
 import {
   extractMediaParts,
   extractNativeMediaParts,
@@ -333,6 +333,18 @@ export function buildUserMessage(
     }
   }
   return { systemPrompt: normalized.systemPrompt, content: blocks };
+}
+
+function buildClaudeSteeringContent(
+  messages: OpenAI.ChatCompletionMessageParam[],
+  resourceMarkers?: Map<string, ToolResourceMarker>,
+): string | Anthropic.ContentBlockParam[] {
+  const built = buildUserMessage(messages, resourceMarkers);
+  if (typeof built.content === 'string') return steeringTextOfMessages(messages);
+  const plainText = steeringTextOfMessages(messages);
+  const mediaBlocks = built.content.filter(block => block.type !== 'text');
+  if (mediaBlocks.length === 0) return plainText;
+  return plainText ? [{ type: 'text', text: plainText }, ...mediaBlocks] : mediaBlocks;
 }
 
 /** Count only system messages at the start of the conversation array. */
@@ -1205,11 +1217,17 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           for (const message of delivery.messages) recordSteeringMessage(message);
           await delivery.beforeSend();
           if (inputClosed || signal?.aborted) throw new Error('Claude steering cancelled before delivery.');
+          const steeredWire = await prepareSteeringWireMessages(delivery, {
+            model,
+            conversationId,
+            nodeId,
+            commitDurableMutation,
+          });
           const uuid = uuidv5(canonicalSessionValue({ conversationId, nodeId, messages: delivery.messages.map(message => message.id) }), uuidv5.URL);
           resultCorrelation.submitted(uuid);
           yield {
             type: 'user', parent_tool_use_id: null, uuid: uuid as SDKUserMessage['uuid'],
-            message: { role: 'user', content: steeringText(delivery) },
+            message: { role: 'user', content: buildClaudeSteeringContent(steeredWire, runResourceMarkers) },
           };
           // Advancing the iterable means the SDK accepted the preceding write.
           await delivery.acknowledge();

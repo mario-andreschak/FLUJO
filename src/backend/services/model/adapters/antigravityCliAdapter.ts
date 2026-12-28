@@ -26,7 +26,7 @@ import {
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { CompletionAdapter, CompletionInput, CompletionResult, observeSdkRequest, type SteeringDelivery } from './types';
-import { steeringMessages, steeringSource, UncertainSteeringSubmissionError, watchSteering } from './liveSteering';
+import { prepareSteeringWireMessages, steeringSource, UncertainSteeringSubmissionError, watchSteering } from './liveSteering';
 import { normalizeMessageInput } from './messageNormalization';
 import type { BridgeTool } from './codexToolBridge';
 import { callerToolNames, callerToolResultText } from './callerTools';
@@ -734,7 +734,18 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         steering = batch;
         flushText();
         for (const message of batch.messages) recordSteeringMessage(message);
-        const steer = normalizeMessageInput(steeringMessages(batch), runResourceMarkers);
+        const steeredWire = await prepareSteeringWireMessages(batch, {
+          model,
+          conversationId,
+          nodeId,
+          commitDurableMutation,
+        });
+        if (!turn.open || abortController.signal.aborted) {
+          steering = undefined;
+          batch.requeue();
+          return;
+        }
+        const steer = normalizeMessageInput(steeredWire, runResourceMarkers);
         const { pictures, notes } = picturesForAntigravity(steer.images, turn.takesPictures);
         turn.steer(frameAntigravityPrompt([steer.text, ...notes].join('\n')), result => {
           steering = undefined;

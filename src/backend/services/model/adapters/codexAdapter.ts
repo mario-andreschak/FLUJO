@@ -33,7 +33,7 @@ import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { CompletionAdapter, CompletionInput, CompletionResult, type SteeringDelivery } from './types';
-import { steeringSource, steeringText, watchSteering, UncertainSteeringSubmissionError } from './liveSteering';
+import { prepareSteeringWireMessages, steeringSource, steeringTextOfMessages, watchSteering, UncertainSteeringSubmissionError } from './liveSteering';
 import { normalizeMessageInput } from './messageNormalization';
 import { assertCodexTransportInput } from './codexInputCompaction';
 import { startCodexToolBridge, BridgeTool } from './codexToolBridge';
@@ -865,6 +865,37 @@ export class CodexAdapter implements CompletionAdapter {
 
     type CodexInputItem = { type: 'text'; text: string } | { type: 'local_image'; path: string };
     const inputItems: CodexInputItem[] = [];
+    const appendCodexImages = async (
+      images: ReturnType<typeof normalizeMessageInput>['images'],
+      target: CodexInputItem[],
+    ): Promise<void> => {
+      for (const image of images) {
+        if (image.base64) {
+          const dir = await ensureScratchDir();
+          const ext = codexImageExtension(image.mimeType);
+          const file = path.join(dir, `img_${tempFiles.length}.${ext}`);
+          await fs.writeFile(file, Buffer.from(image.base64, 'base64'));
+          tempFiles.push(file);
+          target.push({ type: 'local_image', path: file });
+        } else {
+          target.push({ type: 'text', text: `[image: ${image.url}]` });
+        }
+      }
+    };
+    const buildCodexSteeringPrompt = async (batch: SteeringDelivery): Promise<string | CodexInputItem[]> => {
+      const steeredWire = await prepareSteeringWireMessages(batch, {
+        model,
+        conversationId,
+        nodeId,
+        commitDurableMutation,
+      });
+      const text = steeringTextOfMessages(steeredWire);
+      const normalizedSteer = normalizeMessageInput(steeredWire, runResourceMarkers);
+      if (normalizedSteer.images.length === 0) return text;
+      const items: CodexInputItem[] = text ? [{ type: 'text', text }] : [];
+      await appendCodexImages(normalizedSteer.images, items);
+      return items;
+    };
     let bridge: Awaited<ReturnType<typeof startCodexToolBridge>> | undefined;
     let resultText = '';
     let usage: CodexUsageLike | undefined;
@@ -984,20 +1015,7 @@ export class CodexAdapter implements CompletionAdapter {
       if (normalizedInput.text) {
         inputItems.push({ type: 'text', text: normalizedInput.text });
       }
-      for (const image of normalizedInput.images) {
-        if (image.base64) {
-          const dir = await ensureScratchDir();
-          const ext = codexImageExtension(image.mimeType);
-          const file = path.join(dir, `img_${tempFiles.length}.${ext}`);
-          await fs.writeFile(file, Buffer.from(image.base64, 'base64'));
-          tempFiles.push(file);
-          inputItems.push({ type: 'local_image', path: file });
-        } else {
-          // Remote URLs can't be attached (the CLI reads local paths only);
-          // reference them in text so the model at least knows they exist.
-          inputItems.push({ type: 'text', text: `[image: ${image.url}]` });
-        }
-      }
+      await appendCodexImages(normalizedInput.images, inputItems);
 
       for (const message of messages) {
         if (message.role !== 'user') continue;
@@ -1018,7 +1036,7 @@ export class CodexAdapter implements CompletionAdapter {
       ]);
       if (resumeThreadId) {
         if (ordinaryThreadPath) protocolBaseline = codexSession?.totalUsage
-          ?? findReusableCodexSession(sessionTracking!.key, sessionTracking!.prefixHash, messages)?.totalUsage;
+          ?? findReusableCodexSession(sessionTracking!.key, sessionTracking!.prefixHash, historyMessages)?.totalUsage;
         else baselineSnapshot = await readCodexTokenSnapshot(runtime.home, resumeThreadId);
       }
       const config = {
@@ -1204,9 +1222,9 @@ export class CodexAdapter implements CompletionAdapter {
               if (!ordinaryThread.canSteer()) { batch.requeue(); return; }
               for (const message of batch.messages) recordSteeringMessage(message);
               await batch.beforeSend();
-              const text = steeringText(batch);
+              const steerPrompt = await buildCodexSteeringPrompt(batch);
               try {
-                if (await ordinaryThread.steer(text)) await batch.acknowledge();
+                if (await ordinaryThread.steer(steerPrompt)) await batch.acknowledge();
                 else { ordinarySessionCompatible = false; batch.requeue(); }
               } catch (error) { throw new UncertainSteeringSubmissionError(error); }
               return;
@@ -1468,10 +1486,15 @@ export class CodexAdapter implements CompletionAdapter {
             if (text) recordMessage({ role: 'assistant', content: text }, streamId(itemId));
           }
           const steeringMessages = turnSteering.messages;
-          const correction = steeringText(turnSteering);
-          nextTurnInput = providerInputStarted ? correction
-            : typeof initialInput === 'string' ? `${initialInput}\n\n${correction}`
-              : [...initialInput, { type: 'text' as const, text: correction }];
+          const correction = await buildCodexSteeringPrompt(turnSteering);
+          if (typeof correction === 'string') {
+            nextTurnInput = providerInputStarted ? correction
+              : typeof initialInput === 'string' ? `${initialInput}\n\n${correction}`
+                : [...initialInput, { type: 'text' as const, text: correction }];
+          } else {
+            nextTurnInput = providerInputStarted ? correction
+              : [...(typeof initialInput === 'string' ? [{ type: 'text' as const, text: initialInput }] : initialInput), ...correction];
+          }
           nextTurnDelivery = turnSteering;
           nextTurnWireMessages = structuredClone(steeringMessages);
           // The next answer, not the superseded pre-intervention draft, is the
