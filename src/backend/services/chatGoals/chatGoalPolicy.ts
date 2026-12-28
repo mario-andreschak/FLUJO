@@ -191,7 +191,9 @@ export function settleChatGoal(goal: ChatGoal, review: ChatTurnReview, outcome: 
   }
   if (goal.state !== 'active') {
     const personCanResume = goal.state === 'paused' && goal.pause?.reason !== 'person';
-    return personCanResume && review.personWrote && outcome.kind === 'done' ? resumed(next) : next;
+    if (!personCanResume || !review.personWrote) return next;
+    if (review.verdict?.kind === 'blocked') return paused(next, 'blocked', review.verdict.detail ?? review.note, now);
+    return outcome.kind === 'done' ? resumed(next) : next;
   }
   if (goal.turn && !review.pendingTurnLanded) {
     return failed(next, { retryable: true, message: 'The goal turn did not start.' }, now);

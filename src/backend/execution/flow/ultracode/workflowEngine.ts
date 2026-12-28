@@ -10,6 +10,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { approvalLevelOf } from '../approvalSetting';
 import { executionEventBus } from '../engine/ExecutionEventBus';
+import { isRunOfChatWorking, saveBetweenRuns } from '../conversationChange';
 import { getConversationStates } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
 import { createChatBeside } from '../chatSetup/createChat';
@@ -68,6 +69,7 @@ type ApproveFn = NonNullable<import('../toolSets').ToolSetCallContext['approve']
 interface LiveHelper {
   controller: AbortController;
   restart: boolean;
+  stoppedByPerson?: boolean;
 }
 
 interface LiveRun {
@@ -256,16 +258,15 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
   const position = run.nextPosition++;
   run.visited.add(key);
   const logged = run.record.calls.find((call) => call.key === key && call.kind === 'agent');
-  if (!run.diverged && logged?.state === 'completed') {
+  if (!run.diverged && (logged?.state === 'completed' || (logged?.state === 'cancelled' && logged.stoppedByPerson))) {
     logged.position = position;
     logged.replayed = true;
     if (options.label) logged.label = options.label;
     if (options.phase) logged.phase = options.phase;
     void persist(run);
     emit(run, { change: 'helper', helper: helperView(logged) });
-    return { value: logged.value ?? null, ...(logged.usage ? { usage: logged.usage } : {}) };
+    return { value: logged.state === 'completed' ? logged.value ?? null : null, ...(logged.usage ? { usage: logged.usage } : {}) };
   }
-  run.diverged = true;
   if (!await mayStart(run)) return { value: null };
   run.record.helpersStarted += 1;
 
@@ -335,10 +336,12 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
       }
     }
     entry.state = result.status === 'cancelled' || run.controller.signal.aborted ? 'cancelled' : 'failed';
+    if (helper.stoppedByPerson && !run.controller.signal.aborted) entry.stoppedByPerson = true;
     entry.error = result.error;
     entry.value = null;
     break;
   }
+  run.diverged = true;
   entry.endedAt = Date.now();
   void persist(run);
   emit(run, { change: 'helper', helper: helperView(entry), usage: { ...run.record.usage } });
@@ -539,6 +542,25 @@ export interface StartWorkflowInput {
 
 export type StartWorkflowResult = { ok: true; run: WorkflowRunView } | { ok: false; error: string };
 
+async function letChatGoOnForWorkflow(conversationId: string | undefined): Promise<void> {
+  if (!conversationId || isRunOfChatWorking(conversationId)) return;
+  const needsClear = (chat: { status?: string; isCancelled?: boolean; recovery?: { classification?: string } }) =>
+    !['running', 'awaiting_tool_approval', 'paused_debug'].includes(chat.status ?? '')
+    && (Boolean(chat.isCancelled) || chat.recovery?.classification === 'cancelled');
+  const live = getConversationStates().get(conversationId);
+  if (live && !needsClear(live)) return;
+  await saveBetweenRuns(conversationId, (chat) => {
+    if (!needsClear(chat)) return false;
+    chat.isCancelled = false;
+    if (chat.recovery?.classification === 'cancelled') {
+      chat.status = 'completed';
+      chat.lastError = undefined;
+      chat.recovery = { ...chat.recovery, classification: 'completed', failure: undefined };
+    }
+    return true;
+  });
+}
+
 export async function startWorkflowRun(input: StartWorkflowInput): Promise<StartWorkflowResult> {
   const parsed = parseWorkflowScript(input.script);
   if (!parsed.ok) return parsed;
@@ -556,6 +578,7 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
   if (parent.executionExtensionContext || isExecutionProtectedState(parent)) {
     return { ok: false, error: 'Workflows cannot run from an extension conversation.' };
   }
+  await letChatGoOnForWorkflow(parent.conversationId);
   const now = Date.now();
   const runId = randomUUID();
   const helpersChat = isAnsweredByPersona(parent) ? randomUUID() : undefined;
@@ -600,8 +623,14 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
 
 /** When the workflows of every workspace go on by themselves: now while a script uses an app, else at the end of a pause that has one. */
 export function workflowsGoOnAt(now = Date.now()): number[] {
-  return [...runs.values()].flatMap(({ appCallsAtWork, record: { status, pausedUntil = 0 } }) => {
+  return [...runs.values()].flatMap(({ appCallsAtWork, unsavedEnd, record: { status, pausedUntil = 0, calls } }) => {
+    if (unsavedEnd) return [];
     if (appCallsAtWork > 0) return now;
+    if (status === 'running') {
+      const hasWaitingHelper = calls.some((call) => call.kind === 'agent' && call.state === 'waiting');
+      const hasRunningHelper = calls.some((call) => call.kind === 'agent' && call.state === 'running');
+      if (hasWaitingHelper && !hasRunningHelper) return now;
+    }
     return status === 'paused' && pausedUntil > now ? pausedUntil : [];
   });
 }
@@ -642,6 +671,8 @@ export async function continueWorkflowRun(
   const live = runs.get(runKey(runId));
   if (live) {
     if (!belongs(live.record, options.conversationId)) return { ok: false, error: 'There is no such workflow in this chat.' };
+    await letChatGoOnForWorkflow(live.record.conversationId);
+    await letChatGoOnForWorkflow(live.record.helpersChat);
     if (live.record.status === 'paused') setStatus(live, 'running');
     if (options.stepTools && !live.stepTools) live.stepTools = options.stepTools;
     return { ok: true, run: view(live) };
@@ -654,6 +685,8 @@ export async function continueWorkflowRun(
 }
 
 async function resumeRecord(stored: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapshot; approve?: ApproveFn }): Promise<LiveRun> {
+  await letChatGoOnForWorkflow(stored.conversationId);
+  await letChatGoOnForWorkflow(stored.helpersChat);
   stored.ownerId = await currentOwner();
   if (stored.status !== 'paused') stored.status = 'running';
   const existing = stored.taskId ? await getTask(stored.taskId) : null;
@@ -714,6 +747,7 @@ function helperAt(runId: string, position: number, conversationId?: string): { r
 export function stopWorkflowHelper(runId: string, position: number, conversationId?: string): boolean {
   const found = helperAt(runId, position, conversationId);
   if (!found) return false;
+  found.helper.stoppedByPerson = true;
   found.helper.controller.abort();
   return true;
 }
@@ -751,4 +785,42 @@ export async function resumeInterruptedWorkflowRuns(): Promise<{ resumed: number
 /** Wait until a live run has finished (it may be paused meanwhile). */
 export async function waitForWorkflowRun(runId: string): Promise<void> {
   await runs.get(runKey(runId))?.done;
+}
+
+export function hasRunningWorkflow(conversationId: string): boolean {
+  for (const run of runs.values()) {
+    if (runs.get(runKey(run.record.runId)) === run && run.record.conversationId === conversationId && run.record.status === 'running') {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function stopWorkflowsOfChat(conversationId: string): Promise<void> {
+  const active = await listWorkflowRuns((run) => run.conversationId === conversationId && ACTIVE_STATUSES.has(run.status));
+  await Promise.all(active.map(({ runId }) => stopWorkflowRun(runId, conversationId)));
+}
+
+export async function holdWorkflowsOfDeletedChats(chats: ReadonlySet<string>): Promise<void> {
+  const active = await listWorkflowRuns((run) => chats.has(run.conversationId) && ACTIVE_STATUSES.has(run.status));
+  await Promise.all(active.map(async ({ runId, status, conversationId }) => {
+    const wasRunning = status === 'running';
+    await stopWorkflowRun(runId, conversationId);
+    if (!wasRunning) return;
+    const stored = await loadWorkflowRun(runId);
+    if (stored && stored.status === 'stopped') {
+      stored.stoppedByChatDeletion = true;
+      await saveWorkflowRun(stored);
+    }
+  }));
+}
+
+export async function resumeWorkflowsOfRestoredChats(chats: ReadonlySet<string>): Promise<void> {
+  const stopped = await listWorkflowRuns((run) => chats.has(run.conversationId) && run.status === 'stopped');
+  for (const record of stopped) {
+    if (!record.stoppedByChatDeletion) continue;
+    record.stoppedByChatDeletion = undefined;
+    await saveWorkflowRun(record);
+    await continueWorkflowRun(record.runId, { conversationId: record.conversationId });
+  }
 }

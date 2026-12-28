@@ -49,6 +49,8 @@ export interface WorkflowCallEntry {
   attempts: number;
   /** The last execution took this result from the log instead of running it again. */
   replayed?: boolean;
+  /** The person stopped this single helper on the workflow card, so a later replay keeps null instead of re-running it. */
+  stoppedByPerson?: boolean;
 }
 
 export interface WorkflowRunRecord {
@@ -87,6 +89,7 @@ export interface WorkflowRunRecord {
   toolNames?: string[];
   /** False for a saved agent's step, which answers with the result itself. */
   deliver?: false;
+  stoppedByChatDeletion?: boolean;
 }
 
 export function callHash(kind: 'agent' | 'tool', name: string, payload: unknown): string {

@@ -4,6 +4,7 @@ import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import {
   createTask,
   getTask,
+  listTasks,
   requestCancel,
   toTaskHandle,
 } from '@/backend/services/subflowTasks';
@@ -153,15 +154,17 @@ async function runDetachedJob(
             ...(prep.executionAuthority ? { executionAuthority: prep.executionAuthority } : {}),
             ...(prep.requestModelOverrides ? { requestModelOverrides: prep.requestModelOverrides } : {}),
           });
-          return outcome.status === 'completed' || outcome.status === 'capped'
-            ? { status: 'completed', outputText: outcome.outputText }
-            : { status: 'failed', error: outcome.error?.message ?? 'Detached subflow failed.' };
+          if (outcome.status === 'completed' || outcome.status === 'capped') {
+            return { status: 'completed', outputText: outcome.outputText };
+          }
+          if (attempt.signal.aborted || outcome.sharedState.isCancelled) return { status: 'cancelled' };
+          return { status: 'failed', error: outcome.error?.message ?? 'Detached subflow failed.' };
         }
         const { runSubflowLanes } = await import('../nodes/SubflowNode');
         const result = await runSubflowLanes({ ...prep, abortSignal: attempt.signal, emit: watched(prep.emit) }, withChecklist(runFlow, checklist), nodeRef, input);
-        return result.success
-          ? { status: 'completed', outputText: result.outputText }
-          : { status: 'failed', error: result.error ?? 'Detached subflow failed.' };
+        if (result.success) return { status: 'completed', outputText: result.outputText };
+        if (attempt.signal.aborted) return { status: 'cancelled' };
+        return { status: 'failed', error: result.error ?? 'Detached subflow failed.' };
       },
     });
     record(finished.status === 'completed' ? 'completed' : finished.status === 'cancelled' ? 'cancelled' : 'error',
@@ -312,6 +315,17 @@ async function canAccessTask(task: SubflowTaskRecord, ctx: { conversationId?: st
 export async function executeTaskGet(taskId: string, ctx: { conversationId?: string } = {}) {
   const task = await getTask(taskId);
   return task && await canAccessTask(task, ctx, true) ? { success: true, data: { task: toTaskHandle(task), ...taskTiming(task), childConversationId: task.childConversationId, parentConversationId: task.originConversationId, ...(task.status === 'completed' ? { result: task.outputText } : {}), ...(task.error ? { error: task.error } : {}) } } : { success: false, error: 'Task not found.' };
+}
+
+export async function cancelDetachedTasksForChild(childConversationId: string): Promise<boolean> {
+  const working = (await listTasks({ status: 'working' }))
+    .filter((candidate) => candidate.childConversationId === childConversationId);
+  if (working.length === 0) return false;
+  for (const candidate of working) {
+    await requestCancel(candidate.taskId);
+    detachedJobRegistry.get(detachedJobKey(candidate.taskId))?.controller.abort();
+  }
+  return true;
 }
 
 /** Trusted local-user API; model callers must use the relationship-checked wrapper. */

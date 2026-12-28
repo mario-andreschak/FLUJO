@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { personOf } from '@/backend/services/accounts/person';
+import { copyChatGoalForVersion } from '@/backend/services/chatGoals/chatGoalRuntime';
 import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { copyChatUltracode } from '@/backend/services/ultracode/chatUltracode';
 import { deleteRunResources, takeRunResourcesAlong } from '@/backend/services/runResources';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
@@ -133,6 +135,8 @@ async function writeCopy(
     copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
     copy.contextCheckpoints = await checkpointsForCopy(source, copy);
     await copyFolderOfChat(source.conversationId!, conversationId, source.nextSetup?.folder);
+    await copyChatUltracode(source.conversationId!, conversationId);
+    if (origin.versionOf) await copyChatGoalForVersion(source.conversationId!, conversationId, copy.messages);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);
   } catch (error) {
     await deleteConversationLog(conversationId);

@@ -12,7 +12,7 @@ import { fileErrorCode, isDiskFull, retryTransientFileOperation } from '@/utils/
 import { bindToCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { unmarkConversationDeleted } from './cancellation';
-import { forgetOutbox } from './chatOutbox';
+import { forgetOutbox, openOutbox } from './chatOutbox';
 import { inOutboxLane, outboxFile } from './chatOutboxStore';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from './conversationExecutionLock';
 import { CONVERSATION_FILE_FOLDERS, loadConversationFile } from './conversationFiles';
@@ -474,10 +474,26 @@ export async function restoreConversations(
       if (isUnderWay(summary)) cutOff.push(id);
     });
   }, FILES_AT_ONCE_WHEN_SOMEBODY_WAITS);
+  const { deliverSoon } = await import('./chatDelivery');
+  await inParallel([...back], async (id) => {
+    const outbox = await inOutboxLane(id, () => openOutbox(id))
+      .catch(error => { log.warn(`Could not reopen the outbox of restored chat ${id}.`, error); return undefined; });
+    if (outbox?.messages.length) deliverSoon(id);
+  }, FILES_AT_ONCE_WHEN_SOMEBODY_WAITS);
   await goOnWithWork(cutOff);
-  const { resumeTeamsOfRestoredChat } = await import('@/backend/services/ultrateam');
-  await Promise.all([...back].map(id => resumeTeamsOfRestoredChat(id)
-    .catch(error => log.warn(`Could not resume a team of restored chat ${id}; the team sweep tries again.`, error))));
+  const [{ resumeTeamsOfRestoredChat }, { resumeChatGoalsOfRestoredChats }, { resumeWorkflowsOfRestoredChats }] = await Promise.all([
+    import('@/backend/services/ultrateam'),
+    import('@/backend/services/chatGoals/chatGoalRuntime'),
+    import('./ultracode/workflowEngine'),
+  ]);
+  await Promise.all([
+    ...[...back].map(id => resumeTeamsOfRestoredChat(id)
+      .catch(error => log.warn(`Could not resume a team of restored chat ${id}; the team sweep tries again.`, error))),
+    resumeChatGoalsOfRestoredChats(back)
+      .catch(error => log.warn('Could not resume the goals of restored chats; the goal sweep tries again.', error)),
+    resumeWorkflowsOfRestoredChats(back)
+      .catch(error => log.warn('Could not resume the workflows of restored chats; the workflow sweep tries again.', error)),
+  ]);
   for (const id of ids) if (!deleted.has(id)) unmarkConversationDeleted(id);
   const chats = await openConversationIndex();
   return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });

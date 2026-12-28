@@ -29,7 +29,9 @@ import { loadConversationState } from './loadConversationState';
 import { heldRunOf } from './pausedWork';
 import { shownMessage } from './shownMessages';
 import { stopChat } from './stopChat';
+import { cancelDetachedTasksForChild } from './handlers/subflowDetachedInvocation';
 import { teamOfChat } from './teamsOfChats';
+import { hasRunningWorkflow } from './ultracode/workflowEngine';
 import type { SharedState } from './types';
 import { createLogger } from '@/utils/logger';
 
@@ -248,7 +250,7 @@ export async function deleteMessage(chat: string, clientId: string): Promise<Cha
 
 /** The chat itself rests, and its team or its helpers work. */
 async function worksBeside(chat: string): Promise<boolean> {
-  if (teamOfChat(chat)?.isPaused === false) return true;
+  if (teamOfChat(chat)?.isPaused === false || hasRunningWorkflow(chat)) return true;
   const { helpersOf } = await openConversationIndex();
   return [...helpersOf(chat)].some(helper => chatRunOf(helper));
 }
@@ -259,11 +261,18 @@ async function worksBeside(chat: string): Promise<boolean> {
  */
 export async function stopWork(chat: string, { run, messages }: StopChat): Promise<ChangeAnswer> {
   const state = await livingChat(chat);
-  if (!state) throw noSuchChat();
+  if (!state) {
+    if (await cancelDetachedTasksForChild(chat)) return { at: {} };
+    throw noSuchChat();
+  }
   const working = chatRunOf(chat);
+  const isRunningHelper = working === undefined && run === undefined
+    && (state.parentRunId !== undefined || state.parentConversationId !== undefined || state.source === 'subflow')
+    && state.status === 'running';
   const isMeant = (run !== undefined && isWorkOf(chat, run))
     || messages.some(id => isWorkingOn(chat, id) || isStartingWith(chat, id))
     || (working === undefined && isWaitingChat(state) && (run === undefined || run === heldRunOf(state)?.id))
+    || isRunningHelper
     || (working === undefined && run === undefined && await worksBeside(chat));
   if (isMeant) {
     const { status, body } = await stopChat(chat, `chat-stop-${Date.now()}`);
