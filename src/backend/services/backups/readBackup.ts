@@ -12,7 +12,7 @@ import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaC
 import type { SharedState } from '@/backend/execution/flow/types';
 import { anonymizePersonaConversationState } from '@/backend/services/enduringAgents/personaDeletion';
 import { flowService } from '@/backend/services/flow';
-import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
+import { adoptSavedModelForDefaultAgent, ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { agentAsNow } from '@/backend/services/mcp/appNames';
 import { restoreServerConfigs, restoredSharedValues } from '@/backend/services/mcp/serverConfigRestore';
@@ -306,6 +306,9 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       } catch (error) { failed(selection, '', error); }
       passed(member);
     }
+  }
+  if (!isWorkerMode() && (archived[StorageKey.MODELS] !== undefined || archived[StorageKey.FLOWS] !== undefined)) {
+    await adoptSavedModelForDefaultAgent().catch(error => log.warn('The next start chooses a restored AI for the built-in Agent', { error }));
   }
 
   const restoreChat = async (member: StoredZipMember) => {

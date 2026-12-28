@@ -245,8 +245,9 @@ export async function adoptFirstModelForDefaultAgent(
 /** For whoever connected an AI before FLUJO came with an agent: it answers with the one new chats use. */
 export async function adoptSavedModelForDefaultAgent(): Promise<void> {
   const { modelService } = await import('@/backend/services/model');
-  const model = answersNewChats(await modelService.loadModels());
-  if (model) await adoptFirstModelForDefaultAgent(model);
+  const models = await modelService.loadModels();
+  const model = answersNewChats(models);
+  if (model) await adoptFirstModelForDefaultAgent(model, current => !models.some(({ id }) => id === current));
 }
 
 function withProcessVersion(flow: Flow, processId: string, version: number, changeNode: (node: Flow['nodes'][number]) => Flow['nodes'][number]): Flow {

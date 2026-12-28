@@ -7,13 +7,17 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { createSetupServices } from '@/frontend/chat/setup/services';
 import { changesOf, draftOf, withSharedKey } from '@/frontend/components/models/page/connectionDraft';
+import { placedNextTo } from '@/frontend/components/models/page/modelOrder';
 import { stateOf } from '@/frontend/components/models/page/modelState';
 import { ModelsStore } from '@/frontend/components/models/page/modelsStore';
+import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { changeSharedValues } from '@/frontend/services/sharedValues';
 import { request } from '@/frontend/utils/request';
+import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
+import { answersNewChats, canAnswerChats, newChatAiOf } from '@/shared/types/model/newChats';
 import type { ShownValues } from '@/shared/types/storage/globalValues';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
 import { RealChatServer } from '../helpers/realChatServer';
@@ -342,6 +346,126 @@ const rows: EverydayRow[] = [
         sharedValues: afterRestartEnv,
       })).toBeUndefined();
       expect((await modelService.testModel({ modelId: savedModel.id })).ok).toBe(true);
+    },
+  },
+  {
+    what: 'starts fresh with a non-tool AI first, adds chat AIs, makes another the normal AI, and replaces all AIs after deleting them',
+    state: 'built-in agent and new-chat AI with a non-tool model at the top and deleted previous AIs',
+    run: async () => {
+      // Ensure first-start initialization creates the shipped FLUJO agent in a clean workspace state
+      const existing = await modelService.readModels();
+      const played = existing.find(m => m.id === 'played')!;
+      try {
+        for (const m of existing) await modelService.deleteModel(m.id);
+        const initRes = await fetch('/api/init');
+        expect(initRes.status).toBe(200);
+
+        // 1) Add an AI without tool support first (e.g. an image/plain-text model)
+        const noTools = await modelService.addModel({
+          id: nextId('pictures-only'),
+          name: 'pictures-v1',
+          displayName: 'Pictures Only',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl: keyProvider.baseUrl,
+          ApiKey: 'sk-live-good',
+          supportsTools: false,
+        });
+        expect(noTools.success).toBe(true);
+
+        // 2) Add the first chat-capable AI: shipped FLUJO agent must adopt it even though Pictures Only is at index 0
+        const firstChat = await modelService.addModel({
+          id: nextId('first-chat-ai'),
+          name: 'chat-one',
+          displayName: 'Chat One',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl: keyProvider.baseUrl,
+          ApiKey: 'sk-live-good',
+        });
+        expect(firstChat.success).toBe(true);
+
+        const flowsAfterFirst = await flowService.loadFlows({ refresh: true });
+        expect(newChatAiOf(flowsAfterFirst)).toBe(firstChat.model!.id);
+
+        // 3) Add a second chat-capable AI, start a chat with it (recording LAST_CHOICES), then move it above Chat One
+        const secondChat = await modelService.addModel({
+          id: nextId('second-chat-ai'),
+          name: 'chat-two',
+          displayName: 'Chat Two',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl: keyProvider.baseUrl,
+          ApiKey: 'sk-live-good',
+        });
+        expect(secondChat.success).toBe(true);
+
+        // Start a chat explicitly with Chat One so LAST_CHOICES remembers Chat One
+        const rememberedChat = nextId('remember-chat-one');
+        await flujo.api().sendMessage(rememberedChat, {
+          clientId: 'c1',
+          text: 'Remember me',
+          when: 'after',
+          setup: aiSetup(firstChat.model!),
+        });
+        await flujo.rest();
+
+        const setup = createSetupServices();
+        expect((await setup.newChat()).answerer.id).toBe(firstChat.model!.id);
+
+        // Move Chat Two above Chat One while Pictures Only sits at index 0
+        const store = new ModelsStore(modelService);
+        await store.load();
+        const modelsNow = [...store.getView().items];
+        const moveChanges = placedNextTo(modelsNow, secondChat.model!, firstChat.model!, 'above');
+        const firstAnswering = answersNewChats(modelsNow);
+        store.change(secondChat.model!.id, moveChanges);
+        if ((moveChanges.before === modelsNow[0]?.id || moveChanges.before === firstAnswering?.id)
+          && canAnswerChats(secondChat.model!, modelsNow)) {
+          await setup.forgetLastAnswerer();
+        }
+        await store.flush();
+
+        expect((await setup.newChat()).answerer.id).toBe(secondChat.model!.id);
+        expect(newChatAiOf(await flowService.loadFlows({ refresh: true }))).toBe(secondChat.model!.id);
+
+        // 4) Delete all models, then add a brand-new AI: the shipped FLUJO agent must adopt it instead of keeping the deleted id
+        for (const m of await modelService.readModels()) {
+          await modelService.deleteModel(m.id);
+        }
+        const freshAi = await modelService.addModel({
+          id: nextId('fresh-ai'),
+          name: 'fresh-chat',
+          displayName: 'Fresh Chat AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl: keyProvider.baseUrl,
+          ApiKey: 'sk-live-good',
+        });
+        expect(freshAi.success).toBe(true);
+        expect(newChatAiOf(await flowService.loadFlows({ refresh: true }))).toBe(freshAi.model!.id);
+
+        // Running the shipped FLUJO agent in a chat succeeds with Fresh Chat AI
+        const agentChat = nextId('default-agent-chat');
+        await flujo.api().sendMessage(agentChat, {
+          clientId: 'a1',
+          text: 'Hello built-in agent',
+          when: 'after',
+          setup: { answerer: { kind: 'agent', id: DEFAULT_FLUJO_AGENT_ID, name: 'FLUJO' }, apps: [], level: 'never' },
+        });
+        await flujo.rest();
+        const opened = await flujo.api().openChat(agentChat, {});
+        expect(opened.messages.some(m => m.role === 'assistant' && String(m.content).includes('Answered by fresh-chat.'))).toBe(true);
+      } finally {
+        // Restore the standard played model for subsequent rows
+        const remaining = await modelService.readModels();
+        for (const m of remaining) {
+          if (m.id !== played.id) await modelService.deleteModel(m.id);
+        }
+        if (!remaining.some(m => m.id === played.id)) {
+          await modelService.addModel({ ...played, ApiKey: 'played' });
+        }
+      }
     },
   },
 ];
