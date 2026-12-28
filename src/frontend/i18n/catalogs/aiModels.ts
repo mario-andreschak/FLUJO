@@ -43,7 +43,7 @@ export const aiModelsMessageRows = {
     'Pelo quanto lembram', '按可记住的内容量',
   ],
   'aiModels.size': [
-    '{count} tokens', '{count} tokens', '{count} Token', '{count} tokens', '{count} token', '{count} tokens', '{count} 个 token',
+    '{count} tokens', '{count} tokens', '{count} Tokens', '{count} tokens', '{count} token', '{count} tokens', '{count} 个 token',
   ],
   'aiModels.sizeUnknown': ['Not known', 'Desconocido', 'Nicht bekannt', 'Inconnu', 'Non noto', 'Desconhecido', '未知'],
   'aiModels.deletedSeveral.one': ['{count} AI model deleted', '{count} modelo de IA eliminado', '{count} KI-Modell gelöscht', '{count} modèle d’IA supprimé', '{count} modello di IA eliminato', '{count} modelo de IA excluído', '已删除 {count} 个 AI 模型'],
@@ -174,7 +174,7 @@ export const aiModelsMessageRows = {
     'La chiave è salvata. FLUJO non è riuscito a capire se funziona.', 'A chave está salva. O FLUJO não conseguiu descobrir se ela funciona.', '密钥已保存。FLUJO 未能确认它是否有效。',
   ],
   'aiModels.key.asking': [
-    'Asking {service} about the key …', 'Preguntando a {service} por la clave …', '{service} wird nach dem Schlüssel gefragt …', 'Vérification de la clé auprès de {service} …',
+    'Asking {service} about the key …', 'Preguntando a {service} por la clave …', 'Schlüssel wird bei {service} geprüft …', 'Vérification de la clé auprès de {service} …',
     'Verifica della chiave presso {service} …', 'Perguntando a {service} sobre a chave …', '正在向 {service} 核对密钥……',
   ],
   'aiModels.key.stays': [
@@ -217,7 +217,7 @@ export const aiModelsMessageRows = {
   'aiModels.ability.noApps': ['Cannot use apps', 'No puede usar apps', 'Kann keine Apps benutzen', 'Ne peut pas utiliser d’apps', 'Non può usare app', 'Não pode usar apps', '不能使用应用'],
   'aiModels.notForNewChats': ['That is why it does not answer new chats.', 'Por eso no responde los chats nuevos.', 'Darum antwortet sie nicht in neuen Chats.', 'C’est pourquoi elle ne répond pas aux nouveaux chats.', 'Per questo non risponde nelle nuove chat.', 'Por isso não responde nos chats novos.', '因此它不回答新聊天。'],
   'aiModels.ability.pictures': ['sees pictures', 've imágenes', 'sieht Bilder', 'voit les images', 'vede le immagini', 'vê imagens', '能看图片'],
-  'aiModels.ability.memory': ['keeps {count} tokens in mind', 'recuerda {count} tokens', 'merkt sich {count} Token', 'garde {count} tokens en tête', 'tiene a mente {count} token', 'lembra {count} tokens', '可记住 {count} 个 token'],
+  'aiModels.ability.memory': ['keeps {count} tokens in mind', 'recuerda {count} tokens', 'merkt sich {count} Tokens', 'garde {count} tokens en tête', 'tiene a mente {count} token', 'lembra {count} tokens', '可记住 {count} 个 token'],
   'aiModels.cost.plan': ['Paid with your plan.', 'Se paga con tu plan.', 'Mit deinem Tarif bezahlt.', 'Payée par votre abonnement.', 'Pagata con il tuo piano.', 'Paga com o seu plano.', '由你的套餐支付。'],
   'aiModels.cost.key': [
     'The service bills what you use.', 'El servicio cobra lo que usas.', 'Der Dienst rechnet ab, was du verbrauchst.', 'Le service facture ce que vous utilisez.', 'Il servizio addebita ciò che usi.',

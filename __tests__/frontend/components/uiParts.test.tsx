@@ -64,6 +64,86 @@ it('TabbedContent uses one choice field instead of wrapped rows on a phone', () 
   }
 });
 
+describe('TabbedContent in a wide window', () => {
+  const observer = global.ResizeObserver;
+  const width = { ofPlace: 0, ofNames: 0 };
+  const looks = new Set<() => void>();
+  const placeIs = (ofPlace: number) => {
+    width.ofPlace = ofPlace;
+    act(() => looks.forEach(look => look()));
+  };
+
+  beforeAll(() => {
+    global.ResizeObserver = class {
+      constructor(private readonly look: () => void) {}
+      observe() { looks.add(this.look); }
+      unobserve() {}
+      disconnect() { looks.delete(this.look); }
+    } as unknown as typeof ResizeObserver;
+    jest.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width.ofPlace);
+    jest.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(() => width.ofNames);
+  });
+  afterAll(() => {
+    global.ResizeObserver = observer;
+    jest.restoreAllMocks();
+  });
+
+  const parts = (...names: string[]) => (
+    <TabbedContent label="Parts" tabs={names.map(name => ({ key: name, label: name }))} selected={names[0]} onSelect={jest.fn()}>Content</TabbedContent>
+  );
+
+  it('shows every name in one line, and a choice field as long as that line has no room', () => {
+    Object.assign(width, { ofPlace: 300, ofNames: 301 });
+    render(parts('One', 'Two'));
+    expect(screen.getByRole('combobox', { name: 'Parts' })).toHaveTextContent('One');
+    expect(screen.getByRole('tabpanel', { name: 'Parts' })).toHaveTextContent('Content');
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+
+    placeIs(301);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['One', 'Two']);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+
+    placeIs(300);
+    expect(screen.getByRole('combobox', { name: 'Parts' })).toBeInTheDocument();
+  });
+
+  it('measures again when the names change', () => {
+    Object.assign(width, { ofPlace: 300, ofNames: 400 });
+    const { rerender } = render(parts('Übersicht', 'Versionen vergleichen'));
+    expect(screen.getByRole('combobox', { name: 'Parts' })).toBeInTheDocument();
+
+    width.ofNames = 200;
+    rerender(parts('Overview', 'Compare versions'));
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Overview', 'Compare versions']);
+  });
+
+  it.each([
+    ['tabs', 300],
+    ['the field', 301],
+  ])('shows %s after a phone was turned, as their names need %i of 300', (shown, ofNames) => {
+    const before = window.matchMedia;
+    const turns = new Set<() => void>();
+    let isPhone = true;
+    window.matchMedia = ((query: string) => ({
+      get matches() { return isPhone && query.includes('max-width'); },
+      media: query,
+      addEventListener: (_event: string, turn: () => void) => { turns.add(turn); },
+      removeEventListener: (_event: string, turn: () => void) => { turns.delete(turn); },
+    })) as unknown as typeof window.matchMedia;
+    try {
+      Object.assign(width, { ofPlace: 300, ofNames });
+      render(parts('One', 'Two'));
+      expect(screen.getByRole('combobox', { name: 'Parts' })).toBeInTheDocument();
+      isPhone = false;
+      act(() => turns.forEach(turn => turn()));
+      expect(screen.queryAllByRole('tab')).toHaveLength(shown === 'tabs' ? 2 : 0);
+      expect(screen.queryAllByRole('combobox')).toHaveLength(shown === 'tabs' ? 0 : 1);
+    } finally {
+      window.matchMedia = before;
+    }
+  });
+});
+
 it('MoreMenu closes after a choice and is not there without one', async () => {
   const run = jest.fn();
   const { container, rerender } = render(<MoreMenu label="More for Ada" items={[{ key: 'a', label: 'Do it', onSelect: run }]} />);

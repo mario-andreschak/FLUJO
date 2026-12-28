@@ -26,9 +26,9 @@ const show = () => render(
 
 it('shows what counts now and takes over another choice at once', async () => {
   show();
-  expect(screen.getByRole('combobox', { name: 'Colours' })).toHaveTextContent('Same as my computer');
+  expect(screen.getByRole('combobox', { name: 'Colors' })).toHaveTextContent('Same as my computer');
   expect(screen.getByRole('combobox', { name: 'Landscape' })).toHaveTextContent('On the start page');
-  await chooseOption('Colours', 'Dark');
+  await chooseOption('Colors', 'Dark');
   expect(setMode).toHaveBeenCalledWith('dark');
   await chooseOption('Landscape', 'Everywhere around the page');
   expect(setLandscapeMode).toHaveBeenCalledWith('everywhere');

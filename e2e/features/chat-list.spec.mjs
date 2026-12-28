@@ -102,10 +102,10 @@ test('no chat moves away under the pointer, and it stands where it belongs when 
   try {
     await expect(rowOf(page, 'chat-3')).toContainText('Chat 3, renamed');
     expect(await rowOf(page, 'chat-3').boundingBox()).toEqual(before);
-    await expect(page.getByRole('heading', { name: 'Pinned' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Starred' })).toHaveCount(0);
     await page.mouse.move(900, 400);
-    await expect(page.getByRole('heading', { name: 'Pinned' })).toBeVisible();
-    await expect(page.locator('section section', { hasText: 'Pinned' }).locator('[data-chat]')).toHaveCount(2);
+    await expect(page.getByRole('heading', { name: 'Starred' })).toBeVisible();
+    await expect(page.locator('section section', { hasText: 'Starred' }).locator('[data-chat]')).toHaveCount(2);
   } finally {
     await pin(null);
     await change('chat-3', 'Chat 3');
@@ -248,6 +248,7 @@ test('a deleted chat leaves the person in the box of a new one, on a phone in th
 test('the search finds a chat far below, and the arrows open it', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Search chats' }).click();
+  await expect(page.getByRole('searchbox')).toBeFocused();
   await page.keyboard.type('chat 987');
   const found = list(page).getByRole('status').filter({ hasNotText: 'Elsewhere in FLUJO' });
   await expect(found).toHaveText('20 chats');
@@ -293,7 +294,7 @@ test('what did not work is seen wherever the list stands, and no chat moves for 
   await expect(row).toBeInViewport({ ratio: 1 });
   const before = await row.boundingBox();
   await row.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Pin' }).click();
+  await page.getByRole('menuitem', { name: 'Star' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'This change was not saved' })).toBeInViewport({ ratio: 1 });
   expect(await row.boundingBox()).toEqual(before);
 });
@@ -346,7 +347,7 @@ for (const locale of ['en', 'es', 'de', 'fr', 'it', 'pt', 'zh']) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
       await page.goto(`${environment.baseURL}/chat`);
-      if (!isWide(page)) await page.locator('header button').first().click();
+      if (!isWide(page)) await page.locator('[data-menu-button]:visible').click();
       await expect(rowOf(page, 'waiting')).toBeVisible();
       const cut = await page.evaluate(() => {
         const column = document.querySelector('[role="dialog"], [role="separator"]')?.closest('[role="dialog"]')

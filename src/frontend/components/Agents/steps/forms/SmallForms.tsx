@@ -30,7 +30,7 @@ export function SignalForm({ step }: { step: FlowNode }) {
     <Stack spacing={2.5}>
       <Field
         label={t('agentEdit.signal.name')}
-        help={t('agentEdit.signal.name.help')}
+        help={t('agentEdit.signal.name.help', { choice: t('automations.form.when.flow-event') })}
         placeholder={t('agentEdit.signal.name.example')}
         error={name.trim() ? undefined : t('agentEdit.signal.name.needed')}
         value={name}

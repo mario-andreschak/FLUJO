@@ -75,7 +75,7 @@ export const worldMessageRows = {
   'world.connectFailed': ['The connection didn’t pass the test. You can fix it and try again.', 'La conexión no pasó la prueba. Puedes corregirla y volver a intentar.', 'Die Verbindung hat den Test nicht bestanden. Du kannst sie korrigieren und es noch einmal versuchen.', 'La connexion n’a pas réussi le test. Vous pouvez la corriger et réessayer.', 'La connessione non ha superato il test. Puoi correggerla e riprovare.', 'A conexão não passou no teste. Você pode corrigi-la e tentar novamente.', '连接未通过测试。你可以修正后再试一次。'],
   'world.voice': ['Talk', 'Hablar', 'Sprechen', 'Parler', 'Parla', 'Conversar', '说话'],
   'world.voiceOutput': ['Hear the companion', 'Escuchar al compañero', 'Begleiter anhören', 'Écouter le compagnon', 'Ascolta il compagno', 'Ouvir o companheiro', '收听伙伴的声音'],
-  'world.voiceOff': ['Voice isn’t connected', 'Voz desconectada', 'Sprache ist nicht verbunden', 'Voix déconnectée', 'Voce scollegata', 'Voz desconectada', '语音未连接'],
+  'world.voiceOff': ['Voice isn’t connected', 'Voz desconectada', 'Stimme ist nicht verbunden', 'Voix déconnectée', 'Voce scollegata', 'Voz desconectada', '语音未连接'],
   'world.localSpeech': ['Voice of this computer', 'Voz de este equipo', 'Stimme dieses Computers', 'Voix de cet ordinateur', 'Voce di questo computer', 'Voz deste computador', '这台电脑的语音'],
   'world.notHeard': ['I didn’t catch that. You can type instead.', 'No reconocí la petición. Puedes escribir.', 'Das habe ich nicht verstanden. Du kannst auch schreiben.', 'Je n’ai pas compris. Tu peux aussi écrire.', 'Non ho capito. Puoi anche scrivere.', 'Não reconheci o pedido. Você pode escrever.', '我没听清，你也可以直接输入。'],
   'world.resources': ['Results', 'Resultados', 'Ergebnisse', 'Résultats', 'Risultati', 'Resultados', '结果'],

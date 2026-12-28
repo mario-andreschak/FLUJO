@@ -71,7 +71,7 @@ function SignalField({ topic, flows, others, onPick }: {
           </Stack>
         </li>
       )}
-      renderInput={params => <Field {...params} label={t('automations.start.signal')} help={topic.trim() ? sentBy(topic.trim()) : t('automations.start.signalHelp')} />}
+      renderInput={params => <Field {...params} label={t('automations.start.signal')} help={topic.trim() ? sentBy(topic.trim()) : t('automations.start.signalHelp', { step: t('agentEdit.kind.signal') })} />}
     />
   );
 }

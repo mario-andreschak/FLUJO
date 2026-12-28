@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { cutOff } from './page-checks.ts';
+import { choosePart, cutOff } from './page-checks.ts';
 
 let environment;
 
@@ -72,10 +72,10 @@ test('an older version comes back in one click, and what was written until then 
   const text = page.getByRole('textbox', { name: 'What should it do?' });
   const words = `Twenty minutes of work, ${test.info().project.name}.`;
   await text.fill(words);
-  await page.getByRole('tab', { name: 'Versions' }).click();
+  await choosePart(page, 'Versions');
   await page.getByRole('button', { name: 'Use this version' }).last().click();
   await expect(page.getByText(/^Back to the version of/)).toBeVisible();
-  await page.getByRole('tab', { name: 'Build' }).click();
+  await choosePart(page, 'Build');
   await expect(text).not.toHaveText(words);
   await page.getByRole('button', { name: /^Undo/ }).click();
   await expect(text).toHaveText(words);
@@ -87,9 +87,9 @@ test('a test on "Improve" that is not started yet stays, in another tab of the a
   const asked = page.getByRole('textbox', { name: 'What is asked' });
   await page.getByRole('button', { name: 'Add an example' }).click();
   await asked.fill(words);
-  await page.getByRole('tab', { name: 'Build' }).click();
+  await choosePart(page, 'Build');
   await expect(asked).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Improve' }).click();
+  await choosePart(page, 'Improve');
   await expect(asked).toHaveValue(words);
   await page.reload();
   await expect(asked).toHaveValue(words);
@@ -98,7 +98,7 @@ test('a test on "Improve" that is not started yet stays, in another tab of the a
 });
 
 test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
-  for (const [address, sheet] of [['/flows?create=assistant', 'New agent'], ['/roles', 'Start from a template'], ['/roles/new', 'Start from a template'], ['/packages', 'Install a ready-made agent']]) {
+  for (const [address, sheet] of [['/flows?create=assistant', 'New agent'], ['/roles', 'Start from a template'], ['/roles/new', 'New template'], ['/packages', 'Install a ready-made agent']]) {
     await open(page, address);
     await expect(page.getByRole('dialog', { name: sheet })).toBeVisible();
     await expect(page).toHaveURL(/\/flows\?/);

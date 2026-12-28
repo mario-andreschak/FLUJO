@@ -269,6 +269,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       outbox: content.outbox.map(entry => entry.clientId === clientId ? { ...entry, ...patch } : entry),
     },
     lanes: [workLane(chatId)],
+    sets: Object.keys(patch).map(part => `${part}:${clientId}`),
     request: () => api.patchMessage(chatId, clientId, patch),
     about: 'message',
     id: chatId,
