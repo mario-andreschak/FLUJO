@@ -12,7 +12,7 @@ import {
 import { outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { goesOnAfterRestart } from '@/backend/execution/flow/interruptedRun';
-import { learnRunOwner } from '@/backend/execution/flow/runOwner';
+import { ownMark } from '@/backend/execution/flow/runOwner';
 import { isRuntimeProcessIdentityAlive } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { hasAllAnswers, isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
@@ -288,11 +288,7 @@ export const MEETING_START_INTENT_TTL_MS = 30_000;
 const MEETING_START_INTENT_HEARTBEAT_MS = 5_000;
 
 async function isHeldElsewhere(intent: MeetingPersonaReservationIntent | undefined, now = Date.now()): Promise<boolean> {
-  if (!intent || intent.expiresAt <= now) return false;
-  if (!intent.owner) return true;
-  const current = await learnRunOwner();
-  if (intent.owner.processInstanceId === current.processInstanceId) return true;
-  return isRuntimeProcessIdentityAlive(intent.owner);
+  return intent !== undefined && intent.expiresAt > now && (!intent.owner || await isRuntimeProcessIdentityAlive(intent.owner));
 }
 
 class SimulatedMeetingProcessCrashError extends Error {
@@ -1759,7 +1755,7 @@ export class MeetingEngine {
           generation,
           attemptId,
           ownerId: handle.startIntentOwnerId,
-          owner: await learnRunOwner(),
+          owner: ownMark().owner,
           state: 'reserving',
           createdAt: now,
           updatedAt: now,
