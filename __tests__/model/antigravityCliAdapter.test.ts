@@ -624,9 +624,55 @@ test('steering goes to the running turn as a second prompt, records the message 
   expect(result.completion.usage?.total_tokens).toBe(110);
 });
 
-test('unsupported attachments fail explicitly before opening a session', async () => {
-  await expect(new AntigravityCliAdapter().createCompletion(input({ messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,YQ==' } }] }] }))).rejects.toThrow(/text input only/);
+test('sound and video fail explicitly before opening a session', async () => {
+  await expect(new AntigravityCliAdapter().createCompletion(input({
+    messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: 'YQ==', format: 'wav' } }] }],
+  }))).rejects.toThrow(/take text and pictures/);
   expect(mockLease).not.toHaveBeenCalled();
+});
+
+describe('pictures', () => {
+  const picture = (url: string) => ({ type: 'image_url' as const, image_url: { url } });
+  const png = (data: string) => `data:image/png;base64,${data}`;
+
+  test('go to Antigravity in their order, without the text of their data', async () => {
+    mockScript.mockImplementation(async prompt => finish(prompt));
+    await new AntigravityCliAdapter().createCompletion(input({ messages: [
+      { role: 'user', content: [{ type: 'text', text: 'What is on this one?' }, picture(png('Rmlyc3Q='))] },
+      { role: 'assistant', content: 'A red square.' },
+      { role: 'user', content: [{ type: 'text', text: 'And here?' }, picture('data:image/jpg;base64,U2Vjb25k'), picture('data:image/gif;base64,R0lG'), picture('https://example.com/cat.png')] },
+    ] }));
+    const [{ prompts, pictures }] = mockLeases;
+    expect(pictures).toEqual([[
+      { type: 'image', data: 'Rmlyc3Q=', mimeType: 'image/png' }, { type: 'image', data: 'U2Vjb25k', mimeType: 'image/jpeg' },
+    ]]);
+    expect(prompts[0]).toContain('What is on this one?');
+    expect(prompts[0]).toContain('cannot read image/gif');
+    expect(prompts[0]).toContain('[Picture at https://example.com/cat.png]');
+    expect(prompts[0]).not.toMatch(/Rmlyc3Q=|U2Vjb25k|R0lG/);
+  });
+
+  test('the newest come first when one request has no room for all', async () => {
+    mockScript.mockImplementation(async prompt => finish(prompt));
+    const large = 'A'.repeat(10 * 1024 * 1024);
+    await new AntigravityCliAdapter().createCompletion(input({ messages: ['b', 'c'].map(end => ({
+      role: 'user' as const, content: [{ type: 'text' as const, text: 'Look' }, picture(png(large + end.repeat(4)))],
+    })) }));
+    const [{ prompts, pictures }] = mockLeases;
+    expect(pictures[0]?.map(({ data }) => data.slice(-4))).toEqual(['cccc']);
+    expect(prompts[0]).toContain('[1 picture not sent: too much for one request.');
+  });
+
+  test('an agy that takes none is asked with words that say so', async () => {
+    mockLease.mockImplementationOnce(async (options: OpenAntigravitySessionOptions) => {
+      const fake = fakeAntigravityLease(options, async prompt => finish(prompt), { takesPictures: false });
+      mockLeases.push(fake);
+      return fake.lease;
+    });
+    await new AntigravityCliAdapter().createCompletion(input({ messages: [{ role: 'user', content: [{ type: 'text', text: 'Look' }, picture(png('YQ=='))] }] }));
+    expect(mockLeases[0].pictures).toEqual([[]]);
+    expect(mockLeases[0].prompts[0]).toContain('[1 attached: pictures cannot be sent with this version of Antigravity.]');
+  });
 });
 
 test('saves each message at the time Antigravity produced it, still in order (#1758)', async () => {

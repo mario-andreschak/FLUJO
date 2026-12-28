@@ -85,7 +85,7 @@ describe('addDetectedSubscriptionModels', () => {
     expect(await stored()).toEqual([]);
     expect(await suggestSubscriptionModel('antigravity-cli', deps)).toEqual({ model: expect.objectContaining({
       name: 'default', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '',
-      inputModalities: ['text'], visionInputCapability: 'unsupported',
+      inputModalities: ['text', 'image'], visionInputCapability: 'supported',
     }) });
   });
 

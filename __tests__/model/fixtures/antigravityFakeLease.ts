@@ -25,20 +25,23 @@ export const endTurn = (usage = true): PromptResponse => ({ stopReason: 'end_tur
  * prompts, cancels and how the lease was released.
  */
 export function fakeAntigravityLease(options: OpenAntigravitySessionOptions, script: (prompt: FakePrompt) => Promise<PromptResponse>,
-  extra: Partial<Pick<AntigravityLease, 'continued' | 'sessionId'>> = {}) {
+  extra: Partial<Pick<AntigravityLease, 'continued' | 'sessionId' | 'takesPictures'>> = {}) {
   let binding: AntigravityTurnBinding | undefined;
   let cancelled!: () => void;
   const cancelSignal = new Promise<void>(resolve => { cancelled = resolve; });
   const prompts: string[] = [];
+  /** The pictures that came with each prompt. */
+  const pictures: Array<Parameters<AntigravityLease['prompt']>[2]> = [];
   const releases: boolean[] = [];
   /** One entry per release that told agy's record of a refused request has to stay. */
   const refusals: true[] = [];
   const lease = {
     sessionId: extra.sessionId ?? '0b45fc7f-877f-4ca3-9c11-d6ee04524da8', profile: options.profile, continued: extra.continued ?? false,
-    models: undefined, agentVersion: '1.5.22', toolNames: new Set(options.tools.map(tool => tool.name)),
+    models: undefined, agentVersion: '1.5.22', toolNames: new Set(options.tools.map(tool => tool.name)), takesPictures: extra.takesPictures ?? true,
     bind: (value: AntigravityTurnBinding) => { binding = value; },
-    prompt: (text: string) => {
+    prompt: (text: string, _timeoutMs: number, withIt?: Parameters<AntigravityLease['prompt']>[2]) => {
       prompts.push(text);
+      pictures.push(withIt);
       const bound = binding!;
       return script({
         binding: bound, text, index: prompts.length - 1, options, cancelled: cancelSignal,
@@ -57,5 +60,5 @@ export function fakeAntigravityLease(options: OpenAntigravitySessionOptions, scr
   } satisfies AntigravityLease;
   /** The turn's handlers once it bound the lease, so a test can act as agy before the prompt. */
   const bound = () => binding;
-  return { lease, prompts, releases, refusals, bound };
+  return { lease, prompts, pictures, releases, refusals, bound };
 }

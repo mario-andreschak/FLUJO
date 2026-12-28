@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { pageWords } from '@/frontend/i18n/pageWords';
 import { Model } from '@/shared/types';
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
 import type { NormalizedModel } from '@/shared/types/model/response';
 import {
   AZURE_OPENAI_DEFAULT_API_VERSION,
@@ -306,7 +307,7 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
     provider: template.provider,
     adapter: template.adapter,
     ...(input.kind === 'antigravity-cli'
-      ? { inputModalities: ['text'], visionInputCapability: 'unsupported' as const }
+      ? antigravityInputs(template.name)
       : {}),
     ...(input.kind === 'azure'
       ? { azureApiVersion: input.azureApiVersion?.trim() || AZURE_OPENAI_DEFAULT_API_VERSION }

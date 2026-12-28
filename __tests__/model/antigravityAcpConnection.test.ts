@@ -75,7 +75,7 @@ describe('initialize', () => {
     expect(FLUJO_CLIENT_VERSION).toBe(packageJson.version);
     const connection = await connect();
     expect(connection.agentVersion).toBe('1.5.22');
-    expect(connection.capabilities).toEqual({ logout: true });
+    expect(connection.capabilities).toEqual({ logout: true, pictures: true });
     const [initialize] = await received('initialize');
     expect(initialize.params).toEqual({
       protocolVersion: 1,
