@@ -13,9 +13,10 @@
 
 import React, { useMemo, useState } from 'react';
 import { Alert, Box, Stack, Typography } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { ReactFlow, ReactFlowProvider, type Edge, type Node } from '@xyflow/react';
 import { kindName, stepName } from '@/frontend/components/Agents/steps/stepWords';
-import { edgeTypes, nodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
+import { ARROW, edgeTypes, nodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
@@ -65,6 +66,7 @@ interface Props {
 
 export default function PackageFlowPreview({ flow, defaultTextual = false }: Props) {
   const { t, formatNumber } = useI18n();
+  const theme = useTheme();
 
   const prepared = useMemo(() => {
     if (!flow.graph) {
@@ -80,7 +82,7 @@ export default function PackageFlowPreview({ flow, defaultTextual = false }: Pro
       });
       const edges = (flow.graph.edges ?? []).flatMap((e) => {
         const edge = previewEdge(e);
-        return edge ? [{ ...edge, selectable: false }] : [];
+        return edge ? [{ ...edge, selectable: false, markerEnd: ARROW, markerStart: edge.markerStart && ARROW }] : [];
       });
       return { nodes, edges, error: null as string | null };
     } catch (err) {
@@ -144,6 +146,7 @@ export default function PackageFlowPreview({ flow, defaultTextual = false }: Pro
               edges={prepared.edges}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
+              defaultMarkerColor={theme.palette.text.secondary}
               fitView
               attributionPosition="bottom-right"
               proOptions={{ hideAttribution: true }}
