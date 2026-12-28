@@ -14,6 +14,7 @@ import JSZip from 'jszip';
 import { fileNameOf, writtenTalk } from '@/frontend/chat/exportTalk';
 import { chatsWhereSaid, createChatStore, messageOf, NEW_CHAT, problemId } from '@/frontend/chat/store';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
+import { attachTicketToChat } from '@/frontend/chat/useStart';
 import { bringInChats, bringInFile, endBringingIn, takeBack } from '@/frontend/components/BringIn/useBringingIn';
 import { BACKUP_PARTS } from '@/frontend/components/Settings/BackupParts';
 import { chatService } from '@/frontend/services/chat';
@@ -421,6 +422,194 @@ interface AroundRow {
 }
 
 const ROWS: AroundRow[] = [
+  {
+    what: 'writes a ticket, changes it, gives it to an agent, starts the work from it, writes to that work, closes and reopens it, searches and bulk-deletes tickets, and brings them back from the trash across a restart',
+    run: async () => {
+      const tag = nextId('ticket');
+      const customFlowId = `ticket-worker-${tag}`;
+      await flowService.addFlow({
+        id: customFlowId,
+        name: `Ticket Worker ${tag}`,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('work', 'process', {
+            boundModel: 'played',
+            promptTemplate: `You resolve support tickets (${tag}).`,
+          }),
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+
+      // 1. Write a ticket, change title/message/labels, and assign it to the agent
+      const created = await ticketService.createTicket({
+        title: `Broken export ${tag}`,
+        message: `Initial description for ${tag}`,
+        labels: ['bug', `area-${tag}`],
+        source: 'person',
+      });
+      expect(created.status).toBe('open');
+
+      const edited = await ticketService.updateTicket(created.id, {
+        title: `Broken CSV export ${tag}`,
+        message: `Updated steps: click Download CSV and see column mismatch (${tag}).`,
+        labels: ['bug', 'csv', `area-${tag}`],
+      });
+      expect(edited.title).toBe(`Broken CSV export ${tag}`);
+      expect(edited.labels).toEqual(expect.arrayContaining(['bug', 'csv', `area-${tag}`]));
+
+      // 2. Give it to an agent & start the work from the ticket (attaching TicketCard's markdown file on the Start page with the chosen agent)
+      const device = new StandInDevice();
+      const store = createChatStore(flujo.api(), device.storage());
+      const stopStore = store.start();
+      let workChatId = '';
+      try {
+        const attachment = ticketAttachmentFile(edited);
+        const [draftTicketFile] = store.addDraftFiles(NEW_CHAT, [attachment]);
+        await waitUntil(
+          () => Boolean(store.getState().drafts.get(NEW_CHAT)?.files.find(f => f.id === draftTicketFile.id)?.reference),
+          { waitingFor: 'ticket attachment uploaded' },
+        );
+        store.changeDraft(NEW_CHAT, { text: `Please fix this ticket ${tag}` });
+        const draft = store.getState().drafts.get(NEW_CHAT)!;
+        workChatId = store.startChat({
+          text: draft.text,
+          files: draft.files,
+          setup: {
+            answerer: { kind: 'agent', id: customFlowId, name: `Ticket Worker ${tag}` },
+            apps: [],
+            level: 'never',
+          },
+        });
+        await waitUntil(async () => (await open(workChatId).catch(() => undefined))?.row.status === 'completed', {
+          timeoutMs: 15_000,
+          waitingFor: 'ticket work chat first turn to complete',
+        });
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`Broken CSV export ${tag}`);
+        expect(lastAiHeard()).toContain('column mismatch');
+
+        // Write a follow-up message to that work!
+        store.send(workChatId, { text: `Also check UTF-8 BOM handling ${tag}`, when: 'now' });
+        await waitUntil(
+          async () =>
+            Boolean(
+              (await open(workChatId)).messages.some(m => textOf(m).includes(`Also check UTF-8 BOM handling ${tag}`)) &&
+                (await open(workChatId)).row.status === 'completed',
+            ),
+          { timeoutMs: 15_000, waitingFor: 'ticket follow-up turn to complete' },
+        );
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`Also check UTF-8 BOM handling ${tag}`);
+
+        // Ask FLUJO on a ticket whose linked chat is live vs deleted to Trash vs not in rows and gone on server!
+        const linkedTicket = await ticketService.createTicket({
+          title: `Follow up linked ${tag}`,
+          message: `Linked ticket body ${tag}`,
+          labels: [`area-${tag}`],
+          source: 'agent',
+          flowId: customFlowId,
+          conversationId: workChatId,
+        });
+        let openedTarget = '';
+        let focusedNew = 0;
+        const liveTarget = await attachTicketToChat(store, {
+          attachment: new File([`Linked live ${tag}`], `live-${tag}.md`, { type: 'text/markdown' }),
+          chatId: linkedTicket.conversationId,
+          onNewChat: () => { focusedNew += 1; },
+          onOpenChat: id => { openedTarget = id; },
+        });
+        expect(liveTarget).toBe(workChatId);
+        expect(openedTarget).toBe(workChatId);
+
+        await store.deleteChats([workChatId]);
+        openedTarget = '';
+        const deletedInRowsTarget = await attachTicketToChat(store, {
+          attachment: new File([`Linked trashed ${tag}`], `trashed-${tag}.md`, { type: 'text/markdown' }),
+          chatId: linkedTicket.conversationId,
+          onNewChat: () => { focusedNew += 1; },
+          onOpenChat: id => { openedTarget = id; },
+        });
+        expect(deletedInRowsTarget).toBe(NEW_CHAT);
+        expect(openedTarget).toBe('');
+        expect(focusedNew).toBe(1);
+
+        // Fresh store that has not cached workChatId in rows -> queries server, sees 404, falls back to NEW_CHAT!
+        const freshStore = createChatStore(flujo.api(), new StandInDevice().storage());
+        const stopFresh = freshStore.start();
+        try {
+          let freshOpened = '';
+          let freshNew = 0;
+          const goneTarget = await attachTicketToChat(freshStore, {
+            attachment: new File([`Linked gone ${tag}`], `gone-${tag}.md`, { type: 'text/markdown' }),
+            chatId: linkedTicket.conversationId,
+            onNewChat: () => { freshNew += 1; },
+            onOpenChat: id => { freshOpened = id; },
+          });
+          expect(goneTarget).toBe(NEW_CHAT);
+          expect(freshOpened).toBe('');
+          expect(freshNew).toBe(1);
+          expect(freshStore.getState().drafts.get(NEW_CHAT)?.files.map(f => f.name)).toContain(`gone-${tag}.md`);
+        } finally {
+          stopFresh();
+        }
+        await ticketService.deleteTicket(linkedTicket.id);
+      } finally {
+        stopStore();
+      }
+
+      // 3. Close the ticket, verify status filter & search, reopen and close again
+      const closed = await ticketService.updateTicket(edited.id, { status: 'done' });
+      expect(closed.status).toBe('done');
+      expect((await ticketService.listTickets({ status: 'done', search: `CSV export ${tag}`, locale: 'en' })).items.map(t => t.id)).toContain(edited.id);
+      expect((await ticketService.listTickets({ status: 'open', label: `area-${tag}` })).items.map(t => t.id)).not.toContain(edited.id);
+
+      const reopened = await ticketService.updateTicket(edited.id, { status: 'open' });
+      expect(reopened.status).toBe('open');
+      await ticketService.updateTicket(edited.id, { status: 'done' });
+
+      // 4. Create two more agent tickets, delete single ticket + bulk-delete the pair, survive restart, and bring back from Trash!
+      const extra1 = await ticketService.createTicket({
+        title: `Agent note 1 ${tag}`,
+        message: `First extra ${tag}`,
+        labels: [`area-${tag}`],
+        source: 'agent',
+        flowId: customFlowId,
+        conversationId: workChatId,
+      });
+      const extra2 = await ticketService.createTicket({
+        title: `Agent note 2 ${tag}`,
+        message: `Second extra ${tag}`,
+        labels: [`area-${tag}`],
+        source: 'agent',
+        flowId: customFlowId,
+      });
+
+      const singleDel = await ticketService.deleteTicket(edited.id);
+      expect(singleDel.undoId).toBeTruthy();
+
+      const bulkDel = await ticketService.deleteTickets([extra1.id, extra2.id]);
+      expect(bulkDel).toMatchObject({ deleted: 2, errors: 0 });
+      expect(bulkDel.undoId).toBeTruthy();
+
+      expect((await ticketService.listTickets({ label: `area-${tag}` })).total).toBe(0);
+      expect((await trashService.list('ticket')).length).toBeGreaterThanOrEqual(2);
+
+      await flujo.restart();
+      installBrowserGlobals(flujo.address);
+
+      await trashService.restore(singleDel.undoId!);
+      const restoredMain = await ticketService.getTicket(edited.id);
+      expect(restoredMain).toMatchObject({
+        id: edited.id,
+        title: `Broken CSV export ${tag}`,
+        status: 'done',
+      });
+
+      // Permanently delete the bulk-deleted pair from trash
+      await trashService.deleteForGood(bulkDel.undoId!);
+      expect((await trashService.list('ticket')).some(e => e.id === bulkDel.undoId)).toBe(false);
+    },
+  },
   {
     what: 'brings over a large ChatGPT export, a Claude export, the same ones again, an updated export, a damaged export, and a backup from another FLUJO; takes an import back and brings it in again; and goes on in each brought-over chat with an AI of our own across a restart',
     run: async () => {
