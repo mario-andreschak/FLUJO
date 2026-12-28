@@ -259,7 +259,7 @@ export type CopyRunResourceInput = {
   conversationId: string;
   /** Optional stable destination name. Omitted for ordinary generated media. */
   name?: string;
-  producedBy: RunResourceProducer;
+  producedBy?: RunResourceProducer;
 };
 
 async function moveIntoStore(source: string, filename: string): Promise<void> {
@@ -708,8 +708,12 @@ export async function copyRunResourceToConversation(
     if (!source) return null;
     const destination: WriteRunResourceInput = {
       idempotencyKey: input.idempotencyKey,
-      conversationId: input.conversationId, name: input.name, mimeType: source.mimeType,
-      kind: source.kind, producedBy: input.producedBy, archive: source.archive,
+      conversationId: input.conversationId,
+      name: input.name ?? (input.producedBy === undefined ? source.name : undefined),
+      mimeType: source.mimeType,
+      kind: source.kind,
+      producedBy: input.producedBy ?? source.producedBy,
+      archive: source.archive,
       origin: source.kind === 'link' ? source.origin : { server: 'flujo', uri: source.uri },
     };
     if (source.kind === 'link') {
