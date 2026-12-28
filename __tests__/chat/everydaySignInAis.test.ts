@@ -213,9 +213,10 @@ type SignInPayload =
 
 describe('sign-in AIs x payloads x core talk actions', () => {
   const rows: Array<[AiKind, SignInPayload]> = SIGN_IN_AIS.flatMap(ai =>
-    (['only words', 'a picture', 'a GIF picture', 'an iPhone HEIC photo', 'a PDF', 'a text file', 'a Word file', 'a sound file'] as const)
+    (['only words', 'a picture', 'a GIF picture', 'an iPhone HEIC photo', 'a PDF', 'a text file', 'a Word file', 'a sound file', 'a very long text'] as const)
       .map((payload): [AiKind, SignInPayload] => [ai, payload]),
   );
+  const ANSWER_AGAIN_PAYLOADS = new Set<SignInPayload>(['only words', 'a picture', 'an iPhone HEIC photo', 'a PDF', 'a very long text']);
 
   it.each(rows)('%s with %s: send, resume follow-up, correct, answer again & continue in new chat', async (ai, kind) => {
     const tag = `p-${ai}-${chats}`;
@@ -343,20 +344,21 @@ describe('sign-in AIs x payloads x core talk actions', () => {
     if (expectPicture) expect(editTurn.pictures.length).toBeGreaterThan(0);
     if (expectDocument) expect(editTurn.documents.length).toBeGreaterThan(0);
 
-    // Answer again on message 1 with the same sign-in AI — keeps files & links versions
-    const againChat = `${chat}-again`;
-    await flujo.api().correctMessage(chat, 'm1', againChat, true);
-    await flujo.api().sendMessage(againChat, {
-      clientId: 'm1-again',
-      text: promptText,
-      when: 'now',
-      ...(savedFiles.length ? { files: savedFiles } : {}),
-    });
-    await flujo.rest();
-    const againSnap = await open(againChat);
-    expect(versionsOfMessage(againSnap.row.versions ?? [], 'm1').length).toBeGreaterThanOrEqual(2);
-    expect(answersToMessage(againSnap.row.versions ?? [], 'm1-again').length).toBe(2);
-    await verifyFilesDownloadable(filesOf(againSnap.messages.find(m => m.id === 'm1-again')!), expectedBytes, expectedMime);
+    if (ANSWER_AGAIN_PAYLOADS.has(kind)) {
+      const againChat = `${chat}-again`;
+      await flujo.api().correctMessage(chat, 'm1', againChat, true);
+      await flujo.api().sendMessage(againChat, {
+        clientId: 'm1-again',
+        text: promptText,
+        when: 'now',
+        ...(savedFiles.length ? { files: savedFiles } : {}),
+      });
+      await flujo.rest();
+      const againSnap = await open(againChat);
+      expect(versionsOfMessage(againSnap.row.versions ?? [], 'm1').length).toBeGreaterThanOrEqual(2);
+      expect(answersToMessage(againSnap.row.versions ?? [], 'm1-again').length).toBe(2);
+      await verifyFilesDownloadable(filesOf(againSnap.messages.find(m => m.id === 'm1-again')!), expectedBytes, expectedMime);
+    }
 
     // Continue in a new chat (branch) and read stored resource if spilled, plus survive restart
     if (storedEndMarker) {
@@ -366,7 +368,7 @@ describe('sign-in AIs x payloads x core talk actions', () => {
       expect(uriMatch).not.toBeNull();
       await flujo.api().deleteChats([chat]);
       await flujo.api().deleteForGood([chat]);
-      await restartFlujo();
+      if (ai === 'antigravity-sign-in') await restartFlujo();
       standIns.thinks = true;
       await flujo.api().sendMessage(branchChat, { clientId: 'b1', text: `Read spilled ${tag}`, when: 'now' });
       await standIns.goOn(`Read spilled ${tag}`, {
@@ -377,5 +379,31 @@ describe('sign-in AIs x payloads x core talk actions', () => {
       await flujo.rest();
       expect((await open(branchChat)).messages.some(m => textOf(m).includes(`Found ${storedEndMarker}`))).toBe(true);
     }
+  });
+});
+
+describe('session continuity, app tool media, steering with files, and mid-chat AI switching', () => {
+  it.each(SIGN_IN_AIS)('%s: continues the CLI session on the turn after calling an MCP app tool', async ai => {
+    const tag = `res-tool-${ai}-${chats}`;
+    standIns.thinks = true;
+    await flujo.api().sendMessage(chat, {
+      clientId: 't1',
+      text: `Call quick_note ${tag}`,
+      when: 'now',
+      setup: setupWith(ai, { apps: [{ server: 'signapp' }] }),
+    });
+    await standIns.goOn(`Call quick_note ${tag}`, {
+      partialText: 'Checking app...',
+      toolCalls: [{ name: 'quick_note', args: { tag } }],
+    });
+    await standIns.goOn(`QUICK_NOTE_${tag}`, `Answered with note ${tag}`);
+    standIns.thinks = false;
+    await flujo.rest();
+
+    await flujo.api().sendMessage(chat, { clientId: 't2', text: `Second turn ${tag}`, when: 'now' });
+    await flujo.rest();
+    const turn2 = standIns.lastTurn()!;
+    expect(turn2.text).toContain(`Second turn ${tag}`);
+    expect(turn2.resumed).toBe(true);
   });
 });

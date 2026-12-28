@@ -81,6 +81,7 @@ function requiresUserLastMessage(model: { adapter?: string; provider?: string })
 /** The provider wire one completion sends, with what the attempt and its retries reuse. */
 export type PreparedProviderWire = {
   apiMessages: OpenAI.ChatCompletionMessageParam[];
+  sessionHistoryMessages: OpenAI.ChatCompletionMessageParam[];
   /** Canonical message id behind each wire message (undefined for injected ones). */
   apiSourceIds: Array<string | undefined>;
   /** Count of trailing entries in `apiMessages` that are ephemeral turn-only notices. */
@@ -132,6 +133,12 @@ export async function prepareProviderWire(
   const projectedSourceIndexes: Array<number | undefined> = [];
   const routeAdapter = resolveModelAdapter(model.provider, model.adapter);
   const thisMachine = routeAdapter === 'fleet' ? await nameOfThisMachine() : undefined;
+  const historySource = opts?.sessionHistorySource ?? messages;
+  let sessionHistoryMessages = toApiMessages(
+    thisMachine ? withFolderOnMachine(historySource, thisMachine)
+      : worksOnAnotherComputer(routeAdapter) ? withoutWorkingFolder(historySource) : historySource,
+    routeAdapter === 'gemini', undefined, routeAdapter !== 'a2a',
+  );
   const projectedMessages = toApiMessages(
     thisMachine ? withFolderOnMachine(wireInputMessages, thisMachine)
       : worksOnAnotherComputer(routeAdapter) ? withoutWorkingFolder(wireInputMessages) : wireInputMessages,
@@ -167,6 +174,9 @@ export async function prepareProviderWire(
   //   2. stripHandoffPlumbing (handoff prose → plain assistant turn)
   //   3. SubflowNode framed-result push
   if (requiresUserLastMessage(model)) {
+    while (sessionHistoryMessages.length > 0 && sessionHistoryMessages[sessionHistoryMessages.length - 1].role === 'assistant') {
+      sessionHistoryMessages = sessionHistoryMessages.slice(0, -1);
+    }
     while (apiMessages.length > 0 && apiMessages[apiMessages.length - 1].role === 'assistant') {
       apiMessages = apiMessages.slice(0, -1);
       apiSourceIds = apiSourceIds.slice(0, -1);
@@ -187,7 +197,7 @@ export async function prepareProviderWire(
   // OLD tool results and old assistant prose, keeping the recent tail verbatim
   // and never dropping a message.
   const { keepRecentMessages, routine: routineHistoryAging } = await historyWireAging();
-  const codexMayResume = model.adapter === 'codex-cli' && opts?.sessionResume && opts.codexSession;
+  const codexMayResume = model.adapter === 'codex-cli' && Boolean(opts?.sessionResume && (opts.codexMayResume ?? Boolean(opts.codexSession)));
   const antigravityMayResume = routeAdapter === 'antigravity-cli' && Boolean(opts?.sessionResume && opts.antigravityMayResume);
   const claudeMayResume = routeAdapter === 'claude-cli' && Boolean(opts?.sessionResume && opts.claudeMayResume);
   const cliMayResume = Boolean(codexMayResume || antigravityMayResume || claudeMayResume);
@@ -649,5 +659,5 @@ export async function prepareProviderWire(
   let ephemeralTailCount = 0;
   for (let i = apiIsEphemeral.length - 1; i >= 0 && apiIsEphemeral[i]; i--) ephemeralTailCount++;
 
-  return { apiMessages, apiSourceIds, ephemeralTailCount, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages };
+  return { apiMessages, sessionHistoryMessages, apiSourceIds, ephemeralTailCount, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages };
 }

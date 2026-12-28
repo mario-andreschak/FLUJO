@@ -2,6 +2,7 @@ import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/shared/utils/refusalText';
 import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import OpenAI from 'openai';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { v4 as uuidv4 } from 'uuid';
@@ -901,6 +902,7 @@ export class CodexAdapter implements CompletionAdapter {
       const ephemeralTailCount = Math.min(messages.length, Math.max(0, Math.floor(input.ephemeralTailCount ?? 0)));
       const durableMessages = ephemeralTailCount > 0 ? messages.slice(0, -ephemeralTailCount) : messages;
       const ephemeralTail = ephemeralTailCount > 0 ? messages.slice(-ephemeralTailCount) : [];
+      const historyMessages = input.sessionHistoryMessages ?? durableMessages;
       sessionTracking =
         sessionRegistryKey && sessionResume
           ? {
@@ -909,11 +911,11 @@ export class CodexAdapter implements CompletionAdapter {
               prefixHash: computeCodexPrefixHash(configuration, systemPrompt, effectiveBridgeTools),
             }
           : undefined;
-      if (sessionTracking) {
+      if (sessionTracking && historyMessages.length === durableMessages.length) {
         const reusable = findReusableCodexSession(
           sessionTracking.key,
           sessionTracking.prefixHash,
-          durableMessages,
+          historyMessages,
           codexSession,
         );
       if (reusable && (!ordinaryThreadPath || reusable.totalUsage) && durableMessages.length > reusable.seenMessageCount) {
@@ -937,7 +939,7 @@ export class CodexAdapter implements CompletionAdapter {
           }
         }
         if (!resumeThreadId && ordinaryThreadPath) {
-          const candidate = findForkableCodexSession(sessionTracking.key, sessionTracking.prefixHash, durableMessages, codexSession);
+          const candidate = findForkableCodexSession(sessionTracking.key, sessionTracking.prefixHash, historyMessages, codexSession);
           if (candidate) {
             const delta = normalizeMessageInput([...durableMessages.slice(candidate.checkpoint.seenMessageCount), ...ephemeralTail], runResourceMarkers);
             if (delta.text.length || delta.images.length) {
@@ -1587,8 +1589,10 @@ export class CodexAdapter implements CompletionAdapter {
       if (reusable) {
         const ephemeralTailCount = Math.min(messages.length, Math.max(0, Math.floor(input.ephemeralTailCount ?? 0)));
         const durableMessages = ephemeralTailCount > 0 ? messages.slice(0, -ephemeralTailCount) : messages;
-        const historyHash = computeCodexHistoryHash([...durableMessages, ...transcript]);
-        const seenMessageCount = durableMessages.length + transcript.length;
+        const historyBase = input.sessionHistoryMessages ?? durableMessages;
+        const transcriptHistory = input.sessionHistoryMessages ? toApiMessages(transcript) : transcript;
+        const historyHash = computeCodexHistoryHash([...historyBase, ...transcriptHistory]);
+        const seenMessageCount = historyBase.length + transcriptHistory.length;
         const completedNativeTurn = ordinaryThread?.completedTurnId?.();
         const earlier = completedCodexCheckpoints(sessionBefore).filter(checkpoint => !forkCandidate
           || checkpoint.seenMessageCount <= forkCandidate.checkpoint.seenMessageCount);

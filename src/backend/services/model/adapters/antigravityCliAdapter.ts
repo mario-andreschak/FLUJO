@@ -7,6 +7,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { assertOwnerCredentialAdapterRoute, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { mcpService } from '@/backend/services/mcp';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
@@ -738,9 +739,10 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     const ephemeralTailCount = Math.min(runMessages.length, Math.max(0, Math.floor(input.ephemeralTailCount ?? 0)));
     const durableMessages = ephemeralTailCount > 0 ? runMessages.slice(0, -ephemeralTailCount) : runMessages;
     const ephemeralTail = ephemeralTailCount > 0 ? runMessages.slice(-ephemeralTailCount) : [];
+    const historyMessages = (input.sessionHistoryMessages ?? durableMessages) as OpenAI.ChatCompletionMessageParam[];
     // Session continuity keeps one ACP session per conversation node. Any
     // change to what that session was built from sends the whole conversation.
-    const leadingSystemMessageCount = countLeadingSystemMessages(durableMessages);
+    const leadingSystemMessageCount = countLeadingSystemMessages(historyMessages);
     const effort = antigravityModelTakesEffort(model.name) && isAntigravityEffort(model.reasoningEffort) ? model.reasoningEffort : undefined;
     const sessionPrefix = sessionResume && conversationId && nodeId ? antigravitySessionPrefix({
       systemPrompt: fullInput.systemPrompt ?? '', model: model.name, effort: effort ?? null, maxTurns,
@@ -755,7 +757,10 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       try {
         opened = await openAntigravitySession(conversationId!, nodeId!);
         if (!opened) return undefined;
-        let found = findAntigravityResume(opened.record, { prefixHash, profileId: profile.id, messages: durableMessages, leadingSystemMessageCount });
+        let found = historyMessages.length === durableMessages.length
+          ? findAntigravityResume(opened.record, { prefixHash, profileId: profile.id, messages: historyMessages, leadingSystemMessageCount })
+          : undefined;
+        if (found) found = { ...found, delta: durableMessages.slice(opened.record!.seenMessageCount) };
         const news = found && normalizeMessageInput([...found.delta, ...ephemeralTail], runResourceMarkers);
         if (news && !news.text.trim() && !news.images.length) found = undefined;
         return { session: opened, ...(found ? { resume: found } : {}) };
@@ -925,10 +930,13 @@ export class AntigravityCliAdapter implements CompletionAdapter {
           || (finalizingPlainHandoff && handoffCalls.length === 1 && !rejectedPostHandoffTool);
         if (session && outcome?.stopReason === 'end_turn' && !endedByCaller && cleanEnd && !answersMissing && !fatalError) {
           try {
+            const transcriptHistory = input.sessionHistoryMessages
+              ? toApiMessages(transcript)
+              : transcript as OpenAI.ChatCompletionMessageParam[];
             await session.save({
               profileId: profile.id, acpSessionId: lease.sessionId, prefixHash: sessionPrefix!,
-              seenMessageCount: durableMessages.length + transcript.length, leadingSystemMessageCount,
-              historyHash: antigravityHistoryHash([...durableMessages, ...transcript] as OpenAI.ChatCompletionMessageParam[], leadingSystemMessageCount),
+              seenMessageCount: historyMessages.length + transcriptHistory.length, leadingSystemMessageCount,
+              historyHash: antigravityHistoryHash([...historyMessages, ...transcriptHistory], leadingSystemMessageCount),
             });
             keepLease = true;
           } catch {

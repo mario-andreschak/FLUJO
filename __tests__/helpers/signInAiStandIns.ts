@@ -315,6 +315,7 @@ const dispatcherSymbol = Symbol.for('undici.globalDispatcher.1');
 export class SignInAiStandIns {
   readonly flags = runtimeFlags;
   readonly turns: ObservedTurn[] = [];
+  summariesCount = 0;
   thinks = false;
   nextAction: TurnAction | undefined;
   private readonly held: HeldTurn[] = [];
@@ -475,6 +476,7 @@ export class SignInAiStandIns {
 
   resetFlags(): void {
     this.thinks = false;
+    this.summariesCount = 0;
     this.nextAction = undefined;
     for (const h of this.held.splice(0)) h.resolve({ text: 'Done.' });
     Object.assign(this.flags, {
@@ -515,6 +517,11 @@ export class SignInAiStandIns {
   private async decide(turn: ObservedTurn, signal?: AbortSignal): Promise<TurnAction> {
     if (turn.text.includes(CHAT_NAME_INSTRUCTION) || (turn.systemPrompt ?? '').includes(CHAT_NAME_INSTRUCTION)) {
       return { text: 'Named by its AI' };
+    }
+    const SUMMARY_NEEDLE = 'You keep the running summary of one long conversation';
+    if (turn.text.includes(SUMMARY_NEEDLE) || (turn.systemPrompt ?? '').includes(SUMMARY_NEEDLE)) {
+      this.summariesCount += 1;
+      return { text: 'Summary of earlier turns.' };
     }
     this.turns.push(turn);
     if (this.nextAction) {

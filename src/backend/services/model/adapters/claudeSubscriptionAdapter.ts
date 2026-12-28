@@ -2,6 +2,7 @@ import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/shared/utils/refusalText';
 import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import OpenAI from 'openai';
 import { v4 as uuidv4, v5 as uuidv5 } from 'uuid';
@@ -394,6 +395,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     model,
     apiKey,
     messages,
+    sessionHistoryMessages,
     ephemeralTailCount: rawEphemeralTailCount,
     tools,
     toolNameMap,
@@ -488,7 +490,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     const ephemeralTailCount = Math.min(messages.length, Math.max(0, Math.floor(rawEphemeralTailCount ?? 0)));
     const durableMessages = ephemeralTailCount > 0 ? messages.slice(0, -ephemeralTailCount) : messages;
     const ephemeralTail = ephemeralTailCount > 0 ? messages.slice(-ephemeralTailCount) : [];
-    const leadingSystemMessageCount = countLeadingSystemMessages(durableMessages);
+    const historyMessages = sessionHistoryMessages ?? durableMessages;
+    const leadingSystemMessageCount = countLeadingSystemMessages(historyMessages);
     const sessionTracking =
       sessionResume && !nativeToolPort && !executionExtensionContext && conversationId && nodeId
         ? {
@@ -526,13 +529,15 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     let reusableSessionAvailable = false;
     let userContent: string | Anthropic.ContentBlockParam[] = '';
     if (sessionResume && sessionTracking) {
-      const reusable = await findReusableSession(
-        sessionTracking.key,
-        sessionTracking.prefixHash,
-        durableMessages,
-        leadingSystemMessageCount,
-        reason => { resumeReason = reason; },
-      );
+      const reusable = historyMessages.length === durableMessages.length
+        ? await findReusableSession(
+            sessionTracking.key,
+            sessionTracking.prefixHash,
+            historyMessages,
+            leadingSystemMessageCount,
+            reason => { resumeReason = reason; },
+          )
+        : undefined;
       // Only resume when there are genuinely new messages beyond the watermark;
       // an empty delta would mean "nothing new to say" (degenerate) — fall back
       // to the full flatten rather than send an empty turn.
@@ -2154,12 +2159,13 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         || !sessionReusable) {
         await invalidateSession(sessionTracking.key);
       } else {
+        const transcriptHistory = sessionHistoryMessages ? toApiMessages(transcript) : transcript;
         await recordSession(sessionTracking.key, {
           sessionId: capturedSessionId,
           prefixHash: sessionTracking.prefixHash,
-          seenMessageCount: durableMessages.length + transcript.length,
+          seenMessageCount: historyMessages.length + transcriptHistory.length,
           leadingSystemMessageCount,
-          historyHash: computeHistoryHash([...durableMessages, ...transcript], leadingSystemMessageCount),
+          historyHash: computeHistoryHash([...historyMessages, ...transcriptHistory], leadingSystemMessageCount),
           usageCheckpoint: usageTracker.getCheckpoint(),
           transcriptCheckpoint,
         });

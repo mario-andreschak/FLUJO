@@ -341,15 +341,16 @@ export class ModelHandler {
       model: { id: modelId, name: modelTechnicalName, provider: modelCompactionProvider, adapter: modelAdapter, contextWindow: modelContextWindow,
         compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent },
       maxTokens: effectiveMaxTokens, nodeCompaction: { compactionMode, compactionKeepTokens },
-      tools, modelCatalogAdmission: input.modelCatalogAdmission, durableContext, shouldAbort,
+      tools, sessionResume, codexSession, modelCatalogAdmission: input.modelCatalogAdmission, durableContext, shouldAbort,
     };
     const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages, contextCompactionProgress(onSessionEvent));
     showContextSummaryAfterCompaction(compaction, conversationId, nodeId, emit);
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
     });
-    const { antigravityMayResume, claudeMayResume } = await probeCliSessionResume({ sessionResume, conversationId, nodeId,
-      modelAdapter, projectedMessages: effectiveMessages, codexSession, fresh: compaction?.rolled });
+    const sessionHistorySource = compaction?.unclippedWireMessages ?? effectiveMessages;
+    const { antigravityMayResume, claudeMayResume, codexMayResume } = await probeCliSessionResume({ sessionResume, conversationId, nodeId,
+      modelAdapter, projectedMessages: sessionHistorySource, codexSession, fresh: compaction?.rolled });
 
     letRequestGoFirst(input.modelCatalogAdmission?.model);
     // Call generateCompletion once with the materialized provider projection.
@@ -385,6 +386,8 @@ export class ModelHandler {
       sessionResume,
       antigravityMayResume,
       claudeMayResume,
+      codexMayResume,
+      sessionHistorySource,
       ephemeralWireMessages,
       systemPromptPolicy: input.systemPromptPolicy, guidanceLevel: input.guidanceLevel,
       onSessionEvent,
@@ -604,7 +607,7 @@ export class ModelHandler {
       const prepared = await prepareProviderWire(modelId, model, messages, tools, opts);
       if ('success' in prepared) return prepared;
       let { apiMessages, apiSourceIds } = prepared;
-      const { ephemeralTailCount, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages } = prepared;
+      const { sessionHistoryMessages, ephemeralTailCount, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages } = prepared;
 
       // Official OpenAI Chat Completions cache strategy. Process-node calls move
       // their node-specific system instruction behind the wired conversation;
@@ -987,6 +990,7 @@ export class ModelHandler {
                 : undefined,
               onNativeSdkFinished: opts?.nativeInvocationSessionHook ? markNativeSdkFinished : undefined,
               messages: hydratedMessages,
+              ...(!preparedPromptCache.lateSystem ? { sessionHistoryMessages } : {}),
               ...(ephemeralTailCount > 0 && !preparedPromptCache.lateSystem && hydratedMessages.length === apiMessages.length
                 ? { ephemeralTailCount }
                 : {}),
