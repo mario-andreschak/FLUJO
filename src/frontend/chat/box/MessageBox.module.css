@@ -283,6 +283,15 @@
   }
 }
 
+/* Mostly the AIs are found before anybody could read that they are looked for. */
+.looks {
+  animation: takes-long 0s 400ms backwards;
+}
+
+@keyframes takes-long {
+  from { visibility: hidden; }
+}
+
 @media (max-width: 599.95px) {
   .dock {
     padding: 0 10px 10px;

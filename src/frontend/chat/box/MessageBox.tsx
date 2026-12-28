@@ -316,7 +316,7 @@ export function MessageBox({
                 ) : (
                   <Chooser
                     {...choice('answerer')}
-                    className={styles.who}
+                    className={isLooking ? `${styles.who} ${styles.looks}` : styles.who}
                     label={t('chat.box.whoAnswers')}
                     tour="chat-answerer"
                     value={isMeeting

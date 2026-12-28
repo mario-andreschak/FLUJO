@@ -14,6 +14,9 @@ import type { SaveState } from './useAgent';
 import { useAgentAis } from './useAgentAis';
 import { useAgentActions } from './useAgentActions';
 
+/** Keeps the line for the names of its AIs until they are read. */
+const KEPT_LINE = '\u00a0';
+
 const SAVE_TEXT = {
   saving: 'agentPage.saving',
   saved: 'agentPage.saved',
@@ -43,7 +46,7 @@ export default function AgentHead({ saveState }: { saveState: SaveState }) {
         badge={(
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>
             {status ? <StatusLabel state={status.state} label={t(status.key)} /> : null}
-            {ais ? <Typography variant="body2" color="textSecondary">{ais}</Typography> : null}
+            {used && !ais ? null : <Typography variant="body2" color="textSecondary">{ais || KEPT_LINE}</Typography>}
             <Typography role="status" variant="body2" color="textSecondary">
               {unsaved ? t('agentPage.notAllSaved') : saveState === 'none' ? null : t(SAVE_TEXT[saveState])}
             </Typography>

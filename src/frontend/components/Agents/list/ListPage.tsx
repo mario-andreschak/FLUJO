@@ -10,6 +10,7 @@ import { ChosenBar, DetailsHead, EmptyState, ListAndDetails, ListTools, MainButt
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useDrawnTogether } from '@/frontend/hooks/useDrawnTogether';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import type { Model } from '@/shared/types/model';
 import { collectFolders } from '@/utils/shared/cardGrouping';
@@ -105,6 +106,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
       nameOfAi: id => names.get(id) ?? '…',
     }).filter(({ id }) => !leaving.has(id));
   }, [agents, memory.found, memory.failure, models, leaving]);
+  const isDrawn = useDrawnTogether(items !== undefined, models !== undefined);
   const sections = useMemo(() => sectionsOf(findItems(items ?? [], search), view, t('agents.noAi')), [items, search, view, t]);
   const folders = useMemo(() => collectFolders(items ?? [], folderOf), [items]);
 
@@ -180,7 +182,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
   };
 
   const content = () => {
-    if (!items) {
+    if (!items || !isDrawn) {
       return list.failure && !agents ? <NotRead failure={list.failure} onTryAgain={list.readAgain} /> : <Spinner />;
     }
     if (items.length === 0 && !goneId) {

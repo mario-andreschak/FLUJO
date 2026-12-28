@@ -16,6 +16,7 @@ export interface AppProblem extends SaveProblem {
 
 export interface AppsNews {
   statuses: AppStatuses;
+  areStatusesRead: boolean;
   /** Apps that are being switched on or restarted right now. */
   starting: ReadonlySet<string>;
   usage?: WhereUsed;
@@ -31,7 +32,7 @@ const renamed = <Value>(all: Readonly<Record<string, Value>>, from: string, to: 
 /** The apps, how they are doing, who uses them, and what the person changed. What was refused is as it was before. */
 export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProblem, AppsNews> {
   constructor(private readonly service: Service) {
-    super({ statuses: {}, starting: new Set(), newNames: {} });
+    super({ statuses: {}, areStatusesRead: false, starting: new Set(), newNames: {} });
   }
 
   protected idOf({ name }: MCPServerConfig): string {
@@ -81,7 +82,7 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
   /** Asks how all apps are doing. Without an answer the last one stays. */
   look = async (): Promise<boolean> => {
     const statuses = await this.service.loadStatuses();
-    if (statuses) this.showMore({ statuses });
+    if (statuses) this.showMore({ statuses, areStatusesRead: true });
     return statuses !== undefined;
   };
 

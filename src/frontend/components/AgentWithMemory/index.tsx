@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { Box, CircularProgress, Stack } from '@mui/material';
+import { Box, Stack } from '@mui/material';
+import Spinner from '@/frontend/components/shared/Spinner';
 import { PageLayout, TabbedContent, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { KnownAnswers } from '@/frontend/hooks/useReading';
@@ -42,7 +43,7 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
   if (load.kind === 'loading') {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 12 }}>
-        <CircularProgress size={28} aria-label={t('agentPage.loading')} />
+        <Spinner />
       </Box>
     );
   }

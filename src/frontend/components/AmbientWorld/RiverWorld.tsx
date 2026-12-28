@@ -110,6 +110,7 @@ export default function RiverWorld({ scene }: { scene: RiverScene }) {
         activeScene: sceneRef.current.id,
         scenes: WORLD_SCENES,
       });
+      canvas.dataset.painted = '';
       lastPaint = now;
       wantedSince = undefined;
     };

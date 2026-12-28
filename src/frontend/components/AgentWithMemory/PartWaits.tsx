@@ -1,7 +1,8 @@
 "use client";
 
 import React from 'react';
-import { Box, CircularProgress, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
+import Spinner from '@/frontend/components/shared/Spinner';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Reading } from '@/frontend/hooks/useReading';
@@ -11,7 +12,7 @@ export default function PartWaits({ part: { failure, readAgain } }: { part: Pick
   const { t } = useI18n();
   return (
     <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 1, py: 6 }}>
-      {failure === undefined ? <CircularProgress size={24} aria-label={t('agentPage.loading')} /> : (
+      {failure === undefined ? <Spinner /> : (
         <>
           <Typography color="textSecondary">{t('agentPage.loadFailedHelp')}</Typography>
           <QuietButton onClick={() => void readAgain()}>{t('ui.tryAgain')}</QuietButton>

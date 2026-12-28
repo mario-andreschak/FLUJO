@@ -211,7 +211,9 @@ export async function serveChatPage(api: ChatPageApi, others = installation) {
       await page.context().route(url => isOfChats(url) || paths.has(url.pathname), async route => {
         const url = new URL(route.request().url());
         if (isOfChats(url) || `${route.request().method()} ${url.pathname}` in others) {
-          await route.continue({ url: `http://127.0.0.1:${port}${url.pathname}${url.search}` });
+          const there = { url: `http://127.0.0.1:${port}${url.pathname}${url.search}` };
+          if (route.request().method() === 'GET') await route.continue(there);
+          else await route.fulfill({ response: await route.fetch(there) });
         } else await route.fallback();
       });
     },

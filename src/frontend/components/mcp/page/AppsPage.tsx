@@ -14,6 +14,7 @@ import {
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useDrawnTogether } from '@/frontend/hooks/useDrawnTogether';
 import { useFileDrop } from '@/frontend/hooks/useFileDrop';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
@@ -57,7 +58,8 @@ function download(fileName: string, text: string) {
 export default function AppsPage() {
   const { t } = useI18n();
   const address = useAppAddress();
-  const { store, apps: known, statuses, starting, usage, newNames, isLoaded, failure: whyNotRead, problems, gone, change } = useApps();
+  const { store, apps: known, statuses, areStatusesRead, starting, usage, newNames, isLoaded: isListRead, failure: whyNotRead, problems, gone, change } = useApps();
+  const isLoaded = useDrawnTogether(isListRead, areStatusesRead && usage !== undefined);
   const load = store.loadAll;
   useAfterMachineChangeUndone('app', load);
   const lineOf = useAppLine();

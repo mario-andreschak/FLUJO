@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Checkbox, Stack, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
 import { CutText, ItemRow, RowName, QuietButton } from '@/frontend/components/ui';
@@ -38,9 +38,7 @@ export default function AppRow({ app, line, state, isOpenToAll, href, isOpen, is
         checked={isChosen}
         onSelect={onSelect}
         selected={isChosen ?? isOpen}
-        leading={isChosen === undefined
-          ? <ServerLogo name={name} config={app} size={36} />
-          : <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />}
+        leading={<ServerLogo name={name} config={app} size={36} />}
         primary={<RowName isStarred={app.favorite}>{name}</RowName>}
         secondaryLines={1}
         secondary={(

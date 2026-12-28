@@ -1,6 +1,6 @@
 'use client';
 
-import { Checkbox, Typography } from '@mui/material';
+import { Typography } from '@mui/material';
 import { ItemRow, RowName, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetMachineView, FleetSwarmSummary } from '@/shared/types/fleet';
@@ -85,7 +85,7 @@ export default function EntryRow({ entry, thisMachine, thisNote, nameOf, stateOf
       checked={isChosen}
       onSelect={onSelect}
       selected={isChosen ?? isOpen}
-      leading={isChosen === undefined ? <MachineIcon of={row.icon} /> : <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />}
+      leading={<MachineIcon of={row.icon} />}
       primary={<RowName>{row.name}</RowName>}
       secondary={row.about}
       state={row.state}
