@@ -8,6 +8,7 @@ import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { stopChat } from '@/backend/execution/flow/stopChat';
 import { holdGoalOnStop, isUnderWay } from '@/backend/execution/flow/stopConversationRun';
+import { stopWorkflowsOfChat } from '@/backend/execution/flow/ultracode/workflowEngine';
 import { hasPlaceOfItsOwn } from '@/backend/execution/flow/summarizeConversation';
 import { answerEndedChat } from '@/backend/services/pendingInputs/endedChat';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -23,9 +24,11 @@ async function endReplaced(conversationId: string): Promise<void> {
   const chat = await openChat(conversationId, true);
   if (!chat) return;
   const { status, waitingFor } = conversationNow(chat);
-  if (status === 'error' && waitingFor) await answerEndedChat(conversationId, { action: 'put-away' });
-  else if (isUnderWay({ status })) await stopChat(conversationId, `corrected-${conversationId}`);
-  else await holdGoalOnStop(conversationId);
+  if (status === 'error' && waitingFor) {
+    await answerEndedChat(conversationId, { action: 'put-away' });
+    await stopWorkflowsOfChat(conversationId);
+  } else if (isUnderWay({ status })) await stopChat(conversationId, `corrected-${conversationId}`);
+  else await Promise.all([holdGoalOnStop(conversationId), stopWorkflowsOfChat(conversationId)]);
 }
 
 /** What this answer changed, and what the answers before it had changed, as far as it is still so. */

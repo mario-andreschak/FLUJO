@@ -19,6 +19,7 @@ import { keepForUndo } from './interruptedRun';
 import { openPersonaWork, type OpenPersonaWork } from './openPersonaWork';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
+import { holdWorkflowsOfDeletedChat } from './ultracode/workflowEngine';
 import { listUltrateams } from '@/backend/services/ultrateam/teamStore';
 import type { SharedState } from './types';
 
@@ -62,7 +63,10 @@ async function endTeamWork(chats: ReadonlySet<string>): Promise<void> {
     .catch(error => log.warn(`Could not pause a team of deleted chat ${id}; the team sweep tries again.`, error))));
 }
 
-/** Each chat is saved as it stands, and never again after that, so that "Undo" finds what it had written and asked. */
+async function endWorkflowWork(chats: ReadonlySet<string>): Promise<void> {
+  await Promise.all([...chats].map(id => holdWorkflowsOfDeletedChat(id)
+    .catch(error => log.warn(`Could not stop a workflow of deleted chat ${id}.`, error))));
+}
 async function keepWhatWorks(ids: readonly string[]): Promise<Map<string, SharedState>> {
   const atWork = new Map<string, SharedState>();
   for (const id of ids) {
@@ -186,6 +190,7 @@ async function deleteNow(
     stopWork(family, atWork),
     endPersonaWork(gone),
     endTeamWork(gone),
+    endWorkflowWork(gone),
     forgetWaitingResponsesOf(gone),
     forgetPermissionsOf(gone).catch(error => log.warn('What was allowed for deleted chats could not be taken back.', error)),
   ]).finally(atRest.resolve);

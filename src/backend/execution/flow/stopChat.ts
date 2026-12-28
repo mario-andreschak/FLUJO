@@ -12,6 +12,7 @@ import { clearSteeringInbox } from './steeringInbox';
 import { endStandingPersonaRun, holdGoalOnStop, isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
 import { clearPendingApprovals } from './toolApprovalRegistry';
 import { cancelAllToolCalls } from './toolCancelRegistry';
+import { stopWorkflowsOfChat } from './ultracode/workflowEngine';
 import type { SharedState } from './types';
 import { refusal } from '@/shared/refusal';
 
@@ -57,7 +58,7 @@ export async function stopChat(conversationId: string, requestId: string): Promi
         error: 'Persona conversation attribution is incomplete; refusing an unfenced cancellation.',
       } };
     }
-    const held = [holdMessages(conversationId), holdGoalOnStop(conversationId)];
+    const held = [holdMessages(conversationId), holdGoalOnStop(conversationId), stopWorkflowsOfChat(conversationId)];
     const notBegun = stopStart(conversationId);
     // These registries are process-local wake/abort aids only. The dispatcher
     // ends the Activity, and the run it works on saves the state of the chat.
@@ -116,6 +117,7 @@ export async function stopChat(conversationId: string, requestId: string): Promi
   if (await stopConversationRun(conversationId, sharedState, requestId) === 'save_failed') {
     return { status: 500, body: { error: 'Failed to save cancellation state' } };
   }
+  await stopWorkflowsOfChat(conversationId);
 
   // 5. Return success
   return processed;

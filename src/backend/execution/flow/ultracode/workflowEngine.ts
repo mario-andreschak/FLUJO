@@ -10,6 +10,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { approvalLevelOf } from '../approvalSetting';
 import { executionEventBus } from '../engine/ExecutionEventBus';
+import { isRunOfChatWorking, saveBetweenRuns } from '../conversationChange';
 import { getConversationStates } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
 import { createChatBeside } from '../chatSetup/createChat';
@@ -539,6 +540,25 @@ export interface StartWorkflowInput {
 
 export type StartWorkflowResult = { ok: true; run: WorkflowRunView } | { ok: false; error: string };
 
+async function letChatGoOnForWorkflow(conversationId: string | undefined): Promise<void> {
+  if (!conversationId || isRunOfChatWorking(conversationId)) return;
+  const needsClear = (chat: { status?: string; isCancelled?: boolean; recovery?: { classification?: string } }) =>
+    !['running', 'awaiting_tool_approval', 'paused_debug'].includes(chat.status ?? '')
+    && (Boolean(chat.isCancelled) || chat.recovery?.classification === 'cancelled');
+  const live = getConversationStates().get(conversationId);
+  if (live && !needsClear(live)) return;
+  await saveBetweenRuns(conversationId, (chat) => {
+    if (!needsClear(chat)) return false;
+    chat.isCancelled = false;
+    if (chat.recovery?.classification === 'cancelled') {
+      chat.status = 'completed';
+      chat.lastError = undefined;
+      chat.recovery = { ...chat.recovery, classification: 'completed', failure: undefined };
+    }
+    return true;
+  });
+}
+
 export async function startWorkflowRun(input: StartWorkflowInput): Promise<StartWorkflowResult> {
   const parsed = parseWorkflowScript(input.script);
   if (!parsed.ok) return parsed;
@@ -556,6 +576,7 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
   if (parent.executionExtensionContext || isExecutionProtectedState(parent)) {
     return { ok: false, error: 'Workflows cannot run from an extension conversation.' };
   }
+  await letChatGoOnForWorkflow(parent.conversationId);
   const now = Date.now();
   const runId = randomUUID();
   const helpersChat = isAnsweredByPersona(parent) ? randomUUID() : undefined;
@@ -642,6 +663,8 @@ export async function continueWorkflowRun(
   const live = runs.get(runKey(runId));
   if (live) {
     if (!belongs(live.record, options.conversationId)) return { ok: false, error: 'There is no such workflow in this chat.' };
+    await letChatGoOnForWorkflow(live.record.conversationId);
+    await letChatGoOnForWorkflow(live.record.helpersChat);
     if (live.record.status === 'paused') setStatus(live, 'running');
     if (options.stepTools && !live.stepTools) live.stepTools = options.stepTools;
     return { ok: true, run: view(live) };
@@ -654,6 +677,8 @@ export async function continueWorkflowRun(
 }
 
 async function resumeRecord(stored: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapshot; approve?: ApproveFn }): Promise<LiveRun> {
+  await letChatGoOnForWorkflow(stored.conversationId);
+  await letChatGoOnForWorkflow(stored.helpersChat);
   stored.ownerId = await currentOwner();
   if (stored.status !== 'paused') stored.status = 'running';
   const existing = stored.taskId ? await getTask(stored.taskId) : null;
@@ -751,4 +776,42 @@ export async function resumeInterruptedWorkflowRuns(): Promise<{ resumed: number
 /** Wait until a live run has finished (it may be paused meanwhile). */
 export async function waitForWorkflowRun(runId: string): Promise<void> {
   await runs.get(runKey(runId))?.done;
+}
+
+export function hasRunningWorkflow(conversationId: string): boolean {
+  for (const run of runs.values()) {
+    if (runs.get(runKey(run.record.runId)) === run && run.record.conversationId === conversationId && run.record.status === 'running') {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function stopWorkflowsOfChat(conversationId: string): Promise<void> {
+  const active = await listWorkflowRuns((run) => run.conversationId === conversationId && ACTIVE_STATUSES.has(run.status));
+  await Promise.all(active.map(({ runId }) => stopWorkflowRun(runId, conversationId)));
+}
+
+export async function holdWorkflowsOfDeletedChat(conversationId: string): Promise<void> {
+  const active = await listWorkflowRuns((run) => run.conversationId === conversationId && ACTIVE_STATUSES.has(run.status));
+  await Promise.all(active.map(async ({ runId, status }) => {
+    const wasRunning = status === 'running';
+    await stopWorkflowRun(runId, conversationId);
+    if (!wasRunning) return;
+    const stored = await loadWorkflowRun(runId);
+    if (stored && stored.status === 'stopped') {
+      stored.stoppedByChatDeletion = true;
+      await saveWorkflowRun(stored);
+    }
+  }));
+}
+
+export async function resumeWorkflowsOfRestoredChat(conversationId: string): Promise<void> {
+  const stopped = await listWorkflowRuns((run) => run.conversationId === conversationId && run.status === 'stopped');
+  for (const record of stopped) {
+    if (!record.stoppedByChatDeletion) continue;
+    record.stoppedByChatDeletion = undefined;
+    await saveWorkflowRun(record);
+    await continueWorkflowRun(record.runId, { conversationId });
+  }
 }

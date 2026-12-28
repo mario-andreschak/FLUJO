@@ -3,6 +3,7 @@ import { openPersonaWork } from '@/backend/execution/flow/openPersonaWork';
 import { deleteWorkflowRunsOf } from '@/backend/execution/flow/ultracode/workflowRunLog';
 import { clearChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { forgetFilesOfChat } from '@/backend/services/earlierFiles/earlierFilesWorker';
+import { deleteChatUltracode } from '@/backend/services/ultracode/chatUltracode';
 import { deleteMeeting } from '@/backend/services/meetings/store';
 import { deleteRemoteTasksOf } from '@/backend/services/mcp/remoteTaskStore';
 import { ownerRunFiles } from '@/backend/services/originalOwner/store';
@@ -36,6 +37,7 @@ export async function deleteChatRecords(chats: ReadonlySet<string>): Promise<Set
     await remove(conversationId, () => deleteUltrateamsOfChat(conversationId));
     await remove(conversationId, () => forgetFilesOfChat(conversationId));
     await remove(conversationId, async () => { await clearChatGoal(conversationId); });
+    await remove(conversationId, () => deleteChatUltracode(conversationId));
   }
   for (const work of await openPersonaWork()) {
     const { conversationId } = work;

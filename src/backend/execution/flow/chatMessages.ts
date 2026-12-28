@@ -30,6 +30,7 @@ import { heldRunOf } from './pausedWork';
 import { shownMessage } from './shownMessages';
 import { stopChat } from './stopChat';
 import { teamOfChat } from './teamsOfChats';
+import { hasRunningWorkflow } from './ultracode/workflowEngine';
 import type { SharedState } from './types';
 import { createLogger } from '@/utils/logger';
 
@@ -245,7 +246,7 @@ export async function deleteMessage(chat: string, clientId: string): Promise<Cha
 
 /** The chat itself rests, and its team or its helpers work. */
 async function worksBeside(chat: string): Promise<boolean> {
-  if (teamOfChat(chat)?.isPaused === false) return true;
+  if (teamOfChat(chat)?.isPaused === false || hasRunningWorkflow(chat)) return true;
   const { helpersOf } = await openConversationIndex();
   return [...helpersOf(chat)].some(helper => chatRunOf(helper));
 }

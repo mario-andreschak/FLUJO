@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
 import { chatService } from '@/frontend/services/chat';
+import { workflowService } from '@/frontend/services/workflows';
 import type { FileReference } from '@/shared/types/chatPage';
 import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
@@ -213,6 +214,86 @@ const rows: EverydayRow[] = [
       await restartFlujo();
       expect((await flujo.api().goal(againChat))?.state).toBe('achieved');
       expect((await open(chat)).messages.filter(m => m.goalTurn)).toHaveLength(0);
+    },
+  },
+  {
+    what: 'stops a chat or deletes and restores it while a background workflow runs, and keeps /ultracode on across corrections and branches',
+    state: 'chat with /ultracode on and a multi-helper workflow running after the launching turn ended',
+    run: async () => {
+      const tag = `uc-${chats}`;
+      await flujo.api().sendMessage(chat, { clientId: 'u1', text: `setup ${tag}`, when: 'now', setup: realSetup });
+      await flujo.rest();
+
+      // Person enables /ultracode on for this chat
+      expect(await workflowService.setChatUltracode(chat, 'on')).toBe('on');
+      expect(await workflowService.getChatUltracode(chat)).toBe('on');
+
+      // Branching into a new chat and correcting u1 must both preserve /ultracode on!
+      const branchId = `${chat}-branch`;
+      await flujo.api().branchChat(chat, 'u1', branchId);
+      expect(await workflowService.getChatUltracode(branchId)).toBe('on');
+
+      const editedId = `${chat}-edit`;
+      await flujo.api().correctMessage(chat, 'u1', editedId);
+      expect(await workflowService.getChatUltracode(editedId)).toBe('on');
+
+      // Agent in branchId starts a background 2-stage workflow and ends its own turn while the workflow runs
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(branchId, { clientId: 'u2', text: `start workflow ${tag}`, when: 'now' });
+      await flujo.ai.goOn(`start workflow ${tag}`, [{
+        name: 'run_workflow',
+        args: {
+          script: `export const meta = { name: 'Night Sweep ${tag}', phases: [{ title: 'One' }, { title: 'Two' }] };
+phase('One');
+const a = await agent('wf-step-one-${tag}', { label: 'First', phase: 'One' });
+phase('Two');
+const b = await agent('wf-step-two-${tag}', { label: 'Second', phase: 'Two' });
+return { a, b };`,
+        },
+      }]);
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-step-one-${tag}`), { waitingFor: 'workflow helper 1 running' });
+      // Parent agent finishes its turn while the workflow runs in the background
+      await flujo.ai.goOn(`start workflow ${tag}`, 'Started Night Sweep in the background.');
+      await waitUntil(async () => (await open(branchId)).row.status === 'completed', { waitingFor: 'parent turn finished' });
+
+      const runsBefore = await workflowService.listRuns(branchId);
+      expect(runsBefore).toHaveLength(1);
+      const runId = runsBefore[0]!.runId;
+      expect(runsBefore[0]!.status).toBe('running');
+
+      // Person presses Stop on the chat -> stops the background workflow too!
+      await flujo.api().stopChat(branchId, { messages: [] });
+      await waitUntil(async () => (await workflowService.listRuns(branchId))[0]?.status === 'stopped', {
+        waitingFor: 'chat Stop to stop background workflow',
+      });
+      expect(flujo.ai.isThinkingAbout(`wf-step-two-${tag}`)).toBe(false);
+
+      // Person clicks Continue on the workflow -> helper 1 completes, helper 2 starts!
+      await workflowService.act(branchId, runId, 'continue');
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-step-one-${tag}`), { timeoutMs: 15_000, waitingFor: 'helper 1 restarted on continue' });
+      await flujo.ai.goOn(`wf-step-one-${tag}`, 'alpha-done');
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-step-two-${tag}`), { timeoutMs: 15_000, waitingFor: 'helper 2 started' });
+      const callsToStepOne = flujo.ai.told.filter(t => t.includes(`wf-step-one-${tag}`)).length;
+
+      // Deleting the chat to Trash while helper 2 runs stops the workflow, and restoring from Trash resumes it and replays helper 1!
+      await flujo.api().deleteChats([branchId]);
+      await flujo.rest();
+      expect(flujo.ai.isThinkingAbout(`wf-step-two-${tag}`)).toBe(false);
+
+      await flujo.api().restoreChats([branchId]);
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-step-two-${tag}`), { timeoutMs: 15_000, waitingFor: 'helper 2 resumed after restore from Trash' });
+      expect(flujo.ai.told.filter(t => t.includes(`wf-step-one-${tag}`)).length).toBe(callsToStepOne);
+      await flujo.ai.goOn(`wf-step-two-${tag}`, 'beta-done');
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('alpha-done'), { timeoutMs: 15_000, waitingFor: 'workflow result delivered to chat' });
+      await flujo.ai.goOn('alpha-done', 'All workflow phases done.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      await restartFlujo();
+      expect(await workflowService.getChatUltracode(branchId)).toBe('on');
+      const finalRuns = await workflowService.listRuns(branchId);
+      expect(finalRuns[0]).toMatchObject({ status: 'completed', result: { a: 'alpha-done', b: 'beta-done' } });
     },
   },
 ];

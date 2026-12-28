@@ -475,15 +475,18 @@ export async function restoreConversations(
     });
   }, FILES_AT_ONCE_WHEN_SOMEBODY_WAITS);
   await goOnWithWork(cutOff);
-  const [{ resumeTeamsOfRestoredChat }, { resumeChatGoalOfRestoredChat }] = await Promise.all([
+  const [{ resumeTeamsOfRestoredChat }, { resumeChatGoalOfRestoredChat }, { resumeWorkflowsOfRestoredChat }] = await Promise.all([
     import('@/backend/services/ultrateam'),
     import('@/backend/services/chatGoals/chatGoalRuntime'),
+    import('./ultracode/workflowEngine'),
   ]);
   await Promise.all([...back].flatMap(id => [
     resumeTeamsOfRestoredChat(id)
       .catch(error => log.warn(`Could not resume a team of restored chat ${id}; the team sweep tries again.`, error)),
     resumeChatGoalOfRestoredChat(id)
       .catch(error => log.warn(`Could not resume a goal of restored chat ${id}; the goal sweep tries again.`, error)),
+    resumeWorkflowsOfRestoredChat(id)
+      .catch(error => log.warn(`Could not resume a workflow of restored chat ${id}; the workflow sweep tries again.`, error)),
   ]));
   for (const id of ids) if (!deleted.has(id)) unmarkConversationDeleted(id);
   const chats = await openConversationIndex();

@@ -87,6 +87,7 @@ export interface WorkflowRunRecord {
   toolNames?: string[];
   /** False for a saved agent's step, which answers with the result itself. */
   deliver?: false;
+  stoppedByChatDeletion?: boolean;
 }
 
 export function callHash(kind: 'agent' | 'tool', name: string, payload: unknown): string {
