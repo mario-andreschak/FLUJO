@@ -7,7 +7,7 @@ const LOGIN = /HTTP 401|Bad credentials|Requires authentication|gh auth login|GH
 const TRANSIENT = new RegExp([
   'HTTP 5\\d\\d', 'HTTP 429', 'rate limit', 'server error', 'bad gateway', 'service unavailable', 'gateway time-?out',
   'connection refused', 'connection reset', 'error connecting to', 'no such host', 'context deadline exceeded',
-  'Client\\.Timeout', 'TLS handshake timeout', 'i/o timeout', 'unexpected EOF', ': EOF\\b', 'broken pipe', 'socket hang up',
+  'Client\\.Timeout', 'TLS handshake timeout', 'i/o timeout', 'unexpected EOF', ': EOF\\b', 'broken pipe', 'socket hang up', 'stream error',
   'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE',
 ].join('|'), 'i');
 const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];

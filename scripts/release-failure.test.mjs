@@ -7,6 +7,7 @@ const REPOSITORY = 'mario-andreschak/FLUJO';
 test('a runner or network failure is a passing glitch; a red test is real, whatever else the log says (#1823)', () => {
   assert.equal(classifyJob({ name: 'build', notes: ['The runner has received a shutdown signal.'] }).glitch, true);
   assert.equal(classifyJob({ name: 'build', log: 'npm error code ECONNRESET\nnpm error network aborted' }).glitch, true);
+  assert.equal(classifyJob({ name: 'cadence', log: 'Release aborted: stream error: stream ID 1; CANCEL; received from peer' }).glitch, true);
   assert.equal(classifyJob({ name: 'build', notes: ['The job was not acquired by Runner of type hosted even after multiple attempts'] }).glitch, true);
   const red = classifyJob({ name: 'test', step: 'Run tests', log: 'FAIL __tests__/flow.test.ts\n  ● runs a flow › saves\nError: read ECONNRESET\nTests: 1 failed, 20 passed' });
   assert.equal(red.glitch, false, 'a test that failed is a bug even when the network hiccuped too');

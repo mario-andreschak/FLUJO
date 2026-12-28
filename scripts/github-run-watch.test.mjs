@@ -102,7 +102,7 @@ test('a not-found or other client error is not retried', async () => {
 
 test('error kinds: server errors, timeouts and resets retry; login errors never do', () => {
   for (const stderr of ['HTTP 502: Server Error', 'HTTP 503: Service Unavailable', 'HTTP 504', 'read: connection reset by peer',
-    'net/http: TLS handshake timeout', 'dial tcp: i/o timeout', 'unexpected EOF', 'API rate limit exceeded',
+    'stream error: stream ID 1; CANCEL; received from peer', 'net/http: TLS handshake timeout', 'dial tcp: i/o timeout', 'unexpected EOF', 'API rate limit exceeded',
     'dial tcp 140.82.112.6:443: connect: connection refused', 'error connecting to api.github.com', 'lookup api.github.com: no such host',
     'context deadline exceeded', 'net/http: request canceled (Client.Timeout exceeded while awaiting headers)', 'Get "https://api.github.com/x": EOF']) {
     assert.equal(isTransientGitHubError({ message: 'Command failed', stderr }), true, stderr);
