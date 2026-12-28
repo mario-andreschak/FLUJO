@@ -1,0 +1,381 @@
+/**
+ * Everyday combinations on sign-in and program-backed AIs (Claude Code, Codex,
+ * and Gemini through Google's Antigravity) beside key-backed AIs: the page's own
+ * API and store against the real FLUJO server, real routes, real runs, real files
+ * and restarts. Only the external AI programs and model endpoints are stand-ins.
+ */
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { SignInAiStandIns, type AiKind } from '../helpers/signInAiStandIns';
+import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
+import { answersToMessage, versionsOfMessage, type ChatSetup, type FileReference } from '@/shared/types/chatPage';
+import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
+import { StorageKey } from '@/shared/types/storage';
+import { RealChatServer } from '../helpers/realChatServer';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.setTimeout(30_000);
+
+let flujo: RealChatServer;
+let standIns: SignInAiStandIns;
+let setups: Record<AiKind, ChatSetup>;
+let hasPersonaDispatches = false;
+let chat: string;
+let chats = 0;
+
+const fixturesDir = path.join(__dirname, '..', 'fixtures', 'chat-attachments');
+
+const SIGN_IN_AIS = ['claude-sign-in', 'codex-sign-in', 'antigravity-sign-in'] as const satisfies readonly AiKind[];
+
+const GIF_1X1 = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+const UNCONVERTED_HEVC_HEIC = Buffer.from('00000018667479706865696300000000686569636d696631000000106d6461740102030405060708', 'hex');
+
+const APP_SOURCE = `
+import { createInterface } from 'node:readline';
+const pending = new Map();
+const cancelled = new Set();
+let nextId = 9000;
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.id !== undefined && !msg.method && pending.has(msg.id)) {
+    const resolve = pending.get(msg.id);
+    pending.delete(msg.id);
+    resolve(msg);
+    return;
+  }
+  const { id, method, params } = msg;
+  if (method === 'notifications/cancelled') {
+    cancelled.add(String(params?.requestId));
+    return;
+  }
+  if (method === 'initialize') {
+    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'signapp', version: '1.0.0' } } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [
+      { name: 'quick_note', description: 'Return a short note', inputSchema: { type: 'object', properties: { tag: { type: 'string' } } } },
+      { name: 'fail_step', description: 'Always fail', inputSchema: { type: 'object', properties: { reason: { type: 'string' } } } },
+      { name: 'ask_form', description: 'Ask a shipping form', inputSchema: { type: 'object', properties: {} } },
+      { name: 'slow_step', description: 'Wait until stopped', inputSchema: { type: 'object', properties: {} } },
+      { name: 'big_output', description: 'Return a long tool output', inputSchema: { type: 'object', properties: { tag: { type: 'string' } } } },
+      { name: 'make_blob', description: 'Return binary media or file', inputSchema: { type: 'object', properties: { data: { type: 'string' }, mimeType: { type: 'string' }, asFile: { type: 'boolean' } } } },
+    ] } });
+  } else if (method === 'tools/call' && params.name === 'quick_note') {
+    send({ id, result: { content: [{ type: 'text', text: 'QUICK_NOTE_' + (params.arguments?.tag ?? 'ok') }] } });
+  } else if (method === 'tools/call' && params.name === 'fail_step') {
+    send({ id, result: { content: [{ type: 'text', text: 'APP_FAILED_' + (params.arguments?.reason ?? 'boom') }], isError: true } });
+  } else if (method === 'tools/call' && params.name === 'ask_form') {
+    const elicitId = ++nextId;
+    pending.set(elicitId, reply => {
+      send({ id, result: { content: [{ type: 'text', text: JSON.stringify(reply.result ?? reply.error) }] } });
+    });
+    send({ id, elicitId, method: 'elicitation/create', params: {
+      mode: 'form',
+      message: 'Enter city',
+      requestedSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
+    } });
+  } else if (method === 'tools/call' && params.name === 'slow_step') {
+    const timer = setInterval(() => {
+      if (cancelled.has(String(id))) {
+        clearInterval(timer);
+        send({ id, result: { content: [{ type: 'text', text: 'cancelled' }], isError: true } });
+      }
+    }, 20);
+  } else if (method === 'tools/call' && params.name === 'big_output') {
+    const tag = params.arguments?.tag ?? 'x';
+    const body = 'HEAD_' + tag + ' ' + 'A'.repeat(15000) + ' SECRET_MIDDLE_' + tag + ' ' + 'B'.repeat(15000) + ' TAIL_' + tag;
+    send({ id, result: { content: [{ type: 'text', text: body }] } });
+  } else if (method === 'tools/call' && params.name === 'make_blob') {
+    const data = String(params.arguments?.data ?? '');
+    const mimeType = String(params.arguments?.mimeType ?? 'image/bmp');
+    send({ id, result: { content: [params.arguments?.asFile
+      ? { type: 'resource', resource: { uri: 'signapp://generated/made.pdf', mimeType, blob: data } }
+      : { type: 'image', data, mimeType }] } });
+  } else if (method === 'ping') {
+    send({ id, result: {} });
+  } else if (id !== undefined) {
+    send({ id, error: { code: -32601, message: 'Method not found' } });
+  }
+}).on('close', () => process.exit(0));
+`;
+
+async function registerSignApp() {
+  const folder = flujo.inDb('..', 'mcp-servers', 'signapp');
+  await fs.mkdir(folder, { recursive: true });
+  const program = path.join(folder, 'server.mjs');
+  await fs.writeFile(program, APP_SOURCE, 'utf8');
+  await flujo.withApps(apps => apps.updateServerConfig('signapp', {
+    name: 'signapp',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [program],
+    rootPath: folder,
+    disabled: false,
+  } as unknown as MCPServerConfig, { add: true }));
+}
+
+export async function restartFlujo() {
+  await flujo.part<typeof import('@/backend/services/model/adapters/antigravityAcpPool')>(
+    'backend/services/model/adapters/antigravityAcpPool',
+  )._resetAntigravityPoolForTests().catch(() => undefined);
+  await flujo.restart(async () => {
+    const leases = path.join(flujo.inDb('claude-sessions-v2'), 'leases');
+    await fs.rm(leases, { recursive: true, force: true }).catch(() => undefined);
+  });
+  await standIns.seedSignInHomes(flujo);
+}
+
+beforeAll(async () => {
+  flujo = await RealChatServer.start();
+  const { passphrase, unlockPrivateFixtureInCurrentWorkspace } = require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
+  const { ensureTestRole } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+  await unlockPrivateFixtureInCurrentWorkspace();
+  flujo.passphrase = passphrase;
+  await ensureTestRole();
+  standIns = await SignInAiStandIns.start(flujo);
+  setups = await standIns.registerModels(flujo);
+  await registerSignApp();
+});
+
+afterAll(async () => {
+  await flujo.part<typeof import('@/backend/services/model/adapters/antigravityAcpPool')>(
+    'backend/services/model/adapters/antigravityAcpPool',
+  )._resetAntigravityPoolForTests().catch(() => undefined);
+  await standIns.close();
+  await flujo.close();
+});
+
+beforeEach(() => {
+  chat = `signin-${(chats += 1)}`;
+  standIns.turns.length = 0;
+  standIns.resetFlags();
+});
+
+afterEach(async () => {
+  jest.restoreAllMocks();
+  standIns.resetFlags();
+  flujo.ai.finishAll();
+  await flujo.rest();
+  if (hasPersonaDispatches) {
+    const dispatcher = flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+      'backend/services/enduringAgents/personaDispatcher',
+    );
+    await waitUntil(async () => {
+      await dispatcher.reconcilePersonaFlowDispatches();
+      return (await dispatcher.listPersonaFlowDispatches()).every(({ state }) => state !== 'queued' && state !== 'running');
+    }, { waitingFor: 'persona dispatches to settle' });
+    hasPersonaDispatches = false;
+  }
+  const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  await saveItem(StorageKey.SPEECH_SETTINGS, {});
+});
+
+const upload = async (name: string, content: string | Buffer<ArrayBuffer>, type = 'text/plain'): Promise<FileReference> => {
+  const id = randomUUID();
+  const response = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, { method: 'PUT', body: content });
+  expect(response.status).toBe(200);
+  return response.json() as Promise<FileReference>;
+};
+
+const open = (id = chat) => flujo.api().openChat(id, { limit: 1_000 });
+
+async function verifyFilesDownloadable(files: FileReference[], expectedBytes?: Buffer, expectedMime?: string) {
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files[i];
+    expect(file.href).toBeTruthy();
+    if (file.href!.startsWith('data:')) continue;
+    const response = await fetch(file.href!);
+    expect(response.status).toBe(200);
+    if (i === 0 && expectedMime) {
+      expect(response.headers.get('content-type') ?? '').toContain(expectedMime);
+    }
+    const buf = Buffer.from(await response.arrayBuffer());
+    expect(buf.length).toBeGreaterThan(0);
+    if (i === 0 && expectedBytes) expect(buf.equals(expectedBytes)).toBe(true);
+  }
+}
+
+function setupWith(ai: AiKind, extra: Partial<ChatSetup> = {}): ChatSetup {
+  return { ...setups[ai], ...extra };
+}
+
+type SignInPayload =
+  | 'only words'
+  | 'a picture'
+  | 'a GIF picture'
+  | 'an iPhone HEIC photo'
+  | 'a PDF'
+  | 'a text file'
+  | 'a Word file'
+  | 'a sound file'
+  | 'a very long text';
+
+describe('sign-in AIs x payloads x core talk actions', () => {
+  const rows: Array<[AiKind, SignInPayload]> = SIGN_IN_AIS.flatMap(ai =>
+    (['only words', 'a picture', 'a GIF picture', 'an iPhone HEIC photo', 'a PDF', 'a text file', 'a Word file', 'a sound file'] as const)
+      .map((payload): [AiKind, SignInPayload] => [ai, payload]),
+  );
+
+  it.each(rows)('%s with %s: send, resume follow-up, correct, answer again & continue in new chat', async (ai, kind) => {
+    const tag = `p-${ai}-${chats}`;
+    let files: FileReference[] = [];
+    let expectedBytes: Buffer | undefined;
+    let expectedMime: string | undefined;
+    let mustHearText: string[] = [];
+    let expectPicture = false;
+    let expectDocument = false;
+    let storedEndMarker: string | undefined;
+
+    switch (kind) {
+      case 'only words':
+        mustHearText = [`Words for ${tag}`];
+        break;
+      case 'a picture':
+        expectedBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+        files = [await upload(`pic-${tag}.bmp`, expectedBytes, 'image/bmp')];
+        mustHearText = [`pic-${tag}.bmp`];
+        expectPicture = true;
+        break;
+      case 'a GIF picture':
+        expectedBytes = GIF_1X1;
+        expectedMime = 'image/gif';
+        files = [await upload(`anim-${tag}.gif`, expectedBytes, 'image/gif')];
+        mustHearText = [`anim-${tag}.gif`];
+        expectPicture = true;
+        break;
+      case 'an iPhone HEIC photo':
+        expectedBytes = UNCONVERTED_HEVC_HEIC;
+        expectedMime = 'image/heic';
+        files = [await upload(`photo-${tag}.heic`, expectedBytes, 'image/heic')];
+        if (ai === 'antigravity-sign-in') {
+          expectPicture = true;
+        } else {
+          mustHearText = ['cannot read HEIC'];
+        }
+        break;
+      case 'a PDF':
+        expectedBytes = await fs.readFile(path.join(fixturesDir, 'sample.pdf'));
+        expectedMime = 'application/pdf';
+        files = [await upload(`doc-${tag}.pdf`, expectedBytes, 'application/pdf')];
+        if (ai === 'claude-sign-in') {
+          expectDocument = true;
+        } else {
+          mustHearText = ['Tomatoes did well'];
+          expectPicture = true;
+        }
+        break;
+      case 'a text file':
+        files = [await upload(`note-${tag}.txt`, `Plain note secret ${tag}`, 'text/plain')];
+        mustHearText = [`Plain note secret ${tag}`];
+        break;
+      case 'a Word file':
+        expectedBytes = await fs.readFile(path.join(fixturesDir, 'sample.docx'));
+        files = [await upload(`plan-${tag}.docx`, expectedBytes, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')];
+        mustHearText = [`plan-${tag}.docx`];
+        break;
+      case 'a sound file':
+        expectedBytes = await fs.readFile(path.join(fixturesDir, 'sample.wav'));
+        files = [await upload(`clip-${tag}.wav`, expectedBytes, 'audio/wav')];
+        mustHearText = [`clip-${tag}.wav`];
+        break;
+      case 'a very long text': {
+        storedEndMarker = `END_LONG_${tag}`;
+        const longBody = `START_LONG_${tag} ` + 'Line of words in long text. '.repeat(20_000) + ` ${storedEndMarker}`;
+        files = [await upload('Pasted text.txt', longBody, 'text/plain')];
+        mustHearText = [`START_LONG_${tag}`, 'flujo://run/'];
+        break;
+      }
+    }
+
+    const promptText = `Words for ${tag}`;
+    await flujo.api().sendMessage(chat, {
+      clientId: 'm1',
+      text: promptText,
+      when: 'now',
+      ...(files.length ? { files } : {}),
+      setup: setupWith(ai),
+    });
+    await flujo.rest();
+
+    const snap1 = await open(chat);
+    expect(snap1.row.status).not.toBe('error');
+    const turn1 = standIns.lastTurn()!;
+    expect(turn1).toBeDefined();
+    expect(turn1.text).toContain(promptText);
+    for (const piece of mustHearText) expect(turn1.text).toContain(piece);
+    if (expectPicture) {
+      expect(turn1.pictures.length).toBeGreaterThan(0);
+      expect(turn1.pictures[0]!.bytes).toBeGreaterThan(0);
+    }
+    if (expectDocument) {
+      expect(turn1.documents.length).toBeGreaterThan(0);
+      expect(turn1.documents[0]!.bytes).toBeGreaterThan(0);
+    }
+
+    const msg1 = snap1.messages.find(m => m.id === 'm1')!;
+    const savedFiles = filesOf(msg1);
+    expect(savedFiles).toHaveLength(files.length);
+    await verifyFilesDownloadable(savedFiles, expectedBytes, expectedMime);
+
+    // Follow-up turn on the same sign-in AI continues the CLI session
+    await flujo.api().sendMessage(chat, { clientId: 'm2', text: `Follow-up ${tag}`, when: 'now' });
+    await flujo.rest();
+    const turn2 = standIns.lastTurn()!;
+    expect(turn2.text).toContain(`Follow-up ${tag}`);
+    expect(turn2.resumed).toBe(true);
+
+    // Correct message 1 (edit) — keeps files, new text + attachments heard by sign-in AI
+    const editedChat = `${chat}-edit`;
+    await flujo.api().correctMessage(chat, 'm1', editedChat);
+    await flujo.api().sendMessage(editedChat, {
+      clientId: 'm1-edit',
+      text: `Corrected ${tag}`,
+      when: 'now',
+      ...(savedFiles.length ? { files: savedFiles } : {}),
+    });
+    await flujo.rest();
+    const editTurn = standIns.lastTurn()!;
+    expect(editTurn.text).toContain(`Corrected ${tag}`);
+    for (const piece of mustHearText) {
+      if (piece !== promptText) expect(editTurn.text).toContain(piece);
+    }
+    if (expectPicture) expect(editTurn.pictures.length).toBeGreaterThan(0);
+    if (expectDocument) expect(editTurn.documents.length).toBeGreaterThan(0);
+
+    // Answer again on message 1 with the same sign-in AI — keeps files & links versions
+    const againChat = `${chat}-again`;
+    await flujo.api().correctMessage(chat, 'm1', againChat, true);
+    await flujo.api().sendMessage(againChat, {
+      clientId: 'm1-again',
+      text: promptText,
+      when: 'now',
+      ...(savedFiles.length ? { files: savedFiles } : {}),
+    });
+    await flujo.rest();
+    const againSnap = await open(againChat);
+    expect(versionsOfMessage(againSnap.row.versions ?? [], 'm1').length).toBeGreaterThanOrEqual(2);
+    expect(answersToMessage(againSnap.row.versions ?? [], 'm1-again').length).toBe(2);
+    await verifyFilesDownloadable(filesOf(againSnap.messages.find(m => m.id === 'm1-again')!), expectedBytes, expectedMime);
+
+    // Continue in a new chat (branch) and read stored resource if spilled, plus survive restart
+    if (storedEndMarker) {
+      const branchChat = `${chat}-branch`;
+      await flujo.api().branchChat(chat, 'm2', branchChat);
+      const uriMatch = turn1.text.match(/flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/);
+      expect(uriMatch).not.toBeNull();
+      await flujo.api().deleteChats([chat]);
+      await flujo.api().deleteForGood([chat]);
+      await restartFlujo();
+      standIns.thinks = true;
+      await flujo.api().sendMessage(branchChat, { clientId: 'b1', text: `Read spilled ${tag}`, when: 'now' });
+      await standIns.goOn(`Read spilled ${tag}`, {
+        toolCalls: [{ name: 'read_resource', args: { uri: uriMatch![0], search_text: storedEndMarker } }],
+      });
+      await standIns.goOn(storedEndMarker, `Found ${storedEndMarker}`);
+      standIns.thinks = false;
+      await flujo.rest();
+      expect((await open(branchChat)).messages.some(m => textOf(m).includes(`Found ${storedEndMarker}`))).toBe(true);
+    }
+  });
+});

@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import type OpenAI from 'openai';
 import type { Model } from '@/shared/types/model';
+import { resolveModelAdapter } from '@/shared/types/model/provider';
 import { estimateWireInputTokens } from './wireTokenEstimate';
 
 type Message = OpenAI.ChatCompletionMessageParam;
@@ -91,9 +92,11 @@ export async function prepareImageInput(
           else height = Math.max(1, (Math.ceil(height / 32) - 1) * 32);
         }
         const needsResize = width < originalWidth || height < originalHeight;
+        const convertsForAdapter = (sourceFormat === 'gif' || sourceFormat === 'avif')
+          && resolveModelAdapter(options.model?.provider, options.model?.adapter) === 'antigravity-cli';
         let url = resolved;
-        if (needsResize || bytes.length > 4 * 1024 * 1024) {
-          const resized = decoder.resize(width, height, { fit: 'fill', withoutEnlargement: true });
+        if (needsResize || bytes.length > 4 * 1024 * 1024 || convertsForAdapter) {
+          const resized = needsResize ? decoder.resize(width, height, { fit: 'fill', withoutEnlargement: true }) : decoder;
           // Preserve lossy source formats when downscaling so a resized WebP/JPEG
           // stays compact instead of inflating 10-20x into lossless PNG (#1812).
           let encoded: Buffer;

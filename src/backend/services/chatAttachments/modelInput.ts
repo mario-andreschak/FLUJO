@@ -6,6 +6,7 @@ import { parseDataUrl } from '@/backend/services/model/adapters/messageUtils';
 import {
   attachedFileName,
   filterUnsupportedMediaInputs,
+  hydrateRunResourceMedia,
   supportedInputModalities,
 } from '@/backend/services/model/mediaHandoff';
 import { createLogger } from '@/utils/logger';
@@ -32,7 +33,6 @@ export function modelReadsPdf(model: ModelIdentity): boolean {
     case 'gemini':
     case 'claude-cli':
     case 'openai-responses':
-    case 'antigravity-cli':
       return true;
     case 'openai':
     case 'azure':
@@ -57,6 +57,8 @@ export function modelSeesImages(model: ModelIdentity): boolean {
     case 'claude-cli':
     case 'codex-cli':
       return true;
+    case 'antigravity-cli':
+      return !/gpt-oss/i.test(model.name ?? '');
     default:
       return false;
   }
@@ -158,6 +160,34 @@ export function isTranscriptPart(part: unknown): boolean {
   return record?.type === 'text' && typeof record.text === 'string' && record.text.startsWith('[Audio transcript]:');
 }
 
+function storedUriNeedsAdaptation(
+  part: Record<string, unknown>,
+  parts: readonly unknown[],
+  { readsPdf, readsHeic, hears }: { readsPdf: boolean; readsHeic: boolean; hears: AudioAbility },
+): boolean {
+  if (!readsPdf && (part.type === 'file' || part.type === 'input_file')) {
+    const file = (part.file && typeof part.file === 'object' ? part.file : part) as Record<string, unknown>;
+    const uri = file.file_data ?? file.url ?? file.file_url;
+    return typeof uri === 'string' && uri.startsWith('flujo://run/');
+  }
+  if (hears === 'no' && part.type === 'audio_url') {
+    const url = (part.audio_url as { url?: unknown } | undefined)?.url;
+    return typeof url === 'string' && url.startsWith('flujo://run/');
+  }
+  if (!readsHeic && part.type === 'image_url') {
+    const url = (part.image_url as { url?: unknown } | undefined)?.url;
+    return typeof url === 'string' && url.startsWith('flujo://run/')
+      && parts.some(p => /image\/hei[cf]/i.test(String((p as { text?: unknown } | undefined)?.text ?? '')));
+  }
+  return false;
+}
+
+export interface MediaAdaptationHydrateOptions {
+  conversationId?: string;
+  nodeId?: string;
+  commitDurableMutation?: <T>(task: () => Promise<T>) => Promise<T>;
+}
+
 /**
  * Fit attachments to the model about to answer (#1224): a model that cannot
  * read PDFs gets their text, plus pictures of their pages when it sees
@@ -171,9 +201,11 @@ export async function adaptMediaInputsForModel(
   model: ModelIdentity,
   loadLimits: () => Promise<ChatAttachmentLimits> = currentChatAttachmentLimits,
   transcriber: Transcriber = transcribeChatAudio,
+  hydrateOptions?: MediaAdaptationHydrateOptions,
 ): Promise<Message[]> {
   const readsPdf = modelReadsPdf(model);
-  const readsHeic = resolveModelAdapter(model.provider, model.adapter) === 'gemini';
+  const adapter = resolveModelAdapter(model.provider, model.adapter);
+  const readsHeic = adapter === 'gemini' || (adapter === 'antigravity-cli' && modelSeesImages(model));
   const hears: AudioAbility = modelHearsAudio(model);
   let limits: ChatAttachmentLimits | undefined;
   const adapted: Message[] = [];
@@ -183,7 +215,18 @@ export async function adaptMediaInputsForModel(
     const content: unknown[] = [];
     const parts: unknown[] = message.content;
     for (const [index, rawPart] of parts.entries()) {
-      const part = rawPart as Record<string, unknown>;
+      let currentRaw = rawPart;
+      const initialPart = rawPart as Record<string, unknown>;
+      if (storedUriNeedsAdaptation(initialPart, parts, { readsPdf, readsHeic, hears })) {
+        const [hydrated] = await hydrateRunResourceMedia(
+          [{ role: 'user', content: [rawPart as OpenAI.ChatCompletionContentPart] }],
+          hydrateOptions?.nodeId,
+          hydrateOptions,
+        );
+        currentRaw = Array.isArray(hydrated?.content) ? (hydrated.content[0] ?? rawPart) : rawPart;
+        if (currentRaw !== rawPart) changed = true;
+      }
+      const part = currentRaw as Record<string, unknown>;
       const pdf = readsPdf ? undefined : pdfDataUrl(part);
       const heic = readsHeic ? undefined : heicImageMime(part);
       if (pdf) {
@@ -203,7 +246,7 @@ export async function adaptMediaInputsForModel(
           transcriptFollows: isTranscriptPart(parts[index + 1]),
           transcriber,
         });
-        if (!audio) { content.push(rawPart); continue; }
+        if (!audio) { content.push(currentRaw); continue; }
         content.push(...audio);
       }
       changed = true;

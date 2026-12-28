@@ -39,6 +39,7 @@ describe('fitting chat attachments to the model (#1224)', () => {
     expect(modelReadsPdf({ provider: 'openrouter' })).toBe(true);
     expect(modelReadsPdf({ provider: 'ollama', adapter: 'openai' })).toBe(false);
     expect(modelReadsPdf({ provider: 'codex', adapter: 'codex-cli' })).toBe(false);
+    expect(modelReadsPdf({ provider: 'antigravity-cli', adapter: 'antigravity-cli' })).toBe(false);
     // A catalogue entry overrides the adapter's general ability.
     expect(modelReadsPdf({ provider: 'anthropic', adapter: 'anthropic', inputModalities: ['text', 'image'] })).toBe(false);
     expect(modelReadsPdf({ provider: 'ollama', adapter: 'openai', inputModalities: ['text', 'file'] })).toBe(true);
@@ -88,6 +89,12 @@ describe('fitting chat attachments to the model (#1224)', () => {
       content: [{ type: 'image_url', image_url: { url: 'data:image/heic;base64,AAAA' } }],
     }] as OpenAI.ChatCompletionMessageParam[];
     await expect(adaptMediaInputsForModel(messages, { provider: 'gemini', adapter: 'gemini' }, loadLimits)).resolves.toBe(messages);
+    await expect(adaptMediaInputsForModel(messages, { provider: 'antigravity-cli', adapter: 'antigravity-cli', name: 'gemini-3.1-pro', ...antigravityInputs('gemini-3.1-pro') }, loadLimits)).resolves.toStrictEqual(messages);
+    const textOnlyAgy = await adaptMediaInputsForModel(messages, { provider: 'antigravity-cli', adapter: 'antigravity-cli', name: 'gpt-oss-120b', ...antigravityInputs('gpt-oss-120b') }, loadLimits);
+    expect(textOnlyAgy[0].content).toEqual([{
+      type: 'text',
+      text: '[Attachment not sent: this model cannot read HEIC photos. Ask for a JPEG or PNG copy if it matters.]',
+    }]);
     const adapted = await adaptMediaInputsForModel(messages, { provider: 'anthropic', adapter: 'anthropic' }, loadLimits);
     expect(adapted[0].content).toEqual([{
       type: 'text',

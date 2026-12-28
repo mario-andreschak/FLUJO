@@ -5,6 +5,7 @@ import {
 } from '@/backend/services/runResources';
 import { DiskFullError, discardUpload, isUploadId, uploadedFile, uploadPath } from '@/backend/services/uploads';
 import { buildApiContent, type Attachment } from '@/shared/chatAttachments/apiContent';
+import { classifyAttachment } from '@/shared/chatAttachments/formats';
 import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FileReference } from '@/shared/types/chatPage';
@@ -50,8 +51,9 @@ async function keepUpload(chat: string, file: FileReference): Promise<FileRefere
   if (!isUploadId(file.id)) throw notHere(file);
   const uploaded = await uploadedFile(file.id);
   if (uploaded && file.size !== undefined && uploaded.size !== file.size) throw notHere(file);
-  const isText = uploaded !== undefined && await isTextFile(uploaded.path);
-  const kept = await keep(chat, file, { upload: file.id, id: file.id, isText });
+  const { family, mimeType } = classifyAttachment(file.name, file.mimeType);
+  const isText = family === 'text' || (family === 'binary' && uploaded !== undefined && await isTextFile(uploaded.path));
+  const kept = await keep(chat, { ...file, mimeType: file.mimeType || mimeType }, { upload: file.id, id: file.id, isText });
   return { ...file, size: kept.size, uri: kept.uri, href: contentUrl(kept) };
 }
 

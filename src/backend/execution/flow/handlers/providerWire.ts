@@ -140,7 +140,11 @@ export async function prepareProviderWire(
   // An outside agent says on its card which files it takes; its adapter reads that.
   let apiMessages: OpenAI.ChatCompletionMessageParam[] = routeAdapter === 'a2a'
     ? projectedMessages
-    : await adaptMediaInputsForModel(projectedMessages, model);
+    : await adaptMediaInputsForModel(projectedMessages, model, undefined, undefined, {
+        conversationId: opts?.conversationId,
+        nodeId: opts?.nodeId,
+        commitDurableMutation: task => commitFlowDurableMutation(opts?.durableContext ?? {}, task),
+      });
   let effectiveTools: OpenAI.ChatCompletionFunctionTool[] | undefined = tools;
   const modelInputForArchive = cloneModelInputSnapshot(opts?.modelInputForArchive);
   const durableSourceIds = opts?.wireMessageIds?.length === durableInputCount
@@ -456,9 +460,7 @@ export async function prepareProviderWire(
   sanitizedTools &&= await sayWhereToolsRun(sanitizedTools, opts?.toolNameMap,
     thisMachine && `Runs on ${thisMachine}, the machine the person chats from.`);
   const prepareImages = async (wire: OpenAI.ChatCompletionMessageParam[], maxImageTokens?: number) => {
-    // The CLI owns its text-only attachment rejection. Do not decode an
-    // unsupported image before that authoritative preflight can run.
-    if (!hasImages || resolveModelAdapter(model.provider, model.adapter) === 'antigravity-cli') return wire;
+    if (!hasImages) return wire;
     const hydrated = await hydrateRunResourceMedia(wire, opts?.nodeId, {
       conversationId: opts?.conversationId,
       strictOpenAiAudioFormats: model.adapter === 'openai' || model.adapter === 'openai-responses',
