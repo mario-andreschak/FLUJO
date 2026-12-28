@@ -8,7 +8,7 @@ const WHEEL = '62973f6254d30c871480246869f88a01e17dff6f12e9d43010962eb0d7e305f4'
 export const SOURCE_LIMITS = { files: 10_000, bytes: 64 * 1024 * 1024, fileBytes: 8 * 1024 * 1024 } as const;
 export const OUTPUT_LIMIT = 32 * 1024 * 1024;
 /** The longest the engine works on one project; then it answers with what it has read. */
-const SCAN_SECONDS = 600;
+const SCAN_SECONDS = 15 * 60;
 const COPY_MS = 120_000;
 /** What "Prepare" builds from `docker/skillspector.Dockerfile`; a review runs the exact image behind it. */
 export const PREPARED_IMAGE = `flujo-skillspector:${VERSION}`;

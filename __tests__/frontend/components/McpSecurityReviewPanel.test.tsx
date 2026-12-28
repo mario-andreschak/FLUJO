@@ -180,13 +180,14 @@ describe('Optional MCP repository review', () => {
 
   it('names what was left out, and folds the notes of the scanner away', async () => {
     reviewFetch.mockResolvedValue(response({
-      ...report, status: 'partial',
+      ...report, status: 'partial', outOfTime: 415,
       leftOut: [...Array.from({ length: 12 }, (_, index) => ({ path: `picture${index}.gif`, why: 'too-large' as const })), { path: 'AGENTS.md', why: 'link' as const }],
     }));
     render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
     fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
     expect(await screen.findByText(/^Too large: picture0\.gif, picture1\.gif, .+picture9\.gif and 2 more$/)).toBeInTheDocument();
     expect(screen.getByText('Links to other files or projects: AGENTS.md')).toBeInTheDocument();
+    expect(screen.getByText('Files not read to the end, because the time was up: 415')).toBeInTheDocument();
     expect(screen.queryByText(report.limitations[0])).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText(report.limitations[0])).toBeInTheDocument();

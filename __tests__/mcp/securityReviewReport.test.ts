@@ -59,6 +59,7 @@ it('shows the most severe findings of a long list first and says how many there 
   expect(review.findings![0]).toEqual({ severity: 'CRITICAL', category: 'x', file: 'a.js', message: expect.stringMatching(/^odd \ufffd\[31m text y+…$/) });
   expect(review.limitations).toContain('The scanner found 602 places. The 500 most severe ones are listed.');
   expect(review.limitations).toContain('ledger_exceptions: 848 more are not listed here.');
+  expect(review.outOfTime).toBe(1_048);
 });
 it.each([
   { analysis_completeness: {} }, { issues: 'none' }, { risk_assessment: { score: -1, severity: 'LOW' } },

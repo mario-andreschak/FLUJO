@@ -237,6 +237,7 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
         </Box>}
         {!!(review?.limitations.length || review?.leftOut?.length) && <Box>
           <Typography variant="subtitle2">{t('mcp.securityReview.limitations')}</Typography>
+          {review.outOfTime !== undefined && <Typography variant="body2">{t('mcp.securityReview.outOfTime', { count: review.outOfTime })}</Typography>}
           <LeftOut files={review.leftOut ?? []} />
           {review.limitations.length > 0 && <Fold title={t('mcp.securityReview.details')}>
             <Box component="ul" sx={{ m: 0, pl: 2, overflowWrap: 'anywhere' }}>{review.limitations.map((limitation, index) => <Typography component="li" variant="body2" key={index}>{limitation}</Typography>)}</Box>

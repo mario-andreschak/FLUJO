@@ -133,7 +133,7 @@ it('times out a hanging attached client and waits for cleanup before rejecting',
     const pending = run();
     const rejected = expect(pending).rejects.toThrow(/time limit/);
     await ready;
-    await jest.advanceTimersByTimeAsync(660_000);
+    await jest.advanceTimersByTimeAsync(960_000);
     await rejected;
     expect(killed).toContainEqual(['start', '--attach', scannerId]);
     expect(calls()).toContainEqual(['rm', '--force', scannerId]);

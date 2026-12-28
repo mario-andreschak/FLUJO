@@ -36,6 +36,7 @@ export function normalizeSkillSpectorReport(
     || !['complete', 'partial', 'failed'].includes(String(completeness.status))) throw new Error('Missing scanner completeness evidence.');
   const limitations = [...REVIEW_LIMITATIONS];
   let partial = !report.execution_successful || completeness.is_complete !== true || completeness.status !== 'complete';
+  const outOfTime = new Set<unknown>();
   for (const key of ['scope_exclusions', 'ledger_exceptions', 'analyzer_statuses', 'limitations'] as const) {
     const values = completeness[key];
     if (!Array.isArray(values)) throw new Error('Invalid scanner completeness details.');
@@ -44,6 +45,7 @@ export function normalizeSkillSpectorReport(
       // Retain the vendor's bounded details rather than guessing the meaning of exclusions.
       const detail = key === 'limitations' ? text(value) : text(JSON.stringify(object(value)), 4096);
       if (index < DETAILS_SHOWN) limitations.push(`${key}: ${detail}`);
+      if (key === 'ledger_exceptions' && object(value).reason_code === 'runtime_limit') outOfTime.add(object(value).path);
       if (key !== 'analyzer_statuses') partial = true;
       else {
         const status = object(value).status;
@@ -83,5 +85,6 @@ export function normalizeSkillSpectorReport(
   }
   return { status: partial ? 'partial' : 'reviewed', message: partial ? 'Static source review returned incomplete coverage. Inspect the findings and limitations.' : 'Static source review finished. Inspect the findings and limitations.',
     source, scanner: { name: 'SkillSpector', version: '2.12.0', imageId: result.imageId, mode: 'static', dependencyLookup: 'offline' },
-    risk: { score: risk.score, severity: risk.severity === 'SAFE' ? 'LOW' : severity(risk.severity) }, findings, limitations };
+    risk: { score: risk.score, severity: risk.severity === 'SAFE' ? 'LOW' : severity(risk.severity) }, findings,
+    ...(outOfTime.size ? { outOfTime: outOfTime.size } : {}), limitations };
 }

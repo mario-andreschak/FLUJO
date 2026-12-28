@@ -14,6 +14,8 @@ export interface McpSecurityReview {
   findings?: Array<{ severity: string; category: string; file: string; line?: number; message: string }>;
   /** What of the source the scanner never saw. */
   leftOut?: SourceLeftOut[];
+  /** So many files were not read to the end, because the scanner's time was up. */
+  outOfTime?: number;
   /** GitHub answers again at this time. */
   githubAgainAt?: number;
   limitations: string[];
