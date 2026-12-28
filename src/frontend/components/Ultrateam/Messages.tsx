@@ -13,9 +13,9 @@ const KINDS: Array<NonNullable<UltrateamViewMessage['kind']>> = ['question', 'an
 const ALL = '*';
 
 function Message({ message }: { message: MessageEvent }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatNearTime } = useI18n();
   const who = (name: string) => (name === 'team' ? t('ultrateam.messages.team') : name === 'root' ? t('ultrateam.messages.chat') : name);
-  const about = [message.kind && t(`ultrateam.messages.kind.${message.kind}`), message.taskId, shortTime(message.at, formatDate)].filter(Boolean).join(' · ');
+  const about = [message.kind && t(`ultrateam.messages.kind.${message.kind}`), message.taskId, shortTime(message.at, formatNearTime)].filter(Boolean).join(' · ');
   return (
     <>
       <Typography variant="body2" color="textSecondary">

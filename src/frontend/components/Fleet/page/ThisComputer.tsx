@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { Box, Button, Stack } from '@mui/material';
+import { Box, Stack } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { DetailsHead, Fold, MoreMenu } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -23,11 +23,10 @@ import WorkingThere from './WorkingThere';
 const GB = 1024 ** 3;
 
 /** The computer FLUJO runs on: what works here, what others may use, how they reach it and what happened. */
-export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }: {
+export default function ThisComputer({ page, showsReach, onShowOnMap }: {
   page: PageParts;
   /** The person was sent here for how others reach this computer. */
   showsReach: boolean;
-  onInvite: () => void;
   onShowOnMap?: () => void;
 }) {
   const words = useI18n();
@@ -65,9 +64,7 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
               ]}
             />
           )}
-        >
-          <Button variant="outlined" color="inherit" onClick={onInvite}>{t('machines.add.invite')}</Button>
-        </DetailsHead>
+        />
       )}
       {problem && <FleetProblemAlert dense problem={problem} />}
       {page.isWaitingKnown ? (

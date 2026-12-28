@@ -126,6 +126,13 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined, opensAtFirs
   }), [chatId, setSaved]);
 
   const close = useCallback(() => changeDevice({ isOpen: false }), [changeDevice]);
+  const opensAtSteps = useChatStore(({ chats, rows }) => {
+    const chat = chats.get(chatId);
+    const hasProgress = chat?.setup?.answerer.kind === 'meeting' || Boolean(chat?.todos?.length) || Boolean(rows.get(chatId)?.parentConversationId);
+    const hasSteps = Boolean(chat?.run) || Boolean(chat?.pages.some(({ messages }) => messages.some(({ processNodeId }) => processNodeId)));
+    return !hasProgress && hasSteps;
+  });
+  const partOnOpen = device.part === 'progress' && opensAtSteps ? 'steps' : device.part;
   /** The talk of this chat stands beside the panel already, so the way to it leads out of the panel. */
   const isThisTalk = useCallback(({ kind, id }: DetailsItem) => kind === 'chat' && id === chatId, [chatId]);
 
@@ -133,7 +140,7 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined, opensAtFirs
     /** Opens the panel where it was, or at a place. */
     open(place?: DetailsPlace) {
       if (place?.item && isThisTalk(place.item)) return close();
-      changeDevice({ isOpen: true, ...(place ? { part: place.part } : {}) });
+      changeDevice({ isOpen: true, part: place?.part ?? partOnOpen });
       const keyboardFollows = place !== undefined || window.matchMedia(LIES_OVER_TALK).matches;
       setCall(before => keyboardFollows ? { section: place?.section, count: (before?.count ?? 0) + 1 } : undefined);
       if (place) changeHere(() => ({ path: place.item ? [place.item] : [] }));
@@ -161,7 +168,7 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined, opensAtFirs
     /** Keeps what somebody writes until it is saved or given up. */
     writeGoal: (goalText: string | undefined) => changeHere(() => ({ goalText })),
     setWidth: (width: number) => changeDevice({ width }),
-  }), [changeDevice, changeHere, close, isThisTalk, setCall]);
+  }), [changeDevice, changeHere, close, isThisTalk, partOnOpen, setCall]);
 
   const isMeeting = useChatStore(({ chats }) => chats.get(chatId)?.setup?.answerer.kind === 'meeting');
   const hasApps = here.apps.length > 0;

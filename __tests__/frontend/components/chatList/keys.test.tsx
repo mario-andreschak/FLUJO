@@ -133,7 +133,7 @@ describe('the list with the keyboard', () => {
     expect(linkOf('Chat 5')).toHaveFocus();
     act(() => linkOf('Chat 3').focus());
     await menuOf('Chat 3');
-    await choose('Pin');
+    await choose('Star');
     await pass(1_000);
     expect(linkOf('Chat 3')).toHaveFocus();
   });

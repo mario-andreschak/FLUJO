@@ -2,13 +2,8 @@
 
 import { useId, useRef, useState } from 'react';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
-import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
-import SaveOutlined from '@mui/icons-material/SaveOutlined';
-import SearchRounded from '@mui/icons-material/SearchRounded';
-import TuneRounded from '@mui/icons-material/TuneRounded';
-import VerticalAlignTopRounded from '@mui/icons-material/VerticalAlignTopRounded';
 import { IconButton } from '@mui/material';
 import { CutText, MenuButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -64,13 +59,13 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
     isExporting.current = false;
   };
   const more: MenuEntry[] = can.has('restore') ? [] : [
-    { key: 'find', name: t('chat.find.title'), icon: <SearchRounded />, act: onFind },
-    { key: 'beginning', name: t('chat.talk.toBeginning'), icon: <VerticalAlignTopRounded />, act: onToBeginning },
-    { key: 'setup', name: t('chat.head.setup'), icon: <TuneRounded />, act: () => onOpenSetup('setup') },
+    { key: 'find', name: t('chat.find.title'), act: onFind },
+    { key: 'beginning', name: t('chat.talk.toBeginning'), act: onToBeginning },
+    { key: 'setup', name: t('chat.head.setup'), act: () => onOpenSetup('setup') },
     ...(setup && canBecomeAgent(setup.answerer)
-      ? [{ key: 'agent', name: t('chat.setup.saveAsAgent'), icon: <SaveOutlined />, act: () => onOpenSetup('agent') }]
+      ? [{ key: 'agent', name: t('chat.setup.saveAsAgent'), act: () => onOpenSetup('agent') }]
       : []),
-    { key: 'export', name: t('chat.head.export'), icon: <FileDownloadOutlined />, act: () => void exportTalk() },
+    { key: 'export', name: t('chat.head.export'), act: () => void exportTalk() },
   ];
 
   return (

@@ -301,7 +301,6 @@ export function MessageBox({
               }}
               onBegin={picks.begin}
               isMeeting={isMeeting}
-              onMeeting={isMeeting ? undefined : onMeeting}
               onClosed={comeBack}
             />
             {setup && (

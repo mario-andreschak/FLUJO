@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Alert, Stack } from '@mui/material';
-import { Field, MainButton, QuietButton, Reason } from '@/frontend/components/ui';
+import { Field, MainButton, Reason, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type SaveAnswer } from '@/frontend/services/plannedExecutions';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
@@ -35,7 +35,6 @@ export interface AutomationFormProps {
   agents: Agents;
   onWork: (work: AutomationWork) => void;
   onSaved: (id: string) => void;
-  onCancel: () => void;
   /** The time zone of FLUJO's computer. */
   timezone?: string;
   save: (send: () => Promise<SaveAnswer>) => Promise<SaveAnswer>;
@@ -43,7 +42,7 @@ export interface AutomationFormProps {
 
 const NO_FLOWS: readonly never[] = [];
 
-export default function AutomationForm({ work, agents, onWork, onSaved, onCancel, timezone, save }: AutomationFormProps) {
+export default function AutomationForm({ work, agents, onWork, onSaved, timezone, save }: AutomationFormProps) {
   const { t } = useI18n();
   const [opened] = useState(work);
   const [filledIn, setFilledIn] = useState(work.draft);
@@ -111,10 +110,9 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
           <Reason says={t('automations.form.notSaved')}>{refused}</Reason>
         </Alert>
       )}
-      <Stack direction="row" spacing={1}>
-        <MainButton type="submit" loading={isSaving || isAsking}>{t('automations.form.save')}</MainButton>
-        <QuietButton onClick={onCancel}>{t('common.cancel')}</QuietButton>
-      </Stack>
+      <SheetFooter>
+        <MainButton type="submit" loading={isSaving || isAsking}>{t(work.isSaved ? 'common.save' : 'common.create')}</MainButton>
+      </SheetFooter>
     </Stack>
   );
 }

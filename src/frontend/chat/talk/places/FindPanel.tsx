@@ -28,7 +28,7 @@ interface FindPanelProps {
 
 /** Looks through the whole chat. Without words it lists what the person wrote, to go from one message to the next. */
 export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanelProps) {
-  const { t, tp, formatDate, formatNumber } = useI18n();
+  const { t, tp, formatDayAndTime, formatNumber } = useI18n();
   const panel = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<string>();
@@ -136,7 +136,7 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
                 <span className={styles.hitText} dir="auto">{hit.text}</span>
                 <span className={styles.when}>
                   {found!.words && `${t(hit.role === 'user' ? whoIAm() ? 'chat.messages.person' : 'chat.messages.you' : 'chat.messages.agent')} · `}
-                  {formatDate(hit.at, { dateStyle: 'medium', timeStyle: 'short' })}
+                  {formatDayAndTime(hit.at)}
                 </span>
               </button>
             </li>

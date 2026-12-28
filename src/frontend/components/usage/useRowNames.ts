@@ -16,7 +16,7 @@ export function useOwnWords(): Partial<Record<StatisticsDimension, Record<string
 
 /** What rows are called, in tables and above them: each has a name that means only this one. */
 export function useRowNames() {
-  const { t, formatDate } = useI18n();
+  const { t, formatDay } = useI18n();
   const ownWords = useOwnWords();
   const goneWords: Partial<Record<StatisticsDimension, string>> = {
     flows: t('usage.gone.flows'), personas: t('usage.gone.personas'), plannedExecutions: t('usage.gone.plannedExecutions'), people: t('usage.gone.people'),
@@ -24,7 +24,7 @@ export function useRowNames() {
   const nameOf = (kind: StatisticsDimension, { id, name, since, isGone }: Row): string => {
     if (ownWords[kind]?.[id]) return ownWords[kind][id];
     if (name) return isGone ? t('usage.gone', { name }) : name;
-    return since ? t('usage.versionOf', { date: formatDate(`${since}T12:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' }) }) : goneWords[kind] ?? id;
+    return since ? t('usage.versionOf', { date: formatDay(`${since}T12:00:00Z`, { timeZone: 'UTC' }) }) : goneWords[kind] ?? id;
   };
   return (kind: StatisticsDimension, rows: readonly Row[]): Map<string, string> =>
     distinctNames(rows, row => nameOf(kind, row), [({ id }) => id.slice(-6), ({ id }) => id]);

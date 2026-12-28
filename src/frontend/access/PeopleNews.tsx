@@ -52,7 +52,7 @@ export function PeopleNewsRows({ news, joined, setJoined, teamWorkspace, readAga
   onJoined?: () => void;
   onOpen?: (workspace: string) => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDay } = useI18n();
   const answer = async (invitation: { teamId: string; team: string }, value: 'accept' | 'decline') => {
     await request('/api/accounts/teams', 'PATCH', { teamId: invitation.teamId, answer: value });
     if (value === 'accept') {
@@ -97,7 +97,7 @@ export function PeopleNewsRows({ news, joined, setJoined, teamWorkspace, readAga
             })}>{t('people.news.seen')}</QuietButton>
           </>
         )}>
-          {t('people.news.deleted', { person: by, name: title, date: formatDate(keptUntil, { dateStyle: 'long' }) })}
+          {t('people.news.deleted', { person: by, name: title, date: formatDay(keptUntil) })}
         </Row>
       ))}
     </Stack>

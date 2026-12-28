@@ -57,7 +57,7 @@ export default function InstallationNews({ name, installation, onInstall, onWait
     <Stack component="section" aria-label={t('apps.install')} spacing={1}>
       {goesOn && installation.isInUse && <Typography>{t('apps.update.inUse')}</Typography>}
       {goesOn && installation.step !== 'start' && (
-        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, ml: -1.5 }}>
           {installation.isInUse && <QuietButton changes onClick={() => onWaitNoLonger(kind)}>{t('apps.update.waitNoLonger')}</QuietButton>}
           <QuietButton onClick={onEnd}>{t('apps.tool.stop')}</QuietButton>
         </Stack>

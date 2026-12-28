@@ -14,7 +14,7 @@ async function showAdd() {
     sheet,
     field,
     type: (key: 'address' | 'name' | 'accessKey', value: string) => fireEvent.change(field(key), { target: { value } }),
-    connect: () => fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.outside.connectButton') })),
+    connect: () => fireEvent.click(within(sheet).getByRole('button', { name: t('common.add') })),
   };
 }
 

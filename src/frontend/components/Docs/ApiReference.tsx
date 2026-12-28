@@ -20,8 +20,7 @@ import {
   workspaceHeaderForReference,
 } from './apiEndpoints';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
-import { Field, Found, PageHead, QuietButton, WayUp } from '@/frontend/components/ui';
-import { ADDRESSES_PAGE } from '@/frontend/components/ui/pageMargins';
+import { Field, Found, PageLayout, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
@@ -194,10 +193,7 @@ export default function ApiReference() {
   };
 
   return (
-    <Box sx={ADDRESSES_PAGE}>
-      <WayUp href="/docs">{t('help.title')}</WayUp>
-      <Box sx={{ mb: 3 }}><PageHead title={t('docs.title')} description={t('docs.description')} /></Box>
-
+    <PageLayout title={t('docs.title')} description={t('docs.description')} width={900} back={{ label: t('help.title'), href: '/docs' }}>
       <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
         <Typography variant="subtitle2" gutterBottom>
           {t('docs.baseUrl')}
@@ -295,6 +291,6 @@ export default function ApiReference() {
           {t('docs.security')}
         </MuiLink>
       </Typography>
-    </Box>
+    </PageLayout>
   );
 }

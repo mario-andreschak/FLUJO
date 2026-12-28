@@ -10,9 +10,9 @@ const NOTE = { signed: 'success', invalid: 'error', unsigned: 'info' } as const;
 
 /** Who signed the bundle, and whether that can be trusted. */
 function Signature({ signature }: { signature: McpbSignature }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDay } = useI18n();
   const { status, signer, problem = 'damaged' } = signature;
-  const day = (date?: string) => date ? formatDate(date, { dateStyle: 'medium' }) : '';
+  const day = (date?: string) => date ? formatDay(date) : '';
   const name = signer ? signer.organization ? `${signer.name} (${signer.organization})` : signer.name : '';
   const note = status === 'signed'
     ? t('mcp.bundle.signatureNote.signed', { signer: name, issuer: signer?.issuer ?? '', date: day(signer?.validTo) })

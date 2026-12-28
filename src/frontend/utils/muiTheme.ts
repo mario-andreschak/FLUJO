@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
+import { touchRippleClasses } from '@mui/material/ButtonBase';
 import { createTheme, type Palette, type PaletteMode, type Shadows } from '@mui/material/styles';
 import { modalDefaults } from '@/frontend/components/ui/ModalRoot';
 import { themeColors } from './paletteTokens';
@@ -201,7 +204,10 @@ export function createAppTheme(mode: PaletteMode) {
       },
       MuiButtonBase: {
         styleOverrides: {
-          root: { '&:focus-visible': { outline: focusRing, outlineOffset: 2 } },
+          root: {
+            '&:focus-visible': { outline: focusRing, outlineOffset: 2 },
+            [`& .${touchRippleClasses.ripplePulsate}`]: { display: 'none' },
+          },
         },
       },
       MuiButton: {
@@ -380,12 +386,14 @@ export function createAppTheme(mode: PaletteMode) {
         },
       },
       MuiSelect: {
+        defaultProps: { IconComponent: ExpandMoreRounded },
         styleOverrides: {
           select: { minHeight: 20 },
           icon: { color: colors.text2 },
         },
       },
       MuiAutocomplete: {
+        defaultProps: { popupIcon: createElement(ExpandMoreRounded) },
         styleOverrides: {
           root: {
             '& .MuiOutlinedInput-root, & .MuiOutlinedInput-root.MuiInputBase-sizeSmall': {

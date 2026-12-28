@@ -9,10 +9,10 @@ import { useWorkWords } from '@/frontend/components/NewVersion/useWorkWords';
 import { TurnOnForm } from '@/frontend/components/Settings/accounts/SignIn';
 import CloseForOthers from '@/frontend/components/Settings/CloseForOthers';
 import WhenRead from '@/frontend/components/shared/WhenRead';
-import { MainButton, PageHead, QuietButton, Reason, Section } from '@/frontend/components/ui';
+import { MainButton, PageLayout, QuietButton, Reason, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
-import { useReading } from '@/frontend/hooks/useReading';
+import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { reasonOf, request } from '@/frontend/utils/request';
 import type { ChangeTopic } from '@/shared/types/changes';
 import type { WayIn } from '@/shared/types/phones';
@@ -25,11 +25,17 @@ const EXPOSURE = '/api/network-exposure';
 /** The button that led here is gone, and the keyboard goes on from this place. */
 const focusOnce = (place: HTMLElement | null) => place?.focus();
 const VERSIONS: readonly ChangeTopic[] = ['versions'];
+const USUAL_WAY_IN: WayIn = { isOpen: false, addresses: [] };
+const USUAL_EXPOSURE: NetworkExposure = {
+  active: 'localhost', chosen: 'localhost', acceptsAllPages: false, isHeldBack: false, isSignInSetUp: true,
+  isOnlyPerson: true, installMode: 'desktop', appViewPort: 4200, appViewAddressSet: false,
+};
+
+const USUAL_ONCE_OPEN: NetworkExposure = { ...USUAL_EXPOSURE, active: 'network', chosen: 'network' };
 
 /** Lets the devices at home in. The rules are those of Settings: first a sign-in, then a new start. */
-function OpenForHome() {
+function OpenForHome({ exposure }: { exposure: Reading<NetworkExposure> }) {
   const { t } = useI18n();
-  const exposure = useReading<NetworkExposure>(EXPOSURE, request, VERSIONS);
   const [asksForSignIn, setAsksForSignIn] = useState(false);
   const [failure, setFailure] = useState<unknown>();
   const work = useWorkWords(true);
@@ -46,7 +52,7 @@ function OpenForHome() {
   };
 
   return (
-    <WhenRead from={exposure} usually={null}>
+    <WhenRead from={exposure} usually={USUAL_EXPOSURE}>
       {(now) => {
         const { chosen, active, isSignInSetUp, installMode } = now;
         if (chosen !== 'localhost' && active === 'localhost' && isSignInSetUp) {
@@ -78,21 +84,14 @@ function OpenForHome() {
   );
 }
 
-function Closed() {
+function Closed({ mayOpen, exposure }: { mayOpen: boolean; exposure: Reading<NetworkExposure> }) {
   const { t } = useI18n();
-  const mayOpen = useMay('installation');
   return (
     <Box sx={{ maxWidth: 720 }}>
       <Typography sx={{ fontWeight: 570, mb: 1 }}>{t('phone.closed')}</Typography>
-      {mayOpen ? <OpenForHome /> : <Typography>{t('phone.open.askAdmin')}</Typography>}
+      {mayOpen ? <OpenForHome exposure={exposure} /> : <Typography>{t('phone.open.askAdmin')}</Typography>}
     </Box>
   );
-}
-
-/** Opening FLUJO is taken back where it was done. */
-function Close() {
-  const reading = useReading<NetworkExposure>(EXPOSURE, request, VERSIONS);
-  return reading.value ? <CloseForOthers exposure={reading.value} readAgain={reading.readAgain} /> : null;
 }
 
 type Address = WayIn['addresses'][number];
@@ -133,26 +132,28 @@ export default function PhonePage() {
   const { t } = useI18n();
   const kind = useBrowserValue(phoneKind, undefined);
   const page = useBrowserValue(() => window.location.origin, '');
-  const mayClose = useMay('installation');
+  const mayChange = useMay('installation');
   const wayIn = useReading<WayIn>(page && !kind ? `${PHONES}/way-in?page=${encodeURIComponent(page)}` : null, request, VERSIONS);
+  const exposure = useReading<NetworkExposure>(mayChange && page && !kind ? EXPOSURE : null, request, VERSIONS);
   const [address, setAddress] = useState<string>();
   const addresses = wayIn.value?.addresses ?? [];
   const chosen = addresses.find((one) => one.address === address) ?? addresses[0];
   const isSecure = kind ? page.startsWith('https:') : chosen?.isSecure;
   return (
-    <Stack spacing={4}>
-      <PageHead title={t('phone.title')} />
+    <PageLayout title={t('phone.title')} width={960}>
+      <Stack spacing={4}>
       {!kind && (
-        <WhenRead from={wayIn} usually={null}>
-          {({ isOpen }) => {
-            if (!isOpen) return <Closed />;
-            return (
-              <Stack spacing={2}>
-                {chosen ? <Scan addresses={addresses} chosen={chosen} choose={setAddress} /> : <Typography sx={{ maxWidth: 720 }}>{t('phone.address.none')}</Typography>}
-                {mayClose && <Close />}
-              </Stack>
-            );
-          }}
+        <WhenRead from={wayIn} usually={USUAL_WAY_IN}>
+          {({ isOpen }) => !isOpen ? <Closed mayOpen={mayChange} exposure={exposure} /> : (
+            <Stack spacing={2}>
+              {chosen ? <Scan addresses={addresses} chosen={chosen} choose={setAddress} /> : <Typography sx={{ maxWidth: 720 }}>{t('phone.address.none')}</Typography>}
+              {mayChange && (
+                <WhenRead from={exposure} usually={USUAL_ONCE_OPEN}>
+                  {(now) => <CloseForOthers exposure={now} readAgain={exposure.readAgain} />}
+                </WhenRead>
+              )}
+            </Stack>
+          )}
         </WhenRead>
       )}
       {wayIn.value && !isSecure && (
@@ -175,6 +176,7 @@ export default function PhonePage() {
           ))}
         </Box>
       </Section>
-    </Stack>
+      </Stack>
+    </PageLayout>
   );
 }

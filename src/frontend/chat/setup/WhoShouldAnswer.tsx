@@ -120,7 +120,7 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
   useEffect(() => heading.current?.focus(), []);
 
   return (
-    <section aria-labelledby="who-should-answer" className={styles.who} data-needs-room>
+    <section aria-labelledby="who-should-answer" className={styles.who}>
       <Typography ref={heading} tabIndex={-1} id="who-should-answer" component="h2" className={styles.whoTitle}>
         {t('chat.start.whoShouldAnswer')}
       </Typography>

@@ -126,13 +126,11 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
   const templatePage = (list: PublicRole[]) => {
     const template = list.find(({ id }) => id === templateId);
     if (templateId === NEW_TEMPLATE || (template && isEditing)) {
-      const back = () => { setEditing(false); if (!template) navigation.close({ creating: 'template' }); };
       return (
         <TemplateForm
           key={templateId}
           template={template}
           apps={apps}
-          onCancel={back}
           onSaved={saved => { void all.readAgain(); setEditing(false); navigation.change({ template: saved.id }); }}
         />
       );
@@ -186,15 +184,19 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
     ),
   };
   const template = all.value?.find(({ id }) => id === templateId);
-  const title = page === 'template' && template ? template.name : t(page === 'agent' ? 'agents.new' : `agents.new.${page}`);
+  const title = page === 'template' && templateId === NEW_TEMPLATE ? t('agents.templates.new')
+    : page === 'template' && template ? template.name : t(page === 'agent' ? 'agents.new' : `agents.new.${page}`);
   const isFirst = page === 'agent';
 
   return (
     <>
       <Sheet open={creating !== undefined && !isAway && !toInstall} title={title} onClose={() => { setEditing(false); navigation.closeSheet(); }}>
         <Situation value={`${page}:${templateId ?? ''}`}>
-          {!isFirst && !isEditing && (
-            <QuietButton startIcon={<ArrowBackRounded />} onClick={() => navigation.close({ creating: page === 'template' && templateId ? 'template' : 'agent' })} sx={{ mb: 1.5, ml: -1 }}>{t('ui.back')}</QuietButton>
+          {!isFirst && (
+            <QuietButton startIcon={<ArrowBackRounded />} onClick={() => {
+              if (isEditing) setEditing(false);
+              else navigation.close({ creating: page === 'template' && templateId ? 'template' : 'agent' });
+            }} sx={{ mb: 1.5, ml: -1 }}>{t('ui.back')}</QuietButton>
           )}
           {pages[page]()}
         </Situation>

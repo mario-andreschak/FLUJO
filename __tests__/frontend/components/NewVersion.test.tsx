@@ -212,7 +212,7 @@ describe('in Settings', () => {
 
   it.each<[Partial<VersionNews>, RegExp]>([
     [{ kind: 'desktop', looks: false }, /The FLUJO desktop app renews itself/],
-    [{ looks: false }, /FLUJO does not look for new versions here: .* or NO_UPDATE_NOTIFIER is set/],
+    [{ looks: false }, /Updates are looked after by whoever set up this FLUJO\./],
   ])('offers no switch and no look where FLUJO does not look: %j', async (change, words) => {
     news = { ...nothingNew, ...change };
     await show(<UpdateSettings />);

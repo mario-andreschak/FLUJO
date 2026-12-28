@@ -44,7 +44,7 @@ describe('the chats in the left column', () => {
     expect(shownGroups()).toEqual({
       'Needs you· 1': ['Asks'],
       'Working· 1': ['Works'],
-      Pinned: ['Kept'],
+      Starred: ['Kept'],
       Today: ['New'],
       Yesterday: ['Yesterday’s'],
       November: ['Old'],
@@ -228,12 +228,20 @@ describe('under the pointer', () => {
     await openPage(threeChats());
     fireEvent.pointerMove(screen.getByRole('region', { name: 'Chats' }));
     await menuOf('Third');
-    await choose('Pin');
-    expect(shownGroups()).toEqual({ Pinned: ['Third'], Today: ['First', 'Second'] });
+    await choose('Star');
+    expect(shownGroups()).toEqual({ Starred: ['Third'], Today: ['First', 'Second'] });
   });
 });
 
 describe('what is done with a chat', () => {
+  it('calls keeping a chat Star and uses plain words in its menu', async () => {
+    await openPage(threeChats());
+    await menuOf('First');
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Star' })).toBeInTheDocument();
+    expect(menu.querySelector('svg')).toBeNull();
+  });
+
   it('a new name is written in the row', async () => {
     const { server } = await openPage(threeChats());
     await menuOf('Second');
@@ -321,7 +329,7 @@ describe('what is done with a chat', () => {
     network.refuseNext('markChats', 500);
     network.refuseNext('markChats', 403, 'Not yours');
     await menuOf('First');
-    await choose('Pin');
+    await choose('Star');
     await pass(60_000);
     const alert = screen.getByRole('alert');
     expect(shownGroups()).toEqual({ Today: ['First', 'Second', 'Third'] });
@@ -445,7 +453,7 @@ describe('several chats at once', () => {
     fireEvent.click(linkOf('Old 2'), { ctrlKey: true });
     const bar = screen.getByRole('group', { name: '2 chosen' });
     const names = within(bar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent);
-    expect(names).toEqual(expect.arrayContaining(['Unpin', 'Take out of the archive', 'Delete']));
+    expect(names).toEqual(expect.arrayContaining(['Unstar', 'Take out of the archive', 'Delete']));
     expect(names).not.toContain('Archive');
     fireEvent.click(within(bar).getByRole('button', { name: 'Take out of the archive' }));
     await pass();

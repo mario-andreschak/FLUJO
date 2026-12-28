@@ -14,10 +14,10 @@ import { useMachineChangesState } from './machineChanges';
 export default function MachineChangeMark({ kind, itemId }: { kind: MachineChangeKind; itemId: string }) {
   const { changes, stale } = useMachineChangesState();
   const change = changes.find(entry => entry.kind === kind && entry.itemId === itemId);
-  const { t, formatDate } = useI18n();
+  const { t, formatNearTime } = useI18n();
   const [open, setOpen] = useState(false);
   if (!change) return null;
-  const line = changeLine(change, t, formatDate);
+  const line = changeLine(change, t, formatNearTime);
   return (
     <Box onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()} sx={{ minWidth: 0 }}>
       <QuietButton size="small" startIcon={<DevicesRounded />} aria-haspopup="dialog" onClick={() => setOpen(true)} sx={{ ml: -1, textAlign: 'left' }}>

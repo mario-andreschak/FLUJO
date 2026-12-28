@@ -9,7 +9,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
-import { EmptyState, MainButton, PageHead, QuietButton, Reason, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import { EmptyState, MainButton, MoreMenu, PageLayout, QuietButton, Reason, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
@@ -116,6 +116,22 @@ export default function AutomationsPage() {
   };
 
   const add = <MainButton data-tour="add-execution" onClick={() => address.add()}>{t('automations.page.add')}</MainButton>;
+  const canPauseAll = Boolean(entries?.length) && !paused;
+  const pauseAll = () => void setPaused(true);
+  const pageActions = (
+    <>
+      <Box sx={{ display: { xs: 'none', sm: 'block' }, visibility: canPauseAll ? 'visible' : 'hidden' }}>
+        <QuietButton changes disabled={!canPauseAll} onClick={pauseAll}>{t('automations.page.pauseAll')}</QuietButton>
+      </Box>
+      {add}
+      <Box sx={{ display: { xs: 'block', sm: 'none' }, width: 40 }}>
+        <MoreMenu
+          label={t('ui.list.moreFor', { name: t('automations.page.title') })}
+          items={canPauseAll ? [{ key: 'pause', label: t('automations.page.pauseAll'), onSelect: pauseAll }] : []}
+        />
+      </Box>
+    </>
+  );
   const isGone = entries && [editId, sourceId].some(id => id && !entries.some(({ execution }) => execution.id === id));
   const { view } = address;
   const working = paused && entries && stillWorks(entries);
@@ -129,7 +145,7 @@ export default function AutomationsPage() {
     if (entries.length === 0) {
       return (
         <Stack sx={{ alignItems: 'center' }}>
-          <EmptyState title={t('automations.page.empty')} action={add} />
+          <EmptyState title={t('automations.page.empty')} action={null} />
           <QuietButton onClick={() => setIsTrashOpen(true)}>{t('trash.recentlyDeleted')}</QuietButton>
         </Stack>
       );
@@ -153,17 +169,11 @@ export default function AutomationsPage() {
   };
 
   return (
-    <>
-      <PageHead
-        title={t('automations.page.title')}
-        action={(entries?.length !== 0 || view !== 'list') && (
-          <>
-            {entries?.length !== 0 && !paused && <QuietButton changes disabled={!entries} onClick={() => void setPaused(true)}>{t('automations.page.pauseAll')}</QuietButton>}
-            {add}
-          </>
-        )}
-      />
-      <Box sx={{ mt: 2 }}>
+    <PageLayout
+      title={t('automations.page.title')}
+      action={pageActions}
+    >
+      <Box>
         <TabbedContent
           label={t('automations.page.title')}
           tabs={AUTOMATION_VIEWS.map(key => ({ key, label: t(`automations.page.tab.${key}`) }))}
@@ -174,7 +184,7 @@ export default function AutomationsPage() {
             {paused && (
               <Alert severity="info" action={<QuietButton changes size="small" onClick={() => void setPaused(false)}>{t('automations.page.goOn')}</QuietButton>}>
                 {goesOnAt
-                  ? t('automations.page.pausedForMonth', { date: i18n.formatDate(goesOnAt, { day: 'numeric', month: 'long' }) })
+                  ? t('automations.page.pausedForMonth', { date: i18n.formatDay(goesOnAt) })
                   : t('automations.page.paused')}
                 {working && <Box sx={{ mt: 0.5 }}>{working}</Box>}
               </Alert>
@@ -215,6 +225,6 @@ export default function AutomationsPage() {
         items={[...deletion.toasts, ...clearing.toasts, ...rest.toasts, ...several.toasts, ...toasts]}
         onDismiss={id => { forgetLeft(id); deletion.dismiss(id); clearing.dismiss(id); rest.dismiss(id); several.dismiss(id); }}
       />
-    </>
+    </PageLayout>
   );
 }

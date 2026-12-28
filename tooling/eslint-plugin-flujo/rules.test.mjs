@@ -70,6 +70,32 @@ tester.run('chat-folder-imports', rules['chat-folder-imports'], {
   ],
 });
 
+tester.run('date-time-through-helper', rules['date-time-through-helper'], {
+  valid: [
+    'const label = formatDay(date);',
+    'const label = formatDayAndTime(date);',
+    'const label = formatNearTime(date);',
+  ],
+  invalid: [
+    { code: "const label = formatDate(date, { dateStyle: 'medium' });", errors: [{ messageId: 'standard' }] },
+    { code: 'const label = words.formatDate(date);', errors: [{ messageId: 'standard' }] },
+    { code: 'const label = date.toLocaleString();', errors: [{ messageId: 'standard' }] },
+    { code: 'const label = date.toLocaleDateString();', errors: [{ messageId: 'standard' }] },
+    { code: 'const formatter = new Intl.DateTimeFormat();', errors: [{ messageId: 'standard' }] },
+  ],
+});
+
+tester.run('hide-react-flow-attribution', rules['hide-react-flow-attribution'], {
+  valid: [
+    { code: 'const map = <ReactFlow proOptions={{ hideAttribution: true }} />;', filename: 'Map.tsx' },
+    { code: 'const other = <Canvas />;', filename: 'Map.tsx' },
+  ],
+  invalid: [
+    { code: 'const map = <ReactFlow />;', filename: 'Map.tsx', errors: [{ messageId: 'hide' }] },
+    { code: 'const map = <ReactFlow proOptions={{ hideAttribution: false }} />;', filename: 'Map.tsx', errors: [{ messageId: 'hide' }] },
+  ],
+});
+
 tester.run('no-workaround-comment', rules['no-workaround-comment'], {
   valid: [
     '// Keep the newest event first so the list reads top-down.',

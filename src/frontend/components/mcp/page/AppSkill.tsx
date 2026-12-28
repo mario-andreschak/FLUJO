@@ -20,7 +20,7 @@ export default function AppSkill({ hasChat, isInChat, cannotCheck, onLoad }: {
   return (
     <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
       <Typography variant="body2" color="textSecondary">{t(hasChat ? 'apps.skill.about' : 'apps.skill.noChat')}</Typography>
-      {hasChat && <QuietButton loading={loading.isBusy} onClick={() => void loading.run(onLoad)}>{t('apps.skill.load')}</QuietButton>}
+      {hasChat && <QuietButton sx={{ ml: -1.5 }} loading={loading.isBusy} onClick={() => void loading.run(onLoad)}>{t('apps.skill.load')}</QuietButton>}
       {loading.failed !== undefined && <Alert severity="error"><Reason says={t('apps.skill.failed')}>{loading.failed}</Reason></Alert>}
     </Stack>
   );

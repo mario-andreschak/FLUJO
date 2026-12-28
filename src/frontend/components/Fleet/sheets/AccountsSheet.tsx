@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
+import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetProviderAccountView } from '@/shared/types/fleet';
@@ -24,6 +25,9 @@ export default function AccountsSheet({ isOpen, accounts, page, onChanged, onClo
   return (
     <Sheet open={isOpen} title={t('fleet.accounts.title')} onClose={onClose}>
       <Stack spacing={2}>
+        {isAdding && shown.length > 0 && (
+          <Box><QuietButton startIcon={<ArrowBackRounded />} sx={{ ml: -1 }} onClick={() => setIsAdding(false)}>{t('ui.back')}</QuietButton></Box>
+        )}
         <Typography color="textSecondary">{t('fleet.accounts.intro')}</Typography>
         {shown.length > 0 && (
           <Box component="ul" aria-label={t('fleet.accounts.listLabel')} sx={{ listStyle: 'none', m: 0, mx: -1, p: 0 }}>
@@ -38,7 +42,6 @@ export default function AccountsSheet({ isOpen, accounts, page, onChanged, onClo
               setIsAdding(false);
               void onChanged();
             }}
-            onCancel={shown.length > 0 ? () => setIsAdding(false) : undefined}
           />
         ) : (
           <Box><QuietButton sx={{ ml: -1 }} onClick={() => setIsAdding(true)}>{t('fleet.accounts.add')}</QuietButton></Box>

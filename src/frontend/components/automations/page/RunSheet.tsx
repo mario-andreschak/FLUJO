@@ -6,7 +6,7 @@ import { Box, Link as TextLink, Stack, Typography } from '@mui/material';
 import { QuietButton, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useUsageWords } from '@/frontend/components/usage/useUsageWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { causeText, dayAndTime, sentence } from '@/frontend/utils/automationText';
+import { causeText } from '@/frontend/utils/automationText';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { RichText } from '@/frontend/components/ui/RichText';
@@ -66,7 +66,7 @@ export default function RunSheet({ record, at, onClose, onRun, ...facts }: Omit<
   const [shown, setShown] = useState(record);
   if (record && record !== shown) setShown(record);
   return (
-    <Sheet open={record !== undefined} title={shown ? sentence(dayAndTime(shown.firedAt, at, i18n)) : ''} onClose={onClose}>
+    <Sheet open={record !== undefined} title={shown ? i18n.formatDayAndTime(shown.firedAt, { now: at }) : ''} onClose={onClose}>
       {shown && <RunFacts record={shown} onRun={runId => { onClose(); onRun(runId); }} {...facts} />}
     </Sheet>
   );

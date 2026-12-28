@@ -52,7 +52,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
         {value?.failed && (
           <div role="alert">
             <Typography component="div" color="textSecondary"><Reason says={t('apps.abilities.failed')}>{value.failed}</Reason></Typography>
-            <QuietButton onClick={readAgain}>{t('common.tryAgain')}</QuietButton>
+            <QuietButton sx={{ ml: -1.5 }} onClick={readAgain}>{t('common.tryAgain')}</QuietButton>
           </div>
         )}
         {isNothing && <Typography color="textSecondary">{t('apps.abilities.none')}</Typography>}

@@ -6,7 +6,7 @@ import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { NotLoaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
-import { Field, ItemRow, MainButton, QuietButton, StatusLabel } from '@/frontend/components/ui';
+import { Field, ItemRow, MainButton, QuietButton, SheetFooter, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useCancelableWork } from '@/frontend/hooks/useCancelableWork';
 import { researchMcpConnection } from '@/frontend/services/mcp/assistant';
@@ -53,6 +53,7 @@ export default function AiSearch({ wish: wished, onOffer }: { wish: string; onOf
     <Stack spacing={2}>
       <Stack component="form" spacing={2} onSubmit={event => { event.preventDefault(); void search(); }}>
         <Field
+          autoFocus
           multiline
           name="wish"
           label={t('apps.ai.wish')}
@@ -68,11 +69,11 @@ export default function AiSearch({ wish: wished, onOffer }: { wish: string; onOf
         )}
         {Boolean(models.failure) && !models.value && <NotLoaded from={models}>{t('models.error.description')}</NotLoaded>}
         {models.value?.length === 0 && <Typography color="textSecondary">{t('apps.ai.none')}</Typography>}
-        <Stack direction="row" spacing={1} aria-live="polite" sx={{ alignItems: 'center' }}>
+        <SheetFooter>
           {isBusy
             ? <><StatusLabel state="working" label={doing} /><QuietButton onClick={work.cancel}>{t('apps.tool.stop')}</QuietButton></>
             : <MainButton type="submit" disabled={!models.value || !wish.trim()}>{t('apps.ai.search')}</MainButton>}
-        </Stack>
+        </SheetFooter>
       </Stack>
       <Failed reason={failed}>{t('apps.ai.failed')}</Failed>
       {result && (

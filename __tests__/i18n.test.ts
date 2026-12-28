@@ -1,4 +1,4 @@
-import { formatDate, formatNumber } from '@/frontend/i18n/core';
+import { dateLanguageTag, formatDate, formatDay, formatDayAndTime, formatNearTime, formatNumber } from '@/frontend/i18n/core';
 import { translate, translatePlural } from '@/frontend/i18n/messages';
 import { catalogs } from './helpers/catalogs';
 import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
@@ -48,14 +48,40 @@ describe('i18n core', () => {
     }
   });
 
+  it('writes amounts the way the language does, and numbers that are names as they are', () => {
+    expect(translate('en', 'fleet.reach.listener', { port: 4200 })).toBe('Port 4200');
+    expect(translate('de', 'chat.find.count.other', { count: 4200 })).toBe('4.200 Nachrichten');
+  });
+
   it('interpolates values and formats values using the active locale', () => {
     expect(translate('es', 'chat.slash.status.agent', { name: 'Luna' })).toBe('Agente: Luna');
+    expect(translate('de', 'ui.showMore', { count: 1234 })).toBe('Mehr zeigen (1.234)');
+    expect(translatePlural('en', 'chat.list.emptyTrashTitle', 1357)).toBe('Delete 1,357 chats for good?');
     expect(translatePlural('zh-CN', 'newVersion.changes', 3)).toContain('3');
     expect(translatePlural('de', 'newVersion.changes', 1)).toContain('1 neue Änderung');
     expect(translatePlural('de', 'chat.find.count', 1234, { count: formatNumber('de', 1234) })).toBe('1.234 Nachrichten');
     expect(formatNumber('en', 1234.5)).not.toBe(formatNumber('de', 1234.5));
     expect(formatDate('en', '2026-07-31T00:00:00Z', { timeZone: 'UTC', dateStyle: 'medium' }))
       .not.toBe(formatDate('zh-CN', '2026-07-31T00:00:00Z', { timeZone: 'UTC', dateStyle: 'medium' }));
+  });
+
+  it('uses the regional order and clock of the computer when it speaks the chosen language', () => {
+    expect(dateLanguageTag('en', ['de-DE', 'en-GB'])).toBe('en-GB');
+    expect(dateLanguageTag('en', ['de-DE'])).toBe('en');
+    expect(dateLanguageTag('de', ['de-CH'])).toBe('de-CH');
+  });
+
+  it('uses one short day, day-and-time, and near-time form, with the year only when it differs', () => {
+    const now = new Date('2026-07-31T12:00:00Z');
+    const options = { now, timeZone: 'UTC' };
+    const system = ['en-GB'];
+    expect(formatDay('en', '2026-07-30T09:44:00Z', options, system)).toBe('30 Jul');
+    expect(formatDay('en', '2025-07-30T09:44:00Z', options, system)).toBe('30 Jul 2025');
+    expect(formatDayAndTime('en', '2026-07-30T09:44:00Z', options, system)).toBe('30 Jul, 9:44');
+    expect(formatNearTime('en', '2026-07-30T09:44:00Z', options, system)).toBe('yesterday, 9:44');
+    const near = { ...options, isNarrow: true };
+    const nearly = (day: string) => formatNearTime('en', `${day}T09:44:00Z`, near, system);
+    expect([nearly('2026-07-30'), nearly('2026-07-28'), nearly('2026-07-02'), nearly('2025-07-30')]).toEqual(['9:44', 'Tue', '2 Jul', '30 Jul 2025']);
   });
 
   it('uses grammatical plural forms instead of translating isolated words', () => {

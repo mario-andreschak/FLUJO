@@ -119,6 +119,17 @@ describe('ticketService.createTicket', () => {
     expect(result.ticket!.createdAt).toBe(result.ticket!.updatedAt);
   });
 
+  it('keeps who wrote it when several people use FLUJO', async () => {
+    const accounts = jest.spyOn(jest.requireActual<typeof import('@/backend/services/accounts/person')>('@/backend/services/accounts/person'), 'personOf');
+    accounts.mockResolvedValue({ id: 'user-ben', name: 'Ben' });
+    expect((await ticketService.createTicket({ message: 'Rename the March offers', source: 'person' })).ticket)
+      .toMatchObject({ author: 'Ben', authorId: 'user-ben' });
+    accounts.mockResolvedValue(undefined);
+    expect((await ticketService.createTicket({ message: 'Rename the April offers', source: 'person' })).ticket)
+      .not.toHaveProperty('author');
+    accounts.mockRestore();
+  });
+
   it('rejects an empty or oversized message without writing anything', async () => {
     for (const message of ['', '   ', 'x'.repeat(4001)]) {
       const result = await ticketService.createTicket({ message });

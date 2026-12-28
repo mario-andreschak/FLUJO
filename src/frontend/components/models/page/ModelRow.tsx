@@ -25,6 +25,8 @@ export interface ModelRowProps {
   answersNewChats: boolean;
   connection: Connection;
   state?: ModelState;
+  /** The list says the shared connection once above all rows. */
+  hideConnectionLine?: boolean;
   /** Where the row leads in a new tab. */
   href: string;
   isOpen: boolean;
@@ -46,7 +48,7 @@ const sideAt = (event: DragEvent<HTMLElement>): Side => {
 };
 
 /** One AI: its name, whose plan or key it uses, and what is left or wrong. */
-export default function ModelRow({ model, name, answersNewChats, connection, state, href, isOpen, isChosen, onSelect, onRepair, moving }: ModelRowProps) {
+export default function ModelRow({ model, name, answersNewChats, connection, state, hideConnectionLine, href, isOpen, isChosen, onSelect, onRepair, moving }: ModelRowProps) {
   const { t } = useI18n();
   const [dropSide, setDropSide] = useState<Side>();
   const Icon = ICONS[connection.kind];
@@ -67,7 +69,7 @@ export default function ModelRow({ model, name, answersNewChats, connection, sta
       primary={<RowName isStarred={model.favorite}>{name}</RowName>}
       secondary={(
         <>
-          {connectionLine(connection, { t })}
+          {!hideConnectionLine && connectionLine(connection, { t })}
           {answersNewChats && <Box component="span" sx={{ display: 'block', color: 'primary.dark' }}>{t('aiModels.answersNewChats')}</Box>}
         </>
       )}

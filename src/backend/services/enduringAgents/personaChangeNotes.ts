@@ -3,7 +3,7 @@ import type { Persona } from '@/shared/types/enduringAgent';
 import { noteItemSave } from '@/backend/services/fleet/machineChanges';
 
 const PERSONA_SETTINGS = [
-  'name', 'roleVersionId', 'mission', 'presentation', 'autonomyLevel', 'interruptionPolicy', 'lifecycleState', 'composition',
+  'name', 'roleVersionId', 'mission', 'favorite', 'folder', 'presentation', 'autonomyLevel', 'interruptionPolicy', 'lifecycleState', 'composition',
 ] as const satisfies readonly (keyof Persona)[];
 
 export type PersonaSettings = Pick<Persona, typeof PERSONA_SETTINGS[number]>;

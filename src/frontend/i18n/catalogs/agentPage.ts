@@ -19,6 +19,7 @@ export const agentPageMessageRows = {
   'agentPage.turnOnAndStart': ['Turn on and start', 'Activar y empezar', 'Einschalten und starten', 'Activer et démarrer', 'Attiva e avvia', 'Ativar e começar', '开启并开始'],
   'agentPage.meet': ['Start a meeting', 'Iniciar una reunión', 'Besprechung starten', 'Démarrer une réunion', 'Avvia una riunione', 'Iniciar uma reunião', '开始会议'],
   'agentPage.improve': ['Improve', 'Mejorar', 'Verbessern', 'Améliorer', 'Migliora', 'Melhorar', '改进'],
+  'agentPage.duplicateWithoutMemory': ['Duplicate without its memory', 'Duplicar sin su memoria', 'Ohne Gedächtnis duplizieren', 'Dupliquer sans sa mémoire', 'Duplica senza la sua memoria', 'Duplicar sem a memória', '复制但不包含记忆'],
   'agentPage.saveCopy': ['Save its setup as a file', 'Guardar su configuración en un archivo', 'Einrichtung als Datei speichern', 'Enregistrer sa configuration dans un fichier', 'Salva la configurazione in un file', 'Salvar a configuração em um arquivo', '将设置保存为文件'],
   'agentPage.delete': ['Delete agent', 'Eliminar agente', 'Agent löschen', 'Supprimer l’agent', 'Elimina agente', 'Excluir agente', '删除智能体'],
   'agentPage.more': ['More for {name}', 'Más opciones de {name}', 'Mehr zu {name}', 'Plus d’options pour {name}', 'Altre opzioni per {name}', 'Mais opções de {name}', '{name} 的更多操作'],

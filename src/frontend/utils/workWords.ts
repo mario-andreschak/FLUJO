@@ -15,9 +15,9 @@ function problemThere(there: FleetErrorText | undefined, t: I18nContextValue['t'
 }
 
 /** What keeps the AI from going on, and when it goes on. `undefined` while it works. */
-export function waitsWords({ retryAt, there, waitsFor, app, automation }: Waits, { t, formatDate, locale }: Pick<I18nContextValue, 't' | 'formatDate' | 'locale'>): string | undefined {
+export function waitsWords({ retryAt, there, waitsFor, app, automation }: Waits, { t, formatNearTime, locale }: Pick<I18nContextValue, 't' | 'formatNearTime' | 'locale'>): string | undefined {
   if (retryAt) {
-    const goesOn = isAway(machineOfError(there)?.code) ? t('chat.talk.goesOnWhenBack') : t('chat.talk.retry', { time: changeTime(retryAt, formatDate) });
+    const goesOn = isAway(machineOfError(there)?.code) ? t('chat.talk.goesOnWhenBack') : t('chat.talk.retry', { time: changeTime(retryAt, formatNearTime) });
     return [fleetErrorWords(there, t, locale)?.message, goesOn].filter(Boolean).join(' ');
   }
   if (waitsFor === 'machine') {

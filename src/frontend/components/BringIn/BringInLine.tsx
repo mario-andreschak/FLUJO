@@ -1,16 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { IconButton } from '@mui/material';
-import CloseRounded from '@mui/icons-material/CloseRounded';
 import { useMay } from '@/frontend/access/rights';
-import { QuietButton } from '@/frontend/components/ui';
+import { QuietButton, QuietLine } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { request } from '@/frontend/utils/request';
 import { NAMES_OF_APPS, type OtherApp } from '@/shared/types/broughtChats';
 import { BringInSheet } from './BringInSheet';
-import styles from './BringIn.module.css';
 
 const HERE = '/api/chat-imports/here';
 
@@ -31,7 +28,7 @@ export function BringInLine() {
   return (
     <>
       {isWanted && apps.length > 0 && (
-        <div className={styles.quietLine}>
+        <QuietLine onClose={settle}>
           <QuietButton
             onClick={() => {
               setOpen(true);
@@ -40,8 +37,7 @@ export function BringInLine() {
           >
             {t('bringIn.line', { apps: formatList(apps.map(app => NAMES_OF_APPS[app])) })}
           </QuietButton>
-          <IconButton size="small" aria-label={t('ui.close')} onClick={settle}><CloseRounded fontSize="small" /></IconButton>
-        </div>
+        </QuietLine>
       )}
       <BringInSheet open={open} onClose={() => setOpen(false)} />
     </>

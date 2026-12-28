@@ -2,10 +2,7 @@
 
 import {
   Alert,
-  Button,
-  Checkbox,
   FormControl,
-  FormControlLabel,
   MenuItem,
   Select,
   Stack,
@@ -15,7 +12,7 @@ import {
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { Field, Found, QuietButton, Sheet } from '@/frontend/components/ui';
+import { ChosenBar, Field, Found, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ticketService } from '@/frontend/services/ticket';
 import { createLogger } from '@/utils/logger';
@@ -28,7 +25,6 @@ import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
-import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { ForOneself } from '@/frontend/access/LookOnly';
 
 const log = createLogger('frontend/components/Tickets/AllTicketsDialog');
@@ -73,7 +69,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
   const [page, setPage] = useState(none);
   const { items, total } = page;
   const [isReading, setReading] = useState(false);
-  const [isSelectingAll, setSelectingAll] = useState(false);
+  const [isChoosing, setChoosing] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
@@ -124,9 +120,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
   const more = () => void readOn(items.length + 1);
   const moreRef = useMoreOnScroll(rest > 0 && !isReading && !error ? more : null);
   const selectAll = async () => {
-    setSelectingAll(true);
     const all = rest > 0 ? await readOn(Infinity) : items;
-    setSelectingAll(false);
     if (all) setSelected(all.map((ticket) => ticket.id));
   };
 
@@ -140,6 +134,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
       if (initialLabel) setLabel(initialLabel);
       return;
     }
+    setChoosing(false);
     setSelected([]);
     clearDeleted();
   });
@@ -194,10 +189,6 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
       <Sheet open={open} title={t('tickets.dialog.title')} onClose={onClose}>
         <Stack spacing={1.5}>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-          <Typography variant="caption" color="text.secondary">
-            {t('tickets.untrustedHint')}
-          </Typography>
-
           <ForOneself>
             <Stack sx={{ gap: 1 }}>
               <Field
@@ -236,36 +227,9 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
             </Stack>
           </ForOneself>
 
-          {items.length > 0 && <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size="small"
-                  checked={allSelected}
-                  indeterminate={isSelectingAll || (visibleSelected.length > 0 && !allSelected)}
-                  onChange={(event) => { if (event.target.checked) void selectAll(); else setSelected([]); }}
-                />
-              }
-              label={t('tickets.bulk.selectAll')}
-            />
-            {visibleSelected.length > 0 && (
-              <>
-                <Typography variant="body2" color="text.secondary">
-                  {t('tickets.bulk.selected', { count: visibleSelected.length })}
-                </Typography>
-                <Button size="small" onClick={() => setSelected([])}>{t('tickets.bulk.clear')}</Button>
-              </>
-            )}
-            <Button
-              color="error"
-              size="small"
-              startIcon={<ActionIcon.Delete />}
-              disabled={!visibleSelected.length}
-              onClick={() => void removeTickets(visibleSelected)}
-            >
-              {t('tickets.bulk.deleteSelected')}
-            </Button>
-          </Stack>}
+          {items.length > 0 && !isChoosing && (
+            <QuietButton onClick={() => setChoosing(true)}>{t('ui.list.chooseSeveral')}</QuietButton>
+          )}
 
           {items.length === 0 ? (
             <Typography variant="body2" color="text.secondary">{t(isFiltered ? 'tickets.dialog.empty' : 'tickets.dialog.none')}</Typography>
@@ -274,7 +238,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
               <TicketCard
                 key={ticket.id}
                 ticket={ticket}
-                selectable
+                selectable={isChoosing}
                 selected={selected.includes(ticket.id)}
                 onToggleSelect={(id) =>
                   setSelected((ids) => (ids.includes(id) ? ids.filter((current) => current !== id) : [...ids, id]))
@@ -287,6 +251,15 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
           )}
           {rest > 0 && (
             <QuietButton ref={moreRef} disabled={isReading} onClick={more}>{t('ui.showMore', { count: rest })}</QuietButton>
+          )}
+          {isChoosing && items.length > 0 && (
+            <ChosenBar
+              count={visibleSelected.length}
+              onAll={allSelected ? undefined : () => void selectAll()}
+              onDone={() => { setChoosing(false); setSelected([]); }}
+            >
+              <QuietButton changes onClick={() => void removeTickets(visibleSelected)}>{t('ui.list.delete')}</QuietButton>
+            </ChosenBar>
           )}
         </Stack>
       <TrashUndoToast

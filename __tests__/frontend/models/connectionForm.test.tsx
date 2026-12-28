@@ -36,7 +36,7 @@ function open(saved: Partial<Model> = {}, isNew = false) {
 }
 const key = () => screen.getByLabelText('Key');
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const saved = async (onSave: jest.Mock, button = 'Save the connection') => {
+const saved = async (onSave: jest.Mock, button = 'Save') => {
   fireEvent.click(screen.getByRole('button', { name: button }));
   await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
@@ -88,19 +88,19 @@ it('asks another service for its models without the shared key until the person 
 
 it('needs no key for a program on this computer, and says what is missing elsewhere', async () => {
   const onSave = open({ ApiKey: '' }, true);
-  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
   expect(await screen.findByText('Enter the key.')).toBeInTheDocument();
   expect(onSave).not.toHaveBeenCalled();
   chooseService('Ollama');
-  expect(await saved(onSave, 'Connect')).toMatchObject({ provider: 'ollama', baseUrl: 'http://localhost:11434/v1', ApiKey: 'ollama' });
+  expect(await saved(onSave, 'Add')).toMatchObject({ provider: 'ollama', baseUrl: 'http://localhost:11434/v1', ApiKey: 'ollama' });
 });
 
 it('offers nothing to save before anything was changed, also without a key', async () => {
   open({ ApiKey: '', provider: 'ollama', baseUrl: 'http://localhost:11434/v1' });
   await waitFor(() => expect(fetched).toHaveBeenCalled());
-  expect(screen.queryByRole('button', { name: 'Save the connection' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   type('Model at this service', 'mine');
-  expect(screen.getByRole('button', { name: 'Save the connection' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
 });
 
 it('offers the sign-in with Google only while there is no key', async () => {

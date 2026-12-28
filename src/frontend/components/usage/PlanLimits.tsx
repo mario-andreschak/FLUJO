@@ -25,7 +25,7 @@ export interface PlanLimitsProps {
 
 /** Every limit of one plan, or why FLUJO knows none. */
 export default function PlanLimits({ plan, models, words }: PlanLimitsProps) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const { loading, refresh } = useAllowance();
   const { reason, observedAt } = plan;
   const known = reason && reason in HELP ? HELP[reason as keyof typeof HELP] : undefined;
@@ -61,7 +61,7 @@ export default function PlanLimits({ plan, models, words }: PlanLimitsProps) {
           <QuietButton size="small" endIcon={<OpenInNewRounded />} href="https://claude.ai/settings/usage" target="_blank" rel="noopener noreferrer">{t('models.allowance.providerUsage')}</QuietButton>
         )}
         {observedAt && (
-          <Typography variant="body2" color="textSecondary" title={formatDate(observedAt, { dateStyle: 'medium', timeStyle: 'short' })}>
+          <Typography variant="body2" color="textSecondary" title={formatDayAndTime(observedAt)}>
             {t('models.allowance.lastChecked', { time: words.relativeTime(observedAt) })}
           </Typography>
         )}

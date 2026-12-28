@@ -66,7 +66,7 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
   /** Stands beside the main button. */
   children: React.ReactNode;
 }) {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatDay } = useI18n();
   const size = useSize();
   const [since] = useState(() => Date.now() - LATELY_MS);
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -100,7 +100,7 @@ export function ChooseChats({ chats: { chats, unreadable, isReading }, onOpenCha
     );
   };
   const isOfSeveral = useMemo(() => new Set(chats.map(({ app }) => app)).size > 1, [chats]);
-  const date = (at: number) => formatDate(at, { dateStyle: 'medium' });
+  const date = (at: number) => formatDay(at);
 
   const row = (chat: OtherChat) => {
     const text = (

@@ -2,8 +2,7 @@
 
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Box, Typography } from '@mui/material';
-import { EmptyState, HeadSearch, PageHead, QuietButton, Section, Sought, SoughtText } from '@/frontend/components/ui';
-import { SETTINGS_PAGE } from '@/frontend/components/ui/pageMargins';
+import { EmptyState, HeadSearch, PageLayout, QuietButton, Section, Sought, SoughtText } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { KnownAnswers, useReading } from '@/frontend/hooks/useReading';
@@ -96,9 +95,9 @@ function Groups() {
   const choice = { chosen: isSearching ? undefined : group, onChoose: choose };
 
   return (
-    <Box sx={{ containerType: 'inline-size', ...SETTINGS_PAGE }}>
-      <PageHead title={t('settings.title')} action={<HeadSearch label={t('settings.search')} typed={typed} onTyped={setTyped} says={status} />} />
-      <Box sx={{ display: 'grid', gap: 2.5, mt: 2.5, minWidth: 0, [BESIDE]: { gridTemplateColumns: '208px minmax(0, 1fr)', gap: 0 } }}>
+    <PageLayout title={t('settings.title')} width={1040} action={<HeadSearch label={t('settings.search')} typed={typed} onTyped={setTyped} says={status} />}>
+      <Box sx={{ containerType: 'inline-size' }}>
+        <Box sx={{ display: 'grid', gap: 2.5, minWidth: 0, [BESIDE]: { gridTemplateColumns: '208px minmax(0, 1fr)', gap: 0 } }}>
         <Box sx={{ display: 'none', [BESIDE]: { display: 'block', pr: 1.5, borderRight: 1, borderColor: 'divider' } }}>
           <Box sx={{ position: 'sticky', top: 'calc(var(--page-top) + 16px)' }}><GroupList {...choice} /></Box>
         </Box>
@@ -129,7 +128,8 @@ function Groups() {
             />
           )}
         </Box>
+        </Box>
       </Box>
-    </Box>
+    </PageLayout>
   );
 }

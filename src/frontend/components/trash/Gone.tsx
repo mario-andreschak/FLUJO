@@ -76,7 +76,7 @@ export function GoneHere({ kind, or, id, isWholePage, back, onBack }: {
   back?: { label: string; href?: string; onClick?: () => void };
   onBack: () => unknown;
 }) {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatDay } = useI18n();
   const wordsOf = useGoneWords();
   const first = useGone(kind, id).gone;
   const second = useGone(or ?? kind, or && id).gone;
@@ -88,7 +88,7 @@ export function GoneHere({ kind, or, id, isWholePage, back, onBack }: {
       wholePage={isWholePage}
       title={wordsOf(gone)}
       description={[
-        ...(gone.name || trashId ? [trashId && keptUntil ? t('gone.keptUntil', { date: formatDate(keptUntil, { month: 'long', day: 'numeric' }) }) : t('gone.forGood')] : []),
+        ...(gone.name || trashId ? [trashId && keptUntil ? t('gone.keptUntil', { date: formatDay(keptUntil) }) : t('gone.forGood')] : []),
         ...(restingAutomations ? [tp('trash.restingAutomations', restingAutomations, { count: restingAutomations })] : []),
       ].join(' ')}
       action={(

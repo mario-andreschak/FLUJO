@@ -404,6 +404,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/personas/[personaId]/composition/behaviors': 'workspace',
   '/v1/personas/[personaId]/composition/copy': 'workspace',
   '/v1/personas/[personaId]/core/reconcile': 'workspace',
+  '/v1/personas/[personaId]/duplicate': 'workspace',
   '/v1/personas/[personaId]/deletion-preview': 'workspace',
   '/v1/personas/[personaId]/execution-preview': 'workspace',
   '/v1/personas/[personaId]/export': 'workspace',

@@ -177,7 +177,7 @@ it('says that the workspace was deleted, brings it back, and saves what waited',
   deleted = answer(200, { name: 'Sales', trashId: 'workspace~sales', keptUntil: new Date(2027, 0, 25).getTime() });
   const saving = save();
   expect(await screen.findByRole('heading', { name: 'The workspace “sales” was deleted.' })).toBeInTheDocument();
-  expect(screen.getByText(/until January 25/)).toBeInTheDocument();
+  expect(screen.getByText(/until Jan 25/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Open “anna”' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Copy my text' })).toBeInTheDocument();
 

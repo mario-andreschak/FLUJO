@@ -20,7 +20,7 @@ export const workedCallsShare = ({ toolCalls, toolFailures }: StatisticsNumbers)
 
 /** Numbers and days in the words and the format of the person's language. */
 export function useUsageWords() {
-  const { t, formatDate, formatNumber } = useI18n();
+  const { t, formatDate, formatDay, formatNumber } = useI18n();
   const nothing = '–';
   const dollars = (usd: number) => formatNumber(usd, { style: 'currency', currency: 'USD', currencyDisplay: 'code' });
   const inUnit = (value: number, units: ReadonlyArray<readonly [string, number]>, smallest: string) => {
@@ -28,14 +28,16 @@ export function useUsageWords() {
     const amount = value / size;
     return formatNumber(amount, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: amount < 10 && size > 1 ? 1 : 0 });
   };
-  const day = (date: string, options: Intl.DateTimeFormatOptions) => formatDate(`${date}T00:00:00Z`, { ...options, timeZone: 'UTC' });
+  const day = (date: string) => formatDay(`${date}T00:00:00Z`, { timeZone: 'UTC' });
+  // eslint-disable-next-line flujo/date-time-through-helper -- the bar of a whole month has no day
+  const month = (date: string) => formatDate(`${date}T00:00:00Z`, { month: 'short', year: '2-digit', timeZone: 'UTC' });
   const days = (from: string, to: string) => {
-    if (from === to) return day(from, { weekday: 'long', day: 'numeric', month: 'long' });
-    return `${day(from, { dateStyle: 'medium' })} – ${day(to, { dateStyle: 'medium' })}`;
+    return from === to ? day(from) : `${day(from)} – ${day(to)}`;
   };
   const words = {
     nothing,
     day,
+    month,
     days,
     period: ({ name, from, to }: Period) => (name === 'days' ? days(from, to) : t(`usage.period.${name}`)),
     count: (value: number) => formatNumber(value),

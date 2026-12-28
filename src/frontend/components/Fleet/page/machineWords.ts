@@ -29,15 +29,14 @@ export function systemName(platform: string | undefined): string | undefined {
 const isToday = (at: Date) => at.toDateString() === new Date(serverNow()).toDateString();
 
 /** "18:02", with the day when it was not today. */
-export function clock(iso: string, { formatDate }: Pick<Words, 'formatDate'>): string {
-  const at = new Date(iso);
-  return formatDate(at, isToday(at) ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' });
+export function clock(iso: string, { formatNearTime }: Pick<Words, 'formatNearTime'>): string {
+  return formatNearTime(iso, { now: serverNow() });
 }
 
 /** "18:02" of today, else only the day. */
-export function clockOrDay(iso: string, { formatDate }: Pick<Words, 'formatDate'>): string {
+export function clockOrDay(iso: string, { formatDay, formatNearTime }: Pick<Words, 'formatDay' | 'formatNearTime'>): string {
   const at = new Date(iso);
-  return formatDate(at, isToday(at) ? { timeStyle: 'short' } : { dateStyle: 'medium' });
+  return isToday(at) ? formatNearTime(at, { now: serverNow() }) : formatDay(at);
 }
 
 export const machineName = (machine: FleetMachineView, { t }: Pick<Words, 't'>): string =>

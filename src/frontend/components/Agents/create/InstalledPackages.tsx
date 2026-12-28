@@ -20,7 +20,7 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
   onRemoved: (name: string, deleted: DeletedSummary, onRestored: () => void) => void;
   onRecentlyDeleted: (onRestored: () => void) => void;
 }) {
-  const { t, tp, formatDate, formatList } = useI18n();
+  const { t, tp, formatDay, formatList } = useI18n();
   const installed = useReading('installed', readInstalled);
   const updates = useReading('updates', readUpdates);
   const apps = useApps();
@@ -35,7 +35,7 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
   const contentOf = ({ entityCounts, version, installedAt }: InstalledPackage) => [
     ...(['flows', 'models', 'servers', 'plannedExecutions'] as const).filter(key => entityCounts[key]).map(key => tp(`agents.package.${key}`, entityCounts[key])),
     t('agents.package.version', { version }),
-    formatDate(installedAt, { dateStyle: 'medium' }),
+    formatDay(installedAt),
   ].join(' · ');
 
   return (
