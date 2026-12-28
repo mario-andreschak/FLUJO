@@ -62,4 +62,6 @@ When the other computer allows **Open it in a browser**, choose it from the mach
 
 Read the power description before long work. A sleeping machine can stop in the middle of a job; an always-on machine can keep costing money.
 
+Take Fly.io or RunPod for a machine that has to stay on while your own computer is off. Modal ends every machine after 24 hours, and only the computer that rented it starts it again.
+
 For implementation and protocol details, see the [engineering contract](../engineering/fleet-design.md).
