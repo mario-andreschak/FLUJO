@@ -17,6 +17,7 @@ import { startPulseCollector } from './pulse-collector.mjs';
 import { judgeTask, newErrors, plainResult } from './result.mjs';
 import { FIRST_RUN_LIMIT_SECONDS, FIRST_RUN_TASKS, NAMES, TASKS } from './tasks.mjs';
 import { pickTesters } from './testers.mjs';
+import { UNCOUNTED_INSTANCE } from '../uncounted-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SANDBOX_PREFIX = 'flujo-pilot-';
@@ -91,7 +92,7 @@ export async function startFlujo({ mode, startupSeconds, log, pulseUrl }) {
   const out = openSync(logFile, 'a');
   const child = spawn(process.execPath, ['scripts/launch-next.mjs', mode, ...(mode === 'dev' ? ['--webpack'] : []), '-p', String(port), '-H', '127.0.0.1'], {
     cwd: ROOT,
-    env: { ...process.env, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port), FLUJO_TELEMETRY_URL: pulseUrl, NEXT_TELEMETRY_DISABLED: '1', NODE_OPTIONS: nodeOptions },
+    env: { ...process.env, ...UNCOUNTED_INSTANCE, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port), FLUJO_TELEMETRY_URL: pulseUrl, NODE_OPTIONS: nodeOptions },
     detached: true,
     stdio: ['ignore', out, out],
     windowsHide: true,
