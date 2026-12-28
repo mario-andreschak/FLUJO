@@ -192,6 +192,13 @@ export function nativeRunResourceResult(outcome: RunResourceToolOutcome): unknow
       .map(part => ({ type: 'image', mimeType: part.mimeType ?? 'image/png', data: part.data! }))] };
 }
 
+/** Reads a stored result for an AI that runs its tools itself. */
+export function readResourceExecutor(contextWindow: number | undefined, ctx: Omit<RunResourceToolContext, 'maxImageTokens'>) {
+  const maxImageTokens = contextWindow ? Math.min(8192, Math.floor(contextWindow / 8)) : 8192;
+  return async (args: Record<string, unknown>): Promise<unknown> =>
+    nativeRunResourceResult(await executeRunResourceTool(READ_RESOURCE_TOOL_NAME, args, { ...ctx, maxImageTokens }));
+}
+
 /**
  * Execute one run-resource tool call. Never throws — always resolves to an
  * outcome the caller turns into a tool-result message (mirroring how a real

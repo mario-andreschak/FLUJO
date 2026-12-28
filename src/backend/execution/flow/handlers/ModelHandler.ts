@@ -60,7 +60,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { withTurnServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
-import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
+import { readResourceExecutor, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import type { LocalToolCall, ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
@@ -771,15 +771,11 @@ export class ModelHandler {
         const recoveryExecutors = opts && !opts.nativeBrokerAuthority && !opts.executionExtensionContext
           && attemptTools?.some(tool => tool.function.name === READ_RESOURCE_TOOL_NAME)
           && !opts.localToolExecutors?.[READ_RESOURCE_TOOL_NAME]
-          ? { ...opts.localToolExecutors, [READ_RESOURCE_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
-              const outcome = await executeRunResourceTool(READ_RESOURCE_TOOL_NAME, args, {
-                conversationId: opts.conversationId,
-                maxImageTokens: model.contextWindow ? Math.min(8192, Math.floor(model.contextWindow / 8)) : 8192,
-                node: opts.nodeId ? { nodeId: opts.nodeId, nodeType: 'process' } : undefined,
-                ...opts.durableContext,
-              });
-              return nativeRunResourceResult(outcome);
-            } }
+          ? { ...opts.localToolExecutors, [READ_RESOURCE_TOOL_NAME]: readResourceExecutor(model.contextWindow, {
+              conversationId: opts.conversationId,
+              node: opts.nodeId ? { nodeId: opts.nodeId, nodeType: 'process' } : undefined,
+              ...opts.durableContext,
+            }) }
           : opts?.localToolExecutors;
         const localToolExecutors = recoveryExecutors
           ? Object.fromEntries(
