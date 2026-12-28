@@ -3,6 +3,7 @@ import path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { createLogger } from '@/utils/logger';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { keptSetting } from '@/utils/keptSetting';
 import { loadItem, saveItem, writeFileAtomic, runInWriteChain } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { normalizeRunResourceSettings, toolResultLimitUpdate, type ToolResultLimitPatch } from '@/shared/toolResultLimit';
@@ -133,16 +134,7 @@ export function parseRunResourceUri(uri: string): { conversationId: string; id: 
 
 // --- Settings ---------------------------------------------------------------
 
-const settingsCache = new Map<string, { value: RunResourceSettings; at: number }>();
-const SETTINGS_TTL_MS = 30_000;
-
-export async function getRunResourceSettings(): Promise<RunResourceSettings> {
-  const settingsKey = workspaceCacheKey('run-resource-settings');
-  const cachedSettings = settingsCache.get(settingsKey);
-  if (cachedSettings && Date.now() - cachedSettings.at < SETTINGS_TTL_MS) {
-    return cachedSettings.value;
-  }
-  let value: RunResourceSettings;
+const settings = keptSetting('run-resource-settings', 30_000, async (): Promise<RunResourceSettings> => {
   try {
     const stored = await loadItem<Partial<RunResourceSettings>>(
       StorageKey.RUN_RESOURCE_SETTINGS,
@@ -150,14 +142,14 @@ export async function getRunResourceSettings(): Promise<RunResourceSettings> {
     );
     // Merge so a hand-edited partial settings file keeps sane defaults, and a
     // broken value falls back instead of breaking every tool call.
-    value = normalizeRunResourceSettings(stored);
+    return normalizeRunResourceSettings(stored);
   } catch (error) {
     log.warn('Failed to load run-resource settings; using defaults', error);
-    value = DEFAULT_RUN_RESOURCE_SETTINGS;
+    return DEFAULT_RUN_RESOURCE_SETTINGS;
   }
-  settingsCache.set(settingsKey, { value, at: Date.now() });
-  return value;
-}
+});
+
+export const getRunResourceSettings = (): Promise<RunResourceSettings> => settings.get();
 
 /**
  * Save the tool result size limit from the Settings page (issue #1226). The
@@ -170,14 +162,15 @@ export async function updateToolResultLimitSettings(patch: ToolResultLimitPatch)
     const current = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
     const next = toolResultLimitUpdate(current, patch);
     await saveItem(StorageKey.RUN_RESOURCE_SETTINGS, next);
-    settingsCache.delete(workspaceCacheKey('run-resource-settings'));
-    return normalizeRunResourceSettings(next);
+    const saved = normalizeRunResourceSettings(next);
+    settings.saved(saved);
+    return saved;
   });
 }
 
 /** Test seam: drop the settings cache. */
 export function _clearRunResourceSettingsCache(): void {
-  settingsCache.clear();
+  settings.forget();
 }
 
 // --- Index cache -------------------------------------------------------------
