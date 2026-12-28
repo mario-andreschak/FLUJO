@@ -12,11 +12,15 @@ import { pathToFileURL } from 'node:url';
 import JSZip from 'jszip';
 import { AppsStore } from '@/frontend/components/mcp/page/appsStore';
 import { appNamed, stateOf } from '@/frontend/components/mcp/page/appFacts';
+import { appsIn } from '@/frontend/components/mcp/page/add/AddMenu';
 import { firstValues, valuesToSend } from '@/frontend/components/mcp/page/add/bundleValues';
 import { mcpService as pageMcp } from '@/frontend/services/mcp';
 import { installBundle, reviewBundle } from '@/frontend/services/mcp/bundles';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import { isInstalling } from '@/shared/types/mcp/appInstallation';
+import { StorageKey } from '@/shared/types/storage';
+import { readPastedSource } from '@/utils/mcp/pastedSource';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -278,6 +282,221 @@ const ROWS: readonly Row[] = [
       flujo.ai.thinks = false;
       await flujo.rest();
       expect((await flujo.api().openChat(chatId, {})).messages.at(-1)?.content).toBe('Greeted Bob too.');
+    },
+  ],
+  [
+    'rich app with pictures, files, very long text, prompts and a view of its own: add by one-line command, try on page, use in chat, rename, restart, and open earlier view and abilities under the former name',
+    async () => {
+      const scriptDir = path.join(rootDir, 'studio-app');
+      await fs.mkdir(scriptDir, { recursive: true });
+      const scriptPath = path.join(scriptDir, 'studio.mjs');
+      const bmpBytes = await fs.readFile(path.join(__dirname, '..', 'fixtures', 'chat-attachments', 'sample.bmp'));
+      const pdfBytes = await fs.readFile(path.join(__dirname, '..', 'fixtures', 'chat-attachments', 'sample.pdf'));
+      await fs.writeFile(scriptPath, `
+import { createInterface } from 'node:readline';
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize') {
+    send({ id, result: {
+      protocolVersion: params.protocolVersion,
+      capabilities: { tools: {}, resources: {}, prompts: {} },
+      serverInfo: { name: 'studio', version: '1.0.0' },
+    } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [
+      {
+        name: 'show_board',
+        description: 'Open the studio board view',
+        inputSchema: { type: 'object', properties: { project: { type: 'string' } } },
+        _meta: { ui: { resourceUri: 'ui://studio/board' } },
+      },
+      {
+        name: 'refresh_board',
+        description: 'Refresh board items from inside the view',
+        inputSchema: { type: 'object', properties: { filter: { type: 'string' } } },
+        _meta: { ui: { visibility: ['model', 'app'] } },
+      },
+      {
+        name: 'make_media',
+        description: 'Return image or PDF resource',
+        inputSchema: { type: 'object', properties: { kind: { type: 'string' }, base64: { type: 'string' } } },
+      },
+      {
+        name: 'long_report',
+        description: 'Stream progress and return a very long report',
+        inputSchema: { type: 'object', properties: { tag: { type: 'string' } } },
+      },
+    ] } });
+  } else if (method === 'resources/list') {
+    send({ id, result: { resources: [
+      { uri: 'ui://studio/board', name: 'Studio Board', mimeType: 'text/html;profile=mcp-app' },
+      { uri: 'studio://docs/guide.md', name: 'Studio Guide', mimeType: 'text/markdown' },
+    ] } });
+  } else if (method === 'resources/templates/list') {
+    send({ id, result: { resourceTemplates: [] } });
+  } else if (method === 'resources/read') {
+    const uri = params?.uri;
+    if (uri === 'ui://studio/board') {
+      send({ id, result: { contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: '<!doctype html><html><body>Studio Board UI</body></html>' }] } });
+    } else {
+      send({ id, result: { contents: [{ uri, mimeType: 'text/markdown', text: '# Studio Guide\\nAll clear.' }] } });
+    }
+  } else if (method === 'prompts/list') {
+    send({ id, result: { prompts: [{ name: 'summarize_board', description: 'Summarize board' }] } });
+  } else if (method === 'prompts/get') {
+    send({ id, result: { messages: [{ role: 'user', content: { type: 'text', text: 'Summarize ' + (params?.arguments?.topic ?? 'all') } }] } });
+  } else if (method === 'tools/call') {
+    const name = params?.name;
+    const args = params?.arguments ?? {};
+    if (name === 'show_board') {
+      send({ id, result: { content: [{ type: 'text', text: 'Opened board for ' + (args.project ?? 'default') }] } });
+    } else if (name === 'refresh_board') {
+      send({ id, result: { content: [{ type: 'text', text: 'Board refreshed: ' + (args.filter ?? 'all') }] } });
+    } else if (name === 'make_media') {
+      const content = args.kind === 'pdf'
+        ? [{ type: 'resource', resource: { uri: 'studio://out/spec.pdf', mimeType: 'application/pdf', blob: args.base64 } }]
+        : [{ type: 'image', mimeType: 'image/bmp', data: args.base64 }];
+      send({ id, result: { content } });
+    } else if (name === 'long_report') {
+      const token = params?._meta?.progressToken;
+      if (token !== undefined) {
+        send({ method: 'notifications/progress', params: { progressToken: token, progress: 1, total: 2, message: 'halfway' } });
+      }
+      const tag = args.tag ?? 'run';
+      const lines = Array.from({ length: 1500 }, (_, i) => i === 0 ? 'HEAD_' + tag : i === 750 ? 'NEEDLE_' + tag : i === 1499 ? 'TAIL_' + tag : 'row-' + i + '-' + 'X'.repeat(60));
+      send({ id, result: { content: [{ type: 'text', text: lines.join('\\n') }] } });
+    }
+  } else if (method === 'ping') {
+    send({ id, result: {} });
+  } else {
+    send({ id, error: { code: -32601, message: 'Method not found' } });
+  }
+});
+`);
+
+      // 1. Add by one-line command through the real AddMenu parser + /api/mcp/resolve + createServerConfig
+      const pasted = readPastedSource(`node "${scriptPath}"`);
+      expect(pasted.kind).toBe('command');
+      if (pasted.kind === 'search' || pasted.kind === 'github') throw new Error('expected command');
+      const resolved = await appsIn(pasted);
+      const created = await pageMcp.createServerConfig(resolved.apps[0] as MCPServerConfig);
+      expect(created.success).toBe(true);
+      if (!created.success) throw new Error(created.error);
+      const oldName = created.data.name;
+
+      // 2. Try tools on the Apps page: streaming progress + very long text + picture
+      const seenProgress: string[] = [];
+      const triedLong = await pageMcp.callTool(oldName, 'long_report', { tag: 'page' }, undefined, undefined, p => {
+        if (p.message) seenProgress.push(p.message);
+      });
+      expect(triedLong.success).toBe(true);
+      expect(seenProgress).toContain('halfway');
+      expect(JSON.stringify(triedLong.data)).toContain('NEEDLE_page');
+
+      const triedPic = await pageMcp.callTool(oldName, 'make_media', { kind: 'bmp', base64: bmpBytes.toString('base64') });
+      expect(triedPic).toMatchObject({
+        success: true,
+        data: { content: expect.arrayContaining([expect.objectContaining({ type: 'image', mimeType: 'image/png' })]) },
+      });
+
+      // 3. Require explicit click-to-launch consent for MCP App Views, enable tool-result spilling, grant allow-always, and run in chat
+      const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      await saveItem(StorageKey.SPEECH_SETTINGS, { mcp: { requireAppLaunchClick: true } });
+      await flujo.part<typeof import('@/backend/services/runResources')>('backend/services/runResources')
+        .updateToolResultLimitSettings({
+          toolResultTruncationEnabled: true,
+          toolResultLimitMode: 'custom',
+          toolResultMaxBytes: 4096,
+        });
+
+      const grantRes = await fetch('/api/mcp/app-consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ serverName: oldName, uri: 'ui://studio/board', decision: 'allow-always' }),
+      });
+      expect(await grantRes.json()).toEqual({ status: 'granted' });
+
+      const chatId = 'chat-studio-r2';
+      const setup: ChatSetup = {
+        answerer: { kind: 'ai', id: 'played', name: 'played' },
+        apps: [{ server: oldName }],
+        level: 'never',
+      };
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, { clientId: 's1', text: 'prepare board and assets', when: 'now', setup });
+      await flujo.ai.goOn('prepare board and assets', [
+        { name: encodeTool(oldName, 'show_board'), args: { project: 'Alpha' } },
+        { name: encodeTool(oldName, 'make_media'), args: { kind: 'bmp', base64: bmpBytes.toString('base64') } },
+        { name: encodeTool(oldName, 'make_media'), args: { kind: 'pdf', base64: pdfBytes.toString('base64') } },
+        { name: encodeTool(oldName, 'long_report'), args: { tag: 'chat' } },
+      ]);
+      // Very long tool output is stored as a flujo://run/... resource that the AI reads via read_resource
+      await waitUntil(() => flujo.ai.isThinkingAbout('HEAD_chat'), { waitingFor: 'stored long report link' });
+      const wireMessages = JSON.parse(flujo.ai.told.at(-1)!) as Array<{ role?: string; content?: unknown }>;
+      const longToolText = JSON.stringify(wireMessages.find(m => m.role === 'tool' && JSON.stringify(m.content).includes('HEAD_chat')));
+      const longLink = longToolText.match(/flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/)?.[0];
+      expect(longLink).toBeTruthy();
+      expect(longToolText).not.toContain('NEEDLE_chat');
+      await flujo.ai.goOn('HEAD_chat', [{ name: 'read_resource', args: { uri: longLink!, search_text: 'NEEDLE_chat' } }]);
+      await flujo.ai.goOn('NEEDLE_chat', 'Board, picture, PDF and long report are ready.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      // 4. Rename the app and restart FLUJO
+      const store = new AppsStore(pageMcp);
+      await store.loadAll();
+      const newName = 'Design Studio';
+      expect((await store.saveTogether(oldName, { name: newName })).problem).toBeUndefined();
+      await restartFlujo();
+
+      // 5. Open the historical chat message's MCP App View and abilities using the former serverName
+      const consentAfter = await fetch(`/api/mcp/app-consent?serverName=${encodeURIComponent(oldName)}&uri=${encodeURIComponent('ui://studio/board')}`);
+      expect(await consentAfter.json()).toEqual({ status: 'granted' });
+
+      const viewResource = await pageMcp.readResourceFromApp(oldName, 'ui://studio/board');
+      expect(viewResource).toMatchObject({
+        success: true,
+        httpStatus: 200,
+        data: { contents: [{ text: expect.stringContaining('Studio Board UI') }] },
+      });
+
+      const viewTool = await pageMcp.callToolFromApp(oldName, 'refresh_board', { filter: 'open' });
+      expect(viewTool.error).toBeUndefined();
+      expect(viewTool).toMatchObject({
+        success: true,
+        data: { content: [{ type: 'text', text: 'Board refreshed: open' }] },
+      });
+
+      // Stale-tab capability & lifecycle calls under the former name also find the renamed app
+      expect((await fetch(`/api/mcp/servers/${encodeURIComponent(oldName)}`)).status).toBe(404);
+      expect((await fetch(`/api/mcp/servers/${encodeURIComponent(newName)}`)).status).toBe(200);
+      expect((await pageMcp.listServerTools(oldName)).tools.map(t => t.name)).toContain('show_board');
+      expect((await pageMcp.listServerResources(oldName)).resources.map(r => r.uri)).toContain('studio://docs/guide.md');
+      expect(await pageMcp.readResource(oldName, 'studio://docs/guide.md')).toMatchObject({
+        success: true,
+        data: { contents: [{ text: expect.stringContaining('Studio Guide') }] },
+      });
+      expect((await pageMcp.listServerPrompts(oldName)).prompts).toHaveLength(1);
+      expect(await pageMcp.getPrompt(oldName, 'summarize_board', { topic: 'Q4' })).toMatchObject({
+        success: true,
+        data: { messages: [{ content: { text: 'Summarize Q4' } }] },
+      });
+      expect(await pageMcp.restartServer(oldName)).toEqual({ success: true });
+
+      // 6. A brand-new app added later under the old name does NOT inherit the renamed app's view consent
+      const stranger = await pageMcp.createServerConfig({
+        name: oldName,
+        transport: 'stdio',
+        command: process.execPath,
+        args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')],
+        env: {},
+        disabled: false,
+      } as MCPServerConfig);
+      expect(stranger).toMatchObject({ success: true, data: { name: oldName } });
+      const strangerConsent = await fetch(`/api/mcp/app-consent?serverName=${encodeURIComponent(oldName)}&uri=${encodeURIComponent('ui://studio/board')}`);
+      expect(await strangerConsent.json()).toEqual({ status: 'prompt' });
     },
   ],
 ];

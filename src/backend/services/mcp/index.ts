@@ -1308,13 +1308,17 @@ export class MCPService {
     }, reason);
  }
 
+  private currentName(serverName: string, executionExtensionContext?: ExecutionExtensionContext): Promise<string> | string {
+    return executionExtensionContext || isProtectedExecutionServer(serverName) ? serverName : currentServerName(serverName);
+  }
+
   async listServerEvents(serverName: string): Promise<{
     supported: boolean;
     channel: boolean;
     events: McpEventDescriptor[];
     error?: string;
   }> {
-    return serviceEvents.listServerEvents(this, serverName);
+    return serviceEvents.listServerEvents(this, await this.currentName(serverName));
   }
 
   async unsubscribeServerEvent(serverName: string, request: McpEventUnsubscribeRequest): Promise<void> {
@@ -1373,6 +1377,7 @@ export class MCPService {
    * transport rather than short-circuiting on the stale one still sitting in the map.
    */
   async forceReconnect(serverName: string, expectedClient?: Client): Promise<MCPServiceResponse> {
+    serverName = await this.currentName(serverName);
     await assertBundledFlujoWorkloadEffectCurrent();
     assertMcpRuntimeAuthorityRetired(serverName);
     if (expectedClient) {
@@ -1428,6 +1433,7 @@ export class MCPService {
   ): Promise<{ tools: ToolResponse[]; nextCursor?: string; error?: string }> {
     const executionExtensionContext = typeof cursorOrExecutionContext === 'string' ? undefined : cursorOrExecutionContext;
     const pageCursor = typeof cursorOrExecutionContext === 'string' ? cursorOrExecutionContext : cursor;
+    serverName = await this.currentName(serverName, executionExtensionContext);
     log.debug(
       `listServerTools: Entering method for server ${serverName}, audience ${audience}`,
     );
@@ -1533,6 +1539,7 @@ export class MCPService {
     authorizationId: string,
     options: { signal?: AbortSignal } = {},
   ) {
+    serverName = await this.currentName(serverName);
     let client = this.getClient(serverName);
     if (!client) {
       const reconnect = await this.forceReconnect(serverName);
@@ -1581,7 +1588,7 @@ export class MCPService {
     trustedContext?: TrustedMcpToolInvocationContext,
     executionExtensionContext?: ExecutionExtensionContext,
   ): Promise<MCPServiceResponse> {
-    if (!executionExtensionContext) serverName = await currentServerName(serverName);
+    serverName = await this.currentName(serverName, executionExtensionContext);
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
     const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName), source, trustedContext?.conversationId, signal);
     if (answered) return answered;
@@ -1798,6 +1805,7 @@ export class MCPService {
     ownerScope?: string,
     onProgress?: (progress: ToolCallProgress) => void,
   ): Promise<MCPServiceResponse> {
+    serverName = await this.currentName(serverName);
     const appAccess = await this.checkMcpAppAccess(serverName);
     if (appAccess) return appAccess;
 
@@ -1850,6 +1858,7 @@ export class MCPService {
    * Apps off. An unset switch means on (mcpClientFeatures.ts).
    */
   async isMcpAppAccessEnabled(serverName: string): Promise<boolean> {
+    serverName = await this.currentName(serverName);
     const config = await this.getServerConfig(serverName);
     if (config?.disabled === true) return false;
     return !!config && mcpAppsEnabled(config);
@@ -1874,6 +1883,7 @@ export class MCPService {
     serverName: string,
     uri: string,
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+    serverName = await this.currentName(serverName);
     const appAccess = await this.checkMcpAppAccess(serverName);
     if (appAccess)
       return appAccess as MCPServiceResponse<MCPReadResourceResult>;
@@ -1955,6 +1965,7 @@ export class MCPService {
     conversationId?: string,
   ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resources: [], error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(`listServerResources: Entering method for server ${serverName}`);
     const folders = conversationId
       ? await foldersForToolCall(await this.getServerConfig(serverName).catch(() => null), conversationId)
@@ -1971,6 +1982,7 @@ export class MCPService {
     cursor?: string,
   ): Promise<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resourceTemplates: [], error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(
       `listServerResourceTemplates: Entering method for server ${serverName}`,
     );
@@ -1988,6 +2000,7 @@ export class MCPService {
     uri: string,
     source: ToolCallSource = 'host',
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+    serverName = await this.currentName(serverName);
     return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source), `${serverName}::${uri}`);
   }
 
@@ -2019,7 +2032,7 @@ export class MCPService {
     skillsCapability?: McpSkillsExtensionCapability;
     appsCapability?: Record<string, unknown>;
   }> {
-    return serviceSkills.getServerProxyCapabilities(this.skillsHost(), serverName);
+    return serviceSkills.getServerProxyCapabilities(this.skillsHost(), await this.currentName(serverName));
   }
 
   async listServerSkills(
@@ -2027,14 +2040,14 @@ export class MCPService {
     cursor?: string,
     signal?: AbortSignal,
   ): Promise<McpServerSkillsResult> {
-    return serviceSkills.listServerSkills(this.skillsHost(), serverName, cursor, signal);
+    return serviceSkills.listServerSkills(this.skillsHost(), await this.currentName(serverName), cursor, signal);
   }
 
   async getServerSkill(
     serverName: string,
     uri: string,
   ): Promise<MCPServiceResponse<McpGetSkillResult>> {
-    return serviceSkills.getServerSkill(this.skillsHost(), serverName, uri);
+    return serviceSkills.getServerSkill(this.skillsHost(), await this.currentName(serverName), uri);
   }
 
   async readServerSkillDirectory(
@@ -2042,7 +2055,7 @@ export class MCPService {
     uri: string,
     cursor?: string,
   ): Promise<MCPServiceResponse<McpReadSkillDirectoryResult>> {
-    return serviceSkills.readServerSkillDirectory(this.skillsHost(), serverName, uri, cursor);
+    return serviceSkills.readServerSkillDirectory(this.skillsHost(), await this.currentName(serverName), uri, cursor);
   }
 
   async readVerifiedSkillResource(
@@ -2050,7 +2063,7 @@ export class MCPService {
     skillUri: string,
     resourceUri: string,
   ): Promise<MCPServiceResponse<McpVerifiedSkillResource>> {
-    return serviceSkills.readVerifiedSkillResource(this.skillsHost(), serverName, skillUri, resourceUri);
+    return serviceSkills.readVerifiedSkillResource(this.skillsHost(), await this.currentName(serverName), skillUri, resourceUri);
   }
 
   async loadVerifiedSkill(
@@ -2058,7 +2071,7 @@ export class MCPService {
     skillUri: string,
     conversationId: string,
   ): Promise<MCPServiceResponse<McpLoadedSkill>> {
-    return serviceSkills.loadVerifiedSkill(this.skillsHost(), serverName, skillUri, conversationId);
+    return serviceSkills.loadVerifiedSkill(this.skillsHost(), await this.currentName(serverName), skillUri, conversationId);
   }
 
   /**
@@ -2068,6 +2081,7 @@ export class MCPService {
     serverName: string,
   ): Promise<{ prompts: MCPPrompt[]; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { prompts: [], error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(`listServerPrompts: Entering method for server ${serverName}`);
     return this.listWithReconnect(serverName, listPrompts, { prompts: [] });
   }
@@ -2081,6 +2095,7 @@ export class MCPService {
     args?: Record<string, string>,
   ): Promise<MCPServiceResponse<MCPGetPromptResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(
       `getPrompt: Entering method for server ${serverName}, prompt ${promptName}`,
     );

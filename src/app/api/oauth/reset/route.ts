@@ -3,6 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { loadServerConfigs, saveConfig } from '@/backend/services/mcp/config';
+import { appCalled } from '@/backend/services/mcp/appNames';
 import { withServerConfigTurn } from '@/backend/services/mcp/serverConfigTurn';
 import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { mcpService } from '@/backend/services/mcp';
@@ -45,7 +46,7 @@ async function POST_handler(request: NextRequest) {
     }
 
     // Find the server configuration
-    const serverConfig = configsResult.find(config => config.name === serverName) as MCPStreamableConfig;
+    const serverConfig = appCalled(configsResult, serverName) as MCPStreamableConfig;
     if (!serverConfig || serverConfig.transport !== 'streamable') {
       log.error('Server configuration not found or not streamable', { serverName });
       return NextResponse.json(
@@ -53,10 +54,11 @@ async function POST_handler(request: NextRequest) {
         { status: 404 }
       );
     }
+    const targetName = serverConfig.name;
 
     // Check if the server has OAuth tokens to reset
     if (!serverConfig.oauthTokens && !serverConfig.oauthClientInformation) {
-      log.warn(`No OAuth tokens found for server ${serverName}`);
+      log.warn(`No OAuth tokens found for server ${targetName}`);
       return NextResponse.json(
         { error: 'No OAuth tokens found for this server' },
         { status: 400 }
@@ -69,7 +71,7 @@ async function POST_handler(request: NextRequest) {
     const saveResult = await withServerConfigTurn(async (turn) => {
       const configs = await loadServerConfigs();
       if (!Array.isArray(configs)) return configs;
-      const latest = configs.find(config => config.name === serverName);
+      const latest = appCalled(configs, targetName);
       if (!latest || latest.transport !== 'streamable') return { success: false, error: 'Server configuration not found or not streamable', statusCode: 404 };
       const cleared: MCPStreamableConfig = {
         ...latest,
@@ -80,7 +82,7 @@ async function POST_handler(request: NextRequest) {
         oauthStateCreatedAt: undefined,
         oauthStateDiscovery: undefined,
       };
-      return saveConfig(new Map(configs.map(config => [config.name, config.name === serverName ? cleared : config])), turn);
+      return saveConfig(new Map(configs.map(config => [config.name, config.name === latest.name ? cleared : config])), turn);
     });
     if (saveResult.statusCode === 404) {
       return NextResponse.json(refusalOf(saveResult), { status: 404 });
@@ -95,7 +97,7 @@ async function POST_handler(request: NextRequest) {
 
     // Disconnect the server to force re-authentication on next connection
     try {
-      const disconnectResult = await mcpService.disconnectServer(serverName);
+      const disconnectResult = await mcpService.disconnectServer(targetName);
       if (!disconnectResult.success) {
         log.warn(`Failed to disconnect server ${serverName} after token reset:`, disconnectResult.error);
         // Don't fail the entire operation if disconnect fails

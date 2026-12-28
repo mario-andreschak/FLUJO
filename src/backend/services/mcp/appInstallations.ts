@@ -121,7 +121,7 @@ async function jobOf(folder: string): Promise<Installation | undefined> {
 }
 
 async function localApp(name: string): Promise<LocalApp | undefined> {
-  return (await localApps()).find(app => app.name === name);
+  return appCalled(await localApps(), name);
 }
 
 /* The files. */
