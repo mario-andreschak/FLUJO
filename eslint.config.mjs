@@ -174,6 +174,10 @@ export default defineConfig([
           allowTypeImports: true,
           message: 'It opens the board of a team in the thread that answers everybody, and on a slow disk all of FLUJO stands still for as long (#1972). Ask BesideTeam; what it does not offer yet is added to flujo-factory.',
         }, {
+          name: 'react-markdown',
+          allowTypeImports: true,
+          message: 'A text names pictures by their address, and loading one sends that address to its website, with whatever words of the chat an AI was talked into putting there. `Markdown` from @/frontend/components/ui/Markdown loads nothing by itself.',
+        }, {
           name: 'node:sqlite',
           allowTypeImports: true,
           message: 'Each question to a database waits for the disk, and on a slow one all of FLUJO stands still for as long (#1972). Ask it in a thread of its own, as earlierFilesWorker does; for the board of a team ask BesideTeam.',

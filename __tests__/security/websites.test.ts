@@ -26,6 +26,13 @@ const ONLY: Readonly<Record<string, string>> = { '/v1/messages': 'POST', '/v1/me
 const methodsOf = (door: string) => door in ONLY ? [ONLY[door]] : ['GET', 'POST'];
 const BROWSER = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';
 type Headers = Record<string, string>;
+/** What a browser sends for a picture and for a link in a chat, with and without its own words about it. */
+const OPENED_IN_A_TEXT: Headers[] = [
+  { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'image' },
+  { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' },
+  { referer: 'http://localhost:4200/chat', accept: 'image/avif,image/webp,*/*;q=0.8' },
+  { referer: 'http://localhost:4200/chat', accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+];
 
 const ask = (address: string, headers: Headers = {}, method = 'GET') =>
   proxy(new NextRequest(`http://localhost:4200${address}`, { method, headers: { host: 'localhost:4200', ...headers } }));
@@ -201,6 +208,12 @@ it('lets no other website start a chat with an address alone, also when an older
   expect((await ask('/v1/chat/completion%73?model=a&message=b', { 'user-agent': BROWSER, 'sec-fetch-site': 'none' })).status).toBe(403);
   expect(isLetIn(await ask(chat, { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; en-US) PowerShell/7.5.0' }))).toBe(true);
   expect(isLetIn(await ask(chat, { 'user-agent': BROWSER, 'sec-fetch-site': 'same-origin' }))).toBe(true);
+  for (const opened of OPENED_IN_A_TEXT) {
+    const inChat = await ask(chat, { 'user-agent': BROWSER, ...opened });
+    expect(inChat.status).toBe(403);
+    expect(isLetIn(inChat)).toBe(false);
+  }
+  expect(isLetIn(await ask(chat, { 'user-agent': BROWSER, 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'empty' }))).toBe(true);
   expect((await list()).turnedAway.map(({ website }) => website)).toEqual([SITE, 'null']);
   await allow(SITE);
   expect(isLetIn(await ask(chat, { 'user-agent': BROWSER, referer: `${SITE}/` }))).toBe(true);
@@ -209,7 +222,7 @@ it('lets no other website start a chat with an address alone, also when an older
 
 it.each(['/api/browse?path=', '/api/data-folder?look=', '/api/projects?folder='])('looks into a folder that an address names only for its own page and for programs: %s', async (address) => {
   const place = `${address}${encodeURIComponent('\\\\somebody\\share')}`;
-  for (const page of [{}, { referer: `${SITE}/` }, { 'sec-fetch-site': 'none' }] as Headers[]) {
+  for (const page of [{}, { referer: `${SITE}/` }, { 'sec-fetch-site': 'none' }, ...OPENED_IN_A_TEXT] as Headers[]) {
     expect((await ask(place, { 'user-agent': BROWSER, ...page })).status).toBe(403);
   }
   for (const page of [{ referer: 'http://localhost:4200/' }, { 'sec-fetch-site': 'same-origin' }] as Headers[]) {

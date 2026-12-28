@@ -152,6 +152,7 @@ export const sharedMessageRows = {
   'ui.list.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],
   'ui.details': ['Details', 'Detalles', 'Details', 'Détails', 'Dettagli', 'Detalhes', '详细信息'],
   'ui.back': ['Back', 'Atrás', 'Zurück', 'Retour', 'Indietro', 'Voltar', '返回'],
+  'ui.picture.show': ['Show picture: {picture}', 'Mostrar imagen: {picture}', 'Bild anzeigen: {picture}', 'Afficher l’image : {picture}', 'Mostra immagine: {picture}', 'Mostrar imagem: {picture}', '显示图片：{picture}'],
   'ui.picture.enlarge': ['{name}: show in full size', '{name}: ver a tamaño completo', '{name}: groß anzeigen', '{name} : afficher en grand', '{name}: mostra a schermo intero', '{name}: ver em tamanho grande', '{name}：全屏查看'],
   'ui.picture.download': ['Download', 'Descargar', 'Herunterladen', 'Télécharger', 'Scarica', 'Baixar', '下载'],
   'ui.picture.previous': ['Picture before', 'Imagen anterior', 'Voriges Bild', 'Image précédente', 'Immagine precedente', 'Imagem anterior', '上一张'],

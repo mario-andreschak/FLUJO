@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import { isRequestHostAllowed, otherWebsiteOf } from '@/utils/http/localRequest';
-import { NAMELESS_WEBSITE } from '@/shared/types/websites';
+import { isOnlyOpened, isRequestHostAllowed, otherWebsiteOf } from '@/utils/http/localRequest';
 import { areKeysInUse, isWebsiteAllowed, noteTurnedAway } from './index';
 
 /** Lets the page that asks read the answer, and no other page. */
@@ -19,13 +18,14 @@ export function letIn(request: Request, answer = NextResponse.next()): NextRespo
 const turnAway = (error: string): NextResponse =>
   NextResponse.json({ error }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
 
-/** The answer to another website that may not use the AI and agent addresses; null when it may, and for everybody else. */
+/** The answer to a link or a picture, and to another website that may not use the AI and agent addresses; null for everybody else. */
 export async function turnAwayWebsite(request: Request, hasKey: boolean): Promise<NextResponse | null> {
+  if (hasKey) return null;
   const website = otherWebsiteOf(request);
-  if (!website || hasKey) return null;
-  if (website === NAMELESS_WEBSITE && request.headers.get('sec-fetch-site') === 'none') {
-    return turnAway('Only opening this address starts no agent, because a link in a mail could do that too. Send the request from a program, or write in a chat.');
+  if (isOnlyOpened(request) && (!website || request.headers.get('sec-fetch-site') === 'none')) {
+    return turnAway('Only opening this address starts no agent, because a link in a mail or a picture in a chat could do that too. Send the request from a program, or write in a chat.');
   }
+  if (!website) return null;
   if (await areKeysInUse()) return turnAway('A website needs a key of this FLUJO. Send it as "Authorization: Bearer <key>".');
   if (await isWebsiteAllowed(website)) return null;
   noteTurnedAway(website);

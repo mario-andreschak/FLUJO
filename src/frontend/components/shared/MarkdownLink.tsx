@@ -1,8 +1,7 @@
 'use client';
 
-import React from 'react';
+import type { ComponentProps } from 'react';
 import { Typography } from '@mui/material';
-import type { Components } from 'react-markdown';
 
 /**
  * Shared link rendering for every react-markdown surface (chats, tool results, Ask FLUJO, ...).
@@ -15,11 +14,11 @@ import type { Components } from 'react-markdown';
 const LINK_COLOR_VAR = '--flujo-link-color';
 
 /** The `a` renderer: inherits the surface's link color and always underlines. */
-export const MarkdownLink: NonNullable<Components['a']> = ({ href, children, ...rest }) => (
+export const MarkdownLink = ({ href, title, children }: ComponentProps<'a'>) => (
   <Typography
     component="a"
     href={href}
-    title={rest.title}
+    title={title}
     sx={{
       color: `var(${LINK_COLOR_VAR}, inherit)`,
       fontWeight: 500,
@@ -34,6 +33,3 @@ export const MarkdownLink: NonNullable<Components['a']> = ({ href, children, ...
     {children}
   </Typography>
 );
-
-/** Drop-in `components` for markdown that only needs the link fix. */
-export const MARKDOWN_LINK_COMPONENTS: Components = { a: MarkdownLink };

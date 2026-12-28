@@ -200,6 +200,17 @@ export function otherWebsiteOf(request: Request): string | undefined {
   return !website || isLocalRequest(headers.get('host'), website) ? undefined : website;
 }
 
+/**
+ * Whether a browser only follows a link or shows a picture whose address acts. Anybody can write such an address into a
+ * mail, and an AI into a chat on FLUJO's own page. A script of a page and a program ask for an answer they can read.
+ */
+export function isOnlyOpened(request: Request): boolean {
+  const { headers } = request;
+  const what = headers.get('sec-fetch-dest');
+  const looks = what ? what !== 'empty' : headers.get('sec-fetch-site') === 'none' || /^(?:image\/|text\/html)/.test(headers.get('accept') ?? '');
+  return looks && opensWhatActs(request);
+}
+
 function addressOfPage(referer: string | null): string {
   return referer && URL.canParse(referer) ? new URL(referer).origin : NAMELESS_WEBSITE;
 }

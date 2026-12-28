@@ -1,8 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import type { AvatarVoiceChoice, AvatarWorldObject, AvatarWorldSnapshot } from '@/shared/types/avatar';
 import type { AskFlujoPageContext } from '@/frontend/types/askFlujo';
 import { getSelectedWorkspace, workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
@@ -20,6 +18,7 @@ import ResourcePreview from './ResourcePreview';
 import VoiceChoice from './VoiceChoice';
 import WorldLink from './WorldLink';
 import { MenuButton, Reason } from '@/frontend/components/ui';
+import Markdown from '@/frontend/components/ui/Markdown';
 import { reasonOf, reasonText } from '@/frontend/utils/request';
 import WorldScene from './WorldScene';
 import '@flujo-ai/avatar-sdk/styles.css';
@@ -212,7 +211,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
       {work.messages.length > 0 && !exploring && <div className={styles.caption}><p aria-live="polite">{work.busy ? t(PHASE_LABELS[work.phase]) : caption ? caption.length <= 190 ? caption : spoken ? `…${caption.slice(-187).trim()}` : `${caption.slice(0, 187).trim()}…` : ''}</p>{lastReply && <button onClick={() => setDetails(true)}>{t('world.details')} ↗</button>}</div>}
     </section>
     {work.messages.length > 0 && <div className={styles.transcript} data-open={details && !exploring} ref={transcript} aria-label={t('world.history')} aria-hidden={!details || exploring} inert={!details || exploring}><div className={styles.sheetHead}><span>{t('world.history')}</span><button onClick={() => setDetails(false)} aria-label={t('world.close')}>×</button></div>{work.messages.map(message => <article key={message.id} className={styles.message} data-role={message.role}>
-      <small>{message.role === 'user' ? t('world.you') : actor}</small><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ({ href, title, children }) => <WorldLink href={href} title={title} workspace={getSelectedWorkspace()} onNavigate={panel.navigate} onOpen={voice.disconnect}>{children}</WorldLink> }}>{message.text}</ReactMarkdown>
+      <small>{message.role === 'user' ? t('world.you') : actor}</small><Markdown text={message.text} link={({ href, title, children }) => <WorldLink href={href} title={title} workspace={getSelectedWorkspace()} onNavigate={panel.navigate} onOpen={voice.disconnect}>{children}</WorldLink>} />
       {message.actions?.map(action => <div className={styles.proposal} key={action.id}><p>{action.label || action.evidence || action.type}</p><button onClick={async () => { const result = await panel.apply(message.scopeId || '', action); setActionResults(current => ({ ...current, [action.id]: result.message })); }}>{t('world.apply')}</button>{actionResults[action.id] && <small>{actionResults[action.id]}</small>}</div>)}
     </article>)}{voice.connected && voiceMessages.at(-1)?.role === 'assistant' && voiceMessages.at(-1)?.text && <article className={styles.message} aria-live="polite"><small>{avatar}</small><p>{voiceMessages.at(-1)?.text}</p></article>}</div>}
     <div className={styles.bottomBar}>

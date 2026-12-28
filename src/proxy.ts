@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getExposureMode } from '@/utils/http/exposureMode';
-import { isLocalRequest, isRequestHostAllowed, otherWebsiteOf } from '@/utils/http/localRequest';
+import { isLocalRequest, isOnlyOpened, isRequestHostAllowed, otherWebsiteOf } from '@/utils/http/localRequest';
 import { isAiOrAgentPath, isPublicApiPath } from '@/utils/http/publicApiAllowlist';
 import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotControlAuth';
 import { answerBrowserQuestion, letIn, turnAwayWebsite } from '@/backend/services/websites/door';
@@ -167,7 +167,7 @@ async function guardedRequest(request: NextRequest): Promise<NextResponse> {
   // they still cannot escape the selected Localhost/Network/Public host scope.
   if (isPublicApiPath(pathname)) return NextResponse.next();
 
-  if (otherWebsiteOf(request)) {
+  if (otherWebsiteOf(request) || isOnlyOpened(request)) {
     return NextResponse.json({ error: 'Forbidden: this endpoint only accepts local requests.' }, { status: 403 });
   }
 
