@@ -13,7 +13,7 @@ Give it:
 - the template it **Starts from**;
 - an AI that has passed its test.
 
-Choose **Create it**. Its page is where you set its apps, abilities, memory, and what it may do on its own.
+Choose **Create**. Its page is where you set its apps, abilities, memory, and what it may do on its own.
 
 ![The current Agents page](../../githubpages/assets/screens/agents.png)
 

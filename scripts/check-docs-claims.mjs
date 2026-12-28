@@ -372,6 +372,9 @@ export const SCREEN_CATALOGS = Object.freeze({
   Chats: ['chat.ts', 'chatBox.ts', 'chatCards.ts', 'chatDetails.ts', 'chatList.ts', 'chatMeeting.ts', 'chatPage.ts', 'chatSetup.ts', 'chatSlash.ts'],
 });
 
+/** "Save", "Create", "Star" and the like: the same words on every page. */
+const ON_EVERY_SCREEN = ['shared.ts', 'ui.ts'];
+
 const ignoredFolders = new Set(['.git', '.next', 'node_modules']);
 
 async function walk(folder, relative = '', found = new Set()) {
@@ -414,7 +417,7 @@ export async function readReferenceSources(root = process.cwd()) {
   }
   const screenWords = new Map(Object.entries(SCREEN_CATALOGS).map(([screen, catalogs]) => [
     screen,
-    new Set(catalogs.flatMap((catalog) => [...(catalogWords.get(catalog) ?? [])])),
+    new Set([...catalogs, ...ON_EVERY_SCREEN].flatMap((catalog) => [...(catalogWords.get(catalog) ?? [])])),
   ]));
   const packageBins = new Set(typeof packageJson.bin === 'string' ? [packageJson.name] : Object.keys(packageJson.bin ?? {}));
   return {
