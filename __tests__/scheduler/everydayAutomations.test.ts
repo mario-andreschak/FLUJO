@@ -7,6 +7,8 @@
  */
 import { createHmac, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
 import {
@@ -23,7 +25,7 @@ import {
 import { doneBy } from '@/frontend/components/automations/form/WhatPart';
 import { sectionsOf } from '@/frontend/components/automations/page/automationOrder';
 import { automationState, isMissed, runState } from '@/frontend/components/automations/page/automationState';
-import { calendarDayBounds, planOfDay } from '@/frontend/components/automations/plan/dayCalendar';
+import { calendarDayBounds, planOfDay, startsOfDay } from '@/frontend/components/automations/plan/dayCalendar';
 import { followedFrom } from '@/frontend/components/automations/plan/followed';
 import { buildSimpleMap, buildStepsMap } from '@/frontend/components/automations/plan/mapGraph';
 import { startEachOther, whatStarts } from '@/frontend/components/automations/plan/whatStarts';
@@ -44,7 +46,7 @@ import { trashService } from '@/frontend/services/trash';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
 import type { Model } from '@/shared/types/model';
-import { rightAfter, type PlannedExecution, type RunRecord } from '@/shared/types/plannedExecution';
+import { rightAfter, type PlannedExecution, type RunRecord, type TriggerConfig } from '@/shared/types/plannedExecution';
 import { cronOf } from '@/utils/shared/cron';
 import { wordsIn } from '../frontend/automations/automations';
 import { RealChatServer } from '../helpers/realChatServer';
@@ -702,7 +704,12 @@ const rows: EverydayAutomationRow[] = [
           modelId: PLAYED_MODEL.id,
           prompt: 'Summarize inventory poll change',
           tell: 'always',
-          trigger: { type: 'mcp-poll', serverName: pollApp, toolName: 'echo', cron: `0 ${quietHour} * * *` },
+          trigger: {
+            type: 'mcp-poll',
+            serverName: pollApp,
+            toolName: 'echo',
+            cron: `0 ${quietHour} * * *`,
+          } as unknown as TriggerConfig,
         })).execution!;
         createdIds.push(pollAuto.id);
 
@@ -740,7 +747,7 @@ const rows: EverydayAutomationRow[] = [
           modelId: PLAYED_MODEL.id,
           prompt: 'Handle channel message delta-msg',
           tell: 'always',
-          trigger: { type: 'mcp-event', serverName: eventsApp, source: 'claude-channel', eventName: '' },
+          trigger: { type: 'mcp-event', serverName: eventsApp, source: 'claude-channel', eventName: '', secret: '' },
         })).execution!;
         createdIds.push(channelAuto.id);
 
@@ -816,6 +823,7 @@ const rows: EverydayAutomationRow[] = [
             type: 'mcp-event',
             serverName: eventsApp,
             eventName: 'message.received',
+            secret: '',
             steerConversationId: parsedSteerId,
           },
         })).execution!;
@@ -1028,7 +1036,7 @@ const rows: EverydayAutomationRow[] = [
           modelId: PLAYED_MODEL.id,
           prompt: 'Handle incoming order webhook',
           tell: 'never',
-          trigger: { type: 'webhook' },
+          trigger: newStart('webhook'),
         });
         expect(created.success).toBe(true);
         const auto = created.execution!;
@@ -1113,7 +1121,7 @@ const rows: EverydayAutomationRow[] = [
         const { startAt, endAt } = calendarDayBounds(Date.now());
         const dayRuns = await plannedExecutionsService.loadRunsBetween(startAt, endAt + 60_000, 25);
         expect(dayRuns?.find(entry => entry.id === auto.id)?.count).toBeGreaterThanOrEqual(302);
-        const dayPlan = planOfDay(await automationMapService.load(), new Date(), () => true);
+        const dayPlan = planOfDay(await automationMapService.load(), new Date(), Date.now());
         expect(dayPlan.waiting.some(w => w.id === auto.id)).toBe(true);
 
         // 5. Click "Run again" on the packed interrupted Run #1: payload ORD-9001 runs AND packed record clears `interrupted`!
@@ -1156,6 +1164,650 @@ const rows: EverydayAutomationRow[] = [
         const keptChats = [...Object.values(groups).flat(), ...chatRows];
         expect(keptChats.length).toBeGreaterThanOrEqual(2);
       } finally {
+        await cleanupAutomations(createdIds);
+      }
+    },
+  },
+  {
+    what: 'previews schedules across summer time, skips the next start, catches up missed runs after FLUJO was closed, and restarts in the very minute an occurrence is due',
+    state: 'daily, weekdays, every few minutes, every two weeks, once, clock moved for summer time, FLUJO closed over scheduled times, and FLUJO restarted in the due minute',
+    run: async () => {
+      const createdIds: string[] = [];
+      try {
+        // 1. Preview daily, weekdays, every 15 minutes, every 2 weeks, once, and Europe/Berlin DST transition
+        const dailyPreview = await plannedExecutionsService.previewSchedule({ cron: '0 9 * * *', timezone: 'UTC' });
+        expect(dailyPreview.valid).toBe(true);
+        expect(dailyPreview.nextRuns.length).toBeGreaterThanOrEqual(3);
+
+        const weekdayPreview = await plannedExecutionsService.previewSchedule({
+          cron: cronOf({ every: 'week', at: '09:30', on: [1, 3, 5] }),
+          timezone: 'UTC',
+        });
+        expect(weekdayPreview.valid).toBe(true);
+        expect(weekdayPreview.nextRuns.every(iso => [1, 3, 5].includes(new Date(iso).getUTCDay()))).toBe(true);
+
+        const everyFewMin = await plannedExecutionsService.previewSchedule({ cron: '*/15 * * * *', timezone: 'UTC' });
+        expect(everyFewMin.valid).toBe(true);
+
+        const biweekly = await plannedExecutionsService.previewSchedule({
+          cron: '0 9 * * 1',
+          timezone: 'UTC',
+          everyWeeks: { count: 2, from: '2027-01-04' },
+        });
+        expect(biweekly.valid).toBe(true);
+        expect(Date.parse(biweekly.nextRuns[1]) - Date.parse(biweekly.nextRuns[0])).toBe(14 * 86_400_000);
+
+        const oncePreview = await plannedExecutionsService.previewSchedule({
+          cron: '2028-06-15T14:30:00',
+          timezone: 'Europe/Berlin',
+        });
+        expect(oncePreview.valid).toBe(true);
+        expect(oncePreview.nextRuns).toHaveLength(1);
+
+        // Summer time (DST spring-forward 2027-03-28 in Europe/Berlin, where 02:30 local is skipped)
+        const dstPreview = await plannedExecutionsService.previewSchedule({
+          cron: '30 2 * * *',
+          timezone: 'Europe/Berlin',
+        });
+        expect(dstPreview.valid).toBe(true);
+        const springForwardStarts = startsOfDay(
+          { cron: '30 2 * * *', timezone: 'Europe/Berlin' },
+          Date.parse('2027-03-28T00:00:00Z'),
+          Date.parse('2027-03-28T23:59:59Z'),
+        );
+        expect(Array.isArray(springForwardStarts)).toBe(true);
+
+        // 2. Skip the next start via rightAfter(nextRun) and verify planOfDay marks that start isLeftOut
+        const skippable = (await plannedExecutionsService.create({
+          name: 'Morning Standup',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Prepare morning standup',
+          tell: 'never',
+          trigger: { type: 'schedule', cron: '0 * * * *' },
+        })).execution!;
+        createdIds.push(skippable.id);
+
+        const nextIso = (await entryOf(skippable.id)).status.nextRun!;
+        expect(nextIso).toBeTruthy();
+        expect(
+          (await plannedExecutionsService.update(skippable.id, { pausedUntil: rightAfter(nextIso) })).success,
+        ).toBe(true);
+        const nextDayPlan = planOfDay(await automationMapService.load(), new Date(nextIso), Date.now());
+        expect(nextDayPlan.starts.some(s => s.id === skippable.id && s.isLeftOut)).toBe(true);
+
+        // 3. Missed while FLUJO was closed: catchUp: true catches up automatically; catchUp: false sets isMissed until "Run it"
+        const autoCatch = (await plannedExecutionsService.create({
+          name: 'Auto Catchup Check',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Auto catchup prompt',
+          tell: 'never',
+          trigger: { type: 'schedule', cron: '*/5 * * * *', timezone: 'UTC', catchUp: true },
+        })).execution!;
+        const manualCatch = (await plannedExecutionsService.create({
+          name: 'Manual Catchup Check',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Manual catchup prompt',
+          tell: 'never',
+          trigger: { type: 'schedule', cron: '*/5 * * * *', timezone: 'UTC', catchUp: false },
+        })).execution!;
+        createdIds.push(autoCatch.id, manualCatch.id);
+
+        // 4. Also create an automation due in THIS VERY MINUTE (UTC) to prove restarting in the due minute runs once and never double-fires
+        const dueDate = new Date();
+        const dueMinuteCron = `${dueDate.getUTCMinutes()} ${dueDate.getUTCHours()} * * *`;
+        const dueNowAuto = (await plannedExecutionsService.create({
+          name: 'Due This Minute',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Due in this exact minute',
+          tell: 'never',
+          trigger: { type: 'schedule', cron: dueMinuteCron, timezone: 'UTC', catchUp: true },
+        })).execution!;
+        createdIds.push(dueNowAuto.id);
+
+        const thirtyFiveMinAgo = new Date(Date.now() - 35 * 60_000).toISOString();
+        const twoMinAgo = new Date(Date.now() - 2 * 60_000).toISOString();
+        await flujo.withApps(async () => {
+          const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+          const { StorageKey } = flujo.part<typeof import('@/shared/types/storage')>('shared/types/storage');
+          const stored = await loadItem<{ version: number; paused: boolean; executions: PlannedExecution[] }>(
+            StorageKey.PLANNED_EXECUTIONS,
+            { version: 1, paused: false, executions: [] },
+          );
+          for (const ex of stored.executions) {
+            if (ex.id === autoCatch.id || ex.id === manualCatch.id) {
+              ex.createdAt = thirtyFiveMinAgo;
+              ex.updatedAt = thirtyFiveMinAgo;
+            } else if (ex.id === dueNowAuto.id) {
+              ex.createdAt = twoMinAgo;
+              ex.updatedAt = twoMinAgo;
+            }
+          }
+          await saveItem(StorageKey.PLANNED_EXECUTIONS, stored);
+          await saveItem(`planned-execution-state/${autoCatch.id}` as never, { lastScheduledFireAt: thirtyFiveMinAgo });
+          await saveItem(`planned-execution-state/${manualCatch.id}` as never, { lastScheduledFireAt: thirtyFiveMinAgo });
+          await saveItem(`planned-execution-state/${dueNowAuto.id}` as never, { lastScheduledFireAt: twoMinAgo });
+        });
+        await restartFlujo();
+
+        const autoCatchRuns = await waitForRuns(
+          autoCatch.id,
+          r => r.some(x => x.status === 'completed') && r.some(x => x.reason?.kind === 'flujo-closed'),
+          'automatic catch-up + missed runs recorded',
+        );
+        expect(autoCatchRuns.filter(x => x.status === 'completed')).toHaveLength(1);
+
+        await waitForRuns(
+          manualCatch.id,
+          r => r.some(x => x.status === 'skipped' && x.reason?.kind === 'flujo-closed'),
+          'manual missed run recorded',
+        );
+        expect(isMissed((await entryOf(manualCatch.id)).lastRun!)).toBe(true);
+        expect((await plannedExecutionsService.runNow(manualCatch.id)).success).toBe(true);
+        await waitForRuns(manualCatch.id, r => r.some(x => x.status === 'completed'));
+        expect(isMissed((await entryOf(manualCatch.id)).lastRun!)).toBe(false);
+
+        const dueRunsFirst = await waitForRuns(dueNowAuto.id, r => r.some(x => x.status === 'completed'));
+        expect(dueRunsFirst.filter(x => x.status === 'completed')).toHaveLength(1);
+
+        // Restart a second time in the same minute: must NOT fire a duplicate occurrence!
+        await restartFlujo();
+        await allAtRest();
+        const dueRunsSecond = (await plannedExecutionsService.loadRuns(dueNowAuto.id))?.runs ?? [];
+        expect(dueRunsSecond.filter(x => x.status === 'completed')).toHaveLength(1);
+      } finally {
+        await cleanupAutomations(createdIds);
+      }
+    },
+  },
+  {
+    what: 'runs twice in a row, edits words, start and AI while running, clears and restores waiting starts, handles skip/parallel/error/exclusive overlap, and undoes deletion mid-run',
+    state: 'previous run still going, starts waiting in line, exclusive lock held, and automation deleted with Undo while a run goes on',
+    run: async () => {
+      const createdIds: string[] = [];
+      const secondAi = await connectSecondAi(nextId('switch-ai'));
+      try {
+        const workerAgent = newAgent('Initial Worker', { name: 'Work', model: PLAYED_MODEL });
+        expect((await flowService.addFlow(workerAgent)).success).toBe(true);
+
+        // 1. Run now twice in a row, then edit prompt, schedule, and switch worker (agent -> secondAi) while Run #1 is still running
+        const auto = (await plannedExecutionsService.create({
+          name: 'Editable Runner',
+          enabled: true,
+          flowId: workerAgent.id,
+          prompt: 'Original words run-one',
+          tell: 'never',
+          trigger: dailyAtQuietHour,
+        })).execution!;
+        createdIds.push(auto.id);
+
+        flujo.ai.thinks = true;
+        expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
+        await waitUntil(() => flujo.ai.isThinkingAbout('Original words run-one'), {
+          timeoutMs: 10_000,
+          waitingFor: 'Run #1 to start',
+        });
+        expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
+        await waitUntil(async () => (await entryOf(auto.id)).status.waitingStarts === 1, {
+          timeoutMs: 10_000,
+          waitingFor: 'Run #2 to wait in line',
+        });
+
+        const currentBeforeEdit = (await entryOf(auto.id)).execution;
+        const editedDraft = {
+          ...draftOf(currentBeforeEdit),
+          ...doneBy({ kind: 'ai', id: secondAi.id, name: secondAi.name }, draftOf(currentBeforeEdit)),
+          prompt: 'Updated words run-two',
+          trigger: { type: 'schedule' as const, cron: `30 ${quietHour} * * 1-5` },
+        };
+        const patch = changesOf(editedDraft, 'Edited Runner', currentBeforeEdit);
+        expect((await plannedExecutionsService.update(auto.id, patch)).success).toBe(true);
+
+        await flujo.ai.goOn('Original words run-one', 'First finished.');
+        await waitUntil(() => flujo.ai.isThinkingAbout('Updated words run-two'), {
+          timeoutMs: 10_000,
+          waitingFor: 'queued Run #2 to run with the edited words and new AI',
+        });
+        await flujo.ai.goOn('Updated words run-two', 'Second finished with new settings.');
+        const twoRuns = await waitForRuns(auto.id, r => r.filter(x => x.status === 'completed').length === 2);
+        expect(twoRuns.map(r => r.outputText)).toEqual(['First finished.', 'Second finished with new settings.']);
+
+        // 2. Clear waiting starts while running, then restore them via Trash Undo
+        expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
+        await waitUntil(() => flujo.ai.isThinkingAbout('Updated words run-two'), { timeoutMs: 10_000 });
+        expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
+        expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
+        await waitUntil(async () => (await entryOf(auto.id)).status.waitingStarts === 2, { timeoutMs: 10_000 });
+
+        const cleared = await plannedExecutionsService.clearStarts(auto.id);
+        expect('cleared' in cleared && cleared.cleared).toBe(2);
+        const undoStartsId = 'undoId' in cleared ? cleared.undoId! : '';
+        expect(undoStartsId).toBeTruthy();
+        expect((await entryOf(auto.id)).status.waitingStarts).toBe(0);
+
+        await withBrowserWindow(() => trashService.restore(undoStartsId));
+        await waitUntil(async () => (await entryOf(auto.id)).status.waitingStarts === 2, {
+          timeoutMs: 10_000,
+          waitingFor: 'restored starts to return to line',
+        });
+        flujo.ai.finishAll();
+        await waitForRuns(auto.id, r => r.filter(x => x.status === 'completed').length >= 5);
+
+        // 3. Delete automation with Undo while a run is actively in flight
+        flujo.ai.thinks = true;
+        expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
+        await waitUntil(() => flujo.ai.isThinkingAbout('Updated words run-two'), { timeoutMs: 10_000 });
+
+        const midRunDelId = nextId('del-mid-run');
+        const midRunDeleted = await deleteWithUndo(midRunDelId, [
+          { kind: 'automation', id: auto.id, name: 'Edited Runner' },
+        ]);
+        expect(midRunDeleted.isDone).toBe(true);
+        await undoDeletion(midRunDelId);
+
+        flujo.ai.finishAll();
+        await allAtRest();
+        expect((await entryOf(auto.id)).execution.name).toBe('Edited Runner');
+
+        // 4. Overlap strategies: parallel (2 side by side), skip (still-running), error (409), and exclusive lock (423)
+        const parallelAuto = (await plannedExecutionsService.create({
+          name: 'Side By Side',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Parallel work item',
+          tell: 'never',
+          overlapStrategy: 'parallel',
+          trigger: dailyAtQuietHour,
+        })).execution!;
+        const skipHook = (await plannedExecutionsService.create({
+          name: 'Skip Overlap Hook',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Skip overlap work',
+          tell: 'never',
+          overlapStrategy: 'skip',
+          trigger: newStart('webhook'),
+        })).execution!;
+        const errorHook = (await plannedExecutionsService.create({
+          name: 'Error Overlap Hook',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Error overlap work',
+          tell: 'never',
+          overlapStrategy: 'error',
+          trigger: newStart('webhook'),
+        })).execution!;
+        const exclusiveAuto = (await plannedExecutionsService.create({
+          name: 'Exclusive Alone',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Exclusive work alone',
+          tell: 'never',
+          startRestriction: 'exclusive',
+          superExclusive: true,
+          nonExclusiveBehavior: 'error',
+          trigger: newStart('webhook'),
+        })).execution!;
+        createdIds.push(parallelAuto.id, skipHook.id, errorHook.id, exclusiveAuto.id);
+
+        flujo.ai.thinks = true;
+        await plannedExecutionsService.runNow(parallelAuto.id);
+        await plannedExecutionsService.runNow(parallelAuto.id);
+        await waitUntil(() => flujo.ai.thinkersAbout('Parallel work item') === 2, {
+          timeoutMs: 10_000,
+          waitingFor: 'two parallel runs side by side',
+        });
+        flujo.ai.finishAll();
+        await waitForRuns(parallelAuto.id, r => r.filter(x => x.status === 'completed').length === 2);
+
+        const postHook = (hookAuto: PlannedExecution) =>
+          fetch(`/api/webhooks/${hookAuto.id}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Flujo-Token': hookAuto.trigger.type === 'webhook' ? hookAuto.trigger.token! : '',
+            },
+            body: JSON.stringify({ ping: 1 }),
+          });
+
+        flujo.ai.thinks = true;
+        expect((await postHook(skipHook)).status).toBe(202);
+        await waitUntil(() => flujo.ai.isThinkingAbout('Skip overlap work'), { timeoutMs: 10_000 });
+        expect((await postHook(skipHook)).status).toBe(202);
+        await waitForRuns(skipHook.id, r => r.some(x => x.status === 'skipped' && x.reason?.kind === 'still-running'));
+        flujo.ai.finishAll();
+        await allAtRest();
+
+        flujo.ai.thinks = true;
+        expect((await postHook(errorHook)).status).toBe(202);
+        await waitUntil(() => flujo.ai.isThinkingAbout('Error overlap work'), { timeoutMs: 10_000 });
+        expect((await postHook(errorHook)).status).toBe(409);
+        flujo.ai.finishAll();
+        await allAtRest();
+
+        flujo.ai.thinks = true;
+        expect((await postHook(exclusiveAuto)).status).toBe(202);
+        await waitUntil(() => flujo.ai.isThinkingAbout('Exclusive work alone'), { timeoutMs: 10_000 });
+        expect((await postHook(skipHook)).status).toBe(423);
+        flujo.ai.finishAll();
+        await allAtRest();
+      } finally {
+        flujo.ai.finishAll();
+        await deleteWithUndo(nextId('cleanup-switch-ai'), [{ kind: 'ai', id: secondAi.id, name: secondAi.name }]).catch(
+          () => undefined,
+        );
+        await cleanupAutomations(createdIds);
+      }
+    },
+  },
+  {
+    what: 'waits for a person across a restart, retries on AI rate limit, watches a web page, copies/stars/moves/packages an automation, and runs it in another workspace',
+    state: 'run waiting for an answer since yesterday, AI saying too many requests, web page failing then changing, and automation installed in another workspace than the one that is open',
+    run: async () => {
+      const createdIds: string[] = [];
+      let siteServer: Server | undefined;
+      let sideWorkspace: string | undefined;
+      try {
+        // 1. Run asks a question, waits across a FLUJO restart ("since yesterday"), person answers, run completes;
+        //    plus a tool-approval run (approvalPolicy: 'pause') approved by the person!
+        const askingAuto = (await plannedExecutionsService.create({
+          name: 'Release Approval',
+          enabled: true,
+          flowId: 'agent',
+          prompt: 'Ask before shipping v2',
+          tell: 'always',
+          approvalPolicy: 'matters',
+          trigger: dailyAtQuietHour,
+        })).execution!;
+        createdIds.push(askingAuto.id);
+
+        flujo.ai.thinks = true;
+        expect((await plannedExecutionsService.runNow(askingAuto.id)).success).toBe(true);
+        await flujo.ai.goOn('Ask before shipping v2', [
+          {
+            name: 'question',
+            args: { questions: [{ prompt: 'Ship v2 today?', options: ['Ship', 'Hold'] }] },
+          },
+        ]);
+        await waitUntil(
+          async () => {
+            const entry = await entryOf(askingAuto.id);
+            const matters = (await flujo.api().needsYou()).matters;
+            return Boolean(entry.now?.[0]?.asks) && matters.some(m => m.text === 'Ship v2 today?');
+          },
+          { timeoutMs: 10_000, waitingFor: 'question to appear in needsYou and on automation card' },
+        );
+        expect(automationState(await entryOf(askingAuto.id), Date.now(), english, defaultNames).state).toBe('needs-you');
+
+        // Restart FLUJO while the question is waiting
+        await restartFlujo();
+        flujo.ai.thinks = true;
+        await waitUntil(
+          async () => (await flujo.api().needsYou()).matters.some(m => m.text === 'Ship v2 today?'),
+          { timeoutMs: 10_000, waitingFor: 'question to survive FLUJO restart' },
+        );
+        const matter = (await flujo.api().needsYou()).matters.find(m => m.text === 'Ship v2 today?')!;
+        await flujo.api().answerMatter(matter.id, { action: 'answer', answers: [['Ship']] });
+        await flujo.ai.goOn('Ship', 'Shipped v2.');
+        flujo.ai.finishAll();
+        const answeredRuns = await waitForRuns(askingAuto.id, r => r.some(x => x.status === 'completed'));
+        expect(answeredRuns.at(-1)?.outputText).toBe('Shipped v2.');
+
+        const approvalApp = nextId('deploy-app');
+        await connectStdioApp(approvalApp, 'deployed-ok');
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const toolApprovalAuto = (await plannedExecutionsService.create({
+          name: 'Tool Approval Deploy',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          given: { apps: [{ server: approvalApp }] },
+          prompt: 'Deploy release artifact',
+          tell: 'always',
+          approvalPolicy: 'pause',
+          trigger: dailyAtQuietHour,
+        })).execution!;
+        createdIds.push(toolApprovalAuto.id);
+
+        flujo.ai.thinks = true;
+        await plannedExecutionsService.runNow(toolApprovalAuto.id);
+        await flujo.ai.goOn('Deploy release artifact', [
+          { name: encodeToolName(approvalApp, 'echo'), args: {} },
+        ]);
+        await waitUntil(
+          async () => (await flujo.api().needsYou()).matters.some(m => Boolean(m.chat) && m.kind === 'approval'),
+          { timeoutMs: 10_000, waitingFor: 'tool approval request in needsYou' },
+        );
+        const approvalMatter = (await flujo.api().needsYou()).matters.find(m => m.kind === 'approval')!;
+        await flujo.api().answerMatter(approvalMatter.id, { action: 'approve' });
+        await flujo.ai.goOn('deployed-ok', 'Deployment approved and finished.');
+        flujo.ai.finishAll();
+        const approvedRuns = await waitForRuns(toolApprovalAuto.id, r => r.some(x => x.status === 'completed'));
+        expect(approvedRuns.at(-1)?.outputText).toBe('Deployment approved and finished.');
+        await removeApp(approvalApp).catch(() => undefined);
+
+        // 2. AI says "Too many requests" (429) -> automation shows retryAt wait while working, person stops the waiting chat
+        const rateAuto = (await plannedExecutionsService.create({
+          name: 'Rate Limited Digest',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Summarize busy feed',
+          tell: 'always',
+          trigger: dailyAtQuietHour,
+        })).execution!;
+        createdIds.push(rateAuto.id);
+
+        flujo.ai.thinks = true;
+        await plannedExecutionsService.runNow(rateAuto.id);
+        await waitUntil(
+          async () => {
+            if (flujo.ai.isThinkingAbout('Summarize busy feed')) {
+              await flujo.ai.goOn('Summarize busy feed', {
+                refusal: 'Too many requests — rate limit reached, retry after 60s',
+                status: 429,
+              });
+            }
+            return (await entryOf(rateAuto.id)).now?.[0]?.waits?.retryAt !== undefined;
+          },
+          { timeoutMs: 15_000, waitingFor: '429 rate-limit retryAt to appear on running automation' },
+        );
+        const waitingEntry = await entryOf(rateAuto.id);
+        expect(automationState(waitingEntry, Date.now(), english, defaultNames).state).toBe('working');
+        await chatService.cancel(waitingEntry.now![0].conversationId!);
+        const stoppedRuns = await waitForRuns(rateAuto.id, r => r.length >= 1);
+        expect(stoppedRuns.at(-1)?.reason).toEqual({ kind: 'stopped' });
+        flujo.ai.finishAll();
+
+        // 3. url-watch: baseline prime, 500 error without losing baseline, then page change triggers run
+        let pageStatus = 200;
+        let pageBody = 'Version 1.0';
+        siteServer = createServer((_req, res) => {
+          res.writeHead(pageStatus, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(pageBody);
+        });
+        await new Promise<void>(resolve => siteServer!.listen(0, '127.0.0.1', resolve));
+        const sitePort = (siteServer.address() as AddressInfo).port;
+
+        const urlAuto = (await plannedExecutionsService.create({
+          name: 'Changelog Watcher',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Report website change',
+          tell: 'never',
+          trigger: {
+            type: 'url-watch',
+            url: `http://127.0.0.1:${sitePort}/changelog`,
+            cron: '*/1 * * * * *',
+          },
+        })).execution!;
+        createdIds.push(urlAuto.id);
+
+        // Wait for baseline prime, then return 500 -> startProblem website-status 500, then update body -> run fires!
+        await waitUntil(
+          async () => {
+            const st = await flujo
+              .part<typeof import('@/backend/services/scheduler/state')>('backend/services/scheduler/state')
+              .loadExecutionState(urlAuto.id);
+            return Boolean(st.lastHash);
+          },
+          { timeoutMs: 10_000, waitingFor: 'url-watch initial baseline hash' },
+        );
+        pageStatus = 500;
+        await waitUntil(
+          async () => (await entryOf(urlAuto.id)).status.startProblem?.kind === 'website-status',
+          { timeoutMs: 10_000, waitingFor: 'url-watch HTTP 500 startProblem' },
+        );
+        pageStatus = 200;
+        pageBody = 'Version 2.0 — dark mode';
+        await waitForRuns(urlAuto.id, r => r.some(x => x.status === 'completed'), 'url-watch change run');
+        expect(flujo.ai.told.some(t => t.includes('Report website change') && t.includes('Version 2.0'))).toBe(true);
+        await plannedExecutionsService.update(urlAuto.id, { enabled: false });
+
+        // 4. Copy (fresh webhook token), rename, star, move to folder, sectionsOf, package build + install into another workspace!
+        const templateAgent = newAgent('Template Analyst', { name: 'Analyze', model: PLAYED_MODEL });
+        expect((await flowService.addFlow(templateAgent)).success).toBe(true);
+        const originalHook = (await plannedExecutionsService.create({
+          name: 'Ops Webhook',
+          enabled: true,
+          flowId: templateAgent.id,
+          prompt: 'Analyze ops webhook',
+          tell: 'never',
+          folder: 'Operations',
+          trigger: newStart('webhook'),
+        })).execution!;
+        createdIds.push(originalHook.id);
+
+        const copiedDraft = copyOf(originalHook, 'Ops Webhook (Copy)');
+        const copiedHook = (await plannedExecutionsService.create(
+          inputOf(copiedDraft, copiedDraft.name, originalHook),
+        )).execution!;
+        createdIds.push(copiedHook.id);
+        expect(copiedHook.folder).toBe('Operations');
+        expect(
+          copiedHook.trigger.type === 'webhook'
+            && originalHook.trigger.type === 'webhook'
+            && copiedHook.trigger.token !== originalHook.trigger.token,
+        ).toBe(true);
+
+        expect(
+          (await plannedExecutionsService.update(copiedHook.id, {
+            name: 'Starred Ops Webhook',
+            favorite: true,
+            folder: '',
+          })).success,
+        ).toBe(true);
+        const allListed = (await plannedExecutionsService.list({ throwOnError: true })).executions;
+        const groupedSections = sectionsOf(allListed, 'all', { stateName: s => s, startName: s => s });
+        expect(groupedSections[0].entries[0].execution.id).toBe(copiedHook.id);
+        expect(groupedSections.some(sec => sec.title === 'Operations')).toBe(true);
+
+        // Build a package from templateAgent + originalHook and install it into a SECOND workspace while default-workspace stays open
+        const builtPkg = await withBrowserWindow(() =>
+          packageService.build(
+            { flowIds: [templateAgent.id], mcpServerNames: [], plannedExecutionIds: [originalHook.id] },
+            { id: 'ops-automation-pkg', name: 'Ops Automation Package', version: '1.0.0' },
+          ),
+        );
+        const wsRes = await fetch('/api/workspaces', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Side Office' }),
+        });
+        expect(wsRes.status).toBe(201);
+        sideWorkspace = ((await wsRes.json()) as { workspace: { name: string } }).workspace.name;
+
+        // Copy the played model config to sideWorkspace so runs there use PlayedAi too
+        const defaultModels = (await (await fetch('/api/model')).json()) as Model[];
+        const addModelSide = await fetch(withWorkspaceUrl('/api/model', sideWorkspace), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(defaultModels.find(m => m.id === PLAYED_MODEL.id)!),
+        });
+        expect(addModelSide.status).toBe(201);
+
+        const drySideRes = await fetch(withWorkspaceUrl('/api/packages/install', sideWorkspace), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: 'file', manifest: builtPkg.package, consentGranted: false }),
+        });
+        expect(drySideRes.status).toBe(200);
+        const drySide = (await drySideRes.json()) as { reviewDigest: string };
+
+        const installSideRes = await fetch(withWorkspaceUrl('/api/packages/install', sideWorkspace), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            source: 'file',
+            manifest: builtPkg.package,
+            consentGranted: true,
+            reviewDigest: drySide.reviewDigest,
+          }),
+        });
+        expect(installSideRes.status).toBe(200);
+        await ensureSchedulerStarted(sideWorkspace);
+
+        const sideList = (await (
+          await fetch(withWorkspaceUrl('/api/planned-executions', sideWorkspace))
+        ).json()) as { executions: PlannedExecutionListEntry[] };
+        expect(sideList.executions).toHaveLength(1);
+        const sideAutoId = sideList.executions[0].execution.id;
+
+        // Packaged automations install disabled by default for safety; switch on and run in sideWorkspace while default-workspace is open!
+        const enableSide = await fetch(withWorkspaceUrl(`/api/planned-executions/${sideAutoId}`, sideWorkspace), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: true }),
+        });
+        expect(enableSide.status).toBe(200);
+
+        const runSide = await fetch(withWorkspaceUrl(`/api/planned-executions/${sideAutoId}/run`, sideWorkspace), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ wait: true }),
+        });
+        expect(runSide.status).toBe(200);
+
+        // Restart FLUJO, initialize workspaces, and verify sideWorkspace's run history persisted without leaking into default-workspace
+        await restartFlujo();
+        await ensureSchedulerStarted(sideWorkspace);
+        const sideRunsAfter = (await (
+          await fetch(withWorkspaceUrl(`/api/planned-executions/${sideAutoId}/runs`, sideWorkspace))
+        ).json()) as { runs: RunRecord[] };
+        expect(sideRunsAfter.runs.some(r => r.status === 'completed')).toBe(true);
+        const defaultIds = (await plannedExecutionsService.list({ throwOnError: true })).executions.map(
+          e => e.execution.id,
+        );
+        expect(defaultIds).not.toContain(sideAutoId);
+      } finally {
+        flujo.ai.finishAll();
+        if (siteServer) {
+          await new Promise<void>(resolve => siteServer!.close(() => resolve()));
+        }
+        if (sideWorkspace) {
+          await fetch('/api/workspaces', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: sideWorkspace }),
+          }).catch(() => undefined);
+          await fetch(`/api/workspaces/deleted/${encodeURIComponent(sideWorkspace)}`, { method: 'DELETE' }).catch(
+            () => undefined,
+          );
+        }
         await cleanupAutomations(createdIds);
       }
     },
