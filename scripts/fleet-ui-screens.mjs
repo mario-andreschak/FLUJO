@@ -250,7 +250,7 @@ const SCENES = [
   {
     name: '11-add-cloud',
     at: () => '?add=cloud',
-    run: async (page) => { await page.getByRole('radio', { name: /^Modal/ }).click(); await page.getByRole('button', { name: 'Start on Modal' }).waitFor({ timeout: WAIT }); },
+    run: async (page) => { await page.getByRole('radio', { name: /^Modal/ }).click(); await page.getByRole('button', { name: 'Create', exact: true }).waitFor({ timeout: WAIT }); },
   },
   {
     name: '11a-cloud-started',
@@ -258,7 +258,7 @@ const SCENES = [
     run: async (page, fixture) => {
       await page.getByRole('radio', { name: /^Modal/ }).click();
       await page.getByRole('textbox', { name: 'Name' }).fill('Modal helper');
-      await page.getByRole('button', { name: 'Start on Modal' }).click();
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
       await page.getByRole('list', { name: 'Setup steps' }).waitFor({ timeout: WAIT });
       for (const event of fixture.createSteps('cr-1', 'boot')) await push(page, event);
     },
@@ -283,7 +283,7 @@ const SCENES = [
       await page.getByRole('combobox').click();
       await page.getByRole('option', { name: 'RunPod' }).click();
       await page.getByRole('textbox', { name: /API key/ }).fill('rpa_example_key');
-      await page.getByRole('button', { name: 'Check and save' }).click();
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
       await page.getByRole('form').getByText('RunPod refused this key.').waitFor({ timeout: WAIT });
     },
   },

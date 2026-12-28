@@ -11,7 +11,7 @@ export const SAVED = Object.freeze({ do: 'expect-no-text', text: 'Saving…', ti
 export function newAgentSteps({ name, instructions, app }) {
   return [
     click('button', 'Start with an empty agent', { exact: false }),
-    { do: 'wait-for', role: 'tab', name: 'Build', timeout: WAIT },
+    { do: 'wait-for', role: 'textbox', name: 'What should it do?', timeout: WAIT },
     { do: 'fill', label: 'What should it do?', value: instructions },
     ...(app ? [click('button', 'Add an app'), click('menuitem', app, { exact: false }), { do: 'wait-for', role: 'button', name: `Remove ${app}`, timeout: WAIT }] : []),
     click('button', 'Untitled agent'),

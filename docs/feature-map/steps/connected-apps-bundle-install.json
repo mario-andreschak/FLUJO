@@ -31,7 +31,7 @@
   { "do": "drop-file", "role": "heading", "name": "Apps", "file": "__tests__/mcp/fixtures/mcpb-signed/hello-signed-by-mcpb-2.1.2.mcpb" },
   { "do": "wait-for", "role": "dialog", "name": "Add an app" },
   { "do": "expect-text", "text": "Leave empty to keep the saved value.", "within": { "role": "dialog", "name": "Add an app" } },
-  { "do": "wait-for", "role": "button", "name": "Update", "exact": true },
+  { "do": "wait-for", "role": "button", "name": "Save", "exact": true },
   { "do": "click", "role": "button", "name": "Close", "exact": true, "within": { "role": "dialog", "name": "Add an app" } },
   { "do": "click", "role": "button", "name": "More for hello-bundle", "exact": true },
   { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },

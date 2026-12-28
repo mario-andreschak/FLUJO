@@ -121,7 +121,7 @@ export const TASKS = Object.freeze([
       await visible(page.getByRole('option', { name: 'Ollama', exact: true })).click();
       await visible(page.getByLabel('Address', { exact: true })).fill(model.url);
       await visible(page.getByLabel('Model at this service')).fill(STUB_MODEL_ID);
-      await button(page, /^Connect$/).click();
+      await button(page, /^Add$/).click();
       await visible(page.getByRole('heading', { name: NAMES.ai })).waitFor({ timeout: WAIT });
       await seeText(page, NAMES.ai);
       await settle(page, log);

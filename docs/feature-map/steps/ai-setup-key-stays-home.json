@@ -4,7 +4,7 @@
   { "do": "fill", "within": { "role": "dialog", "name": "Add an AI" }, "label": "Address", "exact": true, "value": "http://127.0.0.1:9/v1" },
   { "do": "fill", "within": { "role": "dialog", "name": "Add an AI" }, "label": "Key", "exact": true, "value": "stand-in" },
   { "do": "fill", "within": { "role": "dialog", "name": "Add an AI" }, "label": "Model at this service", "value": "key-check" },
-  { "do": "click", "role": "button", "name": "Connect", "exact": true },
+  { "do": "click", "role": "button", "name": "Add", "exact": true, "within": { "role": "dialog", "name": "Add an AI" } },
   { "do": "wait-for", "role": "heading", "name": "Key check" },
   { "do": "click", "role": "button", "name": "Sign-in and technical details" },
   { "do": "expect-state", "role": "textbox", "name": "Address", "state": "filled" },

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { cutOff } from './page-checks.ts';
+import { choosePart, cutOff, expectPart } from './page-checks.ts';
 
 let environment;
 let chatOfRun;
@@ -74,7 +74,7 @@ test('old addresses lead to the same places, and Back leads to the list', async 
   await expect(page.getByRole('heading', { level: 2, name: 'Weekly report' })).toBeVisible();
   for (const address of ['/waves', '/automation/waves']) {
     await open(page, address);
-    await expect(page.getByRole('tab', { name: 'Day', selected: true })).toBeVisible();
+    await expectPart(page, 'Day');
   }
   await open(page);
   await rows(page).filter({ hasText: 'Morning news' }).click();
@@ -101,13 +101,13 @@ test('every sheet closed too early comes back, and its message never lies over t
 test('Back and Delete stay on the page after a change of the tab', async ({ page }) => {
   await open(page);
   await rows(page).filter({ hasText: 'Weekly report' }).click();
-  await page.getByRole('tab', { name: 'Day' }).click();
+  await choosePart(page, 'Day');
   await pageButton(page, /Morning news/).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'Morning news', exact: true }).click();
   await expect(page).toHaveURL(/\?automation=news$/);
   await page.goBack();
-  await expect(page.getByRole('tab', { name: 'Day', selected: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'List' }).click();
+  await expectPart(page, 'Day');
+  await choosePart(page, 'List');
   await page.getByRole('button', { name: 'More for Weekly report' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
