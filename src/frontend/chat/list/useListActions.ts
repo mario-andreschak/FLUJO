@@ -41,9 +41,11 @@ export function useListActions(place: ActionPlace, onDone: (ids: readonly string
   const actions = useMemo(() => {
     const done = (ids: readonly string[]) => latest.current.onDone(ids);
     const nameOf = (id: string) => store.getState().rows.get(id)?.title ?? '';
+    const hasVersion = (among: readonly string[], chatId: string) => among.some(id =>
+      id === chatId || Boolean(store.getState().rows.get(id)?.versions?.some(version => version.chat === chatId)));
     const deleteNow = async (ids: readonly string[]) => {
       const { openedChat, onMove } = latest.current;
-      const left = openedChat !== undefined && ids.includes(openedChat) ? openedChat : undefined;
+      const left = openedChat !== undefined && hasVersion(ids, openedChat) ? openedChat : undefined;
       const names = new Map(ids.map(id => [id, nameOf(id)]));
       const answer = store.deleteChats(ids);
       done(ids);
@@ -66,7 +68,7 @@ export function useListActions(place: ActionPlace, onDone: (ids: readonly string
       done(kept);
       const deleted = difference(ids, kept);
       change(deleted.length ? offer(deleted) : undefined);
-      if (left !== undefined && kept.includes(left)) goBack();
+      if (left !== undefined && hasVersion(kept, left)) goBack();
     };
     return {
       rename(id: string, title: string) {

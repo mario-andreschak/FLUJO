@@ -9,6 +9,7 @@ import sortBy from 'lodash/sortBy';
 import { choosesConversationsInList, exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
+import { listedAgentName, openListedAgents } from '@/backend/services/flow/listedAgents';
 import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
 import { openWaitingNotes, suggestedAt, waitingNotesByChat } from '@/backend/services/pendingInputs/waitingNotes';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -157,6 +158,7 @@ export async function openChats(personas: boolean, chat?: string): Promise<Chats
   void openWaitingNotes().catch((error) => log.warn('Could not read which notes wait for the person; the list goes on without them', error));
   const [index] = await Promise.all([
     openConversationIndex(chat),
+    openListedAgents().catch((error) => log.warn('Could not read what the agents are called now; the list goes on without them', error)),
     openListedAutomations().catch((error) => log.warn('Could not read what the automations told last; the list goes on without it', error)),
   ]);
   const chats = chatsOf(index, personas);
@@ -173,7 +175,10 @@ export async function openChat(id: string, personas: boolean): Promise<Conversat
 
 /** The chats in the trash. Only what was deleted together still belongs together. */
 async function openDeletedChats(personas: boolean): Promise<{ chats: Chats; deleted: ReadonlyMap<string, DeletedConversation> }> {
-  const deleted = await deletedConversations();
+  const [deleted] = await Promise.all([
+    deletedConversations(),
+    openListedAgents().catch((error) => log.warn('Could not read what the agents are called now; the list goes on without them', error)),
+  ]);
   const helpers = new Map<string, string[]>();
   const versions = groupBy([...deleted.values()].map(({ summary }) => summary), summary => summary.versionOf?.first ?? summary.id);
   for (const [id, { summary, deletedAt }] of deleted) {
@@ -300,7 +305,10 @@ function runInList(id: string, { hasPerson }: ConversationSummary, { automation,
 /** The rows of chats at rest. There is nothing in them but the summary, the person's marks and the name of where a meeting began. */
 const restingRows = new WeakMap<
   ConversationSummary,
-  { person: string; mark: PersonMarks['marks'][string] | undefined; since: number; from: string | undefined; run: RunOf | undefined; row: ConversationListItem }
+  {
+    person: string; mark: PersonMarks['marks'][string] | undefined; since: number; from: string | undefined;
+    agentName: string | undefined; run: RunOf | undefined; row: ConversationListItem;
+  }
 >();
 
 /** Makes rows out of chats. Everything it needs is there already, so a row and the version read beside it fit together. */
@@ -365,6 +373,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const branchOf = branchedFrom(chat);
     const team = teamOfChat(id);
     const automation = runOf(id);
+    const agentName = (chat.flowId && listedAgentName(chat.flowId)) ?? chat.agentName;
     return {
       id,
       title: chat.title,
@@ -406,7 +415,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(team ? { team } : {}),
       ...(chat.folder ? { folder: chat.folder } : {}),
       ...(chat.ai ? { ai: chat.ai } : {}),
-      ...(chat.agentName ? { agentName: chat.agentName } : {}),
+      ...(agentName ? { agentName } : {}),
       ...(chat.machine ? { machine: chat.machine } : {}),
       ...(from ? { from } : {}),
       ...(chat.broughtIn ? { broughtIn: chat.broughtIn } : {}),
@@ -423,10 +432,12 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     if (!isAtRest(id, summary)) return rowOf(id);
     const mark = markOf(marks, id);
     const from = beganIn(summary);
+    const agentName = (summary.flowId && listedAgentName(summary.flowId)) ?? summary.agentName;
     const run = runOf(id);
     let known = restingRows.get(summary);
-    if (!known || known.person !== marks.person || known.mark !== mark || known.since !== marks.since || known.from !== from || !isEqual(known.run, run)) {
-      known = { person: marks.person, mark, since: marks.since, from, run, row: rowOf(id) };
+    if (!known || known.person !== marks.person || known.mark !== mark || known.since !== marks.since
+      || known.from !== from || known.agentName !== agentName || !isEqual(known.run, run)) {
+      known = { person: marks.person, mark, since: marks.since, from, agentName, run, row: rowOf(id) };
       restingRows.set(summary, known);
     }
     return known.row;
@@ -527,8 +538,9 @@ export async function readChatFilterChoices(personas: boolean): Promise<ChatFilt
   const found = { agent: new Map<string, string>(), ai: new Map<string, string>(), folder: new Map<string, string>(), machine: new Map<string, string>() };
   for (const chats of [live, deleted]) {
     for (const id of chats.ids()) {
-      const { agentName, ai, folder, machine, isMemoryUpkeep, isTry } = chats.get(id)!;
+      const { flowId, agentName: savedName, ai, folder, machine, isMemoryUpkeep, isTry } = chats.get(id)!;
       if (rootOf(chats, id) !== id || isMemoryUpkeep || isTry) continue;
+      const agentName = (flowId && listedAgentName(flowId)) ?? savedName;
       if (agentName) found.agent.set(agentName, agentName);
       if (ai) found.ai.set(ai, ai);
       if (folder) found.folder.set(folder.path, folder.name);
