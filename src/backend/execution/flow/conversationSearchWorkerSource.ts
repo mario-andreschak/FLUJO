@@ -147,6 +147,17 @@ function open(file) {
   throw Object.assign(new Error('This is not a file.'), { code: 'ENOENT' });
 }
 
+/** The folders of the deleted chats. The files of a chat move there one after the other, and come back the same way. */
+const inTrash = new Map();
+/** What is read from a file of the chat, wherever the file lies at this moment, or nothing when it is gone. */
+function ofChat(id, read, ...file) {
+  const deleted = inTrash.get(id);
+  for (const place of deleted ? [deleted, home, deleted] : [home]) {
+    const found = orNothing(() => read(path.join(place, ...file)));
+    if (found !== undefined) return found;
+  }
+}
+
 const CHUNK = 1024 * 1024;
 /** So much of a chat is in memory at once, or one message where that is larger. */
 const PIECE = 4 * CHUNK;
@@ -269,8 +280,8 @@ const newPiece = () => ({ said: new Map(), removed: new Set(), size: 0, isCut: f
 /** A part whose file is gone or damaged. */
 class Lost extends Error {}
 
-async function* messagesIn(file, next) {
-  const handle = orNothing(() => open(file));
+async function* messagesIn(id, file, next) {
+  const handle = ofChat(id, open, folders.messages, id, file);
   if (handle === undefined) throw new Lost();
   let piece = newPiece();
   try {
@@ -331,7 +342,7 @@ async function* readLog(id, from, next) {
     piece = newPiece();
     return full;
   };
-  const handle = orNothing(() => open(path.join(homeOf(id), folders.logs, id + '.jsonl')));
+  const handle = ofChat(id, open, folders.logs, id + '.jsonl');
   if (handle !== undefined) {
     try {
       for await (const { lines, share } of linesOf(handle, from)) {
@@ -358,16 +369,11 @@ async function* readLog(id, from, next) {
   yield taken(1);
 }
 
-/** The chats that are deleted, and the folder each one moves to. Its files stand in there as they stood before. */
-const inTrash = new Map();
-const homeOf = id => inTrash.has(id) && fs.existsSync(path.join(inTrash.get(id), folders.states, id + '.json')) ? inTrash.get(id) : home;
-const stateFileOf = id => path.join(homeOf(id), folders.states, id + '.json');
-
 /** The messages of a chat that lies in one file, and between them what only the log knows. */
 async function* readInOneFile(id) {
   const places = new Map();
   let next = 0, piece = newPiece();
-  const handle = orNothing(() => open(stateFileOf(id)));
+  const handle = ofChat(id, open, folders.states, id + '.json');
   if (handle !== undefined) {
     try {
       for await (const { values, share } of valuesIn(handle)) {
@@ -409,8 +415,8 @@ async function* readInOneFile(id) {
 
 /** How the files of a chat look now. Another mark means that something was said, changed or taken back. */
 function markOf(id) {
-  const state = orNothing(() => fs.statSync(stateFileOf(id)));
-  const logSize = orNothing(() => fs.statSync(path.join(homeOf(id), folders.logs, id + '.jsonl')))?.size ?? 0;
+  const state = ofChat(id, fs.statSync, folders.states, id + '.json');
+  const logSize = ofChat(id, fs.statSync, folders.logs, id + '.jsonl')?.size ?? 0;
   return state && { text: [state.mtimeMs, state.size, logSize].join(' '), state: state.mtimeMs + ' ' + state.size, logSize };
 }
 
@@ -448,7 +454,7 @@ function filesOf(id) {
     },
     lose(name) { lost.add(name); },
     async parts() {
-      const handle = orNothing(() => open(stateFileOf(id)));
+      const handle = ofChat(id, open, folders.states, id + '.json');
       if (handle === undefined) return undefined;
       let segments;
       try { segments = await segmentsOf(handle); } finally { fs.closeSync(handle); }
@@ -460,7 +466,7 @@ function filesOf(id) {
       }
       let start = 0;
       const parts = segments.messageSegments.map(({ file, count }) => {
-        const part = { name: file, start, read: (_from, next) => messagesIn(path.join(homeOf(id), folders.messages, id, file), next) };
+        const part = { name: file, start, read: (_from, next) => messagesIn(id, file, next) };
         start += count;
         return part;
       }).filter(({ name }) => !lost.has(name));

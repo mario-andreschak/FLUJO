@@ -12,7 +12,7 @@ jest.mock('@/utils/encryption/secure', () => ({ decryptWithPassword: jest.fn() }
 
 import { loadItem } from '@/utils/storage/backend';
 import { decryptWithPassword } from '@/utils/encryption/secure';
-import { resolveAndDecryptApiKey, resolveGlobalVars, resolveNonSecretGlobalVars } from '@/backend/utils/resolveGlobalVars';
+import { resolveAndDecryptApiKey, resolveGlobalVars, resolveNonSecretGlobalVars, sharedValuesMissingIn } from '@/backend/utils/resolveGlobalVars';
 
 describe('global variable data-key and secret boundaries', () => {
   beforeEach(() => {
@@ -52,6 +52,16 @@ describe('global variable data-key and secret boundaries', () => {
     (loadItem as jest.Mock).mockResolvedValue(Object.fromEntries(entries));
     await expect(resolveGlobalVars('${global:__proto__}/${global:constructor}/${global:toString}'))
       .resolves.toBe('value-__proto__/value-constructor/value-toString');
+  });
+
+  it('names the shared values a text needs and that are not there, also those another shared value or an encrypted text names', async () => {
+    (loadItem as jest.Mock).mockResolvedValue({ USER: 'Mina', LOGIN: '${global:USER}:${global:PASSWORD}' });
+    (decryptWithPassword as jest.Mock).mockResolvedValue('Bearer ${global:KEY}');
+    expect(await sharedValuesMissingIn('as ${global:USER}')).toEqual([]);
+    expect(await sharedValuesMissingIn('${global:FIRST} ${global:LOGIN} ${global:LAST}')).toEqual(['FIRST', 'PASSWORD', 'LAST']);
+    expect(await sharedValuesMissingIn('encrypted:ciphertext')).toEqual(['KEY']);
+    for (const text of ['${global:LOGIN}', 'encrypted:ciphertext']) expect(await resolveAndDecryptApiKey(text)).toBeNull();
+    expect(await resolveAndDecryptApiKey('as ${global:USER}')).toBe('as Mina');
   });
 
   it('retains secret projection policy without logging resolved secret values', async () => {
