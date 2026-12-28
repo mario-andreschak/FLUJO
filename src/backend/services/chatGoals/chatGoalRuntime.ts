@@ -6,13 +6,14 @@ import type { ChatGoal, ChatGoalRefusal } from '@/shared/types/chatGoal';
 import { createLogger } from '@/utils/logger';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { conversationFileStats } from '@/backend/execution/flow/conversationFiles';
+import { isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { getCurrentWorkspace, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { freePlace } from '@/backend/execution/flow/chatDelivery';
 import { chatForNextMessage } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { asNextAnswerFinds, memoryAgentOf } from '@/backend/execution/flow/chatSetup/setupOfChat';
-import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState, loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { giveToPersona, liesWithPersona, takeFromPersona, untilPersonaTookIt } from '@/backend/execution/flow/personaChatDelivery';
@@ -196,6 +197,7 @@ async function waitsWithPersona(conversationId: string): Promise<boolean> {
  * if that is still so.
  */
 async function lookAtGoal(conversationId: string, begins?: Answerer): Promise<ChatGoalCheck | Answerer> {
+  if (isConversationDeleted(conversationId) || (await deletedConversations()).has(conversationId)) return 'none';
   const saved = await loadChatGoal(conversationId);
   if (!saved) return 'none';
   if (saved.state === 'achieved') return 'achieved';
@@ -289,6 +291,101 @@ export async function holdChatGoal(conversationId: string): Promise<ChatGoal | n
   return goal;
 }
 
+export async function copyChatGoalForVersion(
+  fromConversationId: string,
+  toConversationId: string,
+  keptMessages: readonly FlujoChatMessage[],
+): Promise<void> {
+  const source = await loadChatGoal(fromConversationId);
+  if (!source) return;
+  const now = Date.now();
+  const lastKeptId = keptMessages.at(-1)?.id;
+  const keptIds = new Set(keptMessages.map(({ id }) => id));
+  const staysAchieved = source.state === 'achieved' && Boolean(source.reviewedMessageId && keptIds.has(source.reviewedMessageId));
+  ensureChatGoalListener();
+  await mutateChatGoal(toConversationId, () => {
+    const base: ChatGoal = {
+      ...source,
+      conversationId: toConversationId,
+      updatedAt: now,
+      reviewedMessageId: staysAchieved ? source.reviewedMessageId : lastKeptId,
+      turn: undefined,
+      retryAt: undefined,
+      quietRounds: 0,
+      quietFingerprint: undefined,
+      failedRounds: 0,
+      achievedAt: staysAchieved ? source.achievedAt : undefined,
+    };
+    const copied: ChatGoal = staysAchieved
+      ? { ...base, state: 'achieved', pause: undefined }
+      : {
+          ...base,
+          state: 'paused',
+          pause: source.state === 'paused' && source.pause ? source.pause : { reason: 'stopped', at: now },
+        };
+    return { goal: copied, result: undefined };
+  });
+}
+
+export async function holdChatGoalOnRevert(
+  conversationId: string,
+  keptMessages: readonly FlujoChatMessage[],
+): Promise<'active' | 'achieved' | undefined> {
+  const keptIds = new Set(keptMessages.map(({ id }) => id));
+  const lastKeptId = keptMessages.at(-1)?.id;
+  return mutateChatGoal(conversationId, (goal) => {
+    if (!goal) return { result: undefined };
+    const losesAchieved = goal.state === 'achieved' && (!goal.reviewedMessageId || !keptIds.has(goal.reviewedMessageId));
+    if (goal.state !== 'active' && !losesAchieved) return { result: undefined };
+    const now = Date.now();
+    const previous = goal.state;
+    const held: ChatGoal = {
+      ...goal,
+      state: 'paused',
+      pause: { reason: 'stopped', at: now },
+      reviewedMessageId: lastKeptId,
+      turn: undefined,
+      retryAt: undefined,
+      achievedAt: undefined,
+      updatedAt: now,
+    };
+    return { goal: held, result: previous };
+  });
+}
+
+export async function restoreChatGoalOnUndo(
+  conversationId: string,
+  previousState: 'active' | 'achieved' | undefined,
+  messages: readonly FlujoChatMessage[],
+): Promise<void> {
+  if (!previousState) return;
+  ensureChatGoalListener();
+  const restored = await mutateChatGoal(conversationId, (goal) => {
+    if (!goal || goal.state !== 'paused' || goal.pause?.reason !== 'stopped') return { result: null };
+    const now = Date.now();
+    const next: ChatGoal = {
+      ...goal,
+      state: previousState,
+      pause: undefined,
+      retryAt: undefined,
+      quietRounds: 0,
+      quietFingerprint: undefined,
+      reviewedMessageId: messages.at(-1)?.id,
+      ...(previousState === 'achieved' ? { achievedAt: now } : {}),
+      updatedAt: now,
+    };
+    return { goal: next, result: next };
+  });
+  if (restored?.state === 'active') scheduleChatGoalCheck(conversationId, 0);
+}
+
+export async function resumeChatGoalOfRestoredChat(conversationId: string): Promise<void> {
+  const goal = await loadChatGoal(conversationId);
+  if (!goal || goal.state !== 'active') return;
+  ensureChatGoalListener();
+  scheduleChatGoalCheck(conversationId, 0);
+}
+
 function newGoal(conversationId: string, text: string, state: Readonly<SharedState>, now: number): ChatGoal {
   return {
     id: `goal_${randomUUID().replaceAll('-', '')}`,
@@ -319,8 +416,9 @@ export async function setChatGoal(conversationId: string, text: string): Promise
     const created = newGoal(conversationId, text, target.state, Date.now());
     return { goal: created, result: created };
   });
-  scheduleChatGoalCheck(conversationId, 0);
-  return { goal, running: isLive(target.state) };
+  const running = isLive(target.state);
+  if (!(running && isConversationExecutionLocked(conversationId))) scheduleChatGoalCheck(conversationId, 0);
+  return { goal, running };
 }
 
 /** Let a paused goal go on now. */
@@ -335,8 +433,11 @@ export async function resumeChatGoal(conversationId: string): Promise<ChatGoalCh
     };
     return { goal: next, result: next };
   });
-  if (goal?.state === 'active') scheduleChatGoalCheck(conversationId, 0);
-  return { goal, running: isLive(target.state) };
+  const running = isLive(target.state);
+  if (goal?.state === 'active' && !(running && isConversationExecutionLocked(conversationId))) {
+    scheduleChatGoalCheck(conversationId, 0);
+  }
+  return { goal, running };
 }
 
 /** When the active goals of every workspace that wait for their next turn go on. */
