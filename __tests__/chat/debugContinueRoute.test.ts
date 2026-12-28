@@ -83,7 +83,7 @@ beforeEach(() => {
   observedStateAtResume = undefined;
   processChatCompletionMock.mockReset().mockImplementation(async (...given: Parameters<typeof processChatCompletion>) => {
     statusBeforeItsTurn = conversationStates.get(CONV_ID)!.status;
-    const refused = await given.at(-1)!.first();
+    const refused = await given[11]?.first?.();
     if (refused) return refused;
     const state = conversationStates.get(CONV_ID)!;
     observedStateAtResume = {
