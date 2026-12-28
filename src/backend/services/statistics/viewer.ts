@@ -10,11 +10,16 @@ export async function mayLookAfterWorkspace(now = Date.now()): Promise<boolean> 
   return decideWorkspaceAccess(await loadEnabledAccounts(), currentAccountPrincipal(), getCurrentWorkspace(), 'admin', now).allowed;
 }
 
-export async function statisticsViewer(now = Date.now()): Promise<StatisticsViewer> {
+async function maySeeEveryWorkspace(now = Date.now()): Promise<boolean> {
   const accounts = await loadEnabledAccounts();
   const principal = currentAccountPrincipal();
   const isLimited = principal?.kind === 'api-token' && principal.workspaceId !== undefined;
-  const isForAll = !accounts || (activeUser(accounts, principal, now)?.role === 'admin' && !isLimited);
+  return !accounts || (activeUser(accounts, principal, now)?.role === 'admin' && !isLimited);
+}
+
+export async function statisticsViewer(now = Date.now()): Promise<StatisticsViewer> {
+  const accounts = await loadEnabledAccounts();
+  const isForAll = await maySeeEveryWorkspace(now);
   return {
     seesPeople: accounts !== null && accounts.users.length > 1 && await mayLookAfterWorkspace(now),
     seesEveryWorkspace: isForAll && (await listWorkspaces()).length > 1,
@@ -26,7 +31,9 @@ const forbidden = (message: string) => new StatisticsRequestError('not_allowed',
 /** The question as far as this person may ask it. */
 export async function questionFor(viewer: StatisticsViewer, query: StatisticsQuery): Promise<StatisticsQuery> {
   const { request } = query;
-  if ('everyWorkspace' in request && request.everyWorkspace && !viewer.seesEveryWorkspace) throw forbidden('Only an admin can add up all workspaces.');
+  if ('everyWorkspace' in request && request.everyWorkspace && !(viewer.seesEveryWorkspace || await maySeeEveryWorkspace())) {
+    throw forbidden('Only an admin can add up all workspaces.');
+  }
   if (viewer.seesPeople || !await loadEnabledAccounts()) return query;
   if (request.filters?.personIds || ('dimension' in request && request.dimension === 'people')) {
     throw forbidden('Only the owner of this workspace can see who used how much.');

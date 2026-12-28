@@ -31,20 +31,12 @@ jest.mock('@/backend/services/mcp/runtimeHomeIsolation', () => ({
 
 import { MCPService } from '@/backend/services/mcp';
 import * as configModule from '@/backend/services/mcp/config';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'noisyStdoutServer.mjs');
 const retryScheduled = (service: MCPService, name: string) =>
   (service as unknown as { connectionRetryTimers: Map<string, unknown> }).connectionRetryTimers.has(name);
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 describe('stdio server that writes a non-JSON line to stdout', () => {
   let dir: string;
@@ -73,7 +65,7 @@ describe('stdio server that writes a non-JSON line to stdout', () => {
 
   afterEach(async () => {
     await service.disconnectServer('noisy').catch(() => undefined);
-    for (const pid of startedPids()) if (alive(pid)) process.kill(pid);
+    for (const pid of startedPids()) if (isRunning(pid)) process.kill(pid);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
@@ -91,7 +83,7 @@ describe('stdio server that writes a non-JSON line to stdout', () => {
     expect(listed.tools.map(tool => tool.name)).toEqual(['echo']);
     expect(service.getClient('noisy')).toBe(client);
     expect(retryScheduled(service, 'noisy')).toBe(false);
-    expect(startedPids().filter(alive)).toHaveLength(1);
+    expect(startedPids().filter(isRunning)).toHaveLength(1);
     expect(startedPids()).toHaveLength(1);
   }, 30000);
 
@@ -109,8 +101,8 @@ describe('stdio server that writes a non-JSON line to stdout', () => {
       waitingFor: 'the reconnect after the transport error',
     });
 
-    expect(alive(first)).toBe(false);
-    expect(startedPids().filter(alive)).toHaveLength(1);
+    expect(isRunning(first)).toBe(false);
+    expect(startedPids().filter(isRunning)).toHaveLength(1);
     expect(startedPids()).toHaveLength(2);
   }, 30000);
 });

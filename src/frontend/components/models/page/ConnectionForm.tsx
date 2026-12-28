@@ -7,6 +7,7 @@ import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/fronten
 import { profileLabel } from '@/frontend/components/models/providerLabel';
 import { Field, MainButton, MenuHeading, QuietButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { runsElsewhere } from '@/shared/a2aModels';
 import type { Model } from '@/shared/types/model';
@@ -19,7 +20,7 @@ import { PROVIDER_PROFILES } from '@/shared/types/model/provider';
 import {
   changesOf, draftOf, keyOf, problemsOf, profileOf, usualAddressOf, withService, withSharedKey, withTypedKey, type ConnectionDraft,
 } from './connectionDraft';
-import KeyField from './KeyField';
+import KeyField, { sharedKeyName } from './KeyField';
 import { factsOfListed, listedModel, useListedModels, type ListedModels } from './useListedModels';
 
 const SERVICES = groupProviderProfiles(PROVIDER_PROFILES.filter(({ provider }) => !runsElsewhere({ provider, id: '' })));
@@ -44,6 +45,7 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
   keyAnswer?: KeyAnswer | 'asking';
 }) {
   const { t } = useI18n();
+  const { globalEnvVars, isLoading: envLoading } = useStorage();
   const [isAsked, setIsAsked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [failed, setFailed] = useState<string>();
@@ -52,9 +54,11 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
   const form = useRef<HTMLFormElement>(null);
   const profile = profileOf(draft);
   const key = keyOf(draft, model);
+  const sharedName = !envLoading ? sharedKeyName(key.value) : undefined;
+  const isSharedGone = sharedName !== undefined && !Object.hasOwn(globalEnvVars, sharedName);
   const { listed, askAgain } = useListedModels(
     { id: model.id, name: draft.name, provider: draft.provider, adapter: draft.adapter, baseUrl: draft.baseUrl, ApiKey: draft.key ?? (key.belongsTo ? '' : undefined) ?? model.ApiKey },
-    { wanted: true, keyIsMissing: !key.value.trim(), keyChosenHere: draft.keyFor !== undefined },
+    { wanted: true, keyIsMissing: !key.value.trim() || isSharedGone, keyChosenHere: draft.keyFor !== undefined },
   );
   const changes = changesOf(draft, model);
   const isChanged = Object.keys(changes).length > 0;
@@ -152,7 +156,7 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
       )}
       <KeyField
         value={key.value}
-        error={problem('key') ? t('aiModels.key.missing') : isRefused ? t('aiModels.key.refused', { service })
+        error={(problem('key') || (isSharedGone && !key.isOptional)) ? t('aiModels.key.missing') : isRefused ? t('aiModels.key.refused', { service })
           : key.belongsTo && !key.isOptional ? t('models.modal.apiKeyNeededAgain', { place: keyDestinationName(key.belongsTo) }) : undefined}
         help={isSaid ? <span role="status">{t(`aiModels.key.${keyAnswer}`, { service })}</span> : t(key.isNotUsed ? 'aiModels.key.notNeeded'
           : profile.adapter === 'claude-cli' ? 'aiModels.key.claude'

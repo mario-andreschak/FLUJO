@@ -21,6 +21,7 @@ import path from 'node:path';
 import { spawnSync, type ChildProcess } from 'node:child_process';
 import type { CompletionInput, ModelSteering } from '@/backend/services/model/adapters/types';
 import type { AgyLaunch } from '@/backend/services/model/adapters/antigravityAcpProfile';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 let mockGenAiBaseUrl = '';
@@ -191,10 +192,7 @@ function input(overrides: Partial<CompletionInput> = {}): CompletionInput {
   };
 }
 
-const alive = (pid: number | undefined) => {
-  if (!pid) return false;
-  try { process.kill(pid, 0); return true; } catch { return false; }
-};
+const alive = (pid: number | undefined) => pid !== undefined && isRunning(pid);
 
 async function logText(): Promise<string> {
   const files: string[] = [];

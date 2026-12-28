@@ -547,14 +547,25 @@ export async function updateRunRecord(
     async (lock) => {
       const records = await loadRunRecordsForChange(executionId);
       const index = records.findIndex(r => r.runId === runId);
-      if (index < 0) {
-        updated = null;
+      if (index >= 0) {
+        records[index] = { ...records[index], ...patch, runId };
+        updated = records[index];
+        await lock.assertOwned();
+        await saveRuns(executionId, records);
         return;
       }
-      records[index] = { ...records[index], ...patch, runId };
-      updated = records[index];
-      await lock.assertOwned();
-      await saveRuns(executionId, records);
+      const directory = runPagesDir(executionId);
+      for (const page of (await listPackedPages(directory)).reverse()) {
+        const packed = await readPackedPage<RunRecord>(directory, page);
+        const packedIndex = packed.findIndex(r => r.runId === runId);
+        if (packedIndex < 0) continue;
+        packed[packedIndex] = { ...packed[packedIndex], ...patch, runId };
+        updated = packed[packedIndex];
+        await lock.assertOwned();
+        await writePackedPage(directory, page, packed);
+        return;
+      }
+      updated = null;
     },
   ));
   await oneAfterTheOther(appendChains, workspaceCacheKey(executionId), update);

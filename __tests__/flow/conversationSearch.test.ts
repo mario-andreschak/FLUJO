@@ -10,7 +10,7 @@ import { appendRawForState, replaceConversationTranscript } from '@/backend/exec
 import { chatSearchOfUrl, searchChats, searchInChat } from '@/backend/execution/flow/conversationSearch';
 import { askForChats, closeConversationSearch, pauseConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { CONVERSATION_SEARCH_WORKER_SOURCE } from '@/backend/execution/flow/conversationSearchWorkerSource';
-import { deletedChatsMoved, emptyConversationTrash, restoreConversations } from '@/backend/execution/flow/conversationTrash';
+import { deletedChatsMoved, emptyConversationTrash, foldersOfDeletedChats, restoreConversations } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
@@ -279,6 +279,12 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     await isOnlyAmongDeleted();
     await closeConversationSearch();
     await fs.rm(conversationSearchFiles().database, { force: true });
+    const trash = (await foldersOfDeletedChats()).get(gone)!;
+    const { folders } = conversationSearchFiles();
+    const beside = [path.join(folders.logs, `${gone}.jsonl`), path.join(folders.messages, gone)];
+    for (const file of beside) await fs.rename(path.join(trash, file), path.join(conversationSearchFiles().home, file));
+    await isOnlyAmongDeleted();
+    for (const file of beside) await fs.rename(path.join(conversationSearchFiles().home, file), path.join(trash, file));
     await isOnlyAmongDeleted();
     await restoreConversations([gone], () => true);
     expect(await found('pelican', { view: 'deleted' })).toEqual([]);

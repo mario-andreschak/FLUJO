@@ -182,7 +182,10 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       return kept;
     },
     async restoreChats(chatIds: readonly string[]) {
-      chatIds.forEach(sending.chatIsBack);
+      const allOf = (ids: readonly string[]) => [...new Set(ids.flatMap(id => [
+        id, ...(core.state.getState().rows.get(id)?.versions?.map(version => version.chat) ?? []),
+      ]))];
+      allOf(chatIds).forEach(sending.chatIsBack);
       const answer = await changes.make({
         chats: new Set(chatIds),
         row: row => row && omit(row, 'deletedAt'),
@@ -195,7 +198,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         whenGone: chatIds.some(sending.firstMessage) ? { at: {} } : undefined,
       });
       if (!answer) return;
-      for (const chatId of chatIds) {
+      for (const chatId of allOf(chatIds)) {
         chats.isBack(chatId);
         drafts.saveAgain(chatId);
         sending.saveAgain(chatId);
