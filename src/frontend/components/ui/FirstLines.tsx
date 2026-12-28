@@ -23,8 +23,8 @@ export default function FirstLines({ lines, children }: { lines: number; childre
 
   return (
     <>
-      <Box ref={box} sx={isWhole ? undefined : { maxHeight: `${lines}lh`, overflow: 'hidden' }}><div>{children}</div></Box>
-      {goesOn && !isWhole && <QuietButton size="small" sx={{ ml: -1.25 }} onClick={() => setWhole(true)}>{t('ui.showWhole')}</QuietButton>}
+      <Box ref={box} sx={isWhole ? undefined : { maxHeight: `${lines}lh`, overflow: 'hidden', ...(goesOn && { maskImage: 'linear-gradient(#000 calc(100% - 1.5lh), transparent)' }) }}><div>{children}</div></Box>
+      {goesOn && !isWhole && <QuietButton size="small" sx={{ alignSelf: 'flex-start', justifySelf: 'start', ml: -1.25 }} onClick={() => setWhole(true)}>{t('ui.showWhole')}</QuietButton>}
     </>
   );
 }

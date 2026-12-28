@@ -156,7 +156,7 @@ export default function PhonePage() {
           )}
         </WhenRead>
       )}
-      {wayIn.value && !isSecure && (
+      {!kind && !isSecure && (
         <Section title={t('phone.secure')}>
           <Typography sx={{ maxWidth: 720 }}>{t('phone.secure.help')}</Typography>
           <QuietButton href={`${MORE}features/phone.md`} target="_blank" rel="noreferrer" sx={{ ml: -1.5, mt: 0.5 }}>{t('phone.secure.guide')}</QuietButton>
