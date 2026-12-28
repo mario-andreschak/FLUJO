@@ -110,6 +110,13 @@ async function addSecondModel() {
   secondAi = { answerer: { kind: 'ai', id: 'played-two', name: 'Played Two' }, apps: [], level: 'never' };
 }
 
+/** FLUJO is killed in these tests, and knows afterwards only what was on disk. */
+const untilWaitingIsSaved = (id: string) => waitUntil(async () => {
+  const saved = await fs.readFile(flujo.inDb('conversations', `${id}.json`), 'utf8').catch(() => '{}');
+  const { pendingInputs = {}, pendingToolCalls = [] } = JSON.parse(saved) as { pendingInputs?: object; pendingToolCalls?: unknown[] };
+  return Object.keys(pendingInputs).length + pendingToolCalls.length > 0;
+}, { waitingFor: 'what waits for the person to be on disk' });
+
 async function registerFormApp() {
   const folder = flujo.inDb('..', 'mcp-servers', 'formapp');
   await fs.mkdir(folder, { recursive: true });
@@ -1269,6 +1276,7 @@ describe('approvals, questions, forms, goals, shortening, setup changes, multi-s
           if (found) approvalId = found.id;
           return Boolean(approvalId);
         }, { waitingFor: 'approval matter' });
+        await untilWaitingIsSaved(chat);
 
         // Restart FLUJO while waiting for approval -> approval is STILL waiting and approving executes the tool!
         flujo.ai.thinks = false;
@@ -1309,6 +1317,7 @@ describe('approvals, questions, forms, goals, shortening, setup changes, multi-s
       ]);
       await waitUntil(async () => (await flujo.api().needsYou()).matters.some(m => m.chat === chat && m.kind === 'question'),
         { waitingFor: 'question matter' });
+      await untilWaitingIsSaved(chat);
 
       flujo.ai.thinks = false;
       await flujo.restart();
@@ -2103,6 +2112,14 @@ describe('copied chats and their stored resources', () => {
     const corrOfBranch = `${branchId}-corr`;
     await flujo.api().correctMessage(branchId, 'm2', corrOfBranch);
 
+    const again = `${chat}-again`;
+    await flujo.api().correctMessage(chat, 'm1', again, true);
+    const filesIn = async (id: string) => (await chatService.getRunResources(id)).map(({ name }) => name);
+    expect(await filesIn(branchId)).toContain('report.md');
+    expect(await filesIn(again)).not.toContain('report.md');
+    const report = savedFileOf((await open(chat)).messages.find(m => m.role === 'tool' && textOf(m).includes('"report.md"'))!)!;
+    expect(await (await fetch(chatService.runResourceUrl(again, report.id, report.chat))).text()).toBe(`# Report ${tag}`);
+
     // Permanently delete the first chat for good!
     await flujo.api().deleteChats([chat]);
     await flujo.api().deleteForGood([chat]);
@@ -2120,9 +2137,9 @@ describe('copied chats and their stored resources', () => {
 
       // 2. File saved with the chat by write_resource opens in the copy
       const savedToolMsg = copySnap.messages.find(m => m.role === 'tool' && textOf(m).includes('"report.md"'))!;
-      const saved = savedFileOf(savedToolMsg, copyId);
+      const saved = savedFileOf(savedToolMsg);
       expect(saved).toBeDefined();
-      const savedRes = await fetch(saved!.url);
+      const savedRes = await fetch(chatService.runResourceUrl(copyId, saved!.id, saved!.chat));
       expect(savedRes.status).toBe(200);
       expect(await savedRes.text()).toBe(`# Report ${tag}`);
 

@@ -1,6 +1,7 @@
 import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
-import { findRunResourceByName, readRunResource, runResourceUriInChat } from '@/backend/services/runResources';
+import { findRunResourceByName, readRunResource } from '@/backend/services/runResources';
+import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import {
   assertFlowExecutionCurrent,
   commitFlowDurableMutation,
@@ -130,9 +131,7 @@ export class ResourceHandler {
             sections.push(`### ${label}\n(resource node is not fully bound — set server and uri)\n`);
             continue;
           }
-          const uri = server === 'flujo' && runResourceUriInChat
-            ? await runResourceUriInChat(rawUri, input.conversationId)
-            : rawUri;
+          const uri = server === 'flujo' ? await runResourceUriInChat(rawUri, input.conversationId) : rawUri;
           const result = await mcpService.readResource(server, uri);
           await assertFlowExecutionCurrent(input);
           if (!result.success || !result.data) {

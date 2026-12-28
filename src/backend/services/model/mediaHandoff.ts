@@ -3,8 +3,8 @@ import { createLogger } from '@/utils/logger';
 import {
   getRunResourceLocalPath,
   readRunResource,
-  runResourceUriInChat,
 } from '@/backend/services/runResources';
+import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 
 const log = createLogger('backend/services/model/mediaHandoff');
@@ -32,9 +32,7 @@ export async function materializeRunResourceMediaPaths(
   let changed = false;
   const resolved = await Promise.all(parts.map(async (part) => {
     if (!part.resourceUri?.startsWith('flujo://run/')) return part;
-    const resolve = async () => getRunResourceLocalPath(
-      runResourceUriInChat ? await runResourceUriInChat(part.resourceUri!, conversationId) : part.resourceUri!,
-    );
+    const resolve = async () => getRunResourceLocalPath(await runResourceUriInChat(part.resourceUri!, conversationId));
     const localPath = commitDurableMutation
       ? await commitDurableMutation(resolve)
       : await resolve();
@@ -213,7 +211,7 @@ export async function hydrateRunResourceMedia(
       const part: WirePart = { ...rawPart };
       const rawUri = referencedUri(part);
       if (!rawUri?.startsWith('flujo://run/')) return rawPart;
-      const uri = runResourceUriInChat ? await runResourceUriInChat(rawUri, options.conversationId) : rawUri;
+      const uri = await runResourceUriInChat(rawUri, options.conversationId);
       let read: Awaited<ReturnType<typeof readRunResource>> = null;
       try {
         const load = () => readRunResource(uri, {

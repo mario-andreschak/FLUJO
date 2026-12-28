@@ -5,8 +5,8 @@ import {
   getRunResourceSettings,
   listRunResources,
   readRunResource,
-  runResourceUriInChat,
 } from '@/backend/services/runResources';
+import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import {
@@ -138,8 +138,7 @@ async function readExactPayload(
   kind: 'arguments' | 'result',
   conversationId?: string,
 ): Promise<{ text: string; entry: RunResourceEntry }> {
-  const uri = runResourceUriInChat ? await runResourceUriInChat(ref.uri, conversationId) : ref.uri;
-  const read = await readRunResource(uri);
+  const read = await readRunResource(await runResourceUriInChat(ref.uri, conversationId));
   const expectedSource = kind === 'arguments' ? 'tool-args' : 'tool-result';
   if (
     !read

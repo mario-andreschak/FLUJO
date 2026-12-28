@@ -135,12 +135,8 @@ function SavedFiles({ chatId, files }: { chatId: string; files: readonly SavedFi
   const { t } = useI18n();
   return (
     <ul className={styles.list} aria-label={t('chat.card.savedFiles')}>
-      {files.map(({ name, url }) => {
-        const inThisChat = url.replace(
-          /^\/v1\/chat\/conversations\/[^/]+(\/resources\/[^/?#]+\/content)/,
-          `/v1/chat/conversations/${encodeURIComponent(chatId)}$1`,
-        );
-        const address = withWorkspaceUrl(inThisChat);
+      {files.map(({ name, id, chat }) => {
+        const address = chatService.runResourceUrl(chatId, id, chat);
         return (
           <li key={name} className={styles.saved}>
             <a className={styles.file} href={address} target="_blank" rel="noopener">

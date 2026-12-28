@@ -24,7 +24,6 @@ import {
   listAllRunResources,
   readRunResource,
   parseRunResourceUri,
-  runResourceUriInChat,
 } from '@/backend/services/runResources';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -177,8 +176,7 @@ export function internalListResourceTemplates(): { resourceTemplates: MCPResourc
  * announces the access on the owning conversation's live event stream so the
  * canvas/brain can light up even for reads initiated by external clients.
  */
-export async function internalReadResource(rawUri: string, conversationId?: string): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-  const uri = runResourceUriInChat ? await runResourceUriInChat(rawUri, conversationId) : rawUri;
+export async function internalReadResource(uri: string): Promise<MCPServiceResponse<MCPReadResourceResult>> {
   const parsed = parseRunResourceUri(uri);
   if (!parsed) {
     return { success: false, error: `Not a run-resource URI: ${uri}`, statusCode: 400 };

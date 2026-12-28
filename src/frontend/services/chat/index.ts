@@ -305,9 +305,10 @@ class ChatService {
     return (await parse<{ resources: RunResourceEntry[] }>(response)).resources;
   }
 
-  runResourceUrl(conversationId: string, resourceId: string): string {
-    return withWorkspaceUrl(
-      `${BASE}/${encodeURIComponent(conversationId)}/resources/${encodeURIComponent(resourceId)}/content`);
+  /** `from` is the chat the file was saved with, when `conversationId` may be a copy of it. */
+  runResourceUrl(conversationId: string, resourceId: string, from = conversationId): string {
+    const address = `${BASE}/${encodeURIComponent(conversationId)}/resources/${encodeURIComponent(resourceId)}/content`;
+    return withWorkspaceUrl(from === conversationId ? address : `${address}?from=${encodeURIComponent(from)}`);
   }
 
   /** A resource never changes, so the browser keeps what it read once. `undefined` when the server keeps it no longer. */

@@ -11,6 +11,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import os from 'os';
 import * as storage from '@/utils/storage/backend';
+import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import {
   writeRunResource,
   listRunResources,
@@ -20,7 +21,6 @@ import {
   copyRunResourceToConversation,
   copyFileFromPerson,
   takeRunResourcesAlong,
-  runResourceUriInChat,
   getRunResourceLocalPath,
   findRunResourceByName,
   deleteRunResources,

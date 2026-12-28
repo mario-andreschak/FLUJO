@@ -26,6 +26,8 @@ import { readPayloadProjection } from './readPayloadProjection';
 import { copyPayloadSnapshot, fingerprintPayloadSnapshot } from './copyPayloadSnapshot';
 import { prepareJsonPayload } from './jsonPayload';
 import { forgetHeldTexts, heldEntriesOf, heldTextOf, holdText, partOfText } from './heldTexts';
+import { buildRunResourceUri, parseRunResourceUri, SAFE_ID } from './address';
+export { buildRunResourceUri, parseRunResourceUri } from './address';
 import { waitingLine } from '@/utils/waitingLine';
 import { clearRunResourceIndexCache, invalidateRunResourceIndex, loadRunResourceIndex, publishRunResourceIndex } from './indexCache';
 export { getRunResourceIndexPressure } from './indexCache';
@@ -61,13 +63,6 @@ const copies = waitingLine('run resources: copies');
 let runResourcesDirOverride: string | undefined;
 const runResourcesDir = () =>
   runResourcesDirOverride ?? path.join(getWorkspaceDataDir(), 'db', 'run-resources');
-
-// Ids and conversation ids become file/directory names, so they must pass the
-// same gate as storage collection ids — anything else could escape the store
-// directory (path traversal). URIs are PARSED into these ids and re-validated;
-// they are never joined into paths directly (Windows-safe: only uuid-shaped
-// names ever reach the filesystem).
-const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 function assertSafeId(id: string, what: string): void {
   if (typeof id !== 'string' || !SAFE_ID.test(id)) {
@@ -114,24 +109,6 @@ const chainKey = (conversationId: string) => `run-resources/${conversationId}`;
 // Conversation ids are unique only within a workspace, so the process-wide index
 // cache must be namespaced by workspace (#406).
 const cacheKey = (conversationId: string) => workspaceCacheKey('run-resources', conversationId);
-
-export function buildRunResourceUri(conversationId: string, id: string): string {
-  return `${RUN_RESOURCE_SCHEME}${conversationId}/${id}`;
-}
-
-/**
- * Parse a flujo://run/<conversationId>/<id> URI. Returns null for anything
- * else (including URIs whose segments would be unsafe as file names).
- */
-export function parseRunResourceUri(uri: string): { conversationId: string; id: string } | null {
-  if (typeof uri !== 'string' || !uri.startsWith(RUN_RESOURCE_SCHEME)) return null;
-  const rest = uri.slice(RUN_RESOURCE_SCHEME.length);
-  const parts = rest.split('/');
-  if (parts.length !== 2) return null;
-  const [conversationId, id] = parts;
-  if (!SAFE_ID.test(conversationId) || !SAFE_ID.test(id)) return null;
-  return { conversationId, id };
-}
 
 // --- Settings ---------------------------------------------------------------
 
@@ -763,12 +740,16 @@ async function takePayloadAlong(source: string, destination: string): Promise<bo
   }
 }
 
-/** Takes the files and entries of `from` along into `to` under their own ids, without archives. */
-export async function takeRunResourcesAlong(from: string, to: string): Promise<Set<string>> {
+/**
+ * Takes the files of `from` along into `to` under their own ids. Archives stay, and so do the files in `besides`,
+ * unless a person gave them.
+ */
+export async function takeRunResourcesAlong(from: string, to: string, besides: ReadonlySet<string> = new Set()): Promise<Set<string>> {
   assertSafeId(from, 'conversationId');
   assertSafeId(to, 'conversationId');
   if (from === to) return new Set((await loadIndex(to)).map(({ id }) => id));
-  const source = (await loadIndex(from)).filter(entry => entry.producedBy.source !== 'compaction-artifact');
+  const source = (await loadIndex(from)).filter(({ id, producedBy }) => producedBy.source !== 'compaction-artifact'
+    && (producedBy.source === 'user-input' || !besides.has(id)));
   if (source.length === 0) return new Set();
   return mutateIndex(to, async entries => {
     const known = new Set(entries.map(({ id }) => id));
@@ -797,16 +778,6 @@ export async function takeRunResourcesAlong(from: string, to: string): Promise<S
     });
     return { next: [...entries, ...added], result: known };
   });
-}
-
-/** Uses the file of `conversationId` when `uri` names a run resource and `conversationId` has one with the same id. */
-export async function runResourceUriInChat(uri: string, conversationId: string | undefined): Promise<string> {
-  if (!conversationId || !SAFE_ID.test(conversationId)) return uri;
-  const parsed = parseRunResourceUri(uri);
-  if (!parsed || parsed.conversationId === conversationId) return uri;
-  const hasOwn = Boolean(heldTextOf(conversationId, parsed.id))
-    || (await loadIndex(conversationId)).some(({ id }) => id === parsed.id);
-  return hasOwn ? buildRunResourceUri(conversationId, parsed.id) : uri;
 }
 
 /** Copies a file a person added to a chat into another chat. Asked again, or for the same chat, it finds what is there. */
