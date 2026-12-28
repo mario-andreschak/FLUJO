@@ -305,7 +305,7 @@ it('lists chats and what the agent did, and filters the list', async () => {
   const did = await screen.findByRole('region', { name: 'What it did' });
   expect(did).toHaveTextContent('Two pages');
   expect(did).toHaveTextContent('The agent says it did not get everything done.');
-  expect(did).toHaveTextContent('One step towards a goal.');
+  expect(did).toHaveTextContent('One step toward a goal.');
   expect(did).toHaveTextContent('2 notes written down.');
   expect(did).toHaveTextContent('It read up to message 1,200 of 5,000 in the chat. The rest follows by itself.');
   expect(did).toHaveTextContent('The agent tries again by itself.');

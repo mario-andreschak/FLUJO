@@ -2,7 +2,7 @@ import type { MessageRow } from '../schema';
 
 /** Texts for the system key that protects saved credentials (#1443). Order: en, es, de, fr, it, pt, zh. */
 export const systemKeyMessageRows = {
-  'settings.systemKey.status': ['Protected by {store}', 'Protegido por {store}', 'Geschützt durch {store}', 'Protégé par {store}', 'Protetto da {store}', 'Protegido por {store}', '由{store}保护'],
+  'settings.systemKey.status': ['Protected by {store}', 'Protegido por {store}', 'Geschützt durch: {store}', 'Protégé par {store}', 'Protetto da {store}', 'Protegido por {store}', '由{store}保护'],
   'settings.systemKey.store.windows': ['Windows', 'Windows', 'Windows', 'Windows', 'Windows', 'Windows', 'Windows'],
   'settings.systemKey.store.macos': ['the macOS Keychain', 'el llavero de macOS', 'macOS-Schlüsselbund', 'le trousseau macOS', 'Portachiavi di macOS', 'Chaves do macOS', 'macOS 钥匙串'],
   'settings.systemKey.store.linux': ['the system keyring', 'el llavero del sistema', 'Schlüsselbund des Systems', 'le trousseau du système', 'portachiavi di sistema', 'chaveiro do sistema', '系统密钥环'],

@@ -66,7 +66,7 @@ export const appsMessageRows = {
   'apps.enterAddress': ['Enter the address', 'Escribir la dirección', 'Adresse eingeben', 'Saisir l’adresse', 'Inserisci l’indirizzo', 'Digitar o endereço', '输入地址'],
   'apps.toolCount.one': ['1 tool', '1 herramienta', '1 Werkzeug', '1 outil', '1 strumento', '1 ferramenta', '1 个工具'],
   'apps.toolCount.other': ['{count} tools', '{count} herramientas', '{count} Werkzeuge', '{count} outils', '{count} strumenti', '{count} ferramentas', '{count} 个工具'],
-  'apps.usedByAgents.one': ['used by 1 agent', 'la usa 1 agente', 'von 1 Agent benutzt', 'utilisée par 1 agent', 'usata da 1 agente', 'usado por 1 agente', '1 个智能体在用'],
+  'apps.usedByAgents.one': ['used by 1 agent', 'la usa 1 agente', 'von 1 Agenten benutzt', 'utilisée par 1 agent', 'usata da 1 agente', 'usado por 1 agente', '1 个智能体在用'],
   'apps.usedByAgents.other': ['used by {count} agents', 'la usan {count} agentes', 'von {count} Agenten benutzt', 'utilisée par {count} agents', 'usata da {count} agenti', 'usado por {count} agentes', '{count} 个智能体在用'],
   'apps.startsAutomations.one': ['starts 1 automation', 'inicia 1 automatización', 'startet 1 Automation', 'lance 1 automatisation', 'avvia 1 automazione', 'inicia 1 automação', '启动 1 个自动化'],
   'apps.startsAutomations.other': ['starts {count} automations', 'inicia {count} automatizaciones', 'startet {count} Automationen', 'lance {count} automatisations', 'avvia {count} automazioni', 'inicia {count} automações', '启动 {count} 个自动化'],
@@ -119,7 +119,7 @@ export const appsMessageRows = {
   'apps.broken.unknown': ['The app stopped with an error. Its details show what it wrote.', 'La app se detuvo con un error. Sus detalles muestran lo que escribió.', 'Die App wurde mit einem Fehler beendet. In ihren Details steht, was sie geschrieben hat.', 'L’app s’est arrêtée sur une erreur. Ses détails montrent ce qu’elle a écrit.', 'L’app si è fermata con un errore. I suoi dettagli mostrano che cosa ha scritto.', 'O app parou com um erro. Os detalhes dele mostram o que ele escreveu.', '应用因出错而停止。它的详细信息中有它输出的内容。'],
   'apps.output': ['What the program wrote', 'Lo que escribió el programa', 'Was das Programm geschrieben hat', 'Ce que le programme a écrit', 'Cosa ha scritto il programma', 'O que o programa escreveu', '程序的输出'],
 
-  'apps.help': ['Let an AI look at it', 'Deja que una IA lo mire', 'Eine KI ansehen lassen', 'Laisser une IA regarder', 'Fai controllare a un’IA', 'Deixar uma IA olhar', '让 AI 查看'],
+  'apps.help': ['Let an AI look at it', 'Deja que una IA lo mire', 'Von einer KI ansehen lassen', 'Laisser une IA regarder', 'Fai controllare a un’IA', 'Deixar uma IA olhar', '让 AI 查看'],
   'apps.help.ai': ['Which AI', 'Qué IA', 'Welche KI', 'Quelle IA', 'Quale IA', 'Qual IA', '使用哪个 AI'],
   'apps.help.addAi': ['Add an AI first', 'Añade antes una IA', 'Füge zuerst eine KI hinzu', 'Ajoutez d’abord une IA', 'Aggiungi prima un’IA', 'Adicione uma IA primeiro', '请先添加 AI'],
   'apps.help.ask': ['Find the cause', 'Buscar la causa', 'Ursache suchen', 'Chercher la cause', 'Cerca la causa', 'Procurar a causa', '查找原因'],
@@ -199,7 +199,7 @@ export const appsMessageRows = {
   'apps.may.ai.often': ['How often in a minute', 'Cuántas veces por minuto', 'Wie oft in einer Minute', 'Combien de fois par minute', 'Quante volte al minuto', 'Quantas vezes por minuto', '每分钟次数'],
 
   'apps.presets': ['Values its tools always get', 'Valores que siempre reciben sus herramientas', 'Werte, die ihre Werkzeuge immer bekommen', 'Valeurs que ses outils reçoivent toujours', 'Valori che i suoi strumenti ricevono sempre', 'Valores que as ferramentas sempre recebem', '工具始终使用的值'],
-  'apps.presets.about': ['An AI does not see or fill in what you set here.', 'La IA no ve ni rellena lo que pongas aquí.', 'Was du hier festlegst, sieht und füllt keine KI aus.', 'Une IA ne voit ni ne remplit ce que vous fixez ici.', 'L’IA non vede né compila ciò che imposti qui.', 'A IA não vê nem preenche o que você define aqui.', 'AI 看不到也不会填写你在此设定的内容。'],
+  'apps.presets.about': ['An AI does not see or fill in what you set here.', 'La IA no ve ni rellena lo que pongas aquí.', 'Was du hier festlegst, sieht keine KI und füllt auch keine aus.', 'Une IA ne voit ni ne remplit ce que vous fixez ici.', 'L’IA non vede né compila ciò che imposti qui.', 'A IA não vê nem preenche o que você define aqui.', 'AI 看不到也不会填写你在此设定的内容。'],
   'apps.presets.set': ['Set', 'Fijar', 'Festlegen', 'Définir', 'Imposta', 'Definir', '设定'],
   'apps.presets.count.one': ['1 value set', '1 valor fijado', '1 Wert festgelegt', '1 valeur définie', '1 valore impostato', '1 valor definido', '已设定 1 个值'],
   'apps.presets.count.other': ['{count} values set', '{count} valores fijados', '{count} Werte festgelegt', '{count} valeurs définies', '{count} valori impostati', '{count} valores definidos', '已设定 {count} 个值'],
@@ -271,7 +271,7 @@ export const appsMessageRows = {
   'apps.update.newest': ['This is the newest version.', 'Es la versión más nueva.', 'Das ist die neueste Version.', 'C’est la version la plus récente.', 'Questa è la versione più recente.', 'Esta é a versão mais nova.', '已是最新版本。'],
   'apps.update.look': ['Look for a newer version', 'Buscar una versión más nueva', 'Nach neuerer Version suchen', 'Chercher une version plus récente', 'Cerca una versione più recente', 'Procurar uma versão mais nova', '查找新版本'],
   'apps.update.ownChanges': [
-    'These files were changed here: {files}. The update replaces them and keeps your version beside it.', 'Estos archivos se cambiaron aquí: {files}. La actualización los reemplaza y guarda tu versión aparte.', 'Diese Dateien wurden hier geändert: {files}. Das Update ersetzt sie und hebt deine Fassung auf.',
+    'These files were changed here: {files}. The update replaces them and keeps your version beside it.', 'Estos archivos se cambiaron aquí: {files}. La actualización los reemplaza y guarda tu versión aparte.', 'Diese Dateien wurden hier geändert: {files}. Das Update ersetzt sie und bewahrt deine Fassung daneben auf.',
     'Ces fichiers ont été modifiés ici : {files}. La mise à jour les remplace et garde votre version à part.', 'Questi file sono stati modificati qui: {files}. L’aggiornamento li sostituisce e conserva a parte la tua versione.', 'Estes arquivos foram alterados aqui: {files}. A atualização os substitui e guarda sua versão à parte.', '这些文件在此处被修改过：{files}。更新会替换它们，并另外保留你的版本。',
   ],
   'apps.update.inUse': [
