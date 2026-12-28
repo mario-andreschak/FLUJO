@@ -1142,7 +1142,7 @@ describe('a plan that is used up', () => {
   it('says when the chat goes on by itself', async () => {
     const { server } = await openTalk(undefined, on => on.changeRow('chat', { resumesAt: Date.now() + 3 * 24 * 3600_000 }));
     const card = within(screen.getByRole('region', { name: 'The plan of Claude is used up for now' }));
-    expect(card.getByText(/^The chat goes on by itself: \w+day, /)).toBeTruthy();
+    expect(card.getByText(/^The chat goes on by itself: \w+, \d+:\d+/)).toBeTruthy();
     expect(card.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
     server.changeRow('chat', { resumesAt: undefined });
     await wait();

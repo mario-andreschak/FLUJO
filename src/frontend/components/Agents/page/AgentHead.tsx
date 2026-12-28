@@ -36,12 +36,12 @@ function TextToChange({ value, label, placeholder, isRequired = false, isNew = f
   onChange: (value: string) => void;
   /** Where there is no room to write in this place: opens another one. */
   onAsk?: () => void;
-  variant: 'h3' | 'body2';
+  variant: 'inherit' | 'body2';
 }) {
   const isLookOnly = useIsLookOnly();
   const { typed, setTyped, keep } = useTyped(value, onChange, isRequired);
   const [button, focusButton] = useFocusNext(isNew);
-  const isName = variant === 'h3';
+  const isName = variant === 'inherit';
   if (typed !== undefined) {
     return (
       <Field
@@ -153,8 +153,7 @@ export default function AgentHead({ work, isNew, ownerName, back, onTry, onChang
     <>
       <PageHead
         back={back}
-        compact
-        title={<TextToChange key={agent.id} variant="h3" isRequired isNew={isNew} value={shown.name} label={t('agentEdit.rename')} onChange={rename} onAsk={isPhone ? () => setAboutOpen(true) : undefined} />}
+        title={<TextToChange key={agent.id} variant="inherit" isRequired isNew={isNew} value={shown.name} label={t('agentEdit.rename')} onChange={rename} onAsk={isPhone ? () => setAboutOpen(true) : undefined} />}
         badge={<Typography role="status" variant="body2" color={saving === 'not-saved' ? 'error' : 'textSecondary'}>{note}</Typography>}
         description={<TextToChange variant="body2" value={shown.description ?? ''} label={t('agentEdit.changeDescription')} placeholder={t('agentEdit.addDescription')} onChange={describe} />}
         action={(

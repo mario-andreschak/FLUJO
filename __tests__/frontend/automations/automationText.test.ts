@@ -16,7 +16,7 @@ describe('what starts an automation', () => {
     [{ type: 'schedule', cron: '0 8 L * *' }, 'On the last day of every month at 8:00 AM', 'Am letzten Tag jedes Monats um 08:00'],
     [{ type: 'schedule', cron: '0 8 * * 1#1' }, 'On the first Monday of every month at 8:00 AM', 'Am ersten Montag jedes Monats um 08:00'],
     [{ type: 'schedule', cron: '0 8 24 12 *' }, 'Every year on December 24 at 8:00 AM', 'Jedes Jahr am 24. Dezember um 08:00'],
-    [{ type: 'schedule', cron: '2027-01-04T08:00:00' }, 'Once, on Jan 4, 2027 at 8:00 AM', 'Einmal, am 04.01.2027 um 08:00'],
+    [{ type: 'schedule', cron: '2027-01-04T08:00:00' }, 'Once, on Jan 4, 2027 at 8:00 AM', 'Einmal, am 4. Jan. 2027 um 08:00'],
     [{ type: 'schedule', cron: '*/15 * * * *' }, 'Every 15 minutes', 'Alle 15 Minuten'],
     [{ type: 'schedule', cron: '5 4 1-7 * 2' }, 'By its own schedule: 5 4 1-7 * 2', 'Nach eigenem Zeitplan: 5 4 1-7 * 2'],
     [{ type: 'file-watch', path: 'C:\\Mail\\Invoices', events: ['add'] }, 'When a file appears in Invoices', 'Wenn eine Datei in Invoices erscheint'],
@@ -52,8 +52,8 @@ describe('times', () => {
 
   it('says tomorrow for tomorrow and the date for a day further away', () => {
     const noon = new Date(2026, 11, 24, 12).getTime();
-    expect(dayAndTime(new Date(2026, 11, 25, 8).toISOString(), noon, german)).toBe('morgen 08:00');
-    expect(dayAndTime(new Date(2026, 11, 29, 8).toISOString(), noon, english)).toMatch(/Tue, Dec 29/);
+    expect(dayAndTime(new Date(2026, 11, 25, 8).toISOString(), noon, german)).toBe('morgen, 8:00');
+    expect(dayAndTime(new Date(2026, 11, 29, 8).toISOString(), noon, english)).toMatch(/^Tue, 8:00 AM$/);
     expect(dayAndTime(new Date(2027, 1, 1, 8).toISOString(), noon, english)).toContain('2027');
   });
 });
@@ -101,5 +101,5 @@ it('says what started a run, and keeps the saved text of runs from before', () =
   expect(cause({ triggerSummary: 'cron fired' })).toBe('cron fired');
   expect(cause({ triggerSummary: '', cause: { kind: 'mcp-poll', from: 'gmail', found: 'new-entries', count: 3 } })).toMatch(/3 .*Gmail/);
   expect(cause({ triggerSummary: '', cause: { kind: 'flow-event', from: 'Writer', ended: 'error' } })).toMatch(/Writer/);
-  expect(cause({ triggerSummary: '', cause: { kind: 'schedule-catchup', due: '2026-12-21T12:00:00.000Z' } })).toMatch(/^Late: it was due on Monday, (?:21 December|December 21)/);
+  expect(cause({ triggerSummary: '', cause: { kind: 'schedule-catchup', due: '2026-12-21T12:00:00.000Z' } })).toBe('Late: it was due on Dec 21, 12:00 PM');
 });

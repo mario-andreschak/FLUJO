@@ -22,9 +22,9 @@ export default function ChosenModels({ count, folders, areStarred, onAll, onStar
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <ChosenBar count={count} onAll={onAll} onDone={onDone}>
-      <QuietButton onClick={onStar}>{t(areStarred ? 'aiModels.do.unstar' : 'aiModels.do.star')}</QuietButton>
-      <QuietButton aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>{t('aiModels.do.folder')}</QuietButton>
-      <QuietButton onClick={onDelete}>{t('aiModels.do.delete')}</QuietButton>
+      <QuietButton onClick={onStar}>{t(areStarred ? 'ui.list.unstar' : 'ui.list.star')}</QuietButton>
+      <QuietButton aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
+      <QuietButton onClick={onDelete}>{t('ui.list.delete')}</QuietButton>
       <FolderAssignMenu anchorEl={anchor} open={anchor !== null} folders={folders} onClose={() => setAnchor(null)} onAssign={onFolder} />
     </ChosenBar>
   );

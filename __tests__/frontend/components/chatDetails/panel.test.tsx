@@ -71,6 +71,15 @@ describe('the panel', () => {
     expect(reads.count('/resources') + reads.count('/model-turns') + reads.count('/debug/state')).toBe(0);
   });
 
+  it('opens at steps instead of an empty Progress when the chat has executed work', async () => {
+    const { server, show } = openedChat();
+    server.addMessage('a', { id: 'done', role: 'assistant', content: 'Done', processNodeId: 'work' });
+    const page = await show();
+    await waitFor(() => expect(page.store.getState().chats.get('a')?.pages.some(({ messages }) => messages.some(({ processNodeId }) => processNodeId))).toBe(true));
+    await click(button());
+    expect(shownTab()).toBe('Steps');
+  });
+
   it('asks nothing about a chat before the server has it', async () => {
     const { network, reads, show } = openedChat();
     const page = await show();

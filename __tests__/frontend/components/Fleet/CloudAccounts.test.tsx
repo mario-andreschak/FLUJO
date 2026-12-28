@@ -30,7 +30,7 @@ it('shows the words of the provider when it refuses a key', async () => {
   fireEvent.click(await screen.findByRole('option', { name: 'RunPod' }));
   const form = within(sheet).getByRole('form', { name: t('fleet.account.formLabel', { provider: 'RunPod' }) });
   fireEvent.change(within(form).getByLabelText(t('fleet.account.apiKey'), { exact: false }), { target: { value: 'rpa_bad' } });
-  fireEvent.click(within(form).getByRole('button', { name: t('fleet.account.checkAndSave') }));
+  fireEvent.click(within(form).getByRole('button', { name: t('common.add') }));
   expect(await within(form).findByText(fixture.runpodRefusal.message)).toBeInTheDocument();
   fireEvent.click(within(form).getByRole('button', { name: t('ui.details') }));
   expect(await within(form).findByText(fixture.runpodRefusal.detail!)).toBeInTheDocument();

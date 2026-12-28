@@ -72,7 +72,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
     ...choice('sleep', unlessBusy(controls.sleep), t(CONTROL_KEYS.sleep), () => { void act({ action: 'sleep' }); }),
     ...choice('restart', unlessBusy(controls.restart), t(CONTROL_KEYS.restart), () => { void act({ action: 'restart' }); }),
     ...choice('team', mayRunTeams, t('fleet.team.button'), () => setOpened('team')),
-    ...choice('copy', controls.copy, t(CONTROL_KEYS.copy), () => setOpened('copy')),
+    ...choice('copyTo', controls.copy, t(CONTROL_KEYS.copy), () => setOpened('copy')),
     ...choice('size', controls.resize, t(CONTROL_KEYS.resize), () => setOpened('size')),
     ...choice('power', controls['set-power'], t(CONTROL_KEYS['set-power']), () => setOpened('power')),
     ...(onShowOnMap ? [{ key: 'map', label: t('machines.showOnMap'), onSelect: onShowOnMap, onlyLooks: true }] : []),

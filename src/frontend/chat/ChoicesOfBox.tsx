@@ -71,7 +71,7 @@ export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpen
           </div>
         )}
       </div>
-      {choice !== 'folder' && (
+      {choice === 'answerer' && (
         <div className={styles.wholeSetup}>
           <QuietButton onClick={() => open('setup')}>{t('chat.box.wholeSetup')}</QuietButton>
         </div>

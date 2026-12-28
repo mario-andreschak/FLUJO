@@ -12,7 +12,7 @@ import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChange
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
-import { EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import { EmptyState, ListAndDetails, ListTools, MainButton, PageLayout, QuietButton, Said, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -119,6 +119,7 @@ export default function AiModelsPage() {
     if (hasNone && found.value?.length) void load();
   }, [hasNone, found.value, load]);
 
+  const allRunHere = models.length > 0 && models.every(model => connectionOf(model, models).kind === 'here');
   const sections = useMemo(() => {
     const wanted = search.trim().toLowerCase();
     const shown = wanted ? models.filter(model => [nameOfModel(model), model.name, connectionLine(connectionOf(model, models), { t })]
@@ -170,12 +171,9 @@ export default function AiModelsPage() {
 
   if (!isLoaded) {
     return (
-      <>
-        <PageHead title={t('aiModels.title')} description={t('aiModels.lead')} />
-        <Box sx={{ mt: 3 }}>
-          {failure ? <NotRead failure={failure} onTryAgain={load} /> : <Spinner className="after-a-second" />}
-        </Box>
-      </>
+      <PageLayout title={t('aiModels.title')} tour="models-overview">
+        {failure ? <NotRead failure={failure} onTryAgain={load} /> : <Spinner className="after-a-second" />}
+      </PageLayout>
     );
   }
 
@@ -246,13 +244,12 @@ export default function AiModelsPage() {
   const added = models.find(({ id }) => id === addedId);
 
   return (
-    <>
-      <PageHead
-        title={t('aiModels.title')}
-        description={t('aiModels.lead')}
-        action={models.length > 0 && <MainButton data-tour="add-model" onClick={() => address.add()}>{t('aiModels.add')}</MainButton>}
-      />
-      <Box sx={{ mt: 3 }}>
+    <PageLayout
+      title={t('aiModels.title')}
+      action={models.length > 0 && <MainButton data-tour="add-model" onClick={() => address.add()}>{t('aiModels.add')}</MainButton>}
+      tour="models-overview"
+    >
+      <Box>
         {gone && (
           <Alert severity="warning" sx={{ mb: 2 }} onClose={forgetGone}>
             {t('aiModels.goneElsewhere', { name: nameOfModel(gone) })}
@@ -286,6 +283,7 @@ export default function AiModelsPage() {
                   ]}
                 />
                 {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('aiModels.nothingFound')}</Typography>}
+                {allRunHere && sections.length > 0 && <Typography data-models-common-fact color="textSecondary" sx={{ px: 2, py: 1 }}>{t('aiModels.line.here')}</Typography>}
                 <ModelList
                   key={view}
                   sections={sections}
@@ -296,6 +294,7 @@ export default function AiModelsPage() {
                   onFocused={onFocused}
                   chosen={chosen}
                   stateOf={stateOf}
+                  hideConnectionLine={allRunHere}
                   hrefOf={({ id }) => address.hrefOfModel(id)}
                   canMove={view === 'order' && !search.trim()}
                   onSelect={select}
@@ -371,6 +370,6 @@ export default function AiModelsPage() {
         items={[...deletion.toasts, ...undos]}
         onDismiss={id => { deletion.dismiss(id); setUndos(items => items.filter(item => item.id !== id)); }}
       />
-    </>
+    </PageLayout>
   );
 }

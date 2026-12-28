@@ -8,7 +8,7 @@ import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChange
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import {
-  ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton, Said, Sheet, UndoToast,
+  ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageLayout, QuietButton, Said, Sheet, UndoToast,
 } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import NotRead from '@/frontend/components/shared/NotRead';
@@ -180,9 +180,8 @@ export default function AppsPage() {
   const addButton = <MainButton data-tour="add-mcp-server" onClick={() => address.add()}>{t('apps.add')}</MainButton>;
 
   return (
-    <>
-      <PageHead title={t('apps.title')} description={t('apps.lead')} action={(apps.length > 0 || !isLoaded) && addButton} />
-      <Box sx={{ mt: 3 }}>
+    <PageLayout title={t('apps.title')} action={(apps.length > 0 || !isLoaded) && addButton} tour="mcp-overview">
+      <Box>
         <Box aria-live="polite" sx={{ position: 'sticky', top: 'var(--page-top)', zIndex: 2, display: 'grid', gap: 1, '&:not(:empty)': { mb: 2 } }}>
           {isFileOver && <Alert severity="info">{t('apps.drop')}</Alert>}
           {gone && (
@@ -316,6 +315,6 @@ export default function AppsPage() {
         items={[...deletion.toasts, ...adding.added.map(({ id, message, names }) => ({ id, message, onUndo: () => { adding.dismiss(id); remove(names); } }))]}
         onDismiss={id => { deletion.dismiss(id); adding.dismiss(id); }}
       />
-    </>
+    </PageLayout>
   );
 }

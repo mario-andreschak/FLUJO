@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { LinearProgress, Stack, Typography } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { MainButton, QuietButton } from '@/frontend/components/ui';
+import { MainButton, QuietButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { installBundle, isDiskFull, reviewBundle } from '@/frontend/services/mcp/bundles';
 import type { WaitingBundle } from '@/frontend/services/mcp/waitingBundles';
@@ -88,10 +88,12 @@ export default function BundlePage({ bundle, onAdded }: { bundle: WaitingBundle;
             wrong={wrong}
             onChange={(key, value) => setValues(before => ({ ...before, [key]: value }))}
           />
-          <MainButton type="submit" loading={adding.isBusy} sx={{ alignSelf: 'flex-start' }}>{t(review.existing?.hasFiles ? 'apps.update.now' : 'apps.offer.add')}</MainButton>
         </>
       )}
       <AddFailed reason={adding.failed} />
+      {canAdd && (
+        <SheetFooter><MainButton type="submit" loading={adding.isBusy}>{t(review.existing?.hasFiles ? 'common.save' : 'common.add')}</MainButton></SheetFooter>
+      )}
     </Stack>
   );
 }

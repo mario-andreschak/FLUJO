@@ -4,14 +4,9 @@ import React, { useState } from 'react';
 import {
   Menu,
   MenuItem,
-  ListItemIcon,
   ListItemText,
   Divider,
 } from '@mui/material';
-import CheckIcon from '@mui/icons-material/Check';
-import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
-import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
-import FolderOffOutlinedIcon from '@mui/icons-material/FolderOffOutlined';
 import { Field, Question } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
@@ -73,28 +68,15 @@ const FolderAssignMenu = ({
       >
         {folders.length > 0 && folders.map((folder) => (
           <MenuItem key={folder} onClick={() => handleAssign(folder)} selected={folder === currentFolder}>
-            <ListItemIcon>
-              {folder === currentFolder ? (
-                <CheckIcon fontSize="small" />
-              ) : (
-                <FolderOutlinedIcon fontSize="small" />
-              )}
-            </ListItemIcon>
             <ListItemText primary={folder} />
           </MenuItem>
         ))}
         {folders.length > 0 && <Divider />}
         <MenuItem onClick={openNewFolder}>
-          <ListItemIcon>
-            <CreateNewFolderOutlinedIcon fontSize="small" />
-          </ListItemIcon>
           <ListItemText primary={t('folderAssign.newAction')} />
         </MenuItem>
         {currentFolder && (
           <MenuItem onClick={() => handleAssign(undefined)}>
-            <ListItemIcon>
-              <FolderOffOutlinedIcon fontSize="small" />
-            </ListItemIcon>
             <ListItemText primary={t('folderAssign.remove')} />
           </MenuItem>
         )}

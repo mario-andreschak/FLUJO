@@ -8,10 +8,10 @@ import { speakerOf } from './talk/speaker';
 
 const AT_ONCE = 500;
 
-type Words = Pick<I18nContextValue, 't' | 'formatDate' | 'formatList' | 'formatNumber'>;
+type Words = Pick<I18nContextValue, 't' | 'formatDayAndTime' | 'formatList' | 'formatNumber'>;
 
 function written(message: FlujoChatMessage, words: Words): string[] {
-  const { t, formatDate } = words;
+  const { t, formatDayAndTime } = words;
   if (message.meetingEvent) {
     const news = sayNews(message.meetingEvent, words);
     return news ? [`*${news.says}*`, ...(news.more ? [news.more] : [])] : [];
@@ -21,7 +21,7 @@ function written(message: FlujoChatMessage, words: Words): string[] {
   const said = [textOf(message).trim(), files.join('\n')].filter(Boolean);
   if (!said.length && message.agentMessage?.kind !== 'asked') return [];
   const speaker = speakerOf(message, words) ?? nameOfOther(message.writtenBy) ?? t(message.role === 'user' ? 'chat.messages.you' : 'chat.messages.agent');
-  const when = formatDate(message.timestamp, { dateStyle: 'medium', timeStyle: 'short' });
+  const when = formatDayAndTime(message.timestamp);
   return [`## ${speaker} · ${when}`, ...said];
 }
 

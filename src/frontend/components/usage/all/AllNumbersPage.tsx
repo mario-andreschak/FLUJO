@@ -2,8 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Stack } from '@mui/material';
-import { PageHead, QuietButton, Section, TabbedContent, WayUp } from '@/frontend/components/ui';
-import { ALL_NUMBERS_WIDTH } from '@/frontend/components/ui/pageMargins';
+import { PageLayout, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
 import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
@@ -136,20 +135,19 @@ export default function AllNumbersPage() {
   };
 
   return (
-    <Stack spacing={2.5} sx={{ width: '100%', maxWidth: ALL_NUMBERS_WIDTH, mx: 'auto' }}>
-      <div>
-        <WayUp href={hrefWith({ ...withoutFilters, show: null, sort: null, direction: null, [SEARCH]: null }, USAGE_PAGE)}>{t('usage.title')}</WayUp>
-        <PageHead
-          title={t('usage.all')}
-          description={t('usage.all.lead')}
-          action={(
-            <>
-              <QuietButton onClick={() => setIsFiltering(true)}>{t('usage.filter')}</QuietButton>
-              <PeriodChoice period={period} today={today} onChoose={choosePeriod} />
-            </>
-          )}
-        />
-      </div>
+    <PageLayout
+      title={t('usage.all')}
+      description={t('usage.all.lead')}
+      width={1440}
+      back={{ label: t('usage.title'), href: hrefWith({ ...withoutFilters, show: null, sort: null, direction: null, [SEARCH]: null }, USAGE_PAGE) }}
+      action={(
+        <>
+          <QuietButton onClick={() => setIsFiltering(true)}>{t('usage.filter')}</QuietButton>
+          <PeriodChoice period={period} today={today} onChoose={choosePeriod} />
+        </>
+      )}
+    >
+      <Stack spacing={2.5}>
       <ActiveFilters filters={filters} rankings={shown?.answer.rankings} onChange={setFilter} onClear={() => change(withoutFilters)} />
       {Boolean(failure) && (shown ? <MayBeOld failure={failure} onTryAgain={again} /> : <NotRead failure={failure} onTryAgain={again} />)}
       <TimeZoneNote used={shown?.answer.timeZone} />
@@ -159,7 +157,8 @@ export default function AllNumbersPage() {
         {content()}
       </div>
       <FilterSheet open={isFiltering} seesPeople={shown?.answer.viewer?.seesPeople ?? false} period={period} filters={filters} onChange={setFilter} onSort={setSort} onClose={() => setIsFiltering(false)} />
-      <SingleCalls kind={list} filters={request} onClose={() => setList(undefined)} />
-    </Stack>
+        <SingleCalls kind={list} filters={request} onClose={() => setList(undefined)} />
+      </Stack>
+    </PageLayout>
   );
 }

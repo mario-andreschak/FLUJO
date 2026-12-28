@@ -119,7 +119,7 @@ function NoteForm({ note, typed, onClose, onWriteOn }: NoteFormProps) {
 }
 
 function WhereFrom({ note, chat, earlier }: NonNullable<PersonaNotes['opened']>) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const { id, act, offerUndo } = useAgentPage();
   const bringBack = (version: MemoryItem) => act(async () => {
     const back = await personasService.restoreMemory(id, version.id);
@@ -127,7 +127,7 @@ function WhereFrom({ note, chat, earlier }: NonNullable<PersonaNotes['opened']>)
       offerUndo({ message: t('agentPage.memory.earlierBackNote'), run: () => personasService.restoreMemory(id, note.id) });
     }
   });
-  const at = (time: number) => formatDate(time, { dateStyle: 'medium', timeStyle: 'short' });
+  const at = (time: number) => formatDayAndTime(time);
   return (
     <Stack useFlexGap spacing={1}>
       <Typography component="h3" variant="h3">{t('agentPage.memory.whereFrom')}</Typography>

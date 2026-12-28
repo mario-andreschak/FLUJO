@@ -14,7 +14,7 @@ export const CreateTicketInputSchema = z.object({
   messageId: z.string().regex(SAFE_TICKET_ID_RE).optional(),
   flowId: z.string().regex(SAFE_TICKET_ID_RE).optional(),
   nodeId: z.string().max(128).optional(),
-  source: z.enum(['agent', 'host']).optional(),
+  source: z.enum(['agent', 'host', 'person']).optional(),
 });
 
 export const TicketPatchSchema = z.object({

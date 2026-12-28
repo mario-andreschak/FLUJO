@@ -15,7 +15,7 @@ export default function TargetVersions({ option, profile, models, busy, onChange
   option: TargetOption; profile: ProfileView | undefined; models: ModelOption[]; busy: boolean;
   onChange: (action: ProfileAction) => void; onExperiment: (id: string) => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const saved = profile?.policy ?? HarnessPolicySchema.parse({ modelId: option.modelId ?? models[0]?.id ?? 'none' });
   const [typed, setTyped] = useState<Partial<HarnessPolicy>>({});
   const isLookOnly = useIsLookOnly();
@@ -26,7 +26,7 @@ export default function TargetVersions({ option, profile, models, busy, onChange
     const wanted = { ...policy, ...change, rubric: policy.rubric.trim() || saved.rubric };
     if (JSON.stringify(wanted) !== JSON.stringify(saved)) onChange({ action: 'configure', target: option.target, policy: wanted });
   };
-  const time = (at: number) => formatDate(at, { dateStyle: 'medium', timeStyle: 'short' });
+  const time = (at: number) => formatDayAndTime(at);
   const running = profile?.runningExperimentId ?? profile?.queue.experimentId;
   const activeIndex = profile?.versions.findIndex(version => version.id === profile.activeVersionId) ?? -1;
   return (

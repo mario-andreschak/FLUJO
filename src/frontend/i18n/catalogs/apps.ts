@@ -3,7 +3,6 @@ import type { MessageRow } from '../schema';
 /** The page Apps: its list and what one app can do. */
 export const appsMessageRows = {
   'apps.title': ['Apps', 'Apps', 'Apps', 'Apps', 'App', 'Apps', '应用'],
-  'apps.lead': ['What your agents work with: files, the browser, mail and more.', 'Con qué trabajan tus agentes: archivos, el navegador, el correo y más.', 'Womit deine Agenten arbeiten: Dateien, Browser, E-Mails und mehr.', 'Ce avec quoi vos agents travaillent : fichiers, navigateur, e-mails et plus.', 'Con che cosa lavorano i tuoi agenti: file, browser, posta e altro.', 'Com o que seus agentes trabalham: arquivos, navegador, e-mail e mais.', '你的智能体用来工作的东西：文件、浏览器、邮件等。'],
   'apps.shipped.filesystem': ['Files', 'Archivos', 'Dateien', 'Fichiers', 'File', 'Arquivos', '文件'],
   'apps.shipped.filesystem.about': ['Reads and writes files in the folders you allow.', 'Lee y escribe archivos en las carpetas que permites.', 'Liest und schreibt Dateien in den Ordnern, die du erlaubst.', 'Lit et écrit des fichiers dans les dossiers que vous autorisez.', 'Legge e scrive file nelle cartelle che consenti.', 'Lê e grava arquivos nas pastas que você permite.', '在你允许的文件夹中读取和写入文件。'],
   'apps.shipped.browser': ['Browser', 'Navegador', 'Browser', 'Navigateur', 'Browser', 'Navegador', '浏览器'],
@@ -14,7 +13,7 @@ export const appsMessageRows = {
   'apps.shipped.flujo.about': ['Lets an agent set up FLUJO for you: agents, automations, apps and settings.', 'Permite que un agente configure FLUJO por ti: agentes, automatizaciones, apps y configuración.', 'Lässt einen Agenten FLUJO für dich einrichten: Agenten, Automationen, Apps und Einstellungen.', 'Permet à un agent de configurer FLUJO pour vous : agents, automatisations, apps et paramètres.', 'Permette a un agente di configurare FLUJO per te: agenti, automazioni, app e impostazioni.', 'Permite que um agente configure o FLUJO para você: agentes, automações, apps e configurações.', '让智能体替你设置 FLUJO：智能体、自动化、应用和设置。'],
   'apps.empty': ['An app gives your agents something to work with, such as your mail or your files.', 'Una app da a tus agentes algo con que trabajar, como tu correo o tus archivos.', 'Eine App gibt deinen Agenten etwas, womit sie arbeiten können, etwa deine E-Mails oder Dateien.', 'Une app donne à vos agents de quoi travailler, comme vos e-mails ou vos fichiers.', 'Un’app dà ai tuoi agenti qualcosa con cui lavorare, come la posta o i file.', 'Um app dá aos seus agentes algo com que trabalhar, como seu e-mail ou seus arquivos.', '应用让你的智能体有东西可用，例如你的邮件或文件。'],
   'apps.nothingFound': ['No app matches.', 'Ninguna app coincide.', 'Keine App passt dazu.', 'Aucune app ne correspond.', 'Nessuna app corrisponde.', 'Nenhum app corresponde.', '没有匹配的应用。'],
-  'apps.view.folders': ['By folder', 'Por carpeta', 'Nach Ordner', 'Par dossier', 'Per cartella', 'Por pasta', '按文件夹'],
+  'apps.view.folders': ['All', 'Todos', 'Alle', 'Tous', 'Tutti', 'Todos', '全部'],
   'apps.view.name': ['By name', 'Por nombre', 'Nach Name', 'Par nom', 'Per nome', 'Por nome', '按名称'],
   'apps.view.state': ['By state', 'Por estado', 'Nach Zustand', 'Par état', 'Per stato', 'Por estado', '按状态'],
   'apps.view.place': ['By where it runs', 'Por dónde funciona', 'Nach Ort', 'Par lieu', 'Per luogo', 'Por onde funciona', '按运行位置'],

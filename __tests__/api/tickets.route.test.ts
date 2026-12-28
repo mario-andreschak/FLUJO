@@ -36,6 +36,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({
   assertUnlocked: (...args: unknown[]) => assertUnlockedMock(...args),
 }));
 
+import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { DELETE as DELETE_LIST, GET as GET_LIST, POST } from '@/app/api/tickets/route';
 import {
   DELETE as DELETE_ONE,
@@ -82,6 +83,17 @@ describe('GET /api/tickets', () => {
     expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ status: 'open', limit: 4, offset: 0 }), undefined);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ items: [ticket], total: 1, hasMore: false });
+  });
+
+  it('names the writer of a ticket to everybody but the writer', async () => {
+    const written = { ...ticket, source: 'person', author: 'Ben', authorId: 'user-ben' };
+    listTickets.mockResolvedValue({ items: [written], total: 1, hasMore: false });
+    const seenBy = (userId: string) => runWithAccountPrincipal({ kind: 'session', userId, sessionId: 's', generation: 1 }, async () => (
+      (await (await GET_LIST(request())).json()).items[0]
+    ));
+
+    await expect(seenBy('user-ada')).resolves.toEqual({ ...ticket, source: 'person', author: 'Ben' });
+    await expect(seenBy('user-ben')).resolves.toEqual({ ...ticket, source: 'person' });
   });
 
   it('answers the presence probe with just a count', async () => {

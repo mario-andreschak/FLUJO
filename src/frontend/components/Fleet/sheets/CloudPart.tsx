@@ -142,7 +142,7 @@ function CloudForm({ provider, accounts, page, building, onStarted }: Omit<Cloud
         {perHour === undefined ? t('fleet.cloud.costUnknown') : t('fleet.cloud.costSummary', { amount: dollars(perHour, words) })}
       </Typography>
       <SheetButtons>
-        <MainButton type="submit" disabled={isStarting || !chosenSize}>{isStarting ? t('fleet.cloud.startingButton') : t('fleet.cloud.start', { provider: PROVIDER_NAMES[provider] })}</MainButton>
+        <MainButton type="submit" disabled={isStarting || !chosenSize}>{isStarting ? t('fleet.cloud.startingButton') : t('common.create')}</MainButton>
       </SheetButtons>
     </Stack>
   );

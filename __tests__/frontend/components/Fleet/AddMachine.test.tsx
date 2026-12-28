@@ -70,7 +70,7 @@ describe('a pasted invitation', () => {
     const sheet = await showAdd('paste');
     paste(sheet, FIXTURE_INVITE_LINK_NO_ADDRESS);
     expect(await within(sheet).findByText(t('fleet.link.noAddress'))).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: t('fleet.link.linkIt') })).toBeDisabled();
+    expect(within(sheet).getByRole('button', { name: t('common.add') })).toBeDisabled();
     expect(writes('/api/fleet/links/preview')).toHaveLength(0);
 
     mock.failPreviewOnce();
@@ -96,7 +96,7 @@ describe('a pasted invitation', () => {
       const sheet = await showAdd('paste', { empty: true, noPreview: true });
       paste(sheet, FIXTURE_INVITE_LINK);
       expect(await within(sheet).findByText(t('fleet.link.wordsAfter'))).toBeInTheDocument();
-      fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.link.linkIt') }));
+      fireEvent.click(within(sheet).getByRole('button', { name: t('common.add') }));
       expect(await within(sheet).findByRole('group', { name: WORDS })).toHaveTextContent(/cedar.*lantern.*quartz.*river/);
       return sheet;
     };
@@ -125,7 +125,7 @@ describe('a pasted invitation', () => {
 
 describe('a rented machine', () => {
   const pick = async (sheet: HTMLElement, provider: string) => fireEvent.click(await within(sheet).findByRole('radio', { name: startsWith(provider) }));
-  const start = (sheet: HTMLElement, provider: string) => within(sheet).findByRole('button', { name: t('fleet.cloud.start', { provider }) });
+  const start = (sheet: HTMLElement, _provider: string) => within(sheet).findByRole('button', { name: t('common.create') });
   const made = () => writes('/api/fleet/machines').map((call) => call.body);
 
   /** Modal with the login this computer already has. */

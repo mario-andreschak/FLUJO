@@ -24,7 +24,7 @@ describe('the column beside the page', () => {
       within(nav).getAllByRole('link').map(link => link.textContent || link.getAttribute('aria-label')));
     expect(places).toEqual([
       ['Agents', 'Automations', 'Apps', 'AI models', 'Machines'],
-      ['Usage', 'Phone', 'Settings', 'Help'],
+      ['Usage', 'Settings', 'Help'],
     ]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Open the menu/ })).not.toBeInTheDocument();
@@ -55,8 +55,10 @@ describe('the column beside the page', () => {
     await openPage(server());
     expect(shownNames()).toEqual([]);
     expect(screen.getAllByRole('link').map(link => link.getAttribute('aria-label'))).toEqual([
-      'FLUJO: start', 'New chat', 'Agents', 'Automations', 'Apps', 'AI models', 'Machines', 'Usage', 'Phone', 'Settings', 'Help',
+      'FLUJO: start', 'New chat', 'Agents', 'Automations', 'Apps', 'AI models', 'Machines', 'Usage', 'Settings', 'Help',
     ]);
+    expect(screen.getByRole('button', { name: 'Needs you, 1' })).toHaveTextContent('1');
+    expect(screen.getByRole('button', { name: 'Make the column wide' })).not.toHaveAccessibleName(/needs you/i);
     fireEvent.click(screen.getByRole('button', { name: 'Search chats' }));
     await pass();
     expect(screen.getByRole('searchbox')).toHaveFocus();
@@ -72,6 +74,7 @@ describe('the column on a phone', () => {
   it('is behind the menu button, which says how many chats need you, and goes when a chat is chosen', async () => {
     await openPage(server());
     expect(shownNames()).toEqual([]);
+    expect(menu()).toHaveTextContent('1');
     fireEvent.click(menu());
     expect(within(screen.getByRole('dialog')).getByRole('link', { name: 'Settings' })).toBeInTheDocument();
     expect(shownNames()).toEqual(['Two', 'One']);

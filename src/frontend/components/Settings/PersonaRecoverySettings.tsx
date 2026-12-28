@@ -23,11 +23,11 @@ function whyNotStarted(error: unknown): TranslationKey {
 }
 
 function Preview({ preview }: { preview: PersonaRecoveryRestorePreview }) {
-  const { t, formatDate, formatList } = useI18n();
+  const { t, formatDayAndTime, formatList } = useI18n();
   const { sourceCounts: counts } = preview;
   return (
     <Stack component="span" spacing={2} sx={{ overflowWrap: 'anywhere' }}>
-      <span>{t('settings.personaRecovery.source', { workspace: preview.sourceWorkspace, date: formatDate(preview.capturedAt, { dateStyle: 'medium', timeStyle: 'medium' }) })}</span>
+      <span>{t('settings.personaRecovery.source', { workspace: preview.sourceWorkspace, date: formatDayAndTime(preview.capturedAt) })}</span>
       <span>{t('settings.personaRecovery.contents', {
         personas: counts.personas ?? 0, memories: counts['persona-memories'] ?? 0,
         tasks: counts['persona-work-items'] ?? 0, conversations: counts.conversations ?? 0, flows: counts.flows ?? 0,

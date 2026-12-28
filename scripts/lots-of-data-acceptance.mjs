@@ -22,6 +22,8 @@ const FELT_STOP_MS = 200;
 const MOST_PAGE_MB = 400;
 const MOST_GROWTH = 1.1;
 const SERVER_BLOCKED_MS = 1_000;
+/** Up to here what moves while a page opens counts as good (https://web.dev/articles/cls). */
+const MOST_SHIFT = 0.1;
 const QUIET_MS = 1_000;
 const PATIENCE_MS = 60_000;
 const MESSAGES_TO_PASS = 2_000;
@@ -34,7 +36,7 @@ const USAGE = `Usage: node scripts/lots-of-data-acceptance.mjs [--size little|mu
 Starts a throwaway FLUJO from the production build with that much data (default: huge), opens every page at 1440 px and
 390 px, works in its longest chat, and writes results.json, results.md and a screenshot of each page to DIR
 (default: lots-of-data/<size> in flujo-drive's evidence folder). Fails when a page or a step in the chat fails, lets the person wait
-for more than ${LONGEST_WAIT_MS / 1000} s (${PLACE_MS / 1000} s for a place in the chat), stops for more than ${FELT_STOP_MS} ms in an enormous answer, holds more than ${MOST_PAGE_MB} MB or more and more of the chat, or blocks the server for more than ${SERVER_BLOCKED_MS / 1000} s; the other numbers are there to compare.`;
+for more than ${LONGEST_WAIT_MS / 1000} s (${PLACE_MS / 1000} s for a place in the chat), stops for more than ${FELT_STOP_MS} ms in an enormous answer, holds more than ${MOST_PAGE_MB} MB or more and more of the chat, blocks the server for more than ${SERVER_BLOCKED_MS / 1000} s, or moves what is on a page by more than ${MOST_SHIFT} while it opens; the other numbers are there to compare.`;
 
 /** What the server did between two moments, from the lines watch-server.cjs writes. */
 export function serverBetween(lines, from, to) {
@@ -52,6 +54,7 @@ export function problemsOf(result) {
     ...(result.missing ? ['says "This page does not exist"'] : []),
     ...(result.pageErrors ?? []),
     ...(result.firstContentMs > LONGEST_WAIT_MS ? [`the first content took ${(result.firstContentMs / 1000).toFixed(1)} s`] : []),
+    ...(result.jumps && result.shift > MOST_SHIFT ? [`what was on the page moved by ${result.shift}`] : []),
     ...(result.problem ? [result.problem] : []),
     ...(result.waitMs > (result.mostMs ?? LONGEST_WAIT_MS) ? [`the person waited ${(result.waitMs / 1000).toFixed(1)} s`] : []),
     ...(result.serverBlockedMs > SERVER_BLOCKED_MS ? [`the server was blocked for ${(result.serverBlockedMs / 1000).toFixed(1)} s`] : []),

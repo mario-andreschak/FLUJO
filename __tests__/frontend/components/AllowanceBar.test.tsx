@@ -16,7 +16,7 @@ jest.mock('@/frontend/services/reach');
 jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({
   t: (key: never, values?: Record<string, string | number>) => translate('en', key, values),
   formatNumber: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat('en', options).format(value),
-  formatDate: (value: string, options?: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en', options).format(new Date(value)), locale: 'en',
+  formatDayAndTime: String, locale: 'en',
 }) }));
 
 const now = Date.now();

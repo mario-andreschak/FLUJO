@@ -20,6 +20,8 @@ export interface PersonaSummary {
   role: { id: string; name: string; version: number };
   presentation?: { avatarUrl?: string };
   mission?: string;
+  favorite?: boolean;
+  folder?: string;
   status: PersonaHumanStatus;
   currentWork: null | {
     activityId: string;

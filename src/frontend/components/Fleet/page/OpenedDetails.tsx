@@ -50,7 +50,7 @@ export default function OpenedDetails({ entry, page, address, creations, factory
     if (entry.kind === 'outside') return <OutsideDetails agent={entry.agent} onChanged={onAgentChanged} onDelete={() => onDeleteAgent(entry.agent)} />;
     if (entry.kind === 'team') return <TeamDetails team={entry.team} page={page} factoryTree={factoryTree} onProblem={setFailure} onShowOnMap={onShowOnMap} />;
     const { machine } = entry;
-    if (machine.isThis) return <ThisComputer page={page} showsReach={address.part === 'reach'} onInvite={() => address.add('invite')} onShowOnMap={onShowOnMap} />;
+    if (machine.isThis) return <ThisComputer page={page} showsReach={address.part === 'reach'} onShowOnMap={onShowOnMap} />;
     if (!isBuilding(machine)) return <MachineDetails machine={machine} page={page} onShowOnMap={onShowOnMap} />;
     const creation = creations.find(({ creationId }) => creationId === machine.creation.creationId);
     return creation && <BuildingDetails creation={creation} events={page.events} isRemoving={actions.isPending(removedBuild(creation.creationId))} onRemove={() => { void removeBuild(creation); }} />;

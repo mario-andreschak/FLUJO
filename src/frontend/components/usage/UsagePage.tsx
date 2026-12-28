@@ -1,8 +1,7 @@
 'use client';
 
 import { Alert, FormControlLabel, Stack, Switch } from '@mui/material';
-import { PageHead, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
-import { USAGE_WIDTH } from '@/frontend/components/ui/pageMargins';
+import { PageLayout, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
 import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { addressNameOf, ownTimeZone, statisticsService, todayIn, type StatisticsArrayFilterKey } from '@/frontend/services/statistics';
@@ -142,12 +141,11 @@ export default function UsagePage() {
   };
 
   return (
-    <Stack spacing={2.5} sx={{ width: '100%', maxWidth: USAGE_WIDTH, mx: 'auto' }}>
-      <PageHead title={t('usage.title')} action={<PeriodChoice period={period} today={today} onChoose={choosePeriod} />} />
+    <PageLayout title={t('usage.title')} width={960} action={<PeriodChoice period={period} today={today} onChoose={choosePeriod} />}>
       <div>
         <ReadingBar isReading={isWaiting || !isKnown} />
         {content()}
       </div>
-    </Stack>
+    </PageLayout>
   );
 }

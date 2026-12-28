@@ -3,9 +3,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   formatDate as formatLocalizedDate,
+  formatDay as formatLocalizedDay,
+  formatDayAndTime as formatLocalizedDayAndTime,
+  formatNearTime as formatLocalizedNearTime,
   formatList as formatLocalizedList,
   formatNumber as formatLocalizedNumber,
   formatRelative as formatLocalizedRelative,
+  type HumanDateOptions,
+  type NearTimeOptions,
   type TranslationValues,
 } from '@/frontend/i18n/core';
 import { bringWords, translate, translatePlural, watchWords, wordsOf, type Words } from '@/frontend/i18n/loadedWords';
@@ -31,6 +36,9 @@ export interface I18nContextValue {
   tp: (key: PluralTranslationKey, count: number, values?: TranslationValues) => string;
   formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string;
   formatDate: (value: Date | number | string, options?: Intl.DateTimeFormatOptions) => string;
+  formatDay: (value: Date | number | string, options?: HumanDateOptions) => string;
+  formatDayAndTime: (value: Date | number | string, options?: HumanDateOptions) => string;
+  formatNearTime: (value: Date | number | string, options?: NearTimeOptions) => string;
   formatList: (values: Iterable<string>, options?: Intl.ListFormatOptions) => string;
   /** "yesterday", "in 2 hours" */
   formatRelative: (value: number, unit: Intl.RelativeTimeFormatUnit) => string;
@@ -45,6 +53,9 @@ const defaultValue: I18nContextValue = {
   tp: (key, count, values) => translatePlural(DEFAULT_LOCALE, key, count, values),
   formatNumber: (value, options) => formatLocalizedNumber(DEFAULT_LOCALE, value, options),
   formatDate: (value, options) => formatLocalizedDate(DEFAULT_LOCALE, value, options),
+  formatDay: (value, options) => formatLocalizedDay(DEFAULT_LOCALE, value, options),
+  formatDayAndTime: (value, options) => formatLocalizedDayAndTime(DEFAULT_LOCALE, value, options),
+  formatNearTime: (value, options) => formatLocalizedNearTime(DEFAULT_LOCALE, value, options),
   formatList: (values, options) => formatLocalizedList(DEFAULT_LOCALE, values, options),
   formatRelative: (value, unit) => formatLocalizedRelative(DEFAULT_LOCALE, value, unit),
 };
@@ -114,6 +125,9 @@ export function I18nProvider({ children, fallback = null }: { children: React.Re
       tp: (key, count, values) => translatePlural(locale, key, count, values),
       formatNumber: (number, options) => formatLocalizedNumber(locale, number, options),
       formatDate: (date, options) => formatLocalizedDate(locale, date, options),
+      formatDay: (date, options) => formatLocalizedDay(locale, date, options),
+      formatDayAndTime: (date, options) => formatLocalizedDayAndTime(locale, date, options),
+      formatNearTime: (date, options) => formatLocalizedNearTime(locale, date, options),
       formatList: (values, options) => formatLocalizedList(locale, values, options),
       formatRelative: (value, unit) => formatLocalizedRelative(locale, value, unit),
     };

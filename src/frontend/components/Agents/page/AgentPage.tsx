@@ -5,7 +5,7 @@ import { Alert, Box, Typography, useMediaQuery } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { EmptyState, QuietButton, Reason, TabbedContent, type UndoToastItem } from '@/frontend/components/ui';
+import { EmptyState, PageLayout, QuietButton, Reason, TabbedContent, type UndoToastItem } from '@/frontend/components/ui';
 import { newestOffer } from '@/frontend/components/ui/undoPile';
 import { BringItBack, GoneHere } from '@/frontend/components/trash/Gone';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -140,8 +140,8 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
 
   return (
     <AgentEditorContext value={editor}>
-      <Box sx={{ display: 'flex', gap: 3, alignItems: 'flex-start' }}>
-        <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
+      <PageLayout
+        head={(
           <AgentHead
             work={work}
             isNew={isNew}
@@ -153,6 +153,10 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
             onDuplicate={() => void work.flush().then(() => onDuplicate(id))}
             onDelete={() => void work.flush().then(() => onDelete(agent.name))}
           />
+        )}
+      >
+        <Box sx={{ display: 'flex', gap: 3, alignItems: 'flex-start' }}>
+          <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
           <div aria-live="polite">
             {others.length > 0 && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('agentEdit.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>}
             {built && <BuiltNote built={built} onCheck={() => setSheet('check')} onClose={onBuiltSeen} />}
@@ -175,7 +179,8 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
         {navigation.isTrying && <TryPanel agent={agent} trying={trying} isBeside={isWide} onClose={() => navigation.change({ isTrying: false })} />}
       </Box>
       <ChangeWithAi isOpen={sheet === 'change'} onClose={() => setSheet(undefined)} />
-      {sheet === 'check' && <CheckAgent onClose={() => setSheet(undefined)} />}
+        {sheet === 'check' && <CheckAgent onClose={() => setSheet(undefined)} />}
+      </PageLayout>
     </AgentEditorContext>
   );
 }

@@ -32,12 +32,11 @@ function useModalLogin(isWanted: boolean): FleetModalProfileOffer | null {
 }
 
 /** Links an account at a cloud provider. The key is checked there before it is kept. */
-export default function AccountForm({ provider: fixed, actions, onSaved, onCancel }: {
+export default function AccountForm({ provider: fixed, actions, onSaved }: {
   /** Without it the person picks one. */
   provider?: FleetProvider;
   actions: FleetActionRunner;
   onSaved: (account: FleetProviderAccountView) => void;
-  onCancel?: () => void;
 }) {
   const { t } = useI18n();
   const [picked, setPicked] = useState<FleetProvider>(fixed ?? 'modal');
@@ -75,7 +74,7 @@ export default function AccountForm({ provider: fixed, actions, onSaved, onCance
   return (
     <Stack component="form" noValidate aria-label={t('fleet.account.formLabel', { provider: name })} spacing={2} onSubmit={(event) => { event.preventDefault(); void save(); }}>
       {!fixed && (
-        <Field select label={t('fleet.account.pickProvider')} value={provider} onChange={(event) => { setPicked(event.target.value as FleetProvider); setProblem(null); }}>
+        <Field autoFocus select label={t('fleet.account.pickProvider')} value={provider} onChange={(event) => { setPicked(event.target.value as FleetProvider); setProblem(null); }}>
           {FLEET_PROVIDERS.map((entry) => <MenuItem key={entry} value={entry}>{PROVIDER_NAMES[entry]}</MenuItem>)}
         </Field>
       )}
@@ -92,8 +91,9 @@ export default function AccountForm({ provider: fixed, actions, onSaved, onCance
           {offer.workspace && ` ${t('fleet.account.modalWorkspace', { workspace: offer.workspace })}`}
         </Alert>
       )}
-      {info.fields.map((field) => (
+      {info.fields.map((field, index) => (
         <Field
+          autoFocus={Boolean(fixed) && index === 0}
           key={`${provider}:${field.name}`}
           label={t(field.label)}
           type={field.secret ? 'password' : 'text'}
@@ -107,9 +107,8 @@ export default function AccountForm({ provider: fixed, actions, onSaved, onCance
       <Field label={t('fleet.account.label')} help={t('fleet.account.labelHelp')} value={label} onChange={(event) => setLabel(event.target.value)} />
       {problem && <FleetProblemAlert problem={problem} />}
       <SheetButtons>
-        {onCancel && <QuietButton disabled={isBusy} onClick={onCancel}>{t('fleet.common.cancel')}</QuietButton>}
         <MainButton type="submit" disabled={isBusy || isMissing}>
-          {isBusy ? t('fleet.account.checking', { provider: name }) : t(provider === 'docker' ? 'fleet.account.checkDocker' : 'fleet.account.checkAndSave')}
+          {isBusy ? t('fleet.account.checking', { provider: name }) : t('common.add')}
         </MainButton>
       </SheetButtons>
     </Stack>

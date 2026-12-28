@@ -5,7 +5,7 @@ import { Autocomplete, MenuItem, Stack, Typography, createFilterOptions } from '
 import { Failed } from '@/frontend/chat/setup/Failed';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
 import { profileLabel } from '@/frontend/components/models/providerLabel';
-import { Field, MainButton, MenuHeading, QuietButton } from '@/frontend/components/ui';
+import { Field, MainButton, MenuHeading, QuietButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { runsElsewhere } from '@/shared/a2aModels';
@@ -111,6 +111,7 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
   return (
     <Stack ref={form} component="form" noValidate spacing={2} onSubmit={event => { event.preventDefault(); void save(); }}>
       <Field
+        autoFocus={isNew}
         select
         name="provider"
         label={t('aiModels.connection.service')}
@@ -200,12 +201,16 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
         <QuietButton size="small" onClick={askAgain} sx={{ alignSelf: 'flex-start' }}>{t('aiModels.connection.loadAgain')}</QuietButton>
       ) : null}
       <Failed reason={failed}>{t('aiModels.notSaved')}</Failed>
-      {(isNew || isChanged) && (
-        <Stack direction="row" spacing={1} sx={{ position: 'sticky', bottom: 0, zIndex: 1, py: 1, bgcolor: isNew ? 'background.paper' : 'background.default' }}>
-          <MainButton type="submit" loading={isSaving}>{t(isNew ? 'aiModels.add.connect' : 'aiModels.connection.save')}</MainButton>
-          {!isNew && <QuietButton onClick={giveUp}>{t('common.cancel')}</QuietButton>}
+      {isNew ? (
+        <SheetFooter>
+          <MainButton type="submit" loading={isSaving}>{t('common.add')}</MainButton>
+        </SheetFooter>
+      ) : isChanged ? (
+        <Stack direction="row" spacing={1}>
+          <MainButton type="submit" loading={isSaving}>{t('common.save')}</MainButton>
+          <QuietButton onClick={giveUp}>{t('common.cancel')}</QuietButton>
         </Stack>
-      )}
+      ) : null}
       {isSaved && !isChanged && <Typography ref={savedNote} tabIndex={-1} color="textSecondary" sx={{ alignSelf: 'flex-start' }}>{t('aiModels.connection.saved')}</Typography>}
     </Stack>
   );

@@ -55,7 +55,7 @@ it('shows a person who may only look everything, with fields and switches off an
   expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Compare' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  expect(screen.getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(['Copy link', 'All tests']);
+  expect(screen.getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(['All tests', 'Copy link']);
 });
 
 it('puts the sentence who may in the place of what only an admin of the workspace may do', () => {

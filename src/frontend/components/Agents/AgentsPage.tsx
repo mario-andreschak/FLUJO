@@ -106,15 +106,22 @@ export default function AgentsPage() {
     if (!saved.success) throw new Error(saved.error);
     navigation.open({ agent: copy.id, isPage: true });
   }, t('agents.notCopied'));
-  const label = (ids: string[], change: FlowLabelsChange) => attempt(async () => {
-    const answers = await Promise.all(ids.map(id => flowService.setFlowLabels(id, change)));
-    if (ids.length > 1) {
-      const before = list.agents?.filter(({ id }) => ids.includes(id)) ?? [];
-      offerUndo({ message: tp('agents.changedSeveral', ids.length) }, () => Promise.all(before.map(({ id, favorite = false, folder = null }) =>
-        flowService.setFlowLabels(id, change.folder === undefined ? { favorite } : { folder }))));
+  const label = (items: AgentItem[], change: FlowLabelsChange) => attempt(async () => {
+    const setLabels = async (item: AgentItem, labels: FlowLabelsChange) => {
+      if (item.kind === 'memory') {
+        await personasService.update(item.id, labels);
+        return;
+      }
+      const answer = await flowService.setFlowLabels(item.id, labels);
+      if (!answer.success) throw new Error(answer.error);
+    };
+    await Promise.all(items.map(item => setLabels(item, change)));
+    if (items.length > 1) {
+      offerUndo({ message: tp('agents.changedSeveral', items.length) }, () => Promise.all(items.map(item => setLabels(
+        item,
+        change.folder === undefined ? { favorite: item.isStarred } : { folder: item.folder || null },
+      ))));
     }
-    const refused = answers.find(answer => !answer.success);
-    if (refused) throw new Error(refused.error);
   }, t('agents.notChanged'));
   const aiChanged = (changed: ChangedAgent[]) => {
     void readAgain();

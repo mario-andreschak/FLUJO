@@ -11,7 +11,7 @@ import InterruptedActions from './InterruptedActions';
 import { useTaskActions } from './useTaskActions';
 
 export function useTaskDetail() {
-  const { t, formatDate, formatList } = useI18n();
+  const { t, formatDay, formatList } = useI18n();
   const { detail } = useAgentPage();
   return (task: PersonaTaskSummary): string => {
     const item = detail.workItems.find(({ id }) => id === task.id);
@@ -22,7 +22,7 @@ export function useTaskDetail() {
       task.interrupted ? t('agentPage.interruptedHelp') : '',
       others && task.state !== 'blocked' ? t('agentPage.task.waitsFor', { tasks: others }) : others,
       task.priority === 'normal' ? '' : t('agentPage.task.priority', { priority: t(`personas.priority.${task.priority}`) }),
-      task.deadline ? t('agentPage.task.due', { date: formatDate(task.deadline, { dateStyle: 'medium' }) }) : '',
+      task.deadline ? t('agentPage.task.due', { date: formatDay(task.deadline) }) : '',
       goal ? t('agentPage.task.partOf', { goal: goal.title }) : '',
       step ? t('agentPage.task.nextStep', { step }) : '',
     ].filter(Boolean).join(' · ');

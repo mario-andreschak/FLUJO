@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { Box } from '@mui/material';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -13,6 +13,22 @@ const BELOW_THE_TOP = 'calc(var(--page-top) + 12px)';
 /** Leaves 12 px above it and the margin at the end of a page, so its title is seen also when the page is scrolled to its end. */
 const WITHIN_THE_WINDOW = 'calc(var(--page-height) - 44px)';
 const SCROLLS_BY_ITSELF = { position: 'sticky', top: BELOW_THE_TOP, maxHeight: WITHIN_THE_WINDOW, overflowY: 'auto', mx: -1.5, px: 1.5 };
+
+interface WayBack {
+  button: React.ReactNode;
+  /** Until the returned function is called, a head shows the button beside its name. */
+  take: () => () => void;
+}
+
+const WayBackContext = createContext<WayBack | undefined>(undefined);
+
+/** The button that leads back when details stand in place of their list, for a head that shows it beside its name. */
+export function useWayBack(isWanted: boolean): React.ReactNode {
+  const wayBack = useContext(WayBackContext);
+  const take = isWanted ? wayBack?.take : undefined;
+  useLayoutEffect(() => take?.(), [take]);
+  return isWanted && wayBack?.button;
+}
 
 export interface ListAndDetailsProps {
   list: React.ReactNode;
@@ -37,13 +53,22 @@ function isInView(row: HTMLElement, pane: HTMLElement): boolean {
 }
 
 export default function ListAndDetails({ list, details, detailsOpen, suggested = false, wideDetails = false, onBack }: ListAndDetailsProps) {
-  const { t } = useI18n();
   const listPane = useRef<HTMLDivElement>(null);
   const detailsPane = useRef<HTMLDivElement>(null);
   const lastRow = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(detailsOpen);
   const seen = useRef<React.Key | null>(undefined);
+  const scrollPlace = useRef(0);
   const shown = React.isValidElement(details) ? details.key : null;
+  const { t } = useI18n();
+  const [heads, setHeads] = useState(0);
+  const button = (
+    <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack} sx={{ flex: 'none', ml: -1, [SIDE_BY_SIDE]: { display: 'none' } }}>{t('ui.back')}</QuietButton>
+  );
+  const take = useCallback(() => {
+    setHeads(count => count + 1);
+    return () => setHeads(count => count - 1);
+  }, []);
 
   // An item opened by its address can be far down in a long list. The list then scrolls to it by itself, and the page stays where it is.
   useLayoutEffect(() => {
@@ -64,23 +89,20 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
     if (detailsOpen) {
       const pane = detailsPane.current;
       if (!pane || !listPane.current || !isHidden(listPane.current)) return;
+      scrollPlace.current = window.scrollY;
       if (!pane.contains(document.activeElement)) pane.focus({ preventScroll: true });
+      if (window.scrollY) window.scrollTo(0, 0);
       return;
     }
     const focused = document.activeElement;
     if (focused !== document.body && !detailsPane.current?.contains(focused)) return;
     const row = lastRow.current?.isConnected ? lastRow.current : listPane.current && openRowOf(listPane.current);
-    (row || listPane.current)?.focus();
+    (row || listPane.current)?.focus({ preventScroll: true });
+    if (scrollPlace.current) window.scrollTo(0, scrollPlace.current);
   }, [detailsOpen]);
 
-  useLayoutEffect(() => {
-    const pane = detailsPane.current;
-    if (!detailsOpen || !pane || !listPane.current || !isHidden(listPane.current)) return;
-    if (pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' });
-  }, [detailsOpen, shown]);
-
   return (
-    <Box sx={{ containerType: 'inline-size', minWidth: 0 }}>
+    <Box data-details-open={detailsOpen || undefined} sx={{ containerType: 'inline-size', minWidth: 0 }}>
       <Box
         sx={{
           display: 'grid',
@@ -121,12 +143,12 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
             },
           }}
         >
-          <Box sx={{ mb: 1, [SIDE_BY_SIDE]: { display: 'none' } }}>
-            <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack}>{t('ui.back')}</QuietButton>
-          </Box>
-          <Box key={shown} sx={{ [SIDE_BY_SIDE]: SCROLLS_BY_ITSELF }}>
-            {details}
-          </Box>
+          <WayBackContext value={{ button, take }}>
+            {heads === 0 && button}
+            <Box key={shown} sx={{ '& section > div:empty': { m: 0 }, [SIDE_BY_SIDE]: SCROLLS_BY_ITSELF }}>
+              {details}
+            </Box>
+          </WayBackContext>
         </Box>
       </Box>
     </Box>

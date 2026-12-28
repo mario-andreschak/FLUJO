@@ -1,263 +1,140 @@
 "use client";
 
-import { distinctModelNames } from '@/utils/shared/distinctNames';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import {
-  Box,
-  Typography,
-  Button,
-  IconButton,
-  MenuItem,
-  Alert,
-  CircularProgress,
-  Divider,
-  Stack,
-  InputAdornment,
-} from '@mui/material';
-import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
-import ClearIcon from '@mui/icons-material/Clear';
-import { createLogger } from '@/utils/logger';
-import { modelService } from '@/frontend/services/model';
-import { Model } from '@/shared/types/model';
-import {
-  SafeBugContext,
-  BugReportLabel,
-  formatContextBlock,
-} from '@/shared/types/bugReport';
-import { collectBugReportContext } from '@/frontend/utils/bugReportContext';
-import { openGitHubNewIssue } from '@/frontend/utils/openGitHubIssue';
-import { bugReportService } from '@/frontend/services/bugReport';
-import { ButtonRow, Field, MainButton, QuietButton, Raw, Sheet } from '@/frontend/components/ui';
+import { useEffect, useState } from 'react';
+import { Alert, MenuItem, Stack, Typography } from '@mui/material';
+import { Field, Fold, MainButton, QuietButton, SecondButton, Sheet, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { bugReportService } from '@/frontend/services/bugReport';
+import { modelService } from '@/frontend/services/model';
+import { collectBugReportContext } from '@/frontend/utils/bugReportContext';
+import { openGitHubNewIssue } from '@/frontend/utils/openGitHubIssue';
+import { formatContextBlock, type BugReportLabel, type SafeBugContext } from '@/shared/types/bugReport';
+import type { Model } from '@/shared/types/model';
+import { createLogger } from '@/utils/logger';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 
 const log = createLogger('frontend/components/BugReport/BugReportButton');
 
-/**
- * Self-contained "Report a Bug" trigger + sheet.
- *
- * Owns all report logic: dialog open state, title/description fields, model-based
- * "Enhance with AI", read-only safe-context preview, and submit → openGitHubNewIssue.
- * The safe context (see collectBugReportContext / SafeBugContext) is collected fresh
- * every time the dialog opens, so it reflects the page the user was on.
- */
-export default function BugReportButton() {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [context, setContext] = useState<SafeBugContext | null>(null);
-  const [models, setModels] = useState<Model[]>([]);
-  const [selectedModelId, setSelectedModelId] = useState('');
-  const [labels, setLabels] = useState<BugReportLabel[]>(['bug']);
-  const [enhancing, setEnhancing] = useState(false);
-  const [notice, setNotice] = useState<{
-    severity: 'info' | 'warning' | 'error' | 'success';
-    message: TranslationKey;
-  } | null>(null);
+const NAME_LENGTH = 80;
 
-  const loadDialogData = useCallback(async () => {
-    try {
-      const ctx = await collectBugReportContext();
-      setContext(ctx);
-    } catch (err) {
-      log.warn('Failed to collect bug-report context', err);
-    }
-    try {
-      const list = await modelService.loadModels();
+/** GitHub asks for a name: the first line, cut between two words. */
+function nameOf(words: string): string {
+  const [line] = words.trim().split('\n');
+  return line.length <= NAME_LENGTH ? line : `${line.slice(0, NAME_LENGTH).replace(/\s+\S*$/, '')}…`;
+}
+
+interface Notice {
+  severity: 'warning' | 'error' | 'success';
+  message: TranslationKey;
+}
+
+function ReportForm() {
+  const { t, formatDayAndTime } = useI18n();
+  const [words, setWords] = useState('');
+  const [suggested, setSuggested] = useState<{ title: string; labels: BugReportLabel[] }>();
+  const [context, setContext] = useState<SafeBugContext>();
+  const [models, setModels] = useState<Model[]>([]);
+  const [modelId, setModelId] = useState('');
+  const [isImproving, setIsImproving] = useState(false);
+  const [notice, setNotice] = useState<Notice>();
+  const isEmpty = !words.trim();
+
+  useEffect(() => {
+    collectBugReportContext().then(setContext, cause => log.warn('Failed to collect bug-report context', cause));
+    modelService.loadModels().then((list) => {
       setModels(list);
-      if (list.length > 0) setSelectedModelId((prev) => prev || list[0].id);
-    } catch (err) {
-      log.warn('Failed to load models for bug-report enhancement', err);
-    }
+      setModelId(list[0]?.id ?? '');
+    }, cause => log.warn('Failed to load models for bug-report enhancement', cause));
   }, []);
 
-  const contextPreview = useMemo(
-    () => (context ? formatContextBlock(context) : t('bugReport.collectingContext')),
-    [context, t]
-  );
-
-  const handleEnhance = useCallback(async () => {
-    if (!selectedModelId || !context) return;
-    setEnhancing(true);
-    setNotice(null);
+  const improve = async () => {
+    if (!context) return;
+    setIsImproving(true);
+    setNotice(undefined);
     try {
-      const result = await bugReportService.enhance({
-        modelId: selectedModelId,
-        title,
-        description,
-        context,
-      });
-      setTitle(result.title);
-      setDescription(result.body);
-      setLabels(result.labels?.length ? result.labels : ['bug']);
-      setNotice(
-        result.enhanced
-          ? { severity: 'success', message: 'bugReport.applied' }
-          : { severity: 'warning', message: 'bugReport.unavailable' }
-      );
-    } catch (err) {
-      log.error('Bug-report enhancement failed', err);
+      const { title, body, labels, enhanced } = await bugReportService.enhance({ modelId, title: suggested?.title ?? nameOf(words), description: words, context });
+      if (enhanced) {
+        setWords(body);
+        setSuggested({ title, labels });
+      }
+      setNotice(enhanced ? { severity: 'success', message: 'bugReport.applied' } : { severity: 'warning', message: 'bugReport.unavailable' });
+    } catch (cause) {
+      log.error('Bug-report enhancement failed', cause);
       setNotice({ severity: 'error', message: 'bugReport.enhanceFailed' });
     } finally {
-      setEnhancing(false);
+      setIsImproving(false);
     }
-  }, [selectedModelId, context, title, description]);
+  };
 
-  const canSubmit = description.trim().length > 0;
-
-  const handleSubmit = useCallback(() => {
-    if (!description.trim()) return; // shortcut must not bypass validation
-    const body = context ? `${description.trim()}\n\n${formatContextBlock(context)}` : description.trim();
-    openGitHubNewIssue({ title: title.trim() || t('bugReport.defaultTitle'), body, labels });
-  }, [title, description, context, labels, t]);
-
-  const handleFieldKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-        event.preventDefault();
-        event.stopPropagation(); // keep the Dialog / parent modal out of it
-        handleSubmit();
-      }
-    },
-    [handleSubmit]
-  );
-
-  const titleInputRef = useRef<HTMLInputElement | null>(null);
-  const descriptionInputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleClose = useCallback(() => {
-    setOpen(false);
-    setTitle('');
-    setDescription('');
-    setLabels(['bug']);
-    setNotice(null);
-  }, []);
-  // The safe context is collected fresh every time the dialog opens.
-  const handleOpen = useCallback(() => {
-    setOpen(true);
-    void loadDialogData();
-  }, [loadDialogData]);
+  const openOnGitHub = () => {
+    if (isEmpty) return;
+    openGitHubNewIssue({
+      title: suggested?.title || nameOf(words),
+      body: [words.trim(), context && formatContextBlock(context)].filter(Boolean).join('\n\n'),
+      labels: suggested?.labels.length ? suggested.labels : ['bug'],
+    });
+  };
 
   return (
+    <Stack spacing={2}>
+      {notice && <Alert severity={notice.severity}>{t(notice.message)}</Alert>}
+      <Field
+        autoFocus
+        multiline
+        minRows={6}
+        label={t('bugReport.what')}
+        help={t('bugReport.whereItGoes')}
+        value={words}
+        onChange={({ target }) => setWords(target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          openOnGitHub();
+        }}
+      />
+      <div>
+        {context && (
+          <Fold title={t('bugReport.adds')}>
+            <Stack spacing={0.5}>
+              <Typography>{`FLUJO ${context.appVersion} (${context.installMode})`}</Typography>
+              <Typography>{context.os}</Typography>
+              <Typography>{context.browser}</Typography>
+              {context.pageUrl !== 'unknown' && <Typography sx={{ overflowWrap: 'anywhere' }}>{context.pageUrl}</Typography>}
+              <Typography>{formatDayAndTime(context.timestamp)}</Typography>
+              <Typography color="textSecondary">{t('bugReport.neverAdds')}</Typography>
+            </Stack>
+          </Fold>
+        )}
+        {models.length > 0 && (
+          <Fold title={t('bugReport.enhanceTitle')}>
+            <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+              <Field select label={t('common.model')} value={modelId} onChange={({ target }) => setModelId(target.value)} size="small">
+                {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
+              </Field>
+              <SecondButton onClick={() => void improve()} disabled={isImproving || isEmpty || !context}>
+                {t(isImproving ? 'bugReport.enhancing' : 'bugReport.enhance')}
+              </SecondButton>
+            </Stack>
+          </Fold>
+        )}
+      </div>
+      <SheetFooter>
+        <MainButton onClick={openOnGitHub} disabled={isEmpty}>{t('feedback.openGitHub')}</MainButton>
+      </SheetFooter>
+    </Stack>
+  );
+}
+
+/** One field for what went wrong. The report opens on GitHub, where the person sends it. */
+export default function BugReportButton() {
+  const { t } = useI18n();
+  const [isOpen, setIsOpen] = useState(false);
+  return (
     <>
-      <QuietButton onClick={handleOpen}>{t('bugReport.action')}</QuietButton>
-
-      <Sheet open={open} title={t('bugReport.title')} onClose={handleClose}>
-        <Stack spacing={2}>
-          <Typography variant="body2" color="text.secondary">
-            {t('bugReport.intro')}
-          </Typography>
-
-          {notice && <Alert severity={notice.severity}>{t(notice.message)}</Alert>}
-
-          <Field
-            autoFocus
-            label={t('common.title')}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={handleFieldKeyDown}
-            placeholder={t('bugReport.titlePlaceholder')}
-            inputRef={titleInputRef}
-            slotProps={{ input: {
-              endAdornment: title ? (
-                <InputAdornment position="end">
-                  <IconButton
-                    size="small"
-                    aria-label={t('bugReport.clearTitle')}
-                    onClick={() => {
-                      setTitle('');
-                      titleInputRef.current?.focus();
-                    }}
-                    edge="end"
-                  >
-                    <ClearIcon fontSize="small" />
-                  </IconButton>
-                </InputAdornment>
-              ) : undefined,
-            } }}
-          />
-
-          <Field
-            label={t('common.description')}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            onKeyDown={handleFieldKeyDown}
-            multiline
-            minRows={6}
-            placeholder={t('bugReport.descriptionPlaceholder')}
-            inputRef={descriptionInputRef}
-            slotProps={{ input: {
-              endAdornment: description ? (
-                <InputAdornment position="end" sx={{ alignSelf: 'flex-start', mt: 1 }}>
-                  <IconButton
-                    size="small"
-                    aria-label={t('bugReport.clearDescription')}
-                    onClick={() => {
-                      setDescription('');
-                      descriptionInputRef.current?.focus();
-                    }}
-                  >
-                    <ClearIcon fontSize="small" />
-                  </IconButton>
-                </InputAdornment>
-              ) : undefined,
-            } }}
-          />
-
-          <Typography variant="caption" color="text.secondary">
-            {t('bugReport.submitHint')}
-          </Typography>
-
-          <Divider />
-
-          <Box>
-            <Typography variant="subtitle2" gutterBottom>
-              {t('bugReport.enhanceTitle')}
-            </Typography>
-            {models.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">
-                {t('bugReport.noModels')}
-              </Typography>
-            ) : (
-              <Stack spacing={1} sx={{ alignItems: 'stretch' }}>
-                <Field
-                  select
-                  label={t('common.model')}
-                  value={selectedModelId}
-                  onChange={(e) => setSelectedModelId(e.target.value)}
-                  size="small"
-                >
-                  {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
-                </Field>
-                <Button
-                  variant="outlined"
-                  startIcon={enhancing ? <CircularProgress size={16} /> : <AutoFixHighIcon />}
-                  sx={{ alignSelf: 'flex-start' }}
-                  onClick={handleEnhance}
-                  disabled={enhancing || !selectedModelId || !description.trim() || !context}
-                >
-                  {enhancing ? t('bugReport.enhancing') : t('bugReport.enhance')}
-                </Button>
-              </Stack>
-            )}
-          </Box>
-
-          <Divider />
-
-          <Box>
-            <Typography variant="subtitle2" gutterBottom>
-              {t('bugReport.contextTitle')}
-            </Typography>
-            <Raw text={contextPreview} label={t('bugReport.contextTitle')} />
-          </Box>
-
-          <ButtonRow>
-            <MainButton onClick={handleSubmit} disabled={!canSubmit}>{t('feedback.openGitHub')}</MainButton>
-            <QuietButton onClick={handleClose}>{t('common.cancel')}</QuietButton>
-          </ButtonRow>
-        </Stack>
-      </Sheet>
+      <QuietButton onClick={() => setIsOpen(true)}>{t('bugReport.action')}</QuietButton>
+      <Sheet open={isOpen} title={t('bugReport.title')} onClose={() => setIsOpen(false)}><ReportForm /></Sheet>
     </>
   );
 }
