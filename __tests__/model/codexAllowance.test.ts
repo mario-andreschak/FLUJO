@@ -7,6 +7,7 @@ import { readCodexAuthForTransfer } from '@/backend/services/model/adapters/code
 import { prepareCodexRuntimeEnvironment } from '@/backend/services/model/adapters/codexRuntimeHome';
 import { acquireOrdinaryCodexExecutable } from '@/backend/services/model/adapters/codexRuntimeUpdate';
 import * as ownedTransport from '@/backend/services/model/adapters/codexAppServerProcess';
+import { isRunning } from '../helpers/isRunning';
 import { waitForCalls, waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/backend/services/model/adapters/codexAppServerProcess', () => { const actual = jest.requireActual('@/backend/services/model/adapters/codexAppServerProcess'); return { ...actual, startOwnedCodexAppServer: jest.fn(actual.startOwnedCodexAppServer) }; });
@@ -48,7 +49,7 @@ const quotaRequested = () => waitUntil(async () => (await fs.readFile(path.join(
   { waitingFor: 'the quota request to reach the child' });
 async function assertClosed() {
   const pid = Number(await fs.readFile(path.join(root, 'wire.pid'), 'utf8'));
-  expect(() => process.kill(pid, 0)).toThrow();
+  expect(isRunning(pid)).toBe(false);
 }
 
 test('prefers all authoritative quota buckets, preserves nulls, and does not invent model families', () => {
