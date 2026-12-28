@@ -1,6 +1,6 @@
 # MCP Apps host support
 
-FLUJO implements the stable MCP Apps extension revision `2026-01-26` for interactive tool results in Chat. The implementation was audited against the [stable MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx). The requirement-by-requirement evidence is recorded in the [versioned compliance matrix](./apps-compliance-2026-01-26.md).
+FLUJO implements the stable MCP Apps extension revision `2026-01-26` for interactive tool results in Chat. The implementation was audited against the [stable MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx). The requirement-by-requirement evidence is recorded in the [versioned compliance matrix](../../engineering/acceptance/mcp-apps-compliance-2026-01-26.md).
 
 ## Enabling Apps
 
@@ -25,7 +25,7 @@ Declared CSP origins are normalized and constrained to supported HTTP(S) origins
 
 External links are limited to safe HTTP(S) URLs. App-originated tool calls and resource reads pass through host authorization. FLUJO never fills in global variables (`${global:NAME}`) in what an App sends: the server gets the text as written, so an App cannot read a stored key. App-provided model context is treated as untrusted, validated, size-bounded, and applied to later turns using last-write-wins semantics.
 
-Localhost and plain-HTTP Local Network installs work without sandbox configuration. For a hosted HTTPS deployment, choose "The internet" under **Settings → Privacy and access → Who can open FLUJO** and optionally configure a wildcard sandbox hostname as described below, or keep Localhost mode behind your own signed-in front door ([see below](#localhost-mode-behind-a-trusted-front-door)). See [Network exposure](../../../README.md#network-exposure).
+Localhost and plain-HTTP Local Network installs work without sandbox configuration. For a hosted HTTPS deployment, choose "The internet" under **Settings → Privacy and access → Who can open FLUJO** and optionally configure a wildcard sandbox hostname as described below, or keep Localhost mode behind your own signed-in front door ([see below](#localhost-mode-behind-a-trusted-front-door)). See [Network access](../../start-here/network.md).
 
 ### Per-app sandbox origins
 

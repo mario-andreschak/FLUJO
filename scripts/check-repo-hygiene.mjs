@@ -13,6 +13,32 @@ const TEXT = /\.(?:md|mdx|html|css|js|mjs|cjs|json|ts|tsx|yml|yaml|webmanifest|x
 const RUN_RECORD = /\.(?:log|trace|har|heapsnapshot|cpuprofile|tsbuildinfo)$|(?:^|\/)jest-results[^/]*\.json$/i;
 const RUN_FOLDER = /(?:^|\/)(?:[^/]+-artifacts|test-outputs|test-results|playwright-report)\//i;
 const HANDOVER = /(?:^|\/)(?:[^/]*handover[^/]*|HANDOFF[^/]*)\.md$/i;
+const PUBLISHED_SOURCE = /^(?:README\.md|docs\/.+\.mdx?|githubpages\/.+\.(?:html|css|js))$/i;
+
+const publishedTarget = (file, target) => {
+  const clean = target.split(/[?#]/)[0].trim().replace(/^<|>$/g, '');
+  if (!clean || /^(?:[a-z]+:|\/\/|data:)/i.test(clean) || !MEDIA.test(clean)) return undefined;
+  if (clean.startsWith('/') && file.startsWith('githubpages/')) return `githubpages${clean}`;
+  if (clean.startsWith('/')) return clean.slice(1);
+  return path.posix.normalize(path.posix.join(path.posix.dirname(file), clean));
+};
+
+export function findPublishedMediaReferences(sources) {
+  const references = new Set();
+  for (const { path: file, text } of sources) {
+    if (!PUBLISHED_SOURCE.test(file)) continue;
+    const targets = [
+      ...String(text).matchAll(/!?\[[^\]]*\]\(\s*(?:<([^>]+)>|([^\s)]+))/g),
+      ...String(text).matchAll(/(?:src|href)=["']([^"']+)["']/gi),
+      ...String(text).matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi),
+    ];
+    for (const match of targets) {
+      const target = publishedTarget(file, match[1] ?? match[2]);
+      if (target) references.add(target);
+    }
+  }
+  return references;
+}
 
 /**
  * @param {{ path: string, blob: string }[]} files tracked files with their git blob ids
@@ -118,7 +144,10 @@ export function run({ cwd = process.cwd(), log = console.log, error = console.er
       }
     });
   const corpus = sources.map(({ text }) => text).join('\n');
-  const isReferenced = (file) => corpus.includes(path.posix.basename(file));
+  const publishedReferences = findPublishedMediaReferences(sources);
+  const isReferenced = (file) => file.startsWith('githubpages/assets/screens/')
+    ? publishedReferences.has(file)
+    : corpus.includes(path.posix.basename(file));
   const debt = JSON.parse(readFileSync(path.join(cwd, DEBT_FILE), 'utf8'));
   const tracked = new Set(files.map(({ path: file }) => file));
   const { scripts } = JSON.parse(readFileSync(path.join(cwd, 'package.json'), 'utf8'));

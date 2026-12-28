@@ -80,9 +80,17 @@ it('leads to adding an AI model while none can answer', async () => {
   expect(screen.queryByRole('textbox', { name: 'Ask FLUJO' })).not.toBeInTheDocument();
 });
 
-it('has five guides for the first week that lead to the page they are about', () => {
+it('follows the first week from a message to work that lasts', () => {
   render(<Help />);
-  const guides = { 'Connect an AI model': '/models?add=1', 'Start a chat': '/chat', 'Connect an app': '/mcp', 'Make an agent': '/flows', 'Let it run by itself': '/automation/triggers' };
+  const guides = {
+    'Start a chat': '/chat',
+    'Make an agent': '/flows',
+    'Connect an app': '/mcp',
+    'Let it run by itself': '/automation/triggers',
+    'Use another computer': '/fleet',
+    'Come back after a few days': '/chat',
+  };
+  expect(screen.queryByRole('button', { name: 'Connect an AI model' })).not.toBeInTheDocument();
   for (const [name, href] of Object.entries(guides)) {
     fireEvent.click(screen.getByRole('button', { name }));
     expect(screen.getAllByRole('link').some((link) => link.getAttribute('href') === href)).toBe(true);

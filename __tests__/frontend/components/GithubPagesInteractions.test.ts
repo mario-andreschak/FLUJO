@@ -129,14 +129,14 @@ describe('published guide screenshots', () => {
     }
   });
 
-  test.each(['/assets/journeys/02-ai-test.png', 'assets/journeys/02-ai-test.png', './assets/journeys/02-ai-test.png'])(
+  test.each(['/assets/screens/chat.png', 'assets/screens/chat.png', './assets/screens/chat.png'])(
     'accepts local image path %s from the site root', source => {
       boot();
       history.replaceState(null, '', '/');
       const link = element<HTMLAnchorElement>('a[data-zoom]');
       link.setAttribute('href', source);
       expect(intercepted(link)).toBe(true);
-      expect(element<HTMLImageElement>('.screenshot-dialog img').src).toBe(`${location.origin}/assets/journeys/02-ai-test.png`);
+      expect(element<HTMLImageElement>('.screenshot-dialog img').src).toBe(`${location.origin}/assets/screens/chat.png`);
       expect(dialog().open).toBe(true);
     },
   );
@@ -206,21 +206,21 @@ const hostileSources = [
   'data:image/svg+xml,<svg onload="alert(1)"/>',
   'https://attacker.example/tracker.png',
   '//attacker.example/tracker.png',
-  '/assets/journeys/02-ai-test.png?redirect=https://attacker.example',
-  '/assets/journeys/02-ai-test.png#payload',
-  '/assets/journeys/../02-ai-test.png',
-  '../assets/journeys/02-ai-test.png',
-  '/assets/journeys/./02-ai-test.png',
-  '/assets/journeys/%2e%2e/02-ai-test.png',
-  '/assets/journeys/%252e%252e/02-ai-test.png',
-  '/assets/journeys/%2f%2fattacker.example.png',
-  '/assets//journeys/02-ai-test.png',
-  '/assets/journeys/02-ai-test.svg',
-  '/assets/journeys/02-ai-test.png" onerror="alert(1)',
-  ' /assets/journeys/02-ai-test.png',
-  '/assets/journeys/02-ai-test.png\n',
-  '/assets/journeys/02-ai-test.png\t',
-  '/assets\\journeys\\02-ai-test.png',
+  '/assets/screens/chat.png?redirect=https://attacker.example',
+  '/assets/screens/chat.png#payload',
+  '/assets/screens/../chat.png',
+  '../assets/screens/chat.png',
+  '/assets/screens/./chat.png',
+  '/assets/screens/%2e%2e/chat.png',
+  '/assets/screens/%252e%252e/chat.png',
+  '/assets/screens/%2f%2fattacker.example.png',
+  '/assets//screens/chat.png',
+  '/assets/screens/chat.svg',
+  '/assets/screens/chat.png" onerror="alert(1)',
+  ' /assets/screens/chat.png',
+  '/assets/screens/chat.png\n',
+  '/assets/screens/chat.png\t',
+  '/assets\\screens\\chat.png',
   '', null,
 ];
 

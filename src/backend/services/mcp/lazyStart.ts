@@ -4,7 +4,7 @@ import { loadItem } from '@/utils/storage/backend';
 /**
  * Whether tool servers wait for first use instead of starting with FLUJO.
  * The Settings page decides; eager stays the default: see
- * docs/features/mcp-lifecycle-hardening.md.
+ * docs/engineering/design/mcp-lifecycle-hardening.md.
  */
 export async function resolveLazyStart(): Promise<boolean> {
   try {

@@ -11,14 +11,10 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { SavedColours } from '@/frontend/contexts/ThemeContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { request } from '@/frontend/utils/request';
+import { usersCommand } from '@/shared/usersCommand';
 import { peopleListGoneIn, type PeopleListGone as Gone } from './peopleListGoneIn';
 
 const LOOK_AGAIN_MS = 5_000;
-
-const COMMANDS: Partial<Record<Gone['installMode'], string>> = {
-  container: 'docker compose exec flujo node scripts/accounts-cli.mjs',
-  git: 'npm run users --',
-};
 
 function Way({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -54,7 +50,7 @@ interface PeopleListGoneProps {
 function Ways({ gone, onBack }: PeopleListGoneProps) {
   const { t } = useI18n();
   const { problem, installMode, listBelongsAt } = gone;
-  const command = COMMANDS[installMode] ?? 'npx flujo-ai users';
+  const command = usersCommand(installMode);
   const isHere = listBelongsAt !== undefined;
   return (
     <>

@@ -74,15 +74,32 @@ it('brings a package back whole in the moment in which its time ends', async () 
   await clearExpiredTrash();
   expect(mockDispose).not.toHaveBeenCalled();
   const restored: string[] = [];
-  const clearing: Promise<void>[] = [];
-  await restoreTrashItem(parent.id, async ({ secret }: { secret: string }) => {
-    clearing.push(clearExpiredTrash({ now: now + 120_000 }));
-    await new Promise(resolve => setImmediate(resolve));
+  const begun = Promise.withResolvers<void>();
+  const goOn = Promise.withResolvers<void>();
+  const restoring = restoreTrashItem(parent.id, async ({ secret }: { secret: string }) => {
     restored.push(secret);
+    begun.resolve();
+    await goOn.promise;
   });
-  await Promise.all(clearing);
+  await begun.promise;
+  const clearing = clearExpiredTrash({ now: now + 120_000 });
+  await new Promise(resolve => setImmediate(resolve));
+  goOn.resolve();
+  await Promise.all([restoring, clearing]);
   expect(restored).toEqual(['child', 'parent']);
   expect(mockDispose).not.toHaveBeenCalled();
+});
+
+it('never waits for itself when something looks into the trash while a thing goes for good or comes back', async () => {
+  const later = Date.now() + TRASH_RETENTION_MS + 1;
+  const look = async () => { await listTrash({ now: later }); };
+  await put('goes');
+  mockDispose.mockImplementationOnce(async () => { await look(); });
+  await clearExpiredTrash({ now: later });
+  expect(store.size).toBe(0);
+  const { id } = await put('comes back');
+  await restoreTrashItem(id, look);
+  expect(store.size).toBe(0);
 });
 
 it('clears a package with everything in it', async () => {

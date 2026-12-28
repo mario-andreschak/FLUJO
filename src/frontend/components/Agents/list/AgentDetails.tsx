@@ -75,17 +75,18 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
       <Loaded from={use} failed={t('agents.useNotRead')}>
         {({ hasOutsidePrograms, chats, ...used }) => (
           <>
-            <Section title={t('agents.usedBy')}>
-              {placesOf(used).length === 0 && !hasOutsidePrograms && <Typography color="textSecondary">{t('agents.usedBy.nothing')}</Typography>}
-              <LongList items={placesOf(used)} itemKey={({ key }) => key} first={5}>
-                {({ name, href, as }) => <ItemRow href={href} primary={name} secondary={t(`agents.use.${as}`)} />}
-              </LongList>
-              {hasOutsidePrograms && (
-                <Box sx={{ mx: -1 }}>
-                  <ItemRow href={agentPageAddress(row.id, { tab: 'share' })} primary={t('agents.usedBy.programs')} secondary={t('agents.use.program')} />
-                </Box>
-              )}
-            </Section>
+            {(placesOf(used).length > 0 || hasOutsidePrograms) && (
+              <Section title={t('agents.usedBy')}>
+                <LongList items={placesOf(used)} itemKey={({ key }) => key} first={5}>
+                  {({ name, href, as }) => <ItemRow href={href} primary={name} secondary={t(`agents.use.${as}`)} />}
+                </LongList>
+                {hasOutsidePrograms && (
+                  <Box sx={{ mx: -1 }}>
+                    <ItemRow href={agentPageAddress(row.id, { tab: 'share' })} primary={t('agents.usedBy.programs')} secondary={t('agents.use.program')} />
+                  </Box>
+                )}
+              </Section>
+            )}
             {chats.length > 0 && (
               <Section title={t('agents.lastChats')}>
                 <LongList items={chats} itemKey={({ id }) => id}>

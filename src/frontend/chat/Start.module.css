@@ -164,14 +164,13 @@
 
 /* Words are read on solid ground, never on the landscape. */
 @media (min-width: 768px) and (min-height: 600px) {
-  :global(:root.living-world-active) .below > :is(section, div, a):not(:empty, .examples) {
-    border-radius: 4px;
+  :global(:root.living-world-active) .below:has(> :is(section, div, a):not(:empty, .examples)) {
+    width: calc(100% - 16px);
+    max-width: 752px;
+    margin-bottom: 74px;
+    padding: 0 16px 16px;
+    border-radius: 20px;
     background: var(--page);
-    box-shadow: 0 0 0 16px var(--page);
-  }
-
-  :global(:root.living-world-active) .below > :is(section, div, a):not(:empty, .examples) ~ :is(section, div, a):not(:empty, .examples) {
-    box-shadow: 0 0 0 16px var(--page), 0 -12px 0 16px var(--page);
   }
 
   :global(:root.living-world-active) .examples button {

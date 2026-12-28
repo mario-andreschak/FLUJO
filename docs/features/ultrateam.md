@@ -50,7 +50,7 @@ named after the member (for example "ana").
 
 The page **Machines** lists every team under **Teams at work**, live, wherever it
 works, with its board and a link back to its chat. FACTORY's own teams on rented
-machines stand in the same list (see [FACTORY teams](./factory-wave-observatory.md)).
+machines stand in the same list (see [FACTORY teams](../engineering/contracts/factory-wave-observatory.md)).
 
 ## Tests
 

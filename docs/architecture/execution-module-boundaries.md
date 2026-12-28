@@ -55,7 +55,7 @@ not a claim that an additional human maintainer has accepted responsibility.
 The process-global maps exist because Next.js can load multiple module graphs in
 one process. Replacing them with module-local registries changes behavior even
 when an ordinary unit test uses only one instance. See the
-[MCP lifecycle guide](../features/mcp-lifecycle-hardening.md) and
+[MCP lifecycle guide](../engineering/design/mcp-lifecycle-hardening.md) and
 [execution extensions contract](../features/execution-extensions.md).
 
 ## The three big files and the modules split out of them

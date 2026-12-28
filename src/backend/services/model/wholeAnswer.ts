@@ -1,7 +1,7 @@
 // A streamed answer of the Chat Completions kind says when it is whole: with a finish reason or with [DONE]. When the
 // connection only closes, half an answer is all there is, and the OpenAI SDK would take it for the whole one.
 
-const SAYS_IT_IS_WHOLE = /^data:\s*\[DONE\]|"finish_reason"\s*:\s*"[^"]/m;
+const SAYS_IT_IS_WHOLE = /(?:^data:\s*\[DONE\])|(?:"finish_reason"\s*:\s*"[^"])/m;
 
 export const ANSWER_BROKE_OFF = {
   code: 'provider_stream_incomplete',

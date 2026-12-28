@@ -6,6 +6,8 @@ import { ownerBrowserRequestAllowed, resolveOwnerSession, type OwnerSessionPrinc
 import { isOwnerBootstrapRequest } from './ownerBootstrap';
 import { getExposureMode, getHeldBackExposure } from '../../../utils/http/exposureMode';
 import { hasUntrustedForwarding } from '../../../utils/http/localRequest';
+import { getInstallMode } from '../../../utils/paths';
+import { usersCommand } from '../../../shared/usersCommand';
 
 export { MAX_OWNER_POLICY_BYTES } from './ownerPolicy';
 
@@ -89,16 +91,18 @@ export type OwnerRequestResolution =
   | { readonly ok: false; readonly response: Response };
 
 function unavailable(): Response {
-  return Response.json({ error: 'Owner authentication is unavailable.', code: 'OWNER_AUTH_UNAVAILABLE' }, {
+  return Response.json({ error: 'Owner authentication is unavailable.', code: 'OWNER_AUTH_UNAVAILABLE', installMode: getInstallMode() }, {
     status: 503, headers: { 'Cache-Control': 'no-store' },
   });
 }
 
 /** FLUJO can be reached from elsewhere, but nobody has set up a sign-in, so it answers nobody. */
 function signInNotSetUp(): Response {
+  const installMode = getInstallMode();
   return Response.json({
-    error: 'Other computers can reach this FLUJO, but no sign-in is set up. Run "node bin/flujo.mjs users init <name>" on the computer it runs on.',
+    error: `Other computers can reach this FLUJO, but no sign-in is set up. Run "${usersCommand(installMode)} init <name>" on the computer it runs on.`,
     code: 'SIGN_IN_NOT_SET_UP',
+    installMode,
   }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
 }
 

@@ -7,7 +7,7 @@ An agent with memory stays: it remembers what matters, keeps a list of tasks and
 ## Sub-features
 
 - `personas-list`: "Agents" shows agents with memory among the others; "With memory" beside "Search" shows only them. The details have the main button "Chat" (or "Turn on"), "Open" to its page, "More for <name>", and what "Overview" of its page shows. "More for this list" → "Recently deleted" lists deleted ones with "Restore".
-- `personas-create`: "New agent" → "An agent with memory" asks for "Name", "What is it there for?" and the template it "Starts from"; the template brings its apps. "Create it" opens its page. Without an AI, "Connect an AI" stands in the same place and goes on after it. Everything else is set on its page. "AI model" shows the one of the template; another one is given to all its steps.
+- `personas-create`: "New agent" → "An agent with memory" asks for "Name", "What is it there for?" and the template it "Starts from"; the template brings its apps. "Create" opens its page. Without an AI, "Connect an AI" stands in the same place and goes on after it. Everything else is set on its page. "AI model" shows the one of the template; another one is given to all its steps.
 - `personas-drafts`: what was typed for an agent nobody finished is kept by itself, also when the sheet or the browser is closed. The list says "Not finished" for it and offers "Go on" and "Delete".
 - `personas-page`: the page of one agent: its name with "Agents" before it, "Saved" while and after something is saved ("Not everything is saved yet" while a text is kept that FLUJO did not store), the main button "Chat" (or "Turn on"), "More for <name>" with "Start a meeting", "Improve", "Save its setup as a file" and "Delete agent", and the tabs "Overview", "Setup", "Memory", "Tasks" and "History". A link from before the five tabs still opens the right part.
 - `personas-overview`: what it is for, then "Needs you", "Goals", "Now", "Next", "Done lately", "Learned lately" and "What it can do". Work that asks something shows "Waits for your answer" with "Open chat" or "Open meeting". An agent that hangs shows "Get it going again".
@@ -44,8 +44,8 @@ Preconditions: a throwaway instance from the verify-flujo skill with a working A
 
 ## Gotchas
 
-- "Create it" stays off until there is a name. Without an AI, "Connect an AI" stands in its place.
-- What is typed is saved as "Not finished" half a second after the last letter; "Create it" removes that again.
+- "Create" stays off until there is a name. Without an AI, "Connect an AI" stands in its place.
+- What is typed is saved as "Not finished" half a second after the last letter; "Create" removes that again.
 - "Chat" leaves the page for a new conversation in Chats.
 - A change made while the agent works is saved at once. The work that runs ends with what it started with; the next one uses the change.
 - Two windows can change the same agent: what they did to different things is kept from both, for the same field the newest counts and the other text is under "Versions".

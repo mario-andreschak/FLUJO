@@ -341,15 +341,17 @@ describe('WorkspaceBootstrap deep links', () => {
   });
 
   it.each([
-    ['SIGN_IN_NOT_SET_UP', 'no sign-in is set up'],
-    ['OWNER_AUTH_UNAVAILABLE', 'Nobody can sign in'],
-  ])('says what to do when nobody can sign in (%s), and that FLUJO opens on its computer only', async (code, words) => {
-    const fetchMock = jest.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ code }) });
+    ['SIGN_IN_NOT_SET_UP', 'container', 'no sign-in is set up', 'docker compose exec flujo node scripts/accounts-cli.mjs init <name>'],
+    ['SIGN_IN_NOT_SET_UP', 'npm', 'no sign-in is set up', 'npx flujo-ai users init <name>'],
+    ['OWNER_AUTH_UNAVAILABLE', 'git', 'Nobody can sign in', 'npm run users -- init <name>'],
+    ['OWNER_AUTH_UNAVAILABLE', undefined, 'Nobody can sign in', 'npx flujo-ai users init <name>'],
+  ])('says what to do when nobody can sign in (%s, %s), and that FLUJO opens on its computer only', async (code, installMode, words, command) => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ code, installMode }) });
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
     render(<WorkspaceBootstrap isHeldBack><div>never mounted</div></WorkspaceBootstrap>);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(words);
-    expect(alert).toHaveTextContent('node bin/flujo.mjs users init <name>');
+    expect(alert).toHaveTextContent(command);
     expect(alert).toHaveTextContent('Until then, only the computer FLUJO runs on can open it.');
   });
 

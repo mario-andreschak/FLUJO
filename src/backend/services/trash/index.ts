@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { v4 as uuidv4 } from 'uuid';
 import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
 import { StorageKey } from '@/shared/types/storage';
@@ -11,7 +12,12 @@ import {
   saveCollectionItem,
 } from '@/utils/storage/backend';
 
+declare global {
+  var __flujoTrashTurn: AsyncLocalStorage<true> | undefined;
+}
+
 const log = createLogger('backend/services/trash');
+const trashTurn = globalThis.__flujoTrashTurn ??= new AsyncLocalStorage();
 
 export type { TrashEntry } from '@/shared/types/trash';
 
@@ -43,7 +49,7 @@ function metadata({ payload: _payload, ...entry }: StoredTrashItem): TrashEntry 
 }
 
 function inTrashTurn<T>(id: string, task: () => Promise<T>): Promise<T> {
-  return runInWriteChain(`trash-turn/${id}`, task);
+  return runInWriteChain(`trash-turn/${id}`, () => trashTurn.run(true, task));
 }
 
 async function disposeWithMembers(item: StoredTrashItem): Promise<void> {
@@ -54,7 +60,7 @@ async function disposeWithMembers(item: StoredTrashItem): Promise<void> {
   }
 }
 
-/** Everything that can still be brought back, newest first. For whatever runs while a deleted thing comes back or goes for good. */
+/** Everything that can still be brought back, newest first, with what was saved of it. */
 export async function readTrashItems<T = unknown>(
   { now = Date.now(), kind, itemId }: TrashOptions & { kind?: string; itemId?: string } = {},
 ): Promise<StoredTrashItem<T>[]> {
@@ -63,8 +69,12 @@ export async function readTrashItems<T = unknown>(
     .sort((left, right) => right.deletedAt - left.deletedAt);
 }
 
-/** Deletes what has been in the trash for its whole time. Members of an entry go with it. */
+/**
+ * Deletes what has been in the trash for its whole time. Members of an entry go with it. Whatever runs while a deleted
+ * thing comes back or goes for good leaves this to the next one who looks: it would wait for the turn it has.
+ */
 export async function clearExpiredTrash({ now = Date.now() }: TrashOptions = {}): Promise<void> {
+  if (trashTurn.getStore()) return;
   const items = await listCollectionItems<StoredTrashItem>(StorageKey.TRASH);
   const ids = new Set(items.map(({ id }) => id));
   for (const item of items) {
@@ -83,10 +93,7 @@ export async function putInTrash<T>(input: PutInTrashInput<T>, options?: TrashOp
   return metadata(stored);
 }
 
-/**
- * What a person can bring back, newest first. Members of an entry come back with it, so only the entry is listed. First
- * it lets go of what is over, so nothing that belongs to bringing back or letting go may ask here: it would wait for itself.
- */
+/** What a person can bring back, newest first. Members of an entry come back with it, so only the entry is listed. */
 export async function listTrash({ kind, ownerId, ...options }: TrashOptions & { kind?: string; ownerId?: string } = {}): Promise<TrashEntry[]> {
   await clearExpiredTrash(options);
   const items = await readTrashItems(options);

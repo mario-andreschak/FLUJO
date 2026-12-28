@@ -3,7 +3,8 @@
 
 The preserved /short/ film is excluded from page quality checks; its links and
 narration assets must still resolve. Browser QA remains necessary for readability,
-layout, interactions, and the guided walkthrough.
+layout, interactions, and the guided walkthrough. Another copy of the repository is
+checked when its folder is given as the first argument.
 """
 from html.parser import HTMLParser
 from pathlib import Path
@@ -12,7 +13,7 @@ import json
 import re
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).parents[1]).resolve()
 SITE = ROOT / "githubpages"
 issues = []
 references = 0
@@ -84,10 +85,10 @@ def check_reference(origin, href, line=0, check_fragment=False):
         if fragment not in page(target).ids:
             issues.append(f"{label}: missing anchor: {href}")
 
-current = [
+current = sorted(
     p for p in SITE.rglob("*.html")
     if "short" not in p.relative_to(SITE).parts and p.name != "short.html"
-]
+)
 for path in current:
     doc = page(path)
     label = str(path.relative_to(ROOT))
@@ -117,6 +118,39 @@ for capture_map in (SITE / "film/captures.js", SITE / "short/film-content.js", S
     if capture_map.is_file():
         for match in re.finditer(r"\b(?:src|mobileSrc|source)['\"]?\s*:\s*['\"]([^'\"]+)['\"]", capture_map.read_text(encoding="utf-8-sig")):
             check_reference(capture_map, match.group(1))
+
+# Every page in the shared look stands in one frame and names only classes the look knows.
+example = SITE / "features/index.html"
+look = (SITE / "assets/site.css").read_text(encoding="utf-8-sig")
+known_classes = set(re.findall(r"\.([A-Za-z_][\w-]*)", look))
+known_classes |= set(re.findall(r"[\w-]+", (SITE / "assets/site.js").read_text(encoding="utf-8-sig")))
+
+def frame(html, tag):
+    found = re.search(rf'<{tag} class="site-{tag}">.*?</{tag}>', html, re.S)
+    return re.sub(r'\s+aria-current="[^"]*"', "", found.group(0)).split() if found else None
+
+for path in current:
+    html = path.read_text(encoding="utf-8-sig")
+    if "/assets/site.css" not in html:
+        continue
+    label = path.relative_to(ROOT).as_posix()
+    for tag in ("header", "footer"):
+        if frame(html, tag) != frame(example.read_text(encoding="utf-8-sig"), tag):
+            issues.append(f"{label}: copy the site-{tag} from {example.relative_to(ROOT).as_posix()}")
+    used_classes = {name for names in re.findall(r'class="([^"]*)"', html) for name in names.split()}
+    for name in sorted(used_classes - known_classes):
+        issues.append(f'{label}: class "{name}" is not in githubpages/assets/site.css')
+
+# Whoever comes to install FLUJO finds every download the guides offer, and no other.
+DOWNLOAD = re.compile(r"/releases/latest/download/([\w.-]+)")
+guides = [ROOT / "docs/start-here" / name for name in ("desktop.md", "windows.md")]
+offered = {name for guide in guides for name in DOWNLOAD.findall(guide.read_text(encoding="utf-8-sig"))}
+for name in ("index.html", "start/index.html"):
+    linked = set(DOWNLOAD.findall((SITE / name).read_text(encoding="utf-8-sig")))
+    for missing in sorted(offered - linked):
+        issues.append(f"githubpages/{name}: no link to the download {missing}")
+    for unknown in sorted(linked - offered):
+        issues.append(f"githubpages/{name}: links the download {unknown}, which docs/start-here does not offer")
 
 version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 readme = (ROOT / "README.md").read_text(encoding="utf-8-sig")

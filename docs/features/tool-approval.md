@@ -11,10 +11,21 @@ automation that works for this chat.
 | **Ask when it matters** | Reads and works by itself in the folder of the chat. Asks before it deletes something FLUJO cannot bring back, deletes or changes something elsewhere, publishes, sends, signs in, pays, shows passwords to the AI, or does something FLUJO cannot judge. |
 | **Don’t ask** | Does everything by itself, also what cannot be undone. |
 
-A new chat begins with what you chose last, and with "Ask when it matters" when you
-never chose. What other people choose, and chats you bring in from other apps, change
-nothing about it. If you used FLUJO before there was this choice, your new chats keep
-"Don’t ask" until you choose.
+The starting choice depends on where the work begins:
+
+- **On the chat page:** the first chat of a person starts with **Ask when it
+  matters**. Later new chats start with what that person chose in their last own
+  chat. Another person's choice does not change it. A person who used FLUJO
+  before this choice existed keeps **Don’t ask** until they choose something else.
+- **From another program:** a new chat created by a program starts with **Don’t
+  ask** unless the program sets an approval policy. An existing chat keeps its saved
+  choice. If the program asks FLUJO to fail instead of waiting, a tool that needs
+  approval returns `approval_required` and does not run.
+- **From an automation:** the automation saves its own choice, under **When it asks
+  you**. One made on the Automations page starts with the same choice as a new chat.
+  One made from a chat takes over the choice of that chat. One made by a program that
+  sets no choice, or saved before the choice existed, does its work without asking
+  (**Don’t ask**).
 
 Files an agent changes, overwrites, moves or deletes come back with one click, at every
 choice: FLUJO keeps how they were ([files can always come back](../architecture/earlier-files.md)).
@@ -139,10 +150,11 @@ The gate never says yes on its own.
 
 ## Automations and the approval inbox
 
-The form of an automation offers the same three choices as a chat, under "When it
-asks you". They count for an agent with memory too. An automation nobody changes
-keeps what it has. It sets the gate once, when it creates its conversation; after
-that the conversation's saved choice decides.
+The form of an automation offers the same three choices as a chat, under **When it
+asks you**. A new automation starts with the choice of a new chat, or of the chat it
+is made from; an existing automation keeps what it has. The choice counts for an agent with memory too. The automation
+sets the gate when it creates its conversation; after that the conversation's
+saved choice decides.
 
 | Choice | `approvalPolicy` | A call that needs approval |
 |---|---|---|
@@ -197,8 +209,8 @@ read-only does not wait, because the hint comes from the server.
 
 ## Not part of the approval decision
 
-- Persona Behavior rules (`behaviorRules`): they decide which abilities a
-  Persona has, never whether a call may run.
+- Rules for an agent with memory (`behaviorRules`): they decide which abilities the
+  agent has, never whether a call may run.
 - Per-tool `autoApprove`, "always deny" decisions and default policies by the name of
   a tool, server or path. They were removed in commit `9c99e755` (#438) and must not
   come back: they lived beside the gate, went by names, and nobody could see them.

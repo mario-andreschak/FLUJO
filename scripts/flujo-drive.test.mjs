@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  FOLDER_UNKNOWN, HOST_INSTANCE_VARIABLES, dataFolderVerdict, defaultDriveHome, evidencePath, instanceEnv, isAlive, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, runStep, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
+  FOLDER_UNKNOWN, HOST_INSTANCE_VARIABLES, dataFolderVerdict, defaultDriveHome, evidencePath, instanceEnv, isAlive, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, runStep, save, settle, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 import {
   MEMORY_SHARE, buildFreshness, buildInProgress, distDir, fileStat, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
@@ -45,6 +45,29 @@ test('relative evidence paths land in the evidence folder outside the repository
   assert.equal(evidencePath('flows/after.png', '/tmp/evidence'), path.join('/tmp/evidence', 'flows/after.png'));
   const absolute = path.resolve('/elsewhere/after.png');
   assert.equal(evidencePath(absolute, '/tmp/evidence'), absolute);
+});
+
+test('strict captures keep the viewport and fail when loading never settles', async () => {
+  const screenshots = [];
+  const pageForShot = { screenshot: async (options) => { screenshots.push(options); } };
+  await save(pageForShot, 'shot', path.join(os.tmpdir(), 'flujo-drive-viewport.png'), () => {}, { fullPage: false });
+  assert.equal(screenshots[0].fullPage, false);
+
+  let wait = 0;
+  const loadingPage = {
+    waitForLoadState: async () => {},
+    waitForFunction: async () => { if (++wait === 2) throw new Error('timeout'); },
+    locator: () => ({ count: async () => 0 }),
+  };
+  await assert.rejects(settle(loadingPage, () => {}, { failOnLoading: true }), /loading spinner/);
+
+  let plainWait = 0;
+  const loadingTextPage = {
+    waitForLoadState: async () => {},
+    waitForFunction: async () => { if (++plainWait === 3) throw new Error('timeout'); },
+    locator: () => ({ count: async () => 0 }),
+  };
+  await assert.rejects(settle(loadingTextPage, () => {}, { failOnLoading: true }), /loading text/);
 });
 
 test('steps files are validated with a message that names the step', () => {

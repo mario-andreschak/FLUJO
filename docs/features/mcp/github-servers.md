@@ -1,6 +1,6 @@
 # Connect an MCP server from GitHub
 
-Open **Apps → Add an app** and paste the address of the repository. **Download and set up** adds the app at once; FLUJO then downloads it, finds out how it starts, installs and builds it, and starts it. Its row says what is happening. You can close the page or FLUJO: the work goes on, after a restart too. When FLUJO cannot find out how the app starts, the row says so, and you enter the command under **Technical details**. Before that, review the repository owner, source, install/build commands, and requested credentials before installation. Package installation and build scripts execute code on the FLUJO host.
+Open **Apps → Add an app** and paste the address of the repository. **Add** adds the app at once; FLUJO then downloads it, finds out how it starts, installs and builds it, and starts it. Its row says what is happening. You can close the page or FLUJO: the work goes on, after a restart too. When FLUJO cannot find out how the app starts, the row says so, and you enter the command under **Technical details**. Before that, review the repository owner, source, install/build commands, and requested credentials before installation. Package installation and build scripts execute code on the FLUJO host.
 
 Prefer a maintained server with a documented MCP transport and pinned release. Confirm that its runtime exists on the machine running FLUJO. The command, the arguments, the folder and the two commands that install and build it stand under **Technical details** of the app.
 

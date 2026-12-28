@@ -7,9 +7,9 @@ FLUJO keeps running on your computer. The phone only shows it, so the computer h
 
 ## Put it on the home screen
 
-1. On the computer, open **Phone** in the menu. When only this computer opens FLUJO, the button there opens it for the
-   home network. People then have to sign in, and FLUJO asks you to set that up first. After that it has to start again
-   once; a button does that too. Chats that are working go on afterwards.
+1. On the computer, open **Help** and choose **Show me how** under "Use FLUJO on your phone". When only this computer
+   opens FLUJO, the button there opens it for the home network. People then have to sign in, and FLUJO asks you to set
+   that up first. After that it has to start again once; a button does that too. Chats that are working go on afterwards.
 2. Point the camera of the phone at the square and sign in.
 3. iPhone and iPad: in Safari tap **Share**, then **Add to Home Screen**. Android: in Chrome tap the three dots, then
    **Add to Home screen**.

@@ -2,6 +2,7 @@ import { peopleListGone, type PeopleListGone } from '@/frontend/access/peopleLis
 import type { FolderProblem } from '@/shared/folderProblemTexts';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { DEFAULT_WORKSPACE, isValidWorkspaceName, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
+import type { InstallMode } from '@/utils/paths';
 
 /** How long discovery keeps retrying slow or failing answers before it shows an error (AGENTS.md: resilience over refusal). */
 export const DISCOVERY_PATIENCE_MS = 60_000;
@@ -24,9 +25,9 @@ export type DiscoveryOutcome =
   /** People sign in here, but their list is not there. */
   | { kind: 'people-list-gone'; gone: PeopleListGone }
   /** Others can reach FLUJO, but nobody has set up a sign-in, so it answers nobody. */
-  | { kind: 'no-sign-in' }
+  | { kind: 'no-sign-in'; installMode?: InstallMode }
   /** FLUJO cannot use the file with the owner's sign-in, or nothing in it is valid any more. */
-  | { kind: 'owner-file-unusable' }
+  | { kind: 'owner-file-unusable'; installMode?: InstallMode }
   | { kind: 'unavailable' }
   /** FLUJO answers, but not at this address: `itsComputer` when it opens only on the computer it runs on. */
   | { kind: 'not-open-here'; itsComputer: boolean }
@@ -50,7 +51,7 @@ export function pauseAfterFailure(failures: number): number {
   return Math.min(FIRST_PAUSE_MS * 2 ** Math.max(0, failures - 1), LONGEST_PAUSE_MS);
 }
 
-async function readPayload(response: DiscoveryResponse): Promise<{ workspaces?: WorkspaceInfo[]; person?: string; code?: unknown; error?: unknown; problem?: FolderProblem } | null> {
+async function readPayload(response: DiscoveryResponse): Promise<{ workspaces?: WorkspaceInfo[]; person?: string; code?: unknown; error?: unknown; problem?: FolderProblem; installMode?: InstallMode } | null> {
   try {
     const payload: unknown = await response.json();
     return payload && typeof payload === 'object' ? payload : null;
@@ -99,8 +100,8 @@ export async function discoverWorkspaces({
       const payload = await readPayload(response);
       const gone = peopleListGone(response.status, payload);
       if (gone) return { kind: 'people-list-gone', gone };
-      if (response.status === 503 && payload?.code === 'SIGN_IN_NOT_SET_UP') return { kind: 'no-sign-in' };
-      if (response.status === 503 && payload?.code === 'OWNER_AUTH_UNAVAILABLE') return { kind: 'owner-file-unusable' };
+      if (response.status === 503 && payload?.code === 'SIGN_IN_NOT_SET_UP') return { kind: 'no-sign-in', installMode: payload.installMode };
+      if (response.status === 503 && payload?.code === 'OWNER_AUTH_UNAVAILABLE') return { kind: 'owner-file-unusable', installMode: payload.installMode };
       if (response.status === 403 && (payload?.code === 'ONLY_ITS_COMPUTER' || payload?.code === 'ADDRESS_NOT_OPEN')) {
         return { kind: 'not-open-here', itsComputer: payload.code === 'ONLY_ITS_COMPUTER' };
       }

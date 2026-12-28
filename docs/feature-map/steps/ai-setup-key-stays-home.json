@@ -16,7 +16,7 @@
   { "do": "expect-no-text", "text": "The saved key belongs to" },
   { "do": "shot", "out": "ai-setup/key-back.png" },
   { "do": "fill", "label": "Address", "exact": true, "value": "http://192.0.2.1:19/v1" },
-  { "do": "click", "role": "button", "name": "Save the connection" },
+  { "do": "click", "role": "button", "name": "Save", "exact": true },
   { "do": "expect-text", "text": "The key is missing" },
   { "do": "shot", "out": "ai-setup/saved-without-key.png" },
   { "do": "click", "role": "button", "name": "More for Key check" },

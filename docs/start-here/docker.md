@@ -174,8 +174,8 @@ This port answers only to machines you linked. Tailscale or a Cloudflare tunnel 
 - **A certificate of your company** for apps over HTTPS: mount the file and set `FLUJO_EXTRA_CA_CERTS` to its path.
 - **ChatGPT**: **Sign in with ChatGPT** shows a code. Open the page it names in your own browser, sign in there and enter
   the code.
-- **Claude plan**: run `claude setup-token` on your own computer and paste the token under **Claude**, or pass it as
-  `CLAUDE_CODE_OAUTH_TOKEN`.
+- **Your Claude plan**: run `claude setup-token` on your own computer and paste the token when FLUJO asks for it, or
+  pass it as `CLAUDE_CODE_OAUTH_TOKEN`.
 - **Automations that watch a folder**, and AIs that read your files, see only what you mount into the container. The
   `docker-compose.yml` of the repository has examples.
 - **Pages of apps** use the second port, 4201, each with an address of its own like `http://<name>.localhost:4201`. Keep

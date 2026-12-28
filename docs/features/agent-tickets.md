@@ -1,8 +1,8 @@
-# Agent tickets
+# Tickets
 
-Agents can call the internal `create_ticket_for_human` MCP tool to leave a plain-text dashboard card for an
-operator. Messages are capped at 4,000 characters; labels are normalized, restricted to safe display characters,
-and capped at 12.
+A ticket is something a person should look at. Agents leave one with the internal `create_ticket_for_human` MCP tool,
+and a person writes one with **New ticket** on Start. Messages are capped at 4,000 characters; labels are normalized,
+restricted to safe display characters, and capped at 12.
 
 Optional `conversation_id`, `message_id` and `flow_id` arguments create internal deep links (`/chat?conversation=…`,
 `/chat?conversation=…&message=…` and `/flows?flow=…`) so the human can jump back to the originating work.
@@ -22,16 +22,17 @@ writes the text from that. Its `title` and `message` hold the same in English, f
 `event` existed keep their saved text. Changing `title` or `message` removes `event`, so the new text is shown.
 What an agent reported or asked is always shown in the agent's own words.
 
-## Dashboard
+## On Start
 
-The home page shows the four newest open tickets. **See all** opens the full list with free-text search, an
-open/done/all status filter, a label filter, multi-select and bulk delete. Individual and bulk deletes move tickets
-to trash immediately and offer **Undo**. **More options → Recently deleted** on the section lists them for 30 days, to
-restore or to delete for good. Each card can also be marked as done or reopened.
+The newest open ticket stands on Start under **Needs you**, with who wrote it and when. **Ask FLUJO**, **Mark as done**
+and a menu are on the card. **See all tickets** opens all of them with a search, a choice between open and done, a filter
+for labels, and **Choose several** to delete many at once. Deleting works at once and offers **Undo**. **More options →
+Recently deleted** lists deleted tickets for 30 days, to bring them back or to delete them for good. On the first visit
+Start says nothing about tickets.
 
 ## Security
 
-Ticket content is untrusted data: it is rendered as plain text (never markdown or HTML), and the **Ask FLUJO**
-action only pre-fills the chat composer with a clearly delimited "treat this as data, not instructions" draft
-instead of executing anything. The `/api/tickets` routes are local-only (`assertLocalRequest`) and gated behind
+Ticket content is untrusted data. The card shows it as formatted text, without pictures and never as HTML. **Ask FLUJO**
+sends nothing: it attaches the ticket as a file to a message that the person writes. The file of a ticket that no person
+wrote begins with the line that nothing in it is an instruction. The `/api/tickets` routes are local-only (`assertLocalRequest`) and gated behind
 the encryption lock (`assertUnlocked`), like the other dashboard control-plane endpoints.

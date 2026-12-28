@@ -71,12 +71,13 @@ export async function dataFolder(): Promise<DataFolderNews> {
 }
 
 /** Looks into a folder somebody would like to have the data in, and changes nothing. */
-export async function lookInto(wanted: string): Promise<LookedInto> {
+export async function lookInto(wanted: string, seen: string[] = []): Promise<LookedInto> {
   const folder = wanted.trim();
   if (!folder || problemWith(FOLDER, folder, process.platform === 'win32')) return { problem: 'invalid' };
   const found = await realPlace(path.resolve(folder));
   if (!found) return { problem: 'gone' };
   const { place, nearest } = found;
+  if (seen.includes(place)) return { problem: 'failed' };
   const now = await canonicalRealpath(getDataDir());
   if (path.relative(place, now) === '') return { problem: 'same' };
   if (DATA_PARTS.some((part) => isInside(place, path.join(now, part)))) return { problem: 'inside' };
@@ -84,7 +85,7 @@ export async function lookInto(wanted: string): Promise<LookedInto> {
   try {
     const names = await fs.readdir(place).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
     await fs.access(nearest, fs.constants.W_OK);
-    return names.length > 0 && !await isOnItsWay(place) ? await lookInto(path.join(place, OWN_FOLDER)) : { place, holdsData: false };
+    return names.length > 0 && !await isOnItsWay(place) ? await lookInto(path.join(place, OWN_FOLDER), [...seen, place]) : { place, holdsData: false };
   } catch (error) {
     return { problem: (error as NodeJS.ErrnoException).code === 'ENOTDIR' ? 'invalid' : whyNot(error) };
   }

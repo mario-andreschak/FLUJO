@@ -12,4 +12,4 @@ Before the first run:
 
 Remove credentials, private examples, and environment-specific paths before sharing your own configuration. Imported app/server installation scripts can execute code; use sources you trust.
 
-See [running an agent](running-flows.md) and [FlowSpec coverage](../flowspec-ui-coverage.md) for the distinction between the visual editor and advanced generated definitions.
+See [running an agent](running-flows.md) and [FlowSpec coverage](../../engineering/design/flowspec-ui-coverage.md) for the distinction between the visual editor and advanced generated definitions.
