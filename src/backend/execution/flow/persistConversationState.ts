@@ -107,6 +107,8 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
  */
 export async function persistConversationAtRest(conversationId: string, state: SharedState): Promise<void> {
   if (!state.personaAttribution) return persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+  if (isClosing()) return afterClosing();
+  if (state.ephemeral || isConversationDeleted(conversationId)) return;
   state.appNamesAt ??= Date.now();
   const chat = captureChat(state);
   await publishConversation(workspaceCacheKey('conversation-publication', conversationId), state, snapshot => withWorkspaceMutation(async () => {

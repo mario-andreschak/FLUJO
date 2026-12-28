@@ -101,3 +101,77 @@ it.each(CHOICES)('an agent with memory gets the choice $approvalPolicy too', asy
   expect(status).toBe('completed');
   expect((await jim.flujo.api().openChat(conversationId, {})).setup.level).toBe(level);
 });
+
+describe('an agent with memory that asks goes on with his other work', () => {
+  const seller = { coreFlowRef: 'seller', autonomyLevel: 'locked' };
+  const matters = async (chat: string) => (await jim.flujo.api().needsYou()).matters.filter(matter => matter.chat === chat);
+  const isAsked = (chat: string) => waitUntil(async () => (await matters(chat)).length === 1, { waitingFor: `the question in ${chat}` });
+  const approve = async (chat: string) => {
+    await jim.flujo.api().answerMatter((await matters(chat))[0].id, { action: 'approve' });
+    expect(await matters(chat)).toEqual([]);
+  };
+  const talk = async (chat: string) => (await jim.flujo.api().openChat(chat, {})).messages.map(({ content }) => content);
+  /** He also has written down what he keeps of his last work. */
+  const hasNothingElseToDo = async () => {
+    jim.flujo.ai.finishAll();
+    await jim.isDone();
+    jim.flujo.ai.thinks = true;
+  };
+
+  it('what a person allows meanwhile is done once he is back, and nobody is asked twice', async () => {
+    jim.chat = 'allowed-meanwhile';
+    jim.setup = { ...await jim.newJim(jim.chat, seller), level: 'matters' };
+    await jim.send('sell');
+    await useTool('sell for Jim', 'send_mail');
+    await isAsked(jim.chat);
+    await jim.send('elsewhere', {}, 'elsewhere');
+    await jim.isThinkingAbout('elsewhere for Jim');
+    await approve(jim.chat);
+    expect(used).toEqual([]);
+    await jim.flujo.ai.goOn('elsewhere for Jim');
+    await useTool('Make the same call again', 'send_mail');
+    await jim.flujo.ai.goOn('send_mail is done', 'Sent.');
+    await jim.isDone();
+    expect(used).toEqual(['send_mail']);
+    expect(await matters(jim.chat)).toEqual([]);
+    expect((await talk(jim.chat)).at(-1)).toBe('Sent.');
+  });
+
+  it('his automation runs although he has asked something in a chat', async () => {
+    jim.chat = 'asked-before-the-automation';
+    jim.setup = { ...await jim.newJim(jim.chat, seller), level: 'matters' };
+    await jim.send('sell');
+    await useTool('sell for Jim', 'send_mail');
+    await isAsked(jim.chat);
+    const running = start(await create('Beside a question', { flowId: 'agent', personaId: jim.setup.answerer.id, saveConversations: true }));
+    await jim.flujo.ai.goOn('work of Beside a question');
+    expect((await running).status).toBe('completed');
+    await hasNothingElseToDo();
+    await approve(jim.chat);
+    await jim.flujo.ai.goOn('send_mail is done', 'Sent.');
+    await jim.isDone();
+    expect(used).toEqual(['send_mail']);
+  });
+
+  it('he answers in a chat although his automation has asked something', async () => {
+    jim.chat = 'beside-the-automation';
+    jim.setup = { ...await jim.newJim(jim.chat, seller), level: 'matters' };
+    const name = 'Asks beside a chat';
+    const running = start(await create(name, { flowId: 'agent', personaId: jim.setup.answerer.id, approvalPolicy: 'matters', saveConversations: true }));
+    const isOpen = async () => (await needsYou()).some(({ title }) => title.includes(name));
+    await useTool(`work of ${name}`, 'send_mail');
+    await waitUntil(isOpen, { waitingFor: 'the question of his automation' });
+    await jim.send('hello');
+    await jim.flujo.ai.goOn('hello for Jim', 'Good day.');
+    await waitUntil(async () => (await talk(jim.chat)).at(-1) === 'Good day.', { waitingFor: 'his answer in the chat' });
+    const { status, conversationId } = await running;
+    expect(status).toBe('needs_approval');
+    await isAsked(conversationId);
+    await hasNothingElseToDo();
+    await approve(conversationId);
+    await jim.flujo.ai.goOn('send_mail is done', 'Sent.');
+    await jim.isDone();
+    expect(used).toEqual(['send_mail']);
+    expect((await talk(conversationId)).at(-1)).toBe('Sent.');
+  });
+});
