@@ -3,6 +3,7 @@ import { Box, Checkbox, FormControlLabel, Popover, Stack, Typography } from '@mu
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
+import { useStayInView } from '@/frontend/hooks/useStayInView';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { ChatFilterChoices } from '@/shared/types/chatPage';
 import { distinctNames } from '@/utils/shared/distinctNames';
@@ -178,19 +179,23 @@ export function FilterPanel({ anchor, view, onClose }: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const { action, content } = useStayInView();
   return (
     <ForOneself>
       <Popover
+        action={action}
         open={Boolean(anchor)}
         anchorEl={anchor}
         onClose={onClose}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         slotProps={{
-          paper: { role: 'dialog', 'aria-label': t('chat.list.filter.title'), sx: { p: 2, width: 'min(320px, calc(100vw - 32px))' } },
+          paper: { role: 'dialog', 'aria-label': t('chat.list.filter.title'), sx: { width: 'min(320px, calc(100vw - 32px))' } },
         }}
       >
-        <Typography component="h2" variant="h3" sx={{ mb: 1.5 }}>{t('chat.list.filter.title')}</Typography>
-        <FilterFields view={view} />
+        <Box ref={content} sx={{ p: 2 }}>
+          <Typography component="h2" variant="h3" sx={{ mb: 1.5 }}>{t('chat.list.filter.title')}</Typography>
+          <FilterFields view={view} />
+        </Box>
       </Popover>
     </ForOneself>
   );
