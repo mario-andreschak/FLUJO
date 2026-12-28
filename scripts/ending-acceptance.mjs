@@ -129,16 +129,28 @@ Add-Type -Namespace Flujo -Name Console -MemberDefinition @'
 '@
 `;
 
-/** What a person does to the window of a program. */
-const CONSOLE = `${CONSOLE_API}
+/** What a person does to the window of a program. A program that is ending gives its window back first (6), then it is gone (87). */
+const inConsole = (pid, action) => `${CONSOLE_API}
+$action = '${action}'
 [void][Flujo.Console]::FreeConsole()
-if (-not [Flujo.Console]::AttachConsole(PID)) { throw "No console: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
+if (-not [Flujo.Console]::AttachConsole(${pid})) {
+  $why = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+  if ($why -in 6, 87) { exit 0 }
+  throw "No console: $why"
+}
 [void][Flujo.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
 $window = [Flujo.Console]::GetConsoleWindow()
-if ('ACTION' -ne 'close') { $sent = [Flujo.Console]::GenerateConsoleCtrlEvent(0, 0); Start-Sleep -Milliseconds 300 }
-[void][Flujo.Console]::FreeConsole()
-if ('ACTION' -eq 'close') { $sent = [Flujo.Console]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
-if (-not $sent) { exit 1 }
+if ($action -eq 'close') {
+  [void][Flujo.Console]::FreeConsole()
+  $sent = [Flujo.Console]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+  $why = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+} else {
+  $sent = [Flujo.Console]::GenerateConsoleCtrlEvent(0, 0)
+  $why = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+  Start-Sleep -Milliseconds 300
+  [void][Flujo.Console]::FreeConsole()
+}
+if (-not $sent) { throw "Windows refused $action with $why." }
 `;
 
 const powershell = (script, options) => promisify(execFile)(
@@ -146,7 +158,7 @@ const powershell = (script, options) => promisify(execFile)(
   ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
   { windowsHide: true, ...options },
 );
-const inWindow = (pid, action) => powershell(CONSOLE.replace('PID', pid).replace('ACTION', action));
+const inWindow = (pid, action) => powershell(inConsole(pid, action));
 
 /** Starts a program as a person does: in a window of its own on Windows, in a process group of its own elsewhere. */
 function inOwnTerminal({ file, args, cwd, env, log }) {

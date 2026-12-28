@@ -15,7 +15,7 @@ const REFUSED_ELSEWHERE = 'ECONNREFUSED (?!127\\.|::1|0\\.0\\.0\\.0|localhost)\\
  */
 const PASSING_GLITCH = new RegExp([...MACHINE_LOST, ...REGISTRY_STUMBLES, USUALLY_PASSES, REFUSED_ELSEWHERE,
   'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'socket hang up', 'Could not resolve host', 'TLS handshake timeout',
-  'i/o timeout', 'connection reset by peer', 'npm (?:ERR!|error) network', 'HTTP 50[234]', '50[234] (?:Bad Gateway|Service Unavailable|Gateway Time-?out)',
+  'i/o timeout', 'connection reset by peer', 'stream error: stream ID', 'npm (?:ERR!|error) network', 'HTTP 50[234]', '50[234] (?:Bad Gateway|Service Unavailable|Gateway Time-?out)',
   'API rate limit exceeded', 'secondary rate limit', 'Failed to (?:download|fetch) action',
 ].join('|'), 'i');
 const MACHINE_GLITCH = new RegExp(MACHINE_LOST.join('|'), 'i');
