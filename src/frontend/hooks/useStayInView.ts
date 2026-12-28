@@ -5,7 +5,7 @@ import type { PopoverActions } from '@mui/material';
 export function useStayInView() {
   const action = useRef<PopoverActions>(null);
   const content = useCallback((element: HTMLElement | null) => {
-    if (!element) return undefined;
+    if (!element || typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(() => action.current?.updatePosition());
     observer.observe(element);
     return () => observer.disconnect();
