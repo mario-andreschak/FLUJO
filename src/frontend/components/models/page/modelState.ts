@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { groupAllowances } from '@/frontend/components/shared/AllowanceBar';
 import { useNearTime } from '@/frontend/components/shared/allowanceWords';
@@ -13,7 +14,8 @@ import { fleetMachineOf } from '@/shared/fleetModels';
 import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
 import type { Model } from '@/shared/types/model';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
-import { connectionOf, missingOf } from '@/shared/types/model/connection';
+import { connectionOf, missingOf, needsNoKey } from '@/shared/types/model/connection';
+import { sharedKeyName } from './KeyField';
 
 export type TestOutcome = 'works' | 'noTools' | 'fails';
 
@@ -45,7 +47,7 @@ const CANNOT_ANSWER: ReadonlySet<ModelState['kind']> = new Set(['signedOut', 'no
 
 const PLAN_PROVIDERS = { claude: 'claude-subscription', chatgpt: 'codex', google: 'antigravity-cli' } as const;
 
-export function stateOf(model: Model, { allowance, now, signIns, tested, goneMachines = [], away }: {
+export function stateOf(model: Model, { allowance, now, signIns, tested, goneMachines = [], away, sharedValues }: {
   allowance: ModelAllowance | undefined;
   now: number;
   signIns: readonly DetectedSubscription[];
@@ -54,15 +56,19 @@ export function stateOf(model: Model, { allowance, now, signIns, tested, goneMac
   goneMachines?: readonly GoneThing[];
   /** What is said about it while its machine cannot be reached. */
   away?: string;
+  sharedValues?: Readonly<Record<string, unknown>>;
 }): ModelState | undefined {
   const machine = goneMachines.find(({ id }) => id === model.fleet?.machineId);
   if (machine) return { kind: 'noMachine', machine };
   if (away) return { kind: 'away', text: away };
-  const missing = missingOf(model);
+  const shared = sharedValues && sharedKeyName(model.ApiKey);
+  const sharedGone = Boolean(shared && !Object.hasOwn(sharedValues, shared));
+  const effective = sharedGone ? { ...model, ApiKey: '' } : model;
+  const missing = missingOf(effective);
   if (missing === 'address') return { kind: 'noAddress' };
-  if (model.keyRefused) return { kind: 'keyRefused' };
+  if (!sharedGone && model.keyRefused) return { kind: 'keyRefused' };
   if (tested === 'fails' || tested === 'noTools') return { kind: tested };
-  if (missing === 'key') return { kind: 'noKey' };
+  if (missing === 'key' || (sharedGone && !needsNoKey(effective))) return { kind: 'noKey' };
   const connection = connectionOf(model);
   if (connection.kind === 'plan') {
     const [row] = allowance ? groupAllowances([allowance], now) : [];
@@ -84,14 +90,16 @@ export function stateOf(model: Model, { allowance, now, signIns, tested, goneMac
 /** What is left of the plans, read again while the page is open. */
 export function useModelStates(models: readonly Model[], signIns: readonly DetectedSubscription[], tested: Readonly<Record<string, TestOutcome>>) {
   const { rows, now } = usePlanReadings();
+  const { globalEnvVars, isLoading } = useStorage();
+  const sharedValues = isLoading ? undefined : globalEnvVars;
   const { gone: goneMachines } = useGoneOf('machine', models.flatMap(({ fleet }) => fleet?.machineId ?? []));
   const awayText = useAwayText(models.map(fleetMachineOf));
   return useMemo(() => {
     const plans = new Map(rows.map(row => [row.modelId, row]));
     return (model: Model) => stateOf(model, {
-      allowance: plans.get(model.id), now, signIns, tested: tested[model.id], goneMachines, away: awayText(fleetMachineOf(model)),
+      allowance: plans.get(model.id), now, signIns, tested: tested[model.id], goneMachines, away: awayText(fleetMachineOf(model)), sharedValues,
     });
-  }, [rows, now, signIns, tested, goneMachines, awayText]);
+  }, [rows, now, signIns, tested, goneMachines, awayText, sharedValues]);
 }
 
 const NOT_TESTED: Readonly<Record<string, TestOutcome>> = {};

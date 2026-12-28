@@ -817,7 +817,7 @@ class ModelService {
       return { ok: false, model: modelName, baseUrl, provider, sdk: notSent, axios: notSent, diagnosis: message };
     }
     let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey) : null;
-    if (adapter === 'antigravity-cli' && resolvedApiKey?.includes('${global:')) {
+    if (adapter === 'antigravity-cli' && configuredKey.includes('${global:') && (!resolvedApiKey || resolvedApiKey.includes('${global:'))) {
       throw new Error('Could not resolve the selected Antigravity API key.');
     }
     if (!resolvedApiKey) {
