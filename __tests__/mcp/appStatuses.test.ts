@@ -46,6 +46,7 @@ jest.mock('@/backend/services/mcp/connection', () => ({
 
 import { MCPService } from '@/backend/services/mcp';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
+import { waitUntil } from '../helpers/waitFor';
 
 const makeClient = () => ({
   connect: jest.fn(async () => undefined),
@@ -74,7 +75,7 @@ describe('the status of all apps', () => {
     expect(first.dead).toMatchObject({ status: 'disconnected' });
     expect(first.srv).toMatchObject({ status: 'connected', countingTools: true });
 
-    await new Promise((resolve) => setImmediate(resolve));
+    await waitUntil(async () => (await svc.getAllServerStatuses()).srv.toolCount !== undefined);
     const second = await svc.getAllServerStatuses();
     expect(second.srv).toMatchObject({ status: 'connected', toolCount: 2 });
     expect(second.srv.countingTools).toBeUndefined();
