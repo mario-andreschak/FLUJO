@@ -3385,7 +3385,6 @@ export class SchedulerService {
         plannedExecutionId: execution.id,
         plannedExecutionName: execution.name,
         ...(superExclusive ? { superExclusive } : {}),
-        parentRunId: payload.parentConversationId,
         chainDepth: payload.chainDepth ?? 0,
         ...approval,
         debug: false,
