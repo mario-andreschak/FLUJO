@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { BesideTeam } from 'flujo-factory/team';
 import type { GatedTask } from '@/backend/services/ultrateam/teamGates';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 let requireApproval = false;
@@ -33,7 +34,6 @@ describe('a team\'s tests on the real board (#1965)', () => {
   const mail = async (agent: string): Promise<string> => (await team.member(agent).call('factory_inbox', { markRead: false })).messages.map((message: { text: string }) => message.text).join('\n');
   const statusBecomes = (status: string) => waitUntil(async () => (await task()).status === status, { waitingFor: `the task to be ${status}` });
   const hears = (agent: string, text: string) => waitUntil(async () => (await mail(agent)).includes(text), { waitingFor: `${agent} to hear "${text}"` });
-  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
   /** Gives out a task, hands `source` in as test.mjs and has the reviewer accept it. */
   const handIn = async (source: string, gate: Record<string, unknown> = {}) => {
@@ -84,7 +84,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     gates.look();
     await waitUntil(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').includes(' '), { waitingFor: 'the test to start its helper' });
     const [test, helper] = readFileSync(pidFile, 'utf8').split(' ').map(Number);
-    await waitUntil(() => !alive(test) && !alive(helper), { waitingFor: 'the time limit to end the test and its helper' });
+    await waitUntil(() => !isRunning(test) && !isRunning(helper), { waitingFor: 'the time limit to end the test and its helper' });
     await statusBecomes('revision_required');
     expect((await task()).verifications).toEqual([expect.objectContaining({ outcome: 'timed_out' })]);
     await hears('ana', 'took too long');
@@ -107,7 +107,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       expect(completedAt - startedAt).toBeLessThan(15_000);
     } finally {
       const helper = Number(readFileSync(pidFile, 'utf8'));
-      if (alive(helper)) process.kill(helper);
+      if (isRunning(helper)) process.kill(helper);
     }
   }, 60_000);
 
@@ -246,7 +246,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await passForNewText();
       gates.look();
       await statusBecomes('accepted');
-      await waitUntil(() => !alive(pid), { waitingFor: 'the outdated test to end' });
+      await waitUntil(() => !isRunning(pid), { waitingFor: 'the outdated test to end' });
       expect(await mail('ana')).not.toContain('its test "unit"');
       expect(await mail('boss')).not.toContain('without a result');
     }, 60_000);
@@ -308,7 +308,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       gates.look();
       await waitUntil(() => existsSync(started) && readFileSync(started, 'utf8') !== '', { waitingFor: 'the test to start' });
       await change(newText);
-      await waitUntil(() => !alive(Number(readFileSync(started, 'utf8'))), { waitingFor: 'the outdated test to end' });
+      await waitUntil(() => !isRunning(Number(readFileSync(started, 'utf8'))), { waitingFor: 'the outdated test to end' });
       await change({ problem: 'Write it', acceptance: 'It works' });
       await statusBecomes('accepted');
       expect((await task()).candidate!.id).toBe('part-1-v1');

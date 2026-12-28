@@ -17,9 +17,10 @@ import { handleCard } from '@/backend/services/fleet/protocol';
 import { applyReach, changeReachSettings, reachView, setReachDepsForTests, startReach, stopReach } from '@/backend/services/fleet/reach';
 import { parseReachPatch, readReach } from '@/backend/services/fleet/reachStore';
 import { fleetFile, fleetSavesSettled } from '@/backend/services/fleet/store';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
-import { isRunning, makeFakePrograms, type FakePrograms } from './fleetTunnelPrograms';
+import { makeFakePrograms, type FakePrograms } from './fleetTunnelPrograms';
 
 let machine: TestMachine;
 let fake: FakePrograms;

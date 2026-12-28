@@ -9,6 +9,7 @@ import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/typ
 import { createStdioTransport, localLaunchFingerprint, resolveStdioLaunch } from '@/backend/services/mcp/connection';
 import type { MCPProgramHttpEndpoint, MCPStdioConfig } from '@/shared/types/mcp';
 import { runWithWorkspace } from '@/utils/workspace';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 const FIXTURE = path.resolve('__tests__/mcp/fixtures/httpToolServer.mjs');
@@ -58,8 +59,6 @@ const textOf = async (client: Client) => {
   const { content } = await client.callTool({ name: 'where', arguments: {} });
   return (content as Array<{ text: string }>)[0].text;
 };
-
-const isRunning = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 async function occupy(): Promise<{ port: number; free: () => Promise<void> }> {
   const server = createServer(socket => socket.destroy());

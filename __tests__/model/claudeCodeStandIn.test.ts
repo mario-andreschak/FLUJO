@@ -30,6 +30,7 @@ import type OpenAI from 'openai';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { createClaudeSdkRelay } from './fixtures/claudeSdkStandIn';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 import { startAnthropicStandIn, systemTextOf, textOf } from '../../scripts/anthropic-stand-in.mjs';
 
@@ -171,10 +172,6 @@ const ORDER_TOOL: OpenAI.ChatCompletionFunctionTool = { type: 'function', functi
   description: 'Look up an order by its id.', parameters: { type: 'object', properties: { order_id: { type: 'string' } }, required: ['order_id'] } } };
 const withOrderTool: Partial<CompletionInput> = { tools: [ORDER_TOOL], toolNameMap: { orders__lookup_order: { server: 'orders', tool: 'lookup_order' } } };
 
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
-}
-
 beforeAll(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-claude-stand-in-'));
   standIn = await startAnthropicStandIn({ reply: planReply });
@@ -201,8 +198,8 @@ beforeEach(async () => {
 afterEach(async () => {
   // #1092 process shutdown: no Claude Code process outlives its turn, stopped or not.
   await relay.settled();
-  await waitUntil(() => !pids.some(alive), { timeoutMs: 10_000, waitingFor: 'every Claude Code process to exit' }).catch(() => {});
-  expect(pids.filter(alive)).toEqual([]);
+  await waitUntil(() => !pids.some(isRunning), { timeoutMs: 10_000, waitingFor: 'every Claude Code process to exit' }).catch(() => {});
+  expect(pids.filter(isRunning)).toEqual([]);
 });
 
 describe('#1092: answers, calls a tool once and continues, through the bundled Claude Code', () => {

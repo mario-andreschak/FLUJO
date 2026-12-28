@@ -1101,7 +1101,10 @@ tester.run('person-returns-through-helper', rules['person-returns-through-helper
 
 tester.run('process-alive-through-helper', rules['process-alive-through-helper'], {
   valid: ["process.kill(pid, 'SIGTERM');", 'child.kill(0);', 'if (await isRuntimeProcessIdentityAlive(mark)) return;'],
-  invalid: [{ code: 'try { process.kill(pid, 0); } catch { release(); }', errors: [{ messageId: 'ownCheck' }] }],
+  invalid: [
+    { code: 'try { process.kill(pid, 0); } catch { release(); }', errors: [{ messageId: 'ownCheck' }] },
+    { code: 'expect(() => process.kill(pid, 0)).toThrow();', options: ['tests'], errors: [{ messageId: 'inTests' }] },
+  ],
 });
 
 tester.run('handoff-name-through-helper', rules['handoff-name-through-helper'], {
