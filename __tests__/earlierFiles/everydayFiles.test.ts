@@ -1428,6 +1428,122 @@ const ROWS: readonly Row[] = [
       expect(await fs.readFile(bgFile, 'utf8')).toBe('bg-output\n');
     },
   ],
+  [
+    'hand changes in between, two concurrent chats in the same folder, and switching a chat to a renamed folder never overwrite or lose work',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('shared-folder');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+
+      const letterFile = path.join(dir, 'Letter.txt');
+      const sharedFile = path.join(dir, 'shared.txt');
+      await fs.writeFile(letterFile, 'Original letter\n', 'utf8');
+      await fs.writeFile(sharedFile, 'base-0\n', 'utf8');
+
+      const handChat = nextId('hand-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(handChat, {
+        clientId: 'hc1',
+        text: 'rewrite letter and add checklist',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('rewrite letter and add checklist', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'Letter.txt', content: 'Agent draft\n' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'Checklist.txt', content: 'Agent list\n' } },
+      ]);
+      await goOn('rewrite letter and add checklist', 'Done.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const checklistFile = path.join(dir, 'Checklist.txt');
+      await fs.writeFile(letterFile, 'My hand-edited letter\n', 'utf8');
+      await fs.writeFile(checklistFile, 'Agent list + my own notes\n', 'utf8');
+
+      const beforeUndo = await chatService.getChangedFiles(handChat);
+      expect(beforeUndo.files.find(f => f.path === letterFile)?.isChangedSince).toBe(true);
+      expect(beforeUndo.files.find(f => f.path === checklistFile)?.isChangedSince).toBe(true);
+
+      const handUndo = await chatService.bringFilesBack(handChat, [letterFile, checklistFile]);
+      const letterResult = handUndo.files.find(f => f.path === letterFile)!;
+      const checklistResult = handUndo.files.find(f => f.path === checklistFile)!;
+      expect(letterResult.outcome).toBe('beside');
+      expect(letterResult.beside).toMatch(/^Letter \(\d{4}-\d\d-\d\d \d\d\.\d\d\)\.txt$/);
+      expect(checklistResult.outcome).toBe('stays');
+      expect(await fs.readFile(letterFile, 'utf8')).toBe('My hand-edited letter\n');
+      expect(await fs.readFile(path.join(dir, letterResult.beside!), 'utf8')).toBe('Original letter\n');
+      expect(await fs.readFile(checklistFile, 'utf8')).toBe('Agent list + my own notes\n');
+
+      const chatA = nextId('concurrent-a');
+      const chatB = nextId('concurrent-b');
+      flujo.ai.thinks = true;
+      await Promise.all([
+        flujo.api().sendMessage(chatA, {
+          clientId: 'ca1',
+          text: 'WORK_IN_CHAT_A',
+          when: 'now',
+          setup: filesSetup(folder),
+        }),
+        flujo.api().sendMessage(chatB, {
+          clientId: 'cb1',
+          text: 'WORK_IN_CHAT_B',
+          when: 'now',
+          setup: filesSetup(folder),
+        }),
+      ]);
+      await goOn('WORK_IN_CHAT_A', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'only-a.txt', content: 'from A\n' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'shared.txt', content: 'from A\n' } },
+      ]);
+      await goOn('WORK_IN_CHAT_A', 'Chat A finished.');
+
+      await goOn('WORK_IN_CHAT_B', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'only-b.txt', content: 'from B\n' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'shared.txt', content: 'from B after A\n' } },
+      ]);
+      await goOn('WORK_IN_CHAT_B', 'Chat B finished.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const onlyA = path.join(dir, 'only-a.txt');
+      const onlyB = path.join(dir, 'only-b.txt');
+      expect((await chatService.getChangedFiles(chatA)).files.map(f => f.path)).toEqual(
+        expect.arrayContaining([onlyA, sharedFile]),
+      );
+      expect((await chatService.getChangedFiles(chatB)).files.map(f => f.path)).toEqual(
+        expect.arrayContaining([onlyB, sharedFile]),
+      );
+
+      const undoA = await chatService.bringFilesBack(chatA, [onlyA, sharedFile]);
+      await expect(fs.stat(onlyA)).rejects.toThrow();
+      expect(await fs.readFile(onlyB, 'utf8')).toBe('from B\n');
+      expect(await fs.readFile(sharedFile, 'utf8')).toBe('from B after A\n');
+      const sharedOutcome = undoA.files.find(f => f.path === sharedFile)!;
+      expect(sharedOutcome.outcome).toBe('beside');
+      expect(await fs.readFile(path.join(dir, sharedOutcome.beside!), 'utf8')).toBe('base-0\n');
+
+      const renamedDir = `${dir}-renamed`;
+      await fs.rename(dir, renamedDir);
+      const renamedAdded = await setup.changeProjects('add', { path: renamedDir });
+      const renamedFolder = folderOf(projectOf(renamedAdded.projects, renamedDir)!);
+      await flujo.api().changeSetup(chatB, filesSetup(renamedFolder));
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatB, {
+        clientId: 'cb2',
+        text: 'continue after folder rename',
+        when: 'now',
+        setup: filesSetup(renamedFolder),
+      });
+      await goOn('continue after folder rename', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'after-rename.txt', content: 'in renamed folder\n' } },
+      ]);
+      await goOn('continue after folder rename', 'Continued in renamed folder.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+      expect(await fs.readFile(path.join(renamedDir, 'after-rename.txt'), 'utf8')).toBe('in renamed folder\n');
+    },
+  ],
 ];
 
 describe('everyday files and bringing them back', () => {
