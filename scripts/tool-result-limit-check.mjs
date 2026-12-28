@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, routeUrl, save, settle } from './flujo-drive.mjs';
+import { EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, routeUrl, save, settle, waitUntilTrue } from './flujo-drive.mjs';
 import { connectByAddress, sendMessage, visible } from './chat-page.mjs';
 import { SAVED, buildAgentAndChat, chatSteps, doSteps } from './first-journey/build-agent.mjs';
 import { startProductionFlujo } from './first-journey/production.mjs';
@@ -131,12 +131,12 @@ const shownLimit = async (page) => (await limit(page).innerText()).trim();
 async function chooseLimit(page, wanted, stored) {
   await limit(page).click();
   await visible(page.getByRole('option', { name: wanted, exact: true })).click();
-  await page.waitForFunction(async (want) => {
+  await seeText(page, 'Saved');
+  await waitUntilTrue(page, () => page.evaluate(async (want) => {
     const response = await fetch('/api/tool-result-limit');
     const { settings } = await response.json();
     return Object.entries(want).every(([key, value]) => settings?.[key] === value);
-  }, stored, { timeout: WAIT, polling: 500 });
-  await seeText(page, 'Saved');
+  }, stored), WAIT, `FLUJO did not save the choice "${wanted}".`);
   const shown = await shownLimit(page);
   if (shown !== wanted) throw new Error(`The setting shows "${shown}" instead of "${wanted}".`);
 }

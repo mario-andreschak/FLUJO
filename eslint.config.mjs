@@ -416,6 +416,16 @@ export default defineConfig([
     },
   },
   {
+    // docs/corrections/a-saved-setting-never-turns-old-again.md
+    files: ['scripts/**/*.{js,cjs,mjs}'],
+    rules: {
+      'no-restricted-syntax': ['error', {
+        selector: "CallExpression[callee.property.name='waitForFunction'] > :function[async=true]",
+        message: 'waitForFunction goes on at once with an async function, because a promise counts as true. Ask again and again with page.evaluate: waitUntilTrue in scripts/flujo-drive.mjs, or expect.poll in a Playwright test.',
+      }],
+    },
+  },
+  {
     // TypeScript finds a name nobody defined or imported in src and the tests; nothing else does in plain scripts.
     files: ['{scripts,bin}/**/*.{js,cjs,mjs}'],
     languageOptions: { globals: nextVitals.find((config) => config.languageOptions?.globals).languageOptions.globals },
