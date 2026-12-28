@@ -1,6 +1,226 @@
 # Changelog
 
-## [Unreleased]
+## [3.52.0] — 2026-12-28
+
+**FLUJO looks and feels new.** Every page is one calm list with the details beside it. You write first and set things up later. Work goes on while you are away, nothing asks "Are you sure?", and nearly everything can be undone.
+
+**Please update.** This version closes a security gap. It also works with Gemini through Antigravity 1.6.4 again, which Google released on December 24 and which FLUJO 3.51.4 refuses.
+
+### What is new for you
+
+- Write first, choose later: the start page is one question and one box. A chat can change its AI, agent, apps and folder at any time.
+- Chats go on by themselves after a restart, an update, a lost connection or a busy AI, and say so in one line.
+- Everything that waits for you stands under "Needs you", from all your computers. Questions wait for days if they have to.
+- Delete, rename and overwrite anything, also while it is in use. "Undo" is there at once, and deleted things can be brought back for 30 days.
+- Agents are built from your own words. They keep every earlier version, remember what you tell them to, and can be tried right beside their steps.
+- An app is added with one field, says in words how it is doing, and is updated without cutting off work that is running.
+- An AI that runs on your own computer: FLUJO offers one that fits its memory and loads it with one click.
+- "Machines" shows all your computers. Use their AIs, agents and apps here, keep them up to date with this one, and take back what another one changed.
+- FLUJO on your phone: put it on the home screen, hear when a chat needs you, and answer from there.
+- A meeting is a chat with several AIs. An AI team shows who does what, and you can change its tasks while it works.
+- Automations never lose a start, say in plain words what went wrong, and know more times, such as the last day of a month.
+- "Usage" shows what is left of each plan and what was spent, by AI, agent, app and automation.
+- Several people can use one FLUJO, each with private work and with shared workspaces.
+- Bring in your chats from ChatGPT, Claude, Claude Code and Codex, and go on with them.
+- FLUJO renews itself with one click, and one more brings back the version before.
+
+### Before you update
+
+1. **Make a backup**: Settings, "Backup & restore", "Create backup". The backup of 3.51.4 leaves out saved keys. If you want everything, close FLUJO and copy its data folder as well.
+2. **Let chats that are working finish.** Closing 3.51.4 ends their work once. From this version on they go on by themselves.
+3. **In Docker**, an older container keeps some things for itself, also the list of people who sign in. Take them along first, with the steps under [Keep what is in an older container](https://github.com/mario-andreschak/FLUJO/blob/main/docs/start-here/docker.md#keep-what-is-in-an-older-container).
+
+   If only the list of people matters to you, two lines are enough. Use them only when people sign in to your FLUJO. Before the update:
+
+   ```bash
+   docker compose exec flujo sh -c "cp -a /app/data/accounts /app/data/workspaces/.kept-accounts && touch /app/data/workspaces/.sign-in.json"
+   ```
+
+   After the update:
+
+   ```bash
+   docker compose exec flujo mv /app/data/workspaces/.kept-accounts /app/data/accounts
+   ```
+
+   In between, FLUJO says that the list of people is missing, and nobody can sign in.
+4. **Several linked computers: update all of them together.** Only then does "Needs you" show what waits on the others, meetings open there with everything prepared, and a call that got lost between two computers is noticed after about two minutes instead of an hour.
+
+### How to update
+
+- **Desktop app**: it renews itself.
+- **Windows setup**: run the newest [flujo-setup.exe](https://github.com/mario-andreschak/FLUJO/releases/latest/download/flujo-setup.exe).
+- **npx**: `npx flujo-ai@latest`
+- **Installed with npm**: close FLUJO, then `npm install -g flujo-ai@latest`
+- **Docker**: the steps above, then `docker compose pull` and `docker compose up --detach`. If you build it yourself: `git pull --ff-only` and `docker compose up --build --detach`.
+- **Git copy**: `git pull --ff-only`, `npm ci`, `npm run build`
+
+From this version on, one click on "Renew now" is enough, except in Docker.
+
+The first start can take up to a minute longer, once, where agents with memory did very much work. The browser that agents use gets a new version: about 480 MB on Windows, 310 to 360 MB on Mac and Linux, downloaded once in the background. An agent that needs the browser meanwhile waits for it.
+
+### In detail
+
+#### Chats
+
+- The message box is never locked. Write while an answer is still running, while the chat loads, or without a connection. Every message goes out once and to the right chat, also a message whose upload was interrupted.
+- All your chats stand at the left of every page: what needs you, what is working, and the rest by day. They get short names that say what they are about.
+- What you read stays where it is. New answers, older messages, pictures and questions no longer move the page or throw you out of your place.
+- A chat can be as long as you like. It opens at its end at once, saves quickly, and survives a crash.
+- Two windows on one chat no longer erase each other's words.
+- The search finds everything that was ever said, also in very long chats, and shows the sentence.
+- A corrected message stays in its chat. Two small arrows lead to the earlier versions with their answers.
+- Three choices for when a chat asks you: "Ask first", "Ask when it matters" and "Don't ask". What you allowed for good can be taken back. When you refuse something and write why, the AI follows what you wrote.
+- Cards and steps say in plain words what a tool does, in which app and on which computer.
+- After "Answer again" one line says that the files of the earlier answer are still changed, with "Undo".
+- Ask another AI for a second opinion without leaving the chat, also one on another of your computers.
+- Everything about a chat is in one panel, "Details": progress, files, apps, every step, cost, and a way back to any earlier point.
+- Files and texts of any size. The AI reads the rest of a long text by itself.
+- Keys people know: Escape stops the answer, the up arrow brings back your last message, Ctrl+K opens the search, "?" shows all keys.
+
+#### Work goes on without you
+
+- Close FLUJO, update it, lose the internet, let the computer sleep: the chat goes on where it was. FLUJO never repeats something that may have reached somebody outside. In a chat that asks, it asks "Did it happen?" first.
+- An answer that breaks off in the middle is noticed and asked for again. Before, half an answer could look finished.
+- When the plan of an AI is used up, the chat says when it goes on, and does. Or let another AI take over with one click, or choose one that steps in by itself.
+- The computer stays awake while agents work and sleeps as usual afterwards. You choose: when plugged in, always or never.
+- No hidden limits end your work any more. A busy AI is asked again until it answers, long jobs may take as long as they take, and the chat says since when it waits and for what.
+- Stop really stops, at once, together with everything that was started.
+- A full disk loses nothing. Questions, results and settings wait until there is room, and FLUJO says so.
+- After some days away, Start says in one line what happened since your last visit.
+
+#### Agents
+
+- One page for all agents, with and without memory. Say what the agent should do, and an AI builds it. There is no Save button; "Undo" and "Versions" bring back what was there.
+- The steps of an agent read like a recipe. The map is one click away.
+- "Try it" opens a chat right beside the steps.
+- "Improve" takes real questions from your last chats, tests an agent with them and suggests a better version. You decide, and the old one stays.
+- Ask an agent with memory to remember something, and it does at once, with "Undo". What it noted by itself still asks you. Notes nobody confirms fade by themselves, and what was forgotten can be brought back.
+- Agents with memory can be changed while they work, and everything they did stays readable.
+- Delete an agent, an app or an AI even while something uses it. Running chats finish or say what is missing, with "Bring it back" and "Choose another".
+
+#### Automations
+
+- One page with a list, a day and a map. Each row says when it starts next and how it went last time.
+- New automations never lose a start: it waits in line, also while FLUJO is closed. A start that was left out says why, with "Run it now".
+- An automation that asks you something asks once.
+- Changes in folders, websites and apps are all noticed, also when hundreds come at once, and none is thrown away after a failed run.
+- New times: once on a day, every other week, the last day or for example the second Tuesday of a month, every year.
+- Every run is kept, with its whole answer and what it cost.
+
+#### Apps and packages
+
+- Adding an app is one field: say what you need, or paste an address, a GitHub link or a command.
+- Each app says how it is doing: works, starts when used, sign in again, needs a key, or why it does not start.
+- An update waits until running calls are done. "Do not wait" goes on without them. If an update fails, the version before is back.
+- What you typed for an app stays until you save it, also when you look at another app meanwhile.
+- Choose whether agents may use the browser or look at your screen: always, or after asking.
+- Packages ask for missing keys, can be updated, and come back from "Recently deleted" as a whole.
+- Views of apps also work on your phone in the home network.
+
+#### AI models and Usage
+
+- One list of all your AIs: whose plan each one uses, what is left of it and until when. "Signed out" comes with the button that repairs it.
+- The first chat connects an AI without sending you to a terminal. FLUJO finds sign-ins that are on your computer already, and one click uses them. There is also a way for people who pay for no AI.
+- A large AI on your own computer may keep as much in mind as the memory has room for, and never less than 200,000 tokens.
+- "Test it" always ends with an answer you can use, also when an AI never replies.
+- A saved key stays with the service it was entered for. When you change the address of an AI, FLUJO asks for the key again.
+- "Spending per month" tells you after an amount you choose. Nothing stops, unless you want automations to rest then.
+
+#### Several people
+
+- An administrator can turn on sign-in. Other people open FLUJO from their own computer with the address under Settings, "Who can open FLUJO". Sign-in stays on until somebody turns it off.
+- Each person has a private workspace, and a team can share a whole workspace.
+- Two people may edit the same agent, AI or app. Changes to different fields are put together; the last save counts for the same field, and the earlier value stays under "Versions".
+- When several people write in one chat, one meeting or to one team, each message works with the rights of whoever wrote it.
+- An automation works with the rights of the person who set it up. When that person is gone, it says so, and somebody else can take it over.
+- Apps that reach every file of the computer work for people who may use the computer. An admin can open one for everybody with one switch.
+- A secret shared value goes only where somebody who may see keys agreed to.
+
+#### Several computers
+
+- "Machines" is one list of all your computers and all teams at work, with a map beside it.
+- Keep another computer up to date with this one: AIs, apps, agents and settings go over by themselves. What was changed there is never replaced without your word.
+- See what another computer changed here, and take back exactly what you saw with one click.
+- At home, the connection between your computers is encrypted, without setting up anything.
+- An AI on another of your computers works in your chat with the tools of both, and each step says where it ran.
+- Every invitation works until it is used or its 15 minutes are over.
+
+#### Teams and meetings
+
+- Change the task of a team while it works: its text, who has it, or take it back. A team can have as many members as you add.
+- A team really runs the tests of its tasks. If one fails, the work goes back to whoever did it.
+- A meeting is a chat now. One sentence and two members are enough, and as many as you like can take part, also from your other computers.
+
+#### On your phone
+
+- "Use FLUJO on your phone" in Help shows a code to scan and the steps for iPhone and Android.
+- The phone hears when a chat needs you, is finished, or could not go on. The messages are sealed on your computer: Google, Apple and Mozilla only carry them.
+- Messages need an address that begins with https. [The guide](https://github.com/mario-andreschak/FLUJO/blob/main/docs/features/phone.md) shows one way.
+
+#### Settings, help and look
+
+- Settings has six groups and one search, and saves by itself.
+- Help answers questions in a chat. "Report a problem" asks one thing: what went wrong.
+- A ticket that an agent leaves you, or that you write yourself, stands on Start under "Needs you".
+- Light or dark like your computer. Every page has the same frame, names are never cut without a way to read them, and everything works on a small phone.
+- FLUJO speaks your language in many more places, also in its own error reports.
+- Two things may have the same name.
+
+#### Updates, backups and speed
+
+- Backups of any size, made while you go on working. After an interruption they go on by themselves.
+- The Windows uninstaller says "FLUJO has been uninstalled" only once it is true.
+- A new Docker installation starts with a new or empty data folder, and opens again with the same data after every stop.
+- Pages open at once, also with thousands of chats and right after a start.
+- When nothing happens, FLUJO does nothing: no disk noise, no battery drain. On Windows, a protected FLUJO answers much faster.
+
+### What behaves in a new way
+
+- **New installations begin with "Ask when it matters."** Whoever has chats already keeps what they had.
+- **Deleting works at once.** There is no list of replacements to fill in first. What needs another agent or app afterwards says so.
+- **Automations made before keep their rule.** If yours was set to leave out a start while it is still working, it goes on doing that, because FLUJO cannot know whether you chose it on purpose. To change it: open the automation, "Edit", "When it is still working", "Wait, then start".
+- **An automation that holds back all others** does so again after an approval, also with an agent with memory. Before, others started beside it.
+- **Two rare ways to write a timetable** now mean what they say: `SUN-SUN` starts on Sundays only, and `*,1` as the day together with a weekday starts on that weekday only. Before, both started every day.
+- **Notes of agents with memory that nobody confirmed in time** move to "Forgotten" at the first start, all at once. "Bring back" on the page of the agent, under "Memory", returns one or several.
+- **Searching for "automation" in the chats** finds what was said, no longer the kind of chat. For that, use the menu above the chat list, "Filter and group…", "Started by".
+- **A picture from a website in an answer** is loaded once you press "Show picture". Pictures that an AI or a tool made appear at once, as before.
+- **Values shared by all apps**: an app that runs protected, or as a trusted app on this computer, no longer gets such a value filled into an address of its content or a field of its prompts. Write the value itself there.
+- **Several people**: whoever turns on sign-in begins with new choices once, and things you have seen already may show as new again.
+- **Pages have new names.** Connected Apps is "Apps", AI Setup is "AI models", Statistics is "Usage", Fleet is "Machines". Personas, Roles, Packages and Harness Lab are part of "Agents", Waves is the day plan and the map of "Automations". Old links and bookmarks lead to the right place.
+- **A team test that waited for an OK** or had been refused asks once more after the update.
+- **`flujo` on Mac and Linux** opens the right page for another port once the install script has run again.
+
+#### For people who use FLUJO from their own programs
+
+- **If a website uses your FLUJO**, press "Allow" once after the update: Settings, "Privacy and access", "Websites that may use FLUJO". The same goes for a browser extension and a desktop program with a page of its own. Command lines, other programs and pages on this computer (`http://localhost`) need nothing. Where people sign in or FLUJO uses keys, a website sends a key instead.
+- `GET /v1/models/{id}` works, every error under `/v1` comes in the form of the API it belongs to, and the response header `x-flujo-ignored-settings` names what a request asked for in vain.
+- `max_tokens`, `stop_sequences`, demanded tools and PDF files work with every AI.
+- A chat that waits for the program that asked says so, and no longer asks you.
+- Deleting an agent, app, AI model or package that is in use succeeds at once. Before, it was refused (409). `POST /api/deletions` gives each reason as `{ error, code }`.
+- Second opinions, meetings and outside agents can be reached from other programs, and tools that programs bring along (a command line, a text editor, control of a computer) work with every AI.
+
+### Going back to 3.51.4
+
+You can go back, and your AIs, apps, agents, automations, values, chats, files, keys and settings are still there, also the settings you changed in the new version. A FLUJO with a password opens with the same password. If you want to stay with the older version, use the backup you made before.
+
+Some things are missing or different in 3.51.4 once the new version has run. Nothing of it is lost: all of it is back as soon as you start the new version again, also what you wrote in 3.51.4 in between.
+
+- **Agents with memory do not work there** as soon as one of them has worked in the new version. They stand in the list, but their page says "Failed to read Persona.", also for one that never worked. They do not answer a message; the answer comes when the new version runs again. Where people sign in, messages and tasks for them end with an error.
+- **Chats that began with "Ask when it matters"** ask before everything there.
+- **A message that waits in line** in a chat is not shown there. The new version sends it when it runs again.
+- **Going back in a chat**: messages you took back in the new version are visible again there.
+- **Meetings** in which an AI takes part directly, and second opinions, are not in the list there. Meetings of agents are.
+- **AI teams**: a task you changed shows its first text again. Results are complete. Let teams finish before you go back.
+- **Usage** shows only the current day, and "Model turns" lists the requests of the new version but cannot open them.
+- **Who answers**: a change that still waits for the next answer is not shown, and a chat with an agent changed only for this chat looks like one with its own copy.
+- **Deleted chats and agents** stay deleted there, and 3.51.4 has no list to bring them back. The new version still has them under "Recently deleted" afterwards. A deleted workspace is visible again there, and its automations can run.
+- **Where people sign in**, everybody signs in once more after going back.
+
+**In Docker** keep the new `docker-compose.yml` when you go back, and change only the line `build: .` to `image: ghcr.io/mario-andreschak/flujo:3.51.4`. Then run `docker compose up --detach`. With the older file, 3.51.4 does not find what belongs to FLUJO as a whole, such as the list of people who sign in and the links to your other machines, and starts without sign-in. With the new file all of it is there again.
+
+Never run 3.51.4 and the new version at the same time on the same data. Close the old one first, and use one FLUJO for one data folder.
+
+## 3.48.5 to 3.51.4
 
 ### Changes you may notice since 3.48.4
 
