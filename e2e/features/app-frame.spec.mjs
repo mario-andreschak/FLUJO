@@ -90,6 +90,7 @@ test('Start with room for all it shows, and a chat, are as high as their window,
 
 test('a page asked for while FLUJO cannot be reached opens when it can be again', async ({ page, context }) => {
   await open(page, '/docs');
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource').some(({ name }) => name.includes('/beside.'))), 'the notice is loaded').toBe(true);
   await context.setOffline(true);
   await expect(page.getByText('FLUJO cannot be reached right now', { exact: false })).toBeVisible({ timeout: 6_000 });
   await openColumn(page);
