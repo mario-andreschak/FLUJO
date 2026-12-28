@@ -60,6 +60,7 @@ interface InboxStream {
   encrypted: boolean;
   run?: string;
   send(frame: string): boolean;
+  close(): void;
 }
 
 interface WrittenCall {
@@ -257,6 +258,9 @@ export function openInboxStream(peerId: string, signal: AbortSignal, options: { 
           } catch {
             return false;
           }
+        },
+        close() {
+          finish();
         },
       };
       finish = () => {
@@ -592,6 +596,11 @@ export function answeringThrough(machineId: string): number {
 async function nameCalls(calls: AnsweredCall[], fetcher: FleetFetch): Promise<void> {
   const target = calls[calls.length - 1].target;
   const response = await postToHolder(target, { chunks: [], working: calls.map(call => call.id) }, fetcher, AbortSignal.timeout(KEEPALIVE_MS));
+  if (!response.ok) {
+    const { problem } = await problemOf(response);
+    if (problem.code === 'LINK_REVOKED' || problem.code === 'NOT_LINKED') for (const call of calls) call.abort.abort();
+    return;
+  }
   const { unknown = [] } = await response.json() as { unknown?: string[] };
   for (const call of calls) if (unknown.includes(call.id)) call.abort.abort();
 }
@@ -766,6 +775,34 @@ export function stopInboxKeeper(machineId: string): void {
   const running = keepers().running;
   running.get(machineId)?.abort();
   running.delete(machineId);
+}
+
+export function endInboxForPeer(machineId: string): void {
+  const revoked = FleetError.of('LINK_REVOKED', 'The machine was disconnected.', {
+    action: 'Connect the machine again on the page Machines.',
+  });
+  const holding = holder();
+  const inbox = holding.inboxes.get(machineId);
+  if (inbox) {
+    for (const call of inbox.queue.splice(0)) {
+      clearTimeout(call.timer);
+      call.fail(revoked);
+    }
+    for (const stream of [...inbox.streams]) stream.close();
+    inbox.lastClosedAt = 0;
+    inbox.lastEncryptedClosedAt = 0;
+  }
+  for (const [id, pending] of [...holding.pending]) {
+    if (pending.peerId === machineId) fail(holding, id, pending, revoked);
+  }
+  stopInboxKeeper(machineId);
+  const answering = keepers().answering.get(machineId);
+  if (answering) {
+    clearInterval(answering.timer);
+    keepers().answering.delete(machineId);
+    for (const call of [...answering.calls]) call.abort.abort();
+    answering.calls.clear();
+  }
 }
 
 export function runningInboxKeepers(): string[] {

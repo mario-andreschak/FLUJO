@@ -61,6 +61,7 @@ import { modelApiName, withModelApiName } from '@/shared/types/model/apiName';
 import { AisNotReadableError, loadStoredModels, withKeysWhereNoneIsNeeded } from './storedModels';
 import { v4 as uuidv4 } from 'uuid';
 import { noteItemSave, sameContent } from '@/backend/services/fleet/machineChanges';
+import { withFollowedFleetModelNames } from '@/backend/services/fleet/fleetModelNames';
 import { newRecordId } from '@/shared/recordId';
 import type { Flow } from '@/shared/types/flow';
 import type { DeletedSummary } from '@/shared/types/trash';
@@ -149,12 +150,13 @@ class ModelService {
    * Load all models from storage. Throws `AisNotReadableError` when they cannot be read just now. A damaged file, which
    * no waiting repairs, counts as none, so the rest of FLUJO still opens.
    */
-  async loadModels(): Promise<Model[]> {
+  async loadModels(options?: { withoutFollowedNames?: boolean }): Promise<Model[]> {
     log.debug('loadModels: Entering method');
     try {
       const { models, healed } = await loadStoredModels();
       if (healed > 0) void this.saveHealedModelIds();
-      return withKeysWhereNoneIsNeeded(models);
+      const withKeys = withKeysWhereNoneIsNeeded(models);
+      return options?.withoutFollowedNames ? withKeys : await withFollowedFleetModelNames(withKeys);
     } catch (error) {
       log.warn('loadModels: Failed to load models:', error);
       if (error instanceof AisNotReadableError) throw error;

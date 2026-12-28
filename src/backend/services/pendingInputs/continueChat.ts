@@ -118,8 +118,13 @@ export async function runAnsweredChat(conversationId: string): Promise<void> {
 async function runWithAnswers(conversationId: string, onStart: () => void): Promise<void> {
   const waiting = await loadConversationState(conversationId);
   if (!waiting || !hasAllAnswers(waiting)) return;
-  if (await activeMeetingOf(waiting)) {
+  const meetingId = await activeMeetingOf(waiting);
+  if (meetingId) {
     executionEventBus.emit(conversationId, { type: 'run:begins', id: waiting.pendingInputAnswers?.at(-1)?.inputId ?? conversationId });
+    const { meetingEngine } = await import('@/backend/execution/meeting');
+    if (!meetingEngine.isRunning(meetingId)) {
+      void meetingEngine.reconcileInterrupted(meetingId).catch(error => log.warn(`Meeting ${meetingId} does not go on yet; it is looked at again later`, error));
+    }
     return;
   }
   await withWorkspaceRunAdmission({ conversationId, ...aloneRunOf(waiting) }, () => runWhenPlaceIsFree(conversationId, onStart));
