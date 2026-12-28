@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { cutOff } from './page-checks.ts';
+import { cutOff, expectPart } from './page-checks.ts';
 import { writeUsage } from './usage-records.mjs';
 
 let environment;
@@ -39,16 +39,17 @@ test('a person goes from the week to a day, to an agent and back with the keyboa
   await page.goBack();
   await expect(bars).toHaveCount(7);
 
-  await page.getByRole('tab', { name: 'By AI' }).focus();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('Enter');
+  const field = page.locator('[data-tabs]').getByRole('combobox');
+  const isField = await field.isVisible();
+  await (isField ? field : page.getByRole('tab', { name: 'By AI' })).focus();
+  for (const key of isField ? ['Enter', 'ArrowDown', 'Enter'] : ['ArrowRight', 'Enter']) await page.keyboard.press(key);
   const agent = page.getByRole('link', { name: 'Invoice check' });
   await agent.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/statistics\/all\?flowId=invoices$/);
   await expect(page.getByText('Agent: Invoice check')).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Usage', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'By agent' })).toBeVisible();
+  await expectPart(page, 'By agent');
 });
 
 test('2,000 AI models can be read to the last one, and other days are one choice away', async ({ page }) => {

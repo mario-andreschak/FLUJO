@@ -7,7 +7,7 @@ A template says what an agent does and how it works: a name, a text and the apps
 ## Sub-features
 
 - `roles-list`: "Start from a template" with "Search templates" and one row for each: its name and how it begins. "Recently deleted" stands below.
-- `roles-create`: "New template" has the fields "Name" and "What it does and how it works", "Apps it should have" and "Save".
+- `roles-create`: "New template" has the fields "Name" and "What it does and how it works", "Apps it should have" and "Create".
 - `roles-choose-apps`: "Apps it should have" is a choice of the connected apps; an agent made from the template gets the chosen ones.
 - `roles-detail`: a click on a template shows its whole text, the apps it brings, how many agents with memory use it and its "Abilities", with "Back" to the list.
 - `roles-use`: "Create an agent" makes an agent whose AI step has the text and the apps and opens its page. "Create one with memory" goes on to [An agent with memory](personas.md) with the template chosen.
@@ -30,7 +30,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. No model is nee
 
 ## Gotchas
 
-- "Save" stays off until both fields have text.
+- "Create" stays off until both fields have text.
 - A template that agents with memory use can be deleted. They stay as they are, and "Recently deleted" keeps the template for 30 days.
 - Two windows can save the same template: changes to different fields are both in the newest version.
 - "Archive" is gone, because "Delete" can be taken back. Templates put away in an earlier FLUJO stand under "Archived" at the end of the list, each with "Bring back".
