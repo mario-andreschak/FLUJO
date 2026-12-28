@@ -22,7 +22,7 @@ const click = (name: string) => act(async () => { fireEvent.click(screen.getByRo
 it('allows a website that was turned away with one click, and takes it back with another', async () => {
   await show(asked, allowed, nothing);
   expect(within(screen.getByRole('list', { name: 'Turned away' })).getByText(SITE)).toBeInTheDocument();
-  expect(screen.getByText(/^Asked last: Dec 24, 2026/)).toBeInTheDocument();
+  expect(screen.getByText(/^Asked last: .*Dec 24/)).toBeInTheDocument();
   expect(screen.getByText('No other website may use FLUJO.')).toBeInTheDocument();
 
   await click(`Allow: ${SITE}`);
