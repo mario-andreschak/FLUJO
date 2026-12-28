@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { connectionsEndOffline } from '../support/connectionsEndOffline.ts';
 import { CHATS, MINUTE, openWithManyChats } from './manyChats.mjs';
 import { workWithoutBreak } from './workWithoutBreak.ts';
 
@@ -89,6 +90,7 @@ test('Start with room for all it shows, and a chat, are as high as their window,
 });
 
 test('a page asked for while FLUJO cannot be reached opens when it can be again', async ({ page, context }) => {
+  await connectionsEndOffline(context);
   await open(page, '/docs');
   await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource').some(({ name }) => name.includes('/beside.'))), 'the notice is loaded').toBe(true);
   await context.setOffline(true);

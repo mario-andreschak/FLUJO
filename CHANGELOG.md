@@ -141,7 +141,7 @@ The first start can take up to a minute longer, once, where agents with memory d
 - FLUJO chooses the first AI that can answer in chats by itself, also after you deleted all earlier ones or brought back a backup. When a shared key is gone, the AIs that used it say so.
 - A saved key stays with the service it was entered for. When you change the address of an AI, FLUJO asks for the key again.
 - "Spending per month" tells you after an amount you choose. Nothing stops, unless you want automations to rest then.
-- Gemini through your Google sign-in sees the pictures of a chat, and the pages of a PDF. Until now it refused every message with a file.
+- Gemini through your Google sign-in sees the pictures of a chat, the pages of a PDF and the pictures an app returns. Until now it refused every message with a file.
 
 #### Several people
 
