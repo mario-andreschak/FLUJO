@@ -277,6 +277,7 @@ const PAYLOADS: PayloadKind[] = [
   'a Word file',
   'several files',
   'a long pasted text',
+  'a long document',
   'a quote and mention',
   'nothing but a text file',
   'nothing but a picture',
