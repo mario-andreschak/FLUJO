@@ -26,7 +26,8 @@ export type PersonaHumanStatus =
 export interface PersonaSummary {
   id: string;
   name: string;
-  role: Pick<RoleVersion, 'id' | 'name' | 'version'>;
+  /** Missing when its template is lost. */
+  role?: Pick<RoleVersion, 'id' | 'name' | 'version'>;
   presentation?: { avatarUrl?: string };
   mission?: string;
   favorite?: boolean;
@@ -159,12 +160,6 @@ export async function listPersonaSummaries(
 
   const items = await Promise.all(page.map(async (persona): Promise<PersonaSummary> => {
     const role = rolesById.get(persona.roleVersionId);
-    if (!role) {
-      throw new Error(
-        `Persona ${JSON.stringify(persona.id)} references missing RoleVersion `
-        + `${JSON.stringify(persona.roleVersionId)}.`,
-      );
-    }
     const records = recordsByPersona.get(persona.id)!;
     const current = latestActivity(records.activities);
     const queuedCount = records.mailboxItems.filter((record) => record.status === 'queued').length;
@@ -176,7 +171,7 @@ export async function listPersonaSummaries(
     return {
       id: persona.id,
       name: persona.name,
-      role: { id: role.id, name: role.name, version: role.version },
+      ...(role ? { role: { id: role.id, name: role.name, version: role.version } } : {}),
       ...(persona.presentation?.avatarUrl
         ? { presentation: { avatarUrl: persona.presentation.avatarUrl } }
         : {}),

@@ -49,6 +49,7 @@ jest.mock('@/utils/storage/backend', () => ({
 }));
 
 import { FlowService } from '@/backend/services/flow';
+import { loadCollectionItem } from '@/utils/storage/backend';
 
 let testDataDir: string;
 let priorDataDir: string | undefined;
@@ -193,6 +194,26 @@ describe('flow version history', () => {
     // The 'edited' definition must now be in the history (revert is reversible).
     const names = (await svc.listFlowVersions('f1')).map((v) => v.name);
     expect(names).toContain('edited');
+  });
+
+  it('keeps the star and the folder the agent has today when it goes back', async () => {
+    const svc = new FlowService();
+    await svc.saveFlow({ ...flowFixture('f1', 'original'), folder: 'Old' });
+    await svc.saveFlow({ ...flowFixture('f1', 'edited'), favorite: true, folder: 'New' });
+    const [archived] = await svc.listFlowVersions('f1');
+    expect((await svc.revertFlow('f1', archived.versionId)).success).toBe(true);
+    expect(await svc.getFlow('f1')).toMatchObject({ name: 'original', favorite: true, folder: 'New' });
+  });
+
+  it('lists every version nobody has damaged, without opening one file after the other again', async () => {
+    const svc = new FlowService();
+    const names = ['one', 'two', 'three', 'four'];
+    for (const name of names) await svc.saveFlow(flowFixture('f1', name));
+    collections['flow-versions/f1'].damaged = { versionId: 'damaged', flowId: 'f1', savedAt: 1, flow: { id: 'f1' } };
+    const now = (await svc.getFlow('f1'))!;
+    jest.mocked(loadCollectionItem).mockClear();
+    expect((await svc.listFlowVersionsFromNow(now)).map(({ name }) => name)).toEqual([...names].reverse());
+    expect(jest.mocked(loadCollectionItem).mock.calls.filter(([collection]) => collection.startsWith('flow-versions/'))).toEqual([]);
   });
 
   it('lists the version in use once, also after a change was taken back', async () => {

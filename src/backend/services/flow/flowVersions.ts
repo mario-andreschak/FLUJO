@@ -5,7 +5,7 @@
  * makes update_flow's
  * full-replace semantics safe to hand to a model: any replaced definition can
  * be inspected (read_flow_version) and restored (revert_flow) — and because a
- * revert goes through saveFlow, the reverted-away definition is archived too,
+ * revert is saved like any change, the reverted-away definition is archived too,
  * so jumping back is itself reversible.
  *
  * Storage piggybacks on the collection helpers (atomic writes, safe-id guard):
@@ -16,6 +16,7 @@
  */
 import path from 'path';
 import { promises as fs } from 'fs';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import omit from 'lodash/omit';
 import type { MachineChangeView } from '@/shared/types/fleet';
 import { Flow } from '@/shared/types/flow';
@@ -125,9 +126,19 @@ export async function archiveFlowVersion(
   }
 }
 
+/** The versions somebody can go back to, newest first. */
+async function readableVersions(flowId: string): Promise<FlowVersionRecord[]> {
+  const readable: FlowVersionRecord[] = [];
+  for (const record of await listCollectionItems<FlowVersionRecord>(versionsCollection(flowId))) {
+    if (FlowSnapshotSchema.safeParse(record.flow).success) readable.push(record);
+    await nextTurn();
+  }
+  return readable.sort((a, b) => b.savedAt - a.savedAt);
+}
+
 /** Version summaries for a flow, newest first, with the agent as it is `now` before them. What a change and its undo left the same stands there once. Empty when there is no history. */
 export async function listFlowVersions(flowId: string, now?: Flow): Promise<FlowVersionSummary[]> {
-  const records = (await listCollectionItems<FlowVersionRecord>(versionsCollection(flowId))).sort((a, b) => b.savedAt - a.savedAt);
+  const records = await readableVersions(flowId);
   const person = now && await personWhoMade(now);
   const inUse: FlowVersionRecord[] = now ? [{ versionId: VERSION_IN_USE, flowId, savedAt: now.updatedAt ?? Date.now(), flow: now, ...(person ? { person } : {}) }] : [];
   const contentOf = ({ flow }: FlowVersionRecord) => flow && omit(inTodaysForm(flow), 'updatedAt');

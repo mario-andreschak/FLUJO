@@ -20,6 +20,7 @@ import {
   type PublicRole,
   type PublicRoleSuggestedApp,
   type PublicRoleVersion,
+  type RoleBehaviorSlot,
   type RoleDefinition,
   type RoleImpactPreview,
   type RollbackPublicRoleInput,
@@ -243,30 +244,62 @@ async function broughtBack(state: RoleState): Promise<RoleState> {
   return { ...state, definition: { ...state.definition, archivedAt: undefined } };
 }
 
+const numberOfNewest = ({ versions }: RoleState): number => Math.max(...versions.map(({ version }) => version));
+
+/** Agents that are made from now on start with it. */
+async function addVersion({ definition }: RoleState, version: RoleVersion): Promise<void> {
+  await createRoleVersion(version);
+  await saveRoleDefinition(RoleDefinitionSchema.parse({
+    ...definition,
+    name: version.name,
+    description: version.mission,
+    currentVersionId: version.id,
+    updatedAt: version.createdAt,
+  }));
+}
+
 async function saveNewVersion(
-  { definition, versions, current }: RoleState,
-  { name = definition.name, prompt = current.mission, suggestedApps = current.suggestedApps }: RoleContent,
+  state: RoleState,
+  { name = state.definition.name, prompt = state.current.mission, suggestedApps = state.current.suggestedApps }: RoleContent,
 ): Promise<PublicRole> {
-  const now = Date.now();
-  const nextVersion = RoleVersionSchema.parse({
-    ...current,
+  await addVersion(state, RoleVersionSchema.parse({
+    ...state.current,
     id: randomEnduringAgentId('rolever'),
-    version: Math.max(...versions.map((version) => version.version)) + 1,
+    version: numberOfNewest(state) + 1,
     name,
     mission: prompt,
     suggestedApps,
     migrationNotes: undefined,
-    createdAt: now,
-  });
-  await createRoleVersion(nextVersion);
-  await saveRoleDefinition(RoleDefinitionSchema.parse({
-    ...definition,
-    name,
-    description: prompt,
-    currentVersionId: nextVersion.id,
-    updatedAt: now,
+    createdAt: Date.now(),
   }));
-  return getPublicRole(definition.id);
+  return getPublicRole(state.definition.id);
+}
+
+/** What an agent has learned becomes part of the template it was made of. The same `id` is added once, however often it is asked for. */
+export async function addBehaviorToRole(
+  roleId: string,
+  { id, behavior, name, migrationNotes }: { id: string; behavior: RoleBehaviorSlot; name?: string; migrationNotes: string },
+): Promise<RoleVersion> {
+  return roleLock(roleId, async () => {
+    const stored = await readRoleState(roleId);
+    if (!stored) throw new RoleAdminNotFoundError(roleId);
+    const state = await broughtBack(stored);
+    const { behaviorSlots } = state.current;
+    const known = state.versions.find((version) => version.id === id);
+    const version = known ?? RoleVersionSchema.parse({
+      ...state.current,
+      id,
+      version: numberOfNewest(state) + 1,
+      name: name || state.definition.name,
+      behaviorSlots: behaviorSlots.some(({ key }) => key === behavior.key)
+        ? behaviorSlots.map((slot) => slot.key === behavior.key ? { ...slot, flowTemplate: behavior.flowTemplate } : slot)
+        : [...behaviorSlots, behavior],
+      migrationNotes,
+      createdAt: Date.now(),
+    });
+    if (version.version >= numberOfNewest(state)) await addVersion(state, version);
+    return version;
+  });
 }
 
 function contentOf({ name, mission, suggestedApps }: RoleVersion): RoleContent {
@@ -341,21 +374,12 @@ export async function rollbackPublicRole(
     const state = await requireRoleState(roleId);
     const source = state.versions.find((version) => version.id === input.sourceVersionId);
     if (!source) throw new RoleAdminNotFoundError(input.sourceVersionId);
-    const now = Date.now();
-    const nextVersion = RoleVersionSchema.parse({
+    await addVersion(state, RoleVersionSchema.parse({
       ...source,
       id: randomEnduringAgentId('rolever'),
-      version: Math.max(...state.versions.map((version) => version.version)) + 1,
+      version: numberOfNewest(state) + 1,
       migrationNotes: `Restored content from Role version ${source.version}.`,
-      createdAt: now,
-    });
-    await createRoleVersion(nextVersion);
-    await saveRoleDefinition(RoleDefinitionSchema.parse({
-      ...state.definition,
-      name: source.name,
-      description: source.mission,
-      currentVersionId: nextVersion.id,
-      updatedAt: now,
+      createdAt: Date.now(),
     }));
     return getPublicRole(roleId);
   });

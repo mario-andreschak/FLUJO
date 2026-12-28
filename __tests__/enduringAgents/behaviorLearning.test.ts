@@ -6,12 +6,14 @@ import {
   createBehaviorProposal,
   deletePersona,
   getBehaviorProposal,
+  getPublicRole,
   listBehaviorProposals,
   promoteBehaviorProposalToRoleVersion,
   previewPersonaDeletion,
   rollbackBehaviorProposal,
   suggestBehaviorInstructionImprovement,
   updatePersonaComposition,
+  updatePublicRole,
   type BehaviorProposalCompileResult,
   type CreateBehaviorProposalInput,
 } from '@/backend/services/enduringAgents';
@@ -450,6 +452,10 @@ describe('automatic approval and deliberate Role promotion', () => {
       expect(await listRoleVersions(originalRoleVersion!.roleDefinitionId)).toHaveLength(2);
       expect((await getBehaviorProposal(activated.id))?.promotedRoleVersionId)
         .toBe(promoted.id);
+      expect(await getPublicRole(promoted.roleDefinitionId)).toMatchObject({
+        currentVersionId: promoted.id,
+        name: 'Verification Role v2',
+      });
 
       await expect(promoteBehaviorProposalToRoleVersion(activated.id, {
         confirmation: 'PROMOTE',
@@ -458,6 +464,25 @@ describe('automatic approval and deliberate Role promotion', () => {
         migrationNotes: 'Changed retry payload.',
       })).rejects.toBeInstanceOf(BehaviorProposalConflictError);
     });
+  });
+});
+
+it('new Personas learn what was put into the template, which keeps its own later words', async () => {
+  await inFreshWorkspace(async () => {
+    const setup = await setupPersona();
+    const activated = await activateBehaviorProposal((await approvedProposal(setup)).id);
+    const { roleDefinitionId } = (await getRoleVersion(setup.bundle.persona.roleVersionId))!;
+    const rewritten = await updatePublicRole(roleDefinitionId, { name: 'Tester', prompt: 'Words of today.' });
+
+    const promoted = await promoteBehaviorProposalToRoleVersion(activated.id, {
+      confirmation: 'PROMOTE', actor: 'role-maintainer:alice', migrationNotes: 'Everybody shall verify.',
+    });
+
+    expect(await getPublicRole(roleDefinitionId)).toMatchObject({ name: 'Tester', prompt: 'Words of today.', currentVersionId: promoted.id });
+    expect(promoted.id).not.toBe(rewritten.currentVersionId);
+    const { behaviorBindings } = await createPersonaFromRole({ name: 'Newcomer', roleVersionId: promoted.id, idempotencyKey: 'newcomer' });
+    const { activeRevisionId } = behaviorBindings.find(({ slotKey }) => slotKey === 'primary')!;
+    expect(processNode((await getBehaviorRevision(activeRevisionId))!.flowSnapshot).data.properties?.promptTemplate).toContain('verify the focused change');
   });
 });
 

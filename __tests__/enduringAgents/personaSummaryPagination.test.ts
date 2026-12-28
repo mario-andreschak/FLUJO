@@ -4,7 +4,7 @@ import { listPersonaSummaries } from '@/backend/services/enduringAgents/personaS
 import { createPersona, listPersonas } from '@/backend/services/enduringAgents/store';
 import { createPersonaWorkItem, updatePersonaWorkItem } from '@/backend/services/enduringAgents/workItems';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
-import { deleteCollectionItem } from '@/utils/storage/backend';
+import { deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
@@ -35,6 +35,16 @@ it('visits every mixed-case Persona exactly once and reaches the end', async () 
     expect(visited).toEqual(expected);
     expect(hasMore).toBe(false);
     expect(cursor).toBeNull();
+  });
+});
+
+it('lists a Persona whose template is lost beside all the others', async () => {
+  await withMixedCasePersonas(async expected => {
+    const persona = (await listPersonas())[0];
+    await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.personas, persona.id, { ...persona, roleVersionId: 'rolever_lost' });
+    const { items } = await listPersonaSummaries({ pageSize: 100 });
+    expect(items.map(({ id }) => id)).toEqual(expected);
+    expect(items.filter(({ role }) => !role).map(({ name }) => name)).toEqual([persona.name]);
   });
 });
 
