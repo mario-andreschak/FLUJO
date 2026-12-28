@@ -6,5 +6,10 @@ export const UNCOUNTED_INSTANCE = Object.freeze({
   FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: '1',
 });
 
+/** The same for a script that is itself the FLUJO it starts. What the caller chose stays. */
+export function leaveUncounted(env) {
+  for (const [name, value] of Object.entries(UNCOUNTED_INSTANCE)) env[name] ??= value;
+}
+
 /** The same for `docker run`. */
 export const UNCOUNTED_CONTAINER = Object.freeze(Object.entries(UNCOUNTED_INSTANCE).flatMap(([name, value]) => ['--env', `${name}=${value}`]));

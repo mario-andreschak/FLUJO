@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { instanceEnv } from './flujo-drive.mjs';
 import { drillEnvironment } from './maintainer-drill.mjs';
 import { hostEnvironment } from './packaged-acceptance/targets.mjs';
-import { UNCOUNTED_CONTAINER, UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
+import { UNCOUNTED_CONTAINER, UNCOUNTED_INSTANCE, leaveUncounted } from './uncounted-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SWITCH = 'FLUJO_TELEMETRY_URL';
@@ -31,9 +31,15 @@ function startsOf(name, text) {
 }
 
 const withoutComments = (scope) => scope.replace(/^\s*(?:\/\/|\/?\*|#).*$/gm, '');
-const switchedOff = (scope) => /FLUJO_TELEMETRY_URL|\.\.\.UNCOUNTED_|\b(?:instanceEnv|drillEnvironment|hostEnvironment)\(/.test(withoutComments(scope));
+/** A FLUJO that is installed for a check stays as a person has it, but for the signal. */
+const isInstalled = (name) => /\.(?:ps1|ya?ml)$/.test(name);
+const switchedOff = (name, scope) => {
+  const text = withoutComments(scope);
+  return /\.\.\.UNCOUNTED_|\b(?:leaveUncounted|instanceEnv|drillEnvironment|hostEnvironment)\(/.test(text)
+    || (/FLUJO_TELEMETRY_URL/.test(text) && (isInstalled(name) || /NO_UPDATE_NOTIFIER/.test(text)));
+};
 
-test('a FLUJO that a script or workflow starts does not count as a daily user', () => {
+test('a FLUJO that a script or workflow starts does not count as a daily user and looks for no newer version', () => {
   const starting = [...files('scripts', /\.(?:[cm]js|ps1)$/), ...files('desktop/scripts', /\.(?:[cm]js|ps1)$/), ...files('.github/workflows', /\.ya?ml$/)]
     .flatMap((name) => startsOf(name, readFileSync(path.join(ROOT, name), 'utf8').replaceAll('\r\n', '\n')).map((start) => ({ name, ...start })));
   for (const known of ['scripts/flujo-drive.mjs', 'scripts/fleet-instances.mjs', 'scripts/smoke-container-image.mjs', 'scripts/release-sweep/run.mjs',
@@ -41,8 +47,8 @@ test('a FLUJO that a script or workflow starts does not count as a daily user', 
     'scripts/verify-windows-install.ps1', 'desktop/scripts/verify-windows-app.ps1', '.github/workflows/publish-image.yml']) {
     assert.ok(starting.some(({ name }) => name === known), `${known} starts FLUJO, but this check no longer sees it`);
   }
-  assert.deepEqual(starting.filter(({ scope }) => !switchedOff(scope)).map(({ name, line }) => `${name}: ${line.trim()}`), [],
-    'These start FLUJO and would count as a daily user. Add ...UNCOUNTED_INSTANCE to its environment, or ...UNCOUNTED_CONTAINER to `docker run` (scripts/uncounted-instance.mjs).');
+  assert.deepEqual(starting.filter(({ name, scope }) => !switchedOff(name, scope)).map(({ name, line }) => `${name}: ${line.trim()}`), [],
+    'These start FLUJO and would count as a daily user, or show that there is a newer version in the middle of a check. Add ...UNCOUNTED_INSTANCE to its environment, or ...UNCOUNTED_CONTAINER to `docker run` (scripts/uncounted-instance.mjs).');
 });
 
 test('a new script that forgets the switch is found', () => {
@@ -54,13 +60,14 @@ test('a new script that forgets the switch is found', () => {
     ['a.mjs', "await docker(['create', '--pull=never', '--name', name, image]);"],
     ['a.cjs', "startServer({ dir: process.cwd(), isDev: false, port });"],
     ['a.mjs', "// ...UNCOUNTED_INSTANCE is for tests\nconst app = next({ dev: true });"],
+    ['a.cjs', "process.env.FLUJO_TELEMETRY_URL = 'http://127.0.0.1:9';\nstartServer({ dir: process.cwd(), port });"],
     ['a.yml', '          docker run -d --name x flujo'],
     ['a.yml', '      - run: npm start'],
   ];
   for (const [name, text] of forgotten) {
     const starts = startsOf(name, text);
     assert.equal(starts.length, 1, text);
-    assert.equal(switchedOff(starts[0].scope), false, text);
+    assert.equal(switchedOff(name, starts[0].scope), false, text);
   }
 });
 
@@ -74,6 +81,9 @@ test('the shared environments of throwaway instances carry the switch', () => {
     assert.equal(env[SWITCH], UNCOUNTED_INSTANCE[SWITCH]);
     assert.ok(env.NO_UPDATE_NOTIFIER, 'a throwaway FLUJO never looks for newer versions');
   }
+  const own = { [SWITCH]: 'http://127.0.0.1:5/stand-in' };
+  leaveUncounted(own);
+  assert.deepEqual(own, { ...UNCOUNTED_INSTANCE, [SWITCH]: 'http://127.0.0.1:5/stand-in' });
   assert.ok(UNCOUNTED_CONTAINER.includes(`${SWITCH}=${UNCOUNTED_INSTANCE[SWITCH]}`));
   assert.equal(instanceEnv({ [SWITCH]: 'http://127.0.0.1:5/stand-in' }, { dataDir: 'data', port: 5000 }, () => {})[SWITCH], 'http://127.0.0.1:5/stand-in',
     'a check of the signal itself may name its own stand-in');
