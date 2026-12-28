@@ -1,5 +1,6 @@
 import sortBy from 'lodash/sortBy';
 import type { Flow, FlowNode } from '@/shared/types/flow/flow';
+import type { Model } from '@/shared/types/model';
 import type {
   PlannedExecution,
   PlannedExecutionStatus,
@@ -23,6 +24,7 @@ import type {
 } from '@/shared/types/waves/automationMap';
 import type { Wave, WaveChainEdge } from '@/shared/types/waves/waves';
 import { intervalMsToCron } from '@/utils/shared/cron';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { resolveWaves } from './waveResolver';
 
 export interface AutomationMapExecutionEntry {
@@ -34,6 +36,7 @@ export interface AutomationMapExecutionEntry {
 export interface ResolveAutomationMapInput {
   executions: AutomationMapExecutionEntry[];
   flows: Flow[];
+  models?: readonly Model[];
   packages?: AutomationMapPackage[];
   paused?: boolean;
   /** Injectable clock for deterministic tests and matching Wave snapshots. */
@@ -285,7 +288,19 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
   const now = input.now ?? Date.now();
   const generatedAt = new Date(now).toISOString();
   const entries = [...input.executions].sort((a, b) => a.execution.id.localeCompare(b.execution.id));
-  const definitions = [...input.flows].sort((a, b) => a.id.localeCompare(b.id));
+  const modelNames = distinctModelNames(input.models ?? []);
+  const existingFlowIds = new Set(input.flows.map((flow) => flow.id));
+  const modelFlows = [...new Set(
+    entries.flatMap(({ execution }) => (!execution.flowId && execution.modelId ? [execution.modelId] : [])),
+  )]
+    .filter((modelId) => !existingFlowIds.has(`model:${modelId}`))
+    .map((modelId): Flow => ({
+      id: `model:${modelId}`,
+      name: modelNames.get(modelId) ?? modelId,
+      nodes: [],
+      edges: [],
+    }));
+  const definitions = [...input.flows, ...modelFlows].sort((a, b) => a.id.localeCompare(b.id));
   const flowsById = new Map(definitions.map((flow) => [flow.id, flow]));
   const entriesById = new Map(entries.map((entry) => [entry.execution.id, entry]));
 
@@ -327,14 +342,15 @@ export function resolveAutomationMap(input: ResolveAutomationMapInput): Automati
 
   const executions: AutomationMapExecution[] = entries.map((entry) => {
     const execution = entry.execution;
-    const flow = flowsById.get(execution.flowId);
+    const flowId = !execution.flowId && execution.modelId ? `model:${execution.modelId}` : execution.flowId;
+    const flow = flowsById.get(flowId);
     const triggerNodeId = findTriggerNodeId(flow, execution.id);
     const schedule = scheduleOf(execution.trigger, entry.status.nextRun);
     const componentIds = [...(componentIdsByExecution.get(execution.id) ?? [])].sort();
     return {
       executionId: execution.id,
       name: execution.name,
-      flowId: execution.flowId,
+      flowId,
       enabled: execution.enabled,
       ...(execution.pausedUntil ? { pausedUntil: execution.pausedUntil } : {}),
       ...(execution.folder ? { folder: execution.folder } : {}),

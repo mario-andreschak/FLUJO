@@ -74,6 +74,7 @@ function scheduler() {
 }
 
 async function ensureSchedulerStarted(workspace?: string): Promise<void> {
+  (globalThis as { __flujo_shutdown_hooks_registered?: boolean }).__flujo_shutdown_hooks_registered = true;
   const res = await fetch(withWorkspaceUrl('/api/planned-executions/reconcile', workspace), {
     method: 'POST',
   });
@@ -196,6 +197,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  await (globalThis as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
   await flujo.close();
 });
 
@@ -348,6 +350,106 @@ const rows: EverydayAutomationRow[] = [
         await restartFlujo();
         expect((await entryOf(auto1.id)).lastRun?.outputText).toBe('Raw notes: 3 items.');
         expect((await entryOf(pongId)).lastRun?.reason).toEqual({ kind: 'chain-limit', limit: 2 });
+      } finally {
+        await cleanupAutomations(createdIds);
+      }
+    },
+  },
+  {
+    what: 'draws and follows a chain of automations on the map in simple and steps views',
+    state: 'plain AI, saved agent without a finish step, and agent with memory',
+    run: async () => {
+      const createdIds: string[] = [];
+      try {
+        const stepAgent = newAgent('Map Digest Agent', {
+          name: 'Summarize',
+          model: PLAYED_MODEL,
+          instructions: 'Summarize upstream notes.',
+        });
+        expect((await flowService.addFlow(stepAgent)).success).toBe(true);
+
+        const role = await rolesService.create({
+          name: nextId('Map Role'),
+          prompt: 'Store summaries.',
+        });
+        const { persona } = await personasService.create({
+          name: 'Maya',
+          mission: 'Keep summaries organized.',
+          roleVersionId: role.currentVersionId,
+          idempotencyKey: nextId('maya-key'),
+        });
+        const mayaComp = await personasService.getComposition(persona.id);
+        const mayaFlowId = mayaComp.core?.effectiveFlowRef ?? mayaComp.coreFlowRef ?? '';
+
+        const sideAgent = newAgent('Unrelated Agent', { name: 'Side', model: PLAYED_MODEL });
+        expect((await flowService.addFlow(sideAgent)).success).toBe(true);
+
+        const a1 = (await plannedExecutionsService.create(
+          inputOf(
+            {
+              ...draftOf(),
+              ...doneBy({ kind: 'ai', id: PLAYED_MODEL.id, name: PLAYED_MODEL.name }, draftOf()),
+              trigger: dailyAtQuietHour,
+              prompt: 'Map stage 1',
+            },
+            'Plain AI Root',
+          ),
+        )).execution!;
+        const a2 = (await plannedExecutionsService.create({
+          name: 'Agent Middle',
+          enabled: true,
+          flowId: stepAgent.id,
+          prompt: 'Map stage 2',
+          tell: 'always',
+          trigger: { type: 'flow-event', source: { executionId: a1.id }, on: ['completed'] },
+        })).execution!;
+        const a3 = (await plannedExecutionsService.create({
+          name: 'Memory Leaf',
+          enabled: true,
+          flowId: mayaFlowId,
+          personaId: persona.id,
+          prompt: 'Map stage 3',
+          tell: 'always',
+          trigger: { type: 'flow-event', source: { executionId: a2.id }, on: ['completed'] },
+        })).execution!;
+        const unrelated = (await plannedExecutionsService.create({
+          name: 'Side Check',
+          enabled: true,
+          flowId: sideAgent.id,
+          prompt: 'Unrelated task',
+          tell: 'always',
+          trigger: dailyAtQuietHour,
+        })).execution!;
+        createdIds.push(a1.id, a2.id, a3.id, unrelated.id);
+
+        const rawMap = await automationMapService.load();
+        const nameOf = (id: string) => (id === mayaFlowId ? persona.name : undefined);
+        const shownMap = whatStarts(rawMap, nameOf);
+        expect(startEachOther(shownMap)).toBe(true);
+
+        const followed = followedFrom(shownMap, a1.id);
+        expect(followed).toBeDefined();
+        expect(followed!.relations.size).toBe(2);
+
+        const simpleGraph = buildSimpleMap(shownMap, followed, english);
+        const simpleCards = simpleGraph.nodes.filter(n => n.type === 'mapAgent');
+        expect(simpleCards.map(n => (n.data as { name: string }).name)).toEqual(
+          expect.arrayContaining([PLAYED_MODEL.name, stepAgent.name, persona.name, sideAgent.name]),
+        );
+        const activeSimpleNames = simpleCards
+          .filter(n => !(n.data as { dimmed: boolean }).dimmed)
+          .map(n => (n.data as { name: string }).name);
+        expect(activeSimpleNames).toEqual(expect.arrayContaining([PLAYED_MODEL.name, stepAgent.name, persona.name]));
+        expect(activeSimpleNames).not.toContain(sideAgent.name);
+        expect(simpleGraph.edges.length).toBe(2);
+
+        const stepsGraph = buildStepsMap(shownMap, followed, english);
+        const stepsFrames = stepsGraph.nodes.filter(n => n.type === 'mapAgentFrame');
+        expect(stepsFrames.map(n => (n.data as { label: string }).label)).toEqual(
+          expect.arrayContaining([PLAYED_MODEL.name, stepAgent.name, persona.name, sideAgent.name]),
+        );
+        const stepRelations = stepsGraph.edges.filter(e => e.id.startsWith('expert-relation:'));
+        expect(stepRelations).toHaveLength(2);
       } finally {
         await cleanupAutomations(createdIds);
       }
