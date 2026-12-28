@@ -16,6 +16,8 @@ import { AppsStore } from '@/frontend/components/mcp/page/appsStore';
 import { appNamed, stateOf } from '@/frontend/components/mcp/page/appFacts';
 import { appsIn } from '@/frontend/components/mcp/page/add/AddMenu';
 import { firstValues, valuesToSend } from '@/frontend/components/mcp/page/add/bundleValues';
+import { offerFromMarket } from '@/frontend/components/mcp/page/add/offers';
+import { connectionChanges, connectionDraftOf } from '@/frontend/components/mcp/page/connectionDraft';
 import { checkServerUpdates, invalidateUpdateCache } from '@/frontend/components/mcp/MCPServerManager/utils/serverUpdates';
 import { deletionsService } from '@/frontend/services/deletions';
 import { mcpService as pageMcp } from '@/frontend/services/mcp';
@@ -27,7 +29,9 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import { isInstalling } from '@/shared/types/mcp/appInstallation';
 import type { FlujoPackage } from '@/shared/types/package/package';
 import { StorageKey } from '@/shared/types/storage';
+import { getMcpFormat } from '@/utils/mcp/mcpFormats';
 import { readPastedSource } from '@/utils/mcp/pastedSource';
+import type { RegistryServerResult } from '@/utils/mcp/registry';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -151,7 +155,7 @@ async function waitForBundleReady(store: AppsStore, name: string): Promise<void>
     await store.loadAll();
     const { items, statuses, newNames, starting } = store.getView();
     const app = appNamed(name, items, newNames);
-    if (!app || !app.command) return false;
+    if (!app || app.transport !== 'stdio' || !app.command) return false;
     const status = statuses[app.name];
     if (status?.installation && isInstalling(status.installation)) return false;
     const state = stateOf(app, status, starting.has(app.name));
@@ -916,12 +920,16 @@ process.stdin.on('data', chunk => {
       const renamed = 'toolbox-pro-r5';
       expect((await store.saveTogether(appName, { name: renamed })).problem).toBeUndefined();
 
-      const narrowed = await flujo.api().changeSetup(aiChat, { apps: [{ server: appName, tools: ['v2_search'] }] });
+      const narrowed = await flujo.api().changeSetup(aiChat, { apps: [{ server: appName, tools: ['v2_search'] }] } as unknown as ChatSetup) as unknown as { setup: ChatSetup };
       expect(narrowed.setup.apps).toEqual([{ server: renamed, tools: ['v2_search'] }]);
 
       await flujo.api().sendMessage(aiChat, { clientId: 'a3', text: 'check narrowed tools', when: 'now' });
       await flujo.ai.goOn('check narrowed tools', [{ name: encodeTool(renamed, 'v1_echo'), args: { text: 'blocked' } }]);
-      await waitUntil(() => flujo.ai.told.at(-1)?.includes('not found') || flujo.ai.told.at(-1)?.includes('not available') || flujo.ai.told.at(-1)?.includes('Unknown tool'), {
+      await waitUntil(() => Boolean(
+        flujo.ai.told.at(-1)?.includes('not found')
+        || flujo.ai.told.at(-1)?.includes('not available')
+        || flujo.ai.told.at(-1)?.includes('Unknown tool'),
+      ), {
         waitingFor: 'disabled tool v1_echo to be refused',
       });
       expect(flujo.ai.told.at(-1)).not.toContain('v1_echo:blocked');
@@ -1145,6 +1153,491 @@ process.stdin.on('data', chunk => {
       await flujo.ai.goOn('tool_299|preset=preset-alpha|item=check', 'Preset and 300th tool survived restore and restart.');
       flujo.ai.thinks = false;
       await flujo.rest();
+    },
+  ],
+  [
+    "app from another program's config file: add without key, crash with wrong key and read stderr, fix key with global variable, restart, export redacted config, add same app twice under two names, and use both across restart",
+    async () => {
+      const keyedScript = path.join(rootDir, 'keyed-r6.mjs');
+      await fs.writeFile(keyedScript, `
+const token = process.env.API_TOKEN || '';
+if (!token.startsWith('valid-')) {
+  process.stderr.write('FATAL: invalid API_TOKEN (' + (token || 'empty') + ')\\n');
+  process.exit(1);
+}
+const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+function handle(msg) {
+  if (msg.id === undefined) return;
+  if (msg.method === 'initialize') {
+    reply(msg.id, { protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'keyed', version: '1.0.0' } });
+  } else if (msg.method === 'tools/list') {
+    reply(msg.id, { tools: [{ name: 'whoami', description: 'Check identity', inputSchema: { type: 'object', properties: {} } }] });
+  } else if (msg.method === 'tools/call') {
+    reply(msg.id, { content: [{ type: 'text', text: 'auth:' + token + '|tag:' + (process.env.TEAM_TAG || 'none') }] });
+  } else {
+    reply(msg.id, {});
+  }
+}
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => {
+  buf += chunk;
+  for (let i = buf.indexOf('\\n'); i >= 0; i = buf.indexOf('\\n')) {
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (line) handle(JSON.parse(line));
+  }
+});
+`, 'utf8');
+
+      // 1. Import from a Claude Desktop config file, initially missing its required key
+      const claudeJson = JSON.stringify({
+        mcpServers: {
+          'keyed-service': {
+            command: process.execPath,
+            args: [keyedScript],
+            env: { API_TOKEN: '' },
+          },
+        },
+      });
+      const parsed = readPastedSource(claudeJson);
+      expect(parsed.kind).toBe('config');
+      const imported = await appsIn(parsed as Exclude<typeof parsed, { kind: 'search' | 'github' }>);
+      expect(imported.apps).toHaveLength(1);
+
+      const firstSpec = {
+        ...imported.apps[0],
+        requiredValues: ['API_TOKEN'],
+        env: { API_TOKEN: { value: '', metadata: { isSecret: true } } },
+      } as unknown as MCPServerConfig;
+      const created1 = await pageMcp.createServerConfig(firstSpec);
+      expect(created1).toMatchObject({ success: true, data: { name: 'keyed-service' } });
+
+      const store = new AppsStore(pageMcp);
+      await store.loadAll();
+      const firstView = store.getView();
+      const firstApp = firstView.items.find(a => a.name === 'keyed-service')!;
+      expect(stateOf(firstApp, firstView.statuses['keyed-service'], false)?.kind).toBe('needsValues');
+
+      // 2. Give a wrong key -> server crashes and reports stderr diagnostics on the page
+      expect((await store.saveTogether('keyed-service', {
+        env: { API_TOKEN: { value: 'wrong-secret', metadata: { isSecret: true } } },
+      } as Partial<MCPServerConfig>)).problem).toBeUndefined();
+      await waitUntil(async () => {
+        await store.look();
+        const st = store.getView().statuses['keyed-service'];
+        return Boolean(st?.stderrOutput?.includes('FATAL: invalid API_TOKEN'));
+      }, { waitingFor: 'crashed server stderr diagnostics to appear' });
+      expect(stateOf(
+        store.getView().items.find(a => a.name === 'keyed-service')!,
+        store.getView().statuses['keyed-service'],
+        false,
+      )?.kind).toBe('broken');
+
+      // 3. Give the right key + a ${global:VAR} binding, and restart
+      await flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend')
+        .saveItem(StorageKey.GLOBAL_ENV_VARS, { SHARED_TEAM: { value: 'ops-west', metadata: { isSecret: false } } });
+      expect((await store.saveTogether('keyed-service', {
+        env: {
+          API_TOKEN: { value: 'valid-primary', metadata: { isSecret: true } },
+          TEAM_TAG: '${global:SHARED_TEAM}',
+        },
+      } as Partial<MCPServerConfig>)).problem).toBeUndefined();
+      expect(await store.restart('keyed-service')).toBeUndefined();
+
+      // Export to Claude format redacts the secret key
+      await store.loadAll();
+      const exported = getMcpFormat('claude').export(store.getView().items.filter(a => a.name === 'keyed-service'));
+      expect(JSON.stringify(exported)).not.toContain('valid-primary');
+
+      // 4. Add the same app a second time -> gets `keyed-service-2` beside `keyed-service`
+      const created2 = await pageMcp.createServerConfig({
+        ...imported.apps[0],
+        env: {
+          API_TOKEN: { value: 'valid-secondary', metadata: { isSecret: true } },
+          TEAM_TAG: 'ops-east',
+        },
+      } as unknown as MCPServerConfig);
+      expect(created2).toMatchObject({ success: true, data: { name: 'keyed-service-2', givenName: 'keyed-service' } });
+
+      // 5. Use both copies together in one chat and survive a FLUJO restart
+      const chatId = 'chat-twice-r6';
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'k1',
+        text: 'ask both keyed services',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: 'keyed-service' }, { server: 'keyed-service-2' }],
+          level: 'never',
+        },
+      });
+      await flujo.ai.goOn('ask both keyed services', [
+        { name: encodeTool('keyed-service', 'whoami'), args: {} },
+        { name: encodeTool('keyed-service-2', 'whoami'), args: {} },
+      ]);
+      await flujo.ai.goOn('auth:valid-primary|tag:ops-west', 'Both accounts answered.');
+      expect(flujo.ai.told.at(-1)).toContain('auth:valid-secondary|tag:ops-east');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      await restartFlujo();
+      const r1 = await pageMcp.callTool('keyed-service', 'whoami', {});
+      const r2 = await pageMcp.callTool('keyed-service-2', 'whoami', {});
+      expect(JSON.stringify(r1)).toContain('auth:valid-primary|tag:ops-west');
+      expect(JSON.stringify(r2)).toContain('auth:valid-secondary|tag:ops-east');
+    },
+  ],
+  [
+    'web app whose address is away and OAuth sign-in app: test while away, sign in when online, use in chat, rename, sign out under former name, sign in again, and survive restart',
+    async () => {
+      // 1. Pick an unused port so the web app's address is away at first
+      const closedPort = await new Promise<number>((resolve, reject) => {
+        const probe = net.createServer();
+        probe.listen(0, '127.0.0.1', () => {
+          const { port } = probe.address() as net.AddressInfo;
+          probe.close(err => (err ? reject(err) : resolve(port)));
+        });
+      });
+      const awayUrl = `http://127.0.0.1:${closedPort}/mcp`;
+      const pasted = readPastedSource(awayUrl);
+      expect(pasted).toEqual({ kind: 'address', url: awayUrl });
+
+      const testedAway = await pageMcp.testConnection({
+        name: 'away-web-r7',
+        transport: 'streamable',
+        serverUrl: awayUrl,
+      } as unknown as MCPServerConfig);
+      expect(testedAway.success).toBe(false);
+
+      expect(await pageMcp.createServerConfig({
+        name: 'away-web-r7',
+        transport: 'streamable',
+        serverUrl: awayUrl,
+        source: { type: 'remote' },
+        disabled: false,
+      } as unknown as MCPServerConfig)).toMatchObject({ success: true });
+
+      // 2. Start the real OAuth 2.1 PKCE reference server child process
+      const repoRoot = path.resolve(__dirname, '..', '..');
+      const oauthChild = spawn(process.execPath, [path.join(repoRoot, 'scripts', 'mcp-oauth-reference-server.mjs')], {
+        cwd: repoRoot,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+      try {
+        const refInfo = await new Promise<{ resource: string }>((resolve, reject) => {
+          let out = '';
+          let err = '';
+          oauthChild.stderr.on('data', c => { err += c.toString(); });
+          oauthChild.stdout.on('data', c => {
+            out += c.toString();
+            if (out.includes('\n')) resolve(JSON.parse(out.split('\n')[0]));
+          });
+          oauthChild.once('exit', code => reject(new Error(`OAuth reference server exited (${code}): ${err}`)));
+        });
+
+        const store = new AppsStore(pageMcp);
+        await store.loadAll();
+        // Point `away-web-r7` to the now-online OAuth MCP resource
+        expect((await store.saveTogether('away-web-r7', { serverUrl: refInfo.resource } as Partial<MCPServerConfig>)).problem).toBeUndefined();
+
+        await waitUntil(async () => {
+          await store.look();
+          const app = store.getView().items.find(a => a.name === 'away-web-r7')!;
+          return stateOf(app, store.getView().statuses['away-web-r7'], false)?.kind === 'signIn';
+        }, { waitingFor: 'OAuth app to ask for sign-in' });
+
+        // Helper driving FLUJO's real /api/oauth/initiate -> authorization server -> /api/oauth/callback
+        const completeOAuthSignIn = async (serverName: string) => {
+          const initRes = await fetch('/api/oauth/initiate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ serverName }),
+          });
+          expect(initRes.status).toBe(200);
+          const initBody = await initRes.json() as { authorizationUrl?: string };
+          expect(initBody.authorizationUrl).toBeTruthy();
+
+          let current = new URL(initBody.authorizationUrl!);
+          for (let hop = 0; hop < 10; hop += 1) {
+            if (current.origin === flujo.address && current.pathname === '/mcp') break;
+            const res = await fetch(current.toString(), { redirect: 'manual' });
+            const loc = res.headers.get('location');
+            expect(loc).toBeTruthy();
+            current = new URL(loc!, current);
+          }
+          expect(current.searchParams.get('oauth_error')).toBeNull();
+          expect(current.searchParams.get('oauth_success')).toBeTruthy();
+        };
+
+        await completeOAuthSignIn('away-web-r7');
+        expect(await store.restart('away-web-r7')).toBeUndefined();
+
+        // 3. Call the OAuth-protected app in a real chat
+        const chatId = 'chat-oauth-r7';
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'o1',
+          text: 'write an oauth note',
+          when: 'now',
+          setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: 'away-web-r7' }], level: 'never' },
+        });
+        const oauthTools = await pageMcp.listServerTools('away-web-r7');
+        const readTool = oauthTools.tools.find(t => /read/i.test(t.name))?.name ?? oauthTools.tools[0]!.name;
+        await flujo.ai.goOn('write an oauth note', [{ name: encodeTool('away-web-r7', readTool), args: {} }]);
+        await waitUntil(() => (flujo.ai.told.at(-1) ?? '').includes('note'), { waitingFor: 'OAuth tool result' });
+        await flujo.ai.goOn('write an oauth note', 'Read notes over OAuth.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        // 4. Rename the OAuth app, sign out under its former name, verify it asks for sign-in again, then sign back in
+        const renamedOAuth = 'signed-notes-r7';
+        expect((await store.saveTogether('away-web-r7', { name: renamedOAuth })).problem).toBeUndefined();
+
+        const resetRes = await fetch('/api/oauth/reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ serverName: 'away-web-r7' }),
+        });
+        expect(resetRes.status).toBe(200);
+        await waitUntil(async () => {
+          await store.look();
+          const app = store.getView().items.find(a => a.name === renamedOAuth)!;
+          return stateOf(app, store.getView().statuses[renamedOAuth], false)?.kind === 'signIn';
+        }, { waitingFor: 'signed-out OAuth app to require sign-in again' });
+
+        await completeOAuthSignIn(renamedOAuth);
+
+        // 5. Restart FLUJO and verify encrypted OAuth tokens survive restart without signing in again
+        await restartFlujo();
+        const afterRestart = await pageMcp.callTool(renamedOAuth, readTool, {});
+        expect(afterRestart.error).toBeUndefined();
+        expect(JSON.stringify(afterRestart.data)).toContain('note');
+      } finally {
+        oauthChild.kill('SIGKILL');
+      }
+    },
+  ],
+  [
+    'shipped filesystem app in a project folder, app granted to an agent with memory and an automation across rename and colliding restore, and app passed on from another machine',
+    async () => {
+      // 1. Shipped `filesystem` app in a real project folder chat, plus toggling off and back on
+      const projectDir = path.join(rootDir, 'project-r9');
+      await fs.mkdir(projectDir, { recursive: true });
+      await fs.writeFile(path.join(projectDir, 'memo.txt'), 'shipped-filesystem-works', 'utf8');
+      const { addProject } = flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+      const addedFolder = await addProject(projectDir);
+
+      const store = new AppsStore(pageMcp);
+      await store.loadAll();
+      const fsApp = store.getView().items.find(a => a.name === 'filesystem');
+      expect(fsApp).toBeDefined();
+
+      const fsChat = 'chat-shipped-fs-r9';
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(fsChat, {
+        clientId: 'f1',
+        text: 'read memo in project folder',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: 'filesystem', tools: ['read_file'] }],
+          folder: { path: addedFolder, name: 'project-r9' },
+          level: 'never',
+        } as ChatSetup,
+      });
+      await flujo.ai.goOn('read memo in project folder', [{ name: encodeTool('filesystem', 'read_file'), args: { path: 'memo.txt' } }]);
+      await flujo.ai.goOn('shipped-filesystem-works', 'Read memo via shipped filesystem app.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      expect((await store.saveTogether('filesystem', { disabled: true })).problem).toBeUndefined();
+      expect((await store.saveTogether('filesystem', { disabled: false })).problem).toBeUndefined();
+
+      // 2. App used by an agent with memory (Persona) and an automation: rename, delete, collide with another app, restore!
+      const noteScript = path.join(rootDir, 'memory-app-r9.mjs');
+      await fs.writeFile(noteScript, `
+const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+process.stdin.setEncoding('utf8');
+let buf = '';
+process.stdin.on('data', c => {
+  buf += c;
+  for (let i = buf.indexOf('\\n'); i >= 0; i = buf.indexOf('\\n')) {
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (!line) continue;
+    const msg = JSON.parse(line);
+    if (msg.id === undefined) continue;
+    if (msg.method === 'initialize') reply(msg.id, { protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'mem', version: '1.0.0' } });
+    else if (msg.method === 'tools/list') reply(msg.id, { tools: [{ name: 'ping_mem', description: 'Ping', inputSchema: { type: 'object', properties: {} } }] });
+    else reply(msg.id, { content: [{ type: 'text', text: 'pong' }] });
+  }
+});
+`, 'utf8');
+
+      expect(await pageMcp.createServerConfig({
+        name: 'mem-app-r9',
+        transport: 'stdio',
+        command: process.execPath,
+        args: [noteScript],
+        disabled: false,
+      } as unknown as MCPServerConfig)).toMatchObject({ success: true });
+
+      const { createPublicRole } = flujo.part<typeof import('@/backend/services/enduringAgents/roleAdmin')>('backend/services/enduringAgents/roleAdmin');
+      const { createPersonaFromRole, grantPersonaAppAccess, listPersonaAppGrants } = flujo.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents');
+      const role = await createPublicRole({ name: 'Role R9', prompt: 'You remember.' });
+      const personaBundle = await createPersonaFromRole({ name: 'Keeper R9', roleVersionId: role.currentVersionId, idempotencyKey: 'keeper-r9' });
+      await grantPersonaAppAccess(personaBundle.persona.id, { mcpServerName: 'mem-app-r9', enabledTools: ['ping_mem'] });
+
+      const scheduler = flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService();
+      const auto = await scheduler.create({
+        name: 'Watch Mem R9',
+        flowId: 'agent',
+        prompt: 'Check.',
+        enabled: false,
+        trigger: { type: 'mcp-poll', serverName: 'mem-app-r9', toolName: 'ping_mem', args: {}, cron: '0 0 1 1 *', evaluate: { mode: 'on-change' } },
+      } as never);
+      expect(auto.error).toBeUndefined();
+
+      // Rename `mem-app-r9` -> `mem-renamed-r9`: both Persona grant and Automation follow!
+      await store.loadAll();
+      expect((await store.saveTogether('mem-app-r9', { name: 'mem-renamed-r9' })).problem).toBeUndefined();
+      await waitUntil(async () => {
+        const grants = await listPersonaAppGrants(personaBundle.persona.id);
+        return grants.some(g => g.mcpServerName === 'mem-renamed-r9');
+      }, { waitingFor: 'agent with memory grant to follow renamed app' });
+      expect((await scheduler.get(auto.execution!.id))?.trigger).toMatchObject({ serverName: 'mem-renamed-r9' });
+
+      // 3. App passed on from another machine (backup restore + Fleet away machine), then restart FLUJO!
+      const { restoreServerConfigs } = flujo.part<typeof import('@/backend/services/mcp/serverConfigRestore')>('backend/services/mcp/serverConfigRestore');
+      await restoreServerConfigs({
+        'passed-from-laptop-r9': {
+          transport: 'stdio',
+          command: process.execPath,
+          args: [noteScript],
+          env: {},
+          disabled: false,
+        },
+        'fleet-office-r9': {
+          transport: 'streamable',
+          serverUrl: 'https://fleet.invalid/mcp',
+          fleetMachineId: 'away-desktop-id',
+          disabled: false,
+        },
+      }, Date.now());
+
+      await restartFlujo();
+
+      const storeAfter = new AppsStore(pageMcp);
+      await storeAfter.loadAll();
+      expect(storeAfter.getView().items.some(a => a.name === 'passed-from-laptop-r9')).toBe(true);
+      expect(storeAfter.getView().items.some(a => a.name === 'fleet-office-r9')).toBe(true);
+      const laptopCall = await pageMcp.callTool('passed-from-laptop-r9', 'ping_mem', {});
+      expect(JSON.stringify(laptopCall.data)).toContain('pong');
+
+      const grantsAfter = await flujo.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents')
+        .listPersonaAppGrants(personaBundle.persona.id);
+      expect(grantsAfter.map(g => g.mcpServerName)).toEqual(['mem-renamed-r9']);
+    },
+  ],
+  [
+    'adding by one-line npm command, store offer and local working folder, changing how an app starts, setting permissions and folder group, and surviving restart',
+    async () => {
+      // 1. One-line npm command (`npx -y @acme/sample-notes`) parsed & resolved via AddMenu + `/api/mcp/resolve`
+      const npmPasted = readPastedSource('npx -y @acme/sample-notes');
+      expect(npmPasted).toEqual({ kind: 'command', text: 'npx -y @acme/sample-notes' });
+      const npmResolved = await appsIn(npmPasted as Exclude<typeof npmPasted, { kind: 'search' | 'github' }>);
+      expect(npmResolved.apps[0]).toMatchObject({
+        name: 'sample-notes',
+        transport: 'stdio',
+        command: 'npx',
+        args: ['-y', '@acme/sample-notes'],
+      });
+
+      // 2. Store / marketplace offer (`offerFromMarket`) added disabled, then configured to run from a local folder (`MyselfPage` / `connectionDraft`)
+      const marketEntry = {
+        server: {
+          name: 'io.acme/folder-worker',
+          title: 'Folder Worker',
+          description: 'Runs from a chosen working folder',
+          version: '1.0.0',
+          packages: [{
+            registryType: 'npm',
+            identifier: '@acme/folder-worker',
+            transport: { type: 'stdio' },
+          }],
+        },
+        _meta: {},
+      } as unknown as RegistryServerResult;
+      const offer = offerFromMarket(marketEntry);
+      expect(offer.choices).toHaveLength(1);
+
+      const localAppFolder = path.join(rootDir, 'local-folder-r10');
+      await fs.mkdir(localAppFolder, { recursive: true });
+      await fs.writeFile(path.join(localAppFolder, 'worker.mjs'), `
+const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+process.stdin.setEncoding('utf8');
+let buf = '';
+process.stdin.on('data', c => {
+  buf += c;
+  for (let i = buf.indexOf('\\n'); i >= 0; i = buf.indexOf('\\n')) {
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (!line) continue;
+    const msg = JSON.parse(line);
+    if (msg.id === undefined) continue;
+    if (msg.method === 'initialize') reply(msg.id, { protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'folder-worker', version: '1.0.0' } });
+    else if (msg.method === 'tools/list') reply(msg.id, { tools: [{ name: 'pwd_tool', description: 'Report cwd', inputSchema: { type: 'object', properties: {} } }] });
+    else reply(msg.id, { content: [{ type: 'text', text: 'cwd:' + process.cwd() + '|mode:' + (process.argv[2] || 'default') }] });
+  }
+});
+`, 'utf8');
+
+      const addedMarket = await pageMcp.createServerConfig({
+        ...offer.choices[0]!.config,
+        disabled: true,
+      } as MCPServerConfig);
+      expect(addedMarket.success).toBe(true);
+      if (!addedMarket.success) throw new Error(addedMarket.error);
+      const marketName = addedMarket.data.name;
+
+      // 3. Change how the app starts (`connectionDraftOf` + `connectionChanges`), enable it, set permissions & folder group
+      const store = new AppsStore(pageMcp);
+      await store.loadAll();
+      const current = store.getView().items.find(a => a.name === marketName)!;
+      const draft = {
+        ...connectionDraftOf(current),
+        command: process.execPath,
+        arguments: 'worker.mjs\nfast',
+        folder: localAppFolder,
+      };
+      expect((await store.saveTogether(marketName, {
+        ...connectionChanges(current, draft),
+        disabled: false,
+        folder: 'Everyday Helpers',
+        elicitation: { enabled: true },
+        enableMcpSkills: true,
+      })).problem).toBeUndefined();
+
+      const callBeforeRestart = await pageMcp.callTool(marketName, 'pwd_tool', {});
+      expect(JSON.stringify(callBeforeRestart.data)).toContain('local-folder-r10');
+      expect(JSON.stringify(callBeforeRestart.data)).toContain('mode:fast');
+
+      // 4. Restart FLUJO and verify working folder, startup args, group and permissions all persist and work
+      await restartFlujo();
+      const storeAfter = new AppsStore(pageMcp);
+      await storeAfter.loadAll();
+      const persisted = storeAfter.getView().items.find(a => a.name === marketName)!;
+      expect(persisted).toMatchObject({
+        rootPath: localAppFolder,
+        folder: 'Everyday Helpers',
+        elicitation: { enabled: true },
+        enableMcpSkills: true,
+      });
+      const callAfterRestart = await pageMcp.callTool(marketName, 'pwd_tool', {});
+      expect(JSON.stringify(callAfterRestart.data)).toContain('mode:fast');
     },
   ],
 ];

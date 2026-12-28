@@ -38,7 +38,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   'shows the name an app had when something happened': ['services/statistics/index.ts'],
   'saves something else and only speaks of apps': [
     'services/agentPermissions.ts', 'services/model/adapters/antigravityAcpPool.ts', 'services/model/adapters/antigravityAcpProfile.ts', 'services/model/adapters/codexAdapter.ts',
-    'services/newVersions/fetchBeside.ts', 'services/spotlight/index.ts',
+    'services/newVersions/fetchBeside.ts', 'services/spotlight/index.ts', 'services/trash/index.ts',
   ],
 };
 const SAVES = /\b(save[A-Z]\w*Item\w*|save(Item|Config|File|Record)|writeFile\w*|inItemTurn|appendFile\w*|writeFleetFile|putInTrash)\b/;
