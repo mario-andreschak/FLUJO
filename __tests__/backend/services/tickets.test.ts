@@ -9,6 +9,7 @@
  * touches the real data directory.
  */
 import { normalizeTicketLabels } from '@/shared/types/ticket';
+import type { Person } from '@/shared/types/accounts';
 import type { Ticket } from '@/shared/types/ticket';
 
 const store = new Map<string, unknown>();
@@ -33,6 +34,9 @@ jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
     }
   },
 }));
+
+let mockPerson: Person | undefined;
+jest.mock('@/backend/services/accounts/person', () => ({ personOf: async () => mockPerson }));
 
 jest.mock('@/backend/services/scheduler', () => ({ getSchedulerService: jest.fn() }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({
@@ -120,14 +124,12 @@ describe('ticketService.createTicket', () => {
   });
 
   it('keeps who wrote it when several people use FLUJO', async () => {
-    const accounts = jest.spyOn(jest.requireActual<typeof import('@/backend/services/accounts/person')>('@/backend/services/accounts/person'), 'personOf');
-    accounts.mockResolvedValue({ id: 'user-ben', name: 'Ben' });
+    mockPerson = { id: 'user-ben', name: 'Ben' };
     expect((await ticketService.createTicket({ message: 'Rename the March offers', source: 'person' })).ticket)
       .toMatchObject({ author: 'Ben', authorId: 'user-ben' });
-    accounts.mockResolvedValue(undefined);
+    mockPerson = undefined;
     expect((await ticketService.createTicket({ message: 'Rename the April offers', source: 'person' })).ticket)
       .not.toHaveProperty('author');
-    accounts.mockRestore();
   });
 
   it('rejects an empty or oversized message without writing anything', async () => {
