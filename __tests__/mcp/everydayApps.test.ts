@@ -955,6 +955,198 @@ process.stdin.on('data', chunk => {
       await flujo.rest();
     },
   ],
+  [
+    '300-tool paginated app with presets, roots and slow or hanging calls: cancel never-ending call on page, finish in-flight chat call while app is deleted, restore from Recently deleted, and survive restart',
+    async () => {
+      const startedFile = path.join(rootDir, 'started-slow-r8.txt');
+      const releaseFile = path.join(rootDir, 'release-slow-r8.txt');
+      const script300 = path.join(rootDir, 'paginated-300-r8.mjs');
+      await fs.writeFile(script300, `
+import fs from 'node:fs';
+const startedFile = ${JSON.stringify(startedFile)};
+const releaseFile = ${JSON.stringify(releaseFile)};
+let nextId = 9000;
+const pending = new Map();
+const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+const askClient = (method, params = {}) => new Promise(resolve => {
+  const id = ++nextId;
+  pending.set(id, resolve);
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\\n');
+});
+const allTools = [
+  ...Array.from({ length: 300 }, (_, i) => ({
+    name: 'tool_' + String(i).padStart(3, '0'),
+    description: 'Tool #' + i,
+    inputSchema: { type: 'object', properties: { envPreset: { type: 'string' }, item: { type: 'string' } } },
+  })),
+  { name: 'hanging_tool', description: 'Never answers', inputSchema: { type: 'object', properties: {} } },
+  { name: 'slow_echo', description: 'Waits for release file', inputSchema: { type: 'object', properties: { msg: { type: 'string' } } } },
+  { name: 'roots_check', description: 'Reads client roots', inputSchema: { type: 'object', properties: {} } },
+];
+async function handle(msg) {
+  if (msg.id !== undefined && !msg.method && pending.has(msg.id)) {
+    const fn = pending.get(msg.id);
+    pending.delete(msg.id);
+    fn(msg.result);
+    return;
+  }
+  if (msg.id === undefined) return;
+  if (msg.method === 'initialize') {
+    reply(msg.id, { protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'big300', version: '1.0.0' } });
+  } else if (msg.method === 'tools/list') {
+    const offset = Number(msg.params?.cursor || '0');
+    const page = allTools.slice(offset, offset + 100);
+    const nextOffset = offset + 100;
+    reply(msg.id, { tools: page, ...(nextOffset < allTools.length ? { nextCursor: String(nextOffset) } : {}) });
+  } else if (msg.method === 'tools/call') {
+    const { name, arguments: a = {} } = msg.params || {};
+    if (name === 'hanging_tool') {
+      const token = msg.params?._meta?.progressToken;
+      if (token !== undefined) {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: token, progress: 1, total: 10, message: 'hanging-started' } }) + '\\n');
+      }
+      return; // intentionally never answers
+    }
+    if (name === 'slow_echo') {
+      fs.writeFileSync(startedFile, 'started');
+      const check = () => {
+        if (fs.existsSync(releaseFile)) {
+          reply(msg.id, { content: [{ type: 'text', text: 'slow-done:' + (a.msg || '') }] });
+        } else {
+          setTimeout(check, 25);
+        }
+      };
+      check();
+      return;
+    }
+    if (name === 'roots_check') {
+      const rootsRes = await askClient('roots/list');
+      reply(msg.id, { content: [{ type: 'text', text: JSON.stringify(rootsRes?.roots || []) }] });
+      return;
+    }
+    reply(msg.id, { content: [{ type: 'text', text: name + '|preset=' + (a.envPreset || 'none') + '|item=' + (a.item || '') }] });
+  } else {
+    reply(msg.id, {});
+  }
+}
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => {
+  buf += chunk;
+  for (let i = buf.indexOf('\\n'); i >= 0; i = buf.indexOf('\\n')) {
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (line) void handle(JSON.parse(line));
+  }
+});
+`, 'utf8');
+
+      const rootFolderA = path.join(rootDir, 'roots-a');
+      const rootFolderB = path.join(rootDir, 'roots-b');
+      await fs.mkdir(rootFolderA, { recursive: true });
+      await fs.mkdir(rootFolderB, { recursive: true });
+      await flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore')
+        .addProject(rootFolderA);
+
+      const appName = 'big-catalog-r8';
+      expect(await pageMcp.createServerConfig({
+        name: appName,
+        transport: 'stdio',
+        command: process.execPath,
+        args: [script300],
+        roots: [rootFolderA],
+        toolParameterPresets: { tool_299: { envPreset: 'preset-alpha' } },
+        alwaysOn: true,
+        disabled: false,
+      } as unknown as MCPServerConfig)).toMatchObject({ success: true });
+
+      // 1. All 303 paginated tools are listed across pages
+      const listed = await pageMcp.listServerTools(appName);
+      expect(listed.error).toBeUndefined();
+      expect(listed.tools).toHaveLength(303);
+
+      // 2. Folder roots work and update live without losing connection
+      const roots1 = await pageMcp.callTool(appName, 'roots_check', {});
+      expect(JSON.stringify(roots1.data)).toContain('roots-a');
+      const store = new AppsStore(pageMcp);
+      await store.loadAll();
+      expect((await store.saveTogether(appName, { roots: [rootFolderA, rootFolderB] } as Partial<MCPServerConfig>)).problem).toBeUndefined();
+      const roots2 = await pageMcp.callTool(appName, 'roots_check', {});
+      expect(JSON.stringify(roots2.data)).toContain('roots-b');
+
+      // 3. Cancel a never-ending tool call on the page both mid-stream and immediately; server remains usable right after
+      const midStreamAbort = new AbortController();
+      let sawHangingProgress = false;
+      const midStreamPromise = pageMcp.callTool(appName, 'hanging_tool', {}, undefined, midStreamAbort.signal, p => {
+        if (p.message === 'hanging-started') sawHangingProgress = true;
+      });
+      await waitUntil(() => sawHangingProgress, { waitingFor: 'hanging_tool SSE progress frame before cancelling' });
+      midStreamAbort.abort();
+      expect((await midStreamPromise).errorType).toBe('cancelled');
+
+      const immediateAbort = new AbortController();
+      const immediatePromise = pageMcp.callTool(appName, 'hanging_tool', {}, undefined, immediateAbort.signal);
+      immediateAbort.abort();
+      expect((await immediatePromise).errorType).toBe('cancelled');
+
+      const afterCancel = await pageMcp.callTool(appName, 'tool_000', { item: 'still-alive' });
+      expect(JSON.stringify(afterCancel.data)).toContain('tool_000|preset=none|item=still-alive');
+
+      // 4. Start a chat calling `slow_echo` (and `tool_299` with preset!), delete the app mid-call, let the call finish, then restore from Recently deleted!
+      const chatId = 'chat-inflight-delete-r8';
+      try {
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'd1',
+          text: 'call slow tool while app is deleted',
+          when: 'now',
+          setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: appName, tools: ['slow_echo', 'tool_299'] }], level: 'never' },
+        });
+        await flujo.ai.goOn('call slow tool while app is deleted', [{ name: encodeTool(appName, 'slow_echo'), args: { msg: 'survives' } }]);
+
+        // Wait until the server is actively executing `slow_echo`, then delete the app!
+        await waitUntil(() => fs.stat(startedFile).then(() => true, () => false), {
+          waitingFor: 'slow_echo call to be in flight on the server',
+        });
+        const delId = `del-${randomUUID()}`;
+        for await (const step of deletionsService.delete(delId, [{ kind: 'app', id: appName, name: appName }])) {
+          if (step?.isDone) break;
+        }
+
+        // Release `slow_echo` AFTER the app was deleted — the retiring connection must finish the call!
+        await fs.writeFile(releaseFile, 'go', 'utf8');
+        await flujo.ai.goOn('slow-done:survives', 'In-flight call completed despite deletion.');
+      } finally {
+        await fs.writeFile(releaseFile, 'go', 'utf8');
+        flujo.ai.thinks = false;
+      }
+      await flujo.rest();
+
+      // Restore from Recently deleted (`/api/trash?kind=mcp-server` -> `/api/trash/{id}/restore`)
+      const trashRes = await fetch('/api/trash?kind=mcp-server');
+      expect(trashRes.status).toBe(200);
+      const trashEntries = await trashRes.json() as Array<{ id: string; itemId: string }>;
+      const inTrash = trashEntries.find(e => e.itemId === appName);
+      expect(inTrash).toBeDefined();
+      const restoreRes = await fetch(`/api/trash/${encodeURIComponent(inTrash!.id)}/restore`, { method: 'POST' });
+      expect(restoreRes.status).toBe(200);
+
+      // 5. Restart FLUJO and verify presets, roots, and tool #299 work in a chat!
+      await restartFlujo();
+      const chatAfter = 'chat-after-restore-r8';
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatAfter, {
+        clientId: 'd2',
+        text: 'call tool 299 with preset',
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: appName, tools: ['tool_299'] }], level: 'never' },
+      });
+      await flujo.ai.goOn('call tool 299 with preset', [{ name: encodeTool(appName, 'tool_299'), args: { item: 'check' } }]);
+      await flujo.ai.goOn('tool_299|preset=preset-alpha|item=check', 'Preset and 300th tool survived restore and restart.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+    },
+  ],
 ];
 
 describe('everyday apps and packages', () => {
