@@ -99,9 +99,10 @@ async function* partsOf(lines: AsyncIterable<ChatLine>, belongs: (line: ChatLine
     const at = timeIn(value.timestamp);
 
     if (value.type === 'assistant') {
-      const { id: message, model, content } = value.message as Fields ?? {};
+      const { id: rawMessage, model, content } = value.message as Fields ?? {};
+      const message = textIn(rawMessage);
       if (model === '<synthetic>') continue;
-      if (!open || open.message !== message) {
+      if (!open || open.part.by !== 'ai' || !message || open.message !== message) {
         yield* finished();
         open = { message, part: { by: 'ai', id, at, ai: textIn(model), text: '', steps: [] } };
       }

@@ -39,10 +39,14 @@ async function GET_handler(request: Request) {
       : entries.filter((entry) => !isPersonaControlledPlannedExecution(entry.execution));
     if (listEntries.length === entries.length) startBackendInBackground();
 
-    const [paused, flows, packages] = await Promise.all([
+    const hasModelWorker = listEntries.some(({ execution }) => !execution.flowId && Boolean(execution.modelId));
+    const [paused, flows, packages, models] = await Promise.all([
       scheduler.isPaused(),
       flowService.loadFlows(),
       loadAutomationMapPackages(),
+      hasModelWorker
+        ? import('@/backend/services/model').then(({ modelService }) => modelService.loadModels())
+        : Promise.resolve(undefined),
     ]);
 
     const executions: AutomationMapExecutionEntry[] = listEntries.map((entry) => {
@@ -54,7 +58,7 @@ async function GET_handler(request: Request) {
       };
     });
 
-    const map = resolveAutomationMap({ executions, flows, packages, paused });
+    const map = resolveAutomationMap({ executions, flows, packages, paused, ...(models ? { models } : {}) });
     await shortTurn();
     return json({ ...map, timezone: OWN_ZONE }, 200);
   } catch (error) {
