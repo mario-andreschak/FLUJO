@@ -43,6 +43,13 @@ it('keeps the place while FLUJO tries again, and gives it up when FLUJO says no'
   expect(screen.queryByText('Name')).not.toBeInTheDocument();
 });
 
+it('is one thing in a list while it waits, so that no gap of the list comes or goes with the answer', () => {
+  const { container, rerender } = render(show(undefined));
+  expect(container.childElementCount).toBe(1);
+  rerender(show(undefined, new RequestError('broken', 500)));
+  expect(container.childElementCount).toBe(1);
+});
+
 it('leaves no empty room behind when the answer needs less than its place did', () => {
   const size = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ height: 300 } as DOMRect);
   const { container, rerender } = render(show(undefined));
