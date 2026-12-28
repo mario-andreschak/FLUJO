@@ -9,6 +9,7 @@ import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
 import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
 
@@ -306,4 +307,81 @@ describe('chat completions structured output, tool_choice, max_completion_tokens
     await run();
   });
 });
+
+describe('breaking off in the middle stops the background run', () => {
+  it.each([
+    {
+      name: 'aborting a streamed /v1/chat/completions flow run',
+      marker: 'abort-stream-chat-flow',
+      start: async (signal: AbortSignal, marker: string) => {
+        const stream = await openAiClient().chat.completions.create({
+          model: 'flow-Agent',
+          stream: true,
+          messages: [{ role: 'user', content: marker }],
+        }, { signal });
+        for await (const _chunk of stream) { /* aborted mid-stream */ }
+      },
+    },
+    {
+      name: 'aborting a non-streamed /v1/chat/completions flow run',
+      marker: 'abort-once-chat-flow',
+      start: async (signal: AbortSignal, marker: string) => {
+        await openAiClient().chat.completions.create({
+          model: 'flow-Agent',
+          messages: [{ role: 'user', content: marker }],
+        }, { signal });
+      },
+    },
+    {
+      name: 'aborting a streamed /v1/responses flow run',
+      marker: 'abort-stream-resp-flow',
+      start: async (signal: AbortSignal, marker: string) => {
+        const stream = await openAiClient().responses.create({
+          model: 'flow-Agent',
+          stream: true,
+          input: marker,
+        }, { signal });
+        for await (const _event of stream) { /* aborted mid-stream */ }
+      },
+    },
+    {
+      name: 'aborting a non-streamed /v1/responses flow run',
+      marker: 'abort-once-resp-flow',
+      start: async (signal: AbortSignal, marker: string) => {
+        await openAiClient().responses.create({
+          model: 'flow-Agent',
+          input: marker,
+        }, { signal });
+      },
+    },
+    {
+      name: 'aborting a streamed /v1/messages flow run',
+      marker: 'abort-stream-msg-flow',
+      start: async (signal: AbortSignal, marker: string) => {
+        const stream = await anthropicClient().messages.create({
+          model: 'flow-Agent',
+          max_tokens: 128,
+          stream: true,
+          messages: [{ role: 'user', content: marker }],
+        }, { signal });
+        for await (const _event of stream) { /* aborted mid-stream */ }
+      },
+    },
+  ])('$name', async ({ marker, start }) => {
+    flujo.ai.thinks = true;
+    const ac = new AbortController();
+    try {
+      const pending = start(ac.signal, marker).catch(() => undefined);
+      await waitUntil(() => flujo.ai.isThinkingAbout(marker), { waitingFor: `AI to start ${marker}` });
+      await flujo.ai.begin(marker, 'First words...');
+      ac.abort();
+      await pending;
+      await waitUntil(() => flujo.ai.thinkersAbout(marker) === 0, { waitingFor: `AI run ${marker} to stop` });
+      await flujo.rest();
+    } finally {
+      flujo.ai.finishAll();
+    }
+  });
+});
+
 

@@ -890,7 +890,14 @@ async function processAdmittedChatCompletion(
       // nobody waits for the run any more: it stops, and its conversation keeps what it did. A caller that can ask
       // after its run (isKept) says itself when it stops. A later request can stop it too while it waits for that
       // caller (stopWaitingRun).
-      const held = fleet?.kind === 'agent' || options.callerTools ? holdRunStop(effectiveConvId) : undefined;
+      const held = !flujo || fleet?.kind === 'agent' || options.callerTools ? holdRunStop(effectiveConvId) : undefined;
+      const stopOnDisconnect = held && !options.isKept
+        ? () => held.stop(new Error('The app that asked for this run stopped listening.'))
+        : undefined;
+      if (stopOnDisconnect) {
+        callerSignal?.addEventListener('abort', stopOnDisconnect, { once: true });
+        if (callerSignal?.aborted) stopOnDisconnect();
+      }
       const offered = options.callerTools ? offerToRun(effectiveConvId, data.tools, options.isKept) : undefined;
       submitted = true;
       const run = withFlowRunAdmission(runAdmission, () =>
@@ -922,7 +929,12 @@ async function processAdmittedChatCompletion(
             log.warn('Failed to publish background terminal event', { cleanupError });
             submissionFailure.abort(error);
           }
-        }).finally(() => { held?.release(); releaseTrace(); releaseProducer?.(); }).catch(error => {
+        }).finally(() => {
+          if (stopOnDisconnect) callerSignal?.removeEventListener('abort', stopOnDisconnect);
+          held?.release();
+          releaseTrace();
+          releaseProducer?.();
+        }).catch(error => {
           // Observe the complete detached chain, including cleanup/release.
           // The producer reservation lasts through that cleanup even if the
           // HTTP consumer disconnected or response construction failed.
@@ -932,7 +944,7 @@ async function processAdmittedChatCompletion(
 
       // Return streaming response immediately
       return createStreamingResponse(data.model, effectiveConvId, snapshotReplayFrom, streamFromSeq, admission, submissionFailure.signal, externalTurn, fleet,
-        held ? () => held.stop(new Error('The app that asked for this run stopped listening.')) : undefined, options);
+        stopOnDisconnect, options);
     } catch (error) {
       // Response construction may fail after execution starts. The submitted
       // scope owns the reservation until that execution actually settles.
@@ -951,9 +963,10 @@ async function processAdmittedChatCompletion(
       const held = effectiveConvId && (fleet?.kind === 'agent' || options.callerTools) ? holdRunStop(effectiveConvId) : undefined;
       const fromSeq = effectiveConvId ? executionEventBus.currentSeq(effectiveConvId) : 0;
       const offered = effectiveConvId && options.callerTools ? offerToRun(effectiveConvId, data.tools) : undefined;
+      const runSignal = held?.signal ?? (!flujo && !options.isKept ? callerSignal : undefined);
       const run = withFlowRunAdmission(runAdmission, () =>
         processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, externalTurn, fleet,
-          held?.signal, options)).finally(() => held?.release());
+          runSignal, options)).finally(() => held?.release());
       // A run that offers its app's tools answers when it hands that app a call, and goes on (#1975).
       if (!offered || !effectiveConvId) return await run;
       return await answerAtCallerTools({ conversationId: effectiveConvId, model: data.model, fromSeq, run: offered.follow(run), fleet,
