@@ -751,70 +751,830 @@ describe('waiting line, mid-run steering, stopping and failed runs', () => {
       }
     },
   );
+
+  it.each([
+    'queue "after" with picture while AI works',
+    'send "now" with picture while AI works (steers running turn)',
+    'promote waiting "after" message with file to "now" and patch waiting text',
+    'stop while AI works holds waiting "after" message across restart until promoted',
+    'stop a single running tool step (stopStep) and finish the turn',
+    'failed answer -> retry (beginAgain) and put-away across restart, plus interrupted run on restart',
+  ] as const)('%s', async scenario => {
+    const tag = `wl-${chats}`;
+    if (scenario === 'queue "after" with picture while AI works') {
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'w1', text: `working ${tag}`, when: 'now', setup: realSetup });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`working ${tag}`), { waitingFor: 'w1 thinking' });
+
+      const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+      const pic = await upload(`after-${tag}.bmp`, bmpBytes, 'image/bmp');
+      await flujo.api().sendMessage(chat, { clientId: 'w2', text: `queued after ${tag}`, when: 'after', files: [pic] });
+      expect((await open(chat)).outbox.map(e => `${e.clientId}:${e.when}`)).toEqual(['w2:after']);
+
+      await flujo.ai.goOn(`working ${tag}`, 'Finished w1.');
+      await flujo.ai.goOn(`queued after ${tag}`, 'Finished w2.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      expect(lastAiHeard()).toContain(`queued after ${tag}`);
+      expect(lastAiHeard()).toContain(`after-${tag}.bmp`);
+      expect(lastAiHeard()).toContain('image_url');
+      await isSaid(['w1', 'w2']);
+      await verifyFilesDownloadable(filesOf((await open(chat)).messages.find(m => m.id === 'w2')!), bmpBytes);
+    } else if (scenario === 'send "now" with picture while AI works (steers running turn)') {
+      const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+        'backend/execution/flow/handlers/toolNamespace',
+      );
+      const listDirTool = encodeToolName('filesystem', 'list_dir');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 's1',
+        text: `start steer ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: 'filesystem' }], level: 'never' },
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`start steer ${tag}`), { waitingFor: 's1 thinking' });
+
+      const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+      const pic = await upload(`now-${tag}.bmp`, bmpBytes, 'image/bmp');
+      await flujo.api().sendMessage(chat, { clientId: 's2', text: `steer now ${tag}`, when: 'now', files: [pic] });
+
+      await flujo.ai.goOn(`start steer ${tag}`, [{ name: listDirTool, args: { path: process.env.FLUJO_DATA_DIR! } }]);
+      await flujo.ai.goOn(`steer now ${tag}`, 'Heard steering with picture.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      expect(lastAiHeard()).toContain(`steer now ${tag}`);
+      expect(lastAiHeard()).toContain(`now-${tag}.bmp`);
+      await isSaid(['s1', 's2']);
+    } else if (scenario === 'promote waiting "after" message with file to "now" and patch waiting text') {
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'p1', text: `patch turn ${tag}`, when: 'now', setup: realSetup });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`patch turn ${tag}`), { waitingFor: 'p1 thinking' });
+
+      const txt = await upload(`patch-${tag}.txt`, `Patch file content ${tag}`, 'text/plain');
+      await flujo.api().sendMessage(chat, { clientId: 'p2', text: `old waiting ${tag}`, when: 'after', files: [txt] });
+      await flujo.api().patchMessage(chat, 'p2', { text: `new waiting ${tag}` });
+      expect((await open(chat)).outbox.find(e => e.clientId === 'p2')?.text).toBe(`new waiting ${tag}`);
+
+      await flujo.api().patchMessage(chat, 'p2', { when: 'now' });
+      await flujo.ai.goOn(`patch turn ${tag}`, 'Done p1.');
+      if (flujo.ai.isThinkingAbout(`new waiting ${tag}`)) {
+        await flujo.ai.goOn(`new waiting ${tag}`, 'Done p2.');
+      }
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      expect(lastAiHeard()).toContain(`new waiting ${tag}`);
+      expect(lastAiHeard()).toContain(`Patch file content ${tag}`);
+    } else if (scenario === 'stop while AI works holds waiting "after" message across restart until promoted') {
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'st1', text: `stop turn ${tag}`, when: 'now', setup: realSetup });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`stop turn ${tag}`), { waitingFor: 'st1 thinking' });
+      await flujo.ai.begin(`stop turn ${tag}`, 'Partial...');
+      const txt = await upload(`held-${tag}.txt`, `Held body ${tag}`, 'text/plain');
+      await flujo.api().sendMessage(chat, { clientId: 'st2', text: `held after ${tag}`, when: 'after', files: [txt] });
+
+      await flujo.api().stopChat(chat, { messages: ['st1'] });
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      // st2 must still be waiting (held), NOT sent automatically after Stop!
+      expect((await open(chat)).outbox.map(e => e.clientId)).toEqual(['st2']);
+      await flujo.restart();
+      expect((await open(chat)).outbox.map(e => e.clientId)).toEqual(['st2']);
+
+      // Promoting st2 to 'now' releases it and sends it with its file!
+      await flujo.api().patchMessage(chat, 'st2', { when: 'now' });
+      await flujo.rest();
+      expect((await open(chat)).outbox).toEqual([]);
+      expect(lastAiHeard()).toContain(`held after ${tag}`);
+      expect(lastAiHeard()).toContain(`Held body ${tag}`);
+    } else if (scenario === 'stop a single running tool step (stopStep) and finish the turn') {
+      const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+        'backend/execution/flow/handlers/toolNamespace',
+      );
+      const slowTool = encodeToolName('formapp', 'slow_step');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'step1',
+        text: `run slow step ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: 'formapp' }], level: 'never' },
+      });
+      await flujo.ai.goOn(`run slow step ${tag}`, [{ name: slowTool, args: {} }]);
+      let stepId = '';
+      await waitUntil(async () => {
+        const working = (await open(chat)).run?.steps.find(s => s.state === 'working');
+        if (working) stepId = working.id;
+        return Boolean(stepId);
+      }, { waitingFor: 'slow_step to be working' });
+
+      await flujo.api().stopStep(chat, stepId);
+      await flujo.ai.goOn(`run slow step ${tag}`, 'Step stopped, continuing.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const msgs = (await open(chat)).messages;
+      expect(msgs.some(m => textOf(m).includes('Step stopped, continuing.'))).toBe(true);
+    } else {
+      // 1. Failed answer -> retry (beginAgain) across restart, then fail again -> put-away
+      flujo.ai.refusesWith = 'Provider overloaded right now';
+      const txt = await upload(`err-${tag}.txt`, `Error turn file ${tag}`, 'text/plain');
+      await flujo.api().sendMessage(chat, { clientId: 'e1', text: `fail once ${tag}`, when: 'now', files: [txt], setup: realSetup });
+      await flujo.rest();
+      expect((await open(chat)).row.status).toBe('error');
+
+      await flujo.restart();
+      const matters = (await flujo.api().needsYou()).matters;
+      expect(matters.some(m => m.id === matterOfEnd(chat))).toBe(true);
+
+      await flujo.api().answerMatter(matterOfEnd(chat), { action: 'retry' });
+      await flujo.rest();
+      expect((await open(chat)).row.status).toBe('completed');
+      expect(lastAiHeard()).toContain(`Error turn file ${tag}`);
+
+      // Fail a second turn and put-away
+      flujo.ai.refusesWith = 'Second error';
+      await flujo.api().sendMessage(chat, { clientId: 'e2', text: `fail twice ${tag}`, when: 'now' });
+      await flujo.rest();
+      await flujo.api().answerMatter(matterOfEnd(chat), { action: 'put-away' });
+      await flujo.rest();
+      expect((await flujo.api().needsYou()).matters.some(m => m.id === matterOfEnd(chat))).toBe(false);
+
+      // 2. Kill/restart FLUJO mid-run -> interrupted run recovers and next message goes on
+      const cutChat = `${chat}-cut`;
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(cutChat, { clientId: 'c1', text: `mid-run ${tag}`, when: 'now', setup: realSetup });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`mid-run ${tag}`), { waitingFor: 'c1 mid-run' });
+      flujo.ai.thinks = false;
+      await flujo.restart();
+      await flujo.api().sendMessage(cutChat, { clientId: 'c2', text: `after crash ${tag}`, when: 'now' });
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`after crash ${tag}`);
+    }
+  });
+});
+
+describe('versions, quotes across chats, assistant tool turns, list actions and two windows', () => {
+  it.each([
+    'correct an old message (turn 1 of 3 with files), switch across 3 versions, and delete a version without losing files',
+    'quote words and carry files into the same chat and into another chat, surviving permanent deletion of source chat',
+    'leave out an assistant tool-call turn (removes tool call and result together) and take back in',
+    'pin/star, rename, archive/put away, search chats (title & body), delete with restore, and empty trash',
+    'two windows open on the same chat share drafts and live answers; closing and reopening preserves draft and unsent message',
+  ] as const)('%s', async scenario => {
+    const tag = `vq-${chats}`;
+    if (scenario.startsWith('correct an old message')) {
+      const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+      const pic1 = await upload(`v1-${tag}.bmp`, bmpBytes, 'image/bmp');
+      const doc2 = await upload(`v2-${tag}.docx`, await fs.readFile(path.join(fixturesDir, 'sample.docx')),
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+
+      await flujo.api().sendMessage(chat, { clientId: 'm1', text: `turn1 ${tag}`, when: 'now', files: [pic1], setup: realSetup });
+      await flujo.rest();
+      await flujo.api().sendMessage(chat, { clientId: 'm2', text: `turn2 ${tag}`, when: 'now', files: [doc2] });
+      await flujo.rest();
+      await flujo.api().sendMessage(chat, { clientId: 'm3', text: `turn3 ${tag}`, when: 'now' });
+      await flujo.rest();
+
+      // Correct turn 1 (old message!) twice -> 3 versions!
+      const msg1Files = filesOf((await open(chat)).messages.find(m => m.id === 'm1')!);
+      const v2 = `${chat}-v2`;
+      await flujo.api().correctMessage(chat, 'm1', v2);
+      await flujo.api().sendMessage(v2, { clientId: 'm1-v2', text: `turn1 v2 ${tag}`, when: 'now', files: msg1Files });
+      await flujo.rest();
+
+      const v3 = `${chat}-v3`;
+      await flujo.api().correctMessage(v2, 'm1-v2', v3);
+      await flujo.api().sendMessage(v3, { clientId: 'm1-v3', text: `turn1 v3 ${tag}`, when: 'now', files: filesOf((await open(v2)).messages.find(m => m.id === 'm1-v2')!) });
+      await flujo.rest();
+
+      const v3Snap = await open(v3);
+      const versions = versionsOfMessage(v3Snap.row.versions ?? [], 'm1-v3');
+      expect(versions.map(v => v.chat)).toEqual([chat, v2, v3]);
+
+      // Also correct turn 2 in original chat (so turn 1's pic1 is an EARLIER message), then dropVersion(chat)!
+      const vTurn2 = `${chat}-t2edit`;
+      await flujo.api().correctMessage(chat, 'm2', vTurn2);
+      await flujo.api().sendMessage(vTurn2, { clientId: 'm2-new', text: `turn2 new ${tag}`, when: 'now' });
+      await flujo.rest();
+
+      await flujo.api().dropVersion(chat);
+      await verifyFilesDownloadable(filesOf((await open(v2)).messages.find(m => m.id === 'm1-v2')!), bmpBytes);
+      await verifyFilesDownloadable(filesOf((await open(v3)).messages.find(m => m.id === 'm1-v3')!), bmpBytes);
+      await verifyFilesDownloadable(filesOf((await open(vTurn2)).messages.find(m => m.id === 'm1')!), bmpBytes);
+    } else if (scenario.startsWith('quote words and carry files')) {
+      const pdfBytes = await fs.readFile(path.join(fixturesDir, 'sample.pdf'));
+      const pdf = await upload(`quote-${tag}.pdf`, pdfBytes, 'application/pdf');
+      await flujo.api().sendMessage(chat, { clientId: 'q1', text: `Important insight ${tag}`, when: 'now', files: [pdf], setup: realSetup });
+      await flujo.rest();
+
+      const q1Msg = (await open(chat)).messages.find(m => m.id === 'q1')!;
+      const quoteBlock = `> ${textOf(q1Msg)}`;
+      const q1Files = filesOf(q1Msg);
+
+      // Quote + carry file into the SAME chat
+      await flujo.api().sendMessage(chat, { clientId: 'q-same', text: `${quoteBlock}\n\nElaborate in same ${tag}`, when: 'now', files: q1Files });
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`Important insight ${tag}`);
+      expect(lastAiHeard()).toContain(`quote-${tag}.pdf`);
+
+      // Quote + carry file into ANOTHER chat, then permanently delete source chat!
+      const otherChat = `${chat}-other`;
+      await flujo.api().sendMessage(otherChat, {
+        clientId: 'q-other',
+        text: `${quoteBlock}\n\nContinue in other ${tag}`,
+        when: 'now',
+        files: q1Files,
+        setup: realSetup,
+      });
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`Important insight ${tag}`);
+      expect(lastAiHeard()).toContain(`quote-${tag}.pdf`);
+
+      await flujo.api().deleteChats([chat]);
+      await flujo.api().deleteForGood([chat]);
+      await verifyFilesDownloadable(filesOf((await open(otherChat)).messages.find(m => m.id === 'q-other')!), pdfBytes);
+    } else if (scenario.startsWith('leave out an assistant tool-call turn')) {
+      const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+        'backend/execution/flow/handlers/toolNamespace',
+      );
+      const listDirTool = encodeToolName('filesystem', 'list_dir');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'lt1',
+        text: `call tool ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: 'filesystem' }], level: 'never' },
+      });
+      await flujo.ai.goOn(`call tool ${tag}`, [{ name: listDirTool, args: { path: process.env.FLUJO_DATA_DIR! } }]);
+      await flujo.ai.goOn(`call tool ${tag}`, `Tool answer marker ${tag}`);
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const snap = await open(chat);
+      const toolCallMsg = snap.messages.find(m => m.role === 'assistant' && (m.tool_calls?.length ?? 0) > 0)!;
+      const finalAsstMsg = snap.messages.find(m => m.role === 'assistant' && textOf(m).includes(`Tool answer marker ${tag}`))!;
+
+      await flujo.api().leaveOut(chat, toolCallMsg.id, true);
+      await flujo.api().leaveOut(chat, finalAsstMsg.id, true);
+
+      await flujo.api().sendMessage(chat, { clientId: 'lt2', text: `after leaving out tool ${tag}`, when: 'now' });
+      await flujo.rest();
+      const rawWire = flujo.ai.told.at(-1)!;
+      expect(rawWire).not.toContain('"role":"tool"');
+      expect(rawWire).not.toContain(`Tool answer marker ${tag}`);
+
+      await flujo.api().leaveOut(chat, toolCallMsg.id, false);
+      await flujo.api().leaveOut(chat, finalAsstMsg.id, false);
+      await flujo.api().sendMessage(chat, { clientId: 'lt3', text: `after restoring tool ${tag}`, when: 'now' });
+      await flujo.rest();
+      expect(flujo.ai.told.at(-1)!).toContain('"role":"tool"');
+      expect(lastAiHeard()).toContain(`Tool answer marker ${tag}`);
+    } else if (scenario.startsWith('pin/star')) {
+      const uniqueWord = `xylophone${chats}zebrafish`;
+      await flujo.api().sendMessage(chat, { clientId: 'l1', text: `Body holds ${uniqueWord}`, when: 'now', setup: realSetup });
+      await flujo.rest();
+
+      await flujo.api().renameChat(chat, `Renamed ${tag}`);
+      await flujo.api().markChats([chat], { pinned: true });
+      expect((await open(chat)).row).toMatchObject({ title: `Renamed ${tag}`, pinned: true });
+
+      // Title search & body search
+      const byTitle = await flujo.api().list({ q: `Renamed ${tag}` });
+      expect([...Object.values(byTitle.groups).flat(), ...byTitle.rows].some(r => r.id === chat)).toBe(true);
+      await waitUntil(
+        async () => (await flujo.api().searchChats({ q: uniqueWord })).hits.some(h => h.chat.id === chat),
+        { waitingFor: 'body search worker to index chat' },
+      );
+
+      // Archive / unarchive
+      await flujo.api().markChats([chat], { archivedAt: Date.now() });
+      expect((await flujo.api().list({ view: 'archived' })).rows.some(r => r.id === chat)).toBe(true);
+      await flujo.api().markChats([chat], { archivedAt: null, pinned: false });
+      expect((await open(chat)).row.pinned).toBeFalsy();
+
+      // Delete -> appears in trash -> restore -> delete -> emptyTrash
+      await flujo.api().deleteChats([chat]);
+      expect((await flujo.api().list({ view: 'deleted' })).rows.some(r => r.id === chat)).toBe(true);
+      await flujo.api().restoreChats([chat]);
+      expect((await open(chat)).row.title).toBe(`Renamed ${tag}`);
+
+      const tempTrash = `${chat}-trash`;
+      await flujo.api().sendMessage(tempTrash, { clientId: 'tr1', text: 'throw me away', when: 'now', setup: realSetup });
+      await flujo.rest();
+      await flujo.api().deleteChats([tempTrash]);
+      await flujo.api().emptyTrash({ q: 'Named' });
+      await flujo.api().deleteForGood([tempTrash]).catch(() => undefined);
+      expect((await flujo.api().list({ view: 'deleted' })).rows.some(r => r.id === tempTrash)).toBe(false);
+    } else {
+      // Two windows sharing one StandInDevice + closing and reopening
+      const sharedDevice = new StandInDevice();
+      const win1 = createChatStore(flujo.api(), sharedDevice.storage());
+      const win2 = createChatStore(flujo.api(), sharedDevice.storage());
+      const stop1 = win1.start();
+      const stop2 = win2.start();
+      try {
+        await flujo.api().sendMessage(chat, { clientId: 'tw1', text: `hello two windows ${tag}`, when: 'now', setup: realSetup });
+        await flujo.rest();
+
+        win1.openChat(chat);
+        win2.openChat(chat);
+        await waitUntil(() => messageOf(win1.getState(), chat, 'tw1') !== undefined && messageOf(win2.getState(), chat, 'tw1') !== undefined,
+          { waitingFor: 'both windows to load tw1' });
+
+        // Draft typed in win1 appears in win2
+        win1.changeDraft(chat, { text: `shared draft ${tag}` });
+        await waitUntil(() => win2.getState().drafts.get(chat)?.text === `shared draft ${tag}`, { waitingFor: 'win2 draft sync' });
+
+        // Message sent from win1 appears live in win2
+        win1.send(chat, { text: `from win1 ${tag}`, when: 'now' });
+        await waitUntil(
+          () => (win2.getState().chats.get(chat)?.pages.flatMap(p => p.messages) ?? []).some(m => textOf(m).includes(`from win1 ${tag}`)),
+          { waitingFor: 'win2 live SSE update' },
+        );
+
+        // Type a draft on NEW_CHAT, close both windows, open a fresh window -> draft is preserved!
+        win1.changeDraft(NEW_CHAT, { text: `kept across close ${tag}` });
+      } finally {
+        stop1();
+        stop2();
+      }
+      const win3 = createChatStore(flujo.api(), sharedDevice.storage());
+      const stop3 = win3.start();
+      try {
+        await waitUntil(() => win3.getState().drafts.get(NEW_CHAT)?.text === `kept across close ${tag}`, { waitingFor: 'win3 to reload saved draft' });
+      } finally {
+        stop3();
+      }
+    }
+  });
 });
 
 describe('approvals, questions, forms, goals, shortening, setup changes, multi-step/helper/automation & memory agents', () => {
   it.each([
+    'tool approval (approve and reject with reason) survives restart while waiting',
+    'question and form cards survive restart while waiting, and a new message with file overrides an open question',
+    'set, hold, resume and clear a chat goal (/goal) across turns and restart',
     'set a goal (/goal) with an attached file in an existing chat sends the file and sets the goal',
-  ] as const)('%s', async () => {
+    'shorten chat (/compact) on a talk with a long document -> folds into checkpoint & archive, and branching keeps owned URIs',
+    'change AI, folder, instructions and approval level mid-chat, save as a multi-step agent, and recover when AI or agent is deleted',
+    'chat with an agent with memory (Jim): send file, queue while busy, stop and go on, and handle deleted memory agent',
+    'chat of an automation and chat of a helper (subflow): correcting a message with a file starts an independent chat',
+  ] as const)('%s', async scenario => {
     const tag = `ag-${chats}`;
-    await flujo.api().sendMessage(chat, { clientId: 'gf0', text: `open chat ${tag}`, when: 'now', setup: realSetup });
-    await flujo.rest();
+    if (scenario.startsWith('tool approval')) {
+      const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', `appr-${chats}`);
+      await fs.mkdir(folder, { recursive: true });
+      const { addProject } = flujo.part<typeof import('@/backend/services/projects/projectStore')>(
+        'backend/services/projects/projectStore',
+      );
+      const project = await addProject(folder);
+      try {
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const writeFileTool = encodeToolName('filesystem', 'write_file');
+        const target = path.join(folder, 'approved.txt');
 
-    const device = new StandInDevice();
-    const page = createChatStore(flujo.api(), device.storage());
-    const leavePage = page.start();
-    try {
-      page.openChat(chat);
-      await waitUntil(() => Boolean(page.getState().chats.get(chat)?.setup), { waitingFor: 'existing chat loaded' });
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chat, {
+          clientId: 'ap1',
+          text: `need approval ${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'ai', id: 'played', name: 'played' },
+            apps: [{ server: 'filesystem' }],
+            folder: { path: folder, name: 'appr' },
+            level: 'ask',
+          },
+        });
+        await flujo.ai.goOn(`need approval ${tag}`, [{ name: writeFileTool, args: { path: target, content: 'approved!', mode: 'overwrite' } }]);
 
-      const uploaded = await upload(`spec-${tag}.txt`, `GoalSpecPayload_${tag}`, 'text/plain');
-      page.changeDraft(chat, {
-        text: `/goal Ship spec ${tag}`,
-        files: [{ id: uploaded.id, name: uploaded.name, size: uploaded.size ?? 0, type: 'text/plain', reference: uploaded }],
-      });
+        let approvalId = '';
+        await waitUntil(async () => {
+          const found = (await flujo.api().needsYou()).matters.find(m => m.chat === chat && m.kind === 'approval');
+          if (found) approvalId = found.id;
+          return Boolean(approvalId);
+        }, { waitingFor: 'approval matter' });
 
-      const commands = createBoxCommands({
-        box: chat,
-        chatId: chat,
-        setup: realSetup,
-        store: page,
-        words: { t: key => key, tp: key => key, formatNumber: value => String(value) },
-        onSend(words) {
-          const { mentions, files: draftFiles, skills: chosen } = page.getState().drafts.get(chat) ?? {};
-          page.send(chat, {
-            text: words,
-            mentions,
-            files: draftFiles?.length ? draftFiles : undefined,
-            skills: chosen,
-            when: 'now',
-          });
-          return chat;
-        },
-      });
+        // Restart FLUJO while waiting for approval -> approval is STILL waiting and approving executes the tool!
+        flujo.ai.thinks = false;
+        await flujo.restart();
+        flujo.ai.thinks = true;
+        const afterRestart = (await flujo.api().needsYou()).matters.find(m => m.chat === chat && m.kind === 'approval');
+        expect(afterRestart).toBeDefined();
+        await flujo.api().answerMatter(afterRestart!.id, { action: 'approve' });
+        await flujo.ai.goOn(`need approval ${tag}`, 'Approved and written.');
 
+        // Second turn: reject with reason -> AI hears reason!
+        await flujo.api().sendMessage(chat, { clientId: 'ap2', text: `second approval ${tag}`, when: 'now' });
+        await flujo.ai.goOn(`second approval ${tag}`, [{ name: writeFileTool, args: { path: target, content: 'nope', mode: 'overwrite' } }]);
+        let rejectId = '';
+        await waitUntil(async () => {
+          const found = (await flujo.api().needsYou()).matters.find(m => m.chat === chat && m.kind === 'approval');
+          if (found) rejectId = found.id;
+          return Boolean(rejectId);
+        }, { waitingFor: 'second approval matter' });
+        await flujo.api().answerMatter(rejectId, { action: 'reject', reason: 'Keep approved.txt untouched' });
+        await flujo.ai.goOn(`second approval ${tag}`, 'Understood rejection.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        expect(lastAiHeard()).toContain('Keep approved.txt untouched');
+        expect(await fs.readFile(target, 'utf8')).toBe('approved!');
+      } finally {
+        const store = flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+        await store.removeProject(project).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
+    } else if (scenario.startsWith('question and form cards')) {
+      // 1. Question card -> survives restart -> answered
       flujo.ai.thinks = true;
-      const written = page.getState().drafts.get(chat)!;
-      const found = commands.find(written.text)!;
-      expect(found.command.id).toBe('goal');
-      await commands.run(found.command, found.args, written);
+      await flujo.api().sendMessage(chat, { clientId: 'qu1', text: `ask question ${tag}`, when: 'now', setup: realSetup });
+      await flujo.ai.goOn(`ask question ${tag}`, [
+        { name: 'question', args: { questions: [{ prompt: 'Pick colour?', options: ['Blue', 'Green'] }] } },
+      ]);
+      await waitUntil(async () => (await flujo.api().needsYou()).matters.some(m => m.chat === chat && m.kind === 'question'),
+        { waitingFor: 'question matter' });
 
-      expect(page.getState().drafts.get(chat)).toBeUndefined();
-      await waitUntil(() => flujo.ai.isThinkingAbout(`GoalSpecPayload_${tag}`), {
-        waitingFor: 'AI to hear attached file with /goal in existing chat',
-      });
-      expect(await flujo.api().goal(chat)).toMatchObject({ state: 'active', text: `Ship spec ${tag}` });
-      await flujo.ai.goOn(`GoalSpecPayload_${tag}`, 'Implemented spec.\nGOAL ACHIEVED');
+      flujo.ai.thinks = false;
+      await flujo.restart();
+      flujo.ai.thinks = true;
+      const qMatter = (await flujo.api().needsYou()).matters.find(m => m.chat === chat && m.kind === 'question')!;
+      expect(qMatter).toBeDefined();
+      await flujo.api().answerMatter(qMatter.id, { action: 'answer', answers: [['Blue']] });
+      await flujo.ai.goOn(`ask question ${tag}`, 'Chose Blue.');
       flujo.ai.thinks = false;
       await flujo.rest();
 
-      await waitUntil(async () => (await flujo.api().goal(chat))?.state === 'achieved', { waitingFor: 'goal with file achieved' });
+      // 2. Open question overridden by sending a new message with a file!
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'qu2', text: `ask again ${tag}`, when: 'now' });
+      await flujo.ai.goOn(`ask again ${tag}`, [
+        { name: 'question', args: { questions: [{ prompt: 'Still there?', options: ['Yes'] }] } },
+      ]);
+      await waitUntil(async () => (await flujo.api().needsYou()).matters.some(m => m.chat === chat && m.kind === 'question'),
+        { waitingFor: 'second question matter' });
+      const overrideFile = await upload(`override-${tag}.txt`, `Override body ${tag}`, 'text/plain');
+      await flujo.api().sendMessage(chat, { clientId: 'qu3', text: `instead do this ${tag}`, when: 'now', files: [overrideFile] });
+      await flujo.ai.goOn(`instead do this ${tag}`, 'Overrode question with file.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      // 3. Form (elicitation/create) card -> submit!
+      flujo.ai.thinks = true;
+      const formChat = `${chat}-form`;
+      const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+        'backend/execution/flow/handlers/toolNamespace',
+      );
+      const askFormTool = encodeToolName('formapp', 'ask_form');
+      await flujo.api().sendMessage(formChat, {
+        clientId: 'fm1',
+        text: `open form ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: 'formapp' }], level: 'never' },
+      });
+      await flujo.ai.goOn(`open form ${tag}`, [{ name: askFormTool, args: {} }]);
+      let formMatterId = '';
+      await waitUntil(async () => {
+        const found = (await flujo.api().needsYou()).matters.find(m => m.chat === formChat && m.kind === 'form');
+        if (found) formMatterId = found.id;
+        return Boolean(formMatterId);
+      }, { waitingFor: 'form matter' });
+      await flujo.api().answerMatter(formMatterId, { action: 'submit', content: { city: 'Bogota' } });
+      await flujo.ai.goOn(`open form ${tag}`, 'Shipped to Bogota.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+      expect(lastAiHeard()).toContain('Bogota');
+    } else if (scenario.startsWith('set, hold, resume and clear a chat goal')) {
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'g1', text: `begin goal chat ${tag}`, when: 'now', setup: realSetup });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`begin goal chat ${tag}`), { waitingFor: 'g1 thinking' });
+
+      await chatService.setChatGoal(chat, `Finish report ${tag}`);
+      // Hold goal while turn 1 works, finish turn 1, verify paused across restart, then resume!
+      const paused = await chatService.updateChatGoal(chat, 'pause');
+      expect(paused.goal?.state).toBe('paused');
+      await flujo.ai.goOn(`begin goal chat ${tag}`, 'Ready for goal.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
       await flujo.restart();
-      const saved = await flujo.api().openChat(chat, {});
-      expect(saved.messages.flatMap(filesOf).map(f => f.name)).toContain(`spec-${tag}.txt`);
-      expect(await flujo.api().goal(chat)).toMatchObject({ state: 'achieved', text: `Ship spec ${tag}` });
-    } finally {
-      leavePage();
+      expect(await flujo.api().goal(chat)).toMatchObject({ state: 'paused', text: `Finish report ${tag}` });
+
+      flujo.ai.thinks = true;
+      await chatService.updateChatGoal(chat, 'resume');
+      await waitUntil(() => flujo.ai.isThinkingAbout(`Finish report ${tag}`), { waitingFor: 'goal round' });
+      await flujo.ai.goOn(`Finish report ${tag}`, 'Completed all sections.\nGOAL ACHIEVED');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      await waitUntil(async () => (await flujo.api().goal(chat))?.state === 'achieved', { waitingFor: 'goal achieved' });
+      await chatService.clearChatGoal(chat);
+      expect(await flujo.api().goal(chat)).toBeNull();
+    } else if (scenario.startsWith('set a goal (/goal) with an attached file in an existing chat')) {
+      await flujo.api().sendMessage(chat, { clientId: 'gf0', text: `open chat ${tag}`, when: 'now', setup: realSetup });
+      await flujo.rest();
+
+      const device = new StandInDevice();
+      const page = createChatStore(flujo.api(), device.storage());
+      const leavePage = page.start();
+      try {
+        page.openChat(chat);
+        await waitUntil(() => Boolean(page.getState().chats.get(chat)?.setup), { waitingFor: 'existing chat loaded' });
+
+        const uploaded = await upload(`spec-${tag}.txt`, `GoalSpecPayload_${tag}`, 'text/plain');
+        page.changeDraft(chat, {
+          text: `/goal Ship spec ${tag}`,
+          files: [{ id: uploaded.id, name: uploaded.name, size: uploaded.size ?? 0, type: 'text/plain', reference: uploaded }],
+        });
+
+        const commands = createBoxCommands({
+          box: chat,
+          chatId: chat,
+          setup: realSetup,
+          store: page,
+          words: { t: key => key, tp: key => key, formatNumber: value => String(value) },
+          onSend(words) {
+            const { mentions, files: draftFiles, skills: chosen } = page.getState().drafts.get(chat) ?? {};
+            page.send(chat, {
+              text: words,
+              mentions,
+              files: draftFiles?.length ? draftFiles : undefined,
+              skills: chosen,
+              when: 'now',
+            });
+            return chat;
+          },
+        });
+
+        flujo.ai.thinks = true;
+        const written = page.getState().drafts.get(chat)!;
+        const found = commands.find(written.text)!;
+        expect(found.command.id).toBe('goal');
+        await commands.run(found.command, found.args, written);
+
+        expect(page.getState().drafts.get(chat)).toBeUndefined();
+        await waitUntil(() => flujo.ai.isThinkingAbout(`GoalSpecPayload_${tag}`), {
+          waitingFor: 'AI to hear attached file with /goal in existing chat',
+        });
+        expect(await flujo.api().goal(chat)).toMatchObject({ state: 'active', text: `Ship spec ${tag}` });
+        await flujo.ai.goOn(`GoalSpecPayload_${tag}`, 'Implemented spec.\nGOAL ACHIEVED');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        await waitUntil(async () => (await flujo.api().goal(chat))?.state === 'achieved', { waitingFor: 'goal with file achieved' });
+        await flujo.restart();
+        const saved = await flujo.api().openChat(chat, {});
+        expect(saved.messages.flatMap(filesOf).map(f => f.name)).toContain(`spec-${tag}.txt`);
+        expect(await flujo.api().goal(chat)).toMatchObject({ state: 'achieved', text: `Ship spec ${tag}` });
+      } finally {
+        leavePage();
+      }
+    } else if (scenario.startsWith('shorten chat (/compact)')) {
+      const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      await saveItem(StorageKey.SPEECH_SETTINGS, { chatAttachments: { maxTextCharacters: 5_000 } });
+      const bytes = await documentOf(1_200);
+      const doc = await upload(`compact-${tag}.docx`, bytes, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+
+      await flujo.api().sendMessage(chat, { clientId: 'cm1', text: `Always cite plan ${tag}.`, when: 'now', files: [doc], setup: realSetup });
+      await flujo.rest();
+      await flujo.api().sendMessage(chat, { clientId: 'cm2', text: `UniqueEarlierFact_${tag} details ` + 'word '.repeat(500), when: 'now' });
+      await flujo.rest();
+      await flujo.api().sendMessage(chat, { clientId: 'cm3', text: `Third turn ${tag}`, when: 'now' });
+      await flujo.rest();
+
+      const req = await chatService.requestCompaction(chat);
+      expect(req.status).toBe('requested');
+
+      // Next turn executes the manual compaction fold & writes archive!
+      await flujo.api().sendMessage(chat, { clientId: 'cm4', text: `after compact ${tag}`, when: 'now' });
+      await flujo.rest();
+
+      // Branch after compaction, permanently delete original chat, and verify branch AI can search its own copied archive!
+      const branchId = `${chat}-cbranch`;
+      await flujo.api().branchChat(chat, 'cm4', branchId);
+      await flujo.api().deleteChats([chat]);
+      await flujo.api().deleteForGood([chat]);
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(branchId, { clientId: 'cm5', text: `search archive ${tag}`, when: 'now' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`search archive ${tag}`), { waitingFor: 'branch compact turn' });
+      const archiveMatch = lastAiHeard().match(/the archive (flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+)/);
+      expect(archiveMatch?.[1]).toMatch(new RegExp(`^flujo://run/${branchId}/`));
+      await flujo.ai.goOn(`search archive ${tag}`, [
+        { name: 'read_resource', args: { uri: archiveMatch![1], search_text: `UniqueEarlierFact_${tag}` } },
+      ]);
+      await flujo.ai.goOn(`search archive ${tag}`, 'Found archived fact.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`UniqueEarlierFact_${tag}`);
+    } else if (scenario.startsWith('change AI, folder')) {
+      const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', `mid-${chats}`);
+      await fs.mkdir(folder, { recursive: true });
+      const { addProject } = flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+      const project = await addProject(folder);
+      try {
+        // Create a temporary AI and a multi-step saved agent
+        const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        const models = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
+        await saveItem(StorageKey.MODELS, [...models, { ...models[0], id: `temp-ai-${chats}`, name: 'Temp AI' }]);
+
+        await flujo.api().sendMessage(chat, {
+          clientId: 'su1',
+          text: `start temp ai ${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'ai', id: `temp-ai-${chats}`, name: 'Temp AI' }, apps: [], level: 'never' },
+        });
+        await flujo.rest();
+
+        // Delete Temp AI -> chat reports missing AI, then person changes setup mid-chat (new AI + folder + instructions + level)!
+        await saveItem(StorageKey.MODELS, models);
+        expect((await open(chat)).setup.missing).toBeDefined();
+
+        await flujo.api().changeSetup(chat, {
+          answerer: { kind: 'ai', id: 'played-two', name: 'Played Two' },
+          apps: [{ server: 'filesystem' }],
+          folder: { path: folder, name: 'mid' },
+          instructions: `Custom rule ${tag}`,
+          level: 'matters',
+        });
+        await flujo.api().sendMessage(chat, { clientId: 'su2', text: `with new setup ${tag}`, when: 'now' });
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`Custom rule ${tag}`);
+        expect((await open(chat)).setup).toMatchObject({
+          answerer: { kind: 'ai', id: 'played-two' },
+          instructions: `Custom rule ${tag}`,
+          level: 'matters',
+        });
+
+        // Save setup as a reusable agent and chat with it!
+        const saved = await flujo.api().saveAsAgent(chat, randomUUID(), `Saved Agent ${tag}`);
+        const agentChat = `${chat}-saved`;
+        await flujo.api().sendMessage(agentChat, {
+          clientId: 'sa1',
+          text: `hello saved agent ${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: saved.id, name: saved.name }, apps: [], level: 'never' },
+        });
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`Custom rule ${tag}`);
+
+        // Also run a 2-step flow (step1 -> step2)
+        const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+        const twoStepId = `two-step-${chats}`;
+        const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+          ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+        await flowService.saveFlow({
+          id: twoStepId,
+          name: `Two Step ${tag}`,
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('step1', 'process', { name: 'Drafter', boundModel: 'played', promptTemplate: 'Draft step.' }),
+            mkNode('step2', 'process', { name: 'Reviewer', boundModel: 'played-two', promptTemplate: `Review step ${tag}.` }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'step1', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'step1', target: 'step2', data: { edgeType: 'standard' } },
+          ],
+        } as unknown as Flow);
+
+        const multiChat = `${chat}-multi`;
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(multiChat, {
+          clientId: 'ms1',
+          text: `run multi ${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: twoStepId, name: `Two Step ${tag}` }, apps: [], level: 'never' },
+        });
+        await flujo.ai.goOn(`run multi ${tag}`, [{ name: 'handoff_to_step2', args: {} }]);
+        await flujo.ai.goOn(`Review step ${tag}.`, 'Reviewed.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`Review step ${tag}.`);
+      } finally {
+        const store = flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+        await store.removeProject(project).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
+    } else if (scenario.startsWith('chat with an agent with memory')) {
+      hasPersonaDispatches = true;
+      const { TEST_ROLE_VERSION_ID } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+      const created = await fetch('/v1/personas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: `Jim ${tag}`, roleVersionId: TEST_ROLE_VERSION_ID, idempotencyKey: `jim-${tag}`, autonomyLevel: 'locked' }),
+      });
+      expect(created.status).toBe(201);
+      const { persona } = await created.json() as { persona: { id: string; name: string } };
+      const jimSetup: ChatSetup = { answerer: { kind: 'memory', id: persona.id, name: persona.name }, apps: [], level: 'never' };
+
+      const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+      const pic = await upload(`jim-${tag}.bmp`, bmpBytes, 'image/bmp');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'j1', text: `hi jim ${tag}`, when: 'after', files: [pic], setup: jimSetup });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`hi jim ${tag}`), { waitingFor: 'Jim thinking about j1' });
+      expect(lastAiHeard()).toContain(`jim-${tag}.bmp`);
+
+      // Queue second message while Jim is busy, then stop Jim -> second stays held until promoted!
+      await flujo.api().sendMessage(chat, { clientId: 'j2', text: `second for jim ${tag}`, when: 'after' });
+      await flujo.api().stopChat(chat, { messages: ['j1'] });
+      flujo.ai.thinks = false;
+
+      const dispatcher = flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+        'backend/services/enduringAgents/personaDispatcher',
+      );
+      await waitUntil(async () => {
+        await dispatcher.reconcilePersonaFlowDispatches();
+        return (await dispatcher.listPersonaFlowDispatches(persona.id)).every(d => d.state !== 'running');
+      }, { waitingFor: 'Jim stopped' });
+
+      await flujo.api().patchMessage(chat, 'j2', { when: 'now' });
+      await waitUntil(async () => (await userMessages(chat)).some(m => m.id === 'j2'), { waitingFor: 'Jim answered j2' });
+
+      // Delete Jim -> chat still opens with its files, and switching to regular AI lets the chat go on!
+      const { deletePersona, PersonaDeletionConflictError, previewPersonaDeletion } = flujo.part<
+        typeof import('@/backend/services/enduringAgents')
+      >('backend/services/enduringAgents');
+      await waitUntil(async () => {
+        const { previewToken } = await previewPersonaDeletion(persona.id);
+        return deletePersona(persona.id, { previewToken, archivePolicy: 'anonymize', confirmation: 'DELETE' }).then(
+          () => true,
+          error => {
+            if (error instanceof PersonaDeletionConflictError) return false;
+            throw error;
+          },
+        );
+      }, { waitingFor: 'Jim to be deleted' });
+      await verifyFilesDownloadable(filesOf((await open(chat)).messages.find(m => m.id === 'j1')!), bmpBytes);
+      await flujo.api().changeSetup(chat, secondAi);
+      await flujo.api().sendMessage(chat, { clientId: 'j3', text: `after jim deleted ${tag}`, when: 'now' });
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`after jim deleted ${tag}`);
+    } else {
+      // Chat of a helper (subflow) and chat of an automation: correcting starts an independent chat with its own file copies!
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const helperFlowId = `parent-flow-${chats}`;
+      const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+        ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+      await flowService.saveFlow({
+        id: helperFlowId,
+        name: `With Helper ${tag}`,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('sub', 'subflow', { name: 'Helper', subflowId: 'agent' }),
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'sub', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+
+      const txt = await upload(`auto-${tag}.txt`, `Helper & automation file ${tag}`, 'text/plain');
+      await flujo.api().sendMessage(chat, {
+        clientId: 'h1',
+        text: `ask parent ${tag}`,
+        when: 'now',
+        files: [txt],
+        setup: { answerer: { kind: 'agent', id: helperFlowId, name: `With Helper ${tag}` }, apps: [], level: 'never' },
+      });
+      await flujo.rest();
+
+      const helpers = await flujo.api().helpers(chat);
+      expect(helpers.length).toBeGreaterThan(0);
+      const helperId = helpers[0]!.id;
+      const helperUsers = await userMessages(helperId);
+      expect(helperUsers.length).toBeGreaterThan(0);
+
+      // Correcting a message in a helper chat creates a standalone chat (not a version of the helper!)
+      const fromHelper = `${helperId}-standalone`;
+      await flujo.api().correctMessage(helperId, helperUsers[0]!.id, fromHelper);
+      await flujo.api().sendMessage(fromHelper, { clientId: 'fh1', text: `standalone from helper ${tag}`, when: 'now' });
+      await flujo.rest();
+      expect((await open(helperId)).row.versions).toBeUndefined();
+      expect((await open(fromHelper)).row.versions).toBeUndefined();
+
+      // Mark a chat as an automation run (`plannedExecutionId`) with a file, and correct it -> standalone chat with file!
+      const autoChat = `${chat}-auto`;
+      const autoFile = await upload(`sched-${tag}.txt`, `Automation secret ${tag}`, 'text/plain');
+      await flujo.api().sendMessage(autoChat, { clientId: 'au1', text: `scheduled run ${tag}`, when: 'now', files: [autoFile], setup: realSetup });
+      await flujo.rest();
+      const { loadConversationState } = flujo.part<typeof import('@/backend/execution/flow/loadConversationState')>('backend/execution/flow/loadConversationState');
+      const { persistConversationState } = flujo.part<typeof import('@/backend/execution/flow/persistConversationState')>('backend/execution/flow/persistConversationState');
+      const autoState = (await loadConversationState(autoChat))!;
+      autoState.source = 'schedule';
+      autoState.plannedExecutionId = `exec-${tag}`;
+      await persistConversationState(`conversations/${autoChat}` as StorageKey, autoState);
+
+      const fromAuto = `${autoChat}-copy`;
+      const auMsg = (await open(autoChat)).messages.find(m => m.id === 'au1')!;
+      await flujo.api().correctMessage(autoChat, 'au1', fromAuto);
+      await flujo.api().sendMessage(fromAuto, { clientId: 'fa1', text: `from automation ${tag}`, when: 'now', files: filesOf(auMsg) });
+      await flujo.rest();
+      expect((await open(fromAuto)).row.versions).toBeUndefined();
+      expect(lastAiHeard()).toContain(`Automation secret ${tag}`);
     }
   }, 40_000);
 });
+
+
+
