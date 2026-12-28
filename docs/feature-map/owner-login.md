@@ -27,7 +27,7 @@ The page where somebody signs in to FLUJO, in the colours and the language of FL
 
 Preconditions: a throwaway instance from the verify-flujo skill with sign-in turned on in Settings → "People". The owner sign-in needs an instance started with it and an owner credential.
 
-- **Open the page**: `node scripts/flujo-drive.mjs open /owner/login` → heading "Sign in to FLUJO", "Name", "Password", "Sign in" and "I forgot my password". Without a sign-in turned on it opens Start.
+- **Open the page**: `node scripts/flujo-drive.mjs open /owner/login` → "What should we do?", because without a sign-in turned on it opens Start. With one: heading "Sign in to FLUJO", "Name", "Password", "Sign in" and "I forgot my password".
 - **Check the refusal**: use `steps /owner/login --file <steps.json>`: fill "Name" and "Password" with made-up values, click button "Sign in", `expect-text` "not right", then `aria`.
 - **Two people, each in a private workspace** (needs sign-in for several people turned on with two members; `npm run journey:multi-user` sets this up): `node scripts/check-multi-user.mjs --url <throwaway FLUJO> --browser-steps <folder>` checks over HTTP that each person sees only their own workspace and that every kind of request to the other's answers like a workspace that does not exist, then signs Ben in on this page ("Sign in to FLUJO" → his own workspace) and opens Anna's workspace link as Ben → "The workspace “<Anna's workspace>” in this link was not found", with a button that opens his own workspace instead. It turns sign-in off again at the end.
 - **The list of people is missing**: `launch --data-dir <folder>`, turn sign-in on, then move `<folder>/accounts` away → every page says so within a few seconds; move it back → the page goes on.

@@ -53,7 +53,7 @@ async function scan(name, files, inspect = false) {
       assert.deepEqual(record.HostConfig.CapDrop, ['ALL']);
       assert.ok(record.HostConfig.SecurityOpt.includes('no-new-privileges'));
       assert.equal(record.HostConfig.PidsLimit, 64);
-      assert.equal(record.HostConfig.Memory, 512 * 1024 * 1024);
+      assert.equal(record.HostConfig.Memory, 1024 * 1024 * 1024);
       assert.equal(record.Mounts.length, 1);
       assert.equal(record.Mounts[0].Type, 'volume');
       assert.equal(record.Mounts[0].Destination, '/input');

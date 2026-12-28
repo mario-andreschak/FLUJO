@@ -33,7 +33,7 @@
     },
     {
       "file": "src/backend/execution/flow/handlers/ModelHandler.ts",
-      "maxLines": 1443,
+      "maxLines": 1440,
       "modules": [
         "src/backend/execution/flow/handlers/toolCallProcessing.ts",
         "src/backend/execution/flow/handlers/modelMedia.ts",
@@ -64,7 +64,6 @@
         "src/backend/services/mcp/serverStatus.ts",
         "src/backend/services/mcp/appStatuses.ts",
         "src/backend/services/mcp/toolCounts.ts",
-        "src/backend/services/mcp/appLists.ts",
         "src/backend/services/mcp/serviceSkills.ts",
         "src/backend/services/mcp/transportInspection.ts",
         "src/backend/services/mcp/headerAuthScopes.ts",

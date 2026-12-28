@@ -3,7 +3,6 @@ import { NextRequest } from 'next/server';
 const assertLocalRequestMock = jest.fn();
 const loadConversationStateMock = jest.fn();
 const listRunResourcesMock = jest.fn();
-const buildRunResourceUriMock = jest.fn();
 const readRunResourceRangeMock = jest.fn();
 
 jest.mock('@/app/api/_workspace', () => ({
@@ -24,7 +23,6 @@ jest.mock('@/backend/execution/flow/loadConversationState', () => ({
 
 jest.mock('@/backend/services/runResources', () => ({
   listRunResources: (...args: unknown[]) => listRunResourcesMock(...args),
-  buildRunResourceUri: (...args: unknown[]) => buildRunResourceUriMock(...args),
   readRunResourceRange: (...args: unknown[]) => readRunResourceRangeMock(...args),
 }));
 
@@ -87,7 +85,6 @@ describe('Persona run-resource HTTP boundaries', () => {
 
     expect(response.status).toBe(403);
     expect(assertLocalRequestMock).toHaveBeenCalledWith(req);
-    expect(buildRunResourceUriMock).not.toHaveBeenCalled();
     expect(readRunResourceRangeMock).not.toHaveBeenCalled();
   });
 
@@ -113,13 +110,11 @@ describe('Persona run-resource HTTP boundaries', () => {
     const contentResponse = await readResource(contentReq, resourceContext);
     expect(contentResponse.status).toBe(403);
     expect(assertLocalRequestMock).toHaveBeenCalledWith(contentReq);
-    expect(buildRunResourceUriMock).not.toHaveBeenCalled();
     expect(readRunResourceRangeMock).not.toHaveBeenCalled();
   });
 
   it.each(['报告.pdf', 'отчет.pdf', 'report-€.pdf'])('opens a chat file named %s instead of failing with 500 (#1556)', async name => {
     loadConversationStateMock.mockResolvedValue({ conversationId: 'conversation_persona' });
-    buildRunResourceUriMock.mockReturnValue('flujo-run://conversation_persona/resource_1');
     readRunResourceRangeMock.mockResolvedValue({
       entry: { id: 'resource_1', name, kind: 'file', mimeType: 'application/pdf' }, data: Buffer.from('%PDF'), start: 0, end: 3, total: 4,
     });

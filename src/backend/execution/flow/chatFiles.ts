@@ -3,7 +3,7 @@ import { isTextFile, readAttachment } from '@/backend/services/chatAttachments/r
 import {
   copyFileFromPerson, fileFromPerson, getRunResourceLocalPath, writeRunResource, type WriteRunResourceResult,
 } from '@/backend/services/runResources';
-import { DiskFullError, isUploadId, uploadedFile, uploadPath } from '@/backend/services/uploads';
+import { DiskFullError, discardUpload, isUploadId, uploadedFile, uploadPath } from '@/backend/services/uploads';
 import { buildApiContent, type Attachment } from '@/shared/chatAttachments/apiContent';
 import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -91,8 +91,14 @@ async function attachmentOf(chat: string, file: FileReference): Promise<Attachme
   const { attachment, wholeText, needsFile } = await readAttachment({ ...file, path, size: entry.size });
   const stored: StoredAttachmentFile[] = [];
   if (wholeText) {
-    const { uri } = await keep(chat, { ...file, name: `${file.name}.txt` }, { upload: wholeText, id: `${file.id}-text`, isText: true });
-    stored.push({ uploadId: wholeText, text: true, uri });
+    try {
+      const { uri } = await keep(chat, { ...file, name: `${file.name}.txt` }, {
+        upload: wholeText, id: `${file.id.slice(0, 59)}-text`, isText: true,
+      });
+      stored.push({ uploadId: wholeText, text: true, uri });
+    } finally {
+      await discardUpload(wholeText);
+    }
   }
   if (needsFile) stored.push({ uploadId: file.id, uri: entry.uri, ...(attachment.note?.code === 'text' ? { text: true } : {}) });
   return { ...attachment, ...(stored.length ? { stored } : {}) };

@@ -4,7 +4,12 @@ import { randomUUID } from 'node:crypto';
 const VERSION = '2.12.0';
 const REVISION = 'c7958a3268d9498644b22edb75d0f051bbc8cbfc';
 const WHEEL = '62973f6254d30c871480246869f88a01e17dff6f12e9d43010962eb0d7e305f4';
-export const OUTPUT_LIMIT = 4 * 1024 * 1024;
+/** What the engine reads of one project at most. */
+export const SOURCE_LIMITS = { files: 10_000, bytes: 64 * 1024 * 1024, fileBytes: 8 * 1024 * 1024 } as const;
+export const OUTPUT_LIMIT = 32 * 1024 * 1024;
+/** The longest the engine works on one project; then it answers with what it has read. */
+const SCAN_SECONDS = 15 * 60;
+const COPY_MS = 120_000;
 /** What "Prepare" builds from `docker/skillspector.Dockerfile`; a review runs the exact image behind it. */
 export const PREPARED_IMAGE = `flujo-skillspector:${VERSION}`;
 const IMAGE_PATTERN = /^sha256:[0-9a-f]{64}$/;
@@ -111,7 +116,7 @@ function tarEntry(filename: string, content: Buffer, directory = false): Buffer 
 
 /** Plain files only. No host mount, archive extraction hooks, or candidate execution. */
 export function scannerSourceArchive(files: Array<{ path: string; content: Buffer }>): Buffer {
-  if (files.length < 1 || files.length > 256) throw new ScannerUnavailableError('Source file limit exceeded.');
+  if (files.length < 1 || files.length > SOURCE_LIMITS.files) throw new ScannerUnavailableError('Source file limit exceeded.');
   const directories = new Set<string>();
   const directoryAliases = new Map<string, string>();
   const names = new Set<string>();
@@ -119,12 +124,12 @@ export function scannerSourceArchive(files: Array<{ path: string; content: Buffe
   for (const file of files) {
     if (!file.path || file.path.startsWith('/') || /[\\\x00-\x1f\x7f:]/.test(file.path)
       || file.path.split('/').some(part => !part || part === '.' || part === '..')
-      || names.has(file.path.toLowerCase()) || file.content.length > 1024 * 1024) {
+      || names.has(file.path.toLowerCase()) || file.content.length > SOURCE_LIMITS.fileBytes) {
       throw new ScannerUnavailableError('Unsupported source archive entry.');
     }
     names.add(file.path.toLowerCase());
     bytes += file.content.length;
-    if (bytes > 8 * 1024 * 1024) throw new ScannerUnavailableError('Source byte limit exceeded.');
+    if (bytes > SOURCE_LIMITS.bytes) throw new ScannerUnavailableError('Source byte limit exceeded.');
     const parts = file.path.split('/');
     for (let i = 1; i < parts.length; i++) {
       const directory = parts.slice(0, i).join('/');
@@ -180,22 +185,22 @@ export async function runSkillSpector(files: Array<{ path: string; content: Buff
       '--entrypoint', '/usr/local/bin/python', imageId, '-c', 'pass'], signal);
     if (seed.exitCode !== 0) throw new ScannerUnavailableError('Source staging failed.');
     const seedId = await inspectOwned(seedName, owner, imageId);
-    const copied = await docker(['cp', '-a', '-', `${seedId}:/input`], signal, archive);
+    const copied = await docker(['cp', '-a', '-', `${seedId}:/input`], signal, archive, COPY_MS);
     if (copied.exitCode !== 0) throw new ScannerUnavailableError('Source staging failed.');
     createAttempted = true;
     const created = await docker(['create', '--pull=never', '--name', name,
       '--label', `org.flujo.security-review.owner=${owner}`, '--init', '--network', 'none',
       '--user', '1000:1000', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
-      '--pids-limit=64', '--memory=512m', '--memory-swap=512m', '--cpus=1',
+      '--pids-limit=64', '--memory=1g', '--memory-swap=1g', '--cpus=1',
       '--tmpfs', '/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777',
       '--mount', `type=volume,src=${volume},dst=/input,readonly,volume-nocopy`,
       '--env', 'HOME=/tmp', '--env', 'TMPDIR=/tmp', '--env', 'PYTHONIOENCODING=utf-8',
       '--env', 'PYTHONDONTWRITEBYTECODE=1', '--env', 'LANGSMITH_TRACING=false',
-      '--env', 'SKILLSPECTOR_MAX_WORKFLOW_SECONDS=75', '--env', 'SKILLSPECTOR_OSV_TIMEOUT=2',
+      '--env', `SKILLSPECTOR_MAX_WORKFLOW_SECONDS=${SCAN_SECONDS}`, '--env', 'SKILLSPECTOR_OSV_TIMEOUT=2',
       imageId, 'scan', '/input', '--no-llm', '--format', 'json', '--fail-on-incomplete'], signal);
     if (created.exitCode !== 0 || !/^[0-9a-f]{64}$/.test(created.stdout.trim())) throw new ScannerUnavailableError();
     container = await inspectOwned(name, owner, imageId);
-    const started = await docker(['start', '--attach', container], signal, undefined, 90_000);
+    const started = await docker(['start', '--attach', container], signal, undefined, (SCAN_SECONDS + 60) * 1000);
     const state = await docker(['inspect', '--format', '{{json .State}}', container], signal);
     if (state.exitCode !== 0) throw new ScannerUnavailableError();
     const terminal = JSON.parse(state.stdout) as { Running?: boolean; OOMKilled?: boolean; ExitCode?: number };

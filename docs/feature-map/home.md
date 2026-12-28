@@ -27,14 +27,12 @@ Start is the page of the chats before a chat is open: "What should we do?" above
 
 Preconditions: a throwaway instance from the verify-flujo skill (`launch`); no AI connected yet.
 
-- **Close the first-run tour**: on a fresh instance the guided tour opens by itself on `/`. `node scripts/flujo-drive.mjs click / --role button --name "Close tour"` → "What should we do?".
 - **Read the page**: `node scripts/flujo-drive.mjs text /` → "What should we do?".
 - **Proof**: an ARIA snapshot and a screenshot of `/` with the message box and the three examples.
 
 ## Gotchas
 
-- The tour starts on `/` until it is closed or finished once; its window can stand over the page.
-- The tour is started again from Help, where feedback is too.
+- The guided tour never opens by itself. It is started from Help, where feedback is too.
 - The three steps of the earlier dashboard (connect an AI, create an agent, talk to it) are one step now: the first message asks for what is missing.
 - The hint to add a private password stands in Settings.
 - A throwaway instance never looks for newer versions (`NO_UPDATE_NOTIFIER`), so `home-new-version` does not show there. To see it, start FLUJO without that variable, or answer `/api/update` yourself in the browser.

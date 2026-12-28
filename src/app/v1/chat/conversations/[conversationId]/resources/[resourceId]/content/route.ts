@@ -1,10 +1,9 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
-import {
-  buildRunResourceUri,
-  readRunResourceRange,
-} from '@/backend/services/runResources';
+import { readRunResourceRange } from '@/backend/services/runResources';
+import { buildRunResourceUri, parseRunResourceUri } from '@/backend/services/runResources/address';
+import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -15,7 +14,8 @@ import { storedFileHeaders } from '@/shared/contentDisposition';
  *
  * The run-resource index remains the source of truth; this route hands out its
  * bytes page by page so <img>, <audio>, and <video> can consume a file of any
- * size without putting base64 in conversation JSON.
+ * size without putting base64 in conversation JSON. A chat that is a copy asks
+ * for its own file; `from` names the chat it is in when the copy has none.
  */
 const PAGE_BYTES = 4 * 1024 * 1024;
 
@@ -49,15 +49,16 @@ async function GET_handler(
   if (!conversationId || !resourceId) {
     return NextResponse.json({ error: 'Missing resource identifier' }, { status: 400 });
   }
+  const from = request.nextUrl.searchParams.get('from') ?? conversationId;
+  const uri = await runResourceUriInChat(buildRunResourceUri(from, resourceId), conversationId);
 
-  const state = await loadConversationState(conversationId);
+  const state = await loadConversationState(parseRunResourceUri(uri)?.conversationId ?? conversationId);
   if (!state || isPersonaOwnedConversationState(state)) {
     const notLocal = assertLocalRequest(request);
     if (notLocal) return notLocal;
   }
 
   try {
-    const uri = buildRunResourceUri(conversationId, resourceId);
     const access = {
       at: Date.now(),
       source: 'res-ref' as const,

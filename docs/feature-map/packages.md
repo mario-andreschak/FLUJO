@@ -27,7 +27,7 @@ A package is one file with agents and everything they need: helpers, AI models, 
 
 Preconditions: a throwaway instance from the verify-flujo skill. For sharing also one agent; the built-in "FLUJO" is enough.
 
-- **Open the lists**: `node scripts/flujo-drive.mjs open /packages` → "Search the directory" and "Already installed", with "Nothing from the directory is installed yet." on a fresh instance.
+- **Open the lists**: `node scripts/flujo-drive.mjs open /packages` → heading "Already installed" and the field "Search the directory", with "Nothing from the directory is installed yet." on a fresh instance.
 - **Open the share sheet**: `node scripts/flujo-drive.mjs click "/flows?flow=default-agent-flujo&mode=edit&tab=share" --role button --name "Export or publish…" --then-shot packages-share.png` → "Share as a package" on "What goes in".
 - **Find, install and use a package** (needs a local stand-in registry with 45 packages and an app that needs a key; `npm run journey:feature-steps` sets this up): `node scripts/flujo-drive.mjs steps /packages --file docs/feature-map/steps/packages-install-and-use.json` scrolls down → the next packages load by themselves; searches "weather", opens "Weather package", enters its key and installs → "Weather package is installed."; asks its agent "Weather helper" in a chat → the answer comes from the package's app.
 - **Install a package without its key** (needs the same stand-ins): `node scripts/flujo-drive.mjs steps /packages --file docs/feature-map/steps/packages-needs-key.json` leaves the key empty → the last page and the row on "Apps" say that a key is missing; after entering the key there and pressing "Save" the app says "Works".

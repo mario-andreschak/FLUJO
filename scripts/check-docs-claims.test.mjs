@@ -126,6 +126,13 @@ test('a command whose script is gone fails with the line that fixes it', () => {
   assert.deepEqual(problems.map(({ line }) => line), [2, 3]);
 });
 
+test('settings before a command do not hide it, and many of them are read at once', () => {
+  const problems = checkUserDocReferences({
+    'docs/start.md': `\`\`\`sh\nPORT=1 NAME="two words" npm run old:pictures\n${'A=b '.repeat(5_000)}\n\`\`\``,
+  }, references);
+  assert.deepEqual(problems.map(({ id }) => id), ['missing-npm-script']);
+});
+
 test('a missing local path or app address fails', () => {
   const problems = checkUserDocReferences({
     'docs/start.md': '[Old guide](gone.md)\nOpen [/old-page](/old-page).',

@@ -120,6 +120,7 @@ export async function prepareProviderWire(
     const media = await materializeRunResourceMediaPaths(
       message.media,
       <T>(task: () => Promise<T>) => commitFlowDurableMutation(opts?.durableContext ?? {}, task),
+      opts?.conversationId,
     );
     return media === message.media ? message : { ...message, media };
   }));
@@ -462,6 +463,7 @@ export async function prepareProviderWire(
     // unsupported image before that authoritative preflight can run.
     if (!hasImages || resolveModelAdapter(model.provider, model.adapter) === 'antigravity-cli') return wire;
     const hydrated = await hydrateRunResourceMedia(wire, opts?.nodeId, {
+      conversationId: opts?.conversationId,
       strictOpenAiAudioFormats: model.adapter === 'openai' || model.adapter === 'openai-responses',
       commitDurableMutation: task => commitFlowDurableMutation(opts?.durableContext ?? {}, task),
     });
