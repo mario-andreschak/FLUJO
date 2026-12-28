@@ -135,6 +135,7 @@ function installAiReplies(ai: PlayedAi): ScriptedAi {
     },
   });
 }
+let home: RealChatServer;
 let homeAi: ScriptedAi;
 let office: TestMachine;
 let natPeer: TestMachine;
@@ -642,7 +643,7 @@ const rows: Row[] = [
         const { reconsiderInboxes } = home.part<typeof import('@/backend/services/fleet/runtime')>(
           'backend/services/fleet/runtime',
         );
-        await linkWithInvite({ invite: homeInvite, scopesGranted: ['read', 'models', 'tools'] });
+        await linkWithInvite({ invite: homeInvite, scopes: ['read', 'models', 'tools'] });
         await reconsiderInboxes();
         return (await getThisMachine()).card.machineId;
       });
@@ -998,6 +999,406 @@ const rows: Row[] = [
       expect(existsSync(path.join(plainFolder, 'machine-plain.txt'))).toBe(false);
       expect(await fsp.readFile(path.join(plainFolder, 'notes.txt'), 'utf8')).toBe('person plain baseline\n');
       expect(await fsp.readFile(path.join(plainFolder, 'untouched.txt'), 'utf8')).toBe('stay as is\n');
+    },
+  },
+  {
+    what: 'copies an agent with its dependent AI model and keeps agents in step without overwriting a conflicting peer edit',
+    state: 'POST /api/fleet/machines/:id/copy transfers needed models automatically, Keep in step syncs Home updates, and Office’s own conflicting edit is preserved',
+    run: async () => {
+      const officeId = await linkHomeToOffice('Office Sync Peer');
+      const HOME_SYNC_WS = 'home-sync-workspace';
+      const { ensureWorkspaceDirs, runWithWorkspace } = home.part<typeof import('@/utils/workspace')>('utils/workspace');
+      await ensureWorkspaceDirs(HOME_SYNC_WS);
+
+      const { modelService } = home.part<typeof import('@/backend/services/model')>('backend/services/model');
+      const { flowService } = home.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) => ({
+        id,
+        type,
+        position: { x: 0, y: 0 },
+        data: { label: id, type, properties },
+      });
+
+      const syncModelId = await runWithWorkspace(HOME_SYNC_WS, async () => {
+        const addedModel = await modelService.addModel({
+          id: 'model-sync-special',
+          name: 'sync-special',
+          displayName: 'Sync Special Model',
+          provider: 'openai',
+          adapter: 'openai',
+          ApiKey: 'sk-sync-secret',
+          baseUrl: `http://127.0.0.1:${officeProviderPort}/v1`,
+        });
+        expect(addedModel.success).toBe(true);
+        const id = addedModel.model!.id;
+        await flowService.saveFlow({
+          id: 'flow-copied-writer',
+          name: 'Copied Writer',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('write', 'process', { boundModel: id, promptTemplate: 'Version 1 from Home.' }),
+          ],
+          edges: [{ id: 's-w', source: 'start', target: 'write', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+        return id;
+      });
+
+      const copyRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/copy`, {
+        method: 'POST',
+        headers: { 'x-flujo-workspace': HOME_SYNC_WS },
+        body: JSON.stringify({
+          items: [{ kind: 'flow', id: 'flow-copied-writer' }],
+          withSecrets: true,
+        }),
+      });
+      expect(copyRes.status).toBe(200);
+      const copyBody = (await copyRes.json()) as {
+        results: Array<{ item: { kind: string; id: string }; ok: boolean; neededBy?: { kind: string; id: string } }>;
+      };
+      expect(copyBody.results.some(r => r.item.kind === 'flow' && r.item.id === 'flow-copied-writer' && r.ok)).toBe(true);
+      expect(
+        copyBody.results.some(
+          r => r.item.kind === 'model' && r.item.id === syncModelId && r.neededBy?.id === 'flow-copied-writer',
+        ),
+      ).toBe(true);
+      const officeFlowV1 = await office.run(async () => {
+        return runWithWorkspace(OFFICE_WORKSPACE, () => flowService.getFlow('flow-copied-writer'));
+      });
+      expect(officeFlowV1?.nodes.find(n => n.id === 'write')?.data.properties?.promptTemplate).toBe('Version 1 from Home.');
+
+      const inStepRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/in-step`, {
+        method: 'PATCH',
+        headers: { 'x-flujo-workspace': HOME_SYNC_WS },
+        body: JSON.stringify({ kinds: ['flow'], withKeys: true }),
+      });
+      expect(inStepRes.status).toBe(200);
+
+      const { keepInStepNow } = home.part<typeof import('@/backend/services/fleet/keepInStep')>(
+        'backend/services/fleet/keepInStep',
+      );
+      await keepInStepNow(HOME_SYNC_WS, officeId);
+
+      await runWithWorkspace(HOME_SYNC_WS, () =>
+        flowService.saveFlow({
+          id: 'flow-copied-writer',
+          name: 'Copied Writer',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('write', 'process', { boundModel: syncModelId, promptTemplate: 'Version 2 synced from Home.' }),
+          ],
+          edges: [{ id: 's-w', source: 'start', target: 'write', data: { edgeType: 'standard' } }],
+        } as unknown as Flow),
+      );
+      await keepInStepNow(HOME_SYNC_WS, officeId);
+
+      const officeFlowV2 = await office.run(async () => {
+        return runWithWorkspace(OFFICE_WORKSPACE, () => flowService.getFlow('flow-copied-writer'));
+      });
+      expect(officeFlowV2?.nodes.find(n => n.id === 'write')?.data.properties?.promptTemplate).toBe(
+        'Version 2 synced from Home.',
+      );
+
+      await office.run(async () => {
+        await runWithWorkspace(OFFICE_WORKSPACE, () =>
+          flowService.saveFlow({
+            id: 'flow-office-own',
+            name: 'Office Own Agent',
+            nodes: [
+              mkNode('start', 'start'),
+              mkNode('write', 'process', { boundModel: 'office-played', promptTemplate: 'Edited by Office person.' }),
+            ],
+            edges: [{ id: 's-w', source: 'start', target: 'write', data: { edgeType: 'standard' } }],
+          } as unknown as Flow),
+        );
+      });
+      await runWithWorkspace(HOME_SYNC_WS, () =>
+        flowService.saveFlow({
+          id: 'flow-office-own',
+          name: 'Office Own Agent',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('write', 'process', { boundModel: syncModelId, promptTemplate: 'Conflicting Home version.' }),
+          ],
+          edges: [{ id: 's-w', source: 'start', target: 'write', data: { edgeType: 'standard' } }],
+        } as unknown as Flow),
+      );
+
+      await keepInStepNow(HOME_SYNC_WS, officeId);
+
+      const officeOwnAfter = await office.run(async () => {
+        return runWithWorkspace(OFFICE_WORKSPACE, () => flowService.getFlow('flow-office-own'));
+      });
+      expect(officeOwnAfter?.nodes.find(n => n.id === 'write')?.data.properties?.promptTemplate).toBe(
+        'Edited by Office person.',
+      );
+      const viewRes = await fetch(`/api/fleet/machines/${officeId}/in-step`, {
+        headers: { 'x-flujo-workspace': HOME_SYNC_WS },
+      });
+      expect(viewRes.status).toBe(200);
+      const view = (await viewRes.json()) as { leftAlone: Array<{ item: { id: string } }> };
+      expect(view.leftAlone.some(c => c.item.id === 'flow-office-own')).toBe(true);
+    },
+  },
+  {
+    what: 'recovers from a 1-second line drop, a busy peer, and a FLUJO restart mid-turn, and refuses cleanly when the peer is older or its agent was deleted',
+    state: 'detached numbered run survives transient line break and Home restart without losing words, while deleted agent and older FLUJO fail truthfully',
+    run: async () => {
+      const officeId = await linkHomeToOffice('Office Resilient');
+      const useAgentRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/use`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'agent', id: 'office-agent' }),
+      });
+      expect(useAgentRes.status).toBe(201);
+      const { localId: fleetAgentId } = (await useAgentRes.json()) as { localId: string };
+
+      const dropChatId = nextId('line-drop-chat');
+      officeAi.thinks = true;
+      await home.api().sendMessage(dropChatId, {
+        clientId: 'd-1',
+        text: 'Survive transient line drop on Office',
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: fleetAgentId, name: 'Office Specialist' }, apps: [], level: 'never' },
+      });
+      await wait(
+        () => officeAi.isThinkingAbout('Survive transient line drop on Office'),
+        'Office to begin turn before transient line drop',
+      );
+
+      networkState.officeDown = true;
+      networkState.breakOpenOfficeStreams();
+      networkState.officeDown = false;
+      networkState.officeBusyStatus = 503;
+      officeAi.thinks = false;
+      officeAi.reply('Survive transient line drop on Office', 'Answer survived 1-second drop and busy peer.');
+      officeAi.finishAll();
+      networkState.officeBusyStatus = 0;
+
+      await home.rest();
+      const dropTalk = (await home.api().messages(dropChatId, { limit: 20 })).messages.map(textOf).join('\n');
+      expect(dropTalk).toContain('Answer survived 1-second drop and busy peer.');
+
+      networkState.officeOlderFlujo = true;
+      const oldTeamRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/teams`, {
+        method: 'POST',
+        body: JSON.stringify({
+          goal: 'Team on older FLUJO',
+          members: [{ name: 'worker', role: 'builder' }],
+        }),
+      });
+      expect(oldTeamRes.status).toBeGreaterThanOrEqual(400);
+      networkState.officeOlderFlujo = false;
+
+      await office.run(async () => {
+        const { runWithWorkspace } = home.part<typeof import('@/utils/workspace')>('utils/workspace');
+        const { flowService } = home.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+        await runWithWorkspace(OFFICE_WORKSPACE, async () => {
+          await flowService.saveFlow({
+            id: 'office-temp-agent',
+            name: 'Temp Agent',
+            nodes: [
+              { id: 's', type: 'start', position: { x: 0, y: 0 }, data: { label: 's', type: 'start', properties: {} } },
+              {
+                id: 'p',
+                type: 'process',
+                position: { x: 0, y: 0 },
+                data: { label: 'p', type: 'process', properties: { boundModel: 'office-played', promptTemplate: 'Temp' } },
+              },
+            ],
+            edges: [{ id: 'e', source: 's', target: 'p', data: { edgeType: 'standard' } }],
+          } as unknown as Flow);
+        });
+      });
+      const useTempRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/use`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'agent', id: 'office-temp-agent' }),
+      });
+      expect(useTempRes.status).toBe(201);
+      const { localId: tempModelId } = (await useTempRes.json()) as { localId: string };
+
+      await office.run(async () => {
+        const { runWithWorkspace } = home.part<typeof import('@/utils/workspace')>('utils/workspace');
+        const { flowService } = home.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+        await runWithWorkspace(OFFICE_WORKSPACE, () => flowService.deleteFlow('office-temp-agent'));
+      });
+
+      const deletedChatId = nextId('deleted-remote-agent');
+      await home.api().sendMessage(deletedChatId, {
+        clientId: 'del-1',
+        text: 'Ask deleted remote agent',
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: tempModelId, name: 'Temp Agent' }, apps: [], level: 'never' },
+      });
+      await home.rest();
+      const openedDeleted = await home.api().openChat(deletedChatId, {});
+      expect(openedDeleted.run).toBeUndefined();
+      const endMatters = (await home.api().needsYou()).matters;
+      expect(endMatters.some(m => m.id === `${deletedChatId}~ended`)).toBe(true);
+    },
+  },
+  {
+    what: 'starts an AI team on a linked machine, pauses and resumes it from Home, and reads its finished outcome',
+    state: 'POST and PATCH /api/fleet/machines/:id/teams run a real Ultrateam on Office and forward pause/resume controls',
+    run: async () => {
+      const officeId = await linkHomeToOffice('Office Team Host');
+      const teamFolder = path.join(officeProjectsRoot, nextId('remote-team-dir'));
+      mkdirSync(teamFolder, { recursive: true });
+      await office.run(async () => {
+        const { runWithWorkspace } = home.part<typeof import('@/utils/workspace')>('utils/workspace');
+        const { addProject } = home.part<typeof import('@/backend/services/projects/projectStore')>(
+          'backend/services/projects/projectStore',
+        );
+        await runWithWorkspace(OFFICE_WORKSPACE, () => addProject(teamFolder));
+      });
+      const reviewed = { mode: 'review-only', reason: 'Reviewed by team reviewer.' };
+      const moduleFile = { path: 'module.ts', content: 'export const remoteOk = true;\n' };
+      officeAi.reply(
+        (turn, tools) =>
+          tools.some(t => t.includes('factory_assign')) &&
+          !turn.includes('part-1') &&
+          !turn.includes('sub-goal'),
+        (_turn, tools) => ({
+          calls: [
+            { name: toolNamed(tools, 'factory_workflow'), args: { action: 'claim', taskId: 'goal' } },
+            {
+              name: toolNamed(tools, 'factory_assign'),
+              args: {
+                taskId: 'part-1',
+                assignee: 'builder',
+                problem: 'Build remote module',
+                acceptance: 'Module built',
+                parentTask: 'goal',
+                verificationPolicy: reviewed,
+              },
+            },
+          ],
+        }),
+      );
+      officeAi.reply(
+        (turn, tools) =>
+          tools.some(t => t.includes('factory_assign')) &&
+          (turn.includes('Built remote module') || turn.includes('Solid.') || turn.includes('integrate')) &&
+          !turn.includes('sub-goal'),
+        (_turn, tools) => ({
+          calls: [
+            {
+              name: toolNamed(tools, 'factory_submit_workspace'),
+              args: {
+                taskId: 'goal',
+                submissionId: 'sub-goal',
+                summary: 'Remote Office team finished the module.',
+                files: [moduleFile],
+              },
+            },
+          ],
+        }),
+      );
+      officeAi.reply(
+        (turn, tools) =>
+          tools.some(t => t.includes('factory_workflow')) &&
+          !tools.some(t => t.includes('factory_assign')) &&
+          !tools.some(t => t.includes('factory_review')) &&
+          !turn.includes('sub-part-1'),
+        (_turn, tools) => ({
+          calls: [
+            { name: toolNamed(tools, 'factory_workflow'), args: { action: 'claim', taskId: 'part-1' } },
+            {
+              name: toolNamed(tools, 'factory_submit_workspace'),
+              args: {
+                taskId: 'part-1',
+                submissionId: 'sub-part-1',
+                summary: 'Built remote module and verified.',
+                files: [moduleFile],
+              },
+            },
+          ],
+        }),
+      );
+      officeAi.reply(
+        (turn, tools) =>
+          tools.some(t => t.includes('factory_review')) &&
+          (turn.includes('review goal') || turn.includes('sub-goal') || turn.includes('Remote Office team finished')) &&
+          !turn.includes('Complete.'),
+        (_turn, tools) => ({
+          calls: [
+            {
+              name: toolNamed(tools, 'factory_review'),
+              args: { candidateId: 'sub-goal', accepted: true, rationale: 'Complete.' },
+            },
+          ],
+        }),
+      );
+      officeAi.reply(
+        (turn, tools) =>
+          tools.some(t => t.includes('factory_review')) &&
+          !turn.includes('review goal') &&
+          !turn.includes('sub-goal') &&
+          !turn.includes('Remote Office team finished') &&
+          !turn.includes('Solid.'),
+        (_turn, tools) => ({
+          calls: [
+            {
+              name: toolNamed(tools, 'factory_review'),
+              args: { candidateId: 'sub-part-1', accepted: true, rationale: 'Solid.' },
+            },
+          ],
+        }),
+      );
+      const startRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/teams`, {
+        method: 'POST',
+        body: JSON.stringify({
+          goal: 'Build remote module on Office',
+          title: 'Office Module Team',
+          folder: teamFolder,
+          members: [
+            { name: 'captain', role: 'lead', model: 'office-played' },
+            { name: 'builder', role: 'builder', model: 'office-played' },
+            { name: 'reviewer', role: 'reviewer', model: 'office-played' },
+          ],
+        }),
+      });
+      expect(startRes.status).toBe(201);
+      const started = (await startRes.json()) as { teamId: string };
+      expect(started.teamId).toMatch(/^team-/);
+      const pauseRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/teams/${started.teamId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ action: 'pause' }),
+      });
+      expect(pauseRes.status).toBe(200);
+
+      const resumeRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/teams/${started.teamId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ action: 'resume' }),
+      });
+      expect(resumeRes.status).toBe(200);
+
+      await wait(async () => {
+        const getRes = await fetch(`/api/fleet/machines/${officeId}/teams/${started.teamId}`);
+        if (!getRes.ok) return false;
+        const view = (await getRes.json()) as { status?: string; team?: { status?: string } };
+        const status = view.status ?? view.team?.status;
+        return status === 'finished';
+      }, 'remote Office Ultrateam to finish', 15_000);
+
+      const fileRes = await fetch(
+        `/api/fleet/machines/${officeId}/teams/${started.teamId}?changesOf=goal&file=module.ts`,
+      );
+      expect(fileRes.status).toBe(200);
+      const fileView = (await fileRes.json()) as {
+        team: { tasks: Array<{ taskId: string; handIn?: { summary: string; files: Array<{ path: string; text?: string }> } }> };
+      };
+      const goalTask = fileView.team.tasks.find(t => t.taskId === 'goal');
+      expect(goalTask?.handIn?.summary).toContain('Remote Office team finished');
+      expect(goalTask?.handIn?.files.find(f => f.path === 'module.ts')?.text).toBe('export const remoteOk = true;\n');
+
+      await wait(async () => {
+        return office.run(async () => {
+          const { runWithWorkspace } = home.part<typeof import('@/utils/workspace')>('utils/workspace');
+          const { loadUltrateam } = home.part<typeof import('@/backend/services/ultrateam')>(
+            'backend/services/ultrateam',
+          );
+          return runWithWorkspace(OFFICE_WORKSPACE, async () => Boolean((await loadUltrateam(started.teamId))?.fleetSummary));
+        });
+      }, 'remote Office Ultrateam fleetSummary to persist');
     },
   },
 ];

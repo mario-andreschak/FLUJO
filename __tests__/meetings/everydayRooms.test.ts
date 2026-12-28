@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
-import { readTeam } from '@/frontend/components/Ultrateam/api';
+import { actOnTeam, readTask, readTeam } from '@/frontend/components/Ultrateam/api';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { chatService } from '@/frontend/services/chat';
 import { personasService } from '@/frontend/services/personas';
@@ -343,7 +343,7 @@ const rows: Row[] = [
     what: 'continues a second opinion as a meeting in a chat with an agent with memory',
     state: 'promoted meeting includes the memory agent with its memories across rounds and restart',
     run: async () => {
-      let stopFollowingOpinions = () => undefined;
+      let stopFollowingOpinions: () => void = () => undefined;
       try {
         const maya = await createMemoryAgent('Maya', 'Release day is Friday.');
         const mayaChat = nextId('maya-consult');
@@ -450,12 +450,12 @@ const rows: Row[] = [
       const projectStore = () =>
         flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
       const project = await projectStore().addProject(folder);
-      let stopFollowingOpinions = () => undefined;
+      let stopFollowingOpinions: () => void = () => undefined;
       try {
         const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
         const folderAgent = newAgent('FolderHelper', {
           name: 'Reader',
-          model: { id: 'played', name: 'played', provider: 'openai', adapter: 'openai', ApiKey: 'played' },
+          model: { id: 'played', name: 'played' },
           instructions: 'You read project files.',
           apps: [{ server: 'filesystem', name: 'filesystem', tools: ['read_file', 'write_file'] }],
         });
@@ -730,7 +730,7 @@ const rows: Row[] = [
         const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
         const toolAgent = newAgent('TeamHostAgent', {
           name: 'LeadHost',
-          model: { id: 'played', name: 'played', provider: 'openai', adapter: 'openai', ApiKey: 'played' },
+          model: { id: 'played', name: 'played' },
           instructions: 'Coordinate work.',
           apps: [
             { server: 'bash', name: 'bash', tools: ['run'] },
@@ -803,11 +803,14 @@ const rows: Row[] = [
         ]);
 
         await wait(
-          async () => (await flujo.api().needsYou()).matters.some(m => m.chat === teamChat && m.kind === 'approval'),
+          async () =>
+            (await flujo.api().needsYou()).matters.some(
+              m => m.chat === teamChat && m.kind === 'approval' && Boolean(m.helper),
+            ),
           'builder approval matter before restart',
         );
         const beforeMatter = (await flujo.api().needsYou()).matters.find(
-          m => m.chat === teamChat && m.kind === 'approval',
+          m => m.chat === teamChat && m.kind === 'approval' && Boolean(m.helper),
         )!;
         const builderConvId = beforeMatter.helper!;
         expect(builderConvId).toBeTruthy();
@@ -899,13 +902,13 @@ const rows: Row[] = [
       const flowService = () => flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService;
       const tempSeatAgent = newAgent('Ephemeral Seat', {
         name: 'Reply',
-        model: { id: 'played', name: 'played', provider: 'openai', adapter: 'openai', ApiKey: 'played' },
+        model: { id: 'played', name: 'played' },
         instructions: 'You are Ephemeral Seat.',
         apps: [],
       });
       const askingAgent = newAgent('Question Seat Agent', {
         name: 'Ask',
-        model: { id: 'played', name: 'played', provider: 'openai', adapter: 'openai', ApiKey: 'played' },
+        model: { id: 'played', name: 'played' },
         instructions: 'You are Asker.',
         apps: [],
       });
@@ -949,11 +952,14 @@ const rows: Row[] = [
         ]);
 
         await wait(
-          async () => (await flujo.api().needsYou()).matters.some(m => m.chat === askRoom && m.kind === 'question'),
+          async () =>
+            (await flujo.api().needsYou()).matters.some(
+              m => m.chat === askRoom && m.kind === 'question' && Boolean(m.helper),
+            ),
           'meeting participant question to appear under askRoom in needsYou',
         );
         const beforeQuestion = (await flujo.api().needsYou()).matters.find(
-          m => m.chat === askRoom && m.kind === 'question',
+          m => m.chat === askRoom && m.kind === 'question' && Boolean(m.helper),
         )!;
         const askerConvId = beforeQuestion.helper!;
         expect(askerConvId).toBeTruthy();
@@ -1000,6 +1006,8 @@ const rows: Row[] = [
         flujo.ai.refusesWith = 'Upstream model temporarily unavailable';
         await page.goOnWithMeeting(failRoom, 1);
         await roomEnds(failRoom);
+        flujo.ai.refusesWith = undefined;
+        await flujo.rest();
         const failRecord = await flujo.api().meeting(failRoom);
         expect(
           failRecord.status === 'error' || failRecord.participants.some(p => p.status === 'error' || Boolean(p.error)),
@@ -1012,17 +1020,23 @@ const rows: Row[] = [
           when: 'now',
           setup: realSetup,
         });
-        await roomEnds(chatWithSecret);
+        await flujo.rest();
         await flujo.api().sendMessage(chatWithSecret, {
           clientId: 'op-secret',
           text: 'EXCLUDED_DRAFT_NOTE_777',
           when: 'now',
         });
-        await roomEnds(chatWithSecret);
+        await flujo.rest();
 
         page.openChat(chatWithSecret);
         await wait(
-          () => (page.getState().chats.get(chatWithSecret)?.pages[0]?.messages.length ?? 0) >= 4,
+          () =>
+            Boolean(
+              page
+                .getState()
+                .chats.get(chatWithSecret)
+                ?.pages.some(p => p.messages.some(m => String(m.content).includes('EXCLUDED_DRAFT_NOTE_777'))),
+            ),
           'page loads messages for leaveOut',
         );
         const allMsgs = (await flujo.api().openChat(chatWithSecret, {})).messages;
@@ -1062,6 +1076,353 @@ const rows: Row[] = [
         flujo.ai.finishAll();
         await flowService().deleteFlow(tempSeatAgent.id).catch(() => undefined);
         await flowService().deleteFlow(askingAgent.id).catch(() => undefined);
+      }
+    },
+  },
+  {
+    what: 'runs five-seat and ten-seat meetings with moderator bookends, interventions, directed questions, votes, breakouts, continuation as a chat, and a follow-up meeting',
+    state: 'five mixed seats (two AIs, saved agent, agent with memory, moderator), live stop/go-on/setup edits, branch to single-AI chat, and ten-seat follow-up across restart',
+    run: async () => {
+      const flowService = () => flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService;
+      const analyst = newAgent('Custom Analyst', {
+        name: 'Analyze',
+        model: { id: 'played', name: 'played' },
+        instructions: 'You are Custom Analyst checking latency.',
+        apps: [],
+      });
+      await flowService().saveFlow(analyst);
+      const ora = await createMemoryAgent('Ora', 'Quarterly budget ceiling is 50k.');
+
+      try {
+        const fiveChat = nextId('five-room');
+        const fivePlan: MeetingPlan = {
+          participants: [
+            { id: 'chair', name: 'Chair', modelId: 'played', role: 'moderator' },
+            { id: 'sec', name: 'SecondAI', modelId: 'played-two' },
+            { id: 'ana', name: 'Analyst', flowId: analyst.id },
+            { id: 'ora', name: 'Ora', personaId: ora.id },
+            { id: 'rev', name: 'Reviewer', flowId: 'agent' },
+          ],
+          moderatorParticipantId: 'chair',
+          policy: { maxRounds: 1, moderatorMode: 'bookends' },
+        };
+        const fiveSetup: ChatSetup = {
+          answerer: { kind: 'meeting', id: 'meeting', name: '' },
+          apps: [],
+          level: 'never',
+          meeting: fivePlan,
+        };
+
+        flujo.ai.thinks = false;
+        await flujo.api().sendMessage(fiveChat, {
+          clientId: 'five-1',
+          text: 'Decide our Friday launch plan.',
+          when: 'now',
+          setup: fiveSetup,
+        });
+        await roomEnds(fiveChat);
+        await personasAtRest();
+
+        const fiveRecord = await flujo.api().meeting(fiveChat);
+        expect(fiveRecord.participants.map(p => p.name)).toEqual(['Chair', 'SecondAI', 'Analyst', 'Ora', 'Reviewer']);
+        expect((await saidIn(fiveChat)).length).toBeGreaterThanOrEqual(5);
+        expect(flujo.ai.told.some(t => t.includes('Quarterly budget ceiling is 50k.'))).toBe(true);
+
+        page.openChat(fiveChat);
+        await wait(() => page.getState().chats.get(fiveChat)?.setup !== undefined, 'page opens five-seat meeting');
+
+        await page.noteInMeeting(fiveChat, 'Keep migration window under 15 minutes.');
+        expect((await flujo.api().notesOfMeeting(fiveChat)).map(n => n.content)).toContain(
+          'Keep migration window under 15 minutes.',
+        );
+
+        const editedPlan: MeetingPlan = {
+          ...fivePlan,
+          participants: [
+            ...fivePlan.participants.filter(p => p.id !== 'rev'),
+            { id: 'aud', name: 'Auditor', modelId: 'played' },
+          ],
+        };
+        await page.changeSetup(fiveChat, { ...fiveSetup, meeting: editedPlan });
+
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(fiveChat, {
+          clientId: 'five-direct',
+          text: 'SecondAI, confirm rollback timing.',
+          when: 'now',
+          to: { id: 'sec', name: 'SecondAI' },
+        });
+        await wait(() => flujo.ai.thinkersAbout('') > 0, 'meeting round starts for directed message');
+        await wait(() => page.getState().chats.get(fiveChat)?.run !== undefined, 'page sees running meeting');
+        await page.askMeeting(fiveChat, { motion: { kind: 'followup', proposal: 'Hold 10-seat sign-off' } });
+        await page.askMeeting(fiveChat, {
+          group: { participantIds: ['chair', 'sec'], topic: 'Rollback checklist', maxRounds: 1 },
+        });
+        await page.stopChat(fiveChat);
+        await roomEnds(fiveChat);
+        flujo.ai.forgetOpen();
+        flujo.ai.thinks = false;
+        await page.goOnWithMeeting(fiveChat, 1);
+        await roomEnds(fiveChat);
+        await personasAtRest();
+
+        const updatedRecord = await flujo.api().meeting(fiveChat);
+        expect(updatedRecord.participants.some(p => p.name === 'Auditor')).toBe(true);
+        expect(updatedRecord.motions.some(m => m.proposal === 'Hold 10-seat sign-off')).toBe(true);
+
+        const fiveMessages = (await flujo.api().openChat(fiveChat, { limit: 100 })).messages;
+        const lastMsg = fiveMessages.at(-1)!;
+        const continuedChat = await page.branchChat(fiveChat, lastMsg.id, {
+          answerer: { kind: 'ai', id: 'played', name: 'Played' },
+        });
+        await wait(
+          async () => (await flujo.api().openChat(continuedChat, {})).setup?.answerer.kind === 'ai',
+          'branched chat switches setup from meeting to chosen AI',
+        );
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(continuedChat, {
+          clientId: 'cont-1',
+          text: 'Write the one-line launch memo from our meeting.',
+          when: 'now',
+        });
+        await answerAi('Decide our Friday launch plan.', 'Launch memo: Friday with 15m rollback.');
+        flujo.ai.thinks = false;
+        await roomEnds(continuedChat);
+
+        const tenChat = nextId('ten-room');
+        const tenSeats = Array.from({ length: 10 }, (_, idx) => ({
+          id: `s${idx + 1}`,
+          name: `Seat${idx + 1}`,
+          modelId: idx % 2 === 0 ? 'played' : 'played-two',
+        }));
+        await flujo.api().sendMessage(tenChat, {
+          clientId: 'ten-1',
+          text: 'Ten-seat sign-off on launch memo.',
+          when: 'now',
+          setup: {
+            answerer: { kind: 'meeting', id: 'meeting', name: '' },
+            apps: [],
+            level: 'never',
+            meeting: { participants: tenSeats, parentMeetingId: fiveChat, policy: { maxRounds: 1 } },
+          },
+        });
+        await roomEnds(tenChat);
+        expect(await saidIn(tenChat)).toHaveLength(10);
+        expect((await flujo.api().meeting(tenChat)).parentMeetingId).toBe(fiveChat);
+
+        await restartFlujo();
+        expect(await saidIn(tenChat)).toHaveLength(10);
+        const contTalk = (await flujo.api().openChat(continuedChat, {})).messages.map(m => String(m.content)).join('\n');
+        expect(contTalk).toContain('Launch memo: Friday with 15m rollback.');
+      } finally {
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await personasAtRest();
+        await flowService().deleteFlow(analyst.id).catch(() => undefined);
+      }
+    },
+  },
+  {
+    what: 'steers an AI team by adding and changing tasks, adding and retiring builders, messaging the lead, undoing stop, changing a finished task, and restoring a deleted team chat',
+    state: 'live PATCH /api/ultrateam/:id mutations, page undo of stop, follow-up task madeFrom finished task, and chat delete/restore across restart',
+    run: async () => {
+      const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-team-steer-'));
+      const projectStore = () =>
+        flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+      const project = await projectStore().addProject(folder);
+      let stopFollow: () => void = () => undefined;
+
+      try {
+        const teamChat = nextId('steer-team-chat');
+        await flujo.api().sendMessage(teamChat, {
+          clientId: 'st-1',
+          text: 'Prepare health endpoints.',
+          when: 'now',
+          setup: {
+            ...realSetup,
+            folder: { path: folder, name: path.basename(folder) },
+          },
+        });
+        await roomEnds(teamChat);
+
+        page.openChat(teamChat);
+        stopFollow = page.followWork(teamChat, 'teams');
+        flujo.ai.thinks = true;
+
+        const startRes = await fetch('/api/ultrateam', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            conversationId: teamChat,
+            goal: 'Build health and readiness endpoints',
+            title: 'Health Team',
+            members: [
+              { name: 'planner', role: 'lead' },
+              { name: 'builder', role: 'builder' },
+              { name: 'reviewer', role: 'reviewer' },
+            ],
+          }),
+        });
+        const startBody = (await startRes.json()) as { teamId: string; error?: string };
+        expect({ status: startRes.status, error: startBody.error }).toEqual({ status: 201, error: undefined });
+        const { teamId } = startBody;
+
+        await wait(
+          () => Boolean(page.getState().work.get(teamChat)?.teams?.some(t => t.teamId === teamId)),
+          'page shows running team card',
+        );
+
+        await actOnTeam(teamId, { action: 'add-member', member: { name: 'helper', role: 'builder', model: 'played' } });
+        const afterAdd = (await readTeam(teamId)).team;
+        expect(afterAdd.members.some(m => m.name === 'helper')).toBe(true);
+        await actOnTeam(teamId, { action: 'retire-member', name: 'helper' });
+        expect((await readTeam(teamId)).team.members.find(m => m.name === 'helper')?.state).toBe('retired');
+
+        await actOnTeam(teamId, { action: 'message', text: 'Include uptime seconds in /readyz.' });
+        const addedTaskRes = await actOnTeam(teamId, {
+          action: 'add-task',
+          name: 'builder',
+          text: 'Write readyz.ts initial handler',
+        });
+        const userTask = addedTaskRes.team.tasks.find(t => t.taskId !== 'goal')!;
+        expect(userTask).toBeDefined();
+
+        await actOnTeam(teamId, {
+          action: 'change-task',
+          taskId: userTask.taskId,
+          text: 'Write readyz.ts with uptime field',
+        });
+        expect((await readTeam(teamId)).team.tasks.find(t => t.taskId === userTask.taskId)?.problem).toContain(
+          'uptime field',
+        );
+
+        await page.actOnTeam(teamChat, teamId, { action: 'pause' });
+        expect((await readTeam(teamId)).team.status).toBe('paused');
+        await page.actOnTeam(teamChat, teamId, { action: 'stop' });
+        expect((await readTeam(teamId)).team.status).toBe('stopped');
+        const [undoId] = [...page.getState().undos.keys()];
+        expect(undoId).toBeDefined();
+        await page.undo(undoId!);
+        expect((await readTeam(teamId)).team.status).toBe('paused');
+
+        await page.actOnTeam(teamChat, teamId, { action: 'resume' });
+        expect((await readTeam(teamId)).team.status).toBe('working');
+
+        await wait(
+          () => flujo.ai.isThinkingAbout('You are builder') && flujo.ai.isThinkingAbout('You lead this team.'),
+          'lead and builder turns active after resume',
+        );
+        await answerAi('You lead this team.', [
+          { name: 'factory_inbox', args: {} },
+          { name: 'factory_workflow', args: { action: 'claim', taskId: 'goal' } },
+        ]);
+        await answerAi('You lead this team.', 'Waiting for builder.');
+
+        await answerAi('You are builder', [
+          { name: 'factory_inbox', args: {} },
+          { name: 'factory_workflow', args: { action: 'claim', taskId: userTask.taskId } },
+        ]);
+        await answerAi('You are builder', [
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: userTask.taskId,
+              submissionId: 'sub-user-1',
+              summary: 'Built readyz.ts v1',
+              files: [{ path: 'readyz.ts', content: 'export const ready = { uptime: 42 };\n' }],
+            },
+          },
+        ]);
+        await answerAi('sub-user-1', 'Submitted v1.');
+
+        await answerAi(`review ${userTask.taskId}`, [
+          { name: 'factory_review', args: { candidateId: 'sub-user-1', accepted: true, rationale: 'LGTM v1.' } },
+        ]);
+        await answerAi('LGTM v1.', 'Accepted v1.');
+
+        const followUpChange = await actOnTeam(teamId, {
+          action: 'change-task',
+          taskId: userTask.taskId,
+          text: 'Add version tag to readyz.ts',
+        });
+        expect(followUpChange.task).toBeTruthy();
+        expect(followUpChange.task).not.toBe(userTask.taskId);
+        const followUpTaskId = followUpChange.task!;
+        expect(followUpChange.team.tasks.find(t => t.taskId === followUpTaskId)?.madeFrom).toBe(userTask.taskId);
+
+        await answerAi('You lead this team.', [{ name: 'factory_inbox', args: {} }]);
+        await answerAi('You lead this team.', 'Waiting for follow-up task.');
+
+        await answerAi('You are builder', [
+          { name: 'factory_inbox', args: {} },
+          { name: 'factory_workflow', args: { action: 'claim', taskId: followUpTaskId } },
+        ]);
+        await answerAi(followUpTaskId, [
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: followUpTaskId,
+              submissionId: 'sub-user-2',
+              summary: 'Added version tag',
+              files: [{ path: 'readyz.ts', content: 'export const ready = { uptime: 42, version: 2 };\n' }],
+            },
+          },
+        ]);
+        await answerAi('sub-user-2', 'Submitted v2.');
+
+        await answerAi(`review ${followUpTaskId}`, [
+          { name: 'factory_review', args: { candidateId: 'sub-user-2', accepted: true, rationale: 'LGTM v2.' } },
+        ]);
+        await answerAi('LGTM v2.', 'Accepted v2.');
+
+        await answerAi('You lead this team.', [
+          { name: 'factory_inbox', args: {} },
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: 'goal',
+              submissionId: 'sub-goal-final',
+              summary: 'Health endpoints ready v2.',
+              files: [{ path: 'readyz.ts', content: 'export const ready = { uptime: 42, version: 2 };\n' }],
+            },
+          },
+        ]);
+        await answerAi('sub-goal-final', 'Handed in goal.');
+
+        await answerAi('review goal', [
+          { name: 'factory_review', args: { candidateId: 'sub-goal-final', accepted: true, rationale: 'Ship it.' } },
+        ]);
+        await answerAi('Ship it.', 'Goal approved.');
+
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await wait(async () => (await readTeam(teamId)).team.status === 'finished', 'steered team to finish');
+        await flujo.rest();
+
+        const inspected = await readTask(teamId, 'goal', {}, 'readyz.ts');
+        expect(inspected?.handIn?.files.find(f => f.path === 'readyz.ts')?.text).toBe(
+          'export const ready = { uptime: 42, version: 2 };\n',
+        );
+
+        stopFollow();
+        stopFollow = () => undefined;
+        await page.deleteChats([teamChat]);
+        expect(await flujo.api().chatIds({})).not.toContain(teamChat);
+        await page.restoreChats([teamChat]);
+        expect(await flujo.api().chatIds({})).toContain(teamChat);
+
+        await restartFlujo();
+        expect((await readTeam(teamId)).team.status).toBe('finished');
+        const afterRestartFile = await readTask(teamId, 'goal', {}, 'readyz.ts');
+        expect(afterRestartFile?.handIn?.files.find(f => f.path === 'readyz.ts')?.text).toBe(
+          'export const ready = { uptime: 42, version: 2 };\n',
+        );
+      } finally {
+        stopFollow();
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await projectStore().removeProject(project).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
       }
     },
   },

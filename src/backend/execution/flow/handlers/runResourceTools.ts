@@ -451,7 +451,7 @@ async function startedFrom(runId: string, chatId: string): Promise<boolean> {
       state && chatAboveOf(state),
       state?.parentRunId,
       state?.meetingParticipant?.meetingId,
-      state?.meetingRoom?.from?.chat,
+      state?.meetingRoom?.from && 'chat' in state.meetingRoom.from ? state.meetingRoom.from.chat : undefined,
       meeting?.origin?.conversationId,
       meeting?.parentMeetingId,
     ]) {
