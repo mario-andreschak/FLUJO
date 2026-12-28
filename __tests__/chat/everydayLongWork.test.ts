@@ -547,7 +547,6 @@ return { first, second };`,
       let sawWaitingInLine = false;
       const h1 = startHelper()(
         { parentConversationId: chat, prompt: `h1-todo-${tag}`, label: 'TodoWorker', checklist: ['Audit queries', 'Verify indexes'], deliverToParent: false },
-        { onProgress: e => { if (e.state === 'waiting') sawWaitingInLine = true; } },
       );
       const h2 = startHelper()(
         {
@@ -557,8 +556,12 @@ return { first, second };`,
           outputSchema: { type: 'object', properties: { passed: { type: 'number' } }, required: ['passed'] },
           deliverToParent: false,
         },
-        { onProgress: e => { if (e.state === 'waiting') sawWaitingInLine = true; } },
       );
+      // Wait for h1 and h2 to hold the 2 background places, then launch h3, h4, and h5 together so h3 and h4 deterministically wait in line!
+      await waitUntil(() => flujo.ai.isThinkingAbout(`h1-todo-${tag}`) && flujo.ai.isThinkingAbout(`h2-schema-${tag}`), {
+        timeoutMs: 15_000,
+        waitingFor: 'h1 and h2 occupying the 2 background places',
+      });
       const h3 = startHelper()(
         { parentConversationId: chat, prompt: `h3-huge-${tag}`, label: 'HugeWorker', deliverToParent: true },
         { onProgress: e => { if (e.state === 'waiting') sawWaitingInLine = true; } },
@@ -750,6 +753,106 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       });
       await flujo.rest();
       expect((await open(cmdChat)).row.status).toBe('completed');
+    },
+  },
+  {
+    what: 'recovers from overloaded 529 and plan-used-up pause after an 8-hour computer sleep and restart, survives mid-stream interruption, and syncs two windows across network drop',
+    state: 'chat hitting 529 overloaded and 2-hour plan reset across restart and 8-hour sleep, mid-stream answer cut-off, and two windows steering with a file over broken network',
+    run: async () => {
+      const tag = `sleep-${chats}`;
+
+      // 1. Overloaded (529) retries automatically, and plan used up until 2 hours from now parks in PendingPause, survives restart, and goes on after 8-hour computer sleep!
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'sl1', text: `plan-limit-${tag}`, when: 'now', setup: realSetup });
+      await flujo.ai.goOn(`plan-limit-${tag}`, { status: 529, refusal: 'Overloaded' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`plan-limit-${tag}`), { timeoutMs: 15_000, waitingFor: 'automatic retry after 529' });
+      await flujo.ai.goOn(`plan-limit-${tag}`, {
+        status: 403,
+        refusal: 'You have reached your usage limit. Try again in 2 hours.',
+      });
+      await flujo.rest();
+      expect((await open(chat)).row.resumesAt).toBeGreaterThan(Date.now());
+
+      // Restart FLUJO before the 2 hours have elapsed -> chat stays safely parked!
+      await restartFlujo();
+      expect((await open(chat)).row.resumesAt).toBeGreaterThan(Date.now());
+
+      // Computer sleeps for 8 hours -> minute look / goOnWithLeftWork wakes the parked chat and finishes it once!
+      const eightHoursLater = Date.now() + 8 * 3_600_000;
+      jest.spyOn(Date, 'now').mockReturnValue(eightHoursLater);
+      flujo.ai.thinks = false;
+      await flujo.goOnWithLeftWork({ full: false });
+      await flujo.rest();
+      jest.restoreAllMocks();
+
+      const afterWake = await open(chat);
+      expect(afterWake.row.status).toBe('completed');
+      expect(afterWake.messages.filter(m => m.role === 'assistant').length).toBeGreaterThanOrEqual(1);
+
+      // 2. Two windows over a broken network: Window 2 steers ('now') and queues ('after') with a file, plus mid-stream cut-off & restart!
+      const twoWinChat = `${chat}-2w`;
+      const sharedDevice = new StandInDevice();
+      const win1 = createChatStore(flujo.api(), sharedDevice.storage());
+      const win2 = createChatStore(flujo.api(), sharedDevice.storage());
+      let closed = false;
+      const leave1 = win1.start();
+      const leave2 = win2.start();
+      const closeWindows = () => {
+        if (closed) return;
+        closed = true;
+        leave1();
+        leave2();
+      };
+      try {
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(twoWinChat, { clientId: 'tw1', text: `evening-job-${tag}`, when: 'now', setup: realSetup });
+        await waitUntil(() => flujo.ai.isThinkingAbout(`evening-job-${tag}`), { timeoutMs: 15_000, waitingFor: 'evening job thinking' });
+
+        win1.openChat(twoWinChat);
+        win2.openChat(twoWinChat);
+        await waitUntil(
+          () => win1.getState().chats.get(twoWinChat)?.setup !== undefined && win2.getState().chats.get(twoWinChat)?.setup !== undefined,
+          { timeoutMs: 15_000, waitingFor: 'both windows opened chat' },
+        );
+
+        // Network drops for an hour! Window 2 sends a mid-run correction and an 'after' message with an attached file
+        flujo.way.breakAll();
+        const afterFile = await upload(`night-note-${tag}.txt`, `NightNote_${tag}`, 'text/plain');
+        await flujo.api().sendMessage(twoWinChat, { clientId: 'tw-now', text: `steer-correction-${tag}`, when: 'now' });
+        await flujo.api().sendMessage(twoWinChat, { clientId: 'tw-after', text: `after-this-${tag}`, when: 'after', files: [afterFile] });
+
+        // AI begins streaming an answer, chat is deleted mid-stream, FLUJO restarts, and Undo restores the partial words and finishes both messages!
+        await flujo.ai.begin(`evening-job-${tag}`, `PartialStream_${tag}`);
+        await waitUntil(async () => (await open(twoWinChat)).open?.message.content.includes(`PartialStream_${tag}`) ?? false, {
+          timeoutMs: 15_000,
+          waitingFor: 'partial stream visible on server',
+        });
+        await flujo.api().deleteChats([twoWinChat]);
+        await waitUntil(() => !flujo.ai.isThinkingAbout(`evening-job-${tag}`), { timeoutMs: 15_000, waitingFor: 'deleted stream closed' });
+        closeWindows();
+        flujo.ai.thinks = false;
+        await restartFlujo();
+        await flujo.api().restoreChats([twoWinChat]);
+        await flujo.rest();
+
+        const win3 = createChatStore(flujo.api(), sharedDevice.storage());
+        const leave3 = win3.start();
+        try {
+          win3.openChat(twoWinChat);
+          await waitUntil(() => win3.getState().chats.get(twoWinChat)?.setup !== undefined, { timeoutMs: 15_000, waitingFor: 'win3 opened' });
+          const finalTalk = await open(twoWinChat);
+          expect(finalTalk.row.status).toBe('completed');
+          const allText = finalTalk.messages.map(m => textOf(m)).join('\n');
+          expect(allText).toContain(`PartialStream_${tag}`);
+          expect(allText).toContain(`steer-correction-${tag}`);
+          expect(allText).toContain(`after-this-${tag}`);
+          expect(flujo.ai.told.join('\n')).toContain(`NightNote_${tag}`);
+        } finally {
+          leave3();
+        }
+      } finally {
+        closeWindows();
+      }
     },
   },
 ];

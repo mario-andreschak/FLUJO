@@ -12,7 +12,7 @@ import { fileErrorCode, isDiskFull, retryTransientFileOperation } from '@/utils/
 import { bindToCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { unmarkConversationDeleted } from './cancellation';
-import { forgetOutbox } from './chatOutbox';
+import { forgetOutbox, openOutbox } from './chatOutbox';
 import { inOutboxLane, outboxFile } from './chatOutboxStore';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from './conversationExecutionLock';
 import { CONVERSATION_FILE_FOLDERS, loadConversationFile } from './conversationFiles';
@@ -474,6 +474,12 @@ export async function restoreConversations(
       if (isUnderWay(summary)) cutOff.push(id);
     });
   }, FILES_AT_ONCE_WHEN_SOMEBODY_WAITS);
+  const { deliverSoon } = await import('./chatDelivery');
+  await Promise.all([...back].map(async (id) => {
+    const outbox = await inOutboxLane(id, () => openOutbox(id))
+      .catch(error => { log.warn(`Could not reopen the outbox of restored chat ${id}.`, error); return undefined; });
+    if (outbox?.messages.length) deliverSoon(id);
+  }));
   await goOnWithWork(cutOff);
   const [{ resumeTeamsOfRestoredChat }, { resumeChatGoalOfRestoredChat }, { resumeWorkflowsOfRestoredChat }] = await Promise.all([
     import('@/backend/services/ultrateam'),
