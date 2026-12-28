@@ -72,13 +72,14 @@ function headingSlugs(markdown) {
     const heading = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(source);
     if (!heading) continue;
     const base = heading[1]
+      .replace(/`([^`]*)`/g, (_, code) => code.replace(/[<>]/g, ''))
       .replace(/<[^>]*>/g, '')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-      .replace(/[`*_~]/g, '')
-      .toLocaleLowerCase('en')
-      .replace(/[^\p{L}\p{N}\s-]/gu, '')
+      .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '')
       .trim()
-      .replace(/\s+/g, '-');
+      .toLocaleLowerCase('en')
+      .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+      .replace(/\s/g, '-');
     const count = counts.get(base) ?? 0;
     counts.set(base, count + 1);
     slugs.add(count ? `${base}-${count}` : base);

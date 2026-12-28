@@ -41,6 +41,24 @@ test('inline, image and reference links report the file and line of a missing ta
   ]);
 });
 
+test('a heading has the address that GitHub gives it', () => {
+  const files = {
+    'README.md': [
+      '## Files under `<data>/accounts/`',
+      '## Set `FLUJO_DATA_DIR` _yourself_',
+      '## Apps & tools',
+      '## 🚀 Start',
+      '## <a id="old"></a>The **last** [part](#start)',
+      '[1](#files-under-dataaccounts)',
+      '[2](#set-flujo_data_dir-yourself)',
+      '[3](#apps--tools)',
+      '[4](#-start)',
+      '[5](#the-last-part)',
+    ].join('\n'),
+  };
+  assert.deepEqual(checkLocalMarkdownLinks(files, new Set(['README.md'])).map(({ target }) => target), ['#start']);
+});
+
 test('web addresses, app routes and examples in code are not repository paths', () => {
   const files = {
     'README.md': [
