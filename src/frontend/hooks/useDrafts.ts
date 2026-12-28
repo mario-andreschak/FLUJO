@@ -49,8 +49,12 @@ export function createDraftStore<Draft>({ isFilled = () => true, warn = true }: 
         setWarning(false);
         listeners.forEach(listener => listener());
       },
+      dispose: () => {
+        drafts = {};
+        setWarning(false);
+      },
     };
-  }, store => store.clear());
+  }, store => store.dispose());
 
   function useDrafts() {
     const subscribe = useCallback((listener: () => void) => {

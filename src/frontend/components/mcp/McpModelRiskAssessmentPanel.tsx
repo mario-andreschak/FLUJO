@@ -10,6 +10,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { supportsMcpModelRiskAssessment, type McpModelRiskAssessment } from '@/shared/mcpModelRiskAssessment';
 import type { Model } from '@/shared/types/model';
+import { createDraftStore } from '@/frontend/hooks/useDrafts';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { isModelAdapter, isModelProvider } from '@/shared/types/model/provider';
 
@@ -108,11 +109,22 @@ type PanelState = {
   loading?: boolean; loadError?: boolean; pending?: boolean; review?: McpModelRiskAssessment;
 };
 
+type SavedAssessment = Pick<PanelState, 'models' | 'modelId' | 'includeSource'> & { review: McpModelRiskAssessment };
+
+const { useDraft: useSavedModelAssessment } = createDraftStore<SavedAssessment>({ warn: false });
+
+export function useHasSavedModelRiskAssessment(repositoryUrl?: string): boolean {
+  const target = repositoryUrl ? repositoryTarget(repositoryUrl) : null;
+  const [saved] = useSavedModelAssessment(target ?? '');
+  return Boolean(target && saved);
+}
+
 /** A separate optional advisory action; this component cannot install or grant execution consent. */
 export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = true }: { repositoryUrl: string; active?: boolean }) {
   const { t } = useI18n();
   const headingId = useId();
   const target = repositoryTarget(repositoryUrl);
+  const [saved, setSaved] = useSavedModelAssessment(target ?? '');
   const currentUrl = useLatest(repositoryUrl);
   const modelsRequest = useRef<AbortController | null>(null);
   const reviewRequest = useRef<AbortController | null>(null);
@@ -139,7 +151,8 @@ export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = tr
   useEffect(() => {
     if (!active) abort();
   }, [abort, active]);
-  const visible = state?.url === repositoryUrl && state.workspace === getSelectedWorkspace() ? state : null;
+  const current = state?.url === repositoryUrl && state.workspace === getSelectedWorkspace() ? state : null;
+  const visible: PanelState | null = current ?? (target && saved ? { url: repositoryUrl, workspace: getSelectedWorkspace(), ...saved } : null);
 
   async function open() {
     if (!activeRef.current || !target || modelsRequest.current) return;
@@ -149,6 +162,7 @@ export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = tr
     const controller = new AbortController();
     modelsRequest.current = controller;
     const initial = { url, workspace, models: [], modelId: '', includeSource: false };
+    setSaved(undefined);
     setState({ ...initial, loading: true });
     const isCurrent = () => activeRef.current && modelsRequest.current === controller && !controller.signal.aborted
       && currentUrl.current === url && getSelectedWorkspace() === workspace;
@@ -164,7 +178,11 @@ export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = tr
   function changeSelection(update: Partial<Pick<PanelState, 'modelId' | 'includeSource'>>) {
     if (!activeRef.current) return;
     reviewRequest.current?.abort(); reviewRequest.current = null;
-    setState(previous => previous ? { ...previous, ...update, pending: false, review: undefined } : null);
+    setSaved(undefined);
+    setState(previous => {
+      const base = previous?.url === repositoryUrl && previous.workspace === getSelectedWorkspace() ? previous : visible;
+      return base ? { ...base, ...update, pending: false, review: undefined } : null;
+    });
   }
 
   async function assess() {
@@ -172,6 +190,7 @@ export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = tr
     const snapshot = visible;
     const controller = new AbortController();
     reviewRequest.current = controller;
+    setSaved(undefined);
     setState({ ...snapshot, pending: true, review: undefined });
     const isCurrent = () => activeRef.current && reviewRequest.current === controller && !controller.signal.aborted
       && currentUrl.current === snapshot.url && getSelectedWorkspace() === snapshot.workspace;
@@ -183,13 +202,19 @@ export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = tr
       const body: unknown = await response.json();
       if (!response.ok || !record(body) || !keys(body, ['success', 'review']) || body.success !== true
         || !isAssessment(body.review, target, snapshot.modelId, snapshot.includeSource)) throw new Error('Assessment unavailable');
-      if (isCurrent()) setState({ ...snapshot, review: body.review });
+      if (isCurrent()) {
+        if (body.review.status === 'assessed') {
+          setSaved({ models: snapshot.models, modelId: snapshot.modelId, includeSource: snapshot.includeSource, review: body.review });
+        }
+        setState({ ...snapshot, review: body.review });
+      }
     } catch { if (isCurrent()) setState({ ...snapshot, review: { status: 'unavailable' } }); }
     finally { if (reviewRequest.current === controller) reviewRequest.current = null; }
   }
 
   function cancel() {
     reviewRequest.current?.abort(); reviewRequest.current = null;
+    setSaved(undefined);
     setState(previous => previous ? { ...previous, pending: false, review: { status: 'cancelled' } } : null);
   }
   const review = visible?.review;
@@ -216,7 +241,7 @@ export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = tr
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           <Button size="small" onClick={assess} disabled={!active || !visible.modelId || visible.loading || visible.pending}>{t(visible.pending ? 'mcp.modelRisk.assessing' : 'mcp.modelRisk.assess')}</Button>
           {visible.pending && <Button size="small" onClick={cancel}>{t('mcp.modelRisk.cancel')}</Button>}
-          <Button size="small" onClick={() => { abort(); setState(null); }}>{t('mcp.modelRisk.hide')}</Button>
+          <Button size="small" onClick={() => { abort(); setSaved(undefined); setState(null); }}>{t('mcp.modelRisk.hide')}</Button>
         </Box>
       </>}
       <Box role="status" aria-live="polite" aria-busy={Boolean(visible?.pending || visible?.loading)}>
