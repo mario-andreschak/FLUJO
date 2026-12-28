@@ -57,7 +57,7 @@
     },
     {
       "file": "src/backend/services/mcp/index.ts",
-      "maxLines": 2176,
+      "maxLines": 2113,
       "modules": [
         "src/backend/services/mcp/serviceRegistries.ts",
         "src/backend/services/mcp/serverConfigSave.ts",
@@ -69,6 +69,7 @@
         "src/backend/services/mcp/headerAuthScopes.ts",
         "src/backend/services/mcp/connectionTest.ts",
         "src/backend/services/mcp/serviceEvents.ts",
+        "src/backend/services/mcp/serviceViews.ts",
         "src/backend/services/mcp/connectionScheduling.ts",
         "src/backend/services/mcp/serverConfigUpdate.ts",
         "src/backend/services/mcp/serverNotifications.ts",

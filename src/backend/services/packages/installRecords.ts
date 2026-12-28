@@ -43,22 +43,31 @@ export async function withAppNamesHere(manifest: FlujoPackage): Promise<FlujoPac
   };
 }
 
+export function shiftPackageAppNames(record: PackageInstallsFile[string], names: ReadonlyMap<string, string>): void {
+  if (names.size === 0) return;
+  const nameNow = (name: string) => names.get(name) ?? name;
+  const serverKeys = new Map([...names].map(([before, now]) => [partKey({ type: 'server', id: before }), partKey({ type: 'server', id: now })]));
+  const keyNow = (key: string) => serverKeys.get(key) ?? key;
+  record.entities.servers = record.entities.servers.map(nameNow);
+  if (record.created) record.created.servers = record.created.servers.map(nameNow);
+  for (const server of record.summary.servers) if (server.serverName) server.serverName = nameNow(server.serverName);
+  if (record.summary.kept) {
+    record.summary.kept = record.summary.kept.map((item) => item.type === 'server' ? { ...item, id: nameNow(item.id) } : item);
+  }
+  if (record.packaged) {
+    record.packaged = Object.fromEntries(Object.entries(record.packaged).map(([key, value]) => [keyNow(key), value]));
+  }
+  if (record.kept) {
+    record.kept = Object.fromEntries(Object.entries(record.kept).map(([key, value]) => [keyNow(key), value]));
+  }
+}
+
 /** The next update of a package finds the app it brought under the new name, and so does removing the package. */
 export async function renameAppInPackages(from: string, to: string): Promise<void> {
   const isNamed = ({ entities }: PackageInstallsFile[string]) => entities?.servers?.includes(from);
   if (!Object.values(await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {})).some(isNamed)) return;
-  const nameNow = (name: string) => name === from ? to : name;
-  const [keyBefore, keyNow] = [from, to].map((id) => partKey({ type: 'server', id }));
+  const names = new Map([[from, to]]);
   await changeInstallRecords((records) => {
-    for (const { entities, created, packaged, kept, summary } of Object.values(records).filter(isNamed)) {
-      entities.servers = entities.servers.map(nameNow);
-      if (created) created.servers = created.servers.map(nameNow);
-      for (const server of summary.servers) if (server.serverName) server.serverName = nameNow(server.serverName);
-      for (const parts of [packaged, kept] as Array<Record<string, unknown> | undefined>) {
-        if (!parts || !(keyBefore in parts)) continue;
-        parts[keyNow] = parts[keyBefore];
-        delete parts[keyBefore];
-      }
-    }
+    for (const record of Object.values(records).filter(isNamed)) shiftPackageAppNames(record, names);
   });
 }

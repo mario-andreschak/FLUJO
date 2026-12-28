@@ -65,6 +65,22 @@ export function lendExecutionAuthority(state: FlowDurableMutationContext, author
   if (authority) Object.defineProperty(state, 'executionAuthority', { value: authority, enumerable: false, configurable: true, writable: true });
 }
 
+/**
+ * What a person does in chats of an agent with memory while its work there stands still is saved under this right. The
+ * caller holds the lock of the chat, so that work cannot go on meanwhile.
+ */
+export async function withRightAtRest<Result>(chats: readonly FlowDurableMutationContext[], change: () => Promise<Result>): Promise<Result> {
+  const right: FlowExecutionAuthority = {
+    signal: new AbortController().signal, assertCurrent: async () => undefined, commitWhileCurrent: (task) => task(),
+  };
+  for (const chat of chats) lendExecutionAuthority(chat, right);
+  try {
+    return await change();
+  } finally {
+    for (const chat of chats) if (chat.executionAuthority === right) delete chat.executionAuthority;
+  }
+}
+
 export function isFlowExecutionAuthorityError(
   error: unknown,
 ): error is FlowExecutionAuthorityError {

@@ -129,6 +129,13 @@ export function deleteTrashItemForGood(id: string): Promise<boolean> {
 }
 
 const KINDS_WITH_MEMBERS = new Set(['package', 'outside-agent']);
+const MEMBER_RESTORE_ORDER: Record<string, number> = {
+  model: 0,
+  'mcp-server': 1,
+  flow: 2,
+  automation: 3,
+};
+const memberOrder = (kind: string): number => MEMBER_RESTORE_ORDER[kind] ?? 4;
 
 /**
  * Everything that was deleted with an entry, for example the agents of a package, and then the entry itself. Members
@@ -136,7 +143,10 @@ const KINDS_WITH_MEMBERS = new Set(['package', 'outside-agent']);
  */
 export async function withTrashMembers<T>(item: StoredTrashItem<T>): Promise<StoredTrashItem<T>[]> {
   if (!KINDS_WITH_MEMBERS.has(item.kind)) return [item];
-  return [...(await readTrashItems<T>({ now: 0 })).filter(({ parentId }) => parentId === item.id), item];
+  const members = (await readTrashItems<T>({ now: 0 }))
+    .filter(({ parentId }) => parentId === item.id)
+    .sort((left, right) => memberOrder(left.kind) - memberOrder(right.kind) || right.deletedAt - left.deletedAt);
+  return [...members, item];
 }
 
 /**

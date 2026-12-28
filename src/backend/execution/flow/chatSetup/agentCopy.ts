@@ -31,7 +31,7 @@ function appsOfStep(agent: Flow, step: FlowNode, server: string): FlowNode[] {
   return agent.nodes.filter(node => attached.has(node.id) && node.data.properties?.boundServer === server);
 }
 
-/** The agent with the additions of a chat. `tools` are the names of the tools each added app has; one nobody could ask comes with all it has. */
+/** The agent with the additions of a chat. `tools` are the names of the tools somebody picked of each added app; without names, it comes with all it has. */
 export function withAdditions(agent: Flow, { instructions, apps = [] }: Additions, tools: Readonly<Record<string, string[] | undefined>>): Flow {
   const nodes = instructions
     ? agent.nodes.map(node => holdsInstructions(node) ? withPrompt(node, [promptOf(node), instructions].filter(Boolean).join('\n\n')) : node)

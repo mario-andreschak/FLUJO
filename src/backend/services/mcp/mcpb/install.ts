@@ -43,6 +43,7 @@ import {
   type McpbLaunchPlan,
   type McpbManifest,
 } from './manifest';
+import { appCalled } from '../appNames';
 import { rootsOfDeletedServers } from '../retiringServers';
 import { resolveEnvForSave } from '../serverConfigSave';
 import { signatureProblemText } from './signature';
@@ -219,7 +220,7 @@ export async function reviewMcpbBundle(file: string): Promise<McpbReview> {
   const { archive, manifest } = await inspect(file);
   const configs = await loadConfigs();
   const suggestion = suggestServerName(manifest, configs);
-  const installDir = mcpbInstallDir(suggestion.name);
+  const installDir = mcpbInstallDir(baseServerName(suggestion.name));
   const fields = withSavedValues(userConfigFields(manifest), suggestion.existing);
   const sensitiveKeys = new Set(fields.filter((field) => field.sensitive).map((field) => field.key));
   const plan = buildLaunchPlan(manifest, { dirname: installDir, values: previewValues(fields), sensitiveKeys });
@@ -349,9 +350,6 @@ export async function removeOldMcpbVersion(folder: string): Promise<void> {
 /** Checks a reviewed bundle and the settings given for it, and says what the app starts with. `onTheirWay` are folders others install into. */
 export async function prepareMcpbBundle(input: McpbInstallInput, onTheirWay: readonly string[]): Promise<PreparedMcpbBundle> {
   const askedName = input.serverName.trim();
-  if (!MCPB_SERVER_NAME.test(askedName)) {
-    throw new McpbError('Use a name of 1–64 letters, numbers, hyphens or underscores that starts with a letter or number.', 'invalid-name');
-  }
   await assertMayInstall();
   const { archive, manifest } = await inspect(input.file);
   if (archive.digest !== input.reviewedDigest) {
@@ -362,15 +360,18 @@ export async function prepareMcpbBundle(input: McpbInstallInput, onTheirWay: rea
     throw new McpbError(`This bundle is not made for this computer (${process.platform}). It supports: ${manifestPlatforms(manifest).join(', ')}.`, 'wrong-platform');
   }
   const configs = await loadConfigs();
-  const existing = configs.find((config) =>
-    [config.givenName, config.name].includes(askedName) && mcpbSource(config)?.bundleName === manifest.name);
+  const matching = configs.filter((config) => mcpbSource(config)?.bundleName === manifest.name);
+  const existing = matching.find((config) => config.givenName === askedName) ?? appCalled(matching, askedName);
+  if (!existing && !MCPB_SERVER_NAME.test(askedName)) {
+    throw new McpbError('Use a name of 1–64 letters, numbers, hyphens or underscores that starts with a letter or number.', 'invalid-name');
+  }
 
   const fields = userConfigFields(manifest);
   const checked = checkUserConfig(fields, input.userConfig, savedSecretKeys(existing));
   await assertUserConfigPaths(fields, checked.values);
   const keptSecrets = new Set(checked.keptSecrets);
   const sensitiveKeys = new Set(fields.filter((field) => field.sensitive).map((field) => field.key));
-  const installDir = await freeInstallDir(askedName, configs, onTheirWay);
+  const installDir = await freeInstallDir(existing ? baseServerName(existing.name) : askedName, configs, onTheirWay);
   const plan = buildLaunchPlan(manifest, { dirname: installDir, values: checked.values, sensitiveKeys, keptSecrets });
   const { command, bundledFile } = resolveCommand(plan, installDir, archive, process.platform);
   assertEntryPoint(manifest, plan, installDir, archive, bundledFile);

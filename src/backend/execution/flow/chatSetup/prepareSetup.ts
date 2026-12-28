@@ -3,6 +3,7 @@ import { getPersona, getPersonaDeletionTombstone } from '@/backend/services/endu
 import { flowService } from '@/backend/services/flow/index';
 import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { mcpService } from '@/backend/services/mcp';
+import { appCalled } from '@/backend/services/mcp/appNames';
 import { modelService } from '@/backend/services/model';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -29,31 +30,29 @@ export interface PrepareOptions {
 }
 
 /**
- * The apps a chat gets and the names of their tools. An app that does not answer right now keeps the tools the chat had
- * of it. One the chat gets anew has to be there, unless its agent has some of its tools or it is on another computer that
- * is away: it comes with all its tools once it answers. An app that was disconnected since falls away.
+ * The apps a chat gets, and the names of the tools a person picked. A whole app has no names: it comes with all the tools
+ * it has whenever somebody answers. One the chat gets anew has to be there, unless its agent has some of its tools or it is
+ * on another computer that is away. An app that was disconnected since falls away.
  */
 async function appsForChat(wanted: Apps, chat: Chat): Promise<{ apps: Apps; tools: Record<string, string[] | undefined> }> {
   if (wanted.length === 0) return { apps: [], tools: {} };
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) throw new ChatSetupError(configs.error ?? 'Could not load the connected apps. Try again.', 503);
+  const asNamedNow = (named: Apps): Apps => [...new Map(named.map(app => ({ ...app, server: appCalled(configs, app.server)?.name ?? app.server }))
+    .map(app => [app.server, app])).values()];
   const connected = new Set(configs.filter(({ disabled }) => !disabled).map(({ name }) => name));
-  const inCopy = new Map((chat.flowSnapshot ? appsOfAgent(chat.flowSnapshot) : []).map(({ server, tools }) => [server, tools]));
-  const had = new Set([...inCopy.keys(), ...(chat.chosen?.apps ?? []).map(({ server }) => server)]);
-  const lost = wanted.find(({ server }) => !connected.has(server) && !had.has(server));
+  const had = new Set(asNamedNow([...(chat.flowSnapshot ? appsOfAgent(chat.flowSnapshot) : []), ...(chat.chosen?.apps ?? [])]).map(({ server }) => server));
+  const all = asNamedNow(wanted);
+  const lost = all.find(({ server }) => !connected.has(server) && !had.has(server));
   if (lost) throw new ChatSetupError(`The app "${lost.server}" is not connected here.`, 404, 'app_missing', { name: lost.server });
-  const apps = wanted.filter(({ server }) => connected.has(server));
-  const tools: Record<string, string[] | undefined> = {};
-  await Promise.all(apps.map(async ({ server, tools: picked }) => {
+  const apps = all.filter(({ server }) => connected.has(server));
+  await Promise.all(apps.map(async ({ server, tools }) => {
     const isAway = async () => Boolean((await mcpService.getServerStatus(server)).away);
-    const listed = picked || await isAway() ? undefined : await mcpService.listServerTools(server);
-    const hadAll = chat.chosen?.apps?.some(app => app.server === server && !app.tools);
-    if (picked || (listed && !listed.error)) tools[server] = picked ?? listed!.tools.map(({ name }) => name);
-    else if (hadAll && inCopy.has(server)) tools[server] = inCopy.get(server);
-    else if (inCopy.has(server) || await isAway()) tools[server] = undefined;
-    else if (!had.has(server)) throw new ChatSetupError(`The app "${server}" does not answer: ${listed?.error}`, 503, 'app_not_reached', { name: server });
+    if (tools || had.has(server) || await isAway()) return;
+    const { error } = await mcpService.listServerTools(server);
+    if (error && !await isAway()) throw new ChatSetupError(`The app "${server}" does not answer: ${error}`, 503, 'app_not_reached', { name: server });
   }));
-  return { apps, tools };
+  return { apps, tools: Object.fromEntries(apps.map(({ server, tools }) => [server, tools])) };
 }
 
 /** Messages name the step they came from, so the steps of a chat keep their ids when it is set up anew. */
