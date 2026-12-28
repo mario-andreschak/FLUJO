@@ -73,7 +73,7 @@ function bringBack(id: string): Promise<TrashEntry | null> {
     if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel));
     if (kind === 'harness-run') return restoreHarnessRun(payload as HarnessRun);
     if (kind === 'outside-agent') return restoreA2APeer(payload as StoredA2APeerRecord);
-    if (kind === 'package') return restoreInstalledPackage(payload as DeletedPackage);
+    if (kind === 'package') return restoreInstalledPackage(payload as DeletedPackage, deletedAt);
     throw new Error(`FLUJO cannot restore "${kind}"`);
   });
 }

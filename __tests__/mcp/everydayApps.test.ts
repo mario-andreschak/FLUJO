@@ -4,12 +4,14 @@
  * against the real FLUJO server, real routes, real child MCP processes, real files,
  * real restarts, and a played AI.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import JSZip from 'jszip';
+import { readInstalled, uninstall } from '@/frontend/components/Agents/create/packageRequests';
 import { AppsStore } from '@/frontend/components/mcp/page/appsStore';
 import { appNamed, stateOf } from '@/frontend/components/mcp/page/appFacts';
 import { appsIn } from '@/frontend/components/mcp/page/add/AddMenu';
@@ -18,9 +20,12 @@ import { checkServerUpdates, invalidateUpdateCache } from '@/frontend/components
 import { deletionsService } from '@/frontend/services/deletions';
 import { mcpService as pageMcp } from '@/frontend/services/mcp';
 import { installBundle, reviewBundle } from '@/frontend/services/mcp/bundles';
+import { packageService } from '@/frontend/services/packages';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { isInstalling } from '@/shared/types/mcp/appInstallation';
+import type { FlujoPackage } from '@/shared/types/package/package';
 import { StorageKey } from '@/shared/types/storage';
 import { readPastedSource } from '@/utils/mcp/pastedSource';
 import { RealChatServer } from '../helpers/realChatServer';
@@ -626,6 +631,198 @@ else {
       await restartFlujo();
       pageMcp.clearToolsCache(appName);
       expect((await pageMcp.listServerTools(appName)).tools.map(t => t.name)).toEqual(['tool_v2']);
+    },
+  ],
+  [
+    'package with app, agent and automation: build, install, customize app, update and take kept setting after renaming app, delete package, add another app under that name, undo, restart, and uninstall cleanly',
+    async () => {
+      const freePort = () => new Promise<number>((resolve, reject) => {
+        const srv = net.createServer();
+        srv.listen(0, '127.0.0.1', () => {
+          const port = (srv.address() as net.AddressInfo).port;
+          srv.close(err => err ? reject(err) : resolve(port));
+        });
+      });
+      const children: ChildProcess[] = [];
+      const startHttpToolServer = async (extraEnv: Record<string, string> = {}) => {
+        const port = await freePort();
+        const child = spawn(process.execPath, [path.resolve('__tests__/mcp/fixtures/httpToolServer.mjs'), '--port', String(port)], {
+          env: { ...process.env, ...extraEnv },
+          stdio: 'ignore',
+        });
+        children.push(child);
+        await waitUntil(() => new Promise<boolean>(resolve => {
+          const sock = net.connect(port, '127.0.0.1', () => { sock.destroy(); resolve(true); });
+          sock.on('error', () => resolve(false));
+        }), { waitingFor: `http tool server on ${port}` });
+        return { port, url: `http://127.0.0.1:${port}/mcp` };
+      };
+
+      try {
+        const srv1 = await startHttpToolServer({ MORE_TOOLS: 'v1_tool' });
+        const srvMine = await startHttpToolServer({ MORE_TOOLS: 'mine_tool' });
+        const srv2 = await startHttpToolServer({ MORE_TOOLS: 'v2_tool' });
+        const srvOther = await startHttpToolServer({ MORE_TOOLS: 'stranger_tool' });
+
+        // 1. Author an app, an agent and an automation, then build a package manifest through packageService
+        const srcApp = 'dispatch-src';
+        expect(await pageMcp.createServerConfig({
+          name: srcApp,
+          transport: 'streamable',
+          serverUrl: srv1.url,
+          headers: { Authorization: { value: 'Bearer secret-dispatch', metadata: { isSecret: true } } },
+          source: { type: 'remote' },
+          disabled: false,
+        } as unknown as MCPServerConfig)).toMatchObject({ success: true });
+
+        const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+          ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+        const srcFlowId = 'dispatch-flow-src';
+        const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+        await flowService.saveFlow({
+          id: srcFlowId,
+          name: 'Dispatch Agent',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'played', promptTemplate: `Call \${tool:${srcApp}__where} on @app[${srcApp}].` }),
+            mkNode('mcp', 'mcp', { boundServer: srcApp }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'mcp', target: 'work', data: { edgeType: 'mcp' } },
+          ],
+        } as unknown as Flow);
+
+        const scheduler = flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService();
+        const createdExec = await scheduler.create({
+          name: 'Dispatch Watch',
+          flowId: srcFlowId,
+          prompt: 'Check where.',
+          enabled: false,
+          trigger: { type: 'mcp-poll', serverName: srcApp, toolName: 'where', args: {}, cron: '0 0 1 1 *', evaluate: { mode: 'on-change' } },
+        } as never);
+        expect(createdExec.error).toBeUndefined();
+
+        const selection = { flowIds: [srcFlowId], modelIds: [], mcpServerNames: [], plannedExecutionIds: [createdExec.execution!.id] };
+        const resolved = await packageService.resolve(selection);
+        expect(resolved.resolved.mcpServerNames).toContain(srcApp);
+        const built = await packageService.build(selection, {
+          id: 'dispatch-suite',
+          name: 'dispatch-suite',
+          version: '1.0.0',
+          description: 'Dispatch suite package',
+          author: 'Team',
+        });
+        expect(built.ok).toBe(true);
+        const manifestV1 = structuredClone(built.package!) as FlujoPackage;
+
+        // Remove authoring originals so installing the package creates every entity fresh
+        await scheduler.delete(createdExec.execution!.id);
+        await flowService.deleteFlow(srcFlowId);
+        await pageMcp.deleteServerConfig(srcApp);
+
+        // 2. Preview & install package v1.0.0 with secret value
+        const secretName = manifestV1.secrets?.[0]?.name;
+        const preview1 = await packageService.install({ from: { manifest: manifestV1 }, consentGranted: false });
+        expect(preview1.ok).toBe(true);
+        const install1 = await packageService.install({
+          from: { manifest: manifestV1 },
+          reviewDigest: preview1.reviewDigest,
+          secrets: secretName ? { [secretName]: 'Bearer secret-v1' } : {},
+          consentGranted: true,
+        });
+        expect(install1.ok).toBe(true);
+        expect((await readInstalled()).find(p => p.packageName === 'dispatch-suite')?.apps).toEqual([srcApp]);
+
+        // 3. Customize the app's URL, then update package to v2.0.0 (which also changed the app's URL -> kept!)
+        const store = new AppsStore(pageMcp);
+        await store.loadAll();
+        expect((await store.saveTogether(srcApp, { serverUrl: srvMine.url } as Partial<MCPServerConfig>)).problem).toBeUndefined();
+
+        const manifestV2: FlujoPackage = {
+          ...structuredClone(manifestV1),
+          version: '2.0.0',
+          mcpServers: manifestV1.mcpServers.map(s => ({
+            ...s,
+            installOrigin: { ...s.installOrigin, url: srv2.url },
+          })),
+        };
+        const preview2 = await packageService.install({ from: { manifest: manifestV2 }, consentGranted: false });
+        const install2 = await packageService.install({
+          from: { manifest: manifestV2 },
+          reviewDigest: preview2.reviewDigest,
+          consentGranted: true,
+        });
+        expect(install2.ok).toBe(true);
+        const keptServer = install2.kept?.find(k => k.type === 'server');
+        expect(keptServer).toMatchObject({ type: 'server', id: srcApp, canTake: true });
+
+        // 4. Rename the app while the KeptChanges card from install2 is still open, then take package's & undo back to mine!
+        const renamedApp = 'dispatch-live';
+        expect((await store.saveTogether(srcApp, { name: renamedApp })).problem).toBeUndefined();
+
+        await packageService.takeChange({ packageName: 'dispatch-suite', type: 'server', id: keptServer!.id, whose: 'package' });
+        await store.loadAll();
+        expect(store.getView().items.find(a => a.name === renamedApp)).toMatchObject({ serverUrl: srv2.url });
+
+        await packageService.takeChange({ packageName: 'dispatch-suite', type: 'server', id: keptServer!.id, whose: 'mine' });
+        await store.loadAll();
+        expect(store.getView().items.find(a => a.name === renamedApp)).toMatchObject({ serverUrl: srvMine.url });
+
+        // 5. Uninstall the package, add another standalone app under `renamedApp`, then press Undo (restore from trash)!
+        const removed = await uninstall('dispatch-suite');
+        expect(removed.left).toEqual([]);
+        expect(removed.deleted?.trashId).toBeTruthy();
+
+        expect(await pageMcp.createServerConfig({
+          name: renamedApp,
+          transport: 'streamable',
+          serverUrl: srvOther.url,
+          source: { type: 'remote' },
+          disabled: false,
+        } as unknown as MCPServerConfig)).toMatchObject({ success: true, data: { name: renamedApp } });
+
+        const undoRes = await fetch(`/api/trash/${encodeURIComponent(removed.deleted!.trashId)}/restore`, { method: 'POST' });
+        expect(undoRes.status).toBe(200);
+
+        const restoredAppName = `${renamedApp}-2`;
+        const installedAfterUndo = (await readInstalled()).find(p => p.packageName === 'dispatch-suite');
+        expect(installedAfterUndo?.apps).toEqual([restoredAppName]);
+
+        // Both the restored flow and the restored automation point to `restoredAppName`, never to the standalone `renamedApp`!
+        const flowsNow = await flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService.loadFlows();
+        const pkgFlow = flowsNow.find(f => f.name === 'Dispatch Agent')!;
+        expect(pkgFlow.nodes.find(n => n.type === 'mcp')?.data.properties?.boundServer).toBe(restoredAppName);
+
+        const execsNow = await flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService().listConfigs();
+        const pkgExec = execsNow.find(e => e.name === 'Dispatch Watch')!;
+        expect(pkgExec.trigger).toMatchObject({ serverName: restoredAppName });
+
+        // 6. Survive restart, run the restored package agent in a chat, then uninstall package cleanly without touching the standalone app!
+        await restartFlujo();
+        expect((await readInstalled()).find(p => p.packageName === 'dispatch-suite')?.apps).toEqual([restoredAppName]);
+
+        const chatId = 'chat-pkg-r4';
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'p1',
+          text: 'run restored package agent',
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: pkgFlow.id, name: pkgFlow.name }, apps: [], level: 'never' },
+        });
+        await flujo.ai.goOn('run restored package agent', [{ name: encodeTool(restoredAppName, 'where'), args: {} }]);
+        await flujo.ai.goOn(`port ${srvMine.port}`, 'Restored package called its own app.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        const removedAgain = await uninstall('dispatch-suite');
+        expect(removedAgain.left).toEqual([]);
+        await store.loadAll();
+        expect(store.getView().items.some(a => a.name === restoredAppName)).toBe(false);
+        expect(store.getView().items.find(a => a.name === renamedApp)).toMatchObject({ serverUrl: srvOther.url });
+      } finally {
+        for (const child of children) child.kill('SIGKILL');
+      }
     },
   ],
 ];

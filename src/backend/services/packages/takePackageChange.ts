@@ -1,4 +1,5 @@
 import { mcpService } from '@/backend/services/mcp';
+import { appCalled, currentServerName } from '@/backend/services/mcp/appNames';
 import { modelService } from '@/backend/services/model';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -30,7 +31,7 @@ function placeOf({ type, id }: Part): Place {
   return {
     read: async () => {
       const configs = await mcpService.loadServerConfigs();
-      return Array.isArray(configs) ? configs.find(({ name }) => name === id) : undefined;
+      return Array.isArray(configs) ? appCalled(configs, id) : undefined;
     },
     save: (settings, { headers }) => mcpService.updateServerConfig(id, { ...(headers ? { headers } : {}), ...settings } as Partial<MCPServerConfig>),
   };
@@ -76,13 +77,17 @@ function noteVersion(record: PackageInstallRecord, change: KeptChange, key: stri
  * instead, or gives the person's back. Answers why it did not work, and where the
  * key belongs that stayed behind.
  */
-export function takePackageChange(packageName: string, part: Part, whose: Whose): Promise<Answer & { found: boolean }> {
-  const key = partKey(part);
+export async function takePackageChange(packageName: string, part: Part, whose: Whose): Promise<Answer & { found: boolean }> {
+  const resolved = part.type === 'server' ? { ...part, id: await currentServerName(part.id) } : part;
+  const key = partKey(resolved);
   return runInWriteChain(`package-change:${packageName}:${key}`, async () => {
-    const { read, save } = placeOf(part);
+    const { read, save } = placeOf(resolved);
     const now = await read() as Settings | undefined;
+    const actualKey = resolved.type === 'server' && typeof now?.name === 'string'
+      ? partKey({ type: 'server', id: now.name })
+      : key;
     const change = now && await changeInstallRecords((records) => {
-      const kept = records[packageName]?.kept?.[key];
+      const kept = records[packageName]?.kept?.[actualKey];
       if (kept && whose === 'package') rememberMine(kept, now);
       return kept;
     });
@@ -95,10 +100,10 @@ export function takePackageChange(packageName: string, part: Part, whose: Whose)
 
     await changeInstallRecords((records) => {
       const record = records[packageName];
-      const kept = record?.kept?.[key];
+      const kept = record?.kept?.[actualKey];
       if (!kept) return;
       if (model?.ApiKey === kept.key) delete kept.key;
-      noteVersion(record, kept, key, whose, values);
+      noteVersion(record, kept, actualKey, whose, values);
     });
     return { found: true, ...(keyNeeded ? { keyNeeded } : {}) };
   });
