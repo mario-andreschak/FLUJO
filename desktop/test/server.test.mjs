@@ -7,7 +7,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { FlujoServer, answers, endTree } from '../src/server.mjs';
+import { START_AGAIN, TRY_AGAIN } from '../../bin/versions.mjs';
+import { ASKS_FOR_A_START, FlujoServer, answers, endTree } from '../src/server.mjs';
 
 const launcher = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'launcher.mjs');
 const QUICK = { pollMs: 20, watchMs: 30, watchMisses: 2, restartWaitsMs: [10, 10, 10], stopMs: 500 };
@@ -77,6 +78,17 @@ test('starts FLUJO again when it ends by itself', async (t) => {
   assert.deepEqual(await reach('restarting'), { name: 'restarting', attempt: 1 });
   const second = await reach('ready', 2);
   assert.equal(await answers(second.url), true);
+});
+
+test('starts FLUJO again at once, as often as somebody asks for it, and never calls that unexpected', async (t) => {
+  assert.deepEqual(ASKS_FOR_A_START, [START_AGAIN, TRY_AGAIN]);
+  for (const ENDS_WITH of ASKS_FOR_A_START) {
+    const { server, reach, seen, starts } = await playing(t, 'asks for a start', { ENDS_WITH, timing: { restartWaitsMs: [] } });
+    server.start();
+    await reach('ready');
+    assert.equal(await starts(), 'xxxxxxx');
+    assert.deepEqual(new Set(seen.map(({ name }) => name)), new Set(['starting', 'ready']));
+  }
 });
 
 test('says so when FLUJO keeps ending, and tries again when asked', async (t) => {

@@ -24,12 +24,12 @@ it('shows the overview: why something failed, and when FLUJO helped along', asyn
 
 it('shows only what a chosen name did, and everything again without it', async () => {
   const asked = answers(() => aggregate({ rankings: { flows: [row('flow-1', { name: 'Newsletter' })] } }));
-  open('/statistics/all?show=flows&flowId=flow-1&period=30');
+  open('/statistics/all?by=flows&show=flows&flowId=flow-1&period=30');
   expect(await screen.findByText('Agent: Newsletter')).toBeInTheDocument();
   expect(asked[0].searchParams.get('flowId')).toBe('flow-1');
-  expect(screen.getByRole('link', { name: 'Usage' })).toHaveAttribute('href', '/statistics?period=30');
+  expect(screen.getByRole('link', { name: 'Usage' })).toHaveAttribute('href', '/statistics?by=flows&period=30');
   fireEvent.click(screen.getByRole('button', { name: 'Remove all filters' }));
-  expect(window.location.search).toBe('?show=flows&period=30');
+  expect(window.location.search).toBe('?by=flows&show=flows&period=30');
   expect(screen.queryByText('Agent: Newsletter')).not.toBeInTheDocument();
 });
 

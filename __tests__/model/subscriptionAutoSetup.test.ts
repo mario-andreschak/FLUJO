@@ -100,6 +100,18 @@ describe('addDetectedSubscriptionModels', () => {
       .toEqual({ version: 1, offered: ['codex', 'claude-subscription'] });
   });
 
+  it('looks once when the start of FLUJO and the first page ask at the same time, each with its own copy of this module', async () => {
+    const deps = dependencies();
+    const atTheStart = addDetectedSubscriptionModels(deps);
+    let forThePage!: Promise<Model[]>;
+    await jest.isolateModulesAsync(async () => {
+      forThePage = (await import('@/backend/services/model/subscriptionAutoSetup')).addDetectedSubscriptionModels(deps);
+    });
+    expect((await forThePage).map(({ id }) => id)).toEqual((await atTheStart).map(({ id }) => id));
+    expect(deps.detect).toHaveBeenCalledTimes(1);
+    expect(await stored()).toHaveLength(1);
+  });
+
   it('adds nothing for Claude without a usable login', async () => {
     const deps = dependencies(READY.filter(item => item.provider !== 'codex'), { 'claude-subscription': ['sonnet'] });
     expect(await addDetectedSubscriptionModels(deps)).toEqual([]);
