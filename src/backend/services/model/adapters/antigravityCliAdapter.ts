@@ -53,6 +53,9 @@ import {
   captureOversizedToolResultsForRefit,
   OVERFLOW_TOOL_RESULT_HEAD_CHARS,
 } from '@/backend/execution/flow/handlers/contextWindowFit';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
+import { adaptMediaInputsForModel } from '@/backend/services/chatAttachments/modelInput';
+import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { antigravityModelTakesEffort, isAntigravityEffort } from '@/shared/types/model/antigravityEffort';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from '@/shared/types/model/antigravitySignIn';
 import { ANTIGRAVITY_RESTART_STATUS } from '@/shared/types/model/antigravityProblems';
@@ -925,10 +928,16 @@ export class AntigravityCliAdapter implements CompletionAdapter {
           || (finalizingPlainHandoff && handoffCalls.length === 1 && !rejectedPostHandoffTool);
         if (session && outcome?.stopReason === 'end_turn' && !endedByCaller && cleanEnd && !answersMissing && !fatalError) {
           try {
+            const projectedTranscript = await hydrateRunResourceMedia(
+              await adaptMediaInputsForModel(toApiMessages(transcript), model),
+              nodeId,
+              { conversationId, commitDurableMutation },
+            );
+            const consumedHistory = [...durableMessages, ...projectedTranscript];
             await session.save({
               profileId: profile.id, acpSessionId: lease.sessionId, prefixHash: sessionPrefix!,
-              seenMessageCount: durableMessages.length + transcript.length, leadingSystemMessageCount,
-              historyHash: antigravityHistoryHash([...durableMessages, ...transcript] as OpenAI.ChatCompletionMessageParam[], leadingSystemMessageCount),
+              seenMessageCount: consumedHistory.length, leadingSystemMessageCount,
+              historyHash: antigravityHistoryHash(consumedHistory, leadingSystemMessageCount),
             });
             keepLease = true;
           } catch {
