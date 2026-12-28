@@ -30,6 +30,7 @@ export function findPublishedMediaReferences(sources) {
     const targets = [
       ...String(text).matchAll(/!?\[[^\]]*\]\(\s*(?:<([^>]+)>|([^\s)]+))/g),
       ...String(text).matchAll(/(?:src|href)=["']([^"']+)["']/gi),
+      ...String(text).matchAll(/\bimg:\s*["']([^"']+)["']/g),
       ...String(text).matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi),
     ];
     for (const match of targets) {

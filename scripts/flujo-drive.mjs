@@ -727,7 +727,7 @@ async function visibleText(page, step) {
 }
 
 /** Polls until `condition` holds, then returns; throws `message` after `timeout` milliseconds. */
-async function waitUntilTrue(page, condition, timeout, message) {
+export async function waitUntilTrue(page, condition, timeout, message) {
   const deadline = Date.now() + timeout;
   for (;;) {
     if (await condition().catch(() => false)) return;

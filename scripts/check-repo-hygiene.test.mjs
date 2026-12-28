@@ -32,10 +32,12 @@ test('media that no page uses is flagged unless listed as known debt', () => {
 test('published screenshot references are matched by their full repository path', () => {
   const references = findPublishedMediaReferences([
     { path: 'docs/guide.md', text: '![Current](../githubpages/assets/screens/chat.png)' },
-    { path: 'githubpages/index.html', text: '<img src="img/chat.png">' },
+    { path: 'githubpages/index.html', text: '<img src="img/chat.png"> const cards = [{ id: 7, img: "img/usage.png" }]; case "img/old.png": return "img/old.png";' },
   ]);
   assert.equal(references.has('githubpages/assets/screens/chat.png'), true);
   assert.equal(references.has('githubpages/img/chat.png'), true);
+  assert.equal(references.has('githubpages/img/usage.png'), true);
+  assert.equal(references.has('githubpages/img/old.png'), false);
   assert.equal(references.has('docs/images/chat.png'), false);
 });
 

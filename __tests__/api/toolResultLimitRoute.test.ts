@@ -21,6 +21,7 @@ jest.mock('@/app/api/_workspace', () => ({
 import { GET, PATCH } from '@/app/api/tool-result-limit/route';
 import { _clearRunResourceSettingsCache, getRunResourceSettings } from '@/backend/services/runResources';
 import { StorageKey } from '@/shared/types/storage';
+import { loadItem } from '@/utils/storage/backend';
 import { makeLocalRequest } from '../utils/localRequest';
 
 const KEY = StorageKey.RUN_RESOURCE_SETTINGS;
@@ -61,6 +62,20 @@ describe('/api/tool-result-limit', () => {
     expect(await getRunResourceSettings()).toMatchObject({
       textThresholdChars: 4096, toolResultTruncationEnabled: true, toolResultMaxBytes: 32 * 1024,
     });
+  });
+
+  it('stays what was saved when somebody read the old value from a slow disk meanwhile', async () => {
+    let goOn!: () => void;
+    jest.mocked(loadItem).mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { goOn = resolve; });
+      return {};
+    });
+    const early = getRunResourceSettings();
+    await PATCH(makeLocalRequest({ body: { toolResultTruncationEnabled: true } }));
+    goOn();
+    await early;
+    const shown = await GET(makeLocalRequest({ url: 'http://localhost/api/tool-result-limit' }));
+    expect((await shown.json()).settings.toolResultTruncationEnabled).toBe(true);
   });
 
   it('keeps a hand-set pre-#1226 byte limit as custom when only the switch changes', async () => {
