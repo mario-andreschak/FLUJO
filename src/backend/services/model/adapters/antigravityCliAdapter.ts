@@ -54,8 +54,8 @@ import {
   OVERFLOW_TOOL_RESULT_HEAD_CHARS,
 } from '@/backend/execution/flow/handlers/contextWindowFit';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
-import { adaptMediaInputsForModel } from '@/backend/services/chatAttachments/modelInput';
-import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
+import { adaptMediaInputsForModel, modelSeesImages } from '@/backend/services/chatAttachments/modelInput';
+import { filterUnsupportedMediaInputs, hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { antigravityModelTakesEffort, isAntigravityEffort } from '@/shared/types/model/antigravityEffort';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from '@/shared/types/model/antigravitySignIn';
 import { ANTIGRAVITY_RESTART_STATUS } from '@/shared/types/model/antigravityProblems';
@@ -694,6 +694,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     };
 
     // Steering: a second prompt while the first runs; agy folds it into the running turn.
+    const seesPictures = modelSeesImages(model);
     const source = steeringSource(input);
     let steering: SteeringDelivery | undefined;
     let steersLeft = maxTurns ?? Number.POSITIVE_INFINITY;
@@ -703,6 +704,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         && !abortController.signal.aborted && !endSpawning && !handoffCalls.length,
       deliver: async batch => {
         await batch.beforeSend();
+        const adaptedSteer = await adaptMediaInputsForModel(steeringMessages(batch), model);
         const turn = activeTurn;
         if (!turn?.open || activeToolCount || steering || abortController.signal.aborted || endSpawning || handoffCalls.length) {
           batch.requeue();
@@ -712,7 +714,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         steering = batch;
         flushText();
         for (const message of batch.messages) recordSteeringMessage(message);
-        const steer = normalizeMessageInput(steeringMessages(batch), runResourceMarkers);
+        const steer = normalizeMessageInput(adaptedSteer, runResourceMarkers);
         const { pictures, notes } = picturesForAntigravity(steer.images, turn.takesPictures);
         turn.steer(frameAntigravityPrompt([steer.text, ...notes].join('\n')), result => {
           steering = undefined;
@@ -772,8 +774,9 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       prompt: string; pictures: AntigravityPicture[]; wireMessages: OpenAI.ChatCompletionMessageParam[];
     }> => {
       let wireMessages: OpenAI.ChatCompletionMessageParam[] = continueNote
-        ? [...runMessages, ...transcript as OpenAI.ChatCompletionMessageParam[], { role: 'user', content: continueNote }]
+        ? [...runMessages, ...await adaptMediaInputsForModel(toApiMessages(transcript), model), { role: 'user', content: continueNote }]
         : resume && continued ? [...resume.delta, ...ephemeralTail] : runMessages;
+      if (!seesPictures) wireMessages = filterUnsupportedMediaInputs(wireMessages, ['text']);
       let effectiveMarkers = runResourceMarkers;
       // Safety net when a fresh session (or a failed resume fallback whose
       // providerWire preflight was skipped) would exceed agy's safe prompt budget.

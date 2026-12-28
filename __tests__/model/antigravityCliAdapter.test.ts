@@ -673,6 +673,91 @@ describe('pictures', () => {
     expect(mockLeases[0].pictures).toEqual([[]]);
     expect(mockLeases[0].prompts[0]).toContain('[1 attached: pictures cannot be sent with this version of Antigravity.]');
   });
+
+  test('files sent while an answer is running adapt PDFs into page pictures and note unsupported video', async () => {
+    const pdf = await fs.readFile(path.join(process.cwd(), '__tests__', 'fixtures', 'chat-attachments', 'sample.pdf'));
+    let notify: (() => void) | undefined;
+    let taken = false;
+    const steering: ModelSteering = {
+      take: async () => {
+        if (taken) return undefined;
+        taken = true;
+        return {
+          messages: [{
+            id: 'steer-files',
+            role: 'user',
+            timestamp: 2,
+            content: [
+              { type: 'text', text: 'Use this report and clip too.' },
+              { type: 'file', file: { file_data: `data:application/pdf;base64,${pdf.toString('base64')}`, filename: 'report.pdf' } },
+              { type: 'video_url', video_url: { url: 'data:video/mp4;base64,AAAA', mime_type: 'video/mp4' } },
+            ] as unknown as NonNullable<Awaited<ReturnType<ModelSteering['take']>>>['messages'][number]['content'],
+          }],
+          acknowledge: async () => {},
+          beforeSend: async () => {},
+          requeue: () => {},
+        };
+      },
+      subscribe: listener => { notify = listener; return () => {}; },
+    };
+    let releaseFirst!: (response: PromptResponse) => void;
+    mockScript.mockImplementation(async prompt => {
+      if (prompt.index === 0) {
+        prompt.say('Starting...');
+        notify!();
+        return new Promise<PromptResponse>(resolve => { releaseFirst = resolve; });
+      }
+      releaseFirst({ stopReason: 'end_turn' });
+      return finish(prompt);
+    });
+    await new AntigravityCliAdapter().createCompletion(input({ steering }));
+    expect(mockLeases[0].prompts).toHaveLength(2);
+    expect(mockLeases[0].prompts[1]).toContain('Tomatoes did well');
+    expect(mockLeases[0].prompts[1]).toContain('[Attachment not sent: this model cannot read video.]');
+    expect(mockLeases[0].pictures[1]).toHaveLength(2);
+  });
+
+  test('an Antigravity AI that sees no pictures (GPT-OSS) gets a note instead of picture data, also during steering', async () => {
+    let notify: (() => void) | undefined;
+    let taken = false;
+    const steering: ModelSteering = {
+      take: async () => {
+        if (taken) return undefined;
+        taken = true;
+        return {
+          messages: [{
+            id: 'steer-oss-pic',
+            role: 'user',
+            timestamp: 2,
+            content: [{ type: 'text', text: 'And this?' }, picture(png('U2Vjb25k'))],
+          }],
+          acknowledge: async () => {},
+          beforeSend: async () => {},
+          requeue: () => {},
+        };
+      },
+      subscribe: listener => { notify = listener; return () => {}; },
+    };
+    let releaseFirst!: (response: PromptResponse) => void;
+    mockScript.mockImplementation(async prompt => {
+      if (prompt.index === 0) {
+        prompt.say('Thinking...');
+        notify!();
+        return new Promise<PromptResponse>(resolve => { releaseFirst = resolve; });
+      }
+      releaseFirst({ stopReason: 'end_turn' });
+      return finish(prompt);
+    });
+    const ossModel = { id: 'oss', name: 'gpt-oss-120b', ApiKey: '', provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const };
+    await new AntigravityCliAdapter().createCompletion(input({
+      model: ossModel,
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'First?' }, picture(png('Rmlyc3Q='))] }],
+      steering,
+    }));
+    expect(mockLeases[0].pictures).toEqual([[], []]);
+    expect(mockLeases[0].prompts[0]).toContain('[Attachment not sent: this model cannot read images.]');
+    expect(mockLeases[0].prompts[1]).toContain('[Attachment not sent: this model cannot read images.]');
+  });
 });
 
 test('saves each message at the time Antigravity produced it, still in order (#1758)', async () => {
