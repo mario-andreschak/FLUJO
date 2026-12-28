@@ -647,7 +647,113 @@ return { first, second };`,
       expect(h1Msgs.filter(m => m.includes(`Followup_${tag}?`))).toHaveLength(1);
     },
   },
+  {
+    what: 'steers a multi-phase workflow (stop-helper, restart-helper), restarts FLUJO mid-pipeline replaying finished helpers without redoing them, and saves as /command and agent',
+    state: 'Ultracode workflow with parallel(), pipeline(), phase(), log(), budget, mid-run FLUJO restart, save-command, and save-agent',
+    run: async () => {
+      const tag = `wffull-${chats}`;
+      await flujo.api().sendMessage(chat, { clientId: 'w1', text: `init ${tag}`, when: 'now', setup: realSetup });
+      await flujo.rest();
+      await workflowService.setChatUltracode(chat, 'on');
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'w2', text: `go ${tag}`, when: 'now' });
+      await flujo.ai.goOn(`go ${tag}`, [{
+        name: 'run_workflow',
+        args: {
+          budget: 50_000,
+          args: { tag },
+          script: `export const meta = { name: 'Release Pipeline', description: 'Checks release', phases: [{ title: 'Parallel' }, { title: 'Pipeline' }] };
+phase('Parallel');
+log('Starting parallel checks for ' + args.tag + ' budget=' + budget.total);
+const [a, b] = await parallel([
+  () => agent('parA-' + args.tag, { label: 'ParA', phase: 'Parallel' }),
+  () => agent('parB-' + args.tag, { label: 'ParB', phase: 'Parallel' }),
+]);
+phase('Pipeline');
+const piped = await pipeline(
+  ['s1', 's2'],
+  (item) => agent('pipe-' + item + '-' + args.tag, { label: 'Pipe-' + item, phase: 'Pipeline' }),
+);
+return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
+        },
+      }]);
+
+      await waitUntil(() => flujo.ai.isThinkingAbout(`parA-${tag}`) && flujo.ai.isThinkingAbout(`parB-${tag}`), {
+        timeoutMs: 15_000,
+        waitingFor: 'both parallel helpers thinking',
+      });
+      await flujo.ai.goOn(`go ${tag}`, 'Pipeline launched.');
+      await waitUntil(async () => (await open(chat)).row.status === 'completed', { timeoutMs: 15_000, waitingFor: 'launcher idle' });
+
+      const runId = (await workflowService.listRuns(chat))[0]!.runId;
+
+      // Person stops ParB (position 1 -> returns null) and restarts ParA (position 0 -> aborts attempt 1, runs fresh attempt 2 and completes!)
+      await workflowService.act(chat, runId, 'stop-helper', 1);
+      await workflowService.act(chat, runId, 'restart-helper', 0);
+      await waitUntil(
+        () => flujo.ai.told.filter(t => t.includes(`parA-${tag}`)).length >= 2 && flujo.ai.thinkersAbout(`parA-${tag}`) === 1,
+        { timeoutMs: 15_000, waitingFor: 'restarted ParA attempt 2 thinking' },
+      );
+      await flujo.ai.goOn(`parA-${tag}`, 'parA-fresh-result');
+
+      // Pipeline starts s1 and s2; let s1 finish while s2 is still thinking, then restart FLUJO!
+      await waitUntil(() => flujo.ai.isThinkingAbout(`pipe-s1-${tag}`) && flujo.ai.isThinkingAbout(`pipe-s2-${tag}`), {
+        timeoutMs: 15_000,
+        waitingFor: 'pipeline helpers s1 and s2 thinking',
+      });
+      await flujo.ai.goOn(`pipe-s1-${tag}`, 's1-finished-before-restart');
+      await waitUntil(async () => {
+        const helpers = (await workflowService.listRuns(chat))[0]?.helpers ?? [];
+        return helpers.some(h => h.label === 'Pipe-s1' && h.state === 'completed');
+      }, { timeoutMs: 15_000, waitingFor: 'Pipe-s1 persisted as completed' });
+
+      const s1CallsBeforeRestart = flujo.ai.told.filter(t => t.includes(`pipe-s1-${tag}`)).length;
+      await restartFlujo();
+
+      // After restart, resumeInterruptedWorkflowRuns replays ParA, ParB (null), and Pipe-s1 without calling AI for Pipe-s1 again, and runs Pipe-s2!
+      await waitUntil(() => flujo.ai.isThinkingAbout(`pipe-s2-${tag}`), { timeoutMs: 15_000, waitingFor: 'Pipe-s2 resumed after restart' });
+      expect(flujo.ai.told.filter(t => t.includes(`pipe-s1-${tag}`)).length).toBe(s1CallsBeforeRestart);
+      await flujo.ai.goOn(`pipe-s2-${tag}`, 's2-finished-after-restart');
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('parA-fresh-result'), { timeoutMs: 15_000, waitingFor: 'workflow result delivered' });
+      await flujo.ai.goOn('parA-fresh-result', 'Release workflow complete.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const completedRun = (await workflowService.listRuns(chat))[0]!;
+      expect(completedRun).toMatchObject({
+        status: 'completed',
+        result: {
+          a: 'parA-fresh-result',
+          b: null,
+          piped: ['s1-finished-before-restart', 's2-finished-after-restart'],
+          remaining: true,
+        },
+      });
+      expect(completedRun.logs.some(l => l.message.includes('budget=50000'))).toBe(true);
+
+      // Save workflow as a /command and as a reusable Agent, and verify both!
+      const cmdName = `relcmd-${chats}`;
+      expect((await workflowService.saveCommand(chat, runId, cmdName)).name).toBe(cmdName);
+      expect((await workflowService.listCommands()).some(c => c.name === cmdName)).toBe(true);
+
+      const savedAgent = await workflowService.saveAgent(chat, runId, `Release Agent ${tag}`);
+      expect(savedAgent.flowId).toBeTruthy();
+
+      const cmdChat = `${chat}-cmd`;
+      await flujo.api().sendMessage(cmdChat, {
+        clientId: 'ca1',
+        text: `run saved agent ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'agent', id: savedAgent.flowId, name: savedAgent.name }, apps: [], level: 'never' },
+      });
+      await flujo.rest();
+      expect((await open(cmdChat)).row.status).toBe('completed');
+    },
+  },
 ];
+
 
 
 describe('everyday work that goes on for days', () => {

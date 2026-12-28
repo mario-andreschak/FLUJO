@@ -49,6 +49,8 @@ export interface WorkflowCallEntry {
   attempts: number;
   /** The last execution took this result from the log instead of running it again. */
   replayed?: boolean;
+  /** The person stopped this single helper on the workflow card, so a later replay keeps null instead of re-running it. */
+  stoppedByPerson?: boolean;
 }
 
 export interface WorkflowRunRecord {

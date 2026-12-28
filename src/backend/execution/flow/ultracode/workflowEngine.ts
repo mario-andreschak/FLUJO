@@ -69,6 +69,7 @@ type ApproveFn = NonNullable<import('../toolSets').ToolSetCallContext['approve']
 interface LiveHelper {
   controller: AbortController;
   restart: boolean;
+  stoppedByPerson?: boolean;
 }
 
 interface LiveRun {
@@ -257,16 +258,15 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
   const position = run.nextPosition++;
   run.visited.add(key);
   const logged = run.record.calls.find((call) => call.key === key && call.kind === 'agent');
-  if (!run.diverged && logged?.state === 'completed') {
+  if (!run.diverged && (logged?.state === 'completed' || (logged?.state === 'cancelled' && logged.stoppedByPerson))) {
     logged.position = position;
     logged.replayed = true;
     if (options.label) logged.label = options.label;
     if (options.phase) logged.phase = options.phase;
     void persist(run);
     emit(run, { change: 'helper', helper: helperView(logged) });
-    return { value: logged.value ?? null, ...(logged.usage ? { usage: logged.usage } : {}) };
+    return { value: logged.state === 'completed' ? logged.value ?? null : null, ...(logged.usage ? { usage: logged.usage } : {}) };
   }
-  run.diverged = true;
   if (!await mayStart(run)) return { value: null };
   run.record.helpersStarted += 1;
 
@@ -336,10 +336,12 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
       }
     }
     entry.state = result.status === 'cancelled' || run.controller.signal.aborted ? 'cancelled' : 'failed';
+    if (helper.stoppedByPerson && !run.controller.signal.aborted) entry.stoppedByPerson = true;
     entry.error = result.error;
     entry.value = null;
     break;
   }
+  run.diverged = true;
   entry.endedAt = Date.now();
   void persist(run);
   emit(run, { change: 'helper', helper: helperView(entry), usage: { ...run.record.usage } });
@@ -745,6 +747,7 @@ function helperAt(runId: string, position: number, conversationId?: string): { r
 export function stopWorkflowHelper(runId: string, position: number, conversationId?: string): boolean {
   const found = helperAt(runId, position, conversationId);
   if (!found) return false;
+  found.helper.stoppedByPerson = true;
   found.helper.controller.abort();
   return true;
 }
