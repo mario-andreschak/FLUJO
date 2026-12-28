@@ -592,6 +592,64 @@ const rows: EverydayRow[] = [
       );
     },
   },
+  {
+    what: 'reorders, renames, and removes steps in an agent without leaving moved or deleted step names in handoff instructions',
+    state: 'multi-step agent whose steps are reordered and removed in the editor',
+    run: async () => {
+      let agent = newAgent('Reordered Steps Agent', {
+        name: 'Draft',
+        model: PLAYED_MODEL,
+        instructions: 'Write the draft.',
+      });
+      const checkStep = newStepOf('process', agent, [PLAYED_MODEL]);
+      agent = addStep(agent, checkStep);
+      agent = withInstructions(agent, checkStep.id, 'Verify every number.');
+      agent = renameStep(agent, checkStep.id, 'Fact Check');
+      agent = moveStep(agent, checkStep.id, -1);
+
+      const extraStep = makeStep('process', {
+        label: 'Temporary Polish',
+        properties: { boundModel: 'played', promptTemplate: 'Polish lightly.' },
+      });
+      agent = addStep(agent, extraStep);
+      agent = removeSteps(agent, [extraStep.id]);
+
+      expect((await flowService.addFlow(agent)).success).toBe(true);
+
+      const chatId = nextId('reordered-steps-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'ro-1',
+        text: 'Run reordered steps',
+        when: 'after',
+        setup: { answerer: { kind: 'agent', id: agent.id, name: agent.name }, apps: [], level: 'never' },
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('Run reordered steps'), {
+        timeoutMs: 15_000,
+        waitingFor: 'Fact Check to start first',
+      });
+      const firstPrompt = flujo.ai.told.at(-1)!;
+      expect(firstPrompt).toContain('continue to Draft');
+      const draftHandoff = /handoff_to_[a-z0-9_]*draft[a-z0-9_]*/.exec(firstPrompt)?.[0];
+      expect(draftHandoff).toBeTruthy();
+      await flujo.ai.goOn('Run reordered steps', [{ name: draftHandoff!, args: {} }]);
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('Write the draft.'), {
+        timeoutMs: 15_000,
+        waitingFor: 'Draft step to run second',
+      });
+      const secondPrompt = flujo.ai.told.at(-1)!;
+      expect(secondPrompt).not.toContain('continue to Fact Check');
+      expect(secondPrompt).not.toContain('Temporary Polish');
+      const finishHandoff = /handoff_to_[a-z0-9_]*finish[a-z0-9_]*/.exec(secondPrompt)?.[0];
+      await flujo.ai.goOn('Write the draft.', finishHandoff ? [{ name: finishHandoff, args: {} }] : 'Clean final draft.');
+      if (finishHandoff) {
+        flujo.ai.finishAll();
+      }
+      flujo.ai.thinks = false;
+      await flujo.rest();
+    },
+  },
 ];
 
 describe('everyday work with agents, their steps, and agents with memory', () => {
