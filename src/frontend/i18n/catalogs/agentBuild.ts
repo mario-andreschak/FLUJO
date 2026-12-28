@@ -59,7 +59,7 @@ const refsMessageRows = {
   'agentBuild.refs.saved': ['Saved answers', 'Respuestas guardadas', 'Gespeicherte Antworten', 'Réponses enregistrées', 'Risposte salvate', 'Respostas salvas', '已保存的回答'],
   'agentBuild.refs.savedBy': ['Saved by “{name}”', 'La guarda «{name}»', 'Gespeichert von „{name}“', 'Enregistrée par « {name} »', 'Salvata da «{name}»', 'Salva por “{name}”', '由“{name}”保存'],
   'agentBuild.refs.more': ['More', 'Más', 'Mehr', 'Plus', 'Altro', 'Mais', '更多'],
-  'agentBuild.refs.technical': ['Facts about the run, AIs, agents and chats', 'Datos de la ejecución, IA, agentes y chats', 'Angaben zum Lauf, KIs, Agenten und Chats', 'Infos sur l’exécution, IA, agents et chats', 'Dati sull’esecuzione, IA, agenti e chat', 'Dados da execução, IAs, agentes e chats', '运行信息、AI、智能体和聊天'],
+  'agentBuild.refs.technical': ['Facts about the run, AIs, agents and chats', 'Datos de la ejecución, IA, agentes y chats', 'Angaben zu Lauf, KIs, Agenten und Chats', 'Infos sur l’exécution, IA, agents et chats', 'Dati sull’esecuzione, IA, agenti e chat', 'Dados da execução, IAs, agentes e chats', '运行信息、AI、智能体和聊天'],
   'agentBuild.refs.technical.about': ['Only for special cases', 'Solo para casos especiales', 'Nur für besondere Fälle', 'Seulement pour des cas particuliers', 'Solo per casi particolari', 'Só para casos especiais', '仅用于特殊情况'],
   'agentBuild.refs.run': ['This run', 'Esta ejecución', 'Dieser Lauf', 'Cette exécution', 'Questa esecuzione', 'Esta execução', '本次运行'],
   'agentBuild.refs.steps': ['Steps of this agent', 'Pasos de este agente', 'Schritte dieses Agenten', 'Étapes de cet agent', 'Passi di questo agente', 'Passos deste agente', '此智能体的步骤'],

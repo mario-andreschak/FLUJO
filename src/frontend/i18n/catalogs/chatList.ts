@@ -41,7 +41,7 @@ export const chatListMessageRows = {
 
   'chat.list.by': ['Started by {name}', 'Iniciado por {name}', 'Begonnen von {name}', 'Commencé par {name}', 'Avviata da {name}', 'Iniciado por {name}', '由 {name} 开始'],
   'chat.list.asks': ['Asks: {text}', 'Pregunta: {text}', 'Fragt: {text}', 'Demande : {text}', 'Chiede: {text}', 'Pergunta: {text}', '询问：{text}'],
-  'chat.list.noAnswer': ['AI does not answer · next: {time}', 'La IA no responde · intento {time}', 'KI antwortet nicht · Versuch {time}', 'L’IA ne répond pas · essai {time}', 'L’IA non risponde · riprova {time}', 'A IA não responde · tenta {time}', 'AI 没有回应 · 下次重试 {time}'],
+  'chat.list.noAnswer': ['AI does not answer · next: {time}', 'La IA no responde · intento {time}', 'KI antwortet nicht · nächster Versuch: {time}', 'L’IA ne répond pas · essai {time}', 'L’IA non risponde · riprova {time}', 'A IA não responde · tenta {time}', 'AI 没有回应 · 下次重试 {time}'],
   'chat.list.waitsForMachine': ['Waits for {name}', 'Espera a {name}', 'Wartet auf {name}', 'Attend {name}', 'Aspetta {name}', 'Espera {name}', '等待{name}'],
   'chat.list.waitsForAutomation': ['Waits until “{name}” is done', 'Espera a que termine “{name}”', 'Wartet, bis „{name}“ fertig ist', 'Attend la fin de « {name} »', 'Aspetta che finisca “{name}”', 'Espera “{name}” terminar', '等待“{name}”完成'],
   'chat.list.waitsForProgram': ['Waits for the program that asked', 'Espera al programa que preguntó', 'Wartet auf das Programm, das gefragt hat', 'Attend le programme qui a demandé', 'Aspetta il programma che ha chiesto', 'Espera o programa que perguntou', '等待发出请求的程序'],
@@ -150,8 +150,8 @@ export const chatListMessageRows = {
 
   'chat.list.chosen.one': ['{count} chosen', '{count} elegido', '{count} ausgewählt', '{count} choisi', '{count} scelta', '{count} escolhido', '已选 {count} 个'],
   'chat.list.chosen.other': ['{count} chosen', '{count} elegidos', '{count} ausgewählt', '{count} choisis', '{count} scelte', '{count} escolhidos', '已选 {count} 个'],
-  'chat.list.allChosen.one': ['The only one found is chosen', 'Elegido el único que hay', 'Der einzige gefundene ist ausgewählt', 'Le seul trouvé est choisi', 'Scelta l’unica trovata', 'O único encontrado está escolhido', '已选唯一找到的一个'],
-  'chat.list.allChosen.other': ['All {count} found are chosen', 'Elegidos los {count} que hay', 'Alle {count} gefundenen sind ausgewählt', 'Les {count} trouvés sont choisis', 'Scelte tutte e {count} le trovate', 'Todos os {count} encontrados estão escolhidos', '已选找到的全部 {count} 个'],
+  'chat.list.allChosen.one': ['The only one found is chosen', 'Elegido el único que hay', 'Der einzige gefundene Chat ist ausgewählt', 'Le seul trouvé est choisi', 'Scelta l’unica trovata', 'O único encontrado está escolhido', '已选唯一找到的一个'],
+  'chat.list.allChosen.other': ['All {count} found are chosen', 'Elegidos los {count} que hay', 'Alle {count} gefundenen Chats sind ausgewählt', 'Les {count} trouvés sont choisis', 'Scelte tutte e {count} le trovate', 'Todos os {count} encontrados estão escolhidos', '已选找到的全部 {count} 个'],
   'chat.list.choosingAll': ['Choosing all…', 'Eligiendo todos…', 'Alle werden ausgewählt…', 'Sélection de tous…', 'Scelta di tutte…', 'Escolhendo todos…', '正在全选…'],
   'chat.list.chooseAll': ['Choose all', 'Elegir todos', 'Alle auswählen', 'Tout choisir', 'Scegli tutte', 'Escolher todos', '全选'],
   'chat.list.endChoosing': ['Stop choosing', 'Dejar de elegir', 'Auswahl beenden', 'Terminer le choix', 'Termina la scelta', 'Encerrar a escolha', '结束选择'],
