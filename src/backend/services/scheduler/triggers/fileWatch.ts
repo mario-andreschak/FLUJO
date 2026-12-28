@@ -110,10 +110,11 @@ export function armFileWatch(
   let flushing = false;
   let timer: NodeJS.Timeout | null = null;
   let disposed = false;
+  let retryMs = INITIAL_RETRY_MS;
 
-  const scheduleFlush = () => {
+  const scheduleFlush = (after = debounceMs) => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => { void flush(); }, debounceMs);
+    timer = setTimeout(() => { void flush(); }, after);
     timer.unref?.();
   };
 
@@ -123,19 +124,23 @@ export function armFileWatch(
       return;
     }
     flushing = true;
+    let next = debounceMs;
     const batch = pending[0];
     try {
       // Persona callers persist a durable batch intent here. Do not release the
       // process-local batch until that write has completed successfully.
       await onFire(batch);
       pending.shift();
+      retryMs = INITIAL_RETRY_MS;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to persist file-watch batch for ${root}: ${message}`);
       onError(message, { kind: 'tries-again' });
+      next = Math.max(debounceMs, retryMs);
+      retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
     } finally {
       flushing = false;
-      if (!disposed && pending.length > 0) scheduleFlush();
+      if (!disposed && pending.length > 0) scheduleFlush(next);
     }
   };
 

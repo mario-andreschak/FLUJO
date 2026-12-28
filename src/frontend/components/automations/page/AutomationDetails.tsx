@@ -141,7 +141,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       <RunsWhileOpen />
       <Section title={t('automations.page.lastRuns')}>
         <MonthUse id={execution.id} />
-        <LastRuns execution={execution} lastRunId={lastRun?.runId} now={now} at={at} names={names} onRun={runId => void run(runId)} />
+        <LastRuns execution={execution} lastRun={lastRun} now={now} at={at} names={names} onRun={runId => void run(runId)} />
       </Section>
     </Stack>
   );

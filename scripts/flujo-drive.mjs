@@ -703,7 +703,7 @@ export async function save(page, kind, file, log, { fullPage = true } = {}) {
   const target = evidencePath(file);
   mkdirSync(path.dirname(target), { recursive: true });
   if (kind === 'shot') await page.screenshot({ path: target, fullPage });
-  else writeFileSync(target, await page.locator('body').ariaSnapshot());
+  else writeFileSync(target, await page.locator('body').ariaSnapshot(), { mode: 0o600 });
   log(`Saved ${kind === 'shot' ? 'screenshot' : 'ARIA snapshot'}: ${target}`);
 }
 
