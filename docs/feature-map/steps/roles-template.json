@@ -2,7 +2,7 @@
   { "do": "click", "role": "button", "name": "New template" },
   { "do": "fill", "label": "Name", "value": "Reader", "exact": true },
   { "do": "fill", "label": "What it does and how it works", "value": "You read books aloud and answer questions about them." },
-  { "do": "click", "role": "button", "name": "Save", "exact": true },
+  { "do": "click", "role": "button", "name": "Create", "exact": true },
   { "do": "expect-text", "text": "You read books aloud and answer questions about them." },
   { "do": "shot", "out": "roles/template.png" },
   { "do": "aria", "out": "roles/template.yml" },

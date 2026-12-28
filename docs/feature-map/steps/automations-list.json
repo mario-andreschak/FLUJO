@@ -7,7 +7,7 @@
   { "do": "fill", "within": {"role": "dialog", "name": "New automation"}, "label": "Name", "exact": true, "value": "Morning news" },
   { "do": "shot", "out": "automations/form.png" },
   { "do": "aria", "out": "automations/form.yml" },
-  { "do": "click", "role": "button", "name": "Save", "within": {"role": "dialog", "name": "New automation"}, "exact": true },
+  { "do": "click", "role": "button", "name": "Create", "within": {"role": "dialog", "name": "New automation"}, "exact": true },
   { "do": "wait-for", "role": "heading", "name": "Morning news" },
   { "do": "click", "role": "button", "name": "Run now", "exact": true },
   { "do": "expect-text", "text": "Done", "within": {"role": "region", "name": "Last runs"}, "timeout": 120000 },
