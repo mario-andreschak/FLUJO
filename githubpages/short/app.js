@@ -202,18 +202,21 @@
     });
   }
 
+  function voiceLabel(voice) {
+    const language = STUDIO_CONTENT.languages?.[voice.language]?.name;
+    return language ? `${language} · ${voice.name}` : voice.name;
+  }
+
   function buildVoicePicker() {
     voiceSelect.replaceChildren();
     Object.entries(VOICE_VARIANTS).forEach(([key, voice]) => {
       const option = document.createElement("option");
       option.value = key;
-      const language = STUDIO_CONTENT.languages?.[voice.language]?.name;
-      option.textContent = language ? `${voice.name} · ${language}` : voice.name;
+      option.textContent = voiceLabel(voice);
       voiceSelect.appendChild(option);
     });
     voiceSelect.value = selectedVoice;
-    const selected = VOICE_VARIANTS[selectedVoice];
-    voiceStatus.textContent = `${selected.name} selected`;
+    voiceStatus.textContent = `${voiceLabel(VOICE_VARIANTS[selectedVoice])} selected`;
     $(".voice-picker").title = `Narrator: ${selected.name}`;
     if (voiceover.getAttribute("src") !== selected.source) {
       voiceover.src = selected.source;
@@ -764,8 +767,8 @@
 
     selectedVoice = key;
     voiceSelect.value = key;
-    voiceStatus.textContent = `${variant.name} selected`;
-    $(".voice-picker").title = `Narrator: ${variant.name}`;
+    voiceStatus.textContent = `${voiceLabel(variant)} selected`;
+    $(".voice-picker").title = `Narrator: ${voiceLabel(variant)}`;
     activeLanguage = variant.language || activeLanguage;
 
     const generation = ++voiceLoadGeneration;

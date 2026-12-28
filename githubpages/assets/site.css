@@ -120,6 +120,7 @@ small,.small-text {
 code {
   font-family: ui-monospace,SFMono-Regular,Consolas,monospace;
   font-size: .88em;
+  font-variant-ligatures: none;
   overflow-wrap: anywhere;
 }
 
