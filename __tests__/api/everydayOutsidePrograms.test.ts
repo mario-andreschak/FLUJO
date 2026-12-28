@@ -3,13 +3,36 @@
  * Everyday combinations for outside programs that use FLUJO as their AI, their agent or their app:
  * real client libraries against the real FLUJO server, routes, runs, files and restarts, with a played AI.
  */
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
+import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 
 jest.setTimeout(120_000);
 
 let flujo: RealChatServer;
+let wireProvider: Server;
+const wireRequests: Array<Record<string, unknown>> = [];
+let nextWireReply: { status?: number; body?: unknown } | undefined;
+
+async function registerWatchedModel() {
+  const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  const port = (wireProvider.address() as AddressInfo).port;
+  const models = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
+  if (models.some(m => m.id === 'watched')) return;
+  await saveItem(StorageKey.MODELS, [
+    ...models,
+    {
+      ...models[0],
+      id: 'watched',
+      name: 'watched',
+      displayName: 'Watched',
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+    },
+  ]);
+}
 
 const openAiClient = (headers?: Record<string, string>) =>
   new OpenAI({
@@ -28,11 +51,46 @@ const anthropicClient = (headers?: Record<string, string>) =>
   });
 
 beforeAll(async () => {
+  wireProvider = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+    wireRequests.push(body);
+    const custom = nextWireReply;
+    nextWireReply = undefined;
+    if (custom?.status && custom.status >= 400) {
+      res.writeHead(custom.status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(custom.body ?? { error: { message: 'Upstream failure', type: 'server_error', code: 'upstream_down' } }));
+      return;
+    }
+    const payload = custom?.body ?? {
+      id: 'chatcmpl-watched',
+      object: 'chat.completion',
+      created: 1,
+      model: 'watched',
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '{"city":"Vienna","ok":true}<<STOP>>trailing' } }],
+      usage: { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
+    };
+    if (body.stream === true) {
+      const choice = (payload as { choices: Array<{ finish_reason: string; message: Record<string, unknown> }> }).choices[0]!;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ id: 'chatcmpl-watched', object: 'chat.completion.chunk', created: 1, model: 'watched', choices: [{ index: 0, delta: choice.message, finish_reason: null }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ id: 'chatcmpl-watched', object: 'chat.completion.chunk', created: 1, model: 'watched', choices: [{ index: 0, delta: {}, finish_reason: choice.finish_reason }], usage: (payload as { usage?: unknown }).usage })}\n\n`);
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(payload));
+  });
+  await new Promise<void>(resolve => wireProvider.listen(0, '127.0.0.1', resolve));
   flujo = await RealChatServer.start();
+  await registerWatchedModel();
 });
 
 afterAll(async () => {
   await flujo.close();
+  wireProvider.closeAllConnections();
+  await new Promise<void>(resolve => wireProvider.close(() => resolve()));
 });
 
 describe('clear errors of the right kind across outside client libraries', () => {
@@ -122,3 +180,99 @@ describe('clear errors of the right kind across outside client libraries', () =>
     }
   });
 });
+
+describe('chat completions structured output, tool_choice, max_completion_tokens and stop sequences', () => {
+  const sampleTool: OpenAI.ChatCompletionFunctionTool = {
+    type: 'function',
+    function: {
+      name: 'lookup_city',
+      description: 'Look up a city',
+      parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
+    },
+  };
+
+  it.each([
+    {
+      name: 'json_schema response_format + max_completion_tokens + stop (non-stream)',
+      run: async () => {
+        const res = await openAiClient().chat.completions.create({
+          model: 'model-Watched',
+          messages: [{ role: 'user', content: 'Give Vienna JSON' }],
+          max_completion_tokens: 77,
+          stop: ['<<STOP>>'],
+          response_format: {
+            type: 'json_schema',
+            json_schema: {
+              name: 'city_reply',
+              strict: true,
+              schema: { type: 'object', properties: { city: { type: 'string' }, ok: { type: 'boolean' } }, required: ['city', 'ok'] },
+            },
+          },
+        });
+        expect(res.choices[0]?.message.content).toBe('{"city":"Vienna","ok":true}');
+        expect(JSON.parse(res.choices[0]!.message.content!)).toEqual({ city: 'Vienna', ok: true });
+        const sent = wireRequests.at(-1)!;
+        expect(sent.max_tokens).toBe(77);
+        expect(JSON.stringify(sent.messages)).toContain('JSON Schema');
+      },
+    },
+    {
+      name: 'stop sequence cuts streamed direct-model and flow completions cleanly',
+      run: async () => {
+        const directStream = openAiClient().chat.completions.stream({
+          model: 'model-Watched',
+          messages: [{ role: 'user', content: 'Stream with stop' }],
+          stop: '<<STOP>>',
+        });
+        const directFinal = await directStream.finalChatCompletion();
+        expect(directFinal.choices[0]?.message.content).toBe('{"city":"Vienna","ok":true}');
+
+        flujo.ai.thinks = true;
+        try {
+          const flowStream = openAiClient().chat.completions.stream({
+            model: 'flow-Agent',
+            messages: [{ role: 'user', content: 'flow-stop-stream-check' }],
+            stop: ['<<CUT>>'],
+          });
+          const [flowFinal] = await Promise.all([
+            flowStream.finalChatCompletion(),
+            flujo.ai.goOn('flow-stop-stream-check', 'Kept part<<CUT>>Dropped part'),
+          ]);
+          expect(flowFinal.choices[0]?.message.content).toBe('Kept part');
+        } finally {
+          flujo.ai.thinks = false;
+        }
+      },
+    },
+    {
+      name: 'tool_choice none omits tools, while named tool_choice instructs the model and rejects unknown tools',
+      run: async () => {
+        await openAiClient().chat.completions.create({
+          model: 'model-Watched',
+          messages: [{ role: 'user', content: 'Do not call tools' }],
+          tools: [sampleTool],
+          tool_choice: 'none',
+        });
+        expect(wireRequests.at(-1)?.tools).toBeUndefined();
+
+        await openAiClient().chat.completions.create({
+          model: 'model-Watched',
+          messages: [{ role: 'user', content: 'Must call lookup_city' }],
+          tools: [sampleTool],
+          tool_choice: { type: 'function', function: { name: 'lookup_city' } },
+        });
+        expect(JSON.stringify(wireRequests.at(-1)?.messages)).toContain('lookup_city');
+
+        await expect(openAiClient().chat.completions.create({
+          model: 'model-Watched',
+          messages: [{ role: 'user', content: 'Demand missing tool' }],
+          tools: [sampleTool],
+          tool_choice: { type: 'function', function: { name: 'not_offered' } },
+        })).rejects.toMatchObject({ status: 400, param: 'tool_choice' });
+      },
+    },
+  ])('$name', async ({ run }) => {
+    await run();
+  });
+});
+
