@@ -1047,6 +1047,271 @@ const ROWS: AroundRow[] = [
     },
   },
   {
+    what: 'deletes one, twenty and all chats — while working, waiting for a yes, with helpers, files, memory agent, automation and meeting — presses Undo, restores after a restart, deletes for good, and empties the trash',
+    run: async () => {
+      const tag = nextId('trash');
+      const projectDir = await makeTempDir('trash-proj');
+      await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'add', path: projectDir }),
+      });
+
+      const device = new StandInDevice();
+      const store = createChatStore(flujo.api(), device.storage());
+      const stopStore = store.start();
+      try {
+        // 1. A chat with an uploaded file AND a saved run-resource file + a helper subflow
+        const richFlowId = `rich-flow-${tag}`;
+        await flowService.addFlow({
+          id: richFlowId,
+          name: `Rich Flow ${tag}`,
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('proc', 'process', { boundModel: 'played', promptTemplate: 'Save a resource and hand off.' }),
+            mkNode('res', 'resource', { scope: 'run', runName: 'notes.md' }),
+            mkNode('sub', 'subflow', { name: 'SubHelper', subflowId: 'agent' }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'proc', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'proc', target: 'res', data: { edgeType: 'resource' } },
+            { id: 'e3', source: 'proc', target: 'sub', data: { edgeType: 'standard' } },
+          ],
+        } as unknown as Flow);
+
+        const richChat = nextId('rich-chat');
+        const richUpload = await upload(`rich-${tag}.txt`, `RichAttachment_${tag}`, 'text/plain');
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(richChat, {
+          clientId: 'rc1',
+          text: `build rich ${tag}`,
+          when: 'now',
+          files: [richUpload],
+          setup: { answerer: { kind: 'agent', id: richFlowId, name: `Rich Flow ${tag}` }, apps: [], level: 'never' },
+        });
+        await flujo.ai.goOn(`build rich ${tag}`, [
+          { name: 'write_resource', args: { name: 'notes.md', content: `# Rich Notes ${tag}` } },
+        ]);
+        await flujo.ai.goOn(`build rich ${tag}`, [{ name: 'handoff_to_sub', args: {} }]);
+        flujo.ai.finishAll();
+        await flujo.rest();
+        expect((await flujo.api().helpers(richChat)).length).toBe(1);
+
+        // Delete 1 chat (richChat with helper + attachment + run resource) -> Undo restores chat, helper, attachment & run resource!
+        expect(await store.deleteChats([richChat])).toEqual([]);
+        expect((await flujo.api().list({ view: 'deleted' })).rows.some(r => r.id === richChat)).toBe(true);
+        await store.restoreChats([richChat]);
+        expect((await flujo.api().helpers(richChat)).length).toBe(1);
+        expect((await chatService.getRunResources(richChat)).map(r => r.name)).toContain('notes.md');
+
+        // Multi-version chat: correct message -> v1 and v2; view v1, delete shown row [v2], and press Undo -> v1 clears chatNotHere & reloads!
+        const v1Chat = nextId('ver-v1');
+        await flujo.api().sendMessage(v1Chat, { clientId: 'mv1', text: `Version one talk ${tag}`, when: 'now', setup: realSetup });
+        await flujo.rest();
+        store.openChat(v1Chat);
+        await waitUntil(
+          () => Boolean(store.getState().chats.get(v1Chat)?.pages.some(p => p.messages.some(m => m.id === 'mv1'))),
+          { waitingFor: 'v1Chat loaded in store' },
+        );
+        const v2Chat = await store.sendCorrected(v1Chat, 'mv1', { text: `Version two talk ${tag}` });
+        await waitUntil(async () => (await open(v2Chat).catch(() => undefined))?.row.status === 'completed', {
+          timeoutMs: 15_000,
+          waitingFor: 'v2Chat corrected version to complete',
+        });
+        await flujo.rest();
+        await waitUntil(
+          () => Boolean(store.getState().rows.get(v2Chat)?.versions?.some(v => v.chat === v1Chat)),
+          { waitingFor: 'store row v2Chat to list version v1Chat' },
+        );
+
+        // Switch back to viewing Version 1, then delete the sidebar row [v2Chat]!
+        store.openChat(v1Chat);
+        expect(await store.deleteChats([v2Chat])).toEqual([]);
+        store.openChat(undefined);
+        store.openChat(v1Chat);
+        await store.restoreChats([v2Chat]);
+        await waitUntil(
+          () =>
+            !store.getState().problems.has(problemId('chat', v1Chat)) &&
+            Boolean(store.getState().chats.get(v1Chat)?.pages.some(p => p.messages.some(m => textOf(m).includes(`Version one talk ${tag}`)))),
+          { waitingFor: 'Undo on multi-version row to restore and reload opened v1Chat' },
+        );
+        expect((await open(v1Chat)).messages.some(m => textOf(m).includes(`Version one talk ${tag}`))).toBe(true);
+        expect((await open(v2Chat)).messages.some(m => textOf(m).includes(`Version two talk ${tag}`))).toBe(true);
+
+        // 2. Create 20 chats, delete all 20 at once, verify all 20 in trash, restore 2 of them, and restore richChat AFTER a restart!
+        const batch20 = Array.from({ length: 20 }, (_, i) => nextId(`batch20-${i}`));
+        for (const id of batch20) {
+          await flujo.api().sendMessage(id, { clientId: 'b1', text: `Batch chat ${id}`, when: 'now', setup: realSetup });
+        }
+        await flujo.rest();
+
+        expect(await store.deleteChats([...batch20, richChat])).toEqual([]);
+        const deletedIds = new Set(await flujo.api().chatIds({ view: 'deleted' }));
+        for (const id of [...batch20, richChat]) expect(deletedIds.has(id)).toBe(true);
+
+        await store.restoreChats([batch20[0]!, batch20[1]!]);
+
+        // Restart FLUJO while richChat and 18 batch chats are in the trash -> restore richChat AFTER restart and continue!
+        await flujo.restart();
+        installBrowserGlobals(flujo.address);
+
+        await flujo.api().restoreChats([richChat]);
+        const richAfterRestart = await open(richChat);
+        expect(filesOf(richAfterRestart.messages.find(m => m.id === 'rc1')!)).toHaveLength(1);
+        expect((await chatService.getRunResources(richChat)).map(r => r.name)).toContain('notes.md');
+        expect((await flujo.api().helpers(richChat)).length).toBe(1);
+        await flujo.api().sendMessage(richChat, { clientId: 'rc2', text: `after restore ${tag}`, when: 'now' });
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`RichAttachment_${tag}`);
+
+        // 3. Delete a WORKING chat and a WAITING-FOR-YES chat + persona chat + meeting chat!
+        const persona = await createPersona(`TrashJim ${tag}`);
+        const memChat = nextId('trash-mem-chat');
+        await flujo.api().sendMessage(memChat, {
+          clientId: 'tm1',
+          text: `mem before delete ${tag}`,
+          when: 'after',
+          setup: { answerer: { kind: 'memory', id: persona.id, name: persona.name }, apps: [], level: 'never' },
+        });
+        await settlePersonas();
+        await flujo.rest();
+
+        const meetChat = nextId('trash-meet-chat');
+        await flujo.api().sendMessage(meetChat, {
+          clientId: 'tmt1',
+          text: `meet before delete ${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'meeting', id: 'meeting', name: 'Meeting' },
+            apps: [],
+            level: 'never',
+            meeting: {
+              participants: [
+                { id: 'p1', name: 'One', modelId: 'played' },
+                { id: 'p2', name: 'Two', modelId: 'played-two' },
+              ],
+              policy: { maxRounds: 1 },
+            },
+          },
+        });
+        await waitUntil(
+          async () => {
+            const rec = await flujo.api().meeting(meetChat).catch(() => undefined);
+            return rec !== undefined && rec.status !== 'running';
+          },
+          {
+            timeoutMs: 20_000,
+            waitingFor: 'trash test meeting to finish round',
+          },
+        );
+
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const writeFileTool = encodeToolName('filesystem', 'write_file');
+
+        flujo.ai.thinks = true;
+        const workingChat = nextId('working-when-deleted');
+        await flujo.api().sendMessage(workingChat, {
+          clientId: 'wk1',
+          text: `still thinking ${tag}`,
+          when: 'now',
+          setup: realSetup,
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout(`still thinking ${tag}`), { waitingFor: 'workingChat to be at AI' });
+
+        const waitingYesChat = nextId('waiting-yes-deleted');
+        await flujo.api().sendMessage(waitingYesChat, {
+          clientId: 'wy1',
+          text: `waiting yes ${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'ai', id: 'played', name: 'played' },
+            apps: [{ server: 'filesystem' }],
+            folder: { path: projectDir, name: path.basename(projectDir) },
+            level: 'ask',
+          },
+        });
+        await flujo.ai.goOn(`waiting yes ${tag}`, [
+          { name: writeFileTool, args: { path: path.join(projectDir, 'never.txt'), content: 'no', mode: 'overwrite' } },
+        ]);
+        await waitUntil(
+          async () => (await flujo.api().needsYou()).matters.some(m => m.chat === waitingYesChat),
+          { waitingFor: 'waitingYesChat in Needs you' },
+        );
+
+        await flujo.api().deleteChats([workingChat, waitingYesChat, memChat, meetChat]);
+        flujo.ai.finishAll();
+        await settlePersonas();
+        await flujo.rest();
+
+        // Deleted chat's approval must disappear from Needs you!
+        expect((await flujo.api().needsYou()).matters.some(m => m.chat === waitingYesChat)).toBe(false);
+
+        // 4. Filtered delete & filtered emptyTrash (keeps non-matching chats!), then delete ALL chats and empty ALL trash!
+        const keepActive = nextId('keep-active');
+        const matchDelete = nextId('match-filter-del');
+        await flujo.api().sendMessage(keepActive, { clientId: 'ka1', text: `Keep me safe ${tag}`, when: 'now', setup: realSetup });
+        await flujo.api().sendMessage(matchDelete, { clientId: 'md1', text: `OnlyThisFilterWord_${tag}`, when: 'now', setup: realSetup });
+        await flujo.rest();
+        await flujo.api().renameChat(matchDelete, `OnlyThisFilterWord_${tag}`);
+
+        const filteredDelRes = await fetch('/v1/chat/conversations/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filter: { view: 'active', q: `OnlyThisFilterWord_${tag}` } }),
+        });
+        expect(filteredDelRes.status).toBe(200);
+        expect(await flujo.api().chatIds({})).toContain(keepActive);
+        expect(await flujo.api().chatIds({})).not.toContain(matchDelete);
+
+        // Filtered emptyTrash deletes only matching deleted chats while keeping batch20 in trash!
+        await store.emptyTrash({ q: `OnlyThisFilterWord_${tag}` });
+        expect(await flujo.api().chatIds({ view: 'deleted' })).not.toContain(matchDelete);
+        expect(await flujo.api().chatIds({ view: 'deleted' })).toContain(batch20[2]!);
+
+        const everyActive = await flujo.api().chatIds({});
+        if (everyActive.length > 0) {
+          await flujo.api().deleteChats(everyActive);
+        }
+        expect(await flujo.api().chatIds({})).toEqual([]);
+
+        await flujo.api().deleteForGood([batch20[2]!]);
+        expect((await flujo.api().chatIds({ view: 'deleted' })).includes(batch20[2]!)).toBe(false);
+
+        await flujo.api().emptyTrash({});
+        expect(await flujo.api().chatIds({ view: 'deleted' })).toEqual([]);
+
+        // 5. Batch entity deletion & Undo via /api/deletions
+        const tempAgentId = `del-batch-agent-${tag}`;
+        await flowService.addFlow({
+          id: tempAgentId,
+          name: `Batch Delete Agent ${tag}`,
+          nodes: [mkNode('start', 'start'), mkNode('w', 'process', { boundModel: 'played', promptTemplate: 'Hi' })],
+          edges: [{ id: 'e1', source: 'start', target: 'w', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+        const delId = `entity-del-${tag}`;
+        let finalDel: Deletion | undefined;
+        for await (const progress of deletionsService.delete(delId, [
+          { kind: 'agent', id: tempAgentId, name: `Batch Delete Agent ${tag}` },
+        ])) {
+          finalDel = progress;
+        }
+        expect(finalDel?.isDone).toBe(true);
+        expect((await flowService.readFlows()).some(f => f.id === tempAgentId)).toBe(false);
+
+        for await (const progress of deletionsService.undo(delId)) {
+          finalDel = progress;
+        }
+        expect(finalDel?.undo?.isDone).toBe(true);
+        expect((await flowService.readFlows()).some(f => f.id === tempAgentId)).toBe(true);
+      } finally {
+        stopStore();
+      }
+    },
+  },
+  {
     what: 'keeps two open windows in sync when starring, renaming and answering Needs you, and recovers cleanly when a chat’s agent and app are renamed or deleted and undone',
     run: async () => {
       const tag = nextId('twowin');
