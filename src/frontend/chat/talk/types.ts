@@ -61,7 +61,9 @@ export type TalkSlot =
 /** A file the agent keeps with the chat. */
 export interface SavedFile {
   name: string;
-  url: string;
+  id: string;
+  /** The chat it was saved with. A copy of that chat has it too. */
+  chat: string;
 }
 
 export interface ChecklistItem {

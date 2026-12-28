@@ -187,8 +187,8 @@ describe('a command', () => {
     expect((await changedFiles({ chat: chat.id })).goesOn).toBe(true);
     await chat.write('Brief.txt', 'von mir\n');
     await inTalk('spät.txt');
-    const { files, goesOn } = await changedFiles({ chat: chat.id });
-    expect(goesOn).toBe(false);
+    await waitUntil(async () => !(await changedFiles({ chat: chat.id })).goesOn);
+    const { files } = await changedFiles({ chat: chat.id });
     expect(Object.fromEntries(files.map(({ shown, isUnsure }) => [shown, isUnsure]))).toEqual({ 'bau.txt': expect.any(Boolean), 'Brief.txt': true, 'spät.txt': true });
     await bringBackFiles({ chat: chat.id }, { chat: chat.id });
     expect([await chat.read('Brief.txt'), await chat.read('spät.txt')]).toEqual(['von mir\n', 'b']);

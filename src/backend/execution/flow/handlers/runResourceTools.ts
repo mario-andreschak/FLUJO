@@ -11,6 +11,7 @@ import {
   getRunResourceLocalPath,
   fileFromPerson,
 } from '@/backend/services/runResources';
+import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import { ToolDefinition, ResourceNodeReference, MCPNodeReference, type SharedState } from '../types';
 import { getConversationStates } from '../conversationStateRegistry';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
@@ -191,6 +192,13 @@ export function nativeRunResourceResult(outcome: RunResourceToolOutcome): unknow
       .map(part => ({ type: 'image', mimeType: part.mimeType ?? 'image/png', data: part.data! }))] };
 }
 
+/** Reads a stored result for an AI that runs its tools itself. */
+export function readResourceExecutor(contextWindow: number | undefined, ctx: Omit<RunResourceToolContext, 'maxImageTokens'>) {
+  const maxImageTokens = contextWindow ? Math.min(8192, Math.floor(contextWindow / 8)) : 8192;
+  return async (args: Record<string, unknown>): Promise<unknown> =>
+    nativeRunResourceResult(await executeRunResourceTool(READ_RESOURCE_TOOL_NAME, args, { ...ctx, maxImageTokens }));
+}
+
 /**
  * Execute one run-resource tool call. Never throws — always resolves to an
  * outcome the caller turns into a tool-result message (mirroring how a real
@@ -276,13 +284,14 @@ async function executeReadResource(
   if (ctx.conversationId && !ctx.mcpNodes?.length && !uri.startsWith(RUN_RESOURCE_SCHEME)) {
     const match = /^([a-z]+):\/\/run\/(.+)$/i.exec(uri);
     if (match && isSingleSchemeTypo(match[1].toLowerCase(), 'flujo')) {
-      const candidate = RUN_RESOURCE_SCHEME + match[2];
+      const candidate = await runResourceUriInChat(RUN_RESOURCE_SCHEME + match[2], ctx.conversationId);
       if (parseRunResourceUri(candidate)?.conversationId === ctx.conversationId) {
         log.info('Recovered run-resource scheme transcription', { originalUri: uri, uri: candidate });
         uri = candidate;
       }
     }
   }
+  uri = await runResourceUriInChat(uri, ctx.conversationId);
   const parsed = parseRunResourceUri(uri);
   if (!parsed) {
     // The run-resource scheme is reserved for FLUJO. Malformed values must

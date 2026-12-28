@@ -72,8 +72,8 @@ export function forgetOutbox(chat: string): void {
   outboxes.delete(keyOf(chat));
 }
 
-export function entryOf({ clientId, text, files, when, state, why, acceptedAt, to, writtenBy }: WaitingMessage): OutboxEntry {
-  return { clientId, text, ...(files ? { files } : {}), when, state, ...(why ? { why } : {}), acceptedAt, ...(to ? { to } : {}),
+export function entryOf({ clientId, text, files, skills, when, state, why, acceptedAt, to, writtenBy }: WaitingMessage): OutboxEntry {
+  return { clientId, text, ...(files ? { files } : {}), ...(skills?.length ? { skills } : {}), when, state, ...(why ? { why } : {}), acceptedAt, ...(to ? { to } : {}),
     ...(writtenBy ? { writtenBy } : {}),
   };
 }

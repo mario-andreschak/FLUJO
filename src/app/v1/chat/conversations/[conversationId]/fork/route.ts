@@ -85,6 +85,7 @@ async function POST_handler(
       title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : undefined,
       corrects: isVersion ? messageId : undefined,
       again: again === true,
+      leftOut: corrects === true || half === 'head' ? messages.slice(index + 1) : messages.slice(0, index),
       answerAgainFiles: again === true ? filesOfAnswer(messages, index) : undefined,
     },
   );

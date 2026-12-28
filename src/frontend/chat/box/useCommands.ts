@@ -4,6 +4,7 @@ import {
   createChatSlashCommands,
   GOAL_CONTROL_WORDS,
   type ChatSlashContext,
+  type ChatSlashI18n,
   type ChatSlashServices,
 } from '@/frontend/components/Chat/chatSlashCommands';
 import {
@@ -18,7 +19,7 @@ import { chatService } from '@/frontend/services/chat';
 import { personasService } from '@/frontend/services/personas';
 import { workflowService } from '@/frontend/services/workflows';
 import type { ChatSetup } from '@/shared/types/chatPage';
-import { waitingMessages, withWords, type ChatContent, type ChatDraft } from '../store';
+import { waitingMessages, withWords, type ChatContent, type ChatDraft, type ChatStore } from '../store';
 import { useChatActions } from '../store/react';
 
 const chatSlashServices: ChatSlashServices = {
@@ -76,18 +77,17 @@ async function readFacts(chatId: string): Promise<Partial<ChatSlashContext>> {
 const countOf = (chat: ChatContent | undefined) =>
   (chat?.pages ?? []).reduce((sum, page) => sum + page.messages.length, 0) + (chat?.outbox.length ?? 0);
 
-/** The commands behind "/": the ones of FLUJO and the workflows people saved as commands. */
-export function useCommands({ box, chatId, setup, onSend, onOpenChat }: Options) {
-  const { t, tp, formatNumber } = useI18n();
-  const store = useChatActions();
-  const [workflowCommands, setWorkflowCommands] = useState<ChatSlashContext['workflowCommands']>();
-  const [note, setNote] = useState<CommandNote>();
-  const answerer = setup?.answerer;
+export interface BoxCommandsOptions extends Options {
+  store: ChatStore;
+  words: ChatSlashI18n;
+  workflowCommands?: ChatSlashContext['workflowCommands'];
+  onNote?: (note: CommandNote | undefined) => void;
+}
 
-  const loadCommands = useCallback(() => {
-    void workflowService.listCommands().then(setWorkflowCommands, () => undefined);
-  }, []);
-  useEffect(loadCommands, [loadCommands]);
+export function createBoxCommands({
+  box, chatId, setup, onSend, onOpenChat, store, words, workflowCommands, onNote,
+}: BoxCommandsOptions) {
+  const answerer = setup?.answerer;
 
   const copyAndOpen = async (id: string): Promise<string | null> => {
     const copy = await store.copyChat(id);
@@ -114,7 +114,7 @@ export function useCommands({ box, chatId, setup, onSend, onOpenChat }: Options)
       startNewConversation: () => onOpenChat?.(),
       forkConversation: () => id === undefined ? null : copyAndOpen(id),
       sendMessage: send,
-    }, chatSlashServices, { t, tp, formatNumber });
+    }, chatSlashServices, words);
   };
 
   const host = hostFor(chatId);
@@ -123,13 +123,14 @@ export function useCommands({ box, chatId, setup, onSend, onOpenChat }: Options)
     && (!opensChats.includes(id) || (onOpenChat && chatId !== undefined));
   const commands = (host.commands ?? []).filter(isOffered);
 
+  const isChatGoal = ({ id }: SlashCommandSpec) => id === 'goal' && answerer?.kind !== 'memory';
   /** The goal of a new chat is also its first message. The goals of an agent with memory need no chat. */
-  const canBeginChat = ({ id }: SlashCommandSpec) => chatId === undefined && id === 'goal' && answerer?.kind !== 'memory';
+  const canBeginChat = (command: SlashCommandSpec) => chatId === undefined && isChatGoal(command);
   const isGoal = (args: string) => args !== '' && !GOAL_CONTROL_WORDS.has(args.toLowerCase());
+  const hasAttachments = (written?: ChatDraft) => Boolean(written?.files.length || written?.skills?.length);
 
   return {
     commands,
-    loadCommands,
     whyNot(command: SlashCommandSpec): string | undefined {
       const answer = host.availability(command.id);
       return answer.available || canBeginChat(command) ? undefined : answer.reason;
@@ -139,24 +140,42 @@ export function useCommands({ box, chatId, setup, onSend, onOpenChat }: Options)
     asText: (text: string) => literalSlashText(text, commands) ?? text,
     /** Runs a command. The text of `written` stands in the box again when the command did nothing. */
     async run(command: SlashCommandSpec, args: string, written?: ChatDraft): Promise<void> {
-      const beginsChat = canBeginChat(command) && isGoal(args);
-      const chat = beginsChat ? onSend(args) : chatId;
-      if (beginsChat && chat === undefined) return;
+      const sendsGoal = isChatGoal(command) && isGoal(args) && (chatId === undefined || hasAttachments(written));
+      const chat = sendsGoal ? onSend(args) : chatId;
+      if (sendsGoal && chat === undefined) return;
       const place = chat ?? box;
 
       const work = async () => {
-        if (beginsChat && !await store.isWithServer(place)) return false;
+        if (sendsGoal && !await store.isWithServer(place)) return false;
         let isSent = true;
-        const facts = chat !== undefined && needsFacts.has(command.id) ? await readFacts(chat) : { isAnsweringGoal: beginsChat };
+        const facts = chat !== undefined && needsFacts.has(command.id) ? await readFacts(chat) : { isAnsweringGoal: sendsGoal };
         const answer = await hostFor(chat, facts, text => { isSent = onSend(text) !== undefined; })
           .run(command.id, command.id === 'goal' ? withWords(args, written?.mentions) : args, command.name);
-        setNote(answer ? { ...answer, box: answer.conversationId ?? place } : undefined);
+        onNote?.(answer ? { ...answer, box: answer.conversationId ?? place } : undefined);
         return isSent && answer?.tone !== 'error' && answer?.tone !== 'warning';
       };
       if (written) await store.tryCommand(place, withWords(written.text, written.mentions), work);
       else await work();
     },
-    note: note?.box === box ? note : undefined,
+  };
+}
+
+/** The commands behind "/": the ones of FLUJO and the workflows people saved as commands. */
+export function useCommands(options: Options) {
+  const { t, tp, formatNumber } = useI18n();
+  const store = useChatActions();
+  const [workflowCommands, setWorkflowCommands] = useState<ChatSlashContext['workflowCommands']>();
+  const [note, setNote] = useState<CommandNote>();
+
+  const loadCommands = useCallback(() => {
+    void workflowService.listCommands().then(setWorkflowCommands, () => undefined);
+  }, []);
+  useEffect(loadCommands, [loadCommands]);
+
+  return {
+    ...createBoxCommands({ ...options, store, words: { t, tp, formatNumber }, workflowCommands, onNote: setNote }),
+    loadCommands,
+    note: note?.box === options.box ? note : undefined,
     dismissNote: () => setNote(undefined),
   };
 }
