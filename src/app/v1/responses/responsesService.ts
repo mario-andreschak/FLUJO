@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { flowService } from '@/backend/services/flow';
+import { runsOneModel } from '@/shared/requestSettings';
 import { createLogger } from '@/utils/logger';
 import { isStorageError } from '@/utils/durableSave';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
@@ -293,6 +295,13 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     const parsed = parsedChatRequest(translated);
     externalTurn = waiting ? continuedTurn(waiting)
       : isExternalChatRequest(request.method, parsed) ? await beginExternalChatTurn(parsed) : undefined;
+    if (translated.chat.stream && !runsOneModel(translated.chat.model) && !waiting?.conversationId && !externalTurn?.conversationId) {
+      const flowName = translated.chat.model.replace(/^flow-/, '');
+      if (!(await flowService.getFlowByName(flowName))) {
+        await externalTurn?.release();
+        return errorResponse(400, 'flow_not_found', `Flow not found: ${flowName}`, 'model', 'invalid_request_error');
+      }
+    }
     const chat = await runChat(parsed, ingress, externalTurn, waiting, end);
     if (chat.status >= 400) await externalTurn?.release();
     return started(await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(externalTurn ? { turn: externalTurn } : {}), end }, { previousResponseId }));

@@ -156,6 +156,37 @@ describe('clear errors of the right kind across outside client libraries', () =>
       code: undefined,
       type: 'not_found_error',
     },
+    {
+      name: 'missing flow with stream: true on /v1/responses',
+      ask: async () => {
+        const stream = await openAiClient().responses.create({
+          model: 'flow-DoesNotExist',
+          stream: true,
+          input: 'hello',
+        });
+        for await (const _event of stream) { /* unreachable */ }
+      },
+      kind: 'openai' as const,
+      status: 400,
+      code: 'flow_not_found',
+      type: 'invalid_request_error',
+    },
+    {
+      name: 'missing flow with stream: true on /v1/messages',
+      ask: async () => {
+        const stream = await anthropicClient().messages.create({
+          model: 'flow-DoesNotExist',
+          max_tokens: 64,
+          stream: true,
+          messages: [{ role: 'user', content: 'hello' }],
+        });
+        for await (const _event of stream) { /* unreachable */ }
+      },
+      kind: 'anthropic' as const,
+      status: 400,
+      code: undefined,
+      type: 'invalid_request_error',
+    },
   ])('returns a structured protocol error for $name', async ({ ask, kind, status, code, type }) => {
     let caught: unknown;
     try {
