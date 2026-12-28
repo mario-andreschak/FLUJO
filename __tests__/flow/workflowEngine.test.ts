@@ -75,6 +75,8 @@ import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGat
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { loadWorkflowRun, saveWorkflowRun } from '@/backend/execution/flow/ultracode/workflowRunLog';
 import { mcpService } from '@/backend/services/mcp';
+import { currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { createTask } from '@/backend/services/subflowTasks';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { HelperRequest, HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
@@ -296,6 +298,27 @@ return [a, b, c];`;
     expect(promptsAsked()).toEqual(['third']);
     expect((await getWorkflowRun(finished.runId))!.status).toBe('completed');
     expect(await resumeInterruptedWorkflowRuns()).toEqual({ resumed: 0 });
+  });
+
+  it('works for whoever started it, also after a restart and when somebody else lets it go on', async () => {
+    const workedFor: unknown[] = [];
+    startHelper.mockImplementation(async (request: HelperRequest) => {
+      workedFor.push([request.prompt, currentStarter(), linkedMachineMark()]);
+      return done(request.prompt);
+    });
+    const { runId } = await runForAutomationStarter('ann', () => runForLinkedMachine('laptop', () => run(script())));
+    const asked = async (goOn: () => Promise<unknown>) => {
+      const record = (await loadWorkflowRun(runId))!;
+      Object.assign(record, { status: 'running', ownerId: 'owner-before-restart' });
+      record.calls[2].state = 'running';
+      await saveWorkflowRun(record);
+      workedFor.length = 0;
+      await goOn();
+      await waitForWorkflowRun(runId);
+      return workedFor;
+    };
+    expect(await asked(resumeInterruptedWorkflowRuns)).toEqual([['third', 'ann', 'laptop']]);
+    expect(await asked(() => runForAutomationStarter('bob', () => continueWorkflowRun(runId)))).toEqual([['third', 'ann', 'laptop']]);
   });
 });
 
