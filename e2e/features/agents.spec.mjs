@@ -98,7 +98,7 @@ test('a test on "Improve" that is not started yet stays, in another tab of the a
 });
 
 test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
-  for (const [address, sheet] of [['/flows?create=assistant', 'New agent'], ['/roles', 'Start from a template'], ['/roles/new', 'Start from a template'], ['/packages', 'Install a ready-made agent']]) {
+  for (const [address, sheet] of [['/flows?create=assistant', 'New agent'], ['/roles', 'Start from a template'], ['/roles/new', 'New template'], ['/packages', 'Install a ready-made agent']]) {
     await open(page, address);
     await expect(page.getByRole('dialog', { name: sheet })).toBeVisible();
     await expect(page).toHaveURL(/\/flows\?/);

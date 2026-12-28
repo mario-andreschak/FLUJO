@@ -14,7 +14,6 @@ export function ComingChat({ chatId }: { chatId: string | undefined }) {
     return (
       <div className={page.page}>
         <div className={page.chat} data-new>
-          <header className={page.headOfStart}><MenuButton /></header>
           <h1 className={start.title}>{t('chat.start.title')}</h1>
           <div className={start.coming}><Spinner /></div>
         </div>

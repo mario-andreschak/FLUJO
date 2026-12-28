@@ -21,7 +21,7 @@ export const cutOff = (page: Page): Promise<string[]> => page.evaluate(() => {
   return [...cut, ...(scrollWidth > clientWidth ? [`page ${scrollWidth} > ${clientWidth}`] : [])];
 });
 
-/** What chooses between the parts of a page: tabs, or on a phone one choice field in their place. */
+/** What chooses between the parts of a page: tabs, or one choice field where they have no room, as on a phone. */
 const partOf = (page: Page, name: string) => ({
   tab: page.locator('[data-tabs]').getByRole('tab', { name }),
   field: page.locator('[data-tabs]').getByRole('combobox'),

@@ -354,7 +354,7 @@ test('on Start the names have room too while a question waits for the person', a
   chats.server.addChat({ id: 'a', title: 'A chat', setup: { ...standInSetup, folder } });
   chats.server.ask('a', 'question');
   await open(page);
-  await expect(page.locator('[data-full]')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Which one?' })).toBeVisible();
   await field(page).focus();
   await page.keyboard.type('@');
   await expect(page.getByRole('option').first()).toBeInViewport();

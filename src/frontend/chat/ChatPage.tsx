@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState, type CSSPrope
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
-import { MenuButton, QuietButton } from '@/frontend/components/ui';
+import { QuietButton } from '@/frontend/components/ui';
 import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -144,7 +144,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
 
   return (
     <div ref={page} className={styles.chat} data-new={isStart || undefined} data-chat={chatId} data-state={state}>
-      {isStart ? <header className={styles.headOfStart}><MenuButton /></header> : (
+      {!isStart && (
         <ChatHead
           key={chatId}
           chatId={chatId}

@@ -30,6 +30,7 @@ import {
 } from '@/frontend/components/ui';
 
 const resizeCallbacks = new Set<() => void>();
+const broughtIntoView = jest.fn();
 
 beforeAll(() => {
   global.ResizeObserver = class {
@@ -41,6 +42,7 @@ beforeAll(() => {
     unobserve() {}
     disconnect() { resizeCallbacks.delete(this.notify); }
   } as unknown as typeof ResizeObserver;
+  Element.prototype.scrollIntoView = broughtIntoView;
 });
 
 function setTextWidth(element: HTMLElement, needed: number, available: number) {
@@ -142,12 +144,12 @@ describe('ButtonRow', () => {
 });
 
 describe('ListAndDetails', () => {
-  function Example() {
-    const [open, setOpen] = React.useState(false);
+  function Example({ openAtFirst = false }: { openAtFirst?: boolean }) {
+    const [open, setOpen] = React.useState(openAtFirst);
     return (
       <PageLayout title="Agents">
         <ListAndDetails
-          list={<><button>First</button><button onClick={() => setOpen(true)}>Second</button></>}
+          list={<><button>First</button><button aria-current={open} onClick={() => setOpen(true)}>Second</button></>}
           details={<><DetailsHead id="second-title" name="Second" /><div>Details</div></>}
           detailsOpen={open}
           onBack={() => setOpen(false)}
@@ -168,6 +170,63 @@ describe('ListAndDetails', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(row).toHaveFocus();
+  });
+
+  describe('in a list that is longer than the window', () => {
+    /** The second row stands 3,000 px below the top of the list. */
+    function openPage(openAtFirst = false) {
+      renderUi(<Example openAtFirst={openAtFirst} />);
+      const row = screen.getByRole('button', { name: 'Second', hidden: true });
+      const list = row.closest<HTMLElement>('[data-pane="list"]')!;
+      list.getBoundingClientRect = () => new DOMRect(0, -window.scrollY, 360, 6_000);
+      row.getBoundingClientRect = () => new DOMRect(0, 3_000 - window.scrollY, 360, 40);
+      return { row, list };
+    }
+
+    const openFrom = (place: number, row: HTMLElement) => {
+      window.scrollY = place;
+      fireEvent.click(row);
+    };
+
+    const goBack = () => {
+      const button = screen.getByRole('button', { name: 'Back' });
+      button.focus();
+      fireEvent.click(button);
+    };
+
+    beforeEach(() => {
+      broughtIntoView.mockClear();
+      window.scrollY = 0;
+      window.scrollTo = ((_left: number, top: number) => { window.scrollY = top; }) as typeof window.scrollTo;
+    });
+
+    it('stands where it stood after Back', () => {
+      const { row } = openPage();
+      openFrom(2_800, row);
+      expect(window.scrollY).toBe(0);
+      goBack();
+      expect(row).toHaveFocus();
+      expect(window.scrollY).toBe(2_800);
+      expect(broughtIntoView).not.toHaveBeenCalled();
+    });
+
+    it('shows the row that gets the focus on Back when the page began with the details', () => {
+      const { row } = openPage(true);
+      goBack();
+      expect(row).toHaveFocus();
+      expect(broughtIntoView.mock.contexts).toEqual([row]);
+    });
+
+    it('returns to a place only once', () => {
+      const { row, list } = openPage();
+      openFrom(2_800, row);
+      goBack();
+      list.style.display = 'block';
+      openFrom(2_900, row);
+      goBack();
+      expect(row).toHaveFocus();
+      expect(window.scrollY).toBe(2_900);
+    });
   });
 });
 

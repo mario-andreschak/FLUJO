@@ -133,10 +133,11 @@ test('what everybody can read says nothing about this FLUJO', async ({ request }
   expect(await (await request.get(`${flujo.baseURL}/phone-worker.js`)).text()).not.toMatch(/addEventListener\('message'/);
 });
 
-test('the way to the phone is found in the menu, and opens nothing before people have to sign in', async ({ page }) => {
-  await page.goto(`${flujo.baseURL}/docs`);
+test('the way to the phone is found in Help, and opens nothing before people have to sign in', async ({ page }) => {
+  await page.goto(`${flujo.baseURL}/settings`);
   await page.getByRole('button', { name: /^Open the menu/ }).click();
-  await page.getByRole('link', { name: 'Phone', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Use FLUJO on your phone' })).toBeVisible();
+  await page.getByRole('link', { name: 'Help', exact: true }).click();
+  await page.getByRole('link', { name: 'Show me how', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Use FLUJO on your phone' })).toBeVisible();
   await expect(page.getByText('Open FLUJO from there.', { exact: false })).toHaveCount(1);
 });

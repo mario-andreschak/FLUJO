@@ -214,12 +214,6 @@
   }
 }
 
-/* Only a phone has something here: the button that opens the chats. */
-.headOfStart {
-  display: none;
-  order: -1;
-}
-
 .quiet,
 .elsewhere {
   color: var(--text-2);
@@ -263,14 +257,6 @@
   }
 
   .head {
-    padding: 0 8px;
-  }
-
-  .headOfStart {
-    display: flex;
-    flex: none;
-    align-items: center;
-    height: 52px;
     padding: 0 8px;
   }
 }
