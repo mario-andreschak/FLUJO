@@ -13,7 +13,7 @@ export function SummaryCard({ message }: { message: FlujoChatMessage }) {
   const summary = textOf(message).slice(COMPACTION_SUMMARY_MARKER.length).trim();
   return (
     <div data-message={message.id}>
-      <LineCard id={`summary:${message.id}`} mark={<Mark icon={CompressRounded} />} words={t('chat.card.summarized')}>
+      <LineCard id={`summary:${message.id}`} mark={<Mark icon={CompressRounded} />} words={t('chat.card.summarized')} isWhole>
         {summary && <RichText text={summary} />}
       </LineCard>
     </div>
