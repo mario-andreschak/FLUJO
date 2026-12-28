@@ -139,6 +139,9 @@ async function* readSse(
     }
     const event = dispatch();
     if (event) yield event;
+  } catch (error) {
+    if (signal?.aborted) throw abortError();
+    throw error;
   } finally {
     if (signal?.aborted) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
@@ -215,6 +218,7 @@ export async function callStreamingTool(
       break;
     }
   }
+  if (options.signal?.aborted) throw abortError();
   if (!result) throw new Error('Tool stream ended without a result');
   return result;
 }

@@ -414,7 +414,8 @@ class MCPService {
       });
     } catch (error) {
       log.warn(`Failed to call tool ${toolName} on server ${serverName}:`, error);
-      const cancelled = error instanceof Error && error.name === 'AbortError';
+      const cancelled = Boolean(signal?.aborted)
+        || (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError');
       return {
         success: false,
         error: error instanceof Error ? error.message : String(error),
@@ -482,7 +483,8 @@ class MCPService {
       });
     } catch (error) {
       log.warn(`Failed to call MCP App tool ${toolName} on server ${serverName}:`, error);
-      const cancelled = error instanceof Error && error.name === 'AbortError';
+      const cancelled = Boolean(signal?.aborted)
+        || (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError');
       return {
         success: false,
         error: cancelled ? 'MCP App tool call cancelled' : 'Failed to call MCP App tool',

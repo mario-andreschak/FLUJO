@@ -504,7 +504,10 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
   });
   forgetRetiringServer(restored.name);
   if (restored.alwaysOn) pinServer(restored.name, ALWAYS_ON_PIN);
-  await handleConnectionStateChange(host, restored.name, restored)
-    .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));
+  const { resumeRestoredInstallation } = await import('./appInstallations');
+  if (!await resumeRestoredInstallation(restored)) {
+    await handleConnectionStateChange(host, restored.name, restored)
+      .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));
+  }
   return restored.name;
 }

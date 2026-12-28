@@ -4,6 +4,7 @@ import { readAppStatuses } from './appStatuses';
 import { rememberToolCount } from './toolCounts';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import * as serviceSkills from './serviceSkills';
+import * as serviceViews from './serviceViews';
 import { mcpProtocolError } from './protocolErrors';
 import { isUnparsableStdioLine, logTransportError, transportForHostInspection } from './transportInspection';
 import { clearLegacyInferredOAuthScopesForHeaderAuth, hasConfiguredAuthorizationHeader } from './headerAuthScopes';
@@ -1307,13 +1308,17 @@ export class MCPService {
     }, reason);
  }
 
+  private currentName(serverName: string, executionExtensionContext?: ExecutionExtensionContext): Promise<string> | string {
+    return executionExtensionContext || isProtectedExecutionServer(serverName) ? serverName : currentServerName(serverName);
+  }
+
   async listServerEvents(serverName: string): Promise<{
     supported: boolean;
     channel: boolean;
     events: McpEventDescriptor[];
     error?: string;
   }> {
-    return serviceEvents.listServerEvents(this, serverName);
+    return serviceEvents.listServerEvents(this, await this.currentName(serverName));
   }
 
   async unsubscribeServerEvent(serverName: string, request: McpEventUnsubscribeRequest): Promise<void> {
@@ -1375,6 +1380,7 @@ export class MCPService {
    * transport rather than short-circuiting on the stale one still sitting in the map.
    */
   async forceReconnect(serverName: string, expectedClient?: Client): Promise<MCPServiceResponse> {
+    serverName = await this.currentName(serverName);
     await assertBundledFlujoWorkloadEffectCurrent();
     assertMcpRuntimeAuthorityRetired(serverName);
     if (expectedClient) {
@@ -1430,6 +1436,7 @@ export class MCPService {
   ): Promise<{ tools: ToolResponse[]; nextCursor?: string; error?: string }> {
     const executionExtensionContext = typeof cursorOrExecutionContext === 'string' ? undefined : cursorOrExecutionContext;
     const pageCursor = typeof cursorOrExecutionContext === 'string' ? cursorOrExecutionContext : cursor;
+    serverName = await this.currentName(serverName, executionExtensionContext);
     log.debug(
       `listServerTools: Entering method for server ${serverName}, audience ${audience}`,
     );
@@ -1535,6 +1542,7 @@ export class MCPService {
     authorizationId: string,
     options: { signal?: AbortSignal } = {},
   ) {
+    serverName = await this.currentName(serverName);
     let client = this.getClient(serverName);
     if (!client) {
       const reconnect = await this.forceReconnect(serverName);
@@ -1583,7 +1591,7 @@ export class MCPService {
     trustedContext?: TrustedMcpToolInvocationContext,
     executionExtensionContext?: ExecutionExtensionContext,
   ): Promise<MCPServiceResponse> {
-    if (!executionExtensionContext) serverName = await currentServerName(serverName);
+    serverName = await this.currentName(serverName, executionExtensionContext);
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
     const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName), source, trustedContext?.conversationId, signal);
     if (answered) return answered;
@@ -1786,67 +1794,11 @@ export class MCPService {
     }
   }
 
-  /**
-   * Call a tool on behalf of an MCP App frame.
-   *
-   * The app supplies only a tool name and arguments; `serverName` comes from
-   * the host frame that instantiated it. The low-level call verifies
-   * `_meta.ui.visibility` against definitions listed from that exact client
-   * immediately before dispatch. A failed authorization listing is safe to
-   * reconnect and retry once because the tool has not executed yet.
-   */
-  async callToolFromApp(
-    serverName: string,
-    toolName: string,
-    args: ToolArgs,
-    timeout?: number,
-    signal?: AbortSignal,
-    ownerScope?: string,
+  callToolFromApp(
+    serverName: string, toolName: string, args: ToolArgs, timeout?: number, signal?: AbortSignal, ownerScope?: string,
     onProgress?: (progress: ToolCallProgress) => void,
   ): Promise<MCPServiceResponse> {
-    const appAccess = await this.checkMcpAppAccess(serverName);
-    if (appAccess) return appAccess;
-
-    let result = await this.callTool(
-      serverName,
-      toolName,
-      args,
-      timeout,
-      onProgress,
-      undefined,
-      signal,
-      "app",
-      ownerScope,
-    );
-
-    if (result.errorType !== "tool-authorization-list") {
-      return result;
-    }
-
-    log.warn(
-      `callToolFromApp: visibility lookup failed for ${serverName}/${toolName}; reconnecting and retrying once before dispatch`,
-    );
-    const reconnect = await this.forceReconnect(serverName);
-    if (!reconnect.success) {
-      return {
-        success: false,
-        ...refusalOf(reconnect, result.error),
-        statusCode: result.statusCode,
-      };
-    }
-
-    result = await this.callTool(
-      serverName,
-      toolName,
-      args,
-      timeout,
-      onProgress,
-      undefined,
-      signal,
-      "app",
-      ownerScope,
-    );
-    return result;
+    return serviceViews.callToolFromApp(this, { serverName, toolName, args, timeout, signal, ownerScope, onProgress });
   }
 
   /**
@@ -1856,34 +1808,14 @@ export class MCPService {
    * Apps off. An unset switch means on (mcpClientFeatures.ts).
    */
   async isMcpAppAccessEnabled(serverName: string): Promise<boolean> {
+    serverName = await this.currentName(serverName);
     const config = await this.getServerConfig(serverName);
     if (config?.disabled === true) return false;
     return !!config && mcpAppsEnabled(config);
   }
 
-  private async checkMcpAppAccess(
-    serverName: string,
-  ): Promise<MCPServiceResponse | null> {
-    if (await this.isMcpAppAccessEnabled(serverName)) return null;
-
-    const error = `MCP Apps are not enabled for server '${serverName}'. Enable them on the MCP page before opening or using this app.`;
-    log.warn(`MCP App access denied: ${error}`);
-    return { success: false, error, statusCode: 403 };
-  }
-
-  /**
-   * Read a resource on behalf of an MCP App View. Unlike host/control-plane
-   * resource reads, this re-checks the server's current opt-in on every request
-   * so disabling MCP Apps revokes already-persisted or already-open Views.
-   */
-  async readResourceFromApp(
-    serverName: string,
-    uri: string,
-  ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    const appAccess = await this.checkMcpAppAccess(serverName);
-    if (appAccess)
-      return appAccess as MCPServiceResponse<MCPReadResourceResult>;
-    return this.readResource(serverName, uri, 'app');
+  readResourceFromApp(serverName: string, uri: string): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+    return serviceViews.readResourceFromApp(this, serverName, uri);
   }
 
   /**
@@ -1896,6 +1828,7 @@ export class MCPService {
     conversationId?: string,
   ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resources: [], error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(`listServerResources: Entering method for server ${serverName}`);
     return listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(this, serverName, (client, name, folders) =>
       resourceListFor(client, name, cursor, folders), { resources: [] }, () => foldersOfChat(() => this.getServerConfig(serverName), conversationId));
@@ -1909,6 +1842,7 @@ export class MCPService {
     cursor?: string,
   ): Promise<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resourceTemplates: [], error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(
       `listServerResourceTemplates: Entering method for server ${serverName}`,
     );
@@ -1928,6 +1862,7 @@ export class MCPService {
     source: ToolCallSource = 'host',
     conversationId?: string,
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+    serverName = await this.currentName(serverName);
     return harnessResourceSnapshot(JSON.stringify([serverName, uri, source, conversationId]), () => this.readResourceUncached(serverName, uri, source, conversationId), `${serverName}::${uri}`);
   }
 
@@ -1962,7 +1897,7 @@ export class MCPService {
     skillsCapability?: McpSkillsExtensionCapability;
     appsCapability?: Record<string, unknown>;
   }> {
-    return serviceSkills.getServerProxyCapabilities(this.skillsHost(), serverName);
+    return serviceSkills.getServerProxyCapabilities(this.skillsHost(), await this.currentName(serverName));
   }
 
   async listServerSkills(
@@ -1970,14 +1905,14 @@ export class MCPService {
     cursor?: string,
     signal?: AbortSignal,
   ): Promise<McpServerSkillsResult> {
-    return serviceSkills.listServerSkills(this.skillsHost(), serverName, cursor, signal);
+    return serviceSkills.listServerSkills(this.skillsHost(), await this.currentName(serverName), cursor, signal);
   }
 
   async getServerSkill(
     serverName: string,
     uri: string,
   ): Promise<MCPServiceResponse<McpGetSkillResult>> {
-    return serviceSkills.getServerSkill(this.skillsHost(), serverName, uri);
+    return serviceSkills.getServerSkill(this.skillsHost(), await this.currentName(serverName), uri);
   }
 
   async readServerSkillDirectory(
@@ -1985,7 +1920,7 @@ export class MCPService {
     uri: string,
     cursor?: string,
   ): Promise<MCPServiceResponse<McpReadSkillDirectoryResult>> {
-    return serviceSkills.readServerSkillDirectory(this.skillsHost(), serverName, uri, cursor);
+    return serviceSkills.readServerSkillDirectory(this.skillsHost(), await this.currentName(serverName), uri, cursor);
   }
 
   async readVerifiedSkillResource(
@@ -1993,7 +1928,7 @@ export class MCPService {
     skillUri: string,
     resourceUri: string,
   ): Promise<MCPServiceResponse<McpVerifiedSkillResource>> {
-    return serviceSkills.readVerifiedSkillResource(this.skillsHost(), serverName, skillUri, resourceUri);
+    return serviceSkills.readVerifiedSkillResource(this.skillsHost(), await this.currentName(serverName), skillUri, resourceUri);
   }
 
   async loadVerifiedSkill(
@@ -2001,7 +1936,7 @@ export class MCPService {
     skillUri: string,
     conversationId: string,
   ): Promise<MCPServiceResponse<McpLoadedSkill>> {
-    return serviceSkills.loadVerifiedSkill(this.skillsHost(), serverName, skillUri, conversationId);
+    return serviceSkills.loadVerifiedSkill(this.skillsHost(), await this.currentName(serverName), skillUri, conversationId);
   }
 
   /**
@@ -2011,6 +1946,7 @@ export class MCPService {
     serverName: string,
   ): Promise<{ prompts: MCPPrompt[]; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { prompts: [], error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(`listServerPrompts: Entering method for server ${serverName}`);
     return listWithReconnect(this, serverName, listPrompts, { prompts: [] });
   }
@@ -2024,6 +1960,7 @@ export class MCPService {
     args?: Record<string, string>,
   ): Promise<MCPServiceResponse<MCPGetPromptResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(
       `getPrompt: Entering method for server ${serverName}, prompt ${promptName}`,
     );

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { mcpService } from '@/backend/services/mcp';
+import { currentServerName } from '@/backend/services/mcp/appNames';
 import {
   clearMcpAppConsent,
   getEffectiveMcpAppConsent,
@@ -37,9 +38,10 @@ async function GET_handler(request: NextRequest) {
   if (!serverName || !uri) {
     return NextResponse.json({ error: 'Invalid MCP App identity' }, { status: 400 });
   }
+  const resolved = await currentServerName(serverName);
   const status = await getEffectiveMcpAppConsent(
-    await serverConfig(serverName),
-    serverName,
+    await serverConfig(resolved),
+    resolved,
     uri,
     conversationId,
   );
@@ -63,15 +65,16 @@ async function POST_handler(request: NextRequest) {
   ) {
     return NextResponse.json({ error: 'Invalid MCP App consent decision' }, { status: 400 });
   }
+  const resolved = await currentServerName(body.serverName.trim());
   await setMcpAppConsent(
-    body.serverName.trim(),
+    resolved,
     body.uri.trim(),
     body.decision as McpAppConsentDecision,
     typeof body.conversationId === 'string' ? body.conversationId : undefined,
   );
   const status = await getEffectiveMcpAppConsent(
-    await serverConfig(body.serverName.trim()),
-    body.serverName.trim(),
+    await serverConfig(resolved),
+    resolved,
     body.uri.trim(),
     typeof body.conversationId === 'string' ? body.conversationId : undefined,
   );
@@ -87,7 +90,7 @@ async function DELETE_handler(request: NextRequest) {
   if (!serverName || !uri) {
     return NextResponse.json({ error: 'Invalid MCP App identity' }, { status: 400 });
   }
-  await clearMcpAppConsent(serverName, uri);
+  await clearMcpAppConsent(await currentServerName(serverName), uri);
   return NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
