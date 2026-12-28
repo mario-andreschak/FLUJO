@@ -13,7 +13,7 @@
   { "do": "expect-text", "text": "Done", "within": {"role": "region", "name": "Last runs"}, "timeout": 120000 },
   { "do": "shot", "out": "automations/list.png" },
   { "do": "aria", "out": "automations/list.yml" },
-  { "do": "click", "role": "button", "name": "Today", "within": {"role": "region", "name": "Last runs"} },
+  { "do": "click", "role": "button", "name": "Hello from the local stub model.", "within": {"role": "region", "name": "Last runs"} },
   { "do": "wait-for", "role": "region", "name": "Result" },
   { "do": "shot", "out": "automations/run.png" },
   { "do": "press", "key": "Escape" },
