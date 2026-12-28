@@ -93,6 +93,16 @@ it('takes the data along while FLUJO works, and the next start finishes it', asy
   expect((await readLastStart(process.env.FLUJO_RUNTIME_ENV_DIR!)).take).toEqual({ from: data, to });
 });
 
+it('is on its way to one place only, however fast somebody asks again, and stops when asked to', async () => {
+  const [first, second] = [path.join(root, 'one'), path.join(root, 'two')];
+  const answers = await Promise.all([ask({ folder: first, how: 'taken' }), ask({ folder: second, how: 'taken' })]);
+  expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+  await ask({ action: 'stop' });
+  while ((await news()).moving) await new Promise((resolve) => setImmediate(resolve));
+  expect(await chosen()).toBeUndefined();
+  expect((await news()).problem).toBeUndefined();
+});
+
 it('goes on in the folder it has when the data does not fit into the other one, says why and leaves nothing there', async () => {
   const to = path.join(root, 'full disk');
   const copy = jest.spyOn(fs, 'copyFile').mockRejectedValue(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
