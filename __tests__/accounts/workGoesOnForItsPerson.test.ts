@@ -22,7 +22,6 @@ describe('work that goes on', () => {
 
 /** Everything that can bring words into work that is under way, and how it asks whose work that is. */
 const WAYS_INTO_RUNNING_WORK: Readonly<Record<string, { asks: RegExp; in?: string } | { needsNoQuestion: string }>> = {
-  'src/app/v1/chat/conversations/[conversationId]/inject/route.ts': { asks: /isForSomebodyElse\(whoseWorkNow\(\), sharedState\)/ },
   'src/backend/execution/flow/chatDelivery.ts': { asks: /isForSomebodyElse\(\{ startedBy: sentBy, linkedMachine \}, state\)/ },
   'src/backend/execution/flow/subflowCommunication.ts': { needsNoQuestion: 'agents of the same work among themselves' },
   'src/backend/execution/meeting/MeetingEngine.ts': { asks: /isFromSomebodyElse\(run, wish\)\) return undefined/ },
