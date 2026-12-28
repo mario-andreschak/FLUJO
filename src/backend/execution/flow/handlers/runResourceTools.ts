@@ -9,7 +9,7 @@ import {
   readRunResourceBounded,
   parseRunResourceUri,
   getRunResourceLocalPath,
-  fileFromPerson,
+  fileSharedWithRuns,
 } from '@/backend/services/runResources';
 import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import { chatAboveOf, isRunOfAutomation } from '../summarizeConversation';
@@ -317,7 +317,7 @@ async function executeReadResource(
     return { success: false, error: `Not a run-resource URI: ${uri}` };
   }
   if (ctx.conversationId && parsed.conversationId !== ctx.conversationId
-      && !(await startedFrom(ctx.conversationId, parsed.conversationId) && await fileFromPerson(uri))) {
+      && !(await startedFrom(ctx.conversationId, parsed.conversationId) && await fileSharedWithRuns(uri))) {
     return { success: false, error: `Run resource ${uri} is not part of this run.` };
   }
 

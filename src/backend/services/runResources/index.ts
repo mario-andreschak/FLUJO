@@ -307,6 +307,8 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
 }
 
 const isFromPerson = (producer: RunResourceProducer) => producer.source === 'user-input';
+const isSharedWithRuns = (producer: RunResourceProducer) =>
+  isFromPerson(producer) || (producer.source === 'capture' && producer.toolName === 'ultrateam');
 
 /** The entry of this address when it is a file or text a person added to that chat. */
 export async function fileFromPerson(uri: string): Promise<RunResourceEntry | undefined> {
@@ -314,6 +316,13 @@ export async function fileFromPerson(uri: string): Promise<RunResourceEntry | un
   if (!parsed) return undefined;
   const entry = (await loadIndex(parsed.conversationId)).find(({ id }) => id === parsed.id);
   return entry && isFromPerson(entry.producedBy) ? structuredClone(entry) : undefined;
+}
+
+export async function fileSharedWithRuns(uri: string): Promise<RunResourceEntry | undefined> {
+  const parsed = parseRunResourceUri(uri);
+  if (!parsed) return undefined;
+  const entry = (await loadIndex(parsed.conversationId)).find(({ id }) => id === parsed.id);
+  return entry && isSharedWithRuns(entry.producedBy) ? structuredClone(entry) : undefined;
 }
 
 /** Leaves no half-written file behind, so the same write can be tried again. */

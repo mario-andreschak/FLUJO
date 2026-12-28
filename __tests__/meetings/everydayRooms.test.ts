@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
+import { chatService } from '@/frontend/services/chat';
 import { personasService } from '@/frontend/services/personas';
 import { rolesService } from '@/frontend/services/roles';
 import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
@@ -154,7 +155,7 @@ async function restartFlujo(): Promise<void> {
 beforeAll(async () => {
   Object.assign(globalThis, {
     window: Object.assign(new EventTarget(), { location: new URL('http://localhost') }),
-    document: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
+    document: Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { lang: 'en' } }),
     requestAnimationFrame: setTimeout,
     cancelAnimationFrame: clearTimeout,
   });
@@ -174,6 +175,10 @@ afterEach(async () => {
   leavePage();
   flujo.ai.thinks = false;
   flujo.ai.finishAll();
+  const ultrateam = flujo.part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam');
+  for (const team of await ultrateam.listUltrateams().catch(() => [])) {
+    if (!ultrateam.hasUltrateamEnded(team)) await ultrateam.stopUltrateam(team.teamId).catch(() => null);
+  }
   await flujo.rest();
 });
 
@@ -476,6 +481,185 @@ const rows: Row[] = [
         expect(await saidIn(opinionId)).toContain(`${hostName}: Host read Folder secret 77.`);
       } finally {
         stopFollowingOpinions();
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await projectStore().removeProject(project).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+  },
+  {
+    what: 'starts an AI team in a meeting whose builder asks for tool approval and hands in a large report',
+    state: 'no phantom sidebar chat appears, approval shows in the meeting, and participants read the team file',
+    run: async () => {
+      const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-meeting-team-'));
+      const projectStore = () =>
+        flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+      const project = await projectStore().addProject(folder);
+      try {
+        const meetingChat = nextId('team-meeting');
+        const plan: MeetingPlan = {
+          participants: [
+            { id: 'ada', name: 'Ada', flowId: 'agent' },
+            { id: 'ben', name: 'Ben', modelId: 'played-two' },
+          ],
+          policy: { maxRounds: 1 },
+        };
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(meetingChat, {
+          clientId: 'tm-1',
+          text: 'Prepare our audit plan.',
+          when: 'now',
+          setup: {
+            answerer: { kind: 'meeting', id: 'meeting', name: '' },
+            apps: [],
+            folder: { path: folder, name: path.basename(folder) },
+            level: 'matters',
+            meeting: plan,
+          },
+        });
+        await answerAi('You are Ada', 'Ada wants an AI team to audit.');
+        await answerAi('You are Ben', 'Ben agrees.');
+        await roomEnds(meetingChat);
+
+        // Start a team inside the meeting
+        await flujo.api().startTeamInMeeting(meetingChat, 'Write audit.txt and hand in report.md');
+
+        // 1. Must NOT leak an empty top-level phantom chat "meeting-<meetingChat>" into the sidebar chat list
+        const topLevelIds = await flujo.api().chatIds({});
+        expect(topLevelIds).toContain(meetingChat);
+        expect(topLevelIds).not.toContain(`meeting-${meetingChat}`);
+
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const writeFileTool = encodeToolName('filesystem', 'write_file');
+        const bashRunTool = encodeToolName('bash', 'run');
+        const reviewed = { mode: 'review-only', reason: 'Reviewer checks it.' };
+        const bigReport = `# Audit Report\n${'R'.repeat(61_000)}\nTEAM_FINAL_FINDING_99\n`;
+
+        // Lead claims goal and assigns part-1 to builder
+        await answerAi('You lead this team.', [
+          { name: 'factory_workflow', args: { action: 'claim', taskId: 'goal' } },
+          {
+            name: 'factory_assign',
+            args: {
+              taskId: 'part-1',
+              assignee: 'builder',
+              parentTask: 'goal',
+              problem: 'Write audit.txt and report.md',
+              acceptance: 'Both written.',
+              verificationPolicy: reviewed,
+            },
+          },
+        ]);
+        await answerAi('part-1', 'Assigned part-1 to builder.');
+
+        // Builder claims part-1, writes audit.txt in the meeting's folder, and runs a shell check -> level: 'matters' asks in meetingChat!
+        await answerAi('You are builder', [
+          { name: 'factory_workflow', args: { action: 'claim', taskId: 'part-1' } },
+          { name: writeFileTool, args: { path: 'audit.txt', content: 'Audit written by team\n', mode: 'overwrite' } },
+          { name: bashRunTool, args: { command: 'node -e "process.exit(0)"' } },
+        ]);
+
+        await wait(
+          async () => (await flujo.api().needsYou()).matters.some(m => m.chat === meetingChat && m.kind === 'approval'),
+          'builder tool approval to appear under meetingChat',
+        ).catch(async error => {
+          const allMatters = (await flujo.api().needsYou()).matters;
+          throw new Error(`${error instanceof Error ? error.message : String(error)} [matters=${JSON.stringify(allMatters)}, open=${flujo.ai.open.length}]`);
+        });
+        const matter = (await flujo.api().needsYou()).matters.find(
+          m => m.chat === meetingChat && m.kind === 'approval',
+        )!;
+        await flujo.api().answerMatter(matter.id, { action: 'approve' });
+
+        await wait(
+          async () => (await fs.readFile(path.join(folder, 'audit.txt'), 'utf8').catch(() => '')) === 'Audit written by team\n',
+          'audit.txt to be written after approval',
+        );
+
+        await answerAi('audit.txt', [
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: 'part-1',
+              submissionId: 'sub-part-1',
+              summary: 'Built report.md',
+              files: [{ path: 'report.md', content: bigReport }],
+            },
+          },
+        ]);
+        await answerAi('sub-part-1', 'Handed in part-1.');
+
+        // Reviewer accepts part-1
+        await answerAi('You are reviewer', [
+          { name: 'factory_review', args: { candidateId: 'sub-part-1', accepted: true, rationale: 'Solid.' } },
+        ]);
+        await answerAi('accepted', 'Accepted part-1.');
+
+        // Lead integrates and hands in goal with the >60 KB report.md
+        await answerAi('integrate', [
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: 'goal',
+              submissionId: 'sub-goal',
+              summary: 'Audit complete.',
+              files: [{ path: 'report.md', content: bigReport }],
+            },
+          },
+        ]);
+        await answerAi('sub-goal', 'Handed in goal.');
+
+        // Reviewer accepts goal
+        await answerAi('review goal', [
+          { name: 'factory_review', args: { candidateId: 'sub-goal', accepted: true, rationale: 'Complete.' } },
+        ]);
+        await answerAi('Complete.', 'Approved goal.');
+
+        // Wait for team completion message in meetingChat
+        await wait(
+          async () => (await flujo.api().openChat(meetingChat, {})).messages.some(m => String(m.content).includes('Audit complete.')),
+          'team completion in meetingChat',
+        );
+
+        // 2. The meeting's own Files panel lists report.md and downloads its full content
+        const completionMsg = (await flujo.api().openChat(meetingChat, {})).messages.find(m =>
+          String(m.content).includes('Audit complete.'),
+        )!;
+        expect(String(completionMsg.content)).toContain(`flujo://run/${meetingChat}/`);
+        const meetingFiles = await chatService.getRunResources(meetingChat);
+        const reportFile = meetingFiles.find(r => r.name?.startsWith('report.md'))!;
+        expect(reportFile).toBeDefined();
+        const downloaded = await (await fetch(chatService.runResourceUrl(meetingChat, reportFile.id))).text();
+        expect(downloaded).toContain('TEAM_FINAL_FINDING_99');
+
+        // 3. Open the meeting on the page, change setup to level: 'never', and let Ada read the team's handed-in file
+        page.openChat(meetingChat);
+        await wait(() => page.getState().chats.get(meetingChat)?.setup !== undefined, 'meetingChat to open on page');
+        await page.changeSetup(meetingChat, {
+          answerer: { kind: 'meeting', id: 'meeting', name: '' },
+          apps: [],
+          folder: { path: folder, name: path.basename(folder) },
+          level: 'never',
+          meeting: plan,
+        });
+        await page.goOnWithMeeting(meetingChat, 1);
+        await wait(() => flujo.ai.isThinkingAbout('Audit complete.'), 'Ada prompt with team completion');
+        const teamReportUri = lastUriFor('Audit complete.');
+        await answerAi('You are Ada', [
+          { name: 'read_resource', args: { uri: teamReportUri, search_text: 'TEAM_FINAL_FINDING_99' } },
+        ]);
+        await wait(() => flujo.ai.isThinkingAbout('TEAM_FINAL_FINDING_99'), 'Ada reading team report via read_resource');
+        await answerAi('TEAM_FINAL_FINDING_99', 'Ada verified TEAM_FINAL_FINDING_99.');
+        await answerAi('You are Ben', 'Ben concurs.');
+        await roomEnds(meetingChat);
+
+        await restartFlujo();
+        expect((await chatService.getRunResources(meetingChat)).some(r => r.name === 'report.md')).toBe(true);
+        expect(await saidIn(meetingChat)).toContain('Ada: Ada verified TEAM_FINAL_FINDING_99.');
+      } finally {
         flujo.ai.thinks = false;
         flujo.ai.finishAll();
         await projectStore().removeProject(project).catch(() => undefined);

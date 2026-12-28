@@ -25,7 +25,8 @@ import { SHOWN_CHARACTERS, boardFiles, readBoardFile } from './handIn';
 import { readHandIn, readsHandIn } from './findHandIn';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
-import { isMeetingGone } from '@/backend/services/meetings/store';
+import { getMeeting, isMeetingGone } from '@/backend/services/meetings/store';
+import { chatAbove } from '@/backend/execution/meeting/participantTargets';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { pauseTeamOfStoppedMeeting, unpauseTeamOfContinuedMeeting, wasMissedByStop, type MeetingBefore } from './meetingSink';
 import { TEST_COMMANDS, TeamGates, unusableHandIn, unusableTests, type GatedTask } from './teamGates';
@@ -513,7 +514,9 @@ export function releaseMember(teamId: string, name: string): void {
 
 async function readResult(team: BesideTeam, teamId: string): Promise<{ result: string; hasFiles: boolean }> {
   const root = team.supervisor();
-  const conversationId = (await loadUltrateam(teamId))?.conversationId;
+  const record = await loadUltrateam(teamId);
+  const meeting = record?.sink?.kind === 'meeting' ? await getMeeting(record.sink.meetingId).catch(() => null) : null;
+  const conversationId = meeting ? chatAbove(meeting) : record?.conversationId;
   const task = await root.call('factory_workflow', { action: 'get', taskId: ULTRATEAM_GOAL_TASK });
   const candidate = task?.candidate;
   if (!candidate) return { result: '', hasFiles: false };
@@ -530,7 +533,8 @@ async function readResult(team: BesideTeam, teamId: string): Promise<{ result: s
       const saved = await writeRunResource({
         conversationId, name: path.posix.basename(filePath), kind: isText ? 'text' : 'blob', mimeType: classifyAttachment(filePath).mimeType,
         idempotencyKey: `ultrateam-result:${teamId}:${candidate.id}:${filePath}`,
-        data: { base64: bytes.toString('base64') }, producedBy: { source: 'capture' },
+        data: isText ? { text: bytes.toString('utf8') } : { base64: bytes.toString('base64') },
+        producedBy: { source: 'capture', toolName: 'ultrateam' },
       }).catch((error) => { log.warn('A file of a team could not be saved for its chat', { teamId, error }); return null; });
       if (saved && !('skipped' in saved)) { parts.push(`--- ${filePath} ---\n${saved.uri}`); continue; }
     }
