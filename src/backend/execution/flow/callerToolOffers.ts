@@ -20,7 +20,8 @@ export interface CallerToolOffer {
   names: Map<string, string>;
 }
 
-const offers = new Map<string, CallerToolOffer>();
+const offerHost = globalThis as typeof globalThis & { __flujoCallerToolOffers?: Map<string, CallerToolOffer> };
+const offers = offerHost.__flujoCallerToolOffers ??= new Map<string, CallerToolOffer>();
 
 const MAX_TOOL_NAME = 64;
 const FLUJO_BY_NAME = /^(handoff|handoff_to_.*)$/;
