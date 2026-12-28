@@ -59,3 +59,9 @@ export async function openListedAgents(): Promise<void> {
 
 export const listedAgentName = (id: string): string | undefined =>
   everyWorkspace.get(getWorkspaceDataDir())?.names.get(id);
+
+/** What a saved agent is called now. Undefined when there is none, or when the agents cannot be read just now. */
+export async function nameOfAgent(id: string): Promise<string | undefined> {
+  await openListedAgents().catch(() => undefined);
+  return listedAgentName(id);
+}

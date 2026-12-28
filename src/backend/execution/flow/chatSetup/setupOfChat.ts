@@ -1,5 +1,6 @@
 import { AgentNotReadableError, withoutUnreadable } from '@/backend/services/flow/agentNotReadable';
 import { flowService } from '@/backend/services/flow/index';
+import { nameOfAgent } from '@/backend/services/flow/listedAgents';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { demandOfComputer } from '@/backend/services/approvals/permissions';
 import { modelService } from '@/backend/services/model';
@@ -122,7 +123,7 @@ async function setupWithAgent(chat: SavedChat, models: Model[]) {
   const { flowId, flowSnapshot, chosen } = chat;
   if (hasNobody(chat)) return { answerer: await usualAnswerer() ?? NOBODY, gone: undefined, needs: NOTHING, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
   const instead = await savedAgentInstead(chat);
-  const saved = flowSnapshot && !instead && flowId ? await flowService.getFlow(flowId).catch(withoutUnreadable) : null;
+  const nameNow = flowSnapshot && !instead && flowId ? await nameOfAgent(flowId) : undefined;
   let isUnread = false;
   const agent = instead ?? await agentOfChat(chat).catch((error) => {
     isUnread = error instanceof AgentNotReadableError;
@@ -132,7 +133,7 @@ async function setupWithAgent(chat: SavedChat, models: Model[]) {
   const version = flowSnapshot && !instead && !chosen?.newest ? agentVersionOf(withoutAdditions(flowSnapshot, chosen)) : undefined;
   return {
     answerer: {
-      kind: 'agent', id: flowId ?? '', name: saved?.name || agent?.name || '', ...(version ? { version } : {}),
+      kind: 'agent', id: flowId ?? '', name: nameNow || agent?.name || '', ...(version ? { version } : {}),
     } as Answerer,
     gone: isUnread ? undefined : !agent ? { kind: 'agent' as const, id: flowId ?? '' }
       : goneAi ? { kind: 'ai' as const, id: goneAi } : undefined,
