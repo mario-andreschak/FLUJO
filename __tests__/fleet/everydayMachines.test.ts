@@ -428,8 +428,13 @@ function installTwoMachineFetch(): void {
 async function stopAllFleetRuntimes(): Promise<void> {
   const stopRuntime = () =>
     home.part<typeof import('@/backend/services/fleet/runtime')>('backend/services/fleet/runtime').stopFleetRuntime();
-  await office.run(async () => stopRuntime());
-  await natPeer.run(async () => stopRuntime());
+  const { mcpService } = home.part<typeof import('@/backend/services/mcp')>('backend/services/mcp');
+  for (const machine of [office, natPeer]) {
+    await machine.run(async () => {
+      stopRuntime();
+      await mcpService.disconnectAll('this computer closes');
+    });
+  }
   stopRuntime();
 }
 async function restartHome(): Promise<void> {

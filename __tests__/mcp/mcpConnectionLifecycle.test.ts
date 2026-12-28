@@ -384,14 +384,14 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
     it("ends the tool and what it opened when the server is switched off", async () => {
       const { client } = await startWrapped("stays");
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
-      expect(pids.filter(isRunning)).toEqual([]);
+      await endsEverything();
     }, PRIVATE_READ_TEST_MS);
 
     it("ends them too when the SDK closes the connection itself, as after a failed connect", async () => {
       const { transport, client } = await startWrapped("stays");
       const closed = transport.close();
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
-      expect(pids.filter(isRunning)).toEqual([]);
+      await endsEverything();
       await closed;
     }, PRIVATE_READ_TEST_MS);
 
@@ -404,7 +404,7 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
     it("ends the tool when only its wrapper leaves on request", async () => {
       const { client } = await startWrapped("leaves");
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
-      expect(pids.filter(isRunning)).toEqual([]);
+      await endsEverything();
     }, PRIVATE_READ_TEST_MS);
 
     it("ends the tool when its wrapper was already gone", async () => {
@@ -413,7 +413,7 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       wrapper.kill("SIGKILL");
       await gone;
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
-      expect(pids.filter(isRunning)).toEqual([]);
+      await endsEverything();
     }, PRIVATE_READ_TEST_MS);
 
     it("ends what a server leaves behind that ends without being asked, but not what stands apart from it", async () => {
