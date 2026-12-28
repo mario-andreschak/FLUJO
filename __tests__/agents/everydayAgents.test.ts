@@ -298,6 +298,61 @@ const rows: EverydayRow[] = [
       expect(tries.tries.map(t => t.id)).toContain(tryChat);
     },
   },
+  {
+    what: 'turns an AI step with an app and a saved answer variable into an agent of its own (stepAsAgent), runs it, undoes it, and restarts',
+    state: 'two-step agent whose first step uses an app and saves its answer for the next step',
+    run: async () => {
+      const appName = nextId('step-agent-app');
+      await connectApp(appName, 'from-extracted-step-app');
+
+      let agent = newAgent('Parent Workflow', {
+        name: 'Research',
+        model: PLAYED_MODEL,
+        instructions: 'Call echo and summarize.',
+        apps: [{ server: appName, name: appName, tools: ['echo'] }],
+      });
+      const firstId = agent.nodes.find(n => n.data.type === 'process')!.id;
+      agent = changeStep(agent, firstId, data => withValues(data, { captureVariable: 'researchNotes' }));
+      const writer = makeStep('process', {
+        label: 'Write',
+        properties: { boundModel: 'played', promptTemplate: 'Turn ${var:researchNotes} into prose.' },
+      });
+      agent = addStep(agent, writer);
+      expect((await flowService.addFlow(agent)).success).toBe(true);
+
+      const doc = openDoc((await flowService.readFlow(agent.id))!);
+      const { made, asker } = stepAsAgent(doc.getState().agent, firstId, 'Extracted Researcher');
+      expect((await flowService.addFlow(made)).success).toBe(true);
+      const undoExtract = doc.replace(current => mergeFlows(doc.getState().agent, asker, current).flow);
+      expect(undoExtract).toBeDefined();
+      await doc.flush();
+
+      // Run Parent Workflow: Extracted Researcher hears the person's words, calls the app, and its saved variable reaches Write!
+      const chat1 = nextId('extracted-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat1, {
+        clientId: 'run-extracted',
+        text: 'Investigate solar storage',
+        when: 'after',
+        setup: { answerer: { kind: 'agent', id: agent.id, name: agent.name }, apps: [], level: 'never' },
+      });
+      await flujo.ai.goOn('Investigate solar storage', [{ name: encodedTool(appName, 'echo'), args: {} }]);
+      await flujo.ai.goOn('from-extracted-step-app', 'Battery capacity doubled.');
+      await flujo.ai.goOn('Turn Battery capacity doubled. into prose.', 'Final solar prose.');
+      await waitForAssistant(chat1, 'Final solar prose.');
+      await flujo.rest();
+
+      // Undo turning the step into an agent
+      undoExtract!();
+      await doc.flush();
+      const restored = (await flowService.readFlow(agent.id))!;
+      expect(restored.nodes.find(n => n.id === firstId)?.data.type).toBe('process');
+      expect(restored.nodes.some(n => n.data.type === 'mcp')).toBe(true);
+
+      await restartFlujo();
+      expect((await flowService.readFlow(agent.id))!.nodes.find(n => n.id === firstId)?.data.type).toBe('process');
+    },
+  },
 ];
 
 describe('everyday work with agents, their steps, and agents with memory', () => {
