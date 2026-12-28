@@ -109,11 +109,12 @@ BROWSER_RESULT_FILE="$MANIFEST_DIR/browser-install-result.json"
 
 sanitize_diagnostic() {
   local safe="${1:-}" secret
+  # The sed of an older Mac has no flag for "upper or lower case".
   safe="$(printf '%s' "$safe" | sed -E \
-    -e 's#(https?://)[^/@[:space:]]+@#\1[REDACTED]@#gI' \
-    -e 's#(authorization[[:space:]]*:[[:space:]]*(bearer|basic)[[:space:]]+)[^[:space:]]+#\1[REDACTED]#gI' \
-    -e 's#([?&](access_token|auth|key|password|secret|token)=)[^&[:space:]]+#\1[REDACTED]#gI' \
-    -e 's#([A-Z0-9_]*(TOKEN|SECRET|PASSWORD|KEY))=[^[:space:]]+#\1=[REDACTED]#gI')"
+    -e 's#([Hh][Tt][Tt][Pp][Ss]?://)[^/@[:space:]]+@#\1[REDACTED]@#g' \
+    -e 's#([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][[:space:]]*:[[:space:]]*([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])[[:space:]]+)[^[:space:]]+#\1[REDACTED]#g' \
+    -e 's#([?&]([Aa][Cc][Cc][Ee][Ss][Ss]_[Tt][Oo][Kk][Ee][Nn]|[Aa][Uu][Tt][Hh]|[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn])=)[^&[:space:]]+#\1[REDACTED]#g' \
+    -e 's#([A-Za-z0-9_]*([Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Kk][Ee][Yy]))=[^[:space:]]+#\1=[REDACTED]#g')"
   for secret in "${FLUJO_HTTP_PROXY:-}" "${FLUJO_HTTPS_PROXY:-}" "${HTTP_PROXY:-}" "${HTTPS_PROXY:-}" "${ALL_PROXY:-}" "${http_proxy:-}" "${https_proxy:-}" "${all_proxy:-}" "${FLUJO_EXTRA_CA_CERTS:-}" "${NODE_EXTRA_CA_CERTS:-}" "${npm_config_cafile:-}"; do
     [ -z "$secret" ] || safe="${safe//"$secret"/[REDACTED]}"
   done

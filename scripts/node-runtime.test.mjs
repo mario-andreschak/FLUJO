@@ -184,6 +184,47 @@ Write-Output 'Windows source preflight fixture passed'`;
   });
 }
 
+if (process.platform === 'win32') {
+  test('the Windows uninstaller removes what needs npm before it removes npm', () => {
+    const source = readFileSync(path.join(root, 'scripts/uninstall.ps1'), 'utf8');
+    const steps = source.slice(source.indexOf('# 5b. '), source.indexOf('# 5c. '));
+    const script = `$ErrorActionPreference = 'Stop'
+$said = [System.Collections.Generic.List[string]]::new()
+function Write-Step { param($text) }
+function Write-Ok { param($text) }
+function Write-Warn2 { param($text) $said.Add("problem: $text") }
+function npm { if ($script:npmIsGone) { throw 'npm is gone' }; $said.Add("npm $args") }
+function winget { $script:npmIsGone = $true; $said.Add("winget $args") }
+$binDir = 'C:\\nowhere'
+$removeClaudeCli = $true
+$manifest = [PSCustomObject]@{ claudeCli = [PSCustomObject]@{ npmPackage = '@anthropic-ai/claude-code' } }
+$toRemove = @([PSCustomObject]@{ wingetId = 'OpenJS.NodeJS.LTS'; displayName = 'Node.js' })
+${steps}
+$said -join '|'`;
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+    assert.equal(result.stdout.trim(), 'npm uninstall -g @anthropic-ai/claude-code|winget uninstall --id OpenJS.NodeJS.LTS -e --silent', result.stderr);
+  });
+}
+
+test('the Unix installer shows its lines on a Mac too, without what is secret', (t) => {
+  const source = readFileSync(path.join(root, 'scripts/install.sh'), 'utf8').replaceAll('\r\n', '\n');
+  const entry = path.join(fixture(t), 'lines.sh');
+  writeFileSync(entry, `set -euo pipefail
+sed() { case "$*" in *#gI*|*/gI*) echo "sed: bad flag in substitute command: 'I'" >&2; return 1 ;; esac; command sed "$@"; }
+${source.match(/^sanitize_diagnostic\(\) \{[\s\S]*?^\}/m)[0]}
+while IFS= read -r line; do sanitize_diagnostic "$line"; echo; done
+`);
+  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+  const said = [
+    'added 1200 packages in 31s', 'fetch HTTPS://me:hunter2@example.com/x', 'Authorization: Bearer abc.def', 'GET /x?Token=abc', 'npm_config_Password=abc done',
+  ];
+  const result = spawnSync(bash, [entry.replaceAll('\\', '/')], { encoding: 'utf8', input: `${said.join('\n')}\n`, windowsHide: true, timeout: 10_000 });
+  assert.equal(result.stderr, '');
+  assert.deepEqual(result.stdout.trimEnd().split('\n'), [
+    'added 1200 packages in 31s', 'fetch HTTPS://[REDACTED]@example.com/x', 'Authorization: Bearer [REDACTED]', 'GET /x?Token=[REDACTED]', 'npm_config_Password=[REDACTED] done',
+  ]);
+});
+
 test('Unix Node-installation stage refuses unsupported existing Node after prerequisite checks', (t) => {
   const directory = fixture(t);
   const source = readFileSync(path.join(root, 'scripts/install.sh'), 'utf8').replaceAll('\r\n', '\n');

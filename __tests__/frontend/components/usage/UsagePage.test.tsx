@@ -101,7 +101,7 @@ it('has a table by person for whoever may see it, and calls the deleted by their
   fireEvent.click(await screen.findByRole('tab', { name: 'By person' }));
   await waitFor(() => expect(asked.at(-1)!.searchParams.get('by')).toBe('people'));
   await waitFor(() => expect(screen.getAllByRole('rowheader').map(({ textContent }) => textContent)).toEqual(['Ravi', 'Ines (deleted)', 'Nobody signed in', 'Deleted person']));
-  expect(screen.getByRole('link', { name: 'Ravi' })).toHaveAttribute('href', '/statistics/all?personId=u_1');
+  expect(screen.getByRole('link', { name: 'Ravi' })).toHaveAttribute('href', '/statistics/all?by=people&personId=u_1');
   fireEvent.click(screen.getByRole('switch', { name: 'All workspaces together' }));
   await waitFor(() => expect(asked.at(-1)!.searchParams.get('workspaces')).toBe('all'));
   await waitFor(() => expect(screen.queryByRole('link', { name: 'Ravi' })).not.toBeInTheDocument());

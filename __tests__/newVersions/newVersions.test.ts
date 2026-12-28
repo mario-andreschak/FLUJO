@@ -574,6 +574,15 @@ describe('going back', () => {
     expect(await readChoice(root)).toEqual({ installed: 'one', use: { version: RUNNING }, other: older });
     expect(await versions()).toEqual([older.place]);
   });
+
+  it('forgets the version the person had left once they installed a newer one themselves', async () => {
+    const left = await chosen('1.1.0');
+    await writeChoice(root, { installed: 'zero', use: { version: '1.0.0' }, other: left });
+    await startAnew();
+    expect(await readChoice(root)).toEqual({ installed: 'one', use: { version: RUNNING }, other: { version: '1.0.0' } });
+    expect(await versions()).toEqual([]);
+    expect((await flujo.versionNews()).before).toBe('1.0.0');
+  });
 });
 
 describe('a copy of the source code', () => {

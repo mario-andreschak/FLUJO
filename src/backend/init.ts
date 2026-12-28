@@ -302,19 +302,21 @@ function setMemo(kind: 'init' | 'secret', promise: Promise<void> | undefined): v
  * removed because it is old: when the disk is nearly full, what belongs to no
  * chat any more goes, oldest first.
  */
-const resumeAppInstallations = () => sweepEveryWorkspace('app installation', async () => {
+const resumeInstallationsHere = async () => {
   const { resumeInterruptedInstallations } = await import('@/backend/services/mcp/appInstallations');
   return resumeInterruptedInstallations();
-});
+};
+const resumeAppInstallations = () => sweepEveryWorkspace('app installation', resumeInstallationsHere);
 
 const sweepDeletedWorkspaces = () => import('@/backend/services/workspace/workspaceDeletion')
   .then(({ clearExpiredWorkspaces }) => clearExpiredWorkspaces())
   .catch(error => log.warn('Workspaces that were deleted long ago are removed with the next hourly sweep:', error));
 
-const followAppRenames = () => sweepEveryWorkspace('app rename', async () => {
+const followRenamesHere = async () => {
   const { followServerRenames } = await import('@/backend/services/mcp/serverRename');
   return followServerRenames();
-});
+};
+const followAppRenames = () => sweepEveryWorkspace('app rename', followRenamesHere);
 
 function armRetentionSweep(): void {
   // Human steps (#1095): a deadline must hold even when nobody looks, and a saved answer
@@ -778,8 +780,8 @@ function startSecretDependentServices(): Promise<void> {
       }
 
       // Their files may be changed only halfway: such an app starts when it is finished.
-      await resumeAppInstallations();
-      await followAppRenames();
+      await resumeInstallationsHere().catch(error => log.warn('Apps that were being installed go on with the next minute:', error));
+      await followRenamesHere().catch(error => log.warn('What uses a renamed app follows with the next minute:', error));
       if (await wasDeletedMeanwhile()) return;
 
       // startEnabledServers() never rejects in practice (it catches per-server

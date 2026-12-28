@@ -70,7 +70,7 @@ export default function UsagePage() {
     const { seesPeople, seesEveryWorkspace } = answer.viewer ?? {};
     const { step, bars } = barsOf(answer.daily, question.period);
     const isNothing = runs + providerAttempts + toolCalls === 0;
-    const allNumbers = (changes = {}) => hrefWith({ ...addressOfPeriod(question.period), by: null, [SEARCH]: null, [WORKSPACES]: null, ...changes }, ALL_NUMBERS_PAGE);
+    const allNumbers = (changes = {}) => hrefWith({ ...addressOfPeriod(question.period), [SEARCH]: null, [WORKSPACES]: null, ...changes }, ALL_NUMBERS_PAGE);
     return (
       <Stack spacing={3} aria-busy={isWaiting}>
         {Boolean(failure) && <MayBeOld failure={failure} onTryAgain={again} />}

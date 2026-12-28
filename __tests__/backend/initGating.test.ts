@@ -105,6 +105,11 @@ jest.mock('@/backend/services/mcp', () => ({
 jest.mock('@/backend/services/mcp/shippedServerMigration', () => ({
   migrateShippedMcpServers: (...a: unknown[]) => migrateInternalMcpServersMock(...a),
 }));
+const mockAppsLookedAfterIn: string[] = [];
+const mockLooksAfterApps = async () => { mockAppsLookedAfterIn.push(jest.requireActual<typeof import('@/utils/workspace')>('@/utils/workspace').getCurrentWorkspace()); };
+jest.mock('@/backend/services/mcp/appInstallations', () => ({
+  ...jest.requireActual('@/backend/services/mcp/appInstallations'), resumeInterruptedInstallations: () => mockLooksAfterApps(),
+}));
 jest.mock('@/backend/services/spotlight', () => ({
   refreshSpotlightServers: (...a: unknown[]) => refreshSpotlightMock(...a),
 }));
@@ -450,9 +455,11 @@ describe('backend init startup gating (#78)', () => {
 
   it('initializes every discovered workspace so inactive automations are armed', async () => {
     await ensureWorkspaceDirs('research');
+    mockAppsLookedAfterIn.length = 0;
 
     await ensureAllWorkspacesInitialized();
 
+    expect(mockAppsLookedAfterIn.sort()).toEqual([DEFAULT_WORKSPACE, 'research'].sort());
     expect(verifyStorageMock).toHaveBeenCalledTimes(2);
     expect(startEnabledServersMock).toHaveBeenCalledTimes(2);
     expect(startPersonaFlowDispatcherMock).toHaveBeenCalledTimes(2);

@@ -104,10 +104,8 @@ async function startWith(place: string, once: Once, take?: { from: string; to: s
 }
 
 /** Copies the data while FLUJO goes on; the next start brings what changed meanwhile and uses the new folder. */
-async function takeThere(place: string): Promise<void> {
-  const stop = new AbortController();
+async function takeThere(place: string, stop: AbortController): Promise<void> {
   const from = getDataDir();
-  show({ moving: { to: place, share: 0, stop }, problem: undefined });
   try {
     await takeAlong({ from, to: place }, {
       signal: stop.signal,
@@ -133,8 +131,17 @@ export async function moveTo(folder: string, how: HowFolder): Promise<WhyNotTher
   if (runtime.moving || isGivenOutside() || found.holdsData !== (how === 'there')) return 'failed';
   if (how === 'there') await startWith(found.place, after);
   else {
-    try { await fs.mkdir(found.place, { recursive: true }); } catch (error) { return whyNot(error); }
-    if (how === 'taken') void takeThere(await canonicalRealpath(found.place));
+    const stop = new AbortController();
+    if (how === 'taken') show({ moving: { to: found.place, share: 0, stop }, problem: undefined });
+    let place: string;
+    try {
+      await fs.mkdir(found.place, { recursive: true });
+      place = await canonicalRealpath(found.place);
+    } catch (error) {
+      if (how === 'taken') show({ moving: undefined });
+      return whyNot(error);
+    }
+    if (how === 'taken') void takeThere(place, stop);
     else {
       await dropWhatCame(found.place);
       await startWith(found.place, after);
