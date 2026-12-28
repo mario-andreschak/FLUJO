@@ -91,14 +91,23 @@ async function answerAi(needle: string, said: Parameters<RealChatServer['ai']['g
   try {
     await wait(() => flujo.ai.isThinkingAbout(needle), `AI prompt "${needle}"`);
   } catch (error) {
-    const snippets = flujo.ai.open.map(o => o.text.slice(-300)).join(' || ');
-    throw new Error(`${error instanceof Error ? error.message : String(error)} [open=${flujo.ai.open.length}: ${snippets}]`);
+    const recent = flujo.ai.told.slice(-3).map(s => s.slice(-220)).join(' || ');
+    throw new Error(`${error instanceof Error ? error.message : String(error)} [open=${flujo.ai.thinkersAbout('')}, recent=${recent}]`);
   }
   await flujo.ai.goOn(needle, said);
 }
 
 const roomEnds = (chatId: string) =>
-  wait(async () => (await flujo.api().openChat(chatId, {})).run === undefined, `${chatId} to finish running`);
+  wait(
+    async () => {
+      const snap = await flujo.api().openChat(chatId, {});
+      if (snap.run !== undefined || snap.outbox.some(entry => entry.state === 'waiting')) return false;
+      if (snap.setup?.answerer.kind !== 'meeting') return snap.messages.length > 0;
+      const meeting = await flujo.api().meeting(chatId).catch(() => undefined);
+      return meeting !== undefined && meeting.status !== 'draft' && meeting.status !== 'running';
+    },
+    `${chatId} to finish running`,
+  );
 
 async function personasAtRest(): Promise<void> {
   await flujo.rest();
@@ -393,7 +402,7 @@ const rows: Row[] = [
             await flujo.ai.goOn('Release day is Friday.', 'Maya confirms release day is Friday.');
           } else if (flujo.ai.isThinkingAbout('You are Critic')) {
             await flujo.ai.goOn('You are Critic', 'Critic agrees Friday is safer.');
-          } else if (flujo.ai.open.length > 0) {
+          } else if (flujo.ai.thinkersAbout('') > 0) {
             await flujo.ai.goOn('', 'Maya confirms release day is Friday.');
           }
           const spoken = await saidIn(opinionId);
@@ -595,7 +604,7 @@ const rows: Row[] = [
           'builder tool approval to appear under meetingChat',
         ).catch(async error => {
           const allMatters = (await flujo.api().needsYou()).matters;
-          throw new Error(`${error instanceof Error ? error.message : String(error)} [matters=${JSON.stringify(allMatters)}, open=${flujo.ai.open.length}]`);
+          throw new Error(`${error instanceof Error ? error.message : String(error)} [matters=${JSON.stringify(allMatters)}, open=${flujo.ai.thinkersAbout('')}]`);
         });
         const matter = (await flujo.api().needsYou()).matters.find(
           m => m.chat === meetingChat && m.kind === 'approval',
@@ -817,7 +826,7 @@ const rows: Row[] = [
         const afterMatters = (await flujo.api().needsYou()).matters.filter(m => m.chat === teamChat);
         expect(afterMatters.some(m => m.kind === 'approval')).toBe(true);
         const { team: teamAfterRestart } = await readTeam(teamId);
-        expect(teamAfterRestart.members.find(m => m.name === 'builder')?.failed).toBeFalsy();
+        expect(teamAfterRestart.members.find(m => m.name === 'builder')?.state).not.toBe('failed');
 
         const afterMatter = afterMatters.find(m => m.kind === 'approval')!;
         await flujo.api().answerMatter(afterMatter.id, { action: 'approve' });
@@ -880,6 +889,179 @@ const rows: Row[] = [
         flujo.ai.finishAll();
         await projectStore().removeProject(project).catch(() => undefined);
         await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+  },
+  {
+    what: 'handles deleted, failing, silent, leaving, and question-asking seats in meetings and excluded messages in second opinions',
+    state: 'one seat asks the person a question across restart, one seat fails while collect-all lets others finish, one leaves, one stays silent, and second opinion omits disabled messages',
+    run: async () => {
+      const flowService = () => flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService;
+      const tempSeatAgent = newAgent('Ephemeral Seat', {
+        name: 'Reply',
+        model: { id: 'played', name: 'played', provider: 'openai', adapter: 'openai', ApiKey: 'played' },
+        instructions: 'You are Ephemeral Seat.',
+        apps: [],
+      });
+      const askingAgent = newAgent('Question Seat Agent', {
+        name: 'Ask',
+        model: { id: 'played', name: 'played', provider: 'openai', adapter: 'openai', ApiKey: 'played' },
+        instructions: 'You are Asker.',
+        apps: [],
+      });
+      const askNode = askingAgent.nodes.find(n => n.type === 'process');
+      if (askNode?.data?.properties) askNode.data.properties.allowQuestion = true;
+      await flowService().saveFlow(tempSeatAgent);
+      await flowService().saveFlow(askingAgent);
+
+      try {
+        const askRoom = nextId('question-room');
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(askRoom, {
+          clientId: 'qr-1',
+          text: 'Pick our deployment window.',
+          when: 'now',
+          setup: {
+            answerer: { kind: 'meeting', id: 'meeting', name: '' },
+            apps: [],
+            level: 'never',
+            meeting: {
+              participants: [
+                { id: 'asker', name: 'Asker', flowId: askingAgent.id },
+                { id: 'quiet', name: 'Quiet', flowId: 'agent' },
+                { id: 'leaver', name: 'Leaver', flowId: 'agent' },
+              ],
+              policy: { maxRounds: 1 },
+            },
+          },
+        });
+
+        await answerAi('You are Quiet', [{ name: 'meeting_control', args: { action: 'silent' } }]);
+        await answerAi('You are Leaver', [{ name: 'meeting_control', args: { action: 'leave', reason: 'Off shift' } }]);
+        await answerAi('You are Leaver', 'Heading out.');
+        await answerAi('You are Asker', [
+          {
+            name: 'question',
+            args: {
+              questions: [{ prompt: 'Which window should we use?', options: ['Friday night', 'Monday morning'] }],
+            },
+          },
+        ]);
+
+        await wait(
+          async () => (await flujo.api().needsYou()).matters.some(m => m.chat === askRoom && m.kind === 'question'),
+          'meeting participant question to appear under askRoom in needsYou',
+        );
+        const beforeQuestion = (await flujo.api().needsYou()).matters.find(
+          m => m.chat === askRoom && m.kind === 'question',
+        )!;
+        const askerConvId = beforeQuestion.helper!;
+        expect(askerConvId).toBeTruthy();
+        await wait(async () => {
+          const raw = await fs.readFile(flujo.inDb('conversations', `${askerConvId}.json`), 'utf8').catch(() => '{}');
+          const parsed = JSON.parse(raw) as { pendingInputs?: unknown[] };
+          return (parsed.pendingInputs?.length ?? 0) > 0;
+        }, 'meeting participant pending question saved on disk');
+
+        await restartFlujo();
+        flujo.ai.thinks = true;
+
+        const qMatter = (await flujo.api().needsYou()).matters.find(m => m.chat === askRoom && m.kind === 'question');
+        expect(qMatter).toBeDefined();
+        await flujo.api().answerMatter(qMatter!.id, { action: 'answer', answers: [['Friday night']] });
+        await answerAi('Friday night', 'Deploying Friday night.');
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await roomEnds(askRoom);
+
+        expect(await saidIn(askRoom)).toContain('Asker: Deploying Friday night.');
+        expect((await flujo.api().meeting(askRoom)).participants.find(p => p.id === 'leaver')?.status).toBe('left');
+
+        const failRoom = nextId('fail-room');
+        await flujo.api().sendMessage(failRoom, {
+          clientId: 'fr-1',
+          text: 'Check resilience when seats fail.',
+          when: 'now',
+          setup: {
+            answerer: { kind: 'meeting', id: 'meeting', name: '' },
+            apps: [],
+            level: 'never',
+            meeting: {
+              participants: [
+                { id: 'gone', name: 'GoneAgent', flowId: tempSeatAgent.id },
+                { id: 'steady', name: 'Steady', modelId: 'played-two' },
+              ],
+              policy: { maxRounds: 1, errorStrategy: 'collect-all' },
+            },
+          },
+        });
+        await roomEnds(failRoom);
+        await flowService().deleteFlow(tempSeatAgent.id);
+        flujo.ai.refusesWith = 'Upstream model temporarily unavailable';
+        await page.goOnWithMeeting(failRoom, 1);
+        await roomEnds(failRoom);
+        const failRecord = await flujo.api().meeting(failRoom);
+        expect(
+          failRecord.status === 'error' || failRecord.participants.some(p => p.status === 'error' || Boolean(p.error)),
+        ).toBe(true);
+
+        const chatWithSecret = nextId('opinion-exclude');
+        await flujo.api().sendMessage(chatWithSecret, {
+          clientId: 'op-1',
+          text: 'Public architecture question.',
+          when: 'now',
+          setup: realSetup,
+        });
+        await roomEnds(chatWithSecret);
+        await flujo.api().sendMessage(chatWithSecret, {
+          clientId: 'op-secret',
+          text: 'EXCLUDED_DRAFT_NOTE_777',
+          when: 'now',
+        });
+        await roomEnds(chatWithSecret);
+
+        page.openChat(chatWithSecret);
+        await wait(
+          () => (page.getState().chats.get(chatWithSecret)?.pages[0]?.messages.length ?? 0) >= 4,
+          'page loads messages for leaveOut',
+        );
+        const allMsgs = (await flujo.api().openChat(chatWithSecret, {})).messages;
+        const excludedMsg = allMsgs.find(m => String(m.content).includes('EXCLUDED_DRAFT_NOTE_777'))!;
+        const latestMsg = allMsgs.at(-1)!;
+        await page.leaveOut(chatWithSecret, excludedMsg.id, true);
+
+        const stopFollow = page.followWork(chatWithSecret, 'opinions');
+        flujo.ai.thinks = true;
+        const toldBefore = flujo.ai.told.length;
+        await page.askAnotherAi(chatWithSecret, latestMsg.id, { question: 'Review the architecture.' });
+        await wait(() => flujo.ai.told.length > toldBefore, 'auto-picked second opinion prompt sent');
+        const consultPrompt = flujo.ai.told.at(-1)!;
+        expect(consultPrompt).toContain('Public architecture question.');
+        expect(consultPrompt).not.toContain('EXCLUDED_DRAFT_NOTE_777');
+
+        await wait(
+          () => Boolean(page.getState().work.get(chatWithSecret)?.opinions?.length),
+          'second opinion shown on page',
+        );
+        const opinionId = page.getState().work.get(chatWithSecret)!.opinions![0]!.id;
+        await flujo.ai.goOn('Review the architecture.', 'Auto-picked reviewer says ship it.');
+        flujo.ai.thinks = false;
+        await wait(
+          () => page.getState().work.get(chatWithSecret)?.opinions?.[0]?.state === 'answered',
+          'second opinion answered',
+        );
+        await page.actOnSecondOpinion(chatWithSecret, opinionId, 'put-away');
+        await wait(
+          () => (page.getState().work.get(chatWithSecret)?.opinions ?? []).length === 0,
+          'second opinion put away on page',
+        );
+        stopFollow();
+      } finally {
+        flujo.ai.thinks = false;
+        flujo.ai.refusesWith = undefined;
+        flujo.ai.finishAll();
+        await flowService().deleteFlow(tempSeatAgent.id).catch(() => undefined);
+        await flowService().deleteFlow(askingAgent.id).catch(() => undefined);
       }
     },
   },

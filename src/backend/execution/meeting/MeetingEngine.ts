@@ -12,6 +12,8 @@ import {
 import { outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { goesOnAfterRestart } from '@/backend/execution/flow/interruptedRun';
+import { learnRunOwner } from '@/backend/execution/flow/runOwner';
+import { isRuntimeProcessIdentityAlive } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { hasAllAnswers, isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import { describeToolEffects } from '@/backend/execution/flow/recoveryCheckpoint';
@@ -61,6 +63,7 @@ import type {
   MeetingMotion,
   MeetingMotionKind,
   MeetingParticipant,
+  MeetingPersonaReservationIntent,
   MeetingPlan,
   MeetingRecord,
   MeetingResumedEvent,
@@ -283,6 +286,14 @@ function runtimeKey(meetingId: string): string {
 
 export const MEETING_START_INTENT_TTL_MS = 30_000;
 const MEETING_START_INTENT_HEARTBEAT_MS = 5_000;
+
+async function isHeldElsewhere(intent: MeetingPersonaReservationIntent | undefined, now = Date.now()): Promise<boolean> {
+  if (!intent || intent.expiresAt <= now) return false;
+  if (!intent.owner) return true;
+  const current = await learnRunOwner();
+  if (intent.owner.processInstanceId === current.processInstanceId) return true;
+  return isRuntimeProcessIdentityAlive(intent.owner);
+}
 
 class SimulatedMeetingProcessCrashError extends Error {
   constructor(cause: unknown) {
@@ -1722,7 +1733,7 @@ export class MeetingEngine {
         handle.workOfMachine = meetingWorkCaller(candidate);
         const now = Date.now();
         const priorIntent = candidate.personaReservationIntent;
-        if (priorIntent && priorIntent.expiresAt > now) {
+        if (await isHeldElsewhere(priorIntent, now)) {
           return { candidate, ownedElsewhere: true as const };
         }
 
@@ -1748,6 +1759,7 @@ export class MeetingEngine {
           generation,
           attemptId,
           ownerId: handle.startIntentOwnerId,
+          owner: await learnRunOwner(),
           state: 'reserving',
           createdAt: now,
           updatedAt: now,
@@ -2142,8 +2154,10 @@ export class MeetingEngine {
    */
   private async outlastEarlierRun(meetingId: string): Promise<void> {
     const meeting = await getMeeting(meetingId);
-    const heldUntil = meeting?.personaReservationIntent?.expiresAt ?? 0;
-    if (meeting?.status === 'running' && !this.isRunning(meetingId)) await pause(Math.max(0, heldUntil - Date.now()));
+    const intent = meeting?.personaReservationIntent;
+    if (meeting?.status === 'running' && !this.isRunning(meetingId) && await isHeldElsewhere(intent)) {
+      await pause(Math.max(0, intent!.expiresAt - Date.now()));
+    }
     await this.reconcileInterrupted(meetingId, { startsWaiting: false });
   }
 
@@ -2565,10 +2579,10 @@ export class MeetingEngine {
       const meeting = await getMeeting(meetingId);
       if (!meeting || this.isRunning(meetingId)) return meeting;
       const intent = meeting.personaReservationIntent;
-      if (intent?.expiresAt && intent.expiresAt > Date.now()) {
+      if (await isHeldElsewhere(intent)) {
         // A healthy owner in another process is authoritative even though this
         // process has no RuntimeHandle for it.
-        this.lookAgainAt(meetingId, intent.expiresAt);
+        this.lookAgainAt(meetingId, intent!.expiresAt);
         return meeting;
       }
       if (intent) {
