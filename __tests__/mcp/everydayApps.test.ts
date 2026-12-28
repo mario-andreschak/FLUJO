@@ -14,6 +14,8 @@ import { AppsStore } from '@/frontend/components/mcp/page/appsStore';
 import { appNamed, stateOf } from '@/frontend/components/mcp/page/appFacts';
 import { appsIn } from '@/frontend/components/mcp/page/add/AddMenu';
 import { firstValues, valuesToSend } from '@/frontend/components/mcp/page/add/bundleValues';
+import { checkServerUpdates, invalidateUpdateCache } from '@/frontend/components/mcp/MCPServerManager/utils/serverUpdates';
+import { deletionsService } from '@/frontend/services/deletions';
 import { mcpService as pageMcp } from '@/frontend/services/mcp';
 import { installBundle, reviewBundle } from '@/frontend/services/mcp/bundles';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -497,6 +499,133 @@ createInterface({ input: process.stdin }).on('line', line => {
       expect(stranger).toMatchObject({ success: true, data: { name: oldName } });
       const strangerConsent = await fetch(`/api/mcp/app-consent?serverName=${encodeURIComponent(oldName)}&uri=${encodeURIComponent('ui://studio/board')}`);
       expect(await strangerConsent.json()).toEqual({ status: 'prompt' });
+    },
+  ],
+  [
+    'GitHub app waiting for its first install: delete with Undo, finish installing, read log, update to v2, roll back to v2 when v3 build fails, and restart',
+    async () => {
+      const repoDir = path.join(rootDir, 'repo-r3');
+      const gateFile = path.join(rootDir, 'go-r3');
+      await fs.mkdir(repoDir, { recursive: true });
+      const git = (...args: string[]) =>
+        execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: repoDir, encoding: 'utf8' }).trim();
+      git('init', '-q', '-b', 'main');
+
+      const serverJs = `
+const fs = require('node:fs');
+const path = require('node:path');
+const version = fs.readFileSync(path.join(__dirname, 'installed'), 'utf8').trim();
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  const result = method === 'initialize'
+    ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'repo-r3', version } }
+    : method === 'tools/list'
+      ? { tools: [{ name: 'tool_' + version, description: 'Version ' + version, inputSchema: { type: 'object', properties: {} } }] }
+      : method === 'tools/call'
+        ? { content: [{ type: 'text', text: 'ran ' + version }] }
+        : method === 'ping' ? {} : undefined;
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...(result ? { result } : { error: { code: -32601, message: 'unknown' } }) }) + '\\n');
+});
+`;
+      const makeInstaller = (version: string, opts: { waits?: boolean; fails?: boolean } = {}) => `
+const fs = require('node:fs');
+console.log('installing ${version}');
+const finish = () => {
+  ${opts.fails ? 'console.log("broken build"); process.exit(1);' : `fs.writeFileSync('installed', '${version}');`}
+};
+if (!${Boolean(opts.waits)}) finish();
+else {
+  const timer = setInterval(() => {
+    if (fs.existsSync(${JSON.stringify(gateFile)})) { clearInterval(timer); finish(); }
+  }, 20);
+}
+`;
+      await fs.writeFile(path.join(repoDir, 'README.md'), `\`\`\`json\n{"mcpServers":{"notes-r3":{"command":${JSON.stringify(process.execPath)},"args":["app.js"]}}}\n\`\`\``);
+      await fs.writeFile(path.join(repoDir, 'app.js'), serverJs);
+      await fs.writeFile(path.join(repoDir, 'package.json'), JSON.stringify({ name: 'notes-r3', scripts: { build: `"${process.execPath}" install.js` } }));
+      await fs.writeFile(path.join(repoDir, 'install.js'), makeInstaller('v1', { waits: true }));
+      git('add', '.');
+      git('commit', '-qm', 'v1');
+
+      await fs.appendFile(
+        path.join(process.env.HOME!, '.gitconfig'),
+        `[url "${pathToFileURL(repoDir).href}"]\n\tinsteadOf = https://github.com/acme/notes-r3.git\n`,
+      );
+
+      // 1. Start GitHub installation and wait until it is mid-install
+      const added = await pageMcp.installFromRepository('https://github.com/acme/notes-r3');
+      if ('error' in added) throw new Error(added.error);
+      const appName = added.name;
+
+      await waitUntil(
+        async () => ((await pageMcp.readInstallationLog(appName, 0))?.text ?? '').includes('installing v1'),
+        { waitingFor: 'first installation to begin' },
+      );
+
+      // 2. Delete the app while it is still installing, then press Undo
+      const delId = `del-${randomUUID()}`;
+      for await (const step of deletionsService.delete(delId, [{ kind: 'app', id: appName, name: appName }])) {
+        if (step?.isDone) break;
+      }
+      for await (const step of deletionsService.undo(delId)) {
+        if (step?.undo?.isDone) break;
+      }
+
+      // 3. Let the installation finish — after Undo, the app finishes installing and works!
+      await fs.writeFile(gateFile, 'go');
+      const store = new AppsStore(pageMcp);
+      await waitUntil(async () => {
+        await store.loadAll();
+        const app = store.getView().items.find(a => a.name === appName);
+        const status = store.getView().statuses[appName];
+        if (!app || (status?.installation && isInstalling(status.installation))) return false;
+        const st = stateOf(app, status, false);
+        return st?.kind === 'works' || st?.kind === 'sleeps';
+      }, { timeoutMs: 20_000, waitingFor: 'undone app to finish installing and start' });
+
+      pageMcp.clearToolsCache(appName);
+      expect((await pageMcp.listServerTools(appName)).tools.map(t => t.name)).toEqual(['tool_v1']);
+
+      // 4. Publish v2, detect update, and update the app
+      await fs.writeFile(path.join(repoDir, 'install.js'), makeInstaller('v2'));
+      git('add', '.');
+      git('commit', '-qm', 'v2');
+
+      const appCfg = store.getView().items.find(a => a.name === appName)!;
+      const cloneAbs = path.resolve(flujo.inDb('..'), appCfg.rootPath!);
+      invalidateUpdateCache();
+      const updateInfo = (await checkServerUpdates([cloneAbs], true))[cloneAbs];
+      expect(updateInfo?.updateAvailable).toBe(true);
+
+      expect(await store.startInstallation(appName, 'update')).toBeUndefined();
+      await waitUntil(async () => {
+        await store.look();
+        const inst = store.getView().statuses[appName]?.installation;
+        return !inst || !isInstalling(inst);
+      }, { waitingFor: 'v2 update to finish' });
+      pageMcp.clearToolsCache(appName);
+      expect((await pageMcp.listServerTools(appName)).tools.map(t => t.name)).toEqual(['tool_v2']);
+
+      // 5. Publish a broken v3 whose build fails — update automatically rolls back to v2 ("version before")
+      await fs.writeFile(path.join(repoDir, 'install.js'), makeInstaller('v3', { fails: true }));
+      git('add', '.');
+      git('commit', '-qm', 'v3-broken');
+
+      expect(await store.startInstallation(appName, 'update')).toBeUndefined();
+      await waitUntil(async () => {
+        await store.look();
+        return store.getView().statuses[appName]?.installation?.state === 'failed';
+      }, { waitingFor: 'broken v3 update to fail and roll back' });
+      expect((await pageMcp.readInstallationLog(appName, 0))?.text).toContain('broken build');
+      expect(await store.endInstallation(appName)).toBeUndefined();
+
+      pageMcp.clearToolsCache(appName);
+      expect((await pageMcp.listServerTools(appName)).tools.map(t => t.name)).toEqual(['tool_v2']);
+
+      await restartFlujo();
+      pageMcp.clearToolsCache(appName);
+      expect((await pageMcp.listServerTools(appName)).tools.map(t => t.name)).toEqual(['tool_v2']);
     },
   ],
 ];

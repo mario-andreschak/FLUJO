@@ -30,6 +30,7 @@ import { bootConcurrency } from './connectionScheduling';
 import { assertRepoHostInstallationAllowed, runInstallerCommand } from './installerCommand';
 import { isInside } from './internal/confinement';
 import { peekRuntime } from './lifecycleCoordinator';
+import { deletedServersWithFiles } from './retiringServers';
 import { isAtWork } from './serverBusy';
 import { APP_CHANGED } from './unfinishedStart';
 import { unpackMcpbArchive } from './mcpb/archive';
@@ -342,7 +343,13 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
       const isHalfway = !job.ending && job.changing && (job.step === 'download' || !await pathExists(job.changing));
       if (isHalfway && await goBack(job.changing!)) Object.assign(job, { step: undefined, needsInstall: undefined });
       if (job.movesTo && (await appsOf(job.movesTo)).length) nowIn(job, job.movesTo);
-      if (!job.ending && !await hasApp()) return 'forget';
+      if (!job.ending && !await hasApp()) {
+        const places = await Promise.all([job.folder, job.movesTo ?? job.folder].map(placeOfFolder));
+        const inTrash = await Promise.all((await deletedServersWithFiles()).flatMap(({ rootPath }) =>
+          rootPath?.trim() ? [placeOfFolder(rootPath).then(deleted => places.some(place => isSamePlace(place, deleted)))] : []));
+        if (!inTrash.includes(true)) return 'forget';
+        await report({ ending: 'stopped' });
+      }
       if (!job.ending) await line.run(async () => {
         if (!job.step || job.step === 'download') {
           await report({ state: 'running', step: 'download' });
@@ -605,6 +612,20 @@ export async function forgetInstallation(folder: string): Promise<void> {
   if (!job) return;
   await jobs.remove(job.id);
   if (job.needsInstall) void areaOf(job).then(area => inTurn(area, () => removeTree(copyOf(area)))).catch(error => log.warn('The older version of a removed app stays', { folder, error }));
+}
+
+export async function resumeRestoredInstallation(app: MCPServerConfig): Promise<boolean> {
+  if (app.transport !== 'stdio' || !app.rootPath?.trim()) return false;
+  const initial = await jobOf(app.rootPath);
+  if (initial && jobs.isStopping(initial.id)) await jobs.ended(initial.id);
+  const job = await jobOf(app.rootPath);
+  if (job && isInstalling(job)) return true;
+  if (job?.state === 'stopped' && job.needsInstall) {
+    await startInstallation(app.name, job.kind)
+      .catch(error => log.warn(`Brought ${app.name} back, but could not finish installing it yet`, error));
+    return true;
+  }
+  return false;
 }
 
 export const resumeInterruptedInstallations = () => jobs.resumeInterrupted();

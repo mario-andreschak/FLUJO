@@ -114,6 +114,10 @@ export class LastingJobs<Job extends LastingJob> {
     await this.atWork.get(this.key(id))?.ended;
   }
 
+  isStopping(id: string): boolean {
+    return this.atWork.get(this.key(id))?.stop.signal.aborted === true;
+  }
+
   async stop(id: string): Promise<void> {
     this.atWork.get(this.key(id))?.stop.abort();
     await this.ended(id);
