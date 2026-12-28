@@ -1483,4 +1483,168 @@ describe('SchedulerService Persona dispatch adapter', () => {
     ]);
     expect(events).toContain(record.runId);
   });
+
+  it('does not deadlock when a chained Persona flow-event automation writes run history during admission', async () => {
+    const lockChains = new Map<string, Promise<unknown>>();
+    mockWithPersonaRuntimeLock.mockImplementation(<T>(
+      id: string,
+      task: (lock: { assertOwned(): Promise<void> }) => Promise<T>,
+    ): Promise<T> => {
+      const previous = lockChains.get(id) ?? Promise.resolve();
+      const run = previous.catch(() => undefined).then(() => task({ assertOwned: async () => undefined }));
+      const settled = run.then(() => undefined, () => undefined);
+      lockChains.set(id, settled);
+      void settled.finally(() => {
+        if (lockChains.get(id) === settled) lockChains.delete(id);
+      });
+      return run;
+    });
+
+    const upstream = (await scheduler.create(scheduleInput({
+      id: 'exec_upstream_chain',
+      personaId: PERSONA_ID,
+    }))).execution!;
+    const downstream = (await scheduler.create(scheduleInput({
+      id: 'exec_downstream_rejected',
+      personaId: PERSONA_ID,
+      trigger: {
+        type: 'flow-event',
+        source: { executionId: upstream.id },
+        on: ['completed'],
+      },
+      aiGate: { mode: 'llm-gate', modelId: 'checker', condition: 'only urgent' },
+    }))).execution!;
+
+    mockCheckCondition.mockResolvedValue({ fire: false, reason: 'not urgent' });
+    await scheduler.start();
+    try {
+      const result = await Promise.race([
+        scheduler.fire(upstream, {
+          kind: 'schedule',
+          summary: 'Upstream tick',
+          deliveryId: 'upstream-chain-delivery',
+        }, 'run_upstream_chain'),
+        new Promise<'deadlocked'>((resolve) => setTimeout(() => resolve('deadlocked'), 400)),
+      ]);
+
+      expect(result).not.toBe('deadlocked');
+      expect((result as RunRecord).status).toBe('completed');
+      expect(readRuns(upstream.id)).toEqual([
+        expect.objectContaining({ runId: 'run_upstream_chain', status: 'completed' }),
+      ]);
+      expect(readRuns(downstream.id)).toEqual([
+        expect.objectContaining({ status: 'skipped', conditionRejected: true }),
+      ]);
+    } finally {
+      await scheduler.rest(true);
+    }
+  });
+
+  it('retries failed terminal publications with growing pauses without re-firing ordinary automations or blocking later chains', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const settleIo = async () => {
+      for (let i = 0; i < 10; i += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+    try {
+      const upstreamA = (await scheduler.create(scheduleInput({
+        id: 'exec_chain_a',
+        personaId: PERSONA_ID,
+      }))).execution!;
+      const failingPersonaB = (await scheduler.create(scheduleInput({
+        id: 'exec_chain_b_flaky',
+        personaId: PERSONA_ID,
+        trigger: {
+          type: 'flow-event',
+          source: { executionId: upstreamA.id },
+          on: ['completed'],
+        },
+        aiGate: { mode: 'llm-gate', modelId: 'checker', condition: 'ready' },
+      }))).execution!;
+      const ordinaryD = (await scheduler.create(scheduleInput({
+        id: 'exec_chain_d_ordinary',
+        personaId: undefined,
+        trigger: {
+          type: 'flow-event',
+          source: { executionId: upstreamA.id },
+          on: ['completed'],
+        },
+      }))).execution!;
+      const upstreamC = (await scheduler.create(scheduleInput({
+        id: 'exec_chain_c',
+        personaId: PERSONA_ID,
+      }))).execution!;
+      const downstreamE = (await scheduler.create(scheduleInput({
+        id: 'exec_chain_e',
+        personaId: PERSONA_ID,
+        trigger: {
+          type: 'flow-event',
+          source: { executionId: upstreamC.id },
+          on: ['completed'],
+        },
+      }))).execution!;
+
+      mockCheckCondition
+        .mockRejectedValueOnce(new Error('checker down 1'))
+        .mockRejectedValueOnce(new Error('checker down 2'))
+        .mockRejectedValueOnce(new Error('checker down 3'))
+        .mockRejectedValueOnce(new Error('checker down 4'))
+        .mockResolvedValue({ fire: true, reason: 'recovered' });
+
+      await scheduler.start();
+
+      await scheduler.fire(upstreamA, {
+        kind: 'schedule',
+        summary: 'A tick',
+        deliveryId: 'delivery-a',
+      }, 'run_chain_a');
+
+      await settleIo();
+      expect(mockRunFlow).toHaveBeenCalledTimes(1);
+      expect(mockCheckCondition).toHaveBeenCalledTimes(1);
+
+      await scheduler.fire(upstreamC, {
+        kind: 'schedule',
+        summary: 'C tick',
+        deliveryId: 'delivery-c',
+      }, 'run_chain_c');
+      await settleIo();
+      const submittedIds = () => mockSubmitPersonaFlowDispatch.mock.calls.map(
+        ([input]) => input.flowInput.plannedExecutionId,
+      );
+      expect(submittedIds()).toContain(downstreamE.id);
+      expect(submittedIds()).not.toContain(failingPersonaB.id);
+      expect(readRuns(downstreamE.id)).toHaveLength(1);
+      const callsBeforeRetries = mockCheckCondition.mock.calls.length;
+      expect(callsBeforeRetries).toBe(3);
+
+      // First automatic retry waits 1 minute from A's failure and fails (checker down 4).
+      await jest.advanceTimersByTimeAsync(59_000);
+      await settleIo();
+      expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries);
+      await jest.advanceTimersByTimeAsync(1_000);
+      await settleIo();
+      expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries + 1);
+      expect(submittedIds()).not.toContain(failingPersonaB.id);
+
+      // Second automatic retry waits 2 minutes (growing pause) and succeeds.
+      await jest.advanceTimersByTimeAsync(119_000);
+      await settleIo();
+      expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries + 1);
+      await jest.advanceTimersByTimeAsync(1_000);
+      await settleIo();
+      expect(mockCheckCondition).toHaveBeenCalledTimes(callsBeforeRetries + 2);
+      expect(submittedIds()).toContain(failingPersonaB.id);
+      expect(mockRunFlow).toHaveBeenCalledTimes(1);
+      expect(storage.get('scheduler-terminal-publication-outbox')).toEqual({
+        version: 1,
+        pending: {},
+      });
+      void ordinaryD;
+    } finally {
+      await scheduler.rest(true);
+      jest.useRealTimers();
+    }
+  });
 });

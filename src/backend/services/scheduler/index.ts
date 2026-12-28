@@ -93,6 +93,7 @@ import {
   deleteRunHistory,
   drainStableTerminalPublications,
   findRunRecord,
+  hasPendingTerminalPublications,
   loadLastRunRecord,
   removeRunRecords,
   updateRunRecord,
@@ -349,6 +350,8 @@ type NotStarted = 'again' | 'later';
 
 /** Pauses before a start that could not begin is tried again. */
 const START_RETRY_DELAYS_MS = [1_000, 5_000, 15_000, 60_000];
+const TERMINAL_PUBLICATION_FIRST_RETRY_MS = 60_000;
+const TERMINAL_PUBLICATION_MAX_RETRY_MS = 60 * 60_000;
 
 export interface AdmittedPersonaFire {
   /** Stable scheduler run id derived from the trusted delivery identity. */
@@ -511,6 +514,8 @@ export class SchedulerService {
   /** One bounded retry clock per file automation, however many batches wait. */
   private fileWatchIntentRetryTimers = new Map<string, NodeJS.Timeout>();
   private fileWatchIntentRetryAttempts = new Map<string, number>();
+  private terminalPublicationRetryTimer?: NodeJS.Timeout;
+  private terminalPublicationRetryAttempts = 0;
   /**
    * The workspace this scheduler belongs to (#406), captured at construction.
    *
@@ -539,7 +544,14 @@ export class SchedulerService {
   /** While its workspace is deleted, automations wait as if a person had paused them all. */
   async rest(isResting: boolean): Promise<void> {
     this.isResting = isResting;
-    if (this.started) await this.reconcile();
+    if (isResting && this.terminalPublicationRetryTimer) {
+      clearTimeout(this.terminalPublicationRetryTimer);
+      this.terminalPublicationRetryTimer = undefined;
+    }
+    if (this.started) {
+      await this.reconcile();
+      if (!isResting) void this.drainTerminalPublications();
+    }
   }
 
   /** Idempotent process-startup entry point (called from backend/init.ts). */
@@ -1271,6 +1283,7 @@ export class SchedulerService {
               );
             }),
             onError: bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
+            listenerKey: execution.id,
           })
         );
         break;
@@ -4310,15 +4323,42 @@ export class SchedulerService {
     return record;
   }
 
+  private clearTerminalPublicationRetry(): void {
+    if (this.terminalPublicationRetryTimer) {
+      clearTimeout(this.terminalPublicationRetryTimer);
+      this.terminalPublicationRetryTimer = undefined;
+    }
+    this.terminalPublicationRetryAttempts = 0;
+  }
+
+  private scheduleTerminalPublicationRetry(): void {
+    if (this.isResting || this.terminalPublicationRetryTimer) return;
+    const delay = Math.min(
+      TERMINAL_PUBLICATION_FIRST_RETRY_MS * 2 ** this.terminalPublicationRetryAttempts,
+      TERMINAL_PUBLICATION_MAX_RETRY_MS,
+    );
+    this.terminalPublicationRetryAttempts += 1;
+    const timer = setTimeout(this.bindToWorkspace(() => {
+      this.terminalPublicationRetryTimer = undefined;
+      void this.drainTerminalPublications();
+    }), delay);
+    timer.unref?.();
+    this.terminalPublicationRetryTimer = timer;
+  }
+
   private async drainTerminalPublications(): Promise<void> {
+    const bus = getFlowRunEventBus();
     try {
-      await drainStableTerminalPublications((event) => {
-        return getFlowRunEventBus().publishDurably(event);
-      });
+      await drainStableTerminalPublications(
+        (event) => bus.publishDurably(event, { keepDeliveryState: true }),
+        { onAcknowledged: (receiptId) => bus.forgetDelivery(receiptId) },
+      );
+      if (!(await hasPendingTerminalPublications())) {
+        this.clearTerminalPublicationRetry();
+      }
     } catch (error) {
-      // The receipt remains pending. Startup or the next stable terminal retry
-      // replays it with the same deliveryId.
       log.warn('Failed to drain scheduler terminal publication outbox:', error);
+      this.scheduleTerminalPublicationRetry();
     }
   }
 

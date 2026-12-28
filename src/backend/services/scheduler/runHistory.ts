@@ -13,7 +13,7 @@ import {
 import { deletePackedPages, historyPage, inPages, listPackedPages, packEntries, readPackedPage, recentCount, writePackedPage, type HistoryPage } from '@/utils/storage/packedPages';
 import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-import type { FlowRunEvent } from './flowRunEventBus';
+import { getFlowRunEventBus, type FlowRunEvent } from './flowRunEventBus';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/scheduler/runHistory');
@@ -82,10 +82,16 @@ const runPagesDir = (executionId: string) => {
 const runIdOf = (record: RunRecord) => record.runId;
 
 /** The last run of each automation, so that the list of all automations does not read every history. Next bundles this module more than once. */
-const shared = globalThis as typeof globalThis & { __flujoLastRuns?: Map<string, Promise<RunRecord | null>> };
+const shared = globalThis as typeof globalThis & {
+  __flujoLastRuns?: Map<string, Promise<RunRecord | null>>;
+  __flujoInFlightTerminalPublications?: Map<string, true>;
+};
 const lastRuns = shared.__flujoLastRuns ??= new Map();
+const inFlightTerminalPublications = shared.__flujoInFlightTerminalPublications ??= new Map();
 registerWorkspaceCache(lastRuns);
+registerWorkspaceCache(inFlightTerminalPublications);
 const lastRunKey = (executionId: string) => workspaceCacheKey('last-run', executionId);
+const inFlightPublicationKey = (receiptId: string) => workspaceCacheKey('terminal-publication', receiptId);
 
 async function saveRuns(executionId: string, records: RunRecord[]): Promise<void> {
   await saveItem(runsKey(executionId), records);
@@ -407,52 +413,99 @@ export async function upsertStableRunRecord(
   return result;
 }
 
+export async function hasPendingTerminalPublications(): Promise<boolean> {
+  const outbox = await loadTerminalPublicationOutbox();
+  return Object.keys(outbox.pending).length > 0;
+}
+
 /**
  * Publish recoverable terminal receipts in creation order. Publication is
- * intentionally at-least-once: a crash after the synchronous bus publish but
- * before receipt removal replays the same event.deliveryId. Persona consumers
- * use that stable identity for mailbox deduplication.
+ * intentionally at-least-once: a crash after bus publication but before receipt
+ * removal replays the same event.deliveryId. The lock is held only while
+ * reading or updating storage, never while listeners run.
  */
 export async function drainStableTerminalPublications(
   publish: (event: FlowRunEvent) => void | Promise<void>,
+  options?: { onAcknowledged?: (receiptId: string) => void },
 ): Promise<number> {
-  return bindToCurrentWorkspace(() => withPersonaRuntimeLock(
-    TERMINAL_PUBLICATION_LOCK_ID,
-    async (lock) => {
+  return bindToCurrentWorkspace(async () => {
+    let firstError: unknown;
+    let hasFailure = false;
+    const recordFailure = (receiptId: string, error: unknown) => {
+      log.warn(`Terminal publication ${receiptId} remains pending:`, error);
+      if (!hasFailure) {
+        hasFailure = true;
+        firstError = error;
+      }
+    };
+
+    const taken: Array<{ key: string; receipt: StableTerminalPublicationReceipt }> = [];
+    await withPersonaRuntimeLock(TERMINAL_PUBLICATION_LOCK_ID, async (lock) => {
       const outbox = await loadTerminalPublicationOutbox();
       const receipts = Object.values(outbox.pending)
         .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-      let published = 0;
       for (const receipt of receipts) {
-        // A crash after the write-ahead receipt but before the terminal row
-        // leaves an orphan pending receipt. Its canonical record repairs that
-        // missing transition before publication, without a source retry.
-        const stored = await findRunRecord(receipt.executionId, receipt.runId);
-        if (!stored || !isPublishableTerminal(stored)) {
-          if (
-            receipt.record.runId !== receipt.runId
-            || !isPublishableTerminal(receipt.record)
-            || receipt.event.runId !== receipt.runId
-          ) {
-            throw new Error(`Corrupt terminal publication receipt ${receipt.id}.`);
+        const key = inFlightPublicationKey(receipt.id);
+        if (inFlightTerminalPublications.has(key)) continue;
+        try {
+          // A crash after the write-ahead receipt but before the terminal row
+          // leaves an orphan pending receipt. Its canonical record repairs that
+          // missing transition before publication, without a source retry.
+          const stored = await findRunRecord(receipt.executionId, receipt.runId);
+          if (!stored || !isPublishableTerminal(stored)) {
+            if (
+              receipt.record.runId !== receipt.runId
+              || !isPublishableTerminal(receipt.record)
+              || receipt.event.runId !== receipt.runId
+            ) {
+              throw new Error(`Corrupt terminal publication receipt ${receipt.id}.`);
+            }
+            const records = await loadRunRecords(receipt.executionId);
+            const priorIndex = records.findIndex((candidate) => candidate.runId === receipt.runId);
+            if (priorIndex < 0) records.push(receipt.record);
+            else records[priorIndex] = receipt.record;
+            await saveRecentRuns(receipt.executionId, records, lock);
           }
-          const records = await loadRunRecords(receipt.executionId);
-          const priorIndex = records.findIndex((candidate) => candidate.runId === receipt.runId);
-          if (priorIndex < 0) records.push(receipt.record);
-          else records[priorIndex] = receipt.record;
-          await saveRecentRuns(receipt.executionId, records, lock);
+          inFlightTerminalPublications.set(key, true);
+          taken.push({ key, receipt });
+        } catch (error) {
+          recordFailure(receipt.id, error);
         }
-
-        await publish(receipt.event);
-        delete outbox.pending[receipt.id];
-        await lock.assertOwned();
-        // Persist after EACH publish to minimize the duplicate replay window.
-        await saveItem(TERMINAL_PUBLICATION_OUTBOX_KEY, outbox);
-        published += 1;
       }
-      return published;
-    },
-  ))();
+    });
+
+    let published = 0;
+    try {
+      for (const { key, receipt } of taken) {
+        try {
+          await publish(receipt.event);
+          await withPersonaRuntimeLock(TERMINAL_PUBLICATION_LOCK_ID, async (lock) => {
+            const outbox = await loadTerminalPublicationOutbox();
+            if (receipt.id in outbox.pending) {
+              delete outbox.pending[receipt.id];
+              await lock.assertOwned();
+              await saveItem(TERMINAL_PUBLICATION_OUTBOX_KEY, outbox);
+            }
+          });
+          options?.onAcknowledged?.(receipt.id);
+          published += 1;
+        } catch (error) {
+          recordFailure(receipt.id, error);
+        } finally {
+          inFlightTerminalPublications.delete(key);
+        }
+      }
+    } finally {
+      for (const { key } of taken) {
+        inFlightTerminalPublications.delete(key);
+      }
+    }
+
+    if (hasFailure) {
+      throw firstError;
+    }
+    return published;
+  })();
 }
 
 /**
@@ -505,16 +558,18 @@ export async function loadLastRunRecord(executionId: string): Promise<RunRecord 
 export async function deleteRunHistory(executionId: string): Promise<void> {
   await withPersonaRuntimeLock(TERMINAL_PUBLICATION_LOCK_ID, async (lock) => {
     const outbox = await loadTerminalPublicationOutbox();
-    let changed = false;
+    const removedIds: string[] = [];
     for (const [id, receipt] of Object.entries(outbox.pending)) {
       if (receipt.executionId === executionId) {
         delete outbox.pending[id];
-        changed = true;
+        removedIds.push(id);
       }
     }
-    if (changed) {
+    if (removedIds.length > 0) {
       await lock.assertOwned();
       await saveItem(TERMINAL_PUBLICATION_OUTBOX_KEY, outbox);
+      const bus = getFlowRunEventBus();
+      for (const id of removedIds) bus.forgetDelivery(id);
     }
     await lock.assertOwned();
     await clearItem(runsKey(executionId));
