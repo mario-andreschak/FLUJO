@@ -2012,8 +2012,12 @@ export class SchedulerService {
         ...(steer ? { steerConversationId: steer } : {}),
       };
     }
-    if (trigger?.type === 'mcp-poll' && !trigger.cron) {
-      return { ...trigger, cron: intervalMsToCron(trigger.intervalMs) };
+    if (trigger?.type === 'mcp-poll') {
+      return {
+        ...trigger,
+        ...(trigger.cron ? {} : { cron: intervalMsToCron(trigger.intervalMs) }),
+        evaluate: trigger.evaluate ?? { mode: 'on-change' },
+      };
     }
     return trigger;
   }
@@ -2878,20 +2882,6 @@ export class SchedulerService {
           continue;
         }
         live.execution = current;
-        if (start.steer) {
-          const { steerEventWithRuntime } = await import('./eventSteering');
-          const { steer } = start;
-          const { kind } = await runForAutomationStarter(current.startedBy, () => steerEventWithRuntime(steer));
-          const at = new Date().toISOString();
-          if (kind === 'delivered') {
-            return { runId: start.runId, conversationId: start.steer.conversationId, firedAt: at, finishedAt: at,
-              status: 'completed', ...whatStarted(start.payload) };
-          }
-          if (kind === 'busy') {
-            await this.tryAgainLater(live, attempts++);
-            continue;
-          }
-        }
         const outcome = await this.fireInternal(current, start.payload, start.runId, undefined, live);
         if (typeof outcome !== 'string') {
           if (problem && this.startProblems.get(start.executionId)?.message === problem) {
@@ -3785,6 +3775,25 @@ export class SchedulerService {
         return persisted.record;
       }
       this.startProblems.delete(execution.id);
+    }
+
+    if (live?.start.steer) {
+      const { steerEventWithRuntime } = await import('./eventSteering');
+      const { steer } = live.start;
+      const { kind } = await steerEventWithRuntime(steer);
+      const at = new Date().toISOString();
+      if (kind === 'delivered') {
+        return {
+          runId,
+          conversationId: steer.conversationId,
+          firedAt: at,
+          finishedAt: at,
+          status: 'completed',
+          ...whatStarted(payload),
+        };
+      }
+      if (kind === 'busy') return 'later';
+      live.start.steer = undefined;
     }
 
     const isChainedFire = payload.kind === 'flow-event';

@@ -8,7 +8,7 @@ import type {
   RunRecord,
   TriggerFirePayload,
 } from '@/shared/types/plannedExecution';
-import { mcpEventDelivery, mcpEventSource, type McpEventDeliveryMode } from '@/shared/types/plannedExecution';
+import { isSwitchedOn, mcpEventDelivery, mcpEventSource, type McpEventDeliveryMode } from '@/shared/types/plannedExecution';
 import { mcpEventFingerprint, verifyMcpEventSignature } from './triggers/mcpEvent';
 import { composeTriggerPrompt } from '@/shared/utils/automationMessage';
 import type { EventSteeringOutcome, EventSteeringRequest } from './eventSteering';
@@ -253,7 +253,8 @@ export async function admitMcpEvents<T>(
   } : undefined;
   let chatHasEnded = false;
   const steerNow = deps.steer;
-  if (steer && steerNow && !await scheduler.isPaused()) {
+  const now = deps.now?.() ?? Date.now();
+  if (steer && steerNow && isSwitchedOn(execution, now) && execution.aiGate == null && !await scheduler.isPaused()) {
     const outcome = await runForAutomationStarter(execution.startedBy, () => steerNow(steer));
     if (outcome.kind === 'delivered') {
       await remember();

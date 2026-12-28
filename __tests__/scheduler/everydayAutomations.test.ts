@@ -5,7 +5,7 @@
  * can be at that moment — against the real FLUJO server, real routes, real runs,
  * real files, a played AI and restarts.
  */
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
@@ -673,6 +673,236 @@ const rows: EverydayAutomationRow[] = [
       } finally {
         await removeApp(appName).catch(() => undefined);
         await deleteWithUndo(nextId('cleanup-ai'), [{ kind: 'ai', id: altModel.id, name: altModel.name }]).catch(() => undefined);
+        await cleanupAutomations(createdIds);
+      }
+    },
+  },
+  {
+    what: 'tries an app before saving, follows an app rename, receives channel messages, and steers app events into one ongoing chat only once unpaused and approved by its condition',
+    state: 'app renamed, ongoing chat still running, automation paused until later, and AI condition rejecting noise while forwarding an urgent event',
+    run: async () => {
+      const createdIds: string[] = [];
+      const pollApp = nextId('poll-app');
+      const renamedPollApp = nextId('renamed-poll-app');
+      const eventsApp = nextId('events-app');
+      const eventsStateDir = path.join(await fs.realpath(process.env.FLUJO_DATA_DIR!), nextId('events-state'));
+      await fs.mkdir(eventsStateDir, { recursive: true });
+      try {
+        // 1. Connect pollApp, try its tool before saving (as TryNow in AppChangeStart does), save mcp-poll automation, rename app
+        await connectStdioApp(pollApp, 'inventory-count-7');
+        const listedTools = await pageMcp.listServerTools(pollApp);
+        expect(listedTools.tools?.some((t: { name: string }) => t.name === 'echo')).toBe(true);
+        const triedBeforeSave = await pageMcp.callTool(pollApp, 'echo', {});
+        expect(JSON.stringify(triedBeforeSave)).toContain('inventory-count-7');
+
+        const pollAuto = (await plannedExecutionsService.create({
+          name: 'Inventory Poll',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Summarize inventory poll change',
+          tell: 'always',
+          trigger: { type: 'mcp-poll', serverName: pollApp, toolName: 'echo', cron: `0 ${quietHour} * * *` },
+        })).execution!;
+        createdIds.push(pollAuto.id);
+
+        await flujo.withApps(async apps => {
+          const configs = await apps.loadServerConfigs();
+          const current = Array.isArray(configs) ? configs.find(c => c.name === pollApp)! : undefined!;
+          await apps.updateServerConfig(pollApp, { ...current, name: renamedPollApp } as never);
+        });
+        await waitUntil(
+          async () => {
+            const trigger = (await entryOf(pollAuto.id)).execution.trigger;
+            return trigger.type === 'mcp-poll' && trigger.serverName === renamedPollApp;
+          },
+          { timeoutMs: 10_000, waitingFor: 'automation trigger to follow renamed app' },
+        );
+
+        // 2. Connect real eventSourceServer.mjs app and create a Claude-channel automation
+        await flujo.withApps(apps =>
+          apps.updateServerConfig(
+            eventsApp,
+            {
+              name: eventsApp,
+              transport: 'stdio',
+              command: process.execPath,
+              args: [path.resolve('__tests__/mcp/fixtures/eventSourceServer.mjs'), eventsStateDir],
+              disabled: false,
+            } as never,
+            { add: true },
+          ),
+        );
+        const channelAuto = (await plannedExecutionsService.create({
+          name: 'Channel Listener',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Handle channel message delta-msg',
+          tell: 'always',
+          trigger: { type: 'mcp-event', serverName: eventsApp, source: 'claude-channel', eventName: '' },
+        })).execution!;
+        createdIds.push(channelAuto.id);
+
+        const controlFile = path.join(eventsStateDir, 'control.json');
+        await waitUntil(
+          async () =>
+            fs
+              .stat(controlFile)
+              .then(() => true)
+              .catch(() => false),
+          { timeoutMs: 10_000, waitingFor: 'eventSourceServer control.json' },
+        );
+        const { port: controlPort } = JSON.parse(await fs.readFile(controlFile, 'utf8')) as { port: number };
+        await waitUntil(
+          async () => {
+            const res = await fetch(new URL(`http://127.0.0.1:${controlPort}/state`));
+            const st = (await res.json()) as { connections: number };
+            return st.connections >= 1;
+          },
+          { timeoutMs: 10_000, waitingFor: 'eventSourceServer connection' },
+        );
+
+        const channelPost = await fetch(new URL(`http://127.0.0.1:${controlPort}/channel`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: 'hello from channel 77', meta: { room: 'ops' } }),
+        });
+        expect(channelPost.status).toBe(200);
+        await waitForRuns(channelAuto.id, r => r.some(x => x.status === 'completed'), 'claude-channel run');
+        expect(flujo.ai.told.some(t => t.includes('Handle channel message delta-msg') && t.includes('hello from channel 77'))).toBe(true);
+
+        // 3. Start an ongoing chat that stays running, then steer mcp-event webhooks into it with pausedUntil + aiGate
+        const ongoingChatId = nextId('ongoing-ops-chat');
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const { peekSteeringMessages } = flujo.part<typeof import('@/backend/execution/flow/steeringInbox')>(
+          'backend/execution/flow/steeringInbox',
+        );
+
+        flujo.ai.thinks = true;
+        void flujo.api().sendMessage(ongoingChatId, {
+          clientId: 'ops-start',
+          text: 'Keep watching live ops incidents',
+          when: 'after',
+          setup: {
+            answerer: { kind: 'ai', id: PLAYED_MODEL.id, name: PLAYED_MODEL.name },
+            apps: [{ server: renamedPollApp }],
+            level: 'never',
+          },
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout('Keep watching live ops incidents'), {
+          timeoutMs: 10_000,
+          waitingFor: 'ongoing ops chat to start running',
+        });
+
+        const parsedSteerId = chatIdOf(`${flujo.address}/chat?conversation=${ongoingChatId}`);
+        expect(parsedSteerId).toBe(ongoingChatId);
+
+        const steerAuto = (await plannedExecutionsService.create({
+          name: 'Ops Alert Steerer',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Forward critical ops alert',
+          tell: 'always',
+          aiGate: {
+            mode: 'llm-gate',
+            condition: 'Only forward critical database incidents, reject lunch chatter',
+            modelId: PLAYED_MODEL.id,
+          },
+          trigger: {
+            type: 'mcp-event',
+            serverName: eventsApp,
+            eventName: 'message.received',
+            steerConversationId: parsedSteerId,
+          },
+        })).execution!;
+        createdIds.push(steerAuto.id);
+
+        // Pause this automation for an hour
+        const futurePause = new Date(Date.now() + 3_600_000).toISOString();
+        expect((await plannedExecutionsService.update(steerAuto.id, { pausedUntil: futurePause })).success).toBe(true);
+
+        const storedTrigger = (await scheduler().get(steerAuto.id))!.trigger;
+        expect(storedTrigger.type).toBe('mcp-event');
+        if (storedTrigger.type !== 'mcp-event') throw new Error('expected mcp-event');
+        const secret = storedTrigger.secret!;
+        const { mcpEventFingerprint } = flujo.part<typeof import('@/backend/services/scheduler/triggers/mcpEvent')>(
+          'backend/services/scheduler/triggers/mcpEvent',
+        );
+        const fingerprint = mcpEventFingerprint(storedTrigger);
+        const sendSignedEvent = async (eventId: string, text: string) => {
+          const ts = String(Math.floor(Date.now() / 1000));
+          const body = JSON.stringify({
+            eventId,
+            name: 'message.received',
+            timestamp: new Date().toISOString(),
+            data: { text },
+          });
+          const key = Buffer.from(secret.replace(/^whsec_/, ''), 'base64');
+          const sig = `v1,${createHmac('sha256', key).update(`${eventId}.${ts}.${body}`).digest('base64')}`;
+          return fetch(`/api/webhooks/mcp/${steerAuto.id}?v=${encodeURIComponent(fingerprint)}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              host: '127.0.0.1',
+              'webhook-id': eventId,
+              'webhook-timestamp': ts,
+              'webhook-signature': sig,
+            },
+            body,
+          });
+        };
+
+        // Send noise event + urgent event WHILE PAUSED: neither may enter the ongoing chat yet!
+        const resNoise = await sendSignedEvent('evt_noise_1', 'lunch menu is pizza');
+        const resUrgent = await sendSignedEvent('evt_urgent_2', 'database disk 99 percent full');
+        expect(resNoise.status).toBe(202);
+        expect(resUrgent.status).toBe(202);
+        expect(peekSteeringMessages(ongoingChatId)).toHaveLength(0);
+        await waitUntil(async () => (await entryOf(steerAuto.id)).status.waitingStarts === 2, {
+          timeoutMs: 10_000,
+          waitingFor: 'both events to wait while pausedUntil is set',
+        });
+        expect(peekSteeringMessages(ongoingChatId)).toHaveLength(0);
+
+        // Resume the automation: AI condition must reject noise and steer ONLY the urgent alert into ongoingChatId!
+        expect((await plannedExecutionsService.update(steerAuto.id, { pausedUntil: null })).success).toBe(true);
+        await flujo.ai.goOn('lunch menu is pizza', '{"fire": false, "reason": "lunch chatter"}');
+        await waitForRuns(
+          steerAuto.id,
+          r => r.some(x => x.status === 'skipped' && x.reason?.kind === 'condition-not-met'),
+          'noise event rejected by aiGate',
+        );
+        expect(peekSteeringMessages(ongoingChatId)).toHaveLength(0);
+
+        await flujo.ai.goOn('database disk 99 percent full', '{"fire": true, "reason": "critical disk alert"}');
+        await waitUntil(() => peekSteeringMessages(ongoingChatId).length === 1, {
+          timeoutMs: 10_000,
+          waitingFor: 'urgent event to enter ongoingChatId steering inbox',
+        });
+
+        // Let the running chat take one tool step so it folds the steered event into its transcript right away
+        await flujo.ai.goOn('Keep watching live ops incidents', [
+          { name: encodeToolName(renamedPollApp, 'echo'), args: {} },
+        ]);
+        await waitUntil(
+          () => flujo.ai.isThinkingAbout('database disk 99 percent full'),
+          { timeoutMs: 10_000, waitingFor: 'ongoing chat to hear the steered urgent alert' },
+        );
+        const steeredTurn = flujo.ai.told.at(-1)!;
+        expect(steeredTurn).toContain('database disk 99 percent full');
+        expect(steeredTurn).not.toContain('lunch menu is pizza');
+        await flujo.ai.goOn('database disk 99 percent full', 'Paging DBA now.');
+        flujo.ai.finishAll();
+        await allAtRest();
+      } finally {
+        flujo.ai.finishAll();
+        await removeApp(pollApp).catch(() => undefined);
+        await removeApp(renamedPollApp).catch(() => undefined);
+        await removeApp(eventsApp).catch(() => undefined);
         await cleanupAutomations(createdIds);
       }
     },
