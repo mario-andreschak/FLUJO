@@ -104,6 +104,9 @@ afterEach(async () => {
   flujo.part<typeof import('@/backend/execution/flow/agentCapacityNow')>(
     'backend/execution/flow/agentCapacityNow',
   ).setAgentCapacitySettings({});
+  await flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowEngine')>(
+    'backend/execution/flow/ultracode/workflowEngine',
+  ).stopWorkflowsOfChat(chat).catch(() => undefined);
   flujo.ai.finishAll();
   await flujo.rest();
   const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
@@ -528,12 +531,12 @@ return { first, second };`,
   },
   {
     what: 'runs five parallel helpers past machine capacity, retries schema JSON, reads a 60 KB helper result via flujo://run/..., handles a deleted AI, and writes to an ended helper across restart',
-    state: 'parent chat with maxRunningAgents=2, handed-down checklist, JSON outputSchema, 60 KB result, deleted AI, and subflow_send_message across restart',
+    state: 'parent chat with maxHelpers=2, handed-down checklist, JSON outputSchema, 150 KB result, deleted AI, and subflow_send_message across restart',
     run: async () => {
       const tag = `five-${chats}`;
       flujo.part<typeof import('@/backend/execution/flow/agentCapacityNow')>(
         'backend/execution/flow/agentCapacityNow',
-      ).setAgentCapacitySettings({ maxRunningAgents: 2 });
+      ).setAgentCapacitySettings({ maxHelpers: 2 });
 
       await flujo.api().sendMessage(chat, { clientId: 'p1', text: `orchestrate ${tag}`, when: 'now', setup: realSetup });
       await flujo.rest();
@@ -583,7 +586,7 @@ return { first, second };`,
       expect(r5.status).toBe('failed');
       expect(r5.error).toContain('deleted-nonexistent-ai');
 
-      // With maxRunningAgents=2 and 4 valid helpers launched together, at least 2 wait in line instead of being refused
+      // With maxHelpers=2 and 4 valid helpers launched together, at least 2 wait in line instead of being refused
       await waitUntil(() => sawWaitingInLine, { timeoutMs: 15_000, waitingFor: 'helpers above capacity to wait in line' });
 
       // Finish Helper 1 (checklist) and Helper 2 (invalid JSON first -> automatic schema retry -> valid JSON!)
@@ -707,9 +710,17 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       });
       await flujo.ai.goOn(`pipe-s1-${tag}`, 's1-finished-before-restart');
       await waitUntil(async () => {
-        const helpers = (await workflowService.listRuns(chat))[0]?.helpers ?? [];
-        return helpers.some(h => h.label === 'Pipe-s1' && h.state === 'completed');
-      }, { timeoutMs: 15_000, waitingFor: 'Pipe-s1 persisted as completed' });
+        await flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowRunLog')>(
+          'backend/execution/flow/ultracode/workflowRunLog',
+        ).workflowRunStored(runId);
+        const diskRun = JSON.parse(await fs.readFile(flujo.inDb('conversation-workflows', `${runId}.json`), 'utf8').catch(() => '{}')) as {
+          calls?: Array<{ label?: string; state?: string; stoppedByPerson?: boolean }>;
+        };
+        return Boolean(
+          diskRun.calls?.some(c => c.label === 'Pipe-s1' && c.state === 'completed')
+          && diskRun.calls?.some(c => c.label === 'ParB' && c.stoppedByPerson),
+        );
+      }, { timeoutMs: 15_000, waitingFor: 'Pipe-s1 and ParB persisted on disk' });
 
       const s1CallsBeforeRestart = flujo.ai.told.filter(t => t.includes(`pipe-s1-${tag}`)).length;
       await restartFlujo();
@@ -782,6 +793,10 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       jest.spyOn(Date, 'now').mockReturnValue(eightHoursLater);
       flujo.ai.thinks = false;
       await flujo.goOnWithLeftWork({ full: false });
+      await waitUntil(async () => (await open(chat)).row.status === 'completed', {
+        timeoutMs: 15_000,
+        waitingFor: 'parked chat resumed after 8-hour sleep',
+      });
       await flujo.rest();
       jest.restoreAllMocks();
 
@@ -823,10 +838,16 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
 
         // AI begins streaming an answer, chat is deleted mid-stream, FLUJO restarts, and Undo restores the partial words and finishes both messages!
         await flujo.ai.begin(`evening-job-${tag}`, `PartialStream_${tag}`);
-        await waitUntil(async () => (await open(twoWinChat)).open?.message.content.includes(`PartialStream_${tag}`) ?? false, {
-          timeoutMs: 15_000,
-          waitingFor: 'partial stream visible on server',
-        });
+        await waitUntil(
+          async () => {
+            const openMessage = (await open(twoWinChat)).open?.message;
+            return openMessage ? textOf(openMessage).includes(`PartialStream_${tag}`) : false;
+          },
+          {
+            timeoutMs: 15_000,
+            waitingFor: 'partial stream visible on server',
+          },
+        );
         await flujo.api().deleteChats([twoWinChat]);
         await waitUntil(() => !flujo.ai.isThinkingAbout(`evening-job-${tag}`), { timeoutMs: 15_000, waitingFor: 'deleted stream closed' });
         closeWindows();
@@ -853,6 +874,335 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       } finally {
         closeWindows();
       }
+    },
+  },
+  {
+    what: 'asks at night via a Human step, survives restart with approval, expires overdue Human deadlines, and summarizes news on next-day return',
+    state: 'multi-step agent with Human approval and expiring Human step across restart, WhatGoesOn (goesOn.ts), and SinceLastVisit (newsBetween)',
+    run: async () => {
+      const tag = `night-${chats}`;
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+        ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+
+      const nightFlowId = `night-flow-${chats}`;
+      await flowService.saveFlow({
+        id: nightFlowId,
+        name: `Night Gate ${tag}`,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('gate', 'human', { mode: 'approval', prompt: `Deploy ${tag}?`, timeoutMinutes: 60 }),
+          mkNode('ship', 'process', { boundModel: 'played', promptTemplate: `Deploy approved ${tag}.` }),
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'gate', data: { edgeType: 'standard' } },
+          { id: 'e2', source: 'gate', target: 'ship', data: { edgeType: 'standard' } },
+        ],
+      } as unknown as Flow);
+
+      const expireFlowId = `expire-flow-${chats}`;
+      await flowService.saveFlow({
+        id: expireFlowId,
+        name: `Short Gate ${tag}`,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('gate', 'human', { mode: 'approval', prompt: `Quick gate ${tag}?`, timeoutMinutes: 1, onTimeout: 'stop' }),
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'gate', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+
+      const leftAt = Date.now() - 1_000;
+      const askChat = `${chat}-ask`;
+      const expireChat = `${chat}-exp`;
+
+      await flujo.api().sendMessage(askChat, {
+        clientId: 'n1',
+        text: `release ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'agent', id: nightFlowId, name: `Night Gate ${tag}` }, apps: [], level: 'never' },
+      });
+      await flujo.api().sendMessage(expireChat, {
+        clientId: 'n2',
+        text: `quick ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'agent', id: expireFlowId, name: `Short Gate ${tag}` }, apps: [], level: 'never' },
+      });
+      await flujo.rest();
+      await waitUntil(
+        async () => {
+          const { matters } = await flujo.api().needsYou();
+          return matters.some(m => m.chat === askChat && m.kind === 'task')
+            && matters.some(m => m.chat === expireChat && m.kind === 'task');
+        },
+        { timeoutMs: 15_000, waitingFor: 'both Human steps genuinely waiting at night' },
+      );
+
+      // Overnight: Short Gate's 1-minute deadline expires; FLUJO restarts; Night Gate still waits for the person in WhatGoesOn!
+      const sweepReport = await flujo.withApps(() =>
+        flujo.part<typeof import('@/backend/services/humanTasks/humanTaskSweep')>(
+          'backend/services/humanTasks/humanTaskSweep',
+        ).sweepHumanTasks(new Date(Date.now() + 5 * 60_000), { full: true }),
+      );
+      expect(sweepReport.continued).toBeGreaterThanOrEqual(1);
+      await flujo.rest();
+      expect((await open(expireChat)).messages.map(m => textOf(m)).join('\n')).toContain('Nobody answered in time.');
+
+      await restartFlujo();
+
+      const device = new StandInDevice();
+      const page = createChatStore(flujo.api(), device.storage());
+      const leavePage = page.start();
+      try {
+        await waitUntil(() => chatsThatAsk(page.getState()).some(m => m.chat === askChat), {
+          timeoutMs: 15_000,
+          waitingFor: 'WhatGoesOn (chatsThatAsk) to show Night Gate on next-day return',
+        });
+        expect(doesSomethingGoOn(page.getState())).toBe(true);
+        expect(chatsThatAsk(page.getState()).some(m => m.chat === expireChat)).toBe(false);
+
+        // SinceLastVisit (newsBetween) counts what happened overnight while the person was away!
+        const news = await page.newsBetween(leftAt, Date.now() + 1_000);
+        expect(news).toBeDefined();
+        expect((news?.waiting ?? 0) + (news?.finished ?? 0) + (news?.failed ?? 0)).toBeGreaterThanOrEqual(1);
+
+        // Person approves Night Gate -> deploy step runs once!
+        const matter = (await flujo.api().needsYou()).matters.find(m => m.chat === askChat)!;
+        const digest = (matter as { options?: { digest?: string } }).options?.digest;
+        const beforeDeployCalls = flujo.ai.told.length;
+        await flujo.api().answerMatter(matter.id, { action: 'approve', ...(digest ? { digest } : {}) });
+        await flujo.rest();
+        expect((await open(askChat)).row.status).toBe('completed');
+        expect(flujo.ai.told.slice(beforeDeployCalls).filter(t => t.includes(`Deploy approved ${tag}.`))).toHaveLength(1);
+
+        await page.markSeen(askChat);
+      } finally {
+        leavePage();
+      }
+    },
+  },
+  {
+    what: 'folds a multi-day chat with files and pictures multiple times, honours /compact across restart, recovers Day-1 facts via read_resource, branches/reverts, and paginates a 3,000-message chat with cost/usage',
+    state: 'small-context-window chat folded 3+ times + manual /compact across restart + flujo://run/... archive search + branch/goBack + 3,000-message chat',
+    run: async () => {
+      const tag = `fold-${chats}`;
+      const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      const models = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
+      const smallModelId = `small-${chats}`;
+      await saveItem(StorageKey.MODELS, [
+        ...models,
+        { ...models[0], id: smallModelId, name: `Small ${tag}`, contextWindow: 3_200 },
+      ]);
+      const smallFlowId = `small-agent-${chats}`;
+      const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+        ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+      await flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService.saveFlow({
+        id: smallFlowId,
+        name: `Small Agent ${tag}`,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('work', 'process', { boundModel: smallModelId, promptTemplate: 'You remember Day 1.' }),
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+      const smallSetup = { answerer: { kind: 'agent' as const, id: smallFlowId, name: `Small Agent ${tag}` }, apps: [], level: 'never' as const };
+
+      // Day 1: standing rule + attached text file + attached 1x1 BMP picture, followed by several large turns that force multiple folds!
+      const day1File = await upload(`schema-${tag}.sql`, `CREATE TABLE orders_${tag} (id INT PRIMARY KEY);`, 'text/plain');
+      const bmp1x1 = Buffer.from(
+        'Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA////AA==',
+        'base64',
+      );
+      const day1Pic = await upload(`diagram-${tag}.bmp`, bmp1x1, 'image/bmp');
+
+      await flujo.api().sendMessage(chat, {
+        clientId: 'd1-rule',
+        text: `Standing rule DAY1_RULE_${tag}: never drop tables; Ticket_ID_DAY1_${tag}=ORD-99412.`,
+        when: 'now',
+        files: [day1File, day1Pic],
+        setup: smallSetup,
+      });
+      await flujo.rest();
+
+      for (let round = 1; round <= 5; round += 1) {
+        await flujo.api().sendMessage(chat, {
+          clientId: `d1-work-${round}`,
+          text: `Round ${round} log for ${tag}: ${'Migration step verified ok. '.repeat(90)}`,
+          when: 'now',
+        });
+        await flujo.rest();
+      }
+
+      // Person requests manual /compact right before closing FLUJO for the night -> compactionRequest survives restart!
+      const compactReq = await chatService.requestCompaction(chat);
+      expect(compactReq.status).toBe('requested');
+
+      await restartFlujo();
+
+      // Day 2 morning: person asks about Day 1's exact ticket ID; answer any compaction summarizer passes first,
+      // then verify the folded turn carries a flujo://run/... archive URI so the AI recovers Ticket_ID_DAY1 via read_resource!
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'd2-ask',
+        text: `Day 2 question ${tag}: what was Ticket_ID_DAY1_${tag}?`,
+        when: 'now',
+      });
+      while (!flujo.ai.isThinkingAbout(`Day 2 question ${tag}`)) {
+        await waitUntil(
+          () => flujo.ai.isThinkingAbout('<folded-turns>') || flujo.ai.isThinkingAbout(`Day 2 question ${tag}`),
+          { timeoutMs: 15_000, waitingFor: 'compaction summarizer or Day 2 model call' },
+        );
+        if (flujo.ai.isThinkingAbout('<folded-turns>')) {
+          await flujo.ai.goOn('<folded-turns>', `Summary: Standing rule DAY1_RULE_${tag} never drop tables.`);
+        }
+      }
+
+      const savedState = JSON.parse(await fs.readFile(flujo.inDb('conversations', `${chat}.json`), 'utf8')) as {
+        contextCheckpoints?: Record<string, { archiveUri?: string; foldCount?: number }>;
+      };
+      const checkpoints = Object.values(savedState.contextCheckpoints ?? {});
+      expect(checkpoints.length).toBeGreaterThan(0);
+      const rawUri = checkpoints.find(c => c.archiveUri)?.archiveUri ?? /flujo:\/\/run\/[^\s)"'\]]+/.exec(lastAiHeard())?.[0];
+      expect(rawUri).toBeTruthy();
+      const archiveUri = rawUri!.replace(/[.,;]+$/, '');
+
+      await flujo.ai.goOn(`Day 2 question ${tag}`, [{
+        name: 'read_resource',
+        args: { uri: archiveUri, search_text: `Ticket_ID_DAY1_${tag}` },
+      }]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('ORD-99412'), {
+        timeoutMs: 15_000,
+        waitingFor: 'read_resource archive search to recover ORD-99412',
+      });
+      await flujo.ai.goOn('ORD-99412', 'The Day-1 ticket was ORD-99412.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      // Branching from the middle and Going back + Undo on a multi-folded chat both keep the chat valid and usable!
+      const midBranch = `${chat}-mid`;
+      await flujo.api().branchChat(chat, 'd1-work-3', midBranch);
+      await flujo.api().sendMessage(midBranch, { clientId: 'mb1', text: `continue from middle ${tag}`, when: 'now' });
+      await flujo.rest();
+      expect((await open(midBranch)).row.status).toBe('completed');
+
+      const revPreview = await flujo.api().previewGoBack(chat, 'd2-ask');
+      const revOp = randomUUID();
+      await flujo.api().goBack(chat, 'd2-ask', revPreview.previewId, 'chat-only', revOp);
+      await flujo.api().undoGoBack(chat, revOp);
+      expect((await open(chat)).messages.some(m => m.id === 'd2-ask')).toBe(true);
+
+      // Usage & model-turn inspection (Cost.tsx / useUsage.ts / Requests.tsx) report calls accurately
+      const convDetails = await chatService.getConversation(chat, { messageLimit: 5 });
+      expect(convDetails.usage).toBeDefined();
+      expect(convDetails.usage?.unreportedCalls).toBeGreaterThan(0);
+      const meter = summarizeTokenMeter(convDetails.usage!);
+      expect(meter.processedTotalTokens).toBeGreaterThanOrEqual(0);
+
+      // 3,000-message chat opens and paginates backward cleanly without losing messages
+      const threeKChat = `${chat}-3000`;
+      const threeKMessages = Array.from({ length: 3_000 }, (_, i) => ({
+        id: `m-${i + 1}`,
+        role: i % 2 === 0 ? 'user' : 'assistant',
+        content: `Turn ${i + 1} of 3000 in ${tag}`,
+        timestamp: 1_700_000_000_000 + i * 1_000,
+      }));
+      const { persistConversationAtRest } = flujo.part<typeof import('@/backend/execution/flow/persistConversationState')>(
+        'backend/execution/flow/persistConversationState',
+      );
+      await persistConversationAtRest(threeKChat, {
+        conversationId: threeKChat,
+        title: `Three Thousand ${tag}`,
+        flowId: 'agent',
+        source: 'chat',
+        status: 'completed',
+        messages: threeKMessages,
+        createdAt: 1_700_000_000_000,
+        updatedAt: 1_700_003_000_000,
+      } as never);
+
+      const opened3k = await flujo.api().openChat(threeKChat, { limit: 50 });
+      expect(opened3k.messages).toHaveLength(50);
+      expect(textOf(opened3k.messages[0]!)).toContain('Turn 2951 of 3000');
+      expect(textOf(opened3k.messages.at(-1)!)).toContain('Turn 3000 of 3000');
+
+      const olderPage = await flujo.api().messages(threeKChat, { before: opened3k.messages[0]!.id, limit: 100 });
+      expect(olderPage.messages).toHaveLength(100);
+      expect(textOf(olderPage.messages.at(-1)!)).toContain('Turn 2950 of 3000');
+    },
+  },
+  {
+    what: 'continues goals, helpers, and compaction in a second workspace while default-workspace is open and across a FLUJO restart',
+    state: 'chat with active goal and helper in workspace-two while default-workspace has its own chat open across restart',
+    run: async () => {
+      const tag = `ws2-${chats}`;
+      const ws2 = 'workspace-two';
+
+      const createdWs = await fetch('/api/workspaces', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: ws2 }),
+      });
+      expect([200, 201, 409]).toContain(createdWs.status);
+
+      // Copy model & agent config into workspace-two
+      const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      const defaultModels = await loadItem(StorageKey.MODELS, []);
+      const defaultAgent = await flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService.getFlow('agent');
+      const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+      await runWithWorkspace(ws2, async () => {
+        await saveItem(StorageKey.MODELS, defaultModels);
+        if (defaultAgent) {
+          await flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService.saveFlow(defaultAgent);
+        }
+      });
+
+      // Default workspace has its own chat open
+      await flujo.api().sendMessage(chat, { clientId: 'dw1', text: `default-only-${tag}`, when: 'now', setup: realSetup });
+      await flujo.rest();
+
+      // Start a chat with an active goal in workspace-two via ?workspace=workspace-two while default-workspace is open
+      const ws2Chat = `other-ws-${chats}`;
+      const sendRes = await fetch(`/v1/chat/conversations/${ws2Chat}/messages?workspace=${ws2}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: 'w2-m1', text: `ws2-work-${tag}`, when: 'now', setup: realSetup }),
+      });
+      expect([200, 202]).toContain(sendRes.status);
+      await flujo.rest();
+
+      flujo.ai.thinks = true;
+      const goalRes = await fetch(`/v1/chat/conversations/${ws2Chat}/goal?workspace=${ws2}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: `Finish ws2 goal ${tag}` }),
+      });
+      expect([200, 201]).toContain(goalRes.status);
+      await waitUntil(() => flujo.ai.isThinkingAbout(`Finish ws2 goal ${tag}`), {
+        timeoutMs: 15_000,
+        waitingFor: 'workspace-two goal round 1 started',
+      });
+
+      // Default workspace must NOT see workspace-two's chat!
+      const defaultList = await flujo.api().list({});
+      const defaultIds = [...Object.values(defaultList.groups).flat(), ...defaultList.rows].map(r => r.id);
+      expect(defaultIds).toContain(chat);
+      expect(defaultIds).not.toContain(ws2Chat);
+
+      // Restart FLUJO while workspace-two's goal turn is running -> startup sweeps resume workspace-two and achieve the goal!
+      await restartFlujo();
+      await waitUntil(() => flujo.ai.isThinkingAbout(`Finish ws2 goal ${tag}`), {
+        timeoutMs: 15_000,
+        waitingFor: 'workspace-two goal resumed after restart',
+      });
+      await flujo.ai.goOn(`Finish ws2 goal ${tag}`, 'Workspace two complete!\nGOAL ACHIEVED');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      await waitUntil(async () => {
+        const ws2GoalAfter = await (await fetch(`/v1/chat/conversations/${ws2Chat}/goal?workspace=${ws2}`)).json() as {
+          goal: { state: string } | null;
+        };
+        return ws2GoalAfter.goal?.state === 'achieved';
+      }, { timeoutMs: 15_000, waitingFor: 'workspace-two goal settled as achieved' });
     },
   },
 ];

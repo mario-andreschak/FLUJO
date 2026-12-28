@@ -341,7 +341,7 @@ export async function holdChatGoalOnRevert(
     const losesAchieved = goal.state === 'achieved' && (!goal.reviewedMessageId || !keptIds.has(goal.reviewedMessageId));
     if (goal.state !== 'active' && !losesAchieved) return { result: undefined };
     const now = Date.now();
-    const previous = goal.state;
+    const previous: 'active' | 'achieved' = goal.state === 'achieved' ? 'achieved' : 'active';
     const held: ChatGoal = {
       ...goal,
       state: 'paused',

@@ -627,8 +627,8 @@ export function workflowsGoOnAt(now = Date.now()): number[] {
     if (unsavedEnd) return [];
     if (appCallsAtWork > 0) return now;
     if (status === 'running') {
-      const hasWaitingHelper = calls.some((call) => call.kind === 'helper' && call.state === 'waiting');
-      const hasRunningHelper = calls.some((call) => call.kind === 'helper' && call.state === 'running');
+      const hasWaitingHelper = calls.some((call) => call.kind === 'agent' && call.state === 'waiting');
+      const hasRunningHelper = calls.some((call) => call.kind === 'agent' && call.state === 'running');
       if (hasWaitingHelper && !hasRunningHelper) return now;
     }
     return status === 'paused' && pausedUntil > now ? pausedUntil : [];
