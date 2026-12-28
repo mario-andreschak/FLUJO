@@ -39,8 +39,8 @@ export function shippedAppOf({ source }: Pick<NamedApp, 'source'>): ShippedApp |
 
 /** An app that came with FLUJO has a name in the language of the page until a person gives it another one. */
 export function namedInWords<App extends NamedApp>(app: App): App {
-  const locale = resolveLocale(document.documentElement.dataset.locale) ?? DEFAULT_LOCALE;
-  const t: Translator = (key, values) => translate(locale, key, values);
+  const t: Translator = (key, values) =>
+    translate(resolveLocale(document.documentElement.dataset.locale) ?? DEFAULT_LOCALE, key, values);
   if (app.shownName) return { ...app, shownName: appNameInWords(app.shownName, t) };
   const shipped = shippedAppOf(app);
   if (!shipped || app.name !== shipped) return app;

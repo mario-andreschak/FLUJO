@@ -187,7 +187,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
   return (
     <>
       <Sheet open={open} title={t('tickets.dialog.title')} onClose={onClose}>
-        <Stack spacing={1.5}>
+        <Stack useFlexGap spacing={1.5}>
           {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
           <ForOneself>
             <Stack sx={{ gap: 1 }}>
@@ -228,7 +228,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
           </ForOneself>
 
           {items.length > 0 && !isChoosing && (
-            <QuietButton onClick={() => setChoosing(true)}>{t('ui.list.chooseSeveral')}</QuietButton>
+            <QuietButton onClick={() => setChoosing(true)} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('ui.list.chooseSeveral')}</QuietButton>
           )}
 
           {items.length === 0 ? (

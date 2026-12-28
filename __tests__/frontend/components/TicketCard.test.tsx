@@ -101,7 +101,7 @@ describe('TicketCard', () => {
   });
 
   it('says who wrote the ticket and when', () => {
-    mockTranslate = (key, values) => key === 'tickets.from' ? `From ${values?.name} · ${values?.when}` : key;
+    mockTranslate = (key, values) => key === 'tickets.from' ? `From ${values?.name}` : key;
     render(<TicketCard onAsk={onAsk} ticket={{ ...ticket({ source: 'agent' }), author: 'Inbox' } as Ticket} />);
 
     expect(screen.getByText('From Inbox · Jan 1, 2026, 9:00 AM')).toBeInTheDocument();

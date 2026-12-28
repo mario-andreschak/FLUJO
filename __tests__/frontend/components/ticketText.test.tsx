@@ -60,6 +60,14 @@ describe('a long ticket', () => {
   });
 });
 
+it.each([
+  [{ source: 'person' }, 'From you · '], [{ source: 'person', author: 'Ben' }, 'From Ben · '],
+  [{ source: 'agent' }, 'From an agent · '], [{ source: 'host' }, 'From FLUJO · '],
+] as const)('says who wrote it (%j)', (part, words) => {
+  show(part);
+  expect(screen.getByText((text) => text.startsWith(words))).toBeInTheDocument();
+});
+
 it.each([['agent', true], ['host', true], [undefined, true], ['person', false]] as const)(
   'warns the AI about a ticket from %s: %s', async (source, warns) => {
     const { onAsk } = show({ source });
