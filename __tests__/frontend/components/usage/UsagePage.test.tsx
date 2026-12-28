@@ -127,7 +127,7 @@ it('keeps the days and the table in the address, so Back returns to them', async
   fireEvent.click(screen.getByRole('menuitemradio', { name: 'Last 30 days' }));
   expect(window.location.search).toBe('?by=apps&period=30');
   await waitFor(() => expect(Object.fromEntries(asked.at(-1)!.searchParams)).toMatchObject({ by: 'apps', sort: 'toolCalls', from: dayAfter(TODAY, -29) }));
-  await waitFor(() => expect(screen.getByRole('link', { name: 'github' })).toHaveAttribute('href', '/statistics/all?period=30&appId=github'));
+  await waitFor(() => expect(screen.getByRole('link', { name: 'github' })).toHaveAttribute('href', '/statistics/all?by=apps&period=30&appId=github'));
   expect(screen.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['5', '80%', '0 ms']);
   act(() => window.history.back());
   await waitFor(() => expect(window.location.search).toBe('?by=apps'));
