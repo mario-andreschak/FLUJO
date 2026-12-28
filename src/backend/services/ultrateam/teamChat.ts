@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { ApprovalLevel } from '@/shared/types/approval';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
@@ -15,6 +16,8 @@ import { runsElsewhere } from '@/shared/a2aModels';
 import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { DEFAULT_FLUJO_AGENT_SERVERS, DEFAULT_FLUJO_AGENT_TOOLS } from '@/backend/services/flow/defaultAgent';
 import { mcpService } from '@/backend/services/mcp';
+import { savedLevel } from '@/backend/execution/flow/approvalSetting';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { makeRoomFor } from '@/backend/execution/flow/conversationTrash';
 import { persistConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
@@ -122,13 +125,38 @@ export async function modelChatFlow(conversationId: string, modelId: string): Pr
  * Creates a chat for a team (a Quick Chat with the given AI); with a `conversationId` that exists, keeps it. With
  * `agentTools` it has the built-in agent's tools; members of another machine's team work with their board tools only.
  */
-export async function createTeamChat(options: { title: string; modelId: string; conversationId?: string; agentTools?: boolean }): Promise<string> {
+export async function createTeamChat(options: {
+  title: string;
+  modelId: string;
+  conversationId?: string;
+  agentTools?: boolean;
+  parentConversationId?: string;
+  requireApproval?: ApprovalLevel;
+}): Promise<string> {
   const conversationId = options.conversationId ?? randomUUID();
   return withConversationExecutionLock(conversationId, async () => {
-    if (options.conversationId && await loadConversationState(conversationId).catch(() => undefined)) return conversationId;
+    const existing = options.conversationId ? await loadConversationState(conversationId).catch(() => undefined) : undefined;
+    if (existing) {
+      if (!options.parentConversationId && options.requireApproval === undefined) return conversationId;
+      const updated: SharedState = {
+        ...existing,
+        ...(options.parentConversationId
+          ? {
+              parentConversationId: options.parentConversationId,
+              rootConversationId: options.parentConversationId,
+              approvalConversationId: options.parentConversationId,
+            }
+          : {}),
+        ...(options.requireApproval !== undefined ? savedLevel(options.requireApproval, existing) : {}),
+      };
+      await retryTransientFileOperation(() => saveConversationFile(conversationId, updated), { label: 'ultrateam-chat-save' });
+      getConversationStates().set(conversationId, updated);
+      await persistConversationSummary(conversationId, updated);
+      return conversationId;
+    }
     const flow = (options.agentTools ? await agentChatFlow(conversationId, options.modelId) : undefined) ?? await modelChatFlow(conversationId, options.modelId);
     const now = Date.now();
-    const state: SharedState = {
+    const base: SharedState = {
       conversationId,
       title: options.title,
       flowId: quickChatFlowId(conversationId),
@@ -139,7 +167,15 @@ export async function createTeamChat(options: { title: string; modelId: string; 
       createdAt: now,
       updatedAt: now,
       source: 'chat',
+      ...(options.parentConversationId
+        ? {
+            parentConversationId: options.parentConversationId,
+            rootConversationId: options.parentConversationId,
+            approvalConversationId: options.parentConversationId,
+          }
+        : {}),
     };
+    const state: SharedState = options.requireApproval !== undefined ? { ...base, ...savedLevel(options.requireApproval, base) } : base;
     await makeRoomFor(conversationId);
     await retryTransientFileOperation(() => saveConversationFile(conversationId, state), { label: 'ultrateam-chat-save' });
     await persistConversationSummary(conversationId, state);

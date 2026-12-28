@@ -326,6 +326,10 @@ export function forgetWaitingResponsesOf(conversationIds: Iterable<string>): Pro
   return forget(isOfConversations(conversationIds));
 }
 
+export async function waitingResponsesOfPeer(peerId: string): Promise<WaitingResponse[]> {
+  return (await keptEntries(() => true)).filter(entry => entry.fleet?.peerId === peerId);
+}
+
 /** The request input as Responses items: a plain string is one message of the person. */
 export function inputItemsOf(input: unknown): unknown[] {
   if (typeof input === 'string') return [{ type: 'message', role: 'user', content: input }];

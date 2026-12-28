@@ -1,5 +1,5 @@
 import type { Person } from './accounts';
-import type { UsageTotals } from './execution/events';
+import type { RunOwner, UsageTotals } from './execution/events';
 import type { ModelMediaPart } from './model/media';
 import type { FleetRunInfo } from '../fleetModels';
 import type { FileReference } from './chatPage';
@@ -186,6 +186,7 @@ export interface MeetingPersonaReservationIntent {
   generation: number;
   attemptId: string;
   ownerId: string;
+  owner?: RunOwner;
   state: 'reserving' | 'running';
   createdAt: number;
   updatedAt: number;
