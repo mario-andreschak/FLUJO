@@ -321,10 +321,22 @@ const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary
   ({ triggerSummary: summary, cause: cause ?? { kind } });
 
 /** The failures a person can solve: by asking somebody who may more, at an app of the agent, or at the AI that was asked last. */
-function failureReason({ error, modelsUsed, sharedState }: FlowRunResult): AutomationReason | undefined {
+async function failureReason(
+  { error, flowNotFound, modelsUsed, sharedState }: FlowRunResult,
+  execution?: Pick<PlannedExecution, 'flowId' | 'modelId'>,
+): Promise<AutomationReason | undefined> {
   if (sharedState && isStoppedConversation(sharedState)) return { kind: 'stopped' };
+  if (flowNotFound) return { kind: 'agent-gone' };
+  const end = sharedState?.lastError ?? (error && normalizeChatError(error));
+  if (!execution?.modelId && execution?.flowId) {
+    if (end?.code === 'answerer_missing') return { kind: 'agent-gone' };
+    if (end?.code === 'helper_missing') {
+      const { flowService } = await import('@/backend/services/flow');
+      if (!(await flowService.getFlow(execution.flowId))) return { kind: 'agent-gone' };
+    }
+  }
   const modelId = modelsUsed?.at(-1);
-  return reasonOfEnd(sharedState?.lastError ?? (error && normalizeChatError(error)), modelId);
+  return reasonOfEnd(end, modelId);
 }
 
 function reasonOfEnd(error: EndReason | undefined, modelId?: string): AutomationReason | undefined {
@@ -4124,7 +4136,7 @@ export class SchedulerService {
       return record;
     }
 
-    const reason = result.status === 'error' ? failureReason(result) : undefined;
+    const reason = result.status === 'error' ? await failureReason(result, execution) : undefined;
     return {
       runId,
       conversationId,

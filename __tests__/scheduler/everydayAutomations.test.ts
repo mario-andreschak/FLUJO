@@ -173,6 +173,73 @@ async function waitForRuns(
   return latest;
 }
 
+const defaultNames = {
+  agent: (id: string) => id,
+  automation: (id: string) => id,
+  app: (name: string) => name,
+  timezone: 'UTC',
+};
+
+async function connectStdioApp(name: string, echoText = 'ok'): Promise<void> {
+  const saved = await flujo.withApps(apps =>
+    apps.updateServerConfig(
+      name,
+      {
+        name,
+        transport: 'stdio',
+        command: process.execPath,
+        args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')],
+        env: { ECHO: echoText },
+        disabled: false,
+      } as never,
+      { add: true },
+    ),
+  );
+  expect(saved).toMatchObject({ name });
+}
+
+async function setAppDisabled(name: string, disabled: boolean): Promise<void> {
+  await flujo.withApps(async apps => {
+    const configs = await apps.loadServerConfigs();
+    const existing = Array.isArray(configs) ? configs.find(c => c.name === name) : undefined;
+    expect(existing).toBeDefined();
+    await apps.updateServerConfig(name, { ...existing!, disabled } as never);
+  });
+}
+
+async function removeApp(name: string): Promise<void> {
+  await flujo.withApps(apps => apps.deleteServerConfig(name));
+}
+
+async function connectSecondAi(id: string): Promise<Model> {
+  const models = (await (await fetch('/api/model')).json()) as Model[];
+  const played = models.find(m => m.id === 'played')!;
+  const added: Model = {
+    id,
+    name: id,
+    provider: 'openai',
+    adapter: 'openai',
+    ApiKey: 'played',
+    baseUrl: played.baseUrl,
+  };
+  const res = await fetch('/api/model', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(added),
+  });
+  expect(res.status).toBe(201);
+  return added;
+}
+
+async function newWorkFolder(name: string): Promise<string> {
+  const folder = path.join(await fs.realpath(process.env.FLUJO_DATA_DIR!), name);
+  await fs.mkdir(folder, { recursive: true });
+  await flujo
+    .part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore')
+    .addProject(folder, false);
+  return folder;
+}
+
 async function cleanupAutomations(ids: readonly string[]): Promise<void> {
   for (const id of ids) {
     await scheduler().delete(id).catch(() => undefined);
@@ -451,6 +518,161 @@ const rows: EverydayAutomationRow[] = [
         const stepRelations = stepsGraph.edges.filter(e => e.id.startsWith('expert-relation:'));
         expect(stepRelations).toHaveLength(2);
       } finally {
+        await cleanupAutomations(createdIds);
+      }
+    },
+  },
+  {
+    what: 'makes an automation out of a chat with an app and a folder, shows when its app, folder, agent or AI is turned off or deleted, and recovers when brought back',
+    state: 'attached app turned off or deleted, working folder deleted, saved agent deleted and restored, and AI deleted with a stand-in AI',
+    run: async () => {
+      const createdIds: string[] = [];
+      const appName = nextId('ledger-app');
+      const altModel = await connectSecondAi(nextId('backup-ai'));
+      try {
+        await connectStdioApp(appName, 'invoice-42');
+        const workDir = await newWorkFolder(nextId('invoices-dir'));
+
+        // 1. Person chats with a plain AI + custom instructions + attached app + folder, then creates an automation out of the chat
+        const chatId = nextId('going-well-chat');
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'm1',
+          text: 'Check open invoices now',
+          when: 'after',
+          setup: {
+            answerer: { kind: 'ai', id: PLAYED_MODEL.id, name: PLAYED_MODEL.name },
+            instructions: 'Always report totals in EUR.',
+            apps: [{ server: appName }],
+            folder: { path: workDir, name: 'invoices' },
+            level: 'matters',
+          },
+          timeZone: 'Europe/Berlin',
+        });
+        await flujo.rest();
+
+        const { internalCallTool } = flujo.part<typeof import('@/backend/services/mcp/internalTools')>(
+          'backend/services/mcp/internalTools',
+        );
+        const toolOut = await internalCallTool(
+          {} as never,
+          'create_planned_execution',
+          { name: 'Invoice Watch', cron: `0 ${quietHour} * * 1`, prompt: 'List open invoices for Monday' },
+          undefined,
+          `conversation:${chatId}`,
+        );
+        const createdFromChat = JSON.parse((toolOut.content[0] as { text: string }).text) as { id: string; error?: string };
+        expect(createdFromChat.error).toBeUndefined();
+        const chatAutoId = createdFromChat.id;
+        createdIds.push(chatAutoId);
+
+        const initialEntry = await entryOf(chatAutoId);
+        expect(initialEntry.execution).toMatchObject({
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          workFolder: workDir,
+          approvalPolicy: 'matters',
+          given: {
+            instructions: 'Always report totals in EUR.',
+            apps: [{ server: appName }],
+          },
+          trigger: { type: 'schedule', cron: `0 ${quietHour} * * 1`, timezone: 'Europe/Berlin' },
+        });
+        expect(initialEntry.appProblem).toBeUndefined();
+
+        // 2. App in given.apps is turned off -> list surfaces appProblem(app-off), page shows failed, running records app-off
+        await setAppDisabled(appName, true);
+        const offEntry = await entryOf(chatAutoId);
+        expect(offEntry.appProblem).toEqual({ kind: 'app-off', app: appName });
+        expect(automationState(offEntry, Date.now(), english, defaultNames).state).toBe('failed');
+
+        await plannedExecutionsService.runNow(chatAutoId);
+        const offRuns = await waitForRuns(chatAutoId, r => r.length >= 1 && r.at(-1)!.status === 'error');
+        expect(offRuns.at(-1)?.reason).toEqual({ kind: 'app-off', app: appName });
+
+        // 3. App in given.apps is deleted -> list surfaces appProblem(app-missing), running records app-missing
+        await removeApp(appName);
+        const missingAppEntry = await entryOf(chatAutoId);
+        expect(missingAppEntry.appProblem).toEqual({ kind: 'app-missing', app: appName });
+        expect(automationState(missingAppEntry, Date.now(), english, defaultNames).state).toBe('failed');
+
+        await plannedExecutionsService.runNow(chatAutoId);
+        const missingAppRuns = await waitForRuns(chatAutoId, r => r.length >= 2 && r.at(-1)!.status === 'error');
+        expect(missingAppRuns.at(-1)?.reason).toEqual({ kind: 'app-missing', app: appName });
+
+        // 4. Reconnect the app, delete the working folder on disk -> running records folder-gone; recreate folder -> run succeeds!
+        await connectStdioApp(appName, 'invoice-42');
+        await fs.rm(workDir, { recursive: true, force: true });
+        await plannedExecutionsService.runNow(chatAutoId);
+        const folderGoneRuns = await waitForRuns(chatAutoId, r => r.length >= 3 && r.at(-1)!.status === 'error');
+        expect(folderGoneRuns.at(-1)?.reason).toEqual({ kind: 'folder-gone', folder: workDir });
+
+        await fs.mkdir(workDir, { recursive: true });
+        await plannedExecutionsService.runNow(chatAutoId);
+        const okRuns = await waitForRuns(chatAutoId, r => r.some(x => x.status === 'completed'));
+        expect(okRuns.at(-1)?.status).toBe('completed');
+        expect(flujo.ai.told.some(t => t.includes('Always report totals in EUR.') && t.includes('List open invoices for Monday'))).toBe(true);
+
+        // 5. Saved agent deleted to Trash, run fails with agent-gone, then agent is restored -> automation immediately healthy again!
+        const tempAgent = newAgent('Restorable Clerk', { name: 'Check', model: PLAYED_MODEL });
+        expect((await flowService.addFlow(tempAgent)).success).toBe(true);
+        const agentAuto = (await plannedExecutionsService.create({
+          name: 'Clerk Daily',
+          enabled: true,
+          flowId: tempAgent.id,
+          prompt: 'Clerk daily check',
+          tell: 'always',
+          trigger: dailyAtQuietHour,
+        })).execution!;
+        createdIds.push(agentAuto.id);
+
+        const delId = nextId('del-clerk');
+        const deleted = await deleteWithUndo(delId, [{ kind: 'agent', id: tempAgent.id, name: tempAgent.name }]);
+        expect(deleted.isDone).toBe(true);
+
+        const whileAgentGone = await entryOf(agentAuto.id);
+        expect(whileAgentGone.missing).toMatchObject({ kind: 'agent', id: tempAgent.id });
+        expect(automationState(whileAgentGone, Date.now(), english, defaultNames).state).toBe('failed');
+
+        await plannedExecutionsService.runNow(agentAuto.id);
+        const agentGoneRuns = await waitForRuns(agentAuto.id, r => r.length >= 1 && r.at(-1)!.status === 'error');
+        expect(agentGoneRuns.at(-1)?.reason).toEqual({ kind: 'agent-gone' });
+
+        await undoDeletion(delId);
+        const afterRestore = await entryOf(agentAuto.id);
+        expect(afterRestore.missing).toBeUndefined();
+        expect(automationState(afterRestore, Date.now(), english, defaultNames).state).toBeUndefined();
+
+        // 6. Plain-AI automation whose AI model is deleted stands in with another connected AI
+        const standInAuto = (await plannedExecutionsService.create(
+          inputOf(
+            {
+              ...draftOf(),
+              ...doneBy({ kind: 'ai', id: altModel.id, name: altModel.name }, draftOf()),
+              trigger: dailyAtQuietHour,
+              prompt: 'Run with stand-in model',
+            },
+            'Stand-in Check',
+          ),
+        )).execution!;
+        createdIds.push(standInAuto.id);
+
+        const delAi = await deleteWithUndo(nextId('del-ai'), [{ kind: 'ai', id: altModel.id, name: altModel.name }]);
+        expect(delAi.isDone).toBe(true);
+
+        const standInEntry = await entryOf(standInAuto.id);
+        expect(standInEntry.missing).toMatchObject({
+          kind: 'ai',
+          id: altModel.id,
+          goesOnWith: { kind: 'ai', name: PLAYED_MODEL.name },
+        });
+        expect(automationState(standInEntry, Date.now(), english, defaultNames).state).toBeUndefined();
+
+        await plannedExecutionsService.runNow(standInAuto.id);
+        const standInRuns = await waitForRuns(standInAuto.id, r => r.some(x => x.status === 'completed'));
+        expect(standInRuns.at(-1)?.status).toBe('completed');
+      } finally {
+        await removeApp(appName).catch(() => undefined);
+        await deleteWithUndo(nextId('cleanup-ai'), [{ kind: 'ai', id: altModel.id, name: altModel.name }]).catch(() => undefined);
         await cleanupAutomations(createdIds);
       }
     },
