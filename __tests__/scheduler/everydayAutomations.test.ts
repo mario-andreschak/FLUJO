@@ -23,7 +23,7 @@ import {
 import { doneBy } from '@/frontend/components/automations/form/WhatPart';
 import { sectionsOf } from '@/frontend/components/automations/page/automationOrder';
 import { automationState, isMissed, runState } from '@/frontend/components/automations/page/automationState';
-import { planOfDay } from '@/frontend/components/automations/plan/dayCalendar';
+import { calendarDayBounds, planOfDay } from '@/frontend/components/automations/plan/dayCalendar';
 import { followedFrom } from '@/frontend/components/automations/plan/followed';
 import { buildSimpleMap, buildStepsMap } from '@/frontend/components/automations/plan/mapGraph';
 import { startEachOther, whatStarts } from '@/frontend/components/automations/plan/whatStarts';
@@ -1010,6 +1010,153 @@ const rows: EverydayAutomationRow[] = [
         flujo.ai.finishAll();
         await cleanupAutomations(createdIds);
         await fs.rm(dropDir, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+  },
+  {
+    what: 'pages through three hundred earlier runs, shows them on the day plan, retries a packed interrupted run, and keeps run chats after the automation is deleted',
+    state: 'run interrupted by a restart, three hundred newer runs packing it into older pages, and automation deleted afterwards',
+    run: async () => {
+      const createdIds: string[] = [];
+      try {
+        const preGeneratedId = randomUUID();
+        const created = await plannedExecutionsService.create({
+          id: preGeneratedId,
+          name: 'Order Webhook',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Handle incoming order webhook',
+          tell: 'never',
+          trigger: { type: 'webhook' },
+        });
+        expect(created.success).toBe(true);
+        const auto = created.execution!;
+        createdIds.push(auto.id);
+        expect(auto.id).toBe(preGeneratedId);
+        const token = auto.trigger.type === 'webhook' ? auto.trigger.token! : '';
+        expect(token.length).toBeGreaterThan(0);
+
+        // 1. Fire Run #1 with a unique payload and interrupt it with a FLUJO restart
+        flujo.ai.thinks = true;
+        const hook1 = await fetch(`/api/webhooks/${auto.id}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Flujo-Token': token },
+          body: JSON.stringify({ orderId: 'ORD-9001', priority: 'urgent-retry-payload' }),
+        });
+        expect(hook1.status).toBe(202);
+        await waitUntil(
+          () => flujo.ai.isThinkingAbout('ORD-9001'),
+          { timeoutMs: 10_000, waitingFor: 'webhook Run #1 to start thinking' },
+        );
+
+        flujo.ai.thinks = false;
+        await restartFlujo();
+
+        const afterInterrupt = await waitForRuns(auto.id, r => r.some(x => x.interrupted === true));
+        const interruptedRun = afterInterrupt.find(x => x.interrupted === true)!;
+        expect(interruptedRun.status).toBe('error');
+
+        // 2. Accumulate 300 settled runs + 1 real completed webhook run so Run #1 is packed into .pages/*.json.gz
+        const baseMs = Date.now() + 1_000;
+        const bulkRuns: RunRecord[] = Array.from({ length: 300 }, (_, idx) => {
+          const at = new Date(baseMs + idx * 10).toISOString();
+          return {
+            runId: `bulk-run-${idx}`,
+            conversationId: '',
+            firedAt: at,
+            finishedAt: at,
+            status: 'completed',
+            triggerSummary: `Webhook order ${idx}`,
+            outputText: `Processed ${idx}`,
+          };
+        });
+        await flujo
+          .part<typeof import('@/backend/services/scheduler/runHistory')>('backend/services/scheduler/runHistory')
+          .appendRunRecords(auto.id, bulkRuns);
+
+        expect((await plannedExecutionsService.update(auto.id, { tell: 'always' })).success).toBe(true);
+        const hookLast = await fetch(`/api/webhooks/${auto.id}?token=${encodeURIComponent(token)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: 'ORD-9302' }),
+        });
+        expect(hookLast.status).toBe(202);
+        const withLastHook = await waitForRuns(
+          auto.id,
+          r => r.some(x => x.triggerSummary === 'Webhook' && x.status === 'completed' && Boolean(x.conversationId)),
+        );
+        const touchedChatId = withLastHook.find(
+          x => x.triggerSummary === 'Webhook' && x.status === 'completed' && Boolean(x.conversationId),
+        )!.conversationId;
+        await flujo.api().sendMessage(touchedChatId, {
+          clientId: 'person-followup',
+          text: 'Confirmed: shipped via express.',
+          when: 'after',
+        });
+        await allAtRest();
+
+        // 3. Page through all 302 runs via loadRuns(id, before) down to the packed first page
+        const allPaged: RunRecord[] = [];
+        let cursor: number | undefined;
+        for (let guard = 0; guard < 20; guard += 1) {
+          const page = await plannedExecutionsService.loadRuns(auto.id, cursor);
+          expect(page).not.toBeNull();
+          allPaged.unshift(...page!.runs);
+          if (page!.older === null) break;
+          cursor = page!.older;
+        }
+        expect(allPaged.length).toBe(302);
+        expect(allPaged.find(r => r.runId === interruptedRun.runId)?.interrupted).toBe(true);
+
+        // 4. Day Plan loadRunsBetween sees today's runs
+        const { startAt, endAt } = calendarDayBounds(Date.now());
+        const dayRuns = await plannedExecutionsService.loadRunsBetween(startAt, endAt + 60_000, 25);
+        expect(dayRuns?.find(entry => entry.id === auto.id)?.count).toBeGreaterThanOrEqual(302);
+        const dayPlan = planOfDay(await automationMapService.load(), new Date(), () => true);
+        expect(dayPlan.waiting.some(w => w.id === auto.id)).toBe(true);
+
+        // 5. Click "Run again" on the packed interrupted Run #1: payload ORD-9001 runs AND packed record clears `interrupted`!
+        const toldBeforeRetry = flujo.ai.told.length;
+        const retried = await plannedExecutionsService.runNow(auto.id, interruptedRun.runId);
+        expect(retried.success).toBe(true);
+        await waitUntil(
+          () => flujo.ai.told.slice(toldBeforeRetry).some(t => t.includes('ORD-9001') && t.includes('urgent-retry-payload')),
+          { timeoutMs: 10_000, waitingFor: 'retried webhook run to receive original ORD-9001 payload' },
+        );
+        await allAtRest();
+
+        // Re-page to the oldest packed page and verify `interrupted` is cleared on Run #1 (and stays cleared across restart!)
+        const readAllPages = async (): Promise<RunRecord[]> => {
+          const collected: RunRecord[] = [];
+          let before: number | undefined;
+          for (let guard = 0; guard < 20; guard += 1) {
+            const page = await plannedExecutionsService.loadRuns(auto.id, before);
+            collected.unshift(...(page?.runs ?? []));
+            if (!page || page.older === null) break;
+            before = page.older;
+          }
+          return collected;
+        };
+        const afterRetryAll = await readAllPages();
+        expect(afterRetryAll.find(r => r.runId === interruptedRun.runId)?.interrupted).toBeUndefined();
+
+        await restartFlujo();
+        const afterRestartAll = await readAllPages();
+        expect(afterRestartAll.find(r => r.runId === interruptedRun.runId)?.interrupted).toBeUndefined();
+
+        // 6. Delete the automation -> its earlier run chats remain accessible via EarlierRuns' chatsOf query
+        const del = await deleteWithUndo(nextId('del-order-hook'), [
+          { kind: 'automation', id: auto.id, name: auto.name },
+        ]);
+        expect(del.isDone).toBe(true);
+        createdIds.length = 0;
+
+        const { groups, rows: chatRows } = await flujo.api().list({ automation: auto.id, view: 'all' });
+        const keptChats = [...Object.values(groups).flat(), ...chatRows];
+        expect(keptChats.length).toBeGreaterThanOrEqual(2);
+      } finally {
+        await cleanupAutomations(createdIds);
       }
     },
   },
