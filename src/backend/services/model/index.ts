@@ -827,7 +827,7 @@ class ModelService {
     const goesTo = placeOfModel({ provider, adapter, baseUrl, name: storedModel?.displayName || modelName });
     await placesChosen({ models: storedModel ? [storedModel] : [] }, { keys: [{ text: configuredKey, place: goesTo }] });
     let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey, goesTo) : null;
-    if (adapter === 'antigravity-cli' && resolvedApiKey?.includes('${global:')) {
+    if (adapter === 'antigravity-cli' && configuredKey.includes('${global:') && (!resolvedApiKey || resolvedApiKey.includes('${global:'))) {
       throw new Error('Could not resolve the selected Antigravity API key.');
     }
     if (!resolvedApiKey) {

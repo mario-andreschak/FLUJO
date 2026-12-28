@@ -27,7 +27,7 @@ import { rowAfter } from '@/frontend/utils/rowAfter';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
-import { canAnswerChats } from '@/shared/types/model/newChats';
+import { answersNewChats, canAnswerChats } from '@/shared/types/model/newChats';
 import type { KeyAnswer } from '@/shared/types/model/keyCheck';
 import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import { collectFolders } from '@/utils/shared/cardGrouping';
@@ -185,8 +185,9 @@ export default function AiModelsPage() {
     if (address.openId !== model.id) address.openModel(model.id);
   };
   const move = async (model: Model, changes: ModelChanges) => {
+    const first = answersNewChats(models);
     change(model.id, changes);
-    if (changes.before === models[0].id && canAnswerChats(model, models)) {
+    if ((changes.before === models[0]?.id || changes.before === first?.id) && canAnswerChats(model, models)) {
       await forgetLastAnswerer().catch(error => setFailed(reasonOf(error)));
     }
     await save();
@@ -360,7 +361,7 @@ export default function AiModelsPage() {
           onMove={target => {
             setMovingId(undefined);
             changeForPerson(moving, placedNextTo(models, moving, target, 'below'));
-            void save().then(flows.readAgain);
+            void save().then(() => { void flows.readAgain(); void readAnswererAgain(); });
           }}
           onClose={() => setMovingId(undefined)}
         />
