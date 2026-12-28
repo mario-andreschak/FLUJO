@@ -40,12 +40,9 @@ import { negotiatedProtocolVersion } from '@/backend/services/mcp/negotiatingCli
 import { forgetVersionNegotiationForTests } from '@/backend/services/mcp/versionNegotiation';
 import { createRemoteTaskRecord } from '@/backend/services/mcp/remoteTaskStore';
 import * as configModule from '@/backend/services/mcp/config';
+import { isRunning } from '../helpers/isRunning';
 
 const FIXTURES = path.join(__dirname, 'fixtures');
-
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch { return false; }
-}
 
 describe('stdio protocol negotiation through the MCP service', () => {
   let dir: string;
@@ -72,7 +69,7 @@ describe('stdio protocol negotiation through the MCP service', () => {
 
   afterEach(async () => {
     for (const name of ['modern', 'classic', 'quitter']) await service.disconnectServer(name).catch(() => undefined);
-    for (const pid of startedPids()) if (alive(pid)) process.kill(pid);
+    for (const pid of startedPids()) if (isRunning(pid)) process.kill(pid);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 

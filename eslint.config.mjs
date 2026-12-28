@@ -490,4 +490,12 @@ export default defineConfig([
       'flujo/page-tests-share-environment': 'error',
     },
   },
+  {
+    files: ['__tests__/**/*.{ts,tsx}'],
+    ignores: ['__tests__/helpers/isRunning.ts'],
+    plugins: { flujo },
+    rules: {
+      'flujo/process-alive-through-helper': ['error', 'tests'],
+    },
+  },
 ]);
