@@ -24,10 +24,14 @@ interface ToolCallInFlight extends ToolCallOfRun {
   restartLimit(): void;
 }
 
-const globalForCalls = globalThis as typeof globalThis & { __flujoToolCallsInFlight?: Map<string, Set<ToolCallInFlight>> };
+const globalForCalls = globalThis as typeof globalThis & {
+  __flujoToolCallsInFlight?: Map<string, Set<ToolCallInFlight>>;
+  __flujoToolCallOfRun?: AsyncLocalStorage<ToolCallOfRun>;
+  __flujoOwnToolCallInFlight?: AsyncLocalStorage<ToolCallInFlight>;
+};
 const inFlight = globalForCalls.__flujoToolCallsInFlight ??= new Map();
-const callOfRun = new AsyncLocalStorage<ToolCallOfRun>();
-const ownCall = new AsyncLocalStorage<ToolCallInFlight>();
+const callOfRun = globalForCalls.__flujoToolCallOfRun ??= new AsyncLocalStorage<ToolCallOfRun>();
+const ownCall = globalForCalls.__flujoOwnToolCallInFlight ??= new AsyncLocalStorage<ToolCallInFlight>();
 
 /** Names the model's tool call for the MCP call that `work` makes, so a form the server sends finds it. */
 export function withToolCallOfRun<T>(call: ToolCallOfRun, work: () => Promise<T>): Promise<T> {
