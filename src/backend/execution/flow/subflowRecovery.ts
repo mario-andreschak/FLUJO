@@ -353,19 +353,8 @@ async function reportDetachedHelperOutcome(outcome: SubflowRunOutcome): Promise<
         error: outcome.error?.message || 'Recovery run failed.',
       });
   if (!updated || updated.helper?.deliverToParent === false) return;
-  const liveParent = FlowExecutor.conversationStates.get(parentId);
-  if (liveParent && ['running', 'awaiting_tool_approval', 'paused_debug'].includes(liveParent.status ?? '') && !liveParent.isCancelled) {
-    const { publishSubflowCompletion } = await import('./subflowCommunication');
-    await publishSubflowCompletion(updated);
-    return;
-  }
-  if (!completed) return;
-  const [{ isRunOfChatWorking, saveBetweenRuns }, { writeToAgent }, { resultForChat }] = await Promise.all([
-    import('./conversationChange'),
-    import('./chatMessages'),
-    import('./stepToolResults'),
-  ]);
-  if (!isRunOfChatWorking(parentId)) {
+  const { isRunOfChatWorking, saveBetweenRuns } = await import('./conversationChange');
+  if (completed && !isRunOfChatWorking(parentId)) {
     await saveBetweenRuns(parentId, (parentState) => {
       if (['running', 'awaiting_tool_approval', 'paused_debug'].includes(parentState.status ?? '')) return false;
       if (!parentState.isCancelled && parentState.recovery?.classification !== 'cancelled') return false;
@@ -378,16 +367,9 @@ async function reportDetachedHelperOutcome(outcome: SubflowRunOutcome): Promise<
       return true;
     });
   }
-  const parent = await loadConversationState(parentId);
-  const messageId = `subflow-result-${updated.taskId}`;
-  if (!parent || parent.messages.some((message) => message.id === messageId)) return;
-  const senderName = child.flowSnapshot?.name ?? child.title ?? updated.flowName ?? outcome.conversationId;
-  const result = await resultForChat(parent, parentId, messageId, updated.outputText ?? '');
-  await writeToAgent(parentId, {
-    id: messageId,
-    content: `[Agent result from ${senderName} (${outcome.conversationId})]\nTask ${updated.taskId} completed.\n${result}`,
-    agentMessage: { senderConversationId: outcome.conversationId, senderName, recipientConversationId: parentId, kind: 'completion' },
-  });
+  const { publishSubflowCompletion } = await import('./subflowCommunication');
+  await publishSubflowCompletion(updated);
+
 }
 
 /** Do not lengthen the child HTTP request just to run its ancestors. The

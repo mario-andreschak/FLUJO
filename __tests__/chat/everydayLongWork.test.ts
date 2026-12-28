@@ -6,6 +6,8 @@
  * files. Only the AI is played.
  */
 import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import { chatsThatAsk, doesSomethingGoOn } from '@/frontend/chat/goesOn';
 import { createChatStore } from '@/frontend/chat/store';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
 import { chatService } from '@/frontend/services/chat';
@@ -13,6 +15,7 @@ import { workflowService } from '@/frontend/services/workflows';
 import type { FileReference } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
+import { summarizeTokenMeter } from '@/shared/utils/tokenUsage';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -98,6 +101,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   jest.restoreAllMocks();
+  flujo.part<typeof import('@/backend/execution/flow/agentCapacityNow')>(
+    'backend/execution/flow/agentCapacityNow',
+  ).setAgentCapacitySettings({});
   flujo.ai.finishAll();
   await flujo.rest();
   const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
@@ -520,7 +526,129 @@ return { first, second };`,
       expect(await isAnythingAtWork()).toBe(false);
     },
   },
+  {
+    what: 'runs five parallel helpers past machine capacity, retries schema JSON, reads a 60 KB helper result via flujo://run/..., handles a deleted AI, and writes to an ended helper across restart',
+    state: 'parent chat with maxRunningAgents=2, handed-down checklist, JSON outputSchema, 60 KB result, deleted AI, and subflow_send_message across restart',
+    run: async () => {
+      const tag = `five-${chats}`;
+      flujo.part<typeof import('@/backend/execution/flow/agentCapacityNow')>(
+        'backend/execution/flow/agentCapacityNow',
+      ).setAgentCapacitySettings({ maxRunningAgents: 2 });
+
+      await flujo.api().sendMessage(chat, { clientId: 'p1', text: `orchestrate ${tag}`, when: 'now', setup: realSetup });
+      await flujo.rest();
+
+      flujo.ai.thinks = true;
+      const startHelper = () =>
+        flujo.part<typeof import('@/backend/execution/flow/helperAgents/startHelper')>(
+          'backend/execution/flow/helperAgents/startHelper',
+        ).startHelper;
+
+      let sawWaitingInLine = false;
+      const h1 = startHelper()(
+        { parentConversationId: chat, prompt: `h1-todo-${tag}`, label: 'TodoWorker', checklist: ['Audit queries', 'Verify indexes'], deliverToParent: false },
+        { onProgress: e => { if (e.state === 'waiting') sawWaitingInLine = true; } },
+      );
+      const h2 = startHelper()(
+        {
+          parentConversationId: chat,
+          prompt: `h2-schema-${tag}`,
+          label: 'SchemaWorker',
+          outputSchema: { type: 'object', properties: { passed: { type: 'number' } }, required: ['passed'] },
+          deliverToParent: false,
+        },
+        { onProgress: e => { if (e.state === 'waiting') sawWaitingInLine = true; } },
+      );
+      const h3 = startHelper()(
+        { parentConversationId: chat, prompt: `h3-huge-${tag}`, label: 'HugeWorker', deliverToParent: true },
+        { onProgress: e => { if (e.state === 'waiting') sawWaitingInLine = true; } },
+      );
+      const h4 = startHelper()(
+        { parentConversationId: chat, prompt: `h4-wait-${tag}`, label: 'QueuedWorker', deliverToParent: false },
+        { onProgress: e => { if (e.state === 'waiting') sawWaitingInLine = true; } },
+      );
+      const h5 = startHelper()({
+        parentConversationId: chat,
+        prompt: `h5-missing-${tag}`,
+        label: 'DeletedAiWorker',
+        model: 'deleted-nonexistent-ai',
+        deliverToParent: false,
+      });
+
+      // Helper 5 with deleted AI fails immediately and clearly without hanging
+      const r5 = await h5;
+      expect(r5.status).toBe('failed');
+      expect(r5.error).toContain('deleted-nonexistent-ai');
+
+      // With maxRunningAgents=2 and 4 valid helpers launched together, at least 2 wait in line instead of being refused
+      await waitUntil(() => sawWaitingInLine, { timeoutMs: 15_000, waitingFor: 'helpers above capacity to wait in line' });
+
+      // Finish Helper 1 (checklist) and Helper 2 (invalid JSON first -> automatic schema retry -> valid JSON!)
+      await flujo.ai.goOn(`h1-todo-${tag}`, 'Queries and indexes audited.');
+      await flujo.ai.goOn(`h2-schema-${tag}`, 'Forty-two tests passed.');
+      await waitUntil(() => flujo.ai.isThinkingAbout('Forty-two tests passed.'), { timeoutMs: 15_000, waitingFor: 'automatic schema retry prompt' });
+      await flujo.ai.goOn('Forty-two tests passed.', '{"passed":42}');
+
+      const [r1, r2] = await Promise.all([h1, h2]);
+      expect(r1.status).toBe('completed');
+      expect(r2).toMatchObject({ status: 'completed', json: { passed: 42 } });
+
+      // Now Helper 3 (150 KB output with middle needle) and Helper 4 get their background places and run!
+      const hugeBody = `HEAD_${tag} ${'A'.repeat(75_000)} MIDDLE_NEEDLE_${tag} ${'B'.repeat(75_000)} TAIL_${tag}`;
+      await flujo.ai.goOn(`h3-huge-${tag}`, hugeBody);
+      await flujo.ai.goOn(`h4-wait-${tag}`, 'Queued job finished.');
+      const [r3, r4] = await Promise.all([h3, h4]);
+      expect(r3.status).toBe('completed');
+      expect(r4.status).toBe('completed');
+
+      // Parent receives Helper 3's huge output stored as flujo://run/... and reads the middle needle via read_resource!
+      await waitUntil(() => flujo.ai.isThinkingAbout(`HEAD_${tag}`), { timeoutMs: 15_000, waitingFor: 'parent to receive Helper 3 result' });
+      const uriMatch = /flujo:\/\/run\/[^\s)"'\]]+/.exec(lastAiHeard());
+      expect(uriMatch).toBeTruthy();
+      const resourceUri = uriMatch![0].replace(/[.,;]+$/, '');
+      await flujo.ai.goOn(`HEAD_${tag}`, [{
+        name: 'read_resource',
+        args: { uri: resourceUri, search_text: `MIDDLE_NEEDLE_${tag}` },
+      }]);
+      await waitUntil(() => flujo.ai.isThinkingAbout(`MIDDLE_NEEDLE_${tag}`), {
+        timeoutMs: 15_000,
+        waitingFor: 'read_resource to recover MIDDLE_NEEDLE from stored helper result',
+      });
+      await flujo.ai.goOn(`MIDDLE_NEEDLE_${tag}`, `Recovered needle for ${tag}.`);
+      await flujo.rest();
+
+      // Parent starts a turn, sends subflow_send_message to ended Helper 1, FLUJO restarts, and Helper 1 wakes and delivers its reply once!
+      await flujo.api().sendMessage(chat, { clientId: 'p2', text: `ask helper ${tag}`, when: 'now' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`ask helper ${tag}`), { timeoutMs: 15_000, waitingFor: 'parent turn 2' });
+      const askComm = (name: string, args: Record<string, unknown>, toolCallId: string) =>
+        flujo.withApps(() =>
+          flujo.part<typeof import('@/backend/execution/flow/subflowCommunication')>('backend/execution/flow/subflowCommunication')
+            .executeSubflowCommunicationTool(name, args, { conversationId: chat, toolCallId }),
+        );
+      const listed = await askComm('subflow_list', {}, `list-${tag}`) as {
+        success: boolean;
+        data: { agents: Array<{ conversationId: string }> };
+      };
+      expect(listed.success).toBe(true);
+      expect(listed.data.agents.some(a => a.conversationId === r1.childConversationId)).toBe(true);
+
+      const sent = await askComm(
+        'subflow_send_message',
+        { target: r1.childConversationId, message: `Followup_${tag}?` },
+        `send-${tag}`,
+      );
+      expect(sent).toMatchObject({ success: true });
+
+      flujo.ai.thinks = false;
+      await restartFlujo();
+      await flujo.rest();
+
+      const h1Msgs = (await open(r1.childConversationId)).messages.map(m => textOf(m));
+      expect(h1Msgs.filter(m => m.includes(`Followup_${tag}?`))).toHaveLength(1);
+    },
+  },
 ];
+
 
 describe('everyday work that goes on for days', () => {
   it.each(rows)('$what ($state)', async ({ run }) => {

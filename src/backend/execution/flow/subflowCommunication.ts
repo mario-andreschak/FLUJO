@@ -175,30 +175,53 @@ function makeMessage(senderId: string, recipientId: string, sender: SharedState 
 
 /** Terminal notifications use the same safe-boundary delivery as progress updates. */
 export async function publishSubflowCompletion(task: SubflowTaskRecord): Promise<void> {
-  const parent = FlowExecutor.conversationStates.get(task.originConversationId);
-  if (!parent || !ACTIVE.has(parent.status ?? '') || parent.isCancelled) return;
-  if (task.originLogicalRunId && task.originLogicalRunId !== parent.logicalRunId) return;
   const messageId = `subflow-result-${task.taskId}`;
-  const isDelivered = () => parent.messages.some(message => message.id === messageId);
-  if (isDelivered()) return;
-  const result = await resultForChat(parent, task.originConversationId, messageId, task.error ?? task.outputText ?? '');
-  await commitFlowDurableMutation(parent, async () => {
+  const parent = FlowExecutor.conversationStates.get(task.originConversationId);
+  if (parent && ACTIVE.has(parent.status ?? '')) {
+    if (parent.isCancelled) return;
+    if (task.originLogicalRunId && task.originLogicalRunId !== parent.logicalRunId) return;
+    const isDelivered = () => parent.messages.some(message => message.id === messageId);
     if (isDelivered()) return;
-    const child = FlowExecutor.conversationStates.get(task.childConversationId);
-    // Items of a handed-down checklist the child left open come back with its result (#1706).
-    const unfinished = unfinishedItemsText(task.childConversationId, child?.todos);
-    settleHandedDownTodo(task.originConversationId, task.childConversationId, child?.todos);
-    const content = `Task ${task.taskId} ${task.status}.\n${result}` + (unfinished ? `\n${unfinished}` : '');
-    enqueueSteeringMessage(task.originConversationId, makeMessage(task.childConversationId, task.originConversationId, child, content, 'completion', messageId));
-  });
+    const result = await resultForChat(parent, task.originConversationId, messageId, task.error ?? task.outputText ?? '');
+    await commitFlowDurableMutation(parent, async () => {
+      if (isDelivered()) return;
+      const child = FlowExecutor.conversationStates.get(task.childConversationId);
+      // Items of a handed-down checklist the child left open come back with its result (#1706).
+      const unfinished = unfinishedItemsText(task.childConversationId, child?.todos);
+      settleHandedDownTodo(task.originConversationId, task.childConversationId, child?.todos);
+      const content = `Task ${task.taskId} ${task.status}.\n${result}` + (unfinished ? `\n${unfinished}` : '');
+      enqueueSteeringMessage(task.originConversationId, makeMessage(task.childConversationId, task.originConversationId, child, content, 'completion', messageId));
+    });
+    return;
+  }
+  if (task.status === 'cancelled') return;
+  const resting = parent ?? await loadConversationStateReadOnly(task.originConversationId);
+  if (!resting || resting.ephemeral || resting.isCancelled || resting.recovery?.classification === 'cancelled') return;
+  if (resting.messages.some(message => message.id === messageId)) return;
+  const child = FlowExecutor.conversationStates.get(task.childConversationId)
+    ?? await loadConversationStateReadOnly(task.childConversationId);
+  const result = await resultForChat(resting, task.originConversationId, messageId, task.error ?? task.outputText ?? '');
+  const unfinished = unfinishedItemsText(task.childConversationId, child?.todos);
+  const content = `Task ${task.taskId} ${task.status}.\n${result}` + (unfinished ? `\n${unfinished}` : '');
+  await writeToAgent(
+    task.originConversationId,
+    makeMessage(task.childConversationId, task.originConversationId, child ?? undefined, content, 'completion', messageId),
+  );
 }
 
 /** A background helper that went on after a restart brings its result to its parent like any other. */
 export async function publishHelperThatWentOn(conversationId: string): Promise<void> {
-  const { parentRunId } = FlowExecutor.conversationStates.get(conversationId) ?? {};
-  const parent = parentRunId ? FlowExecutor.conversationStates.get(parentRunId) : undefined;
-  for (const task of await Promise.all((parent?.launchedTaskIds ?? []).map(getTask))) {
-    if (task?.childConversationId === conversationId && TERMINAL_TASKS.has(task.status)) await publishSubflowCompletion(task);
+  const child = FlowExecutor.conversationStates.get(conversationId) ?? await loadConversationStateReadOnly(conversationId);
+  const parentRunId = child?.parentRunId ?? child?.parentConversationId;
+  if (!parentRunId) return;
+  const parent = FlowExecutor.conversationStates.get(parentRunId) ?? await loadConversationStateReadOnly(parentRunId);
+  const tasks = parent?.launchedTaskIds?.length
+    ? await Promise.all(parent.launchedTaskIds.map(getTask))
+    : await listTasks({ conversationId: parentRunId, recent: true });
+  for (const task of tasks) {
+    if (task?.childConversationId === conversationId && TERMINAL_TASKS.has(task.status) && task.helper?.deliverToParent !== false) {
+      await publishSubflowCompletion(task);
+    }
   }
 }
 
