@@ -135,9 +135,9 @@ const CONSOLE = `${CONSOLE_API}
 if (-not [Flujo.Console]::AttachConsole(PID)) { throw "No console: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
 [void][Flujo.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
 $window = [Flujo.Console]::GetConsoleWindow()
-if ('ACTION' -eq 'close') { $sent = [Flujo.Console]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
-else { $sent = [Flujo.Console]::GenerateConsoleCtrlEvent(0, 0); Start-Sleep -Milliseconds 300 }
+if ('ACTION' -ne 'close') { $sent = [Flujo.Console]::GenerateConsoleCtrlEvent(0, 0); Start-Sleep -Milliseconds 300 }
 [void][Flujo.Console]::FreeConsole()
+if ('ACTION' -eq 'close') { $sent = [Flujo.Console]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
 if (-not $sent) { exit 1 }
 `;
 

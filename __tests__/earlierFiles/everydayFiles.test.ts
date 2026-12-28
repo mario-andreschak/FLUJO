@@ -426,7 +426,8 @@ const ROWS: readonly Row[] = [
 
       const roOutDir = path.join(dir, 'ro-out');
       const roOutFile = path.join(roOutDir, 'gen.txt');
-      expect((await fs.stat(roOutDir)).mode & 0o777).toBe(0o555);
+      const readOnlyFolder = process.platform === 'win32' ? 0o444 : 0o555;
+      expect((await fs.stat(roOutDir)).mode & 0o777).toBe(readOnlyFolder);
       expect((await fs.stat(roOutFile)).mode & 0o777).toBe(0o444);
 
       await restartFlujo();
@@ -452,7 +453,7 @@ const ROWS: readonly Row[] = [
         expect(Buffer.compare(await fs.readFile(pngFile), pngBytes)).toBe(0);
         expect(Buffer.compare(await fs.readFile(pdfFile), pdfBytes)).toBe(0);
         expect(Buffer.compare(await fs.readFile(progFile), progBytes)).toBe(0);
-        expect((await fs.stat(progFile)).mode & 0o111).not.toBe(0);
+        if (process.platform !== 'win32') expect((await fs.stat(progFile)).mode & 0o111).not.toBe(0);
         expect(Buffer.compare(await fs.readFile(roFile), roBytes)).toBe(0);
         expect((await fs.stat(roFile)).mode & 0o777).toBe(0o444);
         expect(Buffer.compare(await fs.readFile(heldFile), heldBytes)).toBe(0);
@@ -471,7 +472,7 @@ const ROWS: readonly Row[] = [
         expect(redo.files.every(r => r.outcome === 'back')).toBe(true);
         expect(await fs.readFile(roOutFile, 'utf8')).toBe('generated\n');
         expect((await fs.stat(roOutFile)).mode & 0o777).toBe(0o444);
-        expect((await fs.stat(roOutDir)).mode & 0o777).toBe(0o555);
+        expect((await fs.stat(roOutDir)).mode & 0o777).toBe(readOnlyFolder);
 
         const undoAgain = await chatService.bringFilesBack(
           chatId,
@@ -1078,17 +1079,11 @@ const ROWS: readonly Row[] = [
 
       const manyRoot = path.join(dir, 'fifty-thousand');
       await fs.mkdir(manyRoot, { recursive: true });
-      await Promise.all(
-        Array.from({ length: 50 }, async (_unused, bucket) => {
-          const sub = path.join(manyRoot, `b-${bucket}`);
-          await fs.mkdir(sub, { recursive: true });
-          const writes: Promise<void>[] = [];
-          for (let i = 0; i < 1_000; i += 1) {
-            writes.push(fs.writeFile(path.join(sub, `f-${i}.txt`), 'x'));
-          }
-          await Promise.all(writes);
-        }),
-      );
+      for (let bucket = 0; bucket < 50; bucket += 1) {
+        const sub = path.join(manyRoot, `b-${bucket}`);
+        await fs.mkdir(sub, { recursive: true });
+        await Promise.all(Array.from({ length: 1_000 }, (_unused, i) => fs.writeFile(path.join(sub, `f-${i}.txt`), 'x')));
+      }
 
       const lifeChat = nextId('life-chat');
       flujo.ai.thinks = true;

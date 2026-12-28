@@ -380,20 +380,11 @@ beforeAll(async () => {
   await registerFormApp();
 });
 
-async function closeSearchWorkers(): Promise<void> {
-  const searches = (globalThis as { __flujoConversationSearches?: Map<string, { close(): Promise<void> }> })
-    .__flujoConversationSearches;
-  if (!searches) return;
-  await Promise.all([...searches.values()].map(s => s.close().catch(() => undefined)));
-  searches.clear();
-}
-
 afterEach(async () => {
   jest.restoreAllMocks();
   flujo.ai.finishAll();
   await flujo.rest();
   await settlePersonas();
-  await closeSearchWorkers();
 });
 
 afterAll(async () => {
@@ -406,7 +397,6 @@ afterAll(async () => {
     await realFetch(`/api/workspaces/deleted/${encodeURIComponent(ws)}`, { method: 'DELETE' }).catch(() => undefined);
   }
   await settlePersonas().catch(() => undefined);
-  await closeSearchWorkers();
   (globalThis as { __flujo_app_installation_cron?: { stop(): void } }).__flujo_app_installation_cron?.stop();
   for (const fn of process.listeners('SIGTERM')) {
     if (String(fn).includes('stopFlujo')) process.off('SIGTERM', fn);
