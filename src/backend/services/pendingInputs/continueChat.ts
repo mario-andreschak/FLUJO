@@ -122,7 +122,9 @@ async function runWithAnswers(conversationId: string, onStart: () => void): Prom
   if (meetingId) {
     executionEventBus.emit(conversationId, { type: 'run:begins', id: waiting.pendingInputAnswers?.at(-1)?.inputId ?? conversationId });
     const { meetingEngine } = await import('@/backend/execution/meeting');
-    if (!meetingEngine.isRunning(meetingId)) void meetingEngine.reconcileInterrupted(meetingId);
+    if (!meetingEngine.isRunning(meetingId)) {
+      void meetingEngine.reconcileInterrupted(meetingId).catch(error => log.warn(`Meeting ${meetingId} does not go on yet; it is looked at again later`, error));
+    }
     return;
   }
   await withWorkspaceRunAdmission({ conversationId, ...aloneRunOf(waiting) }, () => runWhenPlaceIsFree(conversationId, onStart));

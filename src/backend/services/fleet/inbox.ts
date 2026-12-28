@@ -596,17 +596,9 @@ export function answeringThrough(machineId: string): number {
 async function nameCalls(calls: AnsweredCall[], fetcher: FleetFetch): Promise<void> {
   const target = calls[calls.length - 1].target;
   const response = await postToHolder(target, { chunks: [], working: calls.map(call => call.id) }, fetcher, AbortSignal.timeout(KEEPALIVE_MS));
-  if (response.status === 404 || response.status === 410) {
-    for (const call of calls) call.abort.abort();
-    return;
-  }
   if (!response.ok) {
-    if (response.status < 500) {
-      const error = await problemOf(response);
-      if (error.problem.code === 'LINK_REVOKED' || error.problem.code === 'NOT_LINKED') {
-        for (const call of calls) call.abort.abort();
-      }
-    }
+    const { problem } = await problemOf(response);
+    if (problem.code === 'LINK_REVOKED' || problem.code === 'NOT_LINKED') for (const call of calls) call.abort.abort();
     return;
   }
   const { unknown = [] } = await response.json() as { unknown?: string[] };

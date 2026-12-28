@@ -12,7 +12,6 @@ import {
   fileSharedWithRuns,
 } from '@/backend/services/runResources';
 import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
-import { chatAboveOf, isRunOfAutomation } from '../summarizeConversation';
 import { ToolDefinition, ResourceNodeReference, MCPNodeReference, type SharedState } from '../types';
 import { getConversationStates } from '../conversationStateRegistry';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
@@ -439,17 +438,15 @@ async function startedFrom(runId: string, chatId: string): Promise<boolean> {
     if (id === chatId) return true;
     if (visited.has(id)) continue;
     visited.add(id);
-    const state: Pick<
-      SharedState,
-      'parentConversationId' | 'parentRunId' | 'meetingParticipant' | 'meetingRoom' | 'source' | 'plannedExecutionId'
-    > | undefined = getConversationStates().get(id) ?? await loadConversationStateReadOnly(id).catch(() => undefined);
-    if (state && isRunOfAutomation(state)) continue;
+    const state: Pick<SharedState, 'parentConversationId' | 'parentRunId' | 'meetingParticipant' | 'meetingRoom' | 'source'> | undefined
+      = getConversationStates().get(id) ?? await loadConversationStateReadOnly(id).catch(() => undefined);
     const meeting = !state || state.source === 'meeting' || state.meetingRoom !== undefined
       ? await getMeeting(id).catch(() => null)
       : null;
     for (const next of [
-      state && chatAboveOf(state),
+      state?.parentConversationId,
       state?.parentRunId,
+      state?.meetingParticipant?.belongsTo,
       state?.meetingParticipant?.meetingId,
       state?.meetingRoom?.from && 'chat' in state.meetingRoom.from ? state.meetingRoom.from.chat : undefined,
       meeting?.origin?.conversationId,

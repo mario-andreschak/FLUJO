@@ -145,7 +145,7 @@ function bindIncomingBody(response: Response, peerStop: AbortController | undefi
       finish();
       return reader.cancel(reason);
     },
-  });
+  }, { highWaterMark: 2 });
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
