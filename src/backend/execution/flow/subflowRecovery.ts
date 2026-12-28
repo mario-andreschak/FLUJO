@@ -151,14 +151,21 @@ export function acknowledgeSubflowContinuation(state: SharedState, nodeId: strin
 /** Derive the same callable output shape runFlow returns from a persisted child.
  *  Used to heal the small crash window where the child reached completed but the
  *  parent lane record was not updated yet. */
+function latestTurnReachedOutputLimit(state: SharedState): boolean {
+  const start = state.messages.findLastIndex(message => message.role === 'user' && !message.depth);
+  return state.messages.slice(start + 1).some(message => message.role === 'assistant' && message.cutOff === 'length');
+}
+
 export function completedOutputFromState(state: SharedState): {
   outputText: string;
   outputMedia?: ModelMediaPart[];
+  outputLimitReached?: boolean;
 } {
   const outputMedia = latestAssistantMedia(state.messages);
   const answer = typeof state.lastResponse === 'string' ? state.lastResponse : '';
   const outputText = answer.trim() || outputMedia ? answer : latestAssistantText(state.messages);
-  return { outputText: withoutHelperNotes(outputText), ...(outputMedia ? { outputMedia } : {}) };
+  const outputLimitReached = latestTurnReachedOutputLimit(state);
+  return { outputText: withoutHelperNotes(outputText), ...(outputMedia ? { outputMedia } : {}), ...(outputLimitReached ? { outputLimitReached } : {}) };
 }
 
 export async function syncLaneFromPersistedChild(lane: SubflowInvocationLane): Promise<boolean> {
@@ -168,6 +175,7 @@ export async function syncLaneFromPersistedChild(lane: SubflowInvocationLane): P
   lane.status = 'completed';
   lane.outputText = output.outputText;
   lane.outputMedia = output.outputMedia;
+  lane.outputLimitReached = output.outputLimitReached;
   lane.error = undefined;
   lane.updatedAt = Date.now();
   return true;
@@ -191,10 +199,12 @@ function applyOutcome(lane: SubflowInvocationLane, result: SubflowRunOutcome): v
   if (status === 'completed') {
     lane.outputText = result.outputText;
     lane.outputMedia = result.outputMedia;
+    lane.outputLimitReached = completedOutputFromState(result.sharedState).outputLimitReached;
     lane.error = undefined;
   } else {
     lane.outputText = undefined;
     lane.outputMedia = undefined;
+    lane.outputLimitReached = undefined;
     lane.error = result.error?.message || 'Subflow execution failed';
   }
 }
@@ -261,6 +271,7 @@ async function resumeReadyParent(parent: SharedState, invocation: SubflowInvocat
         depth: parent.runDepth,
         chainDepth: parent.chainDepth,
         onApprovalRequired: parent.onApprovalRequired,
+        ...(parent.requestModelOverrides ? { requestModelOverrides: parent.requestModelOverrides } : {}),
       });
       // Awaiting this propagation makes nested recovery deterministic. runFlow's
       // background notification is intentionally redundant and idempotent.
@@ -560,6 +571,7 @@ async function runRecoveryConversation(state: RecoveryConversation, runFlow: Sub
       depth: current.runDepth,
       chainDepth: current.chainDepth,
       onApprovalRequired: current.onApprovalRequired,
+      ...(current.requestModelOverrides ? { requestModelOverrides: current.requestModelOverrides } : {}),
     });
   } finally {
     leases.delete(leaseKey);

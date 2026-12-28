@@ -55,14 +55,19 @@ export function resolveEffectiveMaxTokens(
 export function resolveOutputCap(input: {
   nodeOverride?: number;
   modelSetting?: number;
+  requestCeiling?: number;
   contextWindow?: number;
   adapter?: ModelAdapter;
   reasoningEffort?: Model['reasoningEffort'];
   modelName?: string;
 }): { maxTokens: number | undefined; isDefault: boolean } {
   const providerDefault = input.adapter === 'anthropic' ? anthropicDefaultMaxTokens(input.reasoningEffort, input.modelName) : undefined;
-  const maxTokens = resolveEffectiveMaxTokens(input.nodeOverride, input.modelSetting, input.contextWindow, providerDefault);
-  const configured = normalizeMaxTokens(input.nodeOverride) !== undefined || normalizeMaxTokens(input.modelSetting) !== undefined;
+  const resolved = resolveEffectiveMaxTokens(input.nodeOverride, input.modelSetting, input.contextWindow, providerDefault);
+  const requestCeiling = normalizeMaxTokens(input.requestCeiling);
+  const maxTokens = requestCeiling === undefined ? resolved : resolved === undefined ? requestCeiling : Math.min(resolved, requestCeiling);
+  const configured = normalizeMaxTokens(input.nodeOverride) !== undefined
+    || normalizeMaxTokens(input.modelSetting) !== undefined
+    || requestCeiling !== undefined;
   return { maxTokens, isDefault: maxTokens !== undefined && !configured };
 }
 

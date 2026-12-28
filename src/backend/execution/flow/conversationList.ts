@@ -112,7 +112,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
     ...(live?.personaArchived ? { personaArchived: true as const } : {}),
     ...(!stopped && !beginsAgain && lastError ? { lastError } : {}),
     ...(!stopped && finishedAt && (status === 'completed' || status === 'error' || status === 'capped') ? { finishedAt } : {}),
-    ...(status === 'awaiting_tool_approval' || waits.resumesAt !== undefined || (status === 'error' && !stopped && waits.waitingFor === 'decision') ? waits : {}),
+    ...(status === 'awaiting_tool_approval' || waits.resumesAt !== undefined || waits.waitingFor === 'program' || (status === 'error' && !stopped && waits.waitingFor === 'decision') ? waits : {}),
   };
 }
 

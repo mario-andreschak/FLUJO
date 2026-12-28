@@ -24,4 +24,14 @@ describe('a run\'s own model settings (#1889)', () => {
     await install(state, { modelOverrides: null });
     expect(state.modelOverrides).toBeUndefined();
   });
+
+  it('keeps outside-request settings through internal resumes and clears them for the next request', async () => {
+    const state = { conversationId: 'child-1', messages: [], flowId: 'flow-1' } as unknown as SharedState;
+    await install(state, { requestModelOverrides: { temperature: 0.2, maxTokens: 50 } });
+    expect(state.requestModelOverrides).toEqual({ temperature: 0.2, maxTokens: 50 });
+    await install(state, {});
+    expect(state.requestModelOverrides).toEqual({ temperature: 0.2, maxTokens: 50 });
+    await install(state, { requestModelOverrides: null });
+    expect(state.requestModelOverrides).toBeUndefined();
+  });
 });

@@ -313,7 +313,7 @@ describe('backup route', () => {
     const zip = await JSZip.loadAsync(await response.arrayBuffer());
     const text = (await Promise.all(Object.values(zip.files).filter(file => !file.dir).map(file => file.async('string')))).join('');
     expect(text).not.toContain('canary');
-    expect(JSON.parse(await zip.file('storage/models.json')!.async('string'))).toEqual([{ id: 'model-1', nested: {} }]);
+    expect(JSON.parse(await zip.file('storage/models.json')!.async('string'))).toEqual([{ id: 'model-1', nested: {}, keyWasSet: true }]);
     expect(source[0].ApiKey).toBe('plaintext-canary');
     expect(saveItemMock).not.toHaveBeenCalled();
   });

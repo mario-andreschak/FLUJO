@@ -89,6 +89,25 @@ it('keeps a message that is to wait until the held work is done', async () => {
   await flujo.ai.goOn('later of patient');
 });
 
+it('stays held until its turn has come, so no waiting message begins before its steps', async () => {
+  await holdBeforeItsSteps('in-turn');
+  await send('in-turn', 'later', 'after');
+  const { withConversationExecutionLock } = flujo.part<typeof import('@/backend/execution/flow/conversationExecutionLock')>('backend/execution/flow/conversationExecutionLock');
+  const { getFlowRunAdmissionDiagnostics } = flujo.part<typeof import('@/backend/execution/flow/runAdmission')>('backend/execution/flow/runAdmission');
+  let goesOn!: Promise<Response>;
+  await withConversationExecutionLock('in-turn', async () => {
+    goesOn = fetch('/v1/chat/conversations/in-turn/debug/continue', { method: 'POST' });
+    await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 1, { waitingFor: 'the held work to wait for its turn' });
+    expect((await open('in-turn')).row.status).toBe('paused_debug');
+  });
+  await flujo.ai.goOn('first of in-turn', 'Both are done.');
+  expect((await goesOn).status).toBe(200);
+  await flujo.ai.goOn('later of in-turn');
+  await flujo.rest();
+  expect(await results('in-turn')).toEqual([expect.stringContaining('One'), expect.stringContaining('Two')]);
+  expect((await open('in-turn')).messages.filter(({ role, flujoNotice }) => role === 'user' && !flujoNotice).map(({ id }) => id)).toEqual(['first', 'later']);
+});
+
 it('ends held work after a restart when the person stops it', async () => {
   await holdBeforeItsSteps('stopped');
   await flujo.restart();

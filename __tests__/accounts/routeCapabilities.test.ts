@@ -37,7 +37,9 @@ const routes = routeFiles.map(file => ({
 }));
 const mapped = Object.keys(ROUTE_CAPABILITIES) as RoutePattern[];
 const kindOf = (pattern: string) => ROUTE_CAPABILITIES[pattern as RoutePattern];
-const sample = (pattern: string) => pattern.replace(/\[[^\]]+\]/g, 'sample-value');
+const sample = (pattern: string) => pattern
+  .replace(/\[\[\.\.\.[^\]]+\]\]/g, 'sample-value')
+  .replace(/\[[^\]]+\]/g, 'sample-value');
 
 describe('route capability map', () => {
   it('gives every route exactly one kind', () => {
@@ -58,11 +60,12 @@ describe('route capability map', () => {
     expect(mapped).toHaveLength(routes.length);
   });
 
-  it('uses only plain [param] segments, which routePatternFor understands', () => {
+  it('uses only route segments that routePatternFor understands', () => {
+    const supported = /^\[[A-Za-z][A-Za-z0-9]*\]$|^\[\[\.\.\.[A-Za-z][A-Za-z0-9]*\]\]$/;
     const unsupported = mapped.filter(pattern => pattern.split('/').slice(1)
-      .some(segment => /^[([@]/.test(segment) && !/^\[[A-Za-z][A-Za-z0-9]*\]$/.test(segment)));
+      .some(segment => /^[([@]/.test(segment) && !supported.test(segment)));
     if (unsupported.length > 0) {
-      throw new Error('Catch-all, optional, group or parallel route folders need support in routePatternFor '
+      throw new Error('Required catch-all, group or parallel route folders need support in routePatternFor '
         + `(src/backend/services/accounts/routeCapabilities.ts) before they can be listed:\n${unsupported.join('\n')}`);
     }
   });
@@ -78,6 +81,10 @@ describe('route capability map', () => {
     expect(routePatternFor('/v1/personas/p-1')).toBe('/v1/personas/[personaId]');
     expect(routePatternFor('/api/mcp/servers/x/tools/y/stream')).toBe('/api/mcp/servers/[name]/tools/[toolName]/stream');
     expect(routePatternFor('/api/webhooks/mcp')).toBe('/api/webhooks/[id]');
+    expect(routePatternFor('/v1')).toBe('/v1/[[...path]]');
+    expect(routePatternFor('/v1/no/such/route')).toBe('/v1/[[...path]]');
+    expect(routePatternFor('/v1/models')).toBe('/v1/models');
+    expect(routePatternFor('/v1/models/flow-one')).toBe('/v1/models/[modelId]');
     expect(routePatternFor('/api/flow/')).toBe('/api/flow');
     expect(routePatternFor('/api//flow')).toBeUndefined();
     expect(routePatternFor('/api/no-such-route')).toBeUndefined();

@@ -219,7 +219,7 @@ export class ModelHandler {
   }
 
   private static async callModelCore(input: ModelCallInput): Promise<Result<ModelCallResult>> {
-    const { modelId, prompt, messages, wireMessages, ephemeralWireMessages, tools, nodeName, nodeId, toolNameMap, maxTurns, maxTokens, compactionMode, compactionKeepTokens, onFinalWire, conversationId, runId, codexSession, onCodexSessionChange, approvalLevel = 'never', mcpNodes } = input; // Added nodeId
+    const { modelId, prompt, messages, wireMessages, ephemeralWireMessages, tools, nodeName, nodeId, toolNameMap, maxTurns, maxTokens, maxTokensCeiling, compactionMode, compactionKeepTokens, onFinalWire, conversationId, runId, codexSession, onCodexSessionChange, approvalLevel = 'never', mcpNodes } = input; // Added nodeId
     const durableContext: FlowDurableMutationContext = {
       executionAuthority: input.executionAuthority,
       executionExtensionContext: input.executionExtensionContext,
@@ -274,7 +274,7 @@ export class ModelHandler {
     // per-node override → bound-model maxTokens → adapter default. `undefined`
     // here means "let the adapter decide" (there is no numeric system default).
     const { maxTokens: effectiveMaxTokens, isDefault: outputCapIsDefault } = resolveOutputCap(
-      { nodeOverride: maxTokens, modelSetting: modelMaxTokens, contextWindow: modelContextWindow, adapter: modelAdapter, reasoningEffort: modelReasoningEffort, modelName: modelTechnicalName });
+      { nodeOverride: maxTokens, modelSetting: modelMaxTokens, requestCeiling: maxTokensCeiling, contextWindow: modelContextWindow, adapter: modelAdapter, reasoningEffort: modelReasoningEffort, modelName: modelTechnicalName });
 
     log.info(`callModel - Single execution`, {
       modelId,

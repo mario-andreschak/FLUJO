@@ -68,6 +68,18 @@ describe('owner credentials at real proxy and handler admission', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.json()).toEqual({ error: 'Unauthorized' });
   });
+  it('uses each public AI protocol for an invalid credential', async () => {
+    const messages = await proxy(request('/v1/messages', 'not-a-token', {}, 'POST'));
+    expect(messages.status).toBe(401);
+    expect(await messages.json()).toEqual({
+      type: 'error', error: { type: 'authentication_error', message: 'Unauthorized' },
+    });
+    const responses = await proxy(request('/v1/responses', 'not-a-token', {}, 'POST'));
+    expect(responses.status).toBe(401);
+    expect(await responses.json()).toEqual({
+      error: { type: 'invalid_request_error', code: 'invalid_api_key', param: null, message: 'Unauthorized' },
+    });
+  });
   it('denies expiration at the exact boundary and not-yet-valid grants', async () => {
     const record = policy.credentials[0];
     expect(authenticateOwnerBearer(request(), policy, record.expiresAt - 1)).not.toBeNull();
