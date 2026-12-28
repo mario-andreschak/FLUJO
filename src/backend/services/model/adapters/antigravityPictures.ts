@@ -19,7 +19,8 @@ export function picturesForAntigravity(images: readonly ImagePart[], isTaken: bo
   let room = ROOM;
   let tooMuch = 0;
   for (const { base64, mimeType, url } of [...images].reverse()) {
-    const kind = mimeType === 'image/jpg' ? 'image/jpeg' : mimeType ?? '';
+    const lower = (mimeType ?? '').toLowerCase();
+    const kind = lower === 'image/jpg' ? 'image/jpeg' : lower;
     if (!base64) notes.push(`[Picture at ${url}]`);
     else if (!READABLE.has(kind)) notes.push(`[Picture not sent: this AI cannot read ${kind}. Ask for a PNG or JPEG copy if you need it.]`);
     else if (base64.length > room) { room = 0; tooMuch += 1; }

@@ -1,6 +1,7 @@
 import type OpenAI from 'openai';
 import type { ChatAttachmentLimits } from '@/shared/chatAttachments/limits';
 import type { Model } from '@/shared/types/model';
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
 import { parseDataUrl } from '@/backend/services/model/adapters/messageUtils';
 import {
@@ -32,7 +33,6 @@ export function modelReadsPdf(model: ModelIdentity): boolean {
     case 'gemini':
     case 'claude-cli':
     case 'openai-responses':
-    case 'antigravity-cli':
       return true;
     case 'openai':
     case 'azure':
@@ -57,6 +57,8 @@ export function modelSeesImages(model: ModelIdentity): boolean {
     case 'claude-cli':
     case 'codex-cli':
       return true;
+    case 'antigravity-cli':
+      return antigravityInputs(model.name).visionInputCapability === 'supported';
     default:
       return false;
   }
@@ -172,8 +174,12 @@ export async function adaptMediaInputsForModel(
   loadLimits: () => Promise<ChatAttachmentLimits> = currentChatAttachmentLimits,
   transcriber: Transcriber = transcribeChatAudio,
 ): Promise<Message[]> {
+  const route = resolveModelAdapter(model.provider, model.adapter);
+  const modalities = model.inputModalities?.length
+    ? model.inputModalities
+    : route === 'antigravity-cli' ? antigravityInputs(model.name).inputModalities : model.inputModalities;
   const readsPdf = modelReadsPdf(model);
-  const readsHeic = resolveModelAdapter(model.provider, model.adapter) === 'gemini';
+  const readsHeic = route === 'gemini' || route === 'antigravity-cli';
   const hears: AudioAbility = modelHearsAudio(model);
   let limits: ChatAttachmentLimits | undefined;
   const adapted: Message[] = [];
@@ -211,5 +217,5 @@ export async function adaptMediaInputsForModel(
     adapted.push(changed ? { ...message, content } as Message : message);
   }
   const unchanged = adapted.every((message, index) => message === messages[index]);
-  return filterUnsupportedMediaInputs(unchanged ? messages : adapted, model.inputModalities);
+  return filterUnsupportedMediaInputs(unchanged ? messages : adapted, modalities);
 }

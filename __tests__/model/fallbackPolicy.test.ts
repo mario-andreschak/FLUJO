@@ -233,6 +233,26 @@ it('skips a text-only member without dropping image input', async () => {
   expect(call.mock.calls[0][0].messages).toEqual(messages);
 });
 
+it('adapts PDF attachments into page pictures when falling back to an Antigravity member', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const path = await import('node:path');
+  const pdf = await readFile(path.join(process.cwd(), '__tests__', 'fixtures', 'chat-attachments', 'sample.pdf'));
+  const agy: Model = { id: 'agy', name: 'gemini-4-carbon', ApiKey: 'key-agy', provider: 'antigravity-cli', adapter: 'antigravity-cli', inputModalities: ['text', 'image'], visionInputCapability: 'supported' };
+  const pdfPolicy: Model = { id: 'pp', name: 'policy/pdf', ApiKey: '', fallbackPolicy: { modelIds: ['b', 'agy'], cooldownSeconds: 0 } };
+  (loadItem as jest.Mock).mockImplementation(async key => key === 'models' ? [b, agy, pdfPolicy] : undefined);
+  const call = jest.fn().mockRejectedValueOnce(limited()).mockResolvedValueOnce(result);
+  const messages: CompletionInput['messages'] = [{
+    role: 'user',
+    content: [{ type: 'file', file: { file_data: `data:application/pdf;base64,${pdf.toString('base64')}`, filename: 'report.pdf' } }] as unknown as CompletionInput['messages'][number]['content'],
+  }];
+  const receipt = await new FallbackAdapter(() => ({ createCompletion: call })).createCompletion(input({ model: pdfPolicy, messages }));
+  expect(receipt.routing?.selectedModelId).toBe('agy');
+  expect(call.mock.calls[0][0].messages).toBe(messages);
+  const agyContent = call.mock.calls[1][0].messages[0].content as Array<{ type: string }>;
+  expect(agyContent.some(part => part.type === 'file')).toBe(false);
+  expect(agyContent.filter(part => part.type === 'image_url')).toHaveLength(2);
+});
+
 it('skips a member on the computer\'s Antigravity sign-in for an outside app and while Google suspends it (#1478)', async () => {
   const agy: Model = { id: 'agy', name: 'default', ApiKey: '', provider: 'antigravity-cli', adapter: 'antigravity-cli' };
   const agyPolicy: Model = { id: 'pa', name: 'policy/agy', ApiKey: '', fallbackPolicy: { modelIds: ['agy', 'b'], cooldownSeconds: 0 } };
