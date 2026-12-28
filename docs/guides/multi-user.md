@@ -57,9 +57,9 @@ A secret shared value (**Settings → Values apps share**) goes only to places t
 - Somebody who typed a value knows it, so it goes where they save it. When another person types a new one, those places wait for a yes.
 - An app that is signed in stays signed in only at its address. At another one it asks for the sign-in again.
 
-## What needs host access
+## Who may use the computer FLUJO runs on
 
-Some things run programs on the computer FLUJO runs on, or read its files. Whoever can do that can read every person's files. So only administrators, and people an administrator gave **host access** under **Settings → People and signing in**, may:
+Some things run programs on the computer FLUJO runs on, or read its files. Whoever can do that can read every person's files. So only administrators, and people for whom an administrator chose **Let them use the computer FLUJO runs on** under **Settings → People and signing in**, may:
 
 - add an app that is a program on this computer, or change what it starts: its command, arguments, folder, or environment. Copying one from another workspace, bringing back an earlier version, and restoring a backup count as well.
 - use a sign-in to Claude Code, Codex, or Antigravity that belongs to the computer
@@ -70,18 +70,18 @@ Everybody else uses remote apps and apps in an isolated container, and chooses a
 
 An app that already runs is asked about too, at every use and for the person the work is for:
 
-| App | Without host access |
+| App | For somebody who may not use the computer |
 | --- | --- |
 | Commands and Browser, also those of a linked machine | They stay visible but do nothing. A chat says so in one sentence, and the agent goes on without them. |
 | Files | Works in the files of this workspace and in the project of the chat, nowhere else. What Git keeps for itself there (`.git`) it reads and does not change. |
 | FLUJO itself | Works, with what the person may do in FLUJO. |
-| Programs that an administrator or somebody with host access added | The whole team can use them. Their page says so. |
+| Programs that somebody added who may use the computer | The whole team can use them. Their page says so. |
 
-The files a chat changed follow the same rule: without host access their differences, **Undo**, and **Go back to here** are there for files in the project of the chat and in the workspace. A file elsewhere is only named.
+The files a chat changed follow the same rule. For somebody who may not use the computer, their differences, **Undo**, and **Go back to here** are there for files in the project of the chat and in the workspace. A file elsewhere is only named.
 
 An administrator can open Commands, Browser, or Files for everybody in one workspace: open the app and switch on **Let everybody here use it**. Everybody there can then read all files of that computer. Switching it off counts from the next use. Nothing is open until an administrator did that, also after an update. When somebody without the right wanted to use such an app, the administrators see it once on **Apps**.
 
-Everybody who may edit the workspace can still rename a program app, turn it off, move it to a folder, or delete it. A backup restored by somebody without host access leaves program apps and their files as they are and brings back the rest. Passwords and keys brought in from another FLUJO leave them out as well, and the page names them.
+Everybody who may edit the workspace can still rename a program app, turn it off, move it to a folder, or delete it. A backup restored by somebody who may not use the computer leaves program apps and their files as they are and brings back the rest. Passwords and keys brought in from another FLUJO leave them out as well, and the page names them.
 
 ## When two people edit
 
@@ -119,7 +119,7 @@ An automation acts with the rights of the person who last created or changed it.
 
 A program signs in with an API token from **Settings → People and signing in → Your API tokens**. It names a workspace with `?workspace=NAME` or the `x-flujo-workspace` header. When a person has several workspaces and the program names none, FLUJO returns `WORKSPACE_NOT_NAMED` and lists the choices.
 
-An automation starts programs on the computer, or uses an app that reaches the whole computer, only when that person has [host access](#what-needs-host-access), whoever owns the workspace. **When files change** can watch the folders of the workspace; any other folder needs host access, when it is saved and each time it looks. Without it the automation pauses and says why.
+An automation starts programs on the computer, or uses an app that reaches the whole computer, only when that person [may use the computer](#who-may-use-the-computer-flujo-runs-on), whoever owns the workspace. **When files change** can watch the folders of the workspace; any other folder needs the same right, when it is saved and each time it looks. Without it the automation pauses and says why.
 
 ## Turn sign-in off
 
@@ -161,8 +161,8 @@ The first line says where the list belongs. The page offers the same choices whe
 
 ## Boundary
 
-Sign-in keeps people apart inside FLUJO. It does not protect them from an administrator, a person with host access, or somebody who can sign in to the server computer. Use it for people you know on one computer or a private network, not as a public service for strangers.
+Sign-in keeps people apart inside FLUJO. It does not protect them from an administrator, a person who may use the computer FLUJO runs on, or somebody who can sign in to that computer. Use it for people you know on one computer or a private network, not as a public service for strangers.
 
 - A program app gets the rights of FLUJO on the computer. FLUJO decides who may use it, not what it does then. Add only programs the whole team may use.
-- Everybody who may edit a workspace can change its agents, and an agent works with the rights of whoever starts it. Look at an agent somebody else changed before you start it with host access.
+- Everybody who may edit a workspace can change its agents, and an agent works with the rights of whoever starts it. If you may use the computer, look at an agent somebody else changed before you start it.
 - Agents and AI models of a linked machine work there with the rights of that machine, not with those of the person who asks. An administrator links machines.
