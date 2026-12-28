@@ -278,7 +278,9 @@ export async function startBackup(selections: string[], source?: BackupSource, {
 export async function retryBackup(id: string, confirmed = false): Promise<BackupJob | undefined> {
   const job = await jobs.load(id);
   if (!job) return undefined;
-  const mayStart = job.selections.length > 0 && (job.state === 'review' ? confirmed : job.state === 'failed' || job.kind === 'restore');
+  const mayStart = job.selections.length > 0 && (job.state === 'review'
+    ? confirmed
+    : job.state === 'failed' ? job.error !== 'invalid' : job.state === 'finished' && Boolean(job.restore?.retryHelps));
   if (isAtWork(job) || !mayStart || job.undone) return shown(job);
   await jobs.ended(id);
   if (!jobs.working(id)) {
