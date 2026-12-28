@@ -12,11 +12,16 @@ import path from 'node:path';
 import { createSetupServices } from '@/frontend/chat/setup/services';
 import { folderAt, folderOf, folderTrouble, projectOf, type Folder } from '@/frontend/chat/setup/folders';
 import { switchableBranches } from '@/frontend/chat/setup/projects';
+import { newAgent } from '@/frontend/components/Agents/create/newAgent';
+import { addStep, changeStep, makeStep, withValues } from '@/frontend/components/Agents/steps/stepEdits';
+import { draftOf, inputOf } from '@/frontend/components/automations/form/automationDraft';
 import { chatService } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
+import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { canonicalRealpath } from '@/utils/realpath';
 import { RealChatServer } from '../helpers/realChatServer';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
 
@@ -53,10 +58,17 @@ function installStandInDom(origin: string): void {
   });
 }
 
+function bootToolSets(): void {
+  flujo.part<typeof import('@/backend/execution/flow/ultracode/ultracodeTools')>(
+    'backend/execution/flow/ultracode/ultracodeTools',
+  ).registerUltracodeToolSets();
+}
+
 async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
   await flujo.restart(meanwhile);
   process.env.FLUJO_BASE_URL = flujo.address;
   installStandInDom(flujo.address);
+  bootToolSets();
   flowService.forgetFlows();
 }
 
@@ -64,6 +76,20 @@ function encodeTool(server: string, tool: string): string {
   return flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
     'backend/execution/flow/handlers/toolNamespace',
   ).encodeToolName(server, tool);
+}
+
+async function goOn(match: string, said: Parameters<typeof flujo.ai.goOn>[1] = 'Done.'): Promise<void> {
+  try {
+    await waitUntil(() => flujo.ai.isThinkingAbout(match), {
+      timeoutMs: 15_000,
+      waitingFor: `AI turn "${match}"`,
+    });
+  } catch (error) {
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}\nRecent AI prompts: ${flujo.ai.told.slice(-2).map(t => t.slice(-220)).join(' || ')}`,
+    );
+  }
+  await flujo.ai.goOn(match, said);
 }
 
 async function makeDir(name: string): Promise<string> {
@@ -104,6 +130,7 @@ beforeAll(async () => {
   flujo = await RealChatServer.start();
   process.env.FLUJO_BASE_URL = flujo.address;
   installStandInDom(flujo.address);
+  bootToolSets();
   tempRoot = await canonicalRealpath(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-everyday-files-')));
 });
 
@@ -450,6 +477,260 @@ const ROWS: readonly Row[] = [
         await expect(fs.stat(roOutDir)).rejects.toThrow();
       } finally {
         if (process.platform !== 'win32') await fs.chmod(heldDir, 0o755).catch(() => undefined);
+      }
+    },
+  ],
+  [
+    'delegated work: execute_flow helper, ephemeral SubflowNode + multi-step agent, run_workflow script and helper, and automations with workFolder',
+    async () => {
+      const setup = createSetupServices();
+      const otherDefault = await makeDir('other-default');
+      await setup.changeProjects('add', { path: otherDefault });
+      await setup.changeProjects('activate', { path: otherDefault });
+
+      const dir = await makeDir('delegated-work');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+      await setup.changeProjects('activate', { path: otherDefault });
+
+      const PLAYED = { id: 'played', name: 'played' };
+      const FS_APP = { server: 'filesystem', name: 'filesystem' };
+
+      const helperFlow = newAgent('File Helper Flow', {
+        name: 'HelperWriter',
+        model: PLAYED,
+        instructions: 'SPECIAL_EXECUTE_FLOW_HELPER_PROMPT',
+        apps: [FS_APP],
+      });
+      expect((await flowService.addFlow(helperFlow)).success).toBe(true);
+
+      const execChat = nextId('exec-flow-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(execChat, {
+        clientId: 'ef1',
+        text: 'ask saved helper via execute_flow',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: 'flujo' }, { server: 'filesystem' }],
+          level: 'never',
+          folder,
+        },
+      });
+      await goOn('ask saved helper via execute_flow', [
+        {
+          name: encodeTool('flujo', 'execute_flow'),
+          args: { flow: helperFlow.id, input: 'write delegated file now' },
+        },
+      ]);
+      await goOn('SPECIAL_EXECUTE_FLOW_HELPER_PROMPT', [
+        {
+          name: encodeTool('filesystem', 'write_file'),
+          args: { path: 'from-execute-flow.txt', content: 'written by execute_flow\n' },
+        },
+      ]);
+      await goOn('SPECIAL_EXECUTE_FLOW_HELPER_PROMPT', 'Helper wrote file.');
+      await goOn('ask saved helper via execute_flow', 'Delegation finished.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const execFile = path.join(dir, 'from-execute-flow.txt');
+      expect(await fs.readFile(execFile, 'utf8')).toBe('written by execute_flow\n');
+      const execChanges = await chatService.getChangedFiles(execChat);
+      expect(execChanges.files.map(f => f.path)).toContain(execFile);
+      await chatService.bringFilesBack(execChat, [execFile]);
+      await expect(fs.stat(execFile)).rejects.toThrow();
+
+      const subChild = newAgent('Ephemeral Subflow Writer', {
+        name: 'SubWriter',
+        model: PLAYED,
+        instructions: 'SPECIAL_SUBFLOW_CHILD_PROMPT',
+        apps: [FS_APP],
+      });
+      expect((await flowService.addFlow(subChild)).success).toBe(true);
+
+      let pipeline = newAgent('Two Step Pipeline', {
+        name: 'Drafting',
+        model: PLAYED,
+        instructions: 'STEP_ONE_DRAFTING_PROMPT',
+        apps: [FS_APP],
+      });
+      const firstProcId = pipeline.nodes.find(n => n.data.type === 'process')!.id;
+      pipeline = changeStep(pipeline, firstProcId, d => withValues(d, { nameIsCustom: true }));
+      const subStep = makeStep('subflow', {
+        label: 'Substep',
+        properties: {
+          subflowId: subChild.id,
+          inputMode: 'last-output',
+          outputMode: 'final-only',
+          persistConversation: false,
+        },
+      });
+      pipeline = addStep(pipeline, subStep);
+      const secondProc = makeStep('process', {
+        label: 'Polishing',
+        properties: {
+          boundModel: PLAYED.id,
+          modelName: PLAYED.name,
+          nameIsCustom: true,
+          promptTemplate: 'STEP_TWO_POLISHING_PROMPT',
+        },
+      });
+      pipeline = addStep(pipeline, secondProc);
+      pipeline = (await import('@/frontend/components/Agents/steps/stepEdits')).addApp(pipeline, secondProc.id, FS_APP);
+      expect((await flowService.addFlow(pipeline)).success).toBe(true);
+
+      const pipeChat = nextId('pipeline-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(pipeChat, {
+        clientId: 'pp1',
+        text: 'build report across steps',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'agent', id: pipeline.id, name: pipeline.name },
+          apps: [],
+          level: 'never',
+          folder,
+        },
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('STEP_ONE_DRAFTING_PROMPT'), {
+        timeoutMs: 15_000,
+        waitingFor: 'Drafting step prompt',
+      });
+      const draftingHeard = flujo.ai.told.findLast(t => t.includes('STEP_ONE_DRAFTING_PROMPT'))!;
+      const toSubstep = /handoff_to_[a-z0-9_]*substep[a-z0-9_]*/i.exec(draftingHeard)?.[0];
+      expect(toSubstep).toBeTruthy();
+      await goOn('STEP_ONE_DRAFTING_PROMPT', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'report.md', content: '# Draft\n' } },
+      ]);
+      await goOn('STEP_ONE_DRAFTING_PROMPT', [{ name: toSubstep!, args: {} }]);
+      await goOn('SPECIAL_SUBFLOW_CHILD_PROMPT', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'subflow-note.txt', content: 'from ephemeral subflow\n' } },
+      ]);
+      await goOn('SPECIAL_SUBFLOW_CHILD_PROMPT', 'Subflow note written.');
+      await waitUntil(() => flujo.ai.isThinkingAbout('STEP_TWO_POLISHING_PROMPT'), {
+        timeoutMs: 15_000,
+        waitingFor: 'Polishing step prompt',
+      });
+      const polishingHeard = flujo.ai.told.findLast(t => t.includes('STEP_TWO_POLISHING_PROMPT'))!;
+      const toFinish = /handoff_to_[a-z0-9_]*finish[a-z0-9_]*/i.exec(polishingHeard)?.[0];
+      await goOn('STEP_TWO_POLISHING_PROMPT', [
+        { name: encodeTool('filesystem', 'edit_file'), args: { path: 'report.md', edits: [{ oldText: '# Draft', newText: '# Final Report' }] } },
+      ]);
+      await goOn('STEP_TWO_POLISHING_PROMPT', toFinish ? [{ name: toFinish, args: {} }] : 'Polished.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const reportFile = path.join(dir, 'report.md');
+      const subflowFile = path.join(dir, 'subflow-note.txt');
+      expect(await fs.readFile(reportFile, 'utf8')).toBe('# Final Report\n');
+      expect(await fs.readFile(subflowFile, 'utf8')).toBe('from ephemeral subflow\n');
+      const pipeFiles = await chatService.getChangedFiles(pipeChat);
+      expect(pipeFiles.files.map(f => f.path).sort()).toEqual([reportFile, subflowFile].sort());
+      const reportSteps = await chatService.getStepsOfFile(pipeChat, reportFile);
+      expect(reportSteps.map(s => s.node)).toEqual(['Polishing', 'Drafting']);
+      await chatService.bringFilesBack(pipeChat, [reportFile, subflowFile]);
+      await expect(fs.stat(reportFile)).rejects.toThrow();
+      await expect(fs.stat(subflowFile)).rejects.toThrow();
+
+      const wfChat = nextId('workflow-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(wfChat, {
+        clientId: 'wf1',
+        text: 'ultracode parallel files',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      const wfScript = [
+        "export const meta = { name: 'Write two files', description: 'Script + helper', phases: [{ title: 'Write' }] };",
+        "await tools.filesystem.write_file({ path: 'wf-script.txt', content: 'by script\\n' });",
+        "const answer = await agent('SPECIAL_WF_AGENT_PROMPT', { label: 'WfWriter' });",
+        "return 'WF_RESULT_TOKEN:' + answer;",
+      ].join('\n');
+      await goOn('ultracode parallel files', [
+        { name: 'run_workflow', args: { script: wfScript } },
+      ]);
+      await goOn('ultracode parallel files', 'Started workflow.');
+      await goOn('SPECIAL_WF_AGENT_PROMPT', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'wf-agent.txt', content: 'by wf helper\n' } },
+      ]);
+      await goOn('SPECIAL_WF_AGENT_PROMPT', 'helper-ok');
+      await goOn('WF_RESULT_TOKEN:helper-ok', 'Workflow finished.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const wfScriptFile = path.join(dir, 'wf-script.txt');
+      const wfAgentFile = path.join(dir, 'wf-agent.txt');
+      expect(await fs.readFile(wfScriptFile, 'utf8')).toBe('by script\n');
+      expect(await fs.readFile(wfAgentFile, 'utf8')).toBe('by wf helper\n');
+      const wfChanged = await chatService.getChangedFiles(wfChat);
+      expect(wfChanged.files.map(f => f.path)).toEqual(expect.arrayContaining([wfScriptFile, wfAgentFile]));
+      await chatService.bringFilesBack(wfChat, [wfScriptFile, wfAgentFile]);
+      await expect(fs.stat(wfScriptFile)).rejects.toThrow();
+      await expect(fs.stat(wfAgentFile)).rejects.toThrow();
+
+      const autoDir = await makeDir('automation-folder');
+      await setup.changeProjects('add', { path: autoDir });
+      await setup.changeProjects('activate', { path: otherDefault });
+
+      const autoAgent = newAgent('Nightly File Writer', {
+        name: 'AutoWriter',
+        model: PLAYED,
+        instructions: 'SPECIAL_AUTOMATION_WRITER_PROMPT',
+        apps: [FS_APP],
+      });
+      expect((await flowService.addFlow(autoAgent)).success).toBe(true);
+
+      const scheduler = () =>
+        flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService();
+      await scheduler().start();
+      try {
+        const silentAuto = await plannedExecutionsService.create(
+          inputOf(
+            { ...draftOf(), flowId: autoAgent.id, workFolder: autoDir, prompt: 'run silent auto', tell: 'never' },
+            'Silent Folder Auto',
+          ),
+        );
+        expect(silentAuto.success).toBe(true);
+        flujo.ai.thinks = true;
+        expect((await plannedExecutionsService.runNow(silentAuto.execution!.id)).success).toBe(true);
+        await goOn('run silent auto', [
+          { name: encodeTool('filesystem', 'write_file'), args: { path: 'silent-auto.txt', content: 'from ephemeral auto\n' } },
+        ]);
+        await goOn('run silent auto', 'Silent done.');
+
+        const keptAuto = await plannedExecutionsService.create(
+          inputOf(
+            { ...draftOf(), flowId: autoAgent.id, workFolder: autoDir, prompt: 'run kept auto', tell: 'always' },
+            'Kept Folder Auto',
+          ),
+        );
+        expect(keptAuto.success).toBe(true);
+        expect((await plannedExecutionsService.runNow(keptAuto.execution!.id)).success).toBe(true);
+        await goOn('run kept auto', [
+          { name: encodeTool('filesystem', 'write_file'), args: { path: 'kept-auto.txt', content: 'from kept auto\n' } },
+        ]);
+        await goOn('run kept auto', 'Kept done.');
+        flujo.ai.thinks = false;
+
+        await waitUntil(
+          async () => {
+            const runs = await plannedExecutionsService.loadRuns(keptAuto.execution!.id);
+            return Boolean(runs?.runs.some(r => r.status === 'completed' && r.conversationId));
+          },
+          { timeoutMs: 15_000, waitingFor: 'kept automation run to complete' },
+        );
+        await flujo.rest();
+
+        expect(await fs.readFile(path.join(autoDir, 'silent-auto.txt'), 'utf8')).toBe('from ephemeral auto\n');
+        const keptFile = path.join(autoDir, 'kept-auto.txt');
+        expect(await fs.readFile(keptFile, 'utf8')).toBe('from kept auto\n');
+        const autoConvId = (await plannedExecutionsService.loadRuns(keptAuto.execution!.id))!.runs.find(r => r.conversationId)!.conversationId!;
+        expect((await chatService.getChangedFiles(autoConvId)).files.map(f => f.path)).toContain(keptFile);
+        await chatService.bringFilesBack(autoConvId, [keptFile]);
+        await expect(fs.stat(keptFile)).rejects.toThrow();
+      } finally {
+        await scheduler().rest(true);
       }
     },
   ],

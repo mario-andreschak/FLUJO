@@ -35,7 +35,7 @@ import { resolveToolResultBound } from '@/shared/toolResultLimit';
 import { isRunResourceToolName, executeRunResourceTool } from './runResourceTools';
 import { isQuestionToolName, executeQuestionTool } from './runQuestionTool';
 import { isTodoToolName, executeTodoTool } from './todoTool';
-import { executeReportProblemTool, isReportProblemToolName } from './reportProblemTool';
+import { executeReportProblemTool, isReportProblemToolName, liveRunState } from './reportProblemTool';
 import { executeToolSetTool, isToolSetTool } from '../toolSets';
 import { executeToolLoadingTool, isToolLoadingToolName } from '../toolLoading/toolLoadingExecutors';
 import { isMcpSkillToolName, executeMcpSkillTool } from './mcpSkillTools';
@@ -863,10 +863,11 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // inbound signal from the caller; released in the finally below so
         // controllers never leak.
         const cancelScope = conversationId ?? runId;
+        const workConversationId = conversationId ?? liveRunState({ runId })?.conversationId;
         // Issue #413: ONE canonical owner key per run for MCP-side resources
         // (Bash sessions). `run:<runId>` is preferred because the run is the
         // lifetime whose end must release them; a conversation outlives it.
-        const runOwnerScope = ownerScopeForRun({ runId, conversationId });
+        const runOwnerScope = ownerScopeForRun({ runId, conversationId: workConversationId });
         const perCallController = cancelScope ? registerToolCall(cancelScope, id) : undefined;
         const callSignal = combineAbortSignals(signal, perCallController?.signal);
         let result: Awaited<ReturnType<typeof mcpService.callTool>>;
@@ -892,7 +893,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             total: progress.total,
             message: progress.message,
           });
-          result = await withToolCallOfRun({ toolCallId: id, conversationId, runId, node }, () => mcpService.callTool(
+          result = await withToolCallOfRun({ toolCallId: id, conversationId: workConversationId, runId, node }, () => mcpService.callTool(
             serverName,
             toolName,
             args,
@@ -902,8 +903,8 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             callSignal,
             'model',
             runOwnerScope,
-            ...(conversationId || input.executionExtensionContext
-              ? [conversationId ? { conversationId } : undefined] as const
+            ...(workConversationId || input.executionExtensionContext
+              ? [workConversationId ? { conversationId: workConversationId } : undefined] as const
               : [] as const),
             ...(input.executionExtensionContext ? [input.executionExtensionContext] as const : [] as const),
           ));

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import path from 'path';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -84,13 +85,17 @@ export async function withFolderOfChat(conversationId: string, folder: ChatProje
 /** For a run that keeps no chat. */
 export const forgetFolderOfChat = (conversationId: string): Promise<void> => removeChatProjectRecord(conversationId);
 
+const askingChat = new AsyncLocalStorage<string>();
+
+export const askerOfWork = (): string | undefined => askingChat.getStore();
+
 /** Work a chat asks for is done in the folder of that chat. `saved`: the chat of that work, when it keeps one. */
 export async function inFolderOfAsker<T>(asker: string | undefined, saved: string | undefined, run: (conversationId: string | undefined) => Promise<T>): Promise<T> {
   if (!asker) return run(saved);
   const conversationId = saved ?? randomUUID();
   await copyFolderOfChat(asker, conversationId);
   try {
-    return await run(conversationId);
+    return await askingChat.run(askingChat.getStore() ?? asker, () => run(conversationId));
   } finally {
     if (!saved) await forgetFolderOfChat(conversationId);
   }
