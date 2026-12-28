@@ -75,6 +75,9 @@ The first start can take up to a minute longer, once, where agents with memory d
 - Ask another AI for a second opinion without leaving the chat, also one on another of your computers.
 - Everything about a chat is in one panel, "Details": progress, files, apps, every step, cost, and a way back to any earlier point.
 - Files and texts of any size. The AI reads the rest of a long text by itself.
+- Files stay with their chat. They come along when you correct a message, ask again, go back or continue in a new chat, also when you delete the first chat later. A message with a long document can be corrected like any other.
+- Files that a helper, a meeting, a team or an automation changed for a chat stand in that chat, and come back from there. Read-only files come back too.
+- A waiting message keeps the skills you chose for it, and `/goal` takes your files along.
 - Keys people know: Escape stops the answer, the up arrow brings back your last message, Ctrl+K opens the search, "?" shows all keys.
 
 #### Work goes on without you
@@ -82,6 +85,8 @@ The first start can take up to a minute longer, once, where agents with memory d
 - Close FLUJO, update it, lose the internet, let the computer sleep: the chat goes on where it was. FLUJO never repeats something that may have reached somebody outside. In a chat that asks, it asks "Did it happen?" first.
 - An answer that breaks off in the middle is noticed and asked for again. Before, half an answer could look finished.
 - When the plan of an AI is used up, the chat says when it goes on, and does. Or let another AI take over with one click, or choose one that steps in by itself.
+- The goal of a chat stays when you correct a message, ask again or go back. It rests while the chat is deleted and goes on when you bring the chat back.
+- What a helper in the background found out always reaches its chat, also when the chat had already answered or FLUJO started again in between. "Stop" reaches everything that works in the background, and one helper can be stopped by itself.
 - The computer stays awake while agents work and sleeps as usual afterwards. You choose: when plugged in, always or never.
 - No hidden limits end your work any more. A busy AI is asked again until it answers, long jobs may take as long as they take, and the chat says since when it waits and for what.
 - Stop really stops, at once, together with everything that was started.
@@ -93,9 +98,13 @@ The first start can take up to a minute longer, once, where agents with memory d
 - One page for all agents, with and without memory. Say what the agent should do, and an AI builds it. There is no Save button; "Undo" and "Versions" bring back what was there.
 - The steps of an agent read like a recipe. The map is one click away.
 - "Try it" opens a chat right beside the steps.
+- Agents with hundreds of steps run through. What a step saved is still there for the steps after it when you correct a message, answer again or go back.
 - "Improve" takes real questions from your last chats, tests an agent with them and suggests a better version. You decide, and the old one stays.
 - Ask an agent with memory to remember something, and it does at once, with "Undo". What it noted by itself still asks you. Notes nobody confirms fade by themselves, and what was forgotten can be brought back.
 - Agents with memory can be changed while they work, and everything they did stays readable.
+- Rename an agent, and its chats, the list and the search carry the new name at once.
+- An agent with memory that asked you something goes on with your other chats, its tasks and its automations meanwhile. It takes your answer at any time, also while it works on something else or is turned off.
+- What an agent with memory has learned can go into its template: every agent made from it afterwards begins with it.
 - Delete an agent, an app or an AI even while something uses it. Running chats finish or say what is missing, with "Bring it back" and "Choose another".
 
 #### Automations
@@ -103,7 +112,11 @@ The first start can take up to a minute longer, once, where agents with memory d
 - One page with a list, a day and a map. Each row says when it starts next and how it went last time.
 - New automations never lose a start: it waits in line, also while FLUJO is closed. A start that was left out says why, with "Run it now".
 - An automation that asks you something asks once.
+- An automation that starts another one no longer holds up all the others.
 - Changes in folders, websites and apps are all noticed, also when hundreds come at once, and none is thrown away after a failed run.
+- One automation can start another one, also when an agent with memory does the work.
+- When the folder, the app or the agent of an automation is gone, it says so, and is fine again as soon as you bring it back.
+- "Last runs" follows every run while you look at it, from the start to your answer and the result.
 - New times: once on a day, every other week, the last day or for example the second Tuesday of a month, every year.
 - Every run is kept, with its whole answer and what it cost.
 
@@ -111,8 +124,10 @@ The first start can take up to a minute longer, once, where agents with memory d
 
 - Adding an app is one field: say what you need, or paste an address, a GitHub link or a command.
 - Each app says how it is doing: works, starts when used, sign in again, needs a key, or why it does not start.
+- "Check its code first" also works for large projects, takes up to a quarter of an hour, and names what it could not read.
 - An update waits until running calls are done. "Do not wait" goes on without them. If an update fails, the version before is back.
-- What you typed for an app stays until you save it, also when you look at another app meanwhile.
+- What you typed for an app stays until you save it, also when you look at another app meanwhile. The result of "Check its code first" stays too.
+- Rename an app at any time: chats, agents, packages, its sign-in and its updates still find it. A chat that has a whole app also gets what the app learns later.
 - Choose whether agents may use the browser or look at your screen: always, or after asking.
 - Packages ask for missing keys, can be updated, and come back from "Recently deleted" as a whole.
 - Views of apps also work on your phone in the home network.
@@ -123,6 +138,7 @@ The first start can take up to a minute longer, once, where agents with memory d
 - The first chat connects an AI without sending you to a terminal. FLUJO finds sign-ins that are on your computer already, and one click uses them. There is also a way for people who pay for no AI.
 - A large AI on your own computer may keep as much in mind as the memory has room for, and never less than 200,000 tokens.
 - "Test it" always ends with an answer you can use, also when an AI never replies.
+- FLUJO chooses the first AI that can answer in chats by itself, also after you deleted all earlier ones or brought back a backup. When a shared key is gone, the AIs that used it say so.
 - A saved key stays with the service it was entered for. When you change the address of an AI, FLUJO asks for the key again.
 - "Spending per month" tells you after an amount you choose. Nothing stops, unless you want automations to rest then.
 
@@ -143,6 +159,7 @@ The first start can take up to a minute longer, once, where agents with memory d
 - See what another computer changed here, and take back exactly what you saw with one click.
 - At home, the connection between your computers is encrypted, without setting up anything.
 - An AI on another of your computers works in your chat with the tools of both, and each step says where it ran.
+- Disconnect a computer, and work stops on both sides at once. Give it another name, and its AIs and agents carry it everywhere.
 - Every invitation works until it is used or its 15 minutes are over.
 
 #### Teams and meetings
@@ -150,6 +167,9 @@ The first start can take up to a minute longer, once, where agents with memory d
 - Change the task of a team while it works: its text, who has it, or take it back. A team can have as many members as you add.
 - A team really runs the tests of its tasks. If one fails, the work goes back to whoever did it.
 - A meeting is a chat now. One sentence and two members are enough, and as many as you like can take part, also from your other computers.
+- Everyone in a meeting, and an AI you ask for a second opinion, can read the files you sent, also after a restart. Go on with a second opinion as a meeting, and your agent keeps its seat and its working folder.
+- A team you start in a meeting asks for your permission in that meeting, and its files open there.
+- A meeting or a team that waits for you goes on the moment you answer, also when FLUJO was started again in between.
 
 #### On your phone
 
@@ -161,7 +181,7 @@ The first start can take up to a minute longer, once, where agents with memory d
 
 - Settings has six groups and one search, and saves by itself.
 - Help answers questions in a chat. "Report a problem" asks one thing: what went wrong.
-- A ticket that an agent leaves you, or that you write yourself, stands on Start under "Needs you".
+- A ticket that an agent leaves you, or that you write yourself, stands on Start under "Needs you". What you typed for a new one is still there when you open the form again.
 - Light or dark like your computer. Every page has the same frame, names are never cut without a way to read them, and everything works on a small phone.
 - FLUJO speaks your language in many more places, also in its own error reports.
 - Two things may have the same name.
@@ -169,6 +189,7 @@ The first start can take up to a minute longer, once, where agents with memory d
 #### Updates, backups and speed
 
 - Backups of any size, made while you go on working. After an interruption they go on by themselves.
+- After you brought back a backup, its result and "Undo" stay on the page.
 - The Windows uninstaller says "FLUJO has been uninstalled" only once it is true.
 - A new Docker installation starts with a new or empty data folder, and opens again with the same data after every stop.
 - Pages open at once, also with thousands of chats and right after a start.
