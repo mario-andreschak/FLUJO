@@ -10,7 +10,8 @@ import { thisMachineId } from './identity';
 import { acceptReplyChunks, inboxRequestEncrypted, inboxRequestNamesCalls, inboxRequestRun, openInboxStream, wasNeverDelivered } from './inbox';
 import { acceptPairRequest, acceptRelink, acceptUnlinkNotice } from './links';
 import { verifyFleetRequest, type FleetSignatureHeaders } from './signing';
-import { asksToConnectAgain, fleetProblemResponse, isFleetProblem, parseRpcRequest, UNDELIVERED_MARK } from './wire';
+import { installState } from './store';
+import { asksToConnectAgain, fleetProblemResponse, isFleetProblem, parseRpcRequest, UNDELIVERED_MARK, UNLINK_PATH } from './wire';
 
 /**
  * The peer protocol behind `/api/fleet/protocol/*` (docs/features/fleet.md). These routes skip the exposure-mode
@@ -70,14 +71,109 @@ export async function handlePair(request: Request): Promise<Response> {
   }
 }
 
+const incomingRpc = () => installState<Map<string, Set<AbortController>>>('rpc-incoming', () => new Map());
+
+export function endIncomingRpcFrom(machineId: string): void {
+  const active = incomingRpc().get(machineId);
+  if (!active) return;
+  incomingRpc().delete(machineId);
+  for (const controller of [...active]) controller.abort();
+}
+
+function trackIncomingRpc(machineId: string): { controller: AbortController; release: () => void } {
+  const controller = new AbortController();
+  const map = incomingRpc();
+  let set = map.get(machineId);
+  if (!set) {
+    set = new Set();
+    map.set(machineId, set);
+  }
+  set.add(controller);
+  return {
+    controller,
+    release: () => {
+      set.delete(controller);
+      if (set.size === 0 && map.get(machineId) === set) map.delete(machineId);
+    },
+  };
+}
+
+function bindIncomingBody(response: Response, peerStop: AbortController | undefined, release: () => void): Response {
+  if (!peerStop || !response.body) {
+    release();
+    return response;
+  }
+  const reader = response.body.getReader();
+  let ended = false;
+  let onAbort = () => undefined;
+  const finish = () => {
+    if (ended) return;
+    ended = true;
+    peerStop.signal.removeEventListener('abort', onAbort);
+    release();
+  };
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      onAbort = () => {
+        finish();
+        void reader.cancel().catch(() => undefined);
+        try { controller.close(); } catch { /* reader already closed */ }
+      };
+      if (peerStop.signal.aborted) {
+        onAbort();
+        return;
+      }
+      peerStop.signal.addEventListener('abort', onAbort, { once: true });
+    },
+    async pull(controller) {
+      try {
+        const next = await reader.read();
+        if (ended) return;
+        if (next.done) {
+          finish();
+          controller.close();
+        } else {
+          controller.enqueue(next.value);
+        }
+      } catch (error) {
+        if (ended) return;
+        finish();
+        throw error;
+      }
+    },
+    cancel(reason) {
+      finish();
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
 /**
  * Runs `work` for the caller: as an early answer (earlyAnswer.ts) when it asked for one, which starts at once so no
  * proxy on the way gives up on a long call, else answering when the work does.
  */
-function answer(request: Request, rpc: FleetRpcRequest, work: (signal: AbortSignal) => Promise<Response>): Promise<Response> {
-  if (!wantsEarlyAnswer(request)) return work(request.signal);
+async function answer(
+  request: Request,
+  rpc: FleetRpcRequest,
+  peerId: string,
+  work: (signal: AbortSignal) => Promise<Response>,
+): Promise<Response> {
+  const tracked = rpc.path === UNLINK_PATH ? undefined : trackIncomingRpc(peerId);
+  const peerSignal = tracked ? AbortSignal.any([request.signal, tracked.controller.signal]) : request.signal;
+  const release = tracked?.release ?? (() => undefined);
+  if (!wantsEarlyAnswer(request)) {
+    try {
+      const response = await work(peerSignal);
+      return bindIncomingBody(response, tracked?.controller, release);
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
   const stop = new AbortController();
-  return Promise.resolve(earlyAnswer(rpc.id, work(AbortSignal.any([request.signal, stop.signal])), () => stop.abort()));
+  const early = earlyAnswer(rpc.id, work(AbortSignal.any([peerSignal, stop.signal])), () => stop.abort());
+  return bindIncomingBody(early, tracked?.controller, release);
 }
 
 /** `POST /api/fleet/protocol/rpc`: a signed call from a linked machine, run here, or passed on to a third machine. */
@@ -90,11 +186,11 @@ export async function handleRpc(request: Request): Promise<Response> {
     const me = await thisMachineId();
     if (verified.to !== me) {
       if (rpc.relayTo !== verified.to) throw FleetError.of('INVALID_REQUEST', 'This call was meant for another machine.');
-      return await answer(request, rpc, signal => passOn(verified.to, { headers: signatureHeaders(request), body: text }, rpc, signal));
+      return await answer(request, rpc, verified.from, signal => passOn(verified.to, { headers: signatureHeaders(request), body: text }, rpc, signal));
     }
     if (rpc.relayTo && rpc.relayTo !== me) throw FleetError.of('INVALID_REQUEST', 'This call names another machine to pass it to.');
     if (!rpc.background) noteIncomingCall(verified.from);
-    return await answer(request, rpc, signal => runFleetRpc(rpc, verified.link, signal, { onUnlinkNotice: acceptUnlinkNotice, onRelink: acceptRelink }));
+    return await answer(request, rpc, verified.from, signal => runFleetRpc(rpc, verified.link, signal, { onUnlinkNotice: acceptUnlinkNotice, onRelink: acceptRelink }));
   } catch (error) {
     return refusal(error);
   }

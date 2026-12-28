@@ -102,10 +102,13 @@ export function linkedMachineCaller(): string | undefined {
   return limitedMachine(linkedMachineMark());
 }
 
+export function machineOfMark(mark: string | undefined): string | undefined {
+  return mark?.endsWith(ACTS_AS_PERSON) ? mark.slice(0, -ACTS_AS_PERSON.length) : mark;
+}
+
 /** The linked machine that set the current work going, whatever its link allows. */
 export function linkedMachineAtWork(): string | undefined {
-  const mark = linkedMachineMark();
-  return mark?.endsWith(ACTS_AS_PERSON) ? mark.slice(0, -ACTS_AS_PERSON.length) : mark;
+  return machineOfMark(linkedMachineMark());
 }
 
 /** The mark of the linked machine a request says it works for (`FLEET_CALLER_HEADER`), if it names one. */

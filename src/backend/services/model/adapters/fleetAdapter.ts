@@ -370,6 +370,7 @@ class FleetTalk {
           onStepResult: (stepId, output, failed, dropped) => turn.machineResult(stepId, output, failed, dropped),
         }, { stopUnmarked: this.needsMark });
         signal?.throwIfAborted();
+        if (!outcome.ended) await linkedMachine(machine.id);
         if (outcome.unmarked) throw this.needsUpdate();
         this.runThere = outcome.responseId ?? id;
         this.mark = outcome.mark ?? this.mark;
