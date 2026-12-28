@@ -510,6 +510,23 @@ describe('one automation', () => {
     expect(within(await screen.findByRole('dialog')).getAllByRole('link', { name: 'Open the chat' })).toHaveLength(1);
   });
 
+  it('says what a run came to after its question was answered, also in the sheet that shows it', async () => {
+    const asks = run('asks', { status: 'needs_approval', conversationId: 'c7' });
+    const { flujo } = renderPage([mail({}, { lastRun: asks })], { runs: [asks] });
+    click(await screen.findByRole('button', { name: /Needs you/ }));
+    const sheet = await screen.findByRole('dialog');
+    const goesOn = [{ runId: 'asks', since: minutesAgo(180), conversationId: 'c7', hasChat: true as const }];
+    flujo.entries = [mail({}, { lastRun: asks, now: goesOn })];
+    await changed();
+    flujo.runs = [run('asks', { conversationId: 'c7', outputText: 'Three urgent letters.' })];
+    flujo.entries = [mail({}, { lastRun: flujo.runs[0] })];
+    await changed();
+    expect(await within(sheet).findByText('Three urgent letters.')).toBeInTheDocument();
+    const [row] = await within(screen.getByRole('region', { name: 'Last runs' })).findAllByRole('listitem');
+    expect(row).toHaveTextContent(/Done/);
+    expect(screen.queryByText(/Needs you/)).not.toBeInTheDocument();
+  });
+
   it('says that a run stands in the debugger instead of that it asks', async () => {
     const stopped = run('debug', { status: 'needs_approval', pausedInDebugger: true });
     renderPage([mail({}, { lastRun: stopped })], { runs: [stopped] });

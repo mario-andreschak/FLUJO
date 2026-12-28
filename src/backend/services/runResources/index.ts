@@ -742,14 +742,17 @@ async function takePayloadAlong(source: string, destination: string): Promise<bo
 
 /**
  * Takes the files of `from` along into `to` under their own ids. Archives stay, and so do the files in `besides`,
- * unless a person gave them.
+ * unless a person gave them, and what steps saved since `later`.
  */
-export async function takeRunResourcesAlong(from: string, to: string, besides: ReadonlySet<string> = new Set()): Promise<Set<string>> {
+export async function takeRunResourcesAlong(
+  from: string, to: string, besides: ReadonlySet<string> = new Set(), later = Infinity,
+): Promise<Set<string>> {
   assertSafeId(from, 'conversationId');
   assertSafeId(to, 'conversationId');
   if (from === to) return new Set((await loadIndex(to)).map(({ id }) => id));
-  const source = (await loadIndex(from)).filter(({ id, producedBy }) => producedBy.source !== 'compaction-artifact'
-    && (producedBy.source === 'user-input' || !besides.has(id)));
+  const source = (await loadIndex(from)).filter(({ id, producedBy, createdAt }) => producedBy.source !== 'compaction-artifact'
+    && (producedBy.source === 'user-input' || !besides.has(id))
+    && !(producedBy.source === 'capture' && createdAt >= later));
   if (source.length === 0) return new Set();
   return mutateIndex(to, async entries => {
     const known = new Set(entries.map(({ id }) => id));

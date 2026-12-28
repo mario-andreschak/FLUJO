@@ -57,6 +57,7 @@ import {
   type PersonaActivitySnapshot,
 } from './personaActivitySnapshot';
 import { activityIdForMailbox, randomEnduringAgentId, stableEnduringAgentId } from './ids';
+import type { PersonaFlowDispatchRecord } from './personaDispatcher';
 import { getPersonaFilesystemClock, getPersonaRuntimeClock } from './runtimeClock';
 import {
   type PersonaRuntimeLock,
@@ -71,6 +72,7 @@ import {
   getPersonaLease,
   getPersonaLeaseRecord,
   getPersonaMailboxItem,
+  isPersonaTurnedOff,
   listPersonaActivities,
   listPersonaBundle,
   listPersonaLeaseRecords,
@@ -839,6 +841,10 @@ function sortEligibleMailboxItems(
     });
 }
 
+/** What a Persona does once `ended` is over and nothing of its runs: work that was begun and rests still waits. */
+const stateWithout = (ended: PersonaMailboxItem | undefined, items: readonly PersonaMailboxItem[]): 'idle' | 'waiting' =>
+  items.some(({ id, status }) => status === 'claimed' && id !== ended?.id) ? 'waiting' : 'idle';
+
 const activityIds = new WeakMap<PersonaMailboxItem, string>();
 
 /** Worked out once for each item: a Persona keeps those of all its finished work. */
@@ -945,7 +951,7 @@ async function reconcileTerminalLease(
   await saveTogether(async () => {
     await requeuePendingRelatedDeliveries(lock, activity, items, now);
     await terminalMailboxProjection(lock, item, activity, now);
-    await projectPersonaLifecycle(lock, persona.id, 'idle', now);
+    await projectPersonaLifecycle(lock, persona.id, stateWithout(item, items), now);
     if (lease.status === 'active') {
       await saveLeaseHead(
         lock,
@@ -1011,10 +1017,20 @@ async function reconcileWaitingLease(
   await closeWaitingLease({ ...lease, status: 'expired', releasedAt: undefined });
 }
 
+type SavedDispatch = Pick<PersonaFlowDispatchRecord, 'state' | 'waitingReason' | 'startedAt' | 'flowInput'>;
+
+async function dispatchOf({ payloadRef }: PersonaMailboxItem): Promise<SavedDispatch | null> {
+  return payloadRef?.startsWith('dispatch_')
+    ? loadCollectionItem<SavedDispatch | null>(ENDURING_AGENT_COLLECTIONS.flowDispatches, payloadRef, null) : null;
+}
+
+/** It goes on once a person has answered or its chat is there again. Only interrupted work goes on by itself. */
+const isAtRest = (dispatch: SavedDispatch | null): boolean =>
+  dispatch?.state === 'waiting' && dispatch.waitingReason !== 'interrupted';
+
 /** What a run that a gone FLUJO was to do or did came to. Undefined: nobody knows, or its chat does not go on by itself. */
-async function workLeftBehind({ payloadRef }: PersonaMailboxItem, activity: PersonaActivity): Promise<'new' | 'open' | undefined> {
-  const dispatch = payloadRef?.startsWith('dispatch_')
-    ? await loadCollectionItem<{ startedAt?: number } | null>(ENDURING_AGENT_COLLECTIONS.flowDispatches, payloadRef, null) : null;
+async function workLeftBehind(item: PersonaMailboxItem, activity: PersonaActivity): Promise<'new' | 'open' | undefined> {
+  const dispatch = await dispatchOf(item);
   if (!dispatch) return undefined;
   if (dispatch.startedAt === undefined) return 'new';
   return activity.kind === 'interactive_chat' ? workLeftInChat(activity) : undefined;
@@ -1054,7 +1070,8 @@ async function closeExpiredLease(
   // Release/expiry is deliberately last: every earlier crash prefix leaves a
   // conservative active head that blocks takeover and can be reconciled.
   const expire = async (lifecycleState: 'idle' | 'error', reasonCode: string): Promise<void> => {
-    await projectPersonaLifecycle(lock, persona.id, lifecycleState, now);
+    const ended = items.find((item) => activityIdOf(item) === lease.activityId);
+    await projectPersonaLifecycle(lock, persona.id, lifecycleState === 'idle' ? stateWithout(ended, items) : lifecycleState, now);
     await saveLeaseHead(lock, { ...lease, status: 'expired', releasedAt: undefined });
     await observeRuntime(persona.id, {
       eventId: `lease:${lease.activityId}:expired:${lease.fencingToken}`,
@@ -1371,6 +1388,7 @@ async function claimQueuedItem(
 interface RoutablePersonaActivity {
   activity: PersonaActivity;
   mailboxItem: PersonaMailboxItem;
+  isAtRest?: boolean;
 }
 
 interface PersonaRoutingState {
@@ -1446,23 +1464,24 @@ async function resolvePersonaRoutingState(
         `Waiting Activity ${JSON.stringify(activity.id)} has no released lease provenance.`,
       );
     }
-    waiting.push({ activity, mailboxItem: item });
+    waiting.push({ activity, mailboxItem: item, isAtRest: isAtRest(await dispatchOf(item)) });
   }
 
   let current = active;
-  if (!current && waiting.length > 0) {
+  const goesOn = waiting.filter((candidate) => !candidate.isAtRest);
+  if (!current && goesOn.length > 0) {
     const headMailbox = head ? findMailboxForActivity(persona.id, items, head.activityId) : null;
     const interruptedActivityId = headMailbox?.interruptedActivityId;
     current = head
-      ? waiting.find((candidate) => candidate.activity.id === head.activityId) ?? null
+      ? goesOn.find((candidate) => candidate.activity.id === head.activityId) ?? null
       : null;
     if (!current && interruptedActivityId) {
-      current = waiting.find(
+      current = goesOn.find(
         (candidate) => candidate.activity.id === interruptedActivityId,
       ) ?? null;
     }
     if (!current) {
-      current = [...waiting].sort(
+      current = goesOn.sort(
         (left, right) => (right.activity.updatedAt - left.activity.updatedAt)
           || right.activity.id.localeCompare(left.activity.id),
       )[0] ?? null;
@@ -1876,7 +1895,7 @@ export async function cancelPersonaMailboxItemWithinRuntimeLock(
   });
   const head = await reconcilePersonaLeaseHead(lock, input.personaId);
   if (!head || head.status !== 'active') {
-    await projectPersonaLifecycle(lock, input.personaId, 'idle', now);
+    await projectPersonaLifecycle(lock, input.personaId, stateWithout(item, await listPersonaMailboxItems(input.personaId)), now);
   }
   await observeRuntime(input.personaId, {
     eventId: `mailbox:${item.id}:routed:rejected:cancelled`,
@@ -1908,9 +1927,33 @@ export async function cancelPersonaMailboxItem(value: unknown): Promise<PersonaM
   });
 }
 
+/** A chat has one work at a time: what comes after work that rests there waits with it. */
+async function firstOutsideOf(chats: ReadonlySet<string>, items: readonly PersonaMailboxItem[]): Promise<PersonaMailboxItem | undefined> {
+  if (chats.size === 0) return items[0];
+  for (const item of items) {
+    const chat = (await dispatchOf(item))?.flowInput?.conversationId;
+    if (chat === undefined || !chats.has(chat)) return item;
+  }
+  return undefined;
+}
+
+/** Whether new work of a Persona has to wait: it is at another Activity, here or in another FLUJO, or is turned off. */
+export async function hasNoTimeFor(personaId: string, activityId: string): Promise<boolean> {
+  const lease = await getPersonaLease(personaId);
+  const isAtOtherWork = lease?.status === 'active' && lease.activityId !== activityId && !await hasEnded(lease);
+  return isAtOtherWork || isPersonaTurnedOff(personaId);
+}
+
+/** Whether something waits that a Persona could begin if it had nothing else to do. */
+export async function hasWorkInLine(personaId: string, besideChat: string): Promise<boolean> {
+  const inLine = sortEligibleMailboxItems(await listPersonaMailboxItems(personaId), runtimeClock.now());
+  return await firstOutsideOf(new Set([besideChat]), inLine) !== undefined;
+}
+
 /**
  * Claim the next eligible item. Existing valid work blocks other holders;
  * expiry closes uncertain work instead of replaying possible side effects.
+ * Work that rests until a person answers blocks nothing but its own chat.
  */
 export async function claimNextPersonaActivity(
   value: unknown,
@@ -1975,6 +2018,7 @@ export async function claimNextPersonaActivity(
       }
 
       const claimed = items.filter((item) => item.status === 'claimed');
+      const chatsAtRest = new Set<string>();
       const waitingClaims: Array<{ item: PersonaMailboxItem; activity: PersonaActivity }> = [];
       for (const item of claimed) {
         const activity = await getPersonaActivity(persona.id, activityIdForMailbox(item.id));
@@ -2002,7 +2046,12 @@ export async function claimNextPersonaActivity(
             + 'provenance.',
           );
         }
-        waitingClaims.push({ item, activity });
+        const dispatch = await dispatchOf(item);
+        if (!isAtRest(dispatch)) waitingClaims.push({ item, activity });
+        else {
+          const chat = activity.conversationId ?? dispatch?.flowInput?.conversationId;
+          if (chat) chatsAtRest.add(chat);
+        }
       }
       if (waitingClaims.length > 0) {
         const headMailbox = head
@@ -2017,13 +2066,7 @@ export async function claimNextPersonaActivity(
             ({ activity }) => activity.id === interruptedActivityId,
           );
         }
-        if (!resumable && waitingClaims.length === 1) resumable = waitingClaims[0];
-        if (!resumable) {
-          throw new PersonaRuntimeCorruptionError(
-            persona.id,
-            `Persona has ${waitingClaims.length} waiting Activities without an interruption chain.`,
-          );
-        }
+        resumable ??= waitingClaims.reduce((first, other) => other.item.sequence < first.item.sequence ? other : first);
 
         const targetedInterrupts = items.filter(
           (item) => item.routingDecision === 'interrupt'
@@ -2053,10 +2096,10 @@ export async function claimNextPersonaActivity(
         return claimQueuedItem(lock, persona, acquisitionInput, resumable.item, head);
       }
 
-      const next = sortEligibleMailboxItems(items, runtimeClock.now())[0];
+      const next = await firstOutsideOf(chatsAtRest, sortEligibleMailboxItems(items, runtimeClock.now()));
       if (!next) {
         if (persona.lifecycleState === 'busy' || persona.lifecycleState === 'waiting') {
-          await projectPersonaLifecycle(lock, persona.id, 'idle', runtimeClock.now());
+          await projectPersonaLifecycle(lock, persona.id, stateWithout(undefined, items), runtimeClock.now());
         }
         return null;
       }
@@ -2910,7 +2953,7 @@ export async function completePersonaActivityWithinRuntimeLock(
         completedAt: now,
       });
       const completedItem = await terminalMailboxProjection(lock, item, completed, now);
-      await projectPersonaLifecycle(lock, persona.id, 'idle', now);
+      await projectPersonaLifecycle(lock, persona.id, stateWithout(item, items), now);
       const released = await saveLeaseHead(lock, {
         ...lease,
         status: 'released',

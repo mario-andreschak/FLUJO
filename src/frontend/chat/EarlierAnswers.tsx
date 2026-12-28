@@ -26,7 +26,7 @@ export function EarlierAnswers({ chatId, onOpen }: {
       <QuietButton size="small" onClick={() => setIsOpen(true)}>{t('chat.automation.earlier')}</QuietButton>
       {!run.isGone && <QuietButton size="small" href={magicLinkPath({ kind: 'automation', id: automation })}>{t('chat.automation.open')}</QuietButton>}
       <Sheet open={isOpen} title={t('chat.automation.earlier')} onClose={() => setIsOpen(false)}>
-        {isOpen && <EarlierRuns automation={automation} lastRun={run.newest} onAsked={() => setIsOpen(false)} onOpen={onOpen} />}
+        {isOpen && <EarlierRuns automation={automation} onAsked={() => setIsOpen(false)} onOpen={onOpen} />}
       </Sheet>
     </nav>
   );

@@ -23,7 +23,7 @@ history.
 | An AI that uses FLUJO's own tool loop (API keys, local models) | An approval pauses the run at once; nothing keeps running. A question or form waits inside its tool call. | The approval is still there. A question or form is parked. |
 | Claude, Codex and Antigravity with their own tool loop | The program waits in its tool call, with its own time limit switched off or at its maximum. If it lets go of the call anyway, the chat is parked. | Parked |
 | A helper (a sub-flow step, or an agent an AI calls as a tool) | The helper asks in its own chat, and the chats that wait for it show the same card. They wait as long as the helper. | The answer goes to the helper. Its result becomes the result of the parent's call or step, and the parent goes on. |
-| A Persona | Like the AI it uses | Its Activity waits. The answer resumes it through the dispatcher. |
+| A Persona | Like the AI it uses. As soon as it has work for another chat, a task or an automation, its Activity waits and it does that. What comes after the question in the same chat waits for the answer. | Its Activity waits. The answer resumes it through the dispatcher. |
 | An agent in a meeting, or one that gives a second opinion | The meeting waits for that turn | FLUJO takes the round up again and that turn waits on (`questionOfGuest.ts`). The answer becomes the result of the saved call, the turn goes on from there, and what it says comes into the chat or the meeting. A meeting then waits for the person to go on. When FLUJO ended while an allowed tool ran, nobody knows whether it did its work, so the person is asked instead of running it again. |
 | An automation, a flow an outside app or another agent (A2A) started, or the upkeep of an agent's memory | Nobody watches it, so its run ends at once when it only waits. Its next start and the app do not wait for the person. A form still waits inside its tool. | Parked already |
 | A Human step | The run pauses at once; nothing keeps running | Still there |
@@ -52,6 +52,11 @@ reports its question to the owner.
   that asked lives, it gets the answer directly. Otherwise the answer is written
   into the history and the run goes on. The person gets the reply as soon as the
   answer is taken; an approved tool of such a chat works on after it.
+- **A Persona that has no time.** While it works on something else, or is turned
+  off, the answer is taken all the same: it stands in the chat at once
+  (`withRightAtRest`), and the Persona goes on with it when it is done there. A call
+  that was approved meanwhile does not run without it. It makes the call again, and
+  nobody is asked twice.
 - **When the answer cannot be saved.** On a full disk an approved tool does not
   start before its start is saved: the approval stays open and can be given
   again. Every other answer counts, and FLUJO saves the chat again until the disk

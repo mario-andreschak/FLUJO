@@ -18,6 +18,7 @@ import { bringToRest } from './interruptedRun';
 import { loadConversationStateReadOnly } from './loadConversationState';
 import { filesNamedIn, messageForCopy } from './messagesOfCopy';
 import { persistConversationState } from './persistConversationState';
+import { savedAtTheBeginning, savedUpTo, type SavedBySteps } from './savedBySteps';
 import { eventsOfShownMessages, isInModelContext, shownMessages } from './shownMessages';
 import type { SharedState } from './types';
 
@@ -97,11 +98,18 @@ async function writeCopy(
   source: Readonly<SharedState>, part: readonly FlujoChatMessage[], leftOut: readonly FlujoChatMessage[], conversationId: string, origin: Origin,
 ): Promise<void> {
   await deleteConversationLog(conversationId);
+  const isToTheEnd = part.at(-1)?.id === shownMessages(source).at(-1)?.id;
+  const { variables, variableSources, todos } = source;
+  const saved: SavedBySteps = isToTheEnd
+    ? structuredClone({ variables, variableSources, todos })
+    : await savedUpTo(source.conversationId!, source, part);
   const now = Date.now();
   const copy: SharedState = {
     conversationId,
     ...origin,
     ...await setupForCopy(source, conversationId),
+    ...saved,
+    ...(source.learnedTools?.length ? { learnedTools: structuredClone(source.learnedTools) } : {}),
     trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
     messages: [],
     status: 'completed',
@@ -115,11 +123,12 @@ async function writeCopy(
   try {
     const besides = await filesNamedIn(leftOut);
     if (besides.size > 0) for (const id of await filesNamedIn(part)) besides.delete(id);
-    const known = await takeRunResourcesAlong(source.conversationId!, conversationId, besides);
+    const known = await takeRunResourcesAlong(source.conversationId!, conversationId, besides, isToTheEnd ? undefined : leftOut[0]?.timestamp);
     const messages = part.map(message => {
       const owned = messageForCopy(message, conversationId, known);
       return owned.notForAll ? ({ ...owned, outOfContext: true } as FlujoChatMessage) : owned;
     });
+    await appendAsOne(copy, savedAtTheBeginning(saved, conversationId));
     await logShownMessages(copy, messages);
     copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
     copy.contextCheckpoints = await checkpointsForCopy(source, copy);

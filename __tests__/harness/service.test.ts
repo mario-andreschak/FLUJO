@@ -149,7 +149,7 @@ afterEach(async () => {
   for (const id of await openHarnessRunIds()) await stopHarnessDriver(id);
   jest.restoreAllMocks();
   if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previousDataDir;
-  await fs.rm(dataDir, { recursive: true, force: true });
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 async function finished(draft: HarnessInputDraft): Promise<HarnessRun> {

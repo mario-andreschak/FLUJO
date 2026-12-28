@@ -1767,7 +1767,7 @@ export class SchedulerService {
         id,
         generationId: this.executionGenerationId(current),
         createdAt: current.createdAt,
-        updatedAt: new Date().toISOString(),
+        updatedAt: runtimeConfigChanged ? new Date().toISOString() : current.updatedAt,
       })));
       const error = this.validateInput(merged);
       if (error) return { error };
@@ -3179,17 +3179,13 @@ export class SchedulerService {
         await removeDurableFileWatchIntent(intent.id);
         return;
       }
-      if (intent.execution.personaId) {
-        const admitted = await this.admitPersonaFire(intent.execution, intent.payload);
-        await removeDurableFileWatchIntent(intent.id);
-        void admitted.completion.catch((error) =>
-          log.error(`File-watch continuation failed for ${executionId}:`, error)
-        );
-      } else {
-        const queued = await this.queueFire(intent.execution, intent.payload);
-        await queued.completion;
-        await removeDurableFileWatchIntent(intent.id);
-      }
+      const { completion } = current.personaId
+        ? await this.admitPersonaFire(current, intent.payload)
+        : await this.queueFire(current, intent.payload);
+      const isInLine = current.personaId || (this.isWrittenDown(intent) && current.overlapStrategy !== 'skip');
+      if (!isInLine) await completion;
+      await removeDurableFileWatchIntent(intent.id);
+      void completion.catch((error) => log.error(`File-watch continuation failed for ${executionId}:`, error));
       this.fileWatchIntentRetryAttempts.delete(executionId);
       const retryTimer = this.fileWatchIntentRetryTimers.get(executionId);
       if (retryTimer) clearTimeout(retryTimer);

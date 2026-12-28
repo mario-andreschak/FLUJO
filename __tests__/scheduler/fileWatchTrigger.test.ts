@@ -248,4 +248,18 @@ describe('armFileWatch', () => {
     expect(errors).toContain('journal unavailable');
     expect(attempts[1]).toEqual(attempts[0]);
   });
+
+  it('waits longer and longer between its tries, also without a quiet time', async () => {
+    const tries: number[] = [];
+    await arm({ debounceMs: 0 }, async () => {
+      tries.push(performance.now());
+      if (tries.length < 3) throw new Error('journal unavailable');
+    });
+
+    await fs.writeFile(path.join(dir, 'durable.txt'), 'content');
+    await waitUntil(() => tries.length === 3);
+
+    expect(tries[1] - tries[0]).toBeGreaterThan(900);
+    expect(tries[2] - tries[1]).toBeGreaterThan(1_900);
+  });
 });
