@@ -8,9 +8,11 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
-import { withNames, withWords, wordsForAddress } from '@/frontend/chat/store';
-import { answersToMessage, versionsOfMessage, type ChatSetup, type FileReference, type SendMessage } from '@/shared/types/chatPage';
+import { createChatStore, waitingMessages, withNames, withWords, wordsForAddress } from '@/frontend/chat/store';
+import { answersToMessage, versionsOfMessage, type ChatSetup, type FileReference } from '@/shared/types/chatPage';
+import { mcpSkillCacheKey } from '@/shared/types/mcp/skills';
 import { StorageKey } from '@/shared/types/storage';
+import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -41,6 +43,12 @@ async function addSecondModel() {
 }
 
 beforeAll(async () => {
+  Object.assign(globalThis, {
+    window: Object.assign(new EventTarget(), { location: new URL('http://localhost') }),
+    document: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
+    requestAnimationFrame: setTimeout,
+    cancelAnimationFrame: clearTimeout,
+  });
   flujo = await RealChatServer.start();
   await addSecondModel();
 });
@@ -579,4 +587,72 @@ describe('answers that changed files', () => {
     },
   );
 });
+
+describe('waiting line while the AI works', () => {
+  it.each(['edit waiting message', 'take back and undo'] as const)(
+    'waiting message with file, mention and skill keeps all three on %s',
+    async action => {
+      const device = new StandInDevice();
+      const page = createChatStore(flujo.api(), device.storage());
+      const leavePage = page.start();
+      try {
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chat, { clientId: 'busy', text: `first turn ${chats}`, when: 'now', setup: realSetup });
+        await waitUntil(() => flujo.ai.isThinkingAbout(`first turn ${chats}`), { waitingFor: 'AI to work on first turn' });
+
+        page.openChat(chat);
+        await waitUntil(() => page.getState().chats.get(chat)?.setup !== undefined, { waitingFor: 'page to open chat' });
+
+        const uploaded = await upload(`wait-${chats}.txt`, `Waiting file body ${chats}.`, 'text/plain');
+        const skillKey = mcpSkillCacheKey('filesystem', 'mcp-skill://filesystem/tidy-code/SKILL.md', `sha256:${'a'.repeat(64)}`);
+        const mentionWord = wordsForAddress('Guide', '/chat/guide');
+        const parsed = withNames(`Check ${mentionWord}`);
+
+        page.send(chat, {
+          text: parsed.text,
+          mentions: parsed.mentions,
+          files: [{ id: uploaded.id, name: uploaded.name, size: uploaded.size ?? 0, type: 'text/plain', reference: uploaded }],
+          skills: [{ key: skillKey, name: 'Tidy Code' }],
+          when: 'after',
+        });
+
+        await page.isWithServer(chat);
+        await waitUntil(
+          () => waitingMessages(page.getState().chats.get(chat)).some(m => m.state === 'waiting'),
+          { waitingFor: 'waiting message on server outbox' },
+        );
+        const queued = waitingMessages(page.getState().chats.get(chat))[0]!;
+        expect(queued.skills).toEqual([skillKey]);
+
+        if (action === 'edit waiting message') {
+          await page.editMessage(chat, queued.clientId);
+          const draft = page.getState().drafts.get(chat);
+          expect(draft).toBeDefined();
+          expect(draft!.text).toContain('@Guide');
+          expect(draft!.mentions).toEqual({ Guide: '[@Guide](/chat/guide)' });
+          expect(draft!.files).toHaveLength(1);
+          expect(draft!.skills).toEqual([{ key: skillKey, name: 'tidy-code' }]);
+        } else {
+          await page.removeMessage(chat, queued.clientId);
+          expect(waitingMessages(page.getState().chats.get(chat))).toHaveLength(0);
+          const undoId = [...page.getState().undos.keys()][0]!;
+          expect(undoId).toBeDefined();
+          await page.undo(undoId);
+          await page.isWithServer(chat);
+          await waitUntil(
+            () => waitingMessages(page.getState().chats.get(chat)).some(m => m.state === 'waiting'),
+            { waitingFor: 'undone waiting message back on server outbox' },
+          );
+          const restored = waitingMessages(page.getState().chats.get(chat))[0]!;
+          expect(restored.skills).toEqual([skillKey]);
+          expect(restored.files).toHaveLength(1);
+          expect(restored.text).toContain('/chat/guide');
+        }
+      } finally {
+        leavePage();
+      }
+    },
+  );
+});
+
 

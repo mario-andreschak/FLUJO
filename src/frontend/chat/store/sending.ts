@@ -2,9 +2,11 @@ import omit from 'lodash/omit';
 import { ownTimeZone } from '@/utils/shared/timeZone';
 import { v4 as uuid } from 'uuid';
 import type { ChatPageApi, MessagePatch } from '@/frontend/chat/api';
+import { getConversationMcpSkills } from '@/frontend/services/mcp/skillSessionStore';
 import { byServerClock } from '@/frontend/services/serverClock';
 import type { McpAppModelContext, McpAppModelContextMap } from '@/shared/types/chat';
 import type { ChangeAnswer, ChatSetup, ConversationListItem, FileReference, SendMessage } from '@/shared/types/chatPage';
+import { mcpSkillCacheKey, parseMcpSkillUri } from '@/shared/types/mcp/skills';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import type { Changes } from './changes';
@@ -15,7 +17,7 @@ import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { withWords } from './mentions';
 import { findMessage } from './messagePages';
-import { NEW_CHAT, type ChatContent, type ChatDraft, type ChatProblem, type DraftFile, type OwnMessage, type WrittenBefore } from './state';
+import { NEW_CHAT, type ChatContent, type ChatDraft, type ChatProblem, type DraftFile, type DraftSkill, type OwnMessage, type WrittenBefore } from './state';
 import type { Undos } from './undo';
 import { FileNotUploaded, type Uploads } from './uploads';
 
@@ -78,6 +80,19 @@ export function draftFileOf(reference: FileReference): DraftFile {
   return { id, name, size, type, reference };
 }
 
+function draftSkillOf(chatId: string, key: string): DraftSkill {
+  const known = getConversationMcpSkills(chatId).find(
+    ({ identity, manifest }) => mcpSkillCacheKey(identity.serverName, identity.skillUri, manifest.digest) === key,
+  );
+  if (known) return { key, name: known.entry.frontmatter.name };
+  try {
+    const [, skillUri] = JSON.parse(key) as [unknown, unknown];
+    return { key, name: parseMcpSkillUri(skillUri).name };
+  } catch {
+    return { key, name: key };
+  }
+}
+
 function withOwnMessage(content: ChatContent | undefined, { message, shown }: Sending): ChatContent {
   const chat = content ?? { ...nothingLoaded, setup: message.setup };
   return { ...chat, outbox: [...chat.outbox.filter(entry => entry.clientId !== shown.clientId), shown] };
@@ -134,7 +149,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
   const save = (message: UnsentMessage, from?: SentDraft) => device.putUnsent(message, from, uploads.bytes);
 
   const show = (message: UnsentMessage, asked: boolean): Sending => {
-    const { chat, clientId, text, files, when, to, into, createdAt, refused } = message;
+    const { chat, clientId, text, files, skills, when, to, into, createdAt, refused } = message;
     const sending: Sending = {
       message,
       asked,
@@ -142,6 +157,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
         clientId,
         text,
         files: files?.map(referenceOf),
+        ...(skills?.length ? { skills: skills.map(({ key }) => key) } : {}),
         when,
         to,
         into,
@@ -317,7 +333,12 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
   const writtenIn = (chatId: string, clientId: string) => {
     const own = onTheirWay.get(clientId)?.message;
     const entry = core.state.getState().chats.get(chatId)?.outbox.find(item => item.clientId === clientId);
-    return own ?? (entry && { ...entry, files: entry.files?.map(draftFileOf), skills: undefined, setup: undefined });
+    return own ?? (entry && {
+      ...entry,
+      files: entry.files?.map(draftFileOf),
+      skills: entry.skills?.map(key => draftSkillOf(chatId, key)),
+      setup: undefined,
+    });
   };
 
   /**
