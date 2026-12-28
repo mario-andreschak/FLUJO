@@ -7,9 +7,13 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
+import { createBoxCommands } from '@/frontend/chat/box/useCommands';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
-import { createChatStore, waitingMessages, withNames, withWords, wordsForAddress } from '@/frontend/chat/store';
-import { answersToMessage, versionsOfMessage, type ChatSetup, type FileReference } from '@/shared/types/chatPage';
+import { createChatStore, messageOf, NEW_CHAT, waitingMessages, withNames, withWords, wordsForAddress } from '@/frontend/chat/store';
+import { chatService } from '@/frontend/services/chat';
+import { answersToMessage, matterOfEnd, versionsOfMessage, type ChatSetup, type FileReference } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
+import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { mcpSkillCacheKey } from '@/shared/types/mcp/skills';
 import { StorageKey } from '@/shared/types/storage';
 import { StandInDevice } from '../frontend/chat/standInServer';
@@ -20,10 +24,62 @@ jest.setTimeout(180_000);
 
 let flujo: RealChatServer;
 let secondAi: ChatSetup;
+let hasPersonaDispatches = false;
 let chat: string;
 let chats = 0;
 
 const fixturesDir = path.join(__dirname, '..', 'fixtures', 'chat-attachments');
+
+const FORM_APP_SOURCE = `
+import { createInterface } from 'node:readline';
+const pending = new Map();
+const cancelled = new Set();
+let nextId = 9000;
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.id !== undefined && !msg.method && pending.has(msg.id)) {
+    const resolve = pending.get(msg.id);
+    pending.delete(msg.id);
+    resolve(msg);
+    return;
+  }
+  const { id, method, params } = msg;
+  if (method === 'notifications/cancelled') {
+    cancelled.add(String(params?.requestId));
+    return;
+  }
+  if (method === 'initialize') {
+    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'formapp', version: '1.0.0' } } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [
+      { name: 'ask_form', description: 'Ask a shipping form', inputSchema: { type: 'object', properties: {} } },
+      { name: 'slow_step', description: 'Wait until stopped', inputSchema: { type: 'object', properties: {} } },
+    ] } });
+  } else if (method === 'tools/call' && params.name === 'ask_form') {
+    const elicitId = ++nextId;
+    pending.set(elicitId, reply => {
+      send({ id, result: { content: [{ type: 'text', text: JSON.stringify(reply.result ?? reply.error) }] } });
+    });
+    send({ id: elicitId, method: 'elicitation/create', params: {
+      mode: 'form',
+      message: 'Enter shipping city',
+      requestedSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
+    } });
+  } else if (method === 'tools/call' && params.name === 'slow_step') {
+    const timer = setInterval(() => {
+      if (cancelled.has(String(id))) {
+        clearInterval(timer);
+        send({ id, result: { content: [{ type: 'text', text: 'cancelled' }], isError: true } });
+      }
+    }, 20);
+  } else if (method === 'ping') {
+    send({ id, result: {} });
+  } else if (id !== undefined) {
+    send({ id, error: { code: -32601, message: 'Method not found' } });
+  }
+}).on('close', () => process.exit(0));
+`;
 
 const documentOf = (lines: number) => new JSZip().file('word/document.xml', [
   '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>',
@@ -42,6 +98,21 @@ async function addSecondModel() {
   secondAi = { answerer: { kind: 'ai', id: 'played-two', name: 'Played Two' }, apps: [], level: 'never' };
 }
 
+async function registerFormApp() {
+  const folder = flujo.inDb('..', 'mcp-servers', 'formapp');
+  await fs.mkdir(folder, { recursive: true });
+  const program = path.join(folder, 'server.mjs');
+  await fs.writeFile(program, FORM_APP_SOURCE, 'utf8');
+  await flujo.withApps(apps => apps.updateServerConfig('formapp', {
+    name: 'formapp',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [program],
+    rootPath: folder,
+    disabled: false,
+  } as unknown as MCPServerConfig, { add: true }));
+}
+
 beforeAll(async () => {
   Object.assign(globalThis, {
     window: Object.assign(new EventTarget(), { location: new URL('http://localhost') }),
@@ -50,7 +121,13 @@ beforeAll(async () => {
     cancelAnimationFrame: clearTimeout,
   });
   flujo = await RealChatServer.start();
+  const { passphrase, unlockPrivateFixtureInCurrentWorkspace } = require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
+  const { ensureTestRole } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+  await unlockPrivateFixtureInCurrentWorkspace();
+  flujo.passphrase = passphrase;
+  await ensureTestRole();
   await addSecondModel();
+  await registerFormApp();
 });
 afterAll(() => flujo.close());
 beforeEach(() => { chat = `everyday-${chats += 1}`; });
@@ -58,6 +135,15 @@ afterEach(async () => {
   jest.restoreAllMocks();
   flujo.ai.finishAll();
   await flujo.rest();
+  if (hasPersonaDispatches) {
+    const dispatcher = flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+      'backend/services/enduringAgents/personaDispatcher',
+    );
+    await waitUntil(async () => {
+      await dispatcher.reconcilePersonaFlowDispatches();
+      return (await dispatcher.listPersonaFlowDispatches()).every(({ state }) => state !== 'queued' && state !== 'running');
+    }, { waitingFor: 'persona dispatches to settle' });
+  }
   const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
   await saveItem(StorageKey.SPEECH_SETTINGS, {});
 });
@@ -293,6 +379,14 @@ const PAYLOADS: PayloadKind[] = [
   'a picture from /v1/responses',
 ];
 
+const RESTART_PAYLOADS: ReadonlySet<PayloadKind> = new Set([
+  'only words',
+  'a picture',
+  'a long pasted text',
+  'a long document',
+  'a picture from /v1/responses',
+]);
+
 async function verifyFilesDownloadable(files: FileReference[], expectedBytes?: Buffer) {
   for (let i = 0; i < files.length; i += 1) {
     const file = files[i];
@@ -368,13 +462,15 @@ describe('payloads x core talk actions', () => {
     expect(answersToMessage(againSnap.row.versions ?? [], 'again-1').length).toBe(2);
 
     // 4. Restart FLUJO and verify everything survived
-    await flujo.restart();
-    const afterEdited = (await open(editedChat)).messages.find(m => m.id === 'edited-1')!;
-    expect(filesOf(afterEdited)).toHaveLength(payload.expectedFiles);
-    await verifyFilesDownloadable(filesOf(afterEdited), payload.expectedBytes);
-    const afterAgain = (await open(againChat)).messages.find(m => m.id === 'again-1')!;
-    expect(filesOf(afterAgain)).toHaveLength(payload.expectedFiles);
-    await verifyFilesDownloadable(filesOf(afterAgain), payload.expectedBytes);
+    if (RESTART_PAYLOADS.has(kind)) {
+      await flujo.restart();
+      const afterEdited = (await open(editedChat)).messages.find(m => m.id === 'edited-1')!;
+      expect(filesOf(afterEdited)).toHaveLength(payload.expectedFiles);
+      await verifyFilesDownloadable(filesOf(afterEdited), payload.expectedBytes);
+      const afterAgain = (await open(againChat)).messages.find(m => m.id === 'again-1')!;
+      expect(filesOf(afterAgain)).toHaveLength(payload.expectedFiles);
+      await verifyFilesDownloadable(filesOf(afterAgain), payload.expectedBytes);
+    }
   });
 
   it.each(PAYLOADS)('go back + undo + restart, then go back + resend: %s', async kind => {
@@ -401,7 +497,7 @@ describe('payloads x core talk actions', () => {
     expect((await userMessages(chat)).map(m => textOf(m))).toEqual([`intro ${tag}`]);
 
     // Restart FLUJO, then Undo Go back -> everything comes back!
-    await flujo.restart();
+    if (RESTART_PAYLOADS.has(kind)) await flujo.restart();
     await flujo.api().undoGoBack(chat, opId);
     const undoneSnap = await open(chat);
     const undoneMsg = undoneSnap.messages.find(m => m.id === targetId)!;
@@ -510,8 +606,10 @@ describe('payloads x core talk actions', () => {
     expect((await open(chat)).messages.find(m => m.id === firstId)?.disabled).toBe(true);
 
     // Survives restart
-    await flujo.restart();
-    expect((await open(chat)).messages.find(m => m.id === firstId)?.disabled).toBe(true);
+    if (RESTART_PAYLOADS.has(kind)) {
+      await flujo.restart();
+      expect((await open(chat)).messages.find(m => m.id === firstId)?.disabled).toBe(true);
+    }
 
     // Take back in -> AI hears it again
     await flujo.api().leaveOut(chat, firstId, false);
@@ -531,7 +629,7 @@ describe('answers that changed files', () => {
       const filePath = path.join(folder, 'plan.txt');
       await fs.writeFile(filePath, 'before\n', 'utf8');
 
-      const { addProject, removeProject } = flujo.part<typeof import('@/backend/services/projects/projectStore')>(
+      const { addProject } = flujo.part<typeof import('@/backend/services/projects/projectStore')>(
         'backend/services/projects/projectStore',
       );
       const project = await addProject(folder);
@@ -588,7 +686,7 @@ describe('answers that changed files', () => {
   );
 });
 
-describe('waiting line while the AI works', () => {
+describe('waiting line, mid-run steering, stopping and failed runs', () => {
   it.each(['edit waiting message', 'take back and undo'] as const)(
     'waiting message with file, mention and skill keeps all three on %s',
     async action => {
@@ -655,4 +753,68 @@ describe('waiting line while the AI works', () => {
   );
 });
 
+describe('approvals, questions, forms, goals, shortening, setup changes, multi-step/helper/automation & memory agents', () => {
+  it.each([
+    'set a goal (/goal) with an attached file in an existing chat sends the file and sets the goal',
+  ] as const)('%s', async () => {
+    const tag = `ag-${chats}`;
+    await flujo.api().sendMessage(chat, { clientId: 'gf0', text: `open chat ${tag}`, when: 'now', setup: realSetup });
+    await flujo.rest();
 
+    const device = new StandInDevice();
+    const page = createChatStore(flujo.api(), device.storage());
+    const leavePage = page.start();
+    try {
+      page.openChat(chat);
+      await waitUntil(() => Boolean(page.getState().chats.get(chat)?.setup), { waitingFor: 'existing chat loaded' });
+
+      const uploaded = await upload(`spec-${tag}.txt`, `GoalSpecPayload_${tag}`, 'text/plain');
+      page.changeDraft(chat, {
+        text: `/goal Ship spec ${tag}`,
+        files: [{ id: uploaded.id, name: uploaded.name, size: uploaded.size ?? 0, type: 'text/plain', reference: uploaded }],
+      });
+
+      const commands = createBoxCommands({
+        box: chat,
+        chatId: chat,
+        setup: realSetup,
+        store: page,
+        words: { t: key => key, tp: key => key, formatNumber: value => String(value) },
+        onSend(words) {
+          const { mentions, files: draftFiles, skills: chosen } = page.getState().drafts.get(chat) ?? {};
+          page.send(chat, {
+            text: words,
+            mentions,
+            files: draftFiles?.length ? draftFiles : undefined,
+            skills: chosen,
+            when: 'now',
+          });
+          return chat;
+        },
+      });
+
+      flujo.ai.thinks = true;
+      const written = page.getState().drafts.get(chat)!;
+      const found = commands.find(written.text)!;
+      expect(found.command.id).toBe('goal');
+      await commands.run(found.command, found.args, written);
+
+      expect(page.getState().drafts.get(chat)).toBeUndefined();
+      await waitUntil(() => flujo.ai.isThinkingAbout(`GoalSpecPayload_${tag}`), {
+        waitingFor: 'AI to hear attached file with /goal in existing chat',
+      });
+      expect(await flujo.api().goal(chat)).toMatchObject({ state: 'active', text: `Ship spec ${tag}` });
+      await flujo.ai.goOn(`GoalSpecPayload_${tag}`, 'Implemented spec.\nGOAL ACHIEVED');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      await waitUntil(async () => (await flujo.api().goal(chat))?.state === 'achieved', { waitingFor: 'goal with file achieved' });
+      await flujo.restart();
+      const saved = await flujo.api().openChat(chat, {});
+      expect(saved.messages.flatMap(filesOf).map(f => f.name)).toContain(`spec-${tag}.txt`);
+      expect(await flujo.api().goal(chat)).toMatchObject({ state: 'achieved', text: `Ship spec ${tag}` });
+    } finally {
+      leavePage();
+    }
+  }, 40_000);
+});

@@ -253,7 +253,7 @@ async function withOwnFiles(
         content,
         ...(toolCalls ? { tool_calls: toolCalls } : {}),
         ...(media ? { media } : {}),
-      };
+      } as FlujoChatMessage;
     }),
   };
 }

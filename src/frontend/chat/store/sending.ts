@@ -105,6 +105,7 @@ function withOwnMessage(content: ChatContent | undefined, { message, shown }: Se
 export function createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats, undos }: Options) {
   const onTheirWay = new Map<string, Sending>();
   const takenBackChats = new Set<string>();
+  const takenBackMessages = new Set<string>();
   /** What the views of apps want the AI to know with the next message of their chat. */
   const appContexts = new Map<string, McpAppModelContextMap>();
   const messagesTo = (chatId: string) => [...onTheirWay.values()].filter(({ message }) => message.chat === chatId);
@@ -303,7 +304,10 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       letGo(sending);
       core.publish();
       void forgottenWithoutFiles(sending.message);
-      if (!sending.asked) return { isOut: true, isChatThere: false };
+      if (!sending.asked) {
+        takenBackMessages.add(clientId);
+        return { isOut: true, isChatThere: false };
+      }
     }
     let isWithAgent = false;
     const answer = await changes.make({
@@ -323,8 +327,10 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       refusedWith: { 409: 'chat.page.messageAlreadyDelivered' },
       whenGone: sending && nowhere,
     });
+    const isOut = answer !== undefined || !(isWithAgent || isPlaced(chatId, clientId));
+    if (isOut) takenBackMessages.add(clientId);
     return {
-      isOut: answer !== undefined || !(isWithAgent || isPlaced(chatId, clientId)),
+      isOut,
       isChatThere: isWithAgent || (answer !== undefined && answer !== nowhere),
     };
   };
@@ -353,7 +359,8 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     const isNeverMade = setup !== undefined && !core.server.content(chatId)
       && !messagesTo(chatId).some(({ message }) => message.setup && message.clientId !== clientId);
     const box = isNeverMade ? NEW_CHAT : chatId;
-    const isOfCommand = isNeverMade && drafts.isTrying(chatId);
+    const isOfCommand = drafts.isTrying(chatId)
+      && (isNeverMade || messagesTo(chatId).at(-1)?.message.clientId === clientId);
     if (isNeverMade) {
       takenBackChats.add(chatId);
       drafts.move(chatId, box);
@@ -425,8 +432,11 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     },
     /** Waits for the messages on their way. False when the message that makes the chat was refused or taken back. */
     async isWithServer(chatId: string): Promise<boolean> {
+      const waitingFor = messagesTo(chatId).at(-1)?.message.clientId;
       await lanes.idle([workLane(chatId)]);
-      return firstMessage(chatId) === undefined && !takenBackChats.has(chatId);
+      return firstMessage(chatId) === undefined
+        && !takenBackChats.has(chatId)
+        && (waitingFor === undefined || (!onTheirWay.has(waitingFor) && !takenBackMessages.has(waitingFor)));
     },
     /** Messages from before a reload. */
     goOn(unsent: readonly UnsentMessage[]) {
