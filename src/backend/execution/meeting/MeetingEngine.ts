@@ -12,6 +12,8 @@ import {
 import { outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { goesOnAfterRestart } from '@/backend/execution/flow/interruptedRun';
+import { ownMark } from '@/backend/execution/flow/runOwner';
+import { isRuntimeProcessIdentityAlive } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { hasAllAnswers, isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import { describeToolEffects } from '@/backend/execution/flow/recoveryCheckpoint';
@@ -61,6 +63,7 @@ import type {
   MeetingMotion,
   MeetingMotionKind,
   MeetingParticipant,
+  MeetingPersonaReservationIntent,
   MeetingPlan,
   MeetingRecord,
   MeetingResumedEvent,
@@ -283,6 +286,10 @@ function runtimeKey(meetingId: string): string {
 
 export const MEETING_START_INTENT_TTL_MS = 30_000;
 const MEETING_START_INTENT_HEARTBEAT_MS = 5_000;
+
+async function isHeldElsewhere(intent: MeetingPersonaReservationIntent | undefined, now = Date.now()): Promise<boolean> {
+  return intent !== undefined && intent.expiresAt > now && (!intent.owner || await isRuntimeProcessIdentityAlive(intent.owner));
+}
 
 class SimulatedMeetingProcessCrashError extends Error {
   constructor(cause: unknown) {
@@ -734,7 +741,16 @@ async function contextTokensOf(participant: MeetingParticipant): Promise<number 
   return known.length ? Math.min(...known) : undefined;
 }
 
-async function nameOfChatPartner({ hostFlowId, hostModelId }: { hostFlowId?: string; hostModelId?: string }): Promise<string> {
+async function nameOfChatPartner({
+  hostPersonaId,
+  hostFlowId,
+  hostModelId,
+}: {
+  hostPersonaId?: string;
+  hostFlowId?: string;
+  hostModelId?: string;
+}): Promise<string> {
+  if (hostPersonaId) return (await getPersona(hostPersonaId).catch(() => null))?.name || 'Chat';
   if (hostFlowId) return (await flowService.getFlow(hostFlowId).catch(withoutUnreadable))?.name || 'Chat';
   const model = (await modelService.loadModels().catch(() => [])).find(({ id }) => id === hostModelId);
   return model?.displayName || model?.name || 'Chat';
@@ -1713,7 +1729,7 @@ export class MeetingEngine {
         handle.workOfMachine = meetingWorkCaller(candidate);
         const now = Date.now();
         const priorIntent = candidate.personaReservationIntent;
-        if (priorIntent && priorIntent.expiresAt > now) {
+        if (await isHeldElsewhere(priorIntent, now)) {
           return { candidate, ownedElsewhere: true as const };
         }
 
@@ -1739,6 +1755,7 @@ export class MeetingEngine {
           generation,
           attemptId,
           ownerId: handle.startIntentOwnerId,
+          owner: ownMark().owner,
           state: 'reserving',
           createdAt: now,
           updatedAt: now,
@@ -2133,8 +2150,10 @@ export class MeetingEngine {
    */
   private async outlastEarlierRun(meetingId: string): Promise<void> {
     const meeting = await getMeeting(meetingId);
-    const heldUntil = meeting?.personaReservationIntent?.expiresAt ?? 0;
-    if (meeting?.status === 'running' && !this.isRunning(meetingId)) await pause(Math.max(0, heldUntil - Date.now()));
+    const intent = meeting?.personaReservationIntent;
+    if (meeting?.status === 'running' && !this.isRunning(meetingId) && await isHeldElsewhere(intent)) {
+      await pause(Math.max(0, intent!.expiresAt - Date.now()));
+    }
     await this.reconcileInterrupted(meetingId, { startsWaiting: false });
   }
 
@@ -2362,10 +2381,14 @@ export class MeetingEngine {
       const originCtx = await buildConsultPromptFromConversation(meetingBefore.origin.conversationId).catch(
         () => null,
       );
-      if (originCtx && (originCtx.hostFlowId || originCtx.hostModelId)) {
+      if (originCtx && (originCtx.hostPersonaId || originCtx.hostFlowId || originCtx.hostModelId)) {
         await this.addParticipant(meetingId, {
           name: await nameOfChatPartner(originCtx),
-          ...(originCtx.hostFlowId ? { flowId: originCtx.hostFlowId } : { modelId: originCtx.hostModelId }),
+          ...(originCtx.hostPersonaId
+            ? { personaId: originCtx.hostPersonaId }
+            : originCtx.hostFlowId
+              ? { flowId: originCtx.hostFlowId }
+              : { modelId: originCtx.hostModelId }),
         });
       }
     }
@@ -2376,9 +2399,14 @@ export class MeetingEngine {
       if (latest.participants.length < 2) {
         throw new MeetingActionError('A meeting needs at least two participants. Add one more first.', 400, 'meeting-needs-two');
       }
+      const wasConsult = latest.mode === 'consult';
       latest.mode = 'meeting';
       latest.policy.controlsMode = 'full';
       latest.policy.maxRounds = Math.max(2, options.maxRounds ?? Math.max(latest.policy.maxRounds, 4));
+      if (wasConsult && latest.origin?.conversationId) {
+        const originState = await loadConversationState(latest.origin.conversationId).catch(() => undefined);
+        await copyFolderOfChat(latest.origin.conversationId, latest.id, originState?.nextSetup?.folder);
+      }
       return saveMeeting(latest);
     });
     bringToRoomSoon(meetingId);
@@ -2547,10 +2575,10 @@ export class MeetingEngine {
       const meeting = await getMeeting(meetingId);
       if (!meeting || this.isRunning(meetingId)) return meeting;
       const intent = meeting.personaReservationIntent;
-      if (intent?.expiresAt && intent.expiresAt > Date.now()) {
+      if (await isHeldElsewhere(intent)) {
         // A healthy owner in another process is authoritative even though this
         // process has no RuntimeHandle for it.
-        this.lookAgainAt(meetingId, intent.expiresAt);
+        this.lookAgainAt(meetingId, intent!.expiresAt);
         return meeting;
       }
       if (intent) {

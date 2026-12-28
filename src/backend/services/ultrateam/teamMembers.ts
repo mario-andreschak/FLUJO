@@ -9,6 +9,7 @@ import type { ChatProjectBinding } from '@/backend/services/projects/chatProject
 import { WorkspaceMutationError } from '@/utils/workspace';
 import { isQuickChatEnabled } from '@/backend/services/workspace/modelAccess';
 import { getMeeting } from '@/backend/services/meetings/store';
+import { levelOfMeeting } from '@/backend/execution/meeting/levelOfMeeting';
 import { MeetingActionError, meetingWorkCaller } from '@/backend/execution/meeting/meetingAccess';
 import { chatAbove } from '@/backend/execution/meeting/participantTargets';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -374,15 +375,17 @@ async function startMeetingTeam(raw: Record<string, unknown>, motionId: string |
     const here = team.members.filter((member) => !member.outside && !member.machineId);
     const wanted = here.find((member) => member.role === 'lead')?.model ?? here.find((member) => member.model)?.model;
     const model = await resolveTeamModel(wanted);
+    const above = chatAbove(meeting);
     if (model) {
       await createTeamChat({
         conversationId,
-        parentConversationId: chatAbove(meeting),
         title: (title.set && title.value) || `Meeting team · ${meeting.title.slice(0, 72)}`,
         modelId: model.id,
         agentTools: true,
+        parentConversationId: above,
+        requireApproval: await levelOfMeeting(meeting),
       });
-      await copyFolderOfChat(chatAbove(meeting), conversationId, folder);
+      await copyFolderOfChat(above, conversationId, folder);
     } else if (here.length > 0) {
       throw noTeamModel(wanted);
     }

@@ -184,7 +184,12 @@ export async function noteFileChanges(folder: string, call: number): Promise<voi
   try {
     await inChangeQueue(async () => {
       const earlier = await readChange(id);
-      const selection: Selection = earlier ? await filesOfMachines(earlier) : { machine: true, folder, from: call };
+      const earlierSelection = earlier ? await filesOfMachines(earlier) : undefined;
+      const selection: Selection = {
+        machine: true,
+        folder,
+        from: earlierSelection ? Math.min(earlierSelection.from, call) : call,
+      };
       const { files } = await askEarlierFiles('list', { selection });
       if (files.length === 0) await deleteCollectionItem(COLLECTION, id);
       else {
