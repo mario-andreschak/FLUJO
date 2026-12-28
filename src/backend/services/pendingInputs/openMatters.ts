@@ -10,7 +10,7 @@ import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/hum
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { factsOfHeldCall, type PendingInput, type PendingPause } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
+import { stopChat } from '@/backend/execution/flow/stopChat';
 import { chatAboveOf, errorOf } from '@/backend/execution/flow/summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -236,10 +236,8 @@ export async function endWaitsForNewMessage(conversationId: string, writtenAt = 
 async function stopInstead(state: SharedState, asked: PendingInput): Promise<AnswerOutcome> {
   const root = rootOf(state, await loadWaitingParents(state));
   const conversationId = root.conversationId!;
-  if (await stopConversationRun(conversationId, root, `needs-you:${asked.id}`) === 'save_failed') {
-    return { outcome: 'refused', status: 409, error: 'FLUJO could not save this right now. Try again in a moment.' };
-  }
-  return { outcome: 'answered', conversationId };
+  const { body: { error } } = await stopChat(conversationId, `needs-you:${asked.id}`);
+  return error ? { outcome: 'refused', status: 409, error } : { outcome: 'answered', conversationId };
 }
 
 const ACCEPTS = new Set(['approve', 'submit', 'accept']);

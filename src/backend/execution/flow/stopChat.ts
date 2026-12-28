@@ -5,11 +5,11 @@ import { createLogger } from '@/utils/logger';
 import { stopStart } from './chatDelivery';
 import { holdMessages } from './chatOutbox';
 import { isConversationExecutionLocked } from './conversationExecutionLock';
-import { loadConversationFile } from './conversationFiles';
 import { FlowExecutor } from './FlowExecutor';
+import { loadConversationState } from './loadConversationState';
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import { clearSteeringInbox } from './steeringInbox';
-import { endStandingPersonaRun, isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
+import { endStandingPersonaRun, holdGoalOnStop, isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
 import { clearPendingApprovals } from './toolApprovalRegistry';
 import { cancelAllToolCalls } from './toolCancelRegistry';
 import type { SharedState } from './types';
@@ -32,26 +32,13 @@ const processed: StopOutcome = { status: 200, body: { success: true, message: 'C
 
 /** Stop as the person means it: the work of this chat ends, whoever answers in it, and what waits to be sent waits on. */
 export async function stopChat(conversationId: string, requestId: string): Promise<StopOutcome> {
-  let sharedState: SharedState | undefined = undefined;
-
   // 1. Load state (prefer memory, fallback to storage)
-  if (FlowExecutor.conversationStates.has(conversationId)) {
-    sharedState = FlowExecutor.conversationStates.get(conversationId);
-    log.debug(`Loaded state from memory`, { requestId, conversationId });
-  } else {
-    try {
-      sharedState = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
-      if (sharedState) {
-        log.debug(`Loaded state from storage`, { requestId, conversationId });
-        // Add to memory map if loaded from storage, so the flag is checked
-        FlowExecutor.conversationStates.set(conversationId, sharedState);
-      }
-    } catch (storageError) {
-      log.warn(`Error loading state from storage for cancellation`, { requestId, conversationId, error: storageError });
-      // If we can't load state, we can't cancel, but maybe return success anyway?
-      // Let's return an error for clarity.
-      return { status: 500, body: { error: 'Failed to load conversation state for cancellation' } };
-    }
+  let sharedState = FlowExecutor.conversationStates.get(conversationId);
+  try {
+    sharedState ??= await loadConversationState(conversationId, { throwOnReadError: true });
+  } catch (storageError) {
+    log.warn(`Error loading state from storage for cancellation`, { requestId, conversationId, error: storageError });
+    return { status: 500, body: { error: 'Failed to load conversation state for cancellation' } };
   }
 
   // 2. Check if state exists
@@ -70,7 +57,7 @@ export async function stopChat(conversationId: string, requestId: string): Promi
         error: 'Persona conversation attribution is incomplete; refusing an unfenced cancellation.',
       } };
     }
-    const held = holdMessages(conversationId);
+    const held = [holdMessages(conversationId), holdGoalOnStop(conversationId)];
     const notBegun = stopStart(conversationId);
     // These registries are process-local wake/abort aids only. The dispatcher
     // ends the Activity, and the run it works on saves the state of the chat.
@@ -79,7 +66,7 @@ export async function stopChat(conversationId: string, requestId: string): Promi
     clearPendingQuestions(conversationId);
     clearPendingElicitations(conversationId);
     clearPendingApprovals(conversationId);
-    await Promise.all([held, notBegun]);
+    await Promise.all([...held, notBegun]);
     const now = FlowExecutor.conversationStates.get(conversationId) ?? sharedState;
     const work = isUnderWay(now) ? attributedWork(now) : undefined;
     if (!work) return processed;

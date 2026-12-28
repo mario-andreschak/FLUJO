@@ -17,7 +17,7 @@ import { recordFailedRun } from '@/backend/execution/flow/recordFailedRun';
 import { withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { stopChat } from '@/backend/execution/flow/stopChat';
-import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
+import { closeEndedPersonaRun, stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -87,7 +87,9 @@ async function putAway(chat: string, state: SharedState, answerId: string): Prom
   state.answerToEnd = answerId;
   let isAway = false;
   try {
-    isAway = await stopConversationRun(chat, state, `put-away-${chat}`) === 'stopped';
+    isAway = isAnsweredByPersona(state)
+      ? await closeEndedPersonaRun(chat, state).then(() => true)
+      : await stopConversationRun(chat, state, `put-away-${chat}`) === 'stopped';
   } finally {
     if (!isAway) state.answerToEnd = undefined;
   }

@@ -2,6 +2,7 @@
 import { promises as fs } from 'node:fs';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { Flow } from '@/shared/types/flow';
+import { matterOfEnd } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
@@ -159,6 +160,45 @@ it('takes the answer to a helper whose chat was read again while the answer wait
   });
   await flujo.api().answerMatter(matter, { action: 'answer', answers: [['Mine']] });
   await heGoesOnWithTheAnswer('User has answered your questions');
+});
+
+it('leaves what he could not finish at that when the person puts it away, also after a restart, and takes the next message', async () => {
+  const { flujo } = jim;
+  await begin('put-away');
+  await flujo.ai.goOn('first for put-away', { refusal: 'No money.' });
+  const asks = async () => (await flujo.api().needsYou()).matters.map(({ id }) => id);
+  await waitUntil(async () => (await asks()).includes(matterOfEnd(jim.chat)), { waitingFor: 'the chat to say why it ended' });
+  await flujo.api().answerMatter(matterOfEnd(jim.chat), { action: 'put-away' });
+  expect(await asks()).toEqual([]);
+  await flujo.restart();
+  expect(await asks()).toEqual([]);
+  await jim.send('second', { when: 'now' });
+  await flujo.ai.goOn('second for Jim');
+  await isTold('first for put-away', 'second for Jim', 'Done.');
+});
+
+it('ends his work when the person presses Stop where he asks whether something happened', async () => {
+  const { flujo } = jim;
+  await begin('stop-instead');
+  await flujo.ai.goOn('first for stop-instead', [{ name: 'question', args: { questions: [{ prompt: 'Which one?', options: ['Mine'] }] } }]);
+  await waitUntil(async () => (await saved(jim.chat)).pendingInputs?.length === 1, { waitingFor: 'his question in the chat' });
+  const { matters: [{ id }] } = await flujo.api().needsYou();
+  await flujo.restart(async () => {
+    const { askWhetherItHappened } = require('@/backend/execution/flow/pendingInputs') as typeof import('@/backend/execution/flow/pendingInputs');
+    const chat = await saved(jim.chat);
+    const [{ toolCallId }] = chat.pendingInputs!;
+    chat.pendingInputs = undefined;
+    askWhetherItHappened(chat, { id: toolCallId!, type: 'function', function: { name: 'send_it', arguments: '{}' } }, { startedAt: 1 });
+    chat.status = 'awaiting_tool_approval';
+    await write(chat);
+  });
+  await waitUntil(async () => (await jim.open()).matters.some(({ actions }) => actions.includes('happened')), { waitingFor: 'the question whether it happened' });
+  await flujo.api().answerMatter(`${jim.chat}~${id.slice(`${jim.chat}~`.length)}`, { action: 'stop' }).catch(async () => {
+    const [{ id: now }] = (await jim.open()).matters;
+    await flujo.api().answerMatter(now, { action: 'stop' });
+  });
+  expect((await jim.open()).matters).toEqual([]);
+  expect((await jim.open()).row).not.toHaveProperty('waitingFor');
 });
 
 describe('FLUJO is killed while he works', () => {

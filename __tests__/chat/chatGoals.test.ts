@@ -4,6 +4,7 @@
  * and the OpenAI-compatible adapter against a loopback stand-in model that
  * records what reaches it. Only the model's answers are scripted.
  */
+import { promises as fs } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Flow, FlowNode } from '@/shared/types/flow';
@@ -243,6 +244,28 @@ describe('goals in a chat with an agent', () => {
     // A reached goal starts no more turns.
     await expectNoNextGoalTurn(id, 'achieved');
     expect(requests).toHaveLength(2);
+  });
+
+  it('is looked at less and less often while it cannot be read', async () => {
+    const id = 'goal-unreadable';
+    const { readFile } = fs;
+    const unreadable = jest.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof readFile>) => {
+      if (String(args[0]).includes(id)) throw Object.assign(new Error('EISDIR: illegal operation on a directory, read'), { code: 'EISDIR' });
+      return readFile(...args);
+    }) as typeof readFile);
+    const checks = (globalThis as { __flujoChatGoalChecks?: Map<string, { dueAt: number }> }).__flujoChatGoalChecks!;
+    const nextLook = () => checks.get(goalChecksOf(id)[0]);
+    const lookAfter = async (before?: { dueAt: number }) => {
+      await waitUntil(() => nextLook() !== undefined && nextLook() !== before, { waitingFor: 'the next look to be planned' });
+      return { ...nextLook()!, look: nextLook(), pause: nextLook()!.dueAt - Date.now() };
+    };
+    scheduleChatGoalCheck(id, 0);
+    const first = await lookAfter(nextLook());
+    const second = await lookAfter(first.look);
+    unreadable.mockRestore();
+    expect(first.pause).toBeGreaterThan(500);
+    expect(second.pause).toBeGreaterThan(first.pause * 1.5);
+    await waitUntil(() => nextLook() === undefined, { waitingFor: 'the look that can read it' });
   });
 
   it('tells the open chat whenever the goal is another one', async () => {

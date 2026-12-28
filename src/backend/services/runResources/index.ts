@@ -741,6 +741,14 @@ export async function copyRunResourceToConversation(
   }));
 }
 
+/** Copies a file a person added to a chat into another chat. Asked again, or for the same chat, it finds what is there. */
+export async function copyFileFromPerson(uri: string, conversationId: string): Promise<WriteRunResourceResult | null> {
+  const file = await fileFromPerson(uri);
+  return file
+    ? copyRunResourceToConversation({ uri: file.uri, conversationId, name: file.name, idempotencyKey: file.uri, producedBy: { source: 'user-input' } })
+    : null;
+}
+
 /**
  * Resolve a stored run resource to its validated, host-local payload path.
  * Returns null for links, missing resources/payloads, and malformed URIs.

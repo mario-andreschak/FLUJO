@@ -43,6 +43,7 @@ const log = createLogger('backend/services/chatGoals/chatGoalRuntime');
 
 /** A short pause after a reply, so a message the person sends right then goes first. */
 export const CHAT_GOAL_CHECK_DELAY_MS = 1_000;
+const LONGEST_PAUSE_AFTER_FAILURE_MS = 60_000;
 
 type CheckEntry = {
   running: boolean;
@@ -116,7 +117,8 @@ export function scheduleChatGoalCheck(conversationId: string, delayMs = CHAT_GOA
       }
     } catch (error) {
       entry.again = true;
-      log.warn('Could not check the chat goal; the next sweep looks again', { conversationId, error });
+      nextDelayMs = Math.min(LONGEST_PAUSE_AFTER_FAILURE_MS, Math.max(CHAT_GOAL_CHECK_DELAY_MS, waitMs * 2));
+      log.warn('Could not check the chat goal; FLUJO looks again after a pause that grows', { conversationId, nextDelayMs, error });
     } finally {
       checks().delete(key);
       if (entry.again) scheduleChatGoalCheck(conversationId, nextDelayMs);
