@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startOwnedCodexAppServer, assertCodexOwnedProcessRegistration, probeCodexOwnedProcessRegistration, type CodexOwnedProcessRegistration } from '@/backend/services/model/adapters/codexAppServerProcess';
 import { probeRuntimeProcessIdentity, _setPersonaRuntimeLockProcessBirthProbeForTests } from '@/backend/services/enduringAgents/runtimeLock';
-import { endIfRunning } from '../helpers/isRunning';
+import { endIfRunning, isRunning } from '../helpers/isRunning';
 import { waitForCalls, waitUntil } from '../helpers/waitFor';
 let uncertainProbe=false;
 let birthReads=0,lastBirthPid=0;
@@ -160,7 +160,7 @@ it('does not multiply exhausted startup probes and closes without registration o
   await expect(startOwnedCodexAppServer(options())).rejects.toThrow('Child process birth identity is unavailable');
   expect(observations.mock.calls).toEqual([[lastBirthPid],[lastBirthPid],[lastBirthPid]]);
   expect(birthReads).toBe(1);expect(registrations).toHaveLength(0);expect(await wire()).toBe('');
-  expect(()=>process.kill(lastBirthPid,0)).toThrow();
+  expect(isRunning(lastBirthPid)).toBe(false);
 });
 
 it('keeps native/default admission requests refused without an input callback',async()=>{
@@ -257,25 +257,23 @@ it('registers the born child before writing and brands it for only its owner',as
 it('a forced stop also ends the helpers Codex started, so cancelling leaves no orphan process',async()=>{
   const child=await startOwnedCodexAppServer(options('helper'));children.push(child);
   const {helperPid}=await child.request('initialize',{}) as {helperPid:number};
-  expect(()=>process.kill(helperPid,0)).not.toThrow();
+  expect(isRunning(helperPid)).toBe(true);
   child.registration.requestStop();
   await child.registration.close;
-  await waitUntil(()=>{try{process.kill(helperPid,0);return false;}catch{return true;}},{waitingFor:'the helper process to end'});
-  expect(()=>process.kill(helperPid,0)).toThrow();
+  await waitUntil(()=>!isRunning(helperPid),{waitingFor:'the helper process to end'});
 });
 
-const running=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
 it.each(['helper','helper-holding-output','helper-writing-output'])('a normal stop ends at once and the %s Codex left running is ended behind it',async mode=>{
   const child=await startOwnedCodexAppServer(options(mode));children.push(child);
   const {helperPid}=await child.request('initialize',{}) as {helperPid:number};
-  expect(running(helperPid)).toBe(true);
+  expect(isRunning(helperPid)).toBe(true);
   try {
     const exit=child.registration.exit.then(()=>performance.now());
     await child.stop();
     expect(performance.now()-await exit).toBeLessThan(5_000);
     expect(await child.registration.exit).toEqual({code:0,signal:null});
     await child.registration.close;
-    expect(running(helperPid)).toBe(false);
+    expect(isRunning(helperPid)).toBe(false);
   } finally {endIfRunning(helperPid);}
 },60_000);
 
@@ -289,7 +287,7 @@ it('a helper that holds the output of a Codex that ended by itself does not hold
     await child.registration.ended;
     expect(performance.now()-waited).toBeLessThan(5_000);
     await child.registration.close;
-    expect(running(helperPid)).toBe(false);
+    expect(isRunning(helperPid)).toBe(false);
   } finally {endIfRunning(helperPid);}
 },60_000);
 

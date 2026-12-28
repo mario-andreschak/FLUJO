@@ -4,8 +4,9 @@ import {
 import {
   parseServeStatus, serveOverTailscale, stopServingOverTailscale, tailscaleStatus, type TailscaleDeps,
 } from '@/backend/services/fleet/tailscale';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
-import { isRunning, makeFakePrograms, type FakePrograms } from './fleetTunnelPrograms';
+import { makeFakePrograms, type FakePrograms } from './fleetTunnelPrograms';
 
 let fake: FakePrograms;
 const TARGET = 'http://127.0.0.1:4210';

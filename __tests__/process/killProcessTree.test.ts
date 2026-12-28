@@ -219,6 +219,7 @@ describe('endProcessGroup', () => {
       await waitUntil(async () => (await stat(pid)).includes(`) Z ${parent.pid} ${pid} `),
         { waitingFor: 'the process to exit' });
       await expect(endProcessGroup(pid, { graceMs: 60_000 })).resolves.toBe(true);
+      // eslint-disable-next-line flujo/process-alive-through-helper -- an ended program that is still listed is what this is about
       expect(() => process.kill(-pid, 0)).not.toThrow();
     } finally {
       parent.kill('SIGKILL');
