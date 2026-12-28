@@ -40,7 +40,7 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
           ? <ServerLogo name={name} config={app} size={36} />
           : <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />}
         primary={<RowName isStarred={app.favorite}>{name}</RowName>}
-        secondaryLines={2}
+        secondaryLines={1}
         secondary={(
           <>
             {shipped ? t(`apps.shipped.${shipped}.about`) : line}

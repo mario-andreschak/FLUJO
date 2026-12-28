@@ -373,7 +373,7 @@ export const SCREEN_CATALOGS = Object.freeze({
 });
 
 /** "Save", "Create", "Star" and the like: the same words on every page. */
-const ON_EVERY_SCREEN = ['shared.ts', 'ui.ts'];
+const ON_EVERY_SCREEN = ['shared.ts'];
 
 const ignoredFolders = new Set(['.git', '.next', 'node_modules']);
 

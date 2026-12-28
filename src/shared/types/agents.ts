@@ -7,6 +7,8 @@ export interface AgentRow {
   id: string;
   name: string;
   description?: string;
+  /** It came with FLUJO and nobody has changed it. */
+  isShipped?: true;
   folder?: string;
   favorite?: boolean;
   createdAt?: number;

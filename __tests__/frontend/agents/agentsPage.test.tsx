@@ -9,6 +9,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { rolesService } from '@/frontend/services/roles';
 import { trashService } from '@/frontend/services/trash';
+import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import type { PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
 import type { WorkspaceRight } from '@/shared/types/accounts';
 import type { Flow } from '@/shared/types/flow';
@@ -254,7 +255,16 @@ describe('the list', () => {
     jest.spyOn(flowService, 'agentUse').mockResolvedValue({ uses: [], teams: [{ teamId: 't', name: 'New website', conversationId: 'c1' }], hasOutsidePrograms: false, chats: [] });
     fireEvent.click(await screen.findByRole('button', { name: /Writer/ }));
     expect(await screen.findByRole('link', { name: /New website/ })).toHaveAttribute('href', '/chat?conversation=c1');
-    expect(screen.queryByText('Nothing else uses it.')).not.toBeInTheDocument();
+  });
+
+  it('says what the agent that came with FLUJO does, and has no part about who uses it when nobody does', async () => {
+    renderAgents({ agents: [report(DEFAULT_FLUJO_AGENT_ID, 'FLUJO')] });
+    jest.spyOn(flowService, 'agentUse').mockResolvedValue({
+      uses: [], teams: [], hasOutsidePrograms: false, chats: [{ id: 'c1', title: 'Holiday plan', flowId: DEFAULT_FLUJO_AGENT_ID, createdAt: 1, updatedAt: 1 }],
+    });
+    expect(await screen.findAllByText('Works with your files, web pages and programs, and sets up FLUJO for you.')).toHaveLength(2);
+    expect(await screen.findByRole('link', { name: /Holiday plan/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Used by' })).not.toBeInTheDocument();
   });
 
   it('has a way to all tests', async () => {

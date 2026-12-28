@@ -10,6 +10,7 @@ import { getModelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import { rolesService } from '@/frontend/services/roles';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
+import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import type { AgentRow } from '@/shared/types/agents';
 import type { PersonaCreationDraft, PersonaCreationDraftPayload, PublicRole } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
@@ -30,7 +31,7 @@ export const template = (id: string, name: string): PublicRole => ({
 const stepsWithAi = (flow: Flow) => flow.nodes.filter(node => node.data.type === 'process');
 const rowOf = (flow: Flow): AgentRow => {
   const chosen = stepsWithAi(flow).map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel);
-  return { id: flow.id, name: flow.name, description: flow.description, favorite: flow.favorite, models: [...new Set(chosen.filter(id => id !== undefined))], needsAi: chosen.includes(undefined), missingApps: [] };
+  return { id: flow.id, name: flow.name, description: flow.description, isShipped: flow.id === DEFAULT_FLUJO_AGENT_ID || undefined, favorite: flow.favorite, models: [...new Set(chosen.filter(id => id !== undefined))], needsAi: chosen.includes(undefined), missingApps: [] };
 };
 
 interface Flujo {
