@@ -127,7 +127,12 @@ export function createChats({
 
   const isInList = (chatId: string) => {
     const row = server.row(chatId);
-    return row !== undefined && row.deletedAt === undefined;
+    if (row !== undefined) return row.deletedAt === undefined;
+    return server.rowIds().some(id => {
+      const other = server.row(id);
+      return other !== undefined && other.deletedAt === undefined
+        && Boolean(other.versions?.some(version => version.chat === chatId));
+    });
   };
 
   let looksAgain: NumberedCopy<ChatWord> | undefined;
@@ -242,6 +247,7 @@ export function createChats({
   const isThere = (chatId: string) => {
     const copy = copies.get(chatId);
     if (copy?.position() !== undefined) return;
+    core.setProblem('chat', chatId, undefined);
     copy?.reset();
     void follow(chatId);
   };
@@ -278,7 +284,9 @@ export function createChats({
     /** Something happened in these chats. */
     changed(chatIds: readonly string[]) {
       const opened = core.openedChat();
-      if (opened !== undefined && chatIds.includes(opened)) lookAgainFor(opened);
+      if (opened !== undefined && chatIds.some(id => id === opened || Boolean(server.row(id)?.versions?.some(version => version.chat === opened)))) {
+        lookAgainFor(opened);
+      }
       tellOthers(chatIds);
     },
     isThere,

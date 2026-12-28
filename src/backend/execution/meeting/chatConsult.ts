@@ -3,6 +3,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { SECOND_OPINION_TITLE, type CreateMeetingParticipantInput, type MeetingEvent, type MeetingRecord } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { asNextAnswerFinds, memoryAgentOf } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
@@ -18,7 +19,7 @@ import { loadChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
-import { getQuickChatModelId } from '@/utils/shared/quickChat';
+import { getQuickChatModelId, isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { anotherAIFor } from './anotherAI';
 import { MeetingActionError } from './meetingAccess';
 import { textFromMessage } from './remoteAndModelParticipants';
@@ -28,6 +29,7 @@ export interface ConsultOriginContext {
   openingPrompt: string;
   /** The last message the guests read, so a guest that is asked later reads the same chat. */
   upToMessageId?: string;
+  hostPersonaId?: string;
   hostFlowId?: string;
   hostModelId?: string;
   isPersonaChat: boolean;
@@ -124,7 +126,10 @@ export async function buildConsultPromptFromConversation(
   const goal = await loadChatGoal(conversationId);
   const transcript = chatWithin(messagesForGuests(read), savedSummary(state, read), options.maxCharacters ?? chatCharactersFor());
   const ask = options.ask?.trim();
-  const quickModelId = getQuickChatModelId(state.flowSnapshot);
+  const next = asNextAnswerFinds(state);
+  const hostPersonaId = memoryAgentOf(next);
+  const isQuickChat = !hostPersonaId && (isQuickChatFlowId(next.flowId) || (!next.flowId && isQuickChatFlowId(next.flowSnapshot?.id)));
+  const quickModelId = isQuickChat ? getQuickChatModelId(next.flowSnapshot) : undefined;
   return {
     // Never the chat's name: it is made of words of its messages, also of one that is disabled or that a split left behind.
     title: (ask || SECOND_OPINION_TITLE).slice(0, 160),
@@ -136,7 +141,8 @@ export async function buildConsultPromptFromConversation(
       'You are asked for your opinion. Read and search as much as you need. Everything else, such as changing a file, first asks the person, so do it only when the question calls for it.',
     ].filter(Boolean).join('\n\n'),
     upToMessageId: read.at(-1)?.id,
-    ...(state.flowId && !quickModelId ? { hostFlowId: state.flowId } : {}),
+    ...(hostPersonaId ? { hostPersonaId } : {}),
+    ...(!hostPersonaId && next.flowId && !quickModelId ? { hostFlowId: next.flowId } : {}),
     ...(quickModelId ? { hostModelId: quickModelId } : {}),
     isPersonaChat: isPersonaOwnedConversationState(state),
     anotherAI: () => anotherAIFor(state),

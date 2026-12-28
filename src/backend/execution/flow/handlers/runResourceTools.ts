@@ -9,7 +9,7 @@ import {
   readRunResourceBounded,
   parseRunResourceUri,
   getRunResourceLocalPath,
-  fileFromPerson,
+  fileSharedWithRuns,
 } from '@/backend/services/runResources';
 import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import { ToolDefinition, ResourceNodeReference, MCPNodeReference, type SharedState } from '../types';
@@ -316,7 +316,7 @@ async function executeReadResource(
     return { success: false, error: `Not a run-resource URI: ${uri}` };
   }
   if (ctx.conversationId && parsed.conversationId !== ctx.conversationId
-      && !(await startedFrom(ctx.conversationId, parsed.conversationId) && await fileFromPerson(uri))) {
+      && !(await startedFrom(ctx.conversationId, parsed.conversationId) && await fileSharedWithRuns(uri))) {
     return { success: false, error: `Run resource ${uri} is not part of this run.` };
   }
 
@@ -431,13 +431,29 @@ async function executeReadResource(
 /** Whether `chatId` started this run, directly or through the runs in between. */
 async function startedFrom(runId: string, chatId: string): Promise<boolean> {
   const { loadConversationStateReadOnly } = await import('../loadConversationState');
+  const { getMeeting } = await import('@/backend/services/meetings/store');
   const visited = new Set<string>();
-  for (let id: string | undefined = runId; id && !visited.has(id);) {
+  const queue = [runId];
+  for (let id = queue.shift(); id; id = queue.shift()) {
     if (id === chatId) return true;
+    if (visited.has(id)) continue;
     visited.add(id);
-    const state: Pick<SharedState, 'parentConversationId' | 'parentRunId'> | undefined
+    const state: Pick<SharedState, 'parentConversationId' | 'parentRunId' | 'meetingParticipant' | 'meetingRoom' | 'source'> | undefined
       = getConversationStates().get(id) ?? await loadConversationStateReadOnly(id).catch(() => undefined);
-    id = state?.parentConversationId ?? state?.parentRunId;
+    const meeting = !state || state.source === 'meeting' || state.meetingRoom !== undefined
+      ? await getMeeting(id).catch(() => null)
+      : null;
+    for (const next of [
+      state?.parentConversationId,
+      state?.parentRunId,
+      state?.meetingParticipant?.belongsTo,
+      state?.meetingParticipant?.meetingId,
+      state?.meetingRoom?.from && 'chat' in state.meetingRoom.from ? state.meetingRoom.from.chat : undefined,
+      meeting?.origin?.conversationId,
+      meeting?.parentMeetingId,
+    ]) {
+      if (next && !visited.has(next)) queue.push(next);
+    }
   }
   return false;
 }

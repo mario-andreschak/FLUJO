@@ -148,7 +148,8 @@ async function writeAtomically(file: string, text: string): Promise<void> {
   }
 }
 
-const heldHere = new Set<string>();
+const runtimeSessions = globalThis as typeof globalThis & { __flujoAntigravityHeldSessions?: Set<string> };
+const heldHere = runtimeSessions.__flujoAntigravityHeldSessions ??= new Set<string>();
 
 async function lockIsStale(file: string): Promise<boolean> {
   try {

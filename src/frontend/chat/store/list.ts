@@ -214,7 +214,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       clearTimeout(typing);
       if (!lists.has(keyOf(query))) void readPage();
       void said.read();
-      onReadAgain(new Set(rows.keys()));
+      onReadAgain(new Set([...rows.values()].flatMap(row => [row.id, ...(row.versions?.map(version => version.chat) ?? [])])));
       return readAt;
     },
     apply(word) {

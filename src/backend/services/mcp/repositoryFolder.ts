@@ -51,7 +51,8 @@ async function removeLeftLocks(repoRoot: string): Promise<void> {
   }));
 }
 
-const turns = new Map<string, Promise<unknown>>();
+const turnHost = globalThis as typeof globalThis & { __flujoRepositoryFolderTurns?: Map<string, Promise<unknown>> };
+const turns = turnHost.__flujoRepositoryFolderTurns ??= new Map<string, Promise<unknown>>();
 
 /** Whatever changes the files of one folder goes one after the other. Who waits for its turn can leave. */
 export function inTurn<Result>(folder: string, work: () => Promise<Result>, signal?: AbortSignal): Promise<Result> {

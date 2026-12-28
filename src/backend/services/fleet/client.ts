@@ -80,12 +80,89 @@ interface Reach {
 interface ClientState {
   reach: Map<string, Reach>;
   throttle: Map<string, number>;
+  inFlight: Map<string, Set<AbortController>>;
 }
 
 interface TransportGlobals { fetcher?: FleetFetch }
 const globals = globalThis as typeof globalThis & { __flujoFleetClient?: TransportGlobals };
 const transport = (): FleetFetch => pullingFetch(globals.__flujoFleetClient?.fetcher ?? patientFetch);
-const shared = (): ClientState => installState<ClientState>('client', () => ({ reach: new Map(), throttle: new Map() }));
+const shared = (): ClientState => installState<ClientState>('client', () => ({ reach: new Map(), throttle: new Map(), inFlight: new Map() }));
+
+export function endOutgoingForPeer(machineId: string): void {
+  const active = shared().inFlight.get(machineId);
+  if (!active) return;
+  shared().inFlight.delete(machineId);
+  for (const controller of [...active]) controller.abort();
+}
+
+function trackOutgoing(machineId: string): { controller: AbortController; release: () => void } {
+  const controller = new AbortController();
+  const map = shared().inFlight;
+  let set = map.get(machineId);
+  if (!set) {
+    set = new Set();
+    map.set(machineId, set);
+  }
+  set.add(controller);
+  return {
+    controller,
+    release: () => {
+      set.delete(controller);
+      if (set.size === 0 && map.get(machineId) === set) map.delete(machineId);
+    },
+  };
+}
+
+function linkBoundResponse(response: Response, signal: AbortSignal, release: () => void, makeError: () => FleetError): Response {
+  if (!response.body) {
+    release();
+    return response;
+  }
+  const reader = response.body.getReader();
+  let ended = false;
+  let onAbort = () => undefined;
+  const finish = () => {
+    if (ended) return;
+    ended = true;
+    signal.removeEventListener('abort', onAbort);
+    release();
+  };
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      onAbort = () => {
+        finish();
+        void reader.cancel().catch(() => undefined);
+        try { controller.error(makeError()); } catch { /* reader already closed */ }
+      };
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    },
+    async pull(controller) {
+      try {
+        const next = await reader.read();
+        if (ended) return;
+        if (next.done) {
+          finish();
+          controller.close();
+        } else {
+          controller.enqueue(next.value);
+        }
+      } catch (error) {
+        if (ended) return;
+        finish();
+        throw error;
+      }
+    },
+    cancel(reason) {
+      finish();
+      return reader.cancel(reason);
+    },
+  }, { highWaterMark: 2 });
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
 
 /** Lets tests carry fleet calls without a network. */
 export function setFleetTransportForTests(fetcher: typeof fetch | undefined): void {
@@ -689,26 +766,41 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
   const relayCall: RelayCall = newRelayCall(Boolean(init.background));
   // The pauses are for a connection that breaks for a moment. A machine known to be away is read again soon anyway.
   const attempts = idempotent && !(init.background && isAway(link)) ? GET_RETRY_DELAYS_MS.length + 1 : 1;
+  const { controller: linkStop, release } = trackOutgoing(machineId);
+  const signal = init.signal ? AbortSignal.any([init.signal, linkStop.signal]) : linkStop.signal;
+  const revokedError = () => FleetError.of('LINK_REVOKED', `${linkName(link)} was disconnected.`, {
+    action: 'Connect the machine again on the page Machines.',
+  });
+  let handedToStream = false;
   try {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       relayCall.isAgain = attempt > 0;
-      if (attempt > 0) await abortableDelay(GET_RETRY_DELAYS_MS[attempt - 1], init.signal);
-      if (init.signal?.aborted) throw FleetError.of('PEER_TIMEOUT', 'The call was cancelled.');
+      if (attempt > 0) await abortableDelay(GET_RETRY_DELAYS_MS[attempt - 1], signal);
+      if (linkStop.signal.aborted && !init.signal?.aborted) throw revokedError();
+      if (signal.aborted) throw FleetError.of('PEER_TIMEOUT', 'The call was cancelled.');
       try {
-        const delivered = await sendOnce(link, base, timeoutMs, init.signal, idempotent, notes, relayCall);
+        const delivered = await sendOnce(link, base, timeoutMs, signal, idempotent, notes, relayCall);
         noteReached(link, delivered.route, delivered, asked);
         if (!init.background && !throttled(`rpc:${machineId}`, RPC_EVENT_MS)) {
           recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `${method} ${target.split('?')[0]} on ${linkName(link)}` });
         }
-        return callerResponse(delivered.response);
+        const cleaned = callerResponse(delivered.response);
+        handedToStream = true;
+        return linkBoundResponse(cleaned, linkStop.signal, release, revokedError);
       } catch (error) {
+        if (linkStop.signal.aborted && !init.signal?.aborted) throw revokedError();
         if (!(error instanceof NotDelivered)) throw error;
       }
     }
     throw unreachable(link, notes);
   } catch (error) {
-    if (error instanceof FleetError && !init.signal?.aborted) noteLinkProblem(link, error.problem, noRouteAtAll.has(error), asked);
-    throw error;
+    const mapped = linkStop.signal.aborted && !init.signal?.aborted ? revokedError() : error;
+    if (mapped instanceof FleetError && !init.signal?.aborted && !linkStop.signal.aborted) {
+      noteLinkProblem(link, mapped.problem, noRouteAtAll.has(mapped), asked);
+    }
+    throw mapped;
+  } finally {
+    if (!handedToStream) release();
   }
 }
 

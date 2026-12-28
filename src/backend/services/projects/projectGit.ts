@@ -219,6 +219,9 @@ async function readRepository(dir: string): Promise<ProjectGitStatus | null> {
       ahead: status.ahead,
       behind: status.behind,
       ...branches,
+      ...(status.branch && !branches.branches.includes(status.branch)
+        ? { branches: [status.branch, ...branches.branches] }
+        : {}),
       worktrees: parseWorktreeList(worktreeOutput),
     };
     rememberBranches([...result.worktrees, { path: repoRoot, branch: status.branch }, { path: dir, branch: status.branch }]);

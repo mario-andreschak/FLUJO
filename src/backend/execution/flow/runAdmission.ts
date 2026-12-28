@@ -88,6 +88,7 @@ interface AdmissionRuntime {
   shortOfMemory?: Set<object>;
   /** The runs whose helpers wait or work. */
   parents?: Set<Reservation>;
+  slotFreers?: Set<(full: RunSlotsFull) => boolean>;
 }
 const globalRuntime = globalThis as typeof globalThis & { __flujoFlowRunAdmission?: AdmissionRuntime };
 const runtime: AdmissionRuntime = globalRuntime.__flujoFlowRunAdmission ??= {
@@ -309,7 +310,7 @@ export interface RunSlotsFull {
   reason: 'slots' | 'memory';
 }
 
-const slotFreers = new Set<(full: RunSlotsFull) => boolean>();
+const slotFreers = runtime.slotFreers ??= new Set<(full: RunSlotsFull) => boolean>();
 
 /**
  * Code whose runs wait on a person or an external caller can park one when

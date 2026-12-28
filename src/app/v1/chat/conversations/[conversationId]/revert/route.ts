@@ -219,13 +219,33 @@ function answerWithoutWork(state: SharedState, { action, operationId }: RestoreR
 }
 
 /** Nothing of the chat changes, so it does not matter whether an agent works in it. */
-async function putFilesBackAgain(chat: string, { back, undo, since, versions, held = {} }: RestoreOperation, wanted: unknown): Promise<NextResponse> {
+async function putFilesBackAgain(
+  chat: string,
+  state: SharedState,
+  operationId: string,
+  operation: RestoreOperation,
+  wanted: unknown,
+): Promise<NextResponse> {
+  const { back, undo, since, versions, held = {} } = operation;
   const paths = Array.isArray(wanted) ? wanted.flatMap(name => held[String(name)] ?? []) : [];
   if (back === undefined || paths.length === 0) return NextResponse.json(refusal('files-not-restorable', 'These files did not wait to be put back'), { status: 409 });
   const files = await (undo === undefined
     ? bringBackFiles({ chat, versions, since }, { chat, paths, again: back })
     : bringBackFiles({ chat, versions, calls: [back] }, { chat, paths, again: undo }));
-  return NextResponse.json({ filesLeft: namesOf(heldOf(files)) });
+  const tried = new Set(paths);
+  const stillHeld = {
+    ...Object.fromEntries(Object.entries(held).filter(([, file]) => !tried.has(file))),
+    ...heldOf(files),
+  };
+  operation.held = stillHeld;
+  const current = FlowExecutor.conversationStates.get(chat) ?? state;
+  if (current.revertOperations?.[operationId]) current.revertOperations[operationId].held = stillHeld;
+  if (!current.status || !ACTIVE_STATUSES.has(current.status)) {
+    current.updatedAt = Date.now();
+    FlowExecutor.conversationStates.set(chat, current);
+    await persistConversationState(`conversations/${chat}` as StorageKey, current);
+  }
+  return NextResponse.json({ filesLeft: namesOf(stillHeld) });
 }
 
 /** What going back to a message would change, or with `path` the lines of one of these files. */
@@ -368,9 +388,10 @@ async function POST_handler(
   }
   if (body.action === 'files-again') {
     const state = await loadConversationState(conversationId, { throwOnReadError: true });
-    const operation = state?.revertOperations?.[body.operationId ?? ''];
+    const operationId = body.operationId ?? '';
+    const operation = state?.revertOperations?.[operationId];
     if (!state || !operation) return NextResponse.json({ error: 'Undo operation not found' }, { status: 404 });
-    return refusedForMemoryAgent(request, state) ?? putFilesBackAgain(conversationId, operation, body.files);
+    return refusedForMemoryAgent(request, state) ?? putFilesBackAgain(conversationId, state, operationId, operation, body.files);
   }
   // A run holds the chat until it ends: nobody waits that long for a no.
   const live = FlowExecutor.conversationStates.get(conversationId);

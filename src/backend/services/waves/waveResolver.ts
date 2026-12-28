@@ -191,8 +191,10 @@ export function resolveWaves(input: ResolveWavesInput): WavesResponse {
   for (const entry of entries) {
     entryById.set(entry.execution.id, entry);
     const fid = entry.execution.flowId;
-    if (!entriesByFlowId.has(fid)) entriesByFlowId.set(fid, []);
-    entriesByFlowId.get(fid)!.push(entry);
+    if (fid) {
+      if (!entriesByFlowId.has(fid)) entriesByFlowId.set(fid, []);
+      entriesByFlowId.get(fid)!.push(entry);
+    }
     const fname = flowsById.get(fid)?.name;
     if (fname) {
       if (!entriesByFlowName.has(fname)) entriesByFlowName.set(fname, []);
