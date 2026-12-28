@@ -19,6 +19,7 @@ import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/
 import { chatForNextMessage } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { asNextAnswerFinds } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { traceMark, traceSpan, withTurnTrace } from '@/backend/execution/flow/turnTrace';
+import { compatibilityErrorResponse } from '../../_errors';
 
 const log = createLogger('app/v1/chat/completions/route');
 
@@ -320,7 +321,7 @@ function withChatIngress(handler: (request: NextRequest, ingress: ChatIngressPer
         headers: error.status === 429 || error.status === 503 ? { 'Retry-After': '5' } : undefined,
       });
     }
-    try { return await inWorkspace(request, ingress); }
+    try { return await inWorkspace(request, ingress).then(response => compatibilityErrorResponse(request, response)); }
     finally { ingress.release(); }
   });
 }
