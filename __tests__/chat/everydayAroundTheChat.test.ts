@@ -803,6 +803,61 @@ const ROWS: AroundRow[] = [
     },
   },
   {
+    what: 'discovers and brings in local coding sessions on this computer — keeping assistant replies without a message identifier — goes on in the brought-in chat, and closes the Start-page notice',
+    run: async () => {
+      const tag = nextId('localhere');
+      installBrowserGlobals(flujo.address);
+      const claudeDir = await makeTempDir('claude-here');
+      const prevClaudeDir = process.env.CLAUDE_CONFIG_DIR;
+      process.env.CLAUDE_CONFIG_DIR = claudeDir;
+      try {
+        const projFolder = path.join(claudeDir, 'projects', 'demo-proj');
+        await fs.mkdir(projFolder, { recursive: true });
+        const sessionJsonl = [
+          JSON.stringify({ type: 'user', uuid: 'cc-u1', timestamp: '2026-04-01T10:00:00Z', message: { role: 'user', content: `Local Claude Code talk ${tag}` } }),
+          JSON.stringify({ type: 'assistant', uuid: 'cc-a1', parentUuid: 'cc-u1', timestamp: '2026-04-01T10:00:05Z', message: { role: 'assistant', content: [{ type: 'text', text: `Claude Code reply ${tag}` }] } }),
+        ].join('\n') + '\n';
+        await fs.writeFile(path.join(projFolder, `session-${tag}.jsonl`), sessionJsonl, 'utf8');
+
+        const appsHere = (await (await fetch('/api/chat-imports/here?apps=1')).json()) as { apps: string[] };
+        expect(appsHere.apps).toContain('claude-code');
+
+        let discovered: OtherChat[] = [];
+        await waitUntil(async () => {
+          const res = (await (await fetch('/api/chat-imports/here')).json()) as {
+            chats: OtherChat[];
+            isReading?: boolean;
+          };
+          discovered = res.chats.filter(c => c.title.includes(`Local Claude Code talk ${tag}`));
+          return discovered.length === 1 && !res.isReading;
+        }, { timeoutMs: 10_000, waitingFor: 'local Claude Code session discovery' });
+
+        await bringInChats(discovered);
+        const hereImport = await waitForImportFinished();
+        expect(hereImport.state).toBe('finished');
+        expect(hereImport.came).toHaveLength(1);
+        const importedLocalId = hereImport.came[0]!.chat;
+        expect((await open(importedLocalId)).messages.some(m => textOf(m).includes(`Claude Code reply ${tag}`))).toBe(true);
+
+        await flujo.api().changeSetup(importedLocalId, secondAi);
+        await flujo.api().sendMessage(importedLocalId, {
+          clientId: 'cc-continue',
+          text: `Continue local session ${tag}`,
+          when: 'now',
+        });
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`Claude Code reply ${tag}`);
+
+        const closeLine = await fetch('/api/chat-imports/here', { method: 'DELETE' });
+        expect(closeLine.status).toBe(204);
+        expect(((await (await fetch('/api/chat-imports/here?apps=1')).json()) as { apps: string[] }).apps).toEqual([]);
+      } finally {
+        if (prevClaudeDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+        else process.env.CLAUDE_CONFIG_DIR = prevClaudeDir;
+      }
+    },
+  },
+  {
     what: 'keeps two open windows in sync when starring, renaming and answering Needs you, and recovers cleanly when a chat’s agent and app are renamed or deleted and undone',
     run: async () => {
       const tag = nextId('twowin');
