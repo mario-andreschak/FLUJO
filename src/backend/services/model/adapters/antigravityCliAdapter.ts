@@ -37,7 +37,7 @@ import { antigravityAbortError, antigravityProblem, isAntigravityProblem } from 
 import { antigravityContinueNote, AntigravityRestarts } from './antigravityRestart';
 import { AntigravityRounds } from './antigravityRounds';
 import { leaseAntigravitySession, type AntigravityLease } from './antigravityAcpPool';
-import { picturesForAntigravity, type AntigravityPicture } from './antigravityPictures';
+import { picturesForAntigravity, toolResultForAntigravity, type AntigravityPicture } from './antigravityPictures';
 import {
   AntigravityAcpTurn, antigravityToolGuide, frameAntigravityPrompt, mapAntigravityUsage, reportedAntigravityCounters, type AntigravityTurnOutcome,
 } from './antigravityAcpTurn';
@@ -54,6 +54,7 @@ import {
   OVERFLOW_TOOL_RESULT_HEAD_CHARS,
 } from '@/backend/execution/flow/handlers/contextWindowFit';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
+import { persistModelMedia } from '@/backend/execution/flow/handlers/modelMedia';
 import { adaptMediaInputsForModel, modelSeesImages } from '@/backend/services/chatAttachments/modelInput';
 import { filterUnsupportedMediaInputs, hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { antigravityModelTakesEffort, isAntigravityEffort } from '@/shared/types/model/antigravityEffort';
@@ -257,13 +258,24 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       if (toolSignal.aborted) throw antigravityAbortError();
       recordToolCall(ti, messageId);
     };
-    const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { failed: boolean }): void => {
+    const seesPictures = modelSeesImages(model);
+    const keepToolMedia = async (items: CallToolResult['content']): Promise<import('@/shared/types/model/media').ModelMediaPart[]> => {
+      const extracted = items.length ? extractNativeMediaParts(items) : [];
+      if (!extracted.length || !conversationId) return extracted;
+      const persist = () => persistModelMedia(extracted, conversationId, nodeId);
+      return commitDurableMutation ? commitDurableMutation(persist) : persist();
+    };
+    const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & {
+      failed: boolean;
+      media?: import('@/shared/types/model/media').ModelMediaPart[];
+    }): void => {
       if (!unansweredTools.has(ti.id)) return;
       recordMessage({
         role: 'tool',
         tool_call_id: ti.id,
         content: ti.resultContent,
         ...(ti.failed ? { toolFailed: true } : {}),
+        ...(ti.media?.length ? { media: ti.media } : {}),
         ...(ti.ui ? { ui: ti.ui } : {}),
       });
       unansweredTools.delete(ti.id);
@@ -331,7 +343,9 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               const callSignal = requestSignal ? AbortSignal.any([requestSignal, toolSignal]) : toolSignal;
               const result = await clientToolRelay!.call({ name: fnName, arguments: argsJson, providerCallId: callId }, callSignal);
               if (callSignal.aborted) throw antigravityAbortError();
-              recordToolResult({ id: callId, resultContent: callerToolResultText(result), failed: result.isError === true });
+              const split = splitToolResultMedia(result);
+              const media = await keepToolMedia(split.mediaItems);
+              recordToolResult({ id: callId, resultContent: callerToolResultText(split.textResult), failed: result.isError === true, media });
               return result;
             },
           };
@@ -401,12 +415,15 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               log.debug('Antigravity CLI local tool call', { tool: fnName });
               const toolStartedAt = Date.now();
               let resultContent: string;
+              let localMedia: CallToolResult['content'] = [];
               let isError = false;
               let failed = false;
               try {
                 const localResult = await awaitTool(() => localExec(args ?? {}, { signal: requestSignal ? AbortSignal.any([toolSignal, requestSignal]) : toolSignal, toolCallId: callId }));
-                failed = (localResult as CallToolResult | undefined)?.isError === true;
-                resultContent = savedToolResult(localResult);
+                const split = splitToolResultMedia(localResult as CallToolResult);
+                localMedia = split.mediaItems;
+                failed = split.textResult?.isError === true;
+                resultContent = savedToolResult(split.textResult);
                 if (toolSignal.aborted) throw antigravityAbortError();
                 if (afterToolDispatch) await awaitTool(afterToolDispatch);
               } catch (err) {
@@ -415,7 +432,8 @@ export class AntigravityCliAdapter implements CompletionAdapter {
                 isError = true;
                 failed = true;
               }
-              recordToolResult({ id: callId, resultContent, failed });
+              const media = await keepToolMedia(localMedia);
+              recordToolResult({ id: callId, resultContent, failed, media });
               if (runId) {
                 recordStatisticsEvent(createStatisticsEvent({
                   type: 'tool.invocation',
@@ -429,7 +447,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               }
               return isError
                 ? { content: [{ type: 'text', text: resultContent }], isError: true }
-                : { content: [{ type: 'text', text: toolResultModelText(resultContent) }] };
+                : { content: [{ type: 'text', text: toolResultModelText(resultContent) }, ...localMedia] };
             },
           };
         }
@@ -525,6 +543,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             }
             let callResult: CallToolResult;
             let resultContent: string;
+            let mcpMedia: CallToolResult['content'] = [];
             if (result.success) {
               callResult = result.data as CallToolResult;
               // Media is exempt from the size bound, same rationale as the
@@ -533,6 +552,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               // blows the 50 KB default once stringified). Bound the text,
               // forward the media blocks untouched over the MCP bridge.
               const { mediaItems, textResult } = splitToolResultMedia(callResult);
+              mcpMedia = mediaItems;
               resultContent = JSON.stringify(textResult);
               // Tool-boundary bound (#251), same as the subscription path: this
               // bypasses ModelHandler's processToolCalls, so bound here or the
@@ -588,10 +608,12 @@ export class AntigravityCliAdapter implements CompletionAdapter {
                   ...(cancelledReason ? { cancelledReason } : {}),
                 }
               : undefined;
+            const media = await keepToolMedia(mcpMedia);
             recordToolResult({
               id: callId,
               resultContent,
               failed: callResult.isError === true,
+              media,
               ...(ui ? { ui } : {}),
             });
             return callResult;
@@ -632,7 +654,10 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         activeToolCount++;
         try {
           bridgeDispatches++;
-          return antigravityBridgeResult(await tool.handler(args, requestIdentity, requestSignal));
+          return antigravityBridgeResult(toolResultForAntigravity(
+            await tool.handler(args, requestIdentity, requestSignal),
+            { takesPictures: activeTurn?.takesPictures ?? true, seesPictures },
+          ));
         } catch (error) {
           // The HTTP bridge converts thrown failures to MCP errors. Keep a lost
           // execution fence fatal to the model run, rather than letting it retry.
@@ -694,7 +719,6 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     };
 
     // Steering: a second prompt while the first runs; agy folds it into the running turn.
-    const seesPictures = modelSeesImages(model);
     const source = steeringSource(input);
     let steering: SteeringDelivery | undefined;
     let steersLeft = maxTurns ?? Number.POSITIVE_INFINITY;
@@ -774,7 +798,15 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       prompt: string; pictures: AntigravityPicture[]; wireMessages: OpenAI.ChatCompletionMessageParam[];
     }> => {
       let wireMessages: OpenAI.ChatCompletionMessageParam[] = continueNote
-        ? [...runMessages, ...await adaptMediaInputsForModel(toApiMessages(transcript), model), { role: 'user', content: continueNote }]
+        ? [
+            ...runMessages,
+            ...await hydrateRunResourceMedia(
+              await adaptMediaInputsForModel(toApiMessages(transcript), model),
+              nodeId,
+              { conversationId, commitDurableMutation },
+            ),
+            { role: 'user', content: continueNote },
+          ]
         : resume && continued ? [...resume.delta, ...ephemeralTail] : runMessages;
       if (!seesPictures) wireMessages = filterUnsupportedMediaInputs(wireMessages, ['text']);
       let effectiveMarkers = runResourceMarkers;

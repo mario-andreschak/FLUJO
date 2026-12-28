@@ -758,6 +758,83 @@ describe('pictures', () => {
     expect(mockLeases[0].prompts[0]).toContain('[Attachment not sent: this model cannot read images.]');
     expect(mockLeases[0].prompts[1]).toContain('[Attachment not sent: this model cannot read images.]');
   });
+
+  test('pictures from read_resource (local tools) and MCP apps reach the model as native image blocks without base64 in transcript, and keep media saved', async () => {
+    const localExec = async () => ({
+      content: [
+        { type: 'text' as const, text: '{"uri":"flujo://run/1"}' },
+        { type: 'image' as const, mimeType: 'image/png', data: 'cGl4ZWxz' },
+      ],
+    });
+    mockCallTool.mockResolvedValueOnce({
+      success: true,
+      data: {
+        content: [
+          { type: 'text', text: 'screenshot taken' },
+          { type: 'image', mimeType: 'image/jpg', data: 'c2hvdA==' },
+          { type: 'image', mimeType: 'image/gif', data: 'R0lG' },
+          { type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' },
+        ],
+      },
+    });
+    let local: Awaited<ReturnType<FakePrompt['callTool']>> | undefined;
+    let app: Awaited<ReturnType<FakePrompt['callTool']>> | undefined;
+    mockScript.mockImplementation(async prompt => {
+      local = await prompt.callTool('read_resource');
+      app = await prompt.callTool('server__snap');
+      return finish(prompt);
+    });
+    const result = await new AntigravityCliAdapter().createCompletion(input({
+      tools: [fnTool('read_resource'), fnTool('snap')],
+      localToolExecutors: { read_resource: localExec },
+      toolNameMap: { snap: { server: 'server', tool: 'snap' } },
+    }));
+    expect(local?.content).toEqual([
+      { type: 'text', text: expect.stringContaining('{"uri":"flujo://run/1"}') },
+      { type: 'image', mimeType: 'image/png', data: 'cGl4ZWxz' },
+    ]);
+    expect(JSON.stringify(local?.content.filter(item => item.type === 'text'))).not.toContain('cGl4ZWxz');
+    expect(app?.content).toEqual([
+      { type: 'text', text: 'screenshot taken' },
+      { type: 'image', mimeType: 'image/jpeg', data: 'c2hvdA==' },
+      { type: 'text', text: expect.stringContaining('cannot read image/gif') },
+      { type: 'text', text: '[Attachment not sent: this model cannot read audio.]' },
+    ]);
+    const toolMessages = result.transcript!.filter(message => message.role === 'tool');
+    expect(toolMessages).toHaveLength(2);
+    expect(toolMessages[0].content).not.toContain('cGl4ZWxz');
+    expect(toolMessages[0].media).toMatchObject([{ type: 'image', mimeType: 'image/png', data: 'cGl4ZWxz' }]);
+    expect(toolMessages[1].content).not.toContain('c2hvdA==');
+    expect(toolMessages[1].media).toMatchObject([
+      { type: 'image', mimeType: 'image/jpg', data: 'c2hvdA==' },
+      { type: 'image', mimeType: 'image/gif', data: 'R0lG' },
+      { type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' },
+    ]);
+  });
+
+  test('pictures in an app answer become a note for an Antigravity AI that sees no pictures (GPT-OSS)', async () => {
+    mockCallTool.mockResolvedValueOnce({
+      success: true,
+      data: { content: [{ type: 'text', text: 'captured' }, { type: 'image', mimeType: 'image/png', data: 'c2hvdA==' }] },
+    });
+    let app: Awaited<ReturnType<FakePrompt['callTool']>> | undefined;
+    mockScript.mockImplementation(async prompt => {
+      app = await prompt.callTool('server__snap');
+      return finish(prompt);
+    });
+    const ossModel = { id: 'oss', name: 'gpt-oss-120b', ApiKey: '', provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const };
+    const result = await new AntigravityCliAdapter().createCompletion(input({
+      model: ossModel,
+      tools: [fnTool('snap')],
+      toolNameMap: { snap: { server: 'server', tool: 'snap' } },
+    }));
+    expect(app?.content).toEqual([
+      { type: 'text', text: 'captured' },
+      { type: 'text', text: '[Attachment not sent: this model cannot read images.]' },
+    ]);
+    const toolMsg = result.transcript!.find(message => message.role === 'tool')!;
+    expect(toolMsg.media).toMatchObject([{ type: 'image', mimeType: 'image/png', data: 'c2hvdA==' }]);
+  });
 });
 
 test('saves each message at the time Antigravity produced it, still in order (#1758)', async () => {
