@@ -20,6 +20,7 @@ import { chatService } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { BroughtBackFiles, EarlierFilesStatus, FileChanges } from '@/shared/types/earlierFiles';
 import { canonicalRealpath } from '@/utils/realpath';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -1050,6 +1051,204 @@ const ROWS: readonly Row[] = [
           await fs.chmod(heldBDir, 0o755).catch(() => undefined);
         }
       }
+    },
+  ],
+  [
+    'chat and folder lifecycle, 200 MB file, 50,000-file folder, missing folder on disk, and Settings earlier file states / apart / cleanup',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('lifecycle-and-scale');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+
+      const hugeFile = path.join(dir, 'movie-200mb.bin');
+      const hugeSize = 200 * 1024 * 1024;
+      const headMagic = Buffer.from('FLUJO-200MB-HEAD-MAGIC');
+      const tailMagic = Buffer.from('FLUJO-200MB-TAIL-MAGIC');
+      const fh = await fs.open(hugeFile, 'w');
+      try {
+        await fh.truncate(hugeSize);
+        await fh.write(headMagic, 0, headMagic.length, 0);
+        await fh.write(tailMagic, 0, tailMagic.length, hugeSize - tailMagic.length);
+      } finally {
+        await fh.close();
+      }
+
+      const manyRoot = path.join(dir, 'fifty-thousand');
+      await fs.mkdir(manyRoot, { recursive: true });
+      await Promise.all(
+        Array.from({ length: 50 }, async (_unused, bucket) => {
+          const sub = path.join(manyRoot, `b-${bucket}`);
+          await fs.mkdir(sub, { recursive: true });
+          const writes: Promise<void>[] = [];
+          for (let i = 0; i < 1_000; i += 1) {
+            writes.push(fs.writeFile(path.join(sub, `f-${i}.txt`), 'x'));
+          }
+          await Promise.all(writes);
+        }),
+      );
+
+      const lifeChat = nextId('life-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(lifeChat, {
+        clientId: 'lf1',
+        text: 'work in big folder and delete 200mb file',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('work in big folder and delete 200mb file', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'life-1.txt', content: 'from original chat\n' } },
+        { name: encodeTool('filesystem', 'delete'), args: { path: 'movie-200mb.bin' } },
+      ]);
+      await goOn('work in big folder and delete 200mb file', 'Deleted 200MB file.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      await expect(fs.stat(hugeFile)).rejects.toThrow();
+      const hugeSteps = await chatService.getStepsOfFile(lifeChat, hugeFile);
+      expect(hugeSteps[0]?.noLines).toBe('large');
+
+      await flujo.api().renameChat(lifeChat, 'Renamed Project Work');
+      const lastMsg = (await open(lifeChat)).messages.at(-1)!;
+      const branchedChat = await flujo.api().branchChat(lifeChat, lastMsg.id, randomUUID());
+      expect((await open(branchedChat)).setup.folder?.path).toBe(dir);
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(branchedChat, {
+        clientId: 'br1',
+        text: 'continue in branched chat',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('continue in branched chat', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'life-branch.txt', content: 'from branch\n' } },
+      ]);
+      await goOn('continue in branched chat', 'Branched file written.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const life1File = path.join(dir, 'life-1.txt');
+      const branchFile = path.join(dir, 'life-branch.txt');
+      expect((await chatService.getChangedFiles(branchedChat)).files.map(f => f.path)).toEqual([branchFile]);
+
+      await flujo.api().deleteChats([lifeChat]);
+      await restartFlujo();
+      await flujo.api().restoreChats([lifeChat]);
+
+      expect((await open(lifeChat)).setup.folder?.path).toBe(dir);
+      const restoredHuge = await chatService.bringFilesBack(lifeChat, [hugeFile, life1File]);
+      expect(restoredHuge.files.every(f => f.outcome === 'back')).toBe(true);
+      await expect(fs.stat(life1File)).rejects.toThrow();
+      expect((await fs.stat(hugeFile)).size).toBe(hugeSize);
+      const checkFh = await fs.open(hugeFile, 'r');
+      try {
+        const readHead = Buffer.alloc(headMagic.length);
+        const readTail = Buffer.alloc(tailMagic.length);
+        await checkFh.read(readHead, 0, headMagic.length, 0);
+        await checkFh.read(readTail, 0, tailMagic.length, hugeSize - tailMagic.length);
+        expect(Buffer.compare(readHead, headMagic)).toBe(0);
+        expect(Buffer.compare(readTail, tailMagic)).toBe(0);
+      } finally {
+        await checkFh.close();
+      }
+      expect(await fs.readFile(branchFile, 'utf8')).toBe('from branch\n');
+
+      const movingDir = await makeDir('moving-drive');
+      const movingAdded = await setup.changeProjects('add', { path: movingDir });
+      const movingFolder = folderOf(projectOf(movingAdded.projects, movingDir)!);
+      const movingChat = nextId('moving-chat');
+      await flujo.api().sendMessage(movingChat, {
+        clientId: 'mv1',
+        text: 'hello before drive goes away',
+        when: 'now',
+        setup: filesSetup(movingFolder),
+      });
+      await flujo.rest();
+
+      const movedAwayDir = `${movingDir}-gone`;
+      await fs.rename(movingDir, movedAwayDir);
+      expect((await setup.folderState(movingDir)).missing).toBe(true);
+      const projectsNow = await setup.projects();
+      const missingProj = projectOf(projectsNow, movingDir)!;
+      expect(missingProj.missing).toBe(true);
+      expect(folderTrouble(missingProj)).toBe('chat.setup.folderMissing');
+
+      await fs.rename(movedAwayDir, movingDir);
+      expect((await setup.folderState(movingDir)).missing).toBe(false);
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(movingChat, {
+        clientId: 'mv2',
+        text: 'write after drive returns',
+        when: 'now',
+        setup: filesSetup(movingFolder),
+      });
+      await goOn('write after drive returns', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'back-online.txt', content: 'drive returned\n' } },
+      ]);
+      await goOn('write after drive returns', 'Wrote after return.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+      expect(await fs.readFile(path.join(movingDir, 'back-online.txt'), 'utf8')).toBe('drive returned\n');
+
+      const apartFile = path.join(dir, 'outside-tool.txt');
+      await fs.writeFile(apartFile, 'before outside call\n', 'utf8');
+      const mcp = flujo.part<typeof import('@/backend/services/mcp')>('backend/services/mcp').mcpService;
+      const apartRes = await mcp.callTool('filesystem', 'write_file', {
+        path: apartFile,
+        content: 'changed outside any chat\n',
+      });
+      expect(apartRes.success).toBe(true);
+
+      const apartList = await (await fetch('/api/snapshots?apart')).json() as FileChanges;
+      expect(apartList.files.some(f => f.path === apartFile)).toBe(true);
+
+      const apartUndone = await (
+        await fetch('/api/snapshots', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bringBack: [apartFile] }),
+        })
+      ).json() as BroughtBackFiles;
+      expect(apartUndone.files.map(f => f.outcome)).toEqual(['back']);
+      expect(await fs.readFile(apartFile, 'utf8')).toBe('before outside call\n');
+
+      const apartAfterUndo = await (await fetch('/api/snapshots?apart')).json() as FileChanges;
+      expect(apartAfterUndo.asBefore.some(f => f.path === apartFile && f.back === apartUndone.id)).toBe(true);
+
+      await fetch('/api/snapshots', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ redo: apartUndone.id }),
+      });
+      expect(await fs.readFile(apartFile, 'utf8')).toBe('changed outside any chat\n');
+
+      const statusBefore = await (await fetch('/api/snapshots')).json() as EarlierFilesStatus;
+      expect(statusBefore.count).toBeGreaterThan(0);
+
+      const autoReset = await fetch('/api/snapshots', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ automatic: true }),
+      });
+      expect(autoReset.status).toBe(200);
+
+      const cleanupRes = await fetch('/api/snapshots/cleanup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete-all', confirmation: 'DELETE SNAPSHOTS' }),
+      });
+      expect(cleanupRes.status).toBe(200);
+      const apartAfterCleanup = await (await fetch('/api/snapshots?apart')).json() as FileChanges;
+      expect(apartAfterCleanup.files.find(f => f.path === apartFile)?.canComeBack).toBe(false);
+
+      const snapshotsDir = flujo.part<typeof import('@/backend/services/earlierFiles/earlierFilesWorker')>(
+        'backend/services/earlierFiles/earlierFilesWorker',
+      ).earlierFilesFolder();
+      await restartFlujo(async () => {
+        await fs.rm(snapshotsDir, { recursive: true, force: true });
+      });
+      const branchAfterStoreLost = await chatService.getChangedFiles(branchedChat);
+      expect(branchAfterStoreLost.isForgotten).toBe(true);
     },
   ],
 ];
