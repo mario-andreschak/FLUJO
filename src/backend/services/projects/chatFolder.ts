@@ -85,7 +85,8 @@ export async function withFolderOfChat(conversationId: string, folder: ChatProje
 /** For a run that keeps no chat. */
 export const forgetFolderOfChat = (conversationId: string): Promise<void> => removeChatProjectRecord(conversationId);
 
-const askingChat = new AsyncLocalStorage<string>();
+const host = globalThis as typeof globalThis & { __flujoAskerOfWork?: AsyncLocalStorage<string> };
+const askingChat = host.__flujoAskerOfWork ??= new AsyncLocalStorage<string>();
 
 export const askerOfWork = (): string | undefined => askingChat.getStore();
 
