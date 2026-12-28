@@ -19,7 +19,7 @@ import { loadChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
-import { getQuickChatModelId } from '@/utils/shared/quickChat';
+import { getQuickChatModelId, isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { anotherAIFor } from './anotherAI';
 import { MeetingActionError } from './meetingAccess';
 import { textFromMessage } from './remoteAndModelParticipants';
@@ -128,7 +128,8 @@ export async function buildConsultPromptFromConversation(
   const ask = options.ask?.trim();
   const next = asNextAnswerFinds(state);
   const hostPersonaId = memoryAgentOf(next);
-  const quickModelId = hostPersonaId ? undefined : getQuickChatModelId(next.flowSnapshot);
+  const isQuickChat = !hostPersonaId && (isQuickChatFlowId(next.flowId) || (!next.flowId && isQuickChatFlowId(next.flowSnapshot?.id)));
+  const quickModelId = isQuickChat ? getQuickChatModelId(next.flowSnapshot) : undefined;
   return {
     // Never the chat's name: it is made of words of its messages, also of one that is disabled or that a split left behind.
     title: (ask || SECOND_OPINION_TITLE).slice(0, 160),

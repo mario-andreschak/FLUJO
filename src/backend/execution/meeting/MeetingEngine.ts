@@ -2389,9 +2389,14 @@ export class MeetingEngine {
       if (latest.participants.length < 2) {
         throw new MeetingActionError('A meeting needs at least two participants. Add one more first.', 400, 'meeting-needs-two');
       }
+      const wasConsult = latest.mode === 'consult';
       latest.mode = 'meeting';
       latest.policy.controlsMode = 'full';
       latest.policy.maxRounds = Math.max(2, options.maxRounds ?? Math.max(latest.policy.maxRounds, 4));
+      if (wasConsult && latest.origin?.conversationId) {
+        const originState = await loadConversationState(latest.origin.conversationId).catch(() => undefined);
+        await copyFolderOfChat(latest.origin.conversationId, latest.id, originState?.nextSetup?.folder);
+      }
       return saveMeeting(latest);
     });
     bringToRoomSoon(meetingId);

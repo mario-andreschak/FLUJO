@@ -5,6 +5,10 @@
  * real routes, real runs, real files and restarts. Only the AI is played.
  */
 import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { newAgent } from '@/frontend/components/Agents/create/newAgent';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { personasService } from '@/frontend/services/personas';
 import { rolesService } from '@/frontend/services/roles';
@@ -392,6 +396,90 @@ const rows: Row[] = [
         flujo.ai.thinks = false;
         flujo.ai.finishAll();
         await personasAtRest().catch(() => undefined);
+      }
+    },
+  },
+  {
+    what: 'continues a second opinion as a meeting in a chat with a chosen folder',
+    state: 'promoted meeting room and its participants keep the working folder across rounds and restart',
+    run: async () => {
+      const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-promoted-folder-'));
+      await fs.writeFile(path.join(folder, 'notes.txt'), 'Folder secret 77', 'utf8');
+      const projectStore = () =>
+        flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+      const project = await projectStore().addProject(folder);
+      let stopFollowingOpinions = () => undefined;
+      try {
+        const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+        const folderAgent = newAgent('FolderHelper', {
+          name: 'Reader',
+          model: { id: 'played', name: 'played', provider: 'openai', adapter: 'openai', ApiKey: 'played' },
+          instructions: 'You read project files.',
+          apps: [{ server: 'filesystem', name: 'filesystem', tools: ['read_file', 'write_file'] }],
+        });
+        await flowService.saveFlow(folderAgent);
+        const folderAgentId = folderAgent.id;
+
+        const folderChat = nextId('folder-consult');
+        flujo.ai.thinks = false;
+        await flujo.api().sendMessage(folderChat, {
+          clientId: 'fc-1',
+          text: 'Draft the release checklist.',
+          when: 'now',
+          setup: {
+            answerer: { kind: 'agent', id: folderAgentId, name: 'FolderHelper' },
+            apps: [],
+            folder: { path: folder, name: path.basename(folder) },
+            level: 'never',
+          },
+        });
+        await roomEnds(folderChat);
+
+        page.openChat(folderChat);
+        stopFollowingOpinions = page.followWork(folderChat, 'opinions');
+        await wait(() => page.getState().chats.get(folderChat)?.setup !== undefined, 'folder chat to open');
+
+        flujo.ai.thinks = true;
+        await page.askAnotherAi(folderChat, 'fc-1', {
+          answerers: [{ kind: 'agent', id: 'agent', name: 'Auditor' }],
+          question: 'Review our checklist.',
+        });
+        await answerAi('Review our checklist.', 'Looks reasonable so far.');
+        await wait(
+          () => page.getState().work.get(folderChat)?.opinions?.[0]?.state === 'answered',
+          'Auditor opinion to finish',
+        );
+        const opinionId = page.getState().work.get(folderChat)!.opinions![0]!.id;
+
+        await page.actOnSecondOpinion(folderChat, opinionId, 'make-meeting');
+        expect((await flujo.api().openChat(opinionId, {})).setup?.folder?.path).toBe(folder);
+
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const readFileTool = encodeToolName('filesystem', 'read_file');
+
+        const hostName = (await flujo.api().meeting(opinionId)).participants[1]!.name;
+        expect(hostName).toBe('FolderHelper');
+        await page.goOnWithMeeting(opinionId, 1);
+        await answerAi('You are Auditor', 'Auditor awaits folder check.');
+        await answerAi(`You are ${hostName}`, [{ name: readFileTool, args: { path: 'notes.txt' } }]);
+        await wait(() => flujo.ai.isThinkingAbout('Folder secret 77'), 'host seat reading notes.txt in folder');
+        await answerAi('Folder secret 77', 'Host read Folder secret 77.');
+        await roomEnds(opinionId);
+
+        stopFollowingOpinions();
+        stopFollowingOpinions = () => undefined;
+        await restartFlujo();
+
+        expect((await flujo.api().openChat(opinionId, {})).setup?.folder?.path).toBe(folder);
+        expect(await saidIn(opinionId)).toContain(`${hostName}: Host read Folder secret 77.`);
+      } finally {
+        stopFollowingOpinions();
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await projectStore().removeProject(project).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
       }
     },
   },
