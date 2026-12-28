@@ -118,6 +118,7 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
             : content;
         },
         lanes: [`leave-out:${messageId}`],
+        sets: [`disabled:${messageId}`],
         request: () => api.leaveOut(chatId, messageId, disabled),
         about: 'message',
         id: messageId,

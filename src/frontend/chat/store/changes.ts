@@ -8,7 +8,10 @@ import type { ChatProblem, ProblemAbout } from './state';
 export interface ChangeOrder<Answer extends ChangeAnswer> extends OwnChange {
   /** Changes with a lane in common go to the server one after the other. */
   lanes: readonly string[];
-  request: () => Promise<Answer>;
+  /** What it sets on each of its chats. The last change that sets the same counts. */
+  sets?: readonly string[];
+  /** Asks the server for this change on some of its chats, or on all of them. */
+  request: (chats: readonly string[]) => Promise<Answer>;
   about: ProblemAbout;
   id: string;
   /** The chats that say what went wrong, for something that no longer stands there itself. */
@@ -44,7 +47,7 @@ interface Options {
 export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
   const accepted = new Map<OwnChange, () => boolean>();
   /** In the order the person made them. Who is not on the way waits for another change, or for the next try. */
-  const unanswered = new Map<{ request: () => Promise<unknown> }, { isOnItsWay: boolean }>();
+  const unanswered = new Map<ChangeOrder<ChangeAnswer>, { isOnItsWay: boolean }>();
 
   const settle = () => {
     for (const [change, isIn] of [...accepted]) {
@@ -64,11 +67,19 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
     /** The copies moved: changes they have now are no longer needed on top. */
     settle,
     settleWhen,
-    /** The page goes away, and nothing waits any more. What the person did is asked for at once, in its order. */
+    /**
+     * The page goes away, and nothing waits any more: what the person did is asked for at once. The server may get these
+     * requests in any order, so none asks for what a later change sets anew.
+     */
     leave() {
-      for (const [{ request }, { isOnItsWay }] of unanswered) {
-        if (!isOnItsWay) void request().catch(() => undefined);
+      const setLater = new Set<string>();
+      const requests: Array<() => Promise<unknown>> = [];
+      for (const [{ chats, sets, request }, { isOnItsWay }] of [...unanswered].reverse()) {
+        const left = [...chats].filter(chat => !sets?.every(what => setLater.has(`${what}:${chat}`)));
+        if (!isOnItsWay && (left.length || !chats.size)) requests.unshift(() => request(left));
+        for (const chat of chats) sets?.forEach(what => setLater.add(`${what}:${chat}`));
       }
+      for (const request of requests) void request().catch(() => undefined);
     },
     /** Returns the server's answer, or nothing when it said no. */
     async make<Answer extends ChangeAnswer>(order: ChangeOrder<Answer>): Promise<Answer | undefined> {
@@ -85,7 +96,7 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
       const ask = async () => {
         unanswered.set(order, { isOnItsWay: true });
         try {
-          return await order.request();
+          return await order.request([...order.chats]);
         } catch (error) {
           unanswered.set(order, { isOnItsWay: false });
           throw error;
