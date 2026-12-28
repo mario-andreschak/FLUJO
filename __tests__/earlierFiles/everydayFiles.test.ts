@@ -6,6 +6,7 @@
  * "Go back", trash/restore and FLUJO restarts. Only the AI is played.
  */
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -855,6 +856,200 @@ const ROWS: readonly Row[] = [
       expect(consultChanges.files.map(f => f.path)).toContain(reviewFile);
       await chatService.bringFilesBack(consultChat, [reviewFile]);
       await expect(fs.stat(reviewFile)).rejects.toThrow();
+    },
+  ],
+  [
+    'answer again, message versions, and go back: AnswerAgainFiles undo/redo, cross-version revert, OPTIONS_CHANGED guard, partial held-file retry with putFilesBack, files-only/chat-only, and undoGoBack across restart',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('versions-and-goback');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+
+      const againChat = nextId('again-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(againChat, {
+        clientId: 'ag1',
+        text: 'draft first answer',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('draft first answer', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'first-try.txt', content: 'attempt 1\n' } },
+      ]);
+      await goOn('draft first answer', 'First try done.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const firstUserMsg = (await open(againChat)).messages.find(m => m.role === 'user')!;
+      const againVersion = await flujo.api().correctMessage(againChat, firstUserMsg.id, randomUUID(), true);
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(againVersion, {
+        clientId: 'ag2',
+        text: 'draft first answer',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('draft first answer', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'second-try.txt', content: 'attempt 2\n' } },
+      ]);
+      await goOn('draft first answer', 'Second try done.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const firstTryFile = path.join(dir, 'first-try.txt');
+      const secondTryFile = path.join(dir, 'second-try.txt');
+      expect(await fs.readFile(firstTryFile, 'utf8')).toBe('attempt 1\n');
+      expect(await fs.readFile(secondTryFile, 'utf8')).toBe('attempt 2\n');
+
+      const againMessages = (await open(againVersion)).messages;
+      const earlierOffered = againMessages.flatMap(m => m.answerAgainFiles ?? []);
+      expect(earlierOffered.some(f => f.file === firstTryFile && typeof f.call === 'number')).toBe(true);
+
+      const earlierCalls = [...new Set(earlierOffered.flatMap(f => (f.call !== undefined ? [f.call] : [])))];
+      const undoneAgain = await chatService.bringFilesBack(againVersion, undefined, earlierCalls);
+      await expect(fs.stat(firstTryFile)).rejects.toThrow();
+      expect(await fs.readFile(secondTryFile, 'utf8')).toBe('attempt 2\n');
+
+      await restartFlujo();
+      await chatService.bringFilesBack(againVersion, undefined, [undoneAgain.id]);
+      expect(await fs.readFile(firstTryFile, 'utf8')).toBe('attempt 1\n');
+
+      const heldADir = path.join(dir, 'held-a');
+      const heldBDir = path.join(dir, 'held-b');
+      const heldAFile = path.join(heldADir, 'a.txt');
+      const heldBFile = path.join(heldBDir, 'b.txt');
+      const baseFile = path.join(dir, 'base.txt');
+      const extraFile = path.join(dir, 'extra-v2.txt');
+      await fs.mkdir(heldADir, { recursive: true });
+      await fs.mkdir(heldBDir, { recursive: true });
+      await fs.writeFile(heldAFile, 'mine-a\n', 'utf8');
+      await fs.writeFile(heldBFile, 'mine-b\n', 'utf8');
+
+      const gbChat = nextId('goback-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(gbChat, {
+        clientId: 'gb1',
+        text: 'turn one base file',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('turn one base file', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'base.txt', content: 'from-turn-1\n' } },
+      ]);
+      await goOn('turn one base file', 'Turn 1 done.');
+
+      await flujo.api().sendMessage(gbChat, {
+        clientId: 'gb2',
+        text: 'turn two overwrite a and b',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('turn two overwrite a and b', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'held-a/a.txt', content: 'agent-a\n' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'held-b/b.txt', content: 'agent-b\n' } },
+      ]);
+      await goOn('turn two overwrite a and b', 'Turn 2 done.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const gbMessages = (await open(gbChat)).messages;
+      const turn2User = gbMessages.filter(m => m.role === 'user')[1]!;
+
+      const v2Chat = await flujo.api().correctMessage(gbChat, turn2User.id, randomUUID());
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(v2Chat, {
+        clientId: 'gb2-v2',
+        text: 'turn two edited version',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('turn two edited version', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'extra-v2.txt', content: 'from-v2\n' } },
+      ]);
+      await goOn('turn two edited version', 'Turn 2 v2 done.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const v2Messages = (await open(v2Chat)).messages.filter(m => m.role === 'user');
+      const turn1User = v2Messages[0]!;
+      const v2Turn2User = v2Messages[1]!;
+      const allV2Changed = await chatService.getChangedFiles(v2Chat);
+      expect(allV2Changed.files.map(f => f.path)).toEqual(
+        expect.arrayContaining([baseFile, heldAFile, heldBFile, extraFile]),
+      );
+
+      const previewTurn2Only = await flujo.api().previewGoBack(v2Chat, v2Turn2User.id);
+      expect(previewTurn2Only.files.map(f => f.path)).toEqual([extraFile]);
+
+      const preview1 = await flujo.api().previewGoBack(v2Chat, turn1User.id);
+      expect(preview1.files.map(f => f.path).sort()).toEqual([baseFile, extraFile, heldAFile, heldBFile].sort());
+      const diffA = await chatService.previewRevertOfFile(v2Chat, turn1User.id, heldAFile);
+      expect(diffA.lines.some(l => l.kind === 'removed' && l.text.includes('mine-a'))).toBe(true);
+      expect(diffA.lines.some(l => l.kind === 'added' && l.text.includes('agent-a'))).toBe(true);
+
+      await fs.writeFile(extraFile, 'tampered-after-preview\n', 'utf8');
+      await expect(
+        flujo.api().goBack(v2Chat, turn1User.id, preview1.previewId, 'chat-and-files', randomUUID()),
+      ).rejects.toThrow();
+      await fs.writeFile(extraFile, 'from-v2\n', 'utf8');
+
+      if (process.platform !== 'win32') {
+        await fs.chmod(heldADir, 0o555);
+        await fs.chmod(heldBDir, 0o555);
+      }
+      try {
+        const preview2 = await flujo.api().previewGoBack(v2Chat, turn1User.id);
+        const opId = randomUUID();
+        const left1 = await flujo.api().goBack(v2Chat, turn1User.id, preview2.previewId, 'chat-and-files', opId);
+        await expect(fs.stat(extraFile)).rejects.toThrow();
+        await expect(fs.stat(baseFile)).rejects.toThrow();
+        expect((await open(v2Chat)).messages.filter(m => m.role === 'user').length).toBe(0);
+
+        if (process.platform !== 'win32') {
+          expect([...left1].sort()).toEqual(['held-a/a.txt', 'held-b/b.txt']);
+          await fs.chmod(heldADir, 0o755);
+          const left2 = await flujo.api().putFilesBack(v2Chat, opId, ['held-a/a.txt']);
+          expect(await fs.readFile(heldAFile, 'utf8')).toBe('mine-a\n');
+          expect(left2).toEqual(['held-b/b.txt']);
+
+          await fs.chmod(heldBDir, 0o755);
+          const left3 = await flujo.api().putFilesBack(v2Chat, opId, ['held-b/b.txt']);
+          expect(await fs.readFile(heldBFile, 'utf8')).toBe('mine-b\n');
+          expect(left3).toEqual([]);
+
+          const idempotent = await flujo.api().goBack(v2Chat, turn1User.id, preview2.previewId, 'chat-and-files', opId);
+          expect(idempotent).toEqual([]);
+        }
+
+        const undoneLeft = await flujo.api().undoGoBack(v2Chat, opId);
+        expect(undoneLeft).toEqual([]);
+        expect((await open(v2Chat)).messages.filter(m => m.role === 'user').length).toBe(2);
+        expect(await fs.readFile(baseFile, 'utf8')).toBe('from-turn-1\n');
+        expect(await fs.readFile(heldAFile, 'utf8')).toBe('agent-a\n');
+        expect(await fs.readFile(heldBFile, 'utf8')).toBe('agent-b\n');
+        expect(await fs.readFile(extraFile, 'utf8')).toBe('from-v2\n');
+
+        const previewFilesOnly = await flujo.api().previewGoBack(v2Chat, turn1User.id);
+        const filesOnlyOp = randomUUID();
+        await flujo.api().goBack(v2Chat, turn1User.id, previewFilesOnly.previewId, 'files-only', filesOnlyOp);
+        expect((await open(v2Chat)).messages.filter(m => m.role === 'user').length).toBe(2);
+        expect(await fs.readFile(heldAFile, 'utf8')).toBe('mine-a\n');
+        await flujo.api().undoGoBack(v2Chat, filesOnlyOp);
+        expect(await fs.readFile(heldAFile, 'utf8')).toBe('agent-a\n');
+
+        const previewChatOnly = await flujo.api().previewGoBack(v2Chat, v2Turn2User.id);
+        const chatOnlyOp = randomUUID();
+        await flujo.api().goBack(v2Chat, v2Turn2User.id, previewChatOnly.previewId, 'chat-only', chatOnlyOp);
+        expect((await open(v2Chat)).messages.filter(m => m.role === 'user').length).toBe(1);
+        expect(await fs.readFile(heldAFile, 'utf8')).toBe('agent-a\n');
+        expect(await fs.readFile(extraFile, 'utf8')).toBe('from-v2\n');
+      } finally {
+        if (process.platform !== 'win32') {
+          await fs.chmod(heldADir, 0o755).catch(() => undefined);
+          await fs.chmod(heldBDir, 0o755).catch(() => undefined);
+        }
+      }
     },
   ],
 ];
