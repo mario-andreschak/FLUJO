@@ -119,7 +119,13 @@ export function matchOfferedTool(offered: readonly string[], requested: string):
   const bySingle = offered.find(t => t.endsWith(`_${requested}`));
   if (bySingle) return bySingle;
   const byIncludes = offered.find(t => t.includes(requested));
-  return byIncludes ?? requested;
+  if (byIncludes) return byIncludes;
+  if (requested.length > 24) {
+    const prefix = requested.slice(0, 24);
+    const byTruncated = offered.find(t => t.includes(prefix));
+    if (byTruncated) return byTruncated;
+  }
+  return requested;
 }
 
 jest.mock('@/backend/services/model/adapters/antigravityAcpProfile', () => {
@@ -283,24 +289,28 @@ function validateAnthropicMessagesWire(body: Record<string, unknown>): string | 
   const messages = Array.isArray(body.messages) ? (body.messages as Array<Record<string, unknown>>) : [];
   if (messages.length === 0) return 'messages: at least one message is required';
   if (messages[0].role !== 'user') return `messages.0: first message must use the "user" role (got "${String(messages[0].role)}")`;
-  let prevRole = '';
+  if (messages.at(-1)?.role !== 'user') return 'messages: last message must use the "user" role';
   for (let i = 0; i < messages.length; i += 1) {
     const msg = messages[i];
-    const role = String(msg.role ?? '');
-    if (role === prevRole) {
-      return `messages.${i}: roles must alternate between "user" and "assistant", but found two "${role}" messages in a row`;
-    }
-    prevRole = role;
     const content = msg.content;
     if (typeof content === 'string') {
       if (!content.length) return `messages.${i}.content: must not be empty`;
     } else if (Array.isArray(content)) {
       if (content.length === 0) return `messages.${i}.content: must not be empty`;
+      for (const block of content as Array<Record<string, unknown>>) {
+        if (block?.type === 'tool_use' && typeof block.name === 'string' && block.name.length > 128) {
+          return `messages.${i}.tool_use.name: exceeds 128 characters`;
+        }
+      }
     } else {
       return `messages.${i}.content: invalid content`;
     }
   }
   return undefined;
+}
+
+function findOverlong64ToolName(names: readonly string[]): string | undefined {
+  return names.find(name => name.length > 64);
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -991,6 +1001,15 @@ export class SignInAiStandIns {
         }
         const tools = (Array.isArray(body.tools) ? (body.tools as Array<{ function?: { name?: string } }>) : [])
           .map(t => String(t.function?.name ?? '')).filter(Boolean);
+        const histNames = msgs.flatMap(m => Array.isArray(m.tool_calls)
+          ? (m.tool_calls as Array<{ function?: { name?: string } }>).map(tc => String(tc.function?.name ?? ''))
+          : []);
+        const overlongOa = findOverlong64ToolName([...tools, ...histNames]);
+        if (overlongOa) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: `Invalid function.name "${overlongOa}": maximum length 64` } }));
+          return;
+        }
         const abort = new AbortController();
         res.on('close', () => { if (!res.writableEnded) abort.abort(); });
         const action = await this.decide({
@@ -1069,6 +1088,15 @@ export class SignInAiStandIns {
       }
       const tools = (Array.isArray(body.tools) ? (body.tools as Array<Record<string, unknown>>) : [])
         .map(t => String(t.name ?? '')).filter(Boolean);
+      const histRespNames = inputItems
+        .filter(item => item.type === 'function_call' && typeof item.name === 'string')
+        .map(item => String(item.name));
+      const overlongResp = findOverlong64ToolName([...tools, ...histRespNames]);
+      if (overlongResp) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: `Invalid function_call.name "${overlongResp}": maximum length 64` } }));
+        return;
+      }
       const abort = new AbortController();
       res.on('close', () => { if (!res.writableEnded) abort.abort(); });
 
@@ -1240,6 +1268,15 @@ export class SignInAiStandIns {
       }
       const tools = (Array.isArray(body.tools) ? (body.tools as Array<Record<string, unknown>>) : [])
         .map(t => String(t.name ?? '')).filter(Boolean);
+      const histGemNames = steps
+        .filter(s => (s.type === 'function_call' || s.type === 'function_result') && typeof s.name === 'string')
+        .map(s => String(s.name));
+      const overlongGem = findOverlong64ToolName([...tools, ...histGemNames]);
+      if (overlongGem) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { code: 400, message: `Invalid function name "${overlongGem}": exceeds 64 characters` } }));
+        return;
+      }
       const abort = new AbortController();
       res.on('close', () => { if (!res.writableEnded) abort.abort(); });
 

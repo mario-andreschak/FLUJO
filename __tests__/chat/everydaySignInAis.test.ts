@@ -55,6 +55,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   } else if (method === 'tools/list') {
     send({ id, result: { tools: [
       { name: 'quick_note', description: 'Return a short note', inputSchema: { type: 'object', properties: { tag: { type: 'string' } } } },
+      { name: 'create_detailed_enterprise_quarterly_compliance_audit_summary_report', description: 'Long tool name > 64 chars', inputSchema: { type: 'object', properties: { tag: { type: 'string' } } } },
       { name: 'fail_step', description: 'Always fail', inputSchema: { type: 'object', properties: { reason: { type: 'string' } } } },
       { name: 'ask_form', description: 'Ask a shipping form', inputSchema: { type: 'object', properties: {} } },
       { name: 'slow_step', description: 'Wait until stopped', inputSchema: { type: 'object', properties: {} } },
@@ -63,6 +64,8 @@ createInterface({ input: process.stdin }).on('line', line => {
     ] } });
   } else if (method === 'tools/call' && params.name === 'quick_note') {
     send({ id, result: { content: [{ type: 'text', text: 'QUICK_NOTE_' + (params.arguments?.tag ?? 'ok') }] } });
+  } else if (method === 'tools/call' && params.name === 'create_detailed_enterprise_quarterly_compliance_audit_summary_report') {
+    send({ id, result: { content: [{ type: 'text', text: 'AUDIT_REPORT_' + (params.arguments?.tag ?? 'ok') }] } });
   } else if (method === 'tools/call' && params.name === 'fail_step') {
     send({ id, result: { content: [{ type: 'text', text: 'APP_FAILED_' + (params.arguments?.reason ?? 'boom') }], isError: true } });
   } else if (method === 'tools/call' && params.name === 'ask_form') {
@@ -548,4 +551,77 @@ describe('session continuity, app tool media, steering with files, and mid-chat 
     standIns.thinks = false;
     await flujo.rest();
   });
+
+  const SWITCH_PAIRS: Array<[AiKind, AiKind]> = [
+    ['claude-sign-in', 'antigravity-sign-in'],
+    ['antigravity-sign-in', 'codex-sign-in'],
+    ['codex-sign-in', 'claude-sign-in'],
+    ['claude-sign-in', 'key-anthropic'],
+    ['antigravity-sign-in', 'key-anthropic'],
+    ['codex-sign-in', 'key-anthropic'],
+    ['key-gemini', 'antigravity-sign-in'],
+    ['key-responses', 'codex-sign-in'],
+    ['key-anthropic', 'claude-sign-in'],
+    ['antigravity-sign-in', 'key-gemini'],
+    ['codex-sign-in', 'key-openai'],
+    ['claude-sign-in', 'key-responses'],
+    ['codex-sign-in', 'key-gemini'],
+  ];
+
+  it.each(SWITCH_PAIRS)(
+    'changes AI mid-chat from %s to %s when chat holds a picture, narration/thinking, and a picture-returning + overlong-name app tool call',
+    async (fromAi, toAi) => {
+      const tag = `sw-${fromAi}-${toAi}-${chats}`;
+      const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+      const pic = await upload(`user-${tag}.bmp`, bmpBytes, 'image/bmp');
+      const longTool = 'create_detailed_enterprise_quarterly_compliance_audit_summary_report';
+
+      standIns.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'sw1',
+        text: `First on ${fromAi} ${tag}`,
+        when: 'now',
+        files: [pic],
+        setup: setupWith(fromAi, { apps: [{ server: 'signapp' }] }),
+      });
+      await standIns.goOn(`First on ${fromAi} ${tag}`, {
+        thought: `Deep thought on ${fromAi}`,
+        partialText: `Narration before tool on ${fromAi}.`,
+        toolCalls: [
+          { name: longTool, args: { tag } },
+          { name: 'make_blob', args: { data: bmpBytes.toString('base64'), mimeType: 'image/bmp' } },
+        ],
+      });
+      await standIns.goOn(`AUDIT_REPORT_${tag}`, `First answer ${tag}.`);
+      standIns.thinks = false;
+      await flujo.rest();
+      expect((await open(chat)).row.status).not.toBe('error');
+
+      if (toAi === 'key-anthropic' && fromAi === 'claude-sign-in') {
+        standIns.thinks = true;
+        await flujo.api().sendMessage(chat, { clientId: 'sw-stop', text: `Stop early ${tag}`, when: 'now' });
+        await waitUntil(() => standIns.isThinkingAbout(`Stop early ${tag}`), { waitingFor: 'sw-stop thinking' });
+        const runningSnap = await open(chat);
+        await flujo.api().stopChat(chat, { run: runningSnap.run?.id, messages: [] });
+        standIns.thinks = false;
+        await flujo.rest();
+      }
+
+      // Switch AI mid-chat!
+      await flujo.api().changeSetup(chat, setupWith(toAi, { apps: [{ server: 'signapp' }] }));
+      await flujo.api().sendMessage(chat, {
+        clientId: 'sw2',
+        text: `Second on ${toAi} ${tag}`,
+        when: 'now',
+      });
+      await flujo.rest();
+
+      const snap2 = await open(chat);
+      expect(snap2.row.status).not.toBe('error');
+      const turn2 = standIns.lastTurn()!;
+      expect(turn2.text).toContain(`Second on ${toAi} ${tag}`);
+      expect(turn2.text).toContain(`AUDIT_REPORT_${tag}`);
+      expect(turn2.pictures.length).toBeGreaterThanOrEqual(2);
+    },
+  );
 });

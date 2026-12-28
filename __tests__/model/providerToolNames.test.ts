@@ -80,4 +80,29 @@ describe('OpenAI-compatible MCP tool-name translation', () => {
       .toMatchObject({ function: { name: expect.stringMatching(/^read_resource_[0-9a-z]+$/) } });
     expect(wireCall).not.toHaveProperty('providerMetadata');
   });
+
+  it('translates historical CLI server__tool names and caps unmapped overlong historical names to 64 chars', () => {
+    const longTool = 'create_detailed_enterprise_quarterly_compliance_audit_summary_report';
+    const tools = [tool('mcp_audit_abc123')];
+    const translation = buildProviderToolNameTranslation(tools, {
+      mcp_audit_abc123: { server: 'signapp', tool: longTool },
+    });
+    const offeredAlias = translateToolsForProvider(tools, translation)![0].function.name;
+    expect(offeredAlias.length).toBeLessThanOrEqual(64);
+
+    const messages = translateMessagesForProvider([
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'c1', type: 'function', function: { name: `signapp__${longTool}`, arguments: '{}' } },
+          { id: 'c2', type: 'function', function: { name: `removed_server__${'x'.repeat(80)}`, arguments: '{}' } },
+        ],
+      },
+    ], translation);
+    const translatedCalls = (messages[0] as OpenAI.ChatCompletionAssistantMessageParam).tool_calls!
+      .filter((tc): tc is OpenAI.ChatCompletionMessageFunctionToolCall => tc.type === 'function');
+    expect(translatedCalls[0].function.name).toBe(offeredAlias);
+    expect(translatedCalls[1].function.name.length).toBeLessThanOrEqual(64);
+  });
 });
