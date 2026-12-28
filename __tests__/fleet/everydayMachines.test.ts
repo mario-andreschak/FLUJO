@@ -873,6 +873,133 @@ const rows: Row[] = [
       expect(modelTalk).toContain('Office Rig model answered after reconnect and restart.');
     },
   },
+  {
+    what: 'sends work to a machine and takes changed files back in a Git copy with the person’s own uncommitted edits and in a plain non-Git folder',
+    state: 'GET/POST /api/fleet/changes/:id undoes only the linked machine’s file changes while keeping the person’s uncommitted Git edits intact',
+    run: async () => {
+      const officeId = await linkHomeToOffice('Office Files Box');
+
+      const gitFolder = path.join(officeProjectsRoot, nextId('git-repo'));
+      mkdirSync(gitFolder, { recursive: true });
+      execFileSync('git', ['init'], { cwd: gitFolder, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.email', 'person@flujo.test'], { cwd: gitFolder, stdio: 'ignore' });
+      execFileSync('git', ['config', 'user.name', 'Person'], { cwd: gitFolder, stdio: 'ignore' });
+      await fsp.writeFile(path.join(gitFolder, 'shared.txt'), 'committed baseline\n', 'utf8');
+      await fsp.writeFile(path.join(gitFolder, 'readme.md'), '# Repo\n', 'utf8');
+      execFileSync('git', ['add', '.'], { cwd: gitFolder, stdio: 'ignore' });
+      execFileSync('git', ['commit', '-m', 'baseline'], { cwd: gitFolder, stdio: 'ignore' });
+
+      await fsp.writeFile(path.join(gitFolder, 'shared.txt'), 'person uncommitted edit\n', 'utf8');
+      await fsp.writeFile(path.join(gitFolder, 'person-untracked.txt'), 'person local draft\n', 'utf8');
+
+      const plainFolder = path.join(officeProjectsRoot, nextId('plain-folder'));
+      mkdirSync(plainFolder, { recursive: true });
+      await fsp.writeFile(path.join(plainFolder, 'notes.txt'), 'person plain baseline\n', 'utf8');
+      await fsp.writeFile(path.join(plainFolder, 'untouched.txt'), 'stay as is\n', 'utf8');
+
+      await office.run(async () => {
+        const { runWithWorkspace } = home.part<typeof import('@/utils/workspace')>('utils/workspace');
+        const { addProject } = home.part<typeof import('@/backend/services/projects/projectStore')>(
+          'backend/services/projects/projectStore',
+        );
+        await runWithWorkspace(OFFICE_WORKSPACE, async () => {
+          await addProject(gitFolder);
+          await addProject(plainFolder);
+        });
+      });
+
+      const useAppRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/use`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'tool-server', id: 'filesystem' }),
+      });
+      expect(useAppRes.status).toBe(201);
+      const { localId: remoteFsKey } = (await useAppRes.json()) as { localId: string };
+      homeAi.reply(
+        turn => turn.includes('Update Office Git and plain folders') && !turn.includes('machine-plain.txt'),
+        (_turn, tools) => ({
+          calls: [
+            {
+              name: toolNamed(tools, 'write_file'),
+              args: { path: path.join(gitFolder, 'shared.txt'), content: 'machine overwrote git file\n' },
+            },
+            {
+              name: toolNamed(tools, 'write_file'),
+              args: { path: path.join(gitFolder, 'machine-added.txt'), content: 'machine new file in git\n' },
+            },
+            {
+              name: toolNamed(tools, 'write_file'),
+              args: { path: path.join(plainFolder, 'notes.txt'), content: 'machine overwrote plain file\n' },
+            },
+            {
+              name: toolNamed(tools, 'write_file'),
+              args: { path: path.join(plainFolder, 'machine-plain.txt'), content: 'machine new file in plain\n' },
+            },
+          ],
+        }),
+      );
+      homeAi.reply(turn => turn.includes('machine-plain.txt'), 'Updated all files on Office.');
+
+      const editChatId = nextId('edit-office-files');
+      await home.api().sendMessage(editChatId, {
+        clientId: 'ef-1',
+        text: 'Update Office Git and plain folders',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'Played' },
+          apps: [{ server: remoteFsKey, tools: ['write_file', 'read_file'] }],
+          level: 'never',
+        },
+      });
+      await home.rest();
+
+      expect(await fsp.readFile(path.join(gitFolder, 'shared.txt'), 'utf8')).toBe('machine overwrote git file\n');
+      expect(await fsp.readFile(path.join(plainFolder, 'notes.txt'), 'utf8')).toBe('machine overwrote plain file\n');
+
+      let gitChange: { id: string; revision: string } | undefined;
+      let plainChange: { id: string; revision: string } | undefined;
+      await wait(async () => {
+        const res = await officeFetch('/api/fleet/changes');
+        if (!res.ok) return false;
+        const { changes } = (await res.json()) as {
+          changes: Array<{ id: string; revision: string; kind: string; itemId: string }>;
+        };
+        gitChange = changes.find(c => c.kind === 'files' && c.itemId === gitFolder);
+        plainChange = changes.find(c => c.kind === 'files' && c.itemId === plainFolder);
+        return Boolean(gitChange && plainChange);
+      }, 'Office to record machine file changes for both Git and plain folders');
+
+      const gitDetailRes = await officeFetch(`/api/fleet/changes/${gitChange!.id}`);
+      expect(gitDetailRes.status).toBe(200);
+      const gitDetail = (await gitDetailRes.json()) as {
+        canUndo: boolean;
+        files: Array<{ shown: string; kind: string }>;
+      };
+      expect(gitDetail.canUndo).toBe(true);
+      expect(gitDetail.files.map(f => f.shown).sort()).toEqual(['machine-added.txt', 'shared.txt']);
+
+      const undoGitRes = await officeFetch(`/api/fleet/changes/${gitChange!.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'undo', revision: gitChange!.revision }),
+      });
+      expect(undoGitRes.status).toBe(200);
+      expect(await undoGitRes.json()).toEqual({ filesLeft: [] });
+
+      expect(existsSync(path.join(gitFolder, 'machine-added.txt'))).toBe(false);
+      expect(await fsp.readFile(path.join(gitFolder, 'shared.txt'), 'utf8')).toBe('person uncommitted edit\n');
+      expect(await fsp.readFile(path.join(gitFolder, 'person-untracked.txt'), 'utf8')).toBe('person local draft\n');
+
+      const undoPlainRes = await officeFetch(`/api/fleet/changes/${plainChange!.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'undo', revision: plainChange!.revision }),
+      });
+      expect(undoPlainRes.status).toBe(200);
+      expect(await undoPlainRes.json()).toEqual({ filesLeft: [] });
+
+      expect(existsSync(path.join(plainFolder, 'machine-plain.txt'))).toBe(false);
+      expect(await fsp.readFile(path.join(plainFolder, 'notes.txt'), 'utf8')).toBe('person plain baseline\n');
+      expect(await fsp.readFile(path.join(plainFolder, 'untouched.txt'), 'utf8')).toBe('stay as is\n');
+    },
+  },
 ];
 
 describe('everyday work across linked machines', () => {
