@@ -5,7 +5,7 @@ import { Stack, Typography } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import ValueRows from '@/frontend/components/shared/values/ValueRows';
 import { problemOf, rowsOf, valuesOf, type ValuePlace } from '@/frontend/components/shared/values/valuesInRows';
-import { Field, MainButton } from '@/frontend/components/ui';
+import { Field, MainButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import ConnectionFields from '../ConnectionFields';
 import { connectionChanges, connectionDraftOf, problemsOf } from '../connectionDraft';
@@ -33,14 +33,14 @@ export default function MyselfPage({ onAdd }: { onAdd: (app: NewApp) => Promise<
 
   return (
     <Stack component="form" noValidate spacing={2} onSubmit={event => { event.preventDefault(); add(); }}>
-      <Field name="name" label={t('apps.name')} error={isAsked && !name.trim() && t('apps.name.missing')} value={name} onChange={event => setName(event.target.value)} />
+      <Field autoFocus name="name" label={t('apps.name')} error={isAsked && !name.trim() && t('apps.name.missing')} value={name} onChange={event => setName(event.target.value)} />
       <ConnectionFields draft={draft} problems={isAsked ? problemsOf(draft) : []} onChange={changes => setDraft(before => ({ ...before, ...changes }))} />
       <div>
         <Typography component="h4" sx={{ fontWeight: 570, mb: 1 }}>{t(place === 'env' ? 'apps.values' : 'apps.headers')}</Typography>
         <ValueRows rows={rows} place={place} onChange={setRows} />
       </div>
-      <MainButton type="submit" loading={adding.isBusy} sx={{ alignSelf: 'flex-start' }}>{t('apps.offer.add')}</MainButton>
       <AddFailed reason={adding.failed} />
+      <SheetFooter><MainButton type="submit" loading={adding.isBusy}>{t('common.add')}</MainButton></SheetFooter>
     </Stack>
   );
 }

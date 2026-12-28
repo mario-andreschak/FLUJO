@@ -1,10 +1,9 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
-import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import type { SvgIconComponent } from '@mui/icons-material';
-import { ButtonRow, CutText } from '@/frontend/components/ui';
+import { CutText, NeedsYouCard } from '@/frontend/components/ui';
 import { goOnWriting } from '@/frontend/utils/messageField';
 import type { ChatProblem } from '../../store';
 import { useUnfold } from '../Steps';
@@ -57,33 +56,21 @@ interface AskCardProps {
 /** Something waits for the person: open until they answer. */
 export function AskCard({ title, tone = 'needs-you', from, why, problem, buttons, children, onSubmit }: AskCardProps) {
   const card = useRef<HTMLElement>(null);
-  const titleId = useId();
   useFocusStays(card);
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    onSubmit?.();
-  };
-  const body = (
-    <>
-      {children && <div className={styles.inside}>{children}</div>}
-      {problem && <div className={styles.problem}><Trouble problem={problem} /></div>}
-      {buttons && <ButtonRow data-buttons className={styles.buttons} onClickCapture={ignoreSecondClick}>{buttons}</ButtonRow>}
-    </>
-  );
   return (
-    <section
-      ref={card}
-      tabIndex={-1}
-      data-card
-      data-asks={tone === 'quiet' ? undefined : ''}
-      aria-labelledby={titleId}
-      className={[styles.ask, tone === 'failed' && styles.failed, tone === 'plain' && styles.plain, tone === 'quiet' && styles.oneLine].filter(Boolean).join(' ')}
+    <NeedsYouCard
+      elementRef={card}
+      title={title}
+      tone={tone}
+      from={from}
+      why={why}
+      problem={problem && <Trouble problem={problem} />}
+      buttons={buttons}
+      onSubmit={onSubmit}
+      onButtonsClickCapture={ignoreSecondClick}
     >
-      {from && <p className={styles.from}>{from}</p>}
-      <h3 id={titleId} className={styles.title} dir="auto">{tone === 'failed' && <ErrorOutlineRounded aria-hidden />}{title}</h3>
-      {why && <p className={styles.why} dir="auto">{why}</p>}
-      {onSubmit ? <form noValidate onSubmit={submit}>{body}</form> : body}
-    </section>
+      {children}
+    </NeedsYouCard>
   );
 }
 

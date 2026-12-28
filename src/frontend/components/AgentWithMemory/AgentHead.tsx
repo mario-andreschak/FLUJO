@@ -37,7 +37,6 @@ export default function AgentHead({ saveState }: { saveState: SaveState }) {
         lifecycleLabel={t(status?.key ?? 'agentPage.state.ready')}
       />
       <PageHead
-        compact
         title={persona.name}
         back={{ label: t('agentPage.list'), href: listHref() }}
         leading={persona.presentation?.avatarUrl && <Avatar src={persona.presentation.avatarUrl} alt="" sx={{ width: 28, height: 28 }} />}

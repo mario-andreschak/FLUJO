@@ -120,7 +120,7 @@ function layout(team: UltrateamView, machines: TeamMachine[], withChat: boolean,
  * a replay that sends a pulse along the line of each message, in order.
  */
 export default function TalkGraph({ team, messages, machines, teamMachineName }: { team: UltrateamView; messages: MessageEvent[]; machines: TeamMachine[]; teamMachineName?: string }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatNearTime } = useI18n();
   const [engine] = useState(() => new ReplayEngine(messages.length));
   const [replay, setReplay] = useState<ReplaySnapshot>(() => engine.snapshot());
   const [playing, setPlaying] = useState(false);
@@ -229,7 +229,7 @@ export default function TalkGraph({ team, messages, machines, teamMachineName }:
                 t('ultrateam.graph.position', { index: shownIndex, count: messages.length }),
                 t('ultrateam.messages.to', { from: who(current.from), to: who(recipientOf(current)) }),
                 current.kind && t(`ultrateam.messages.kind.${current.kind}`),
-                shortTime(current.at, formatDate),
+                shortTime(current.at, formatNearTime),
               ].filter(Boolean).join(' · ')}
             </Typography>
             <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{current.text}</Typography>

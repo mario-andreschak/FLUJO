@@ -8,8 +8,8 @@ import type { MCPManagerConfig } from '@/shared/types/mcp';
 
 /** Which AI added this app without the person, when, and what for. */
 export default function InstalledByItself({ about: { at, agent, chat, why } }: { about: NonNullable<MCPManagerConfig['installedByItself']> }) {
-  const { t, formatDate } = useI18n();
-  const date = formatDate(at, { dateStyle: 'long', timeStyle: 'short' });
+  const { t, formatDayAndTime } = useI18n();
+  const date = formatDayAndTime(at);
   return (
     <Stack spacing={0.5} sx={{ alignItems: 'flex-start', overflowWrap: 'anywhere' }}>
       <Typography variant="body2" color="textSecondary">{agent ? t('apps.byItself.agent', { agent, date }) : t('apps.byItself.flujo', { date })}</Typography>

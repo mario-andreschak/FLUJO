@@ -10,7 +10,7 @@ One page for a person who is stuck or new. At the top a question goes to FLUJO's
 - `help-guides`: "Your first week" with "Connect an AI model", "Start a chat", "Connect an app", "Make an agent" and "Let it run by itself", folded. Each leads to its page and to more reading on GitHub.
 - `help-keys`: "Keys" with "All keys for your chats", folded: the same list that "?" and Ctrl+/ open on every page.
 - `help-tour`: "Tour" with "A walk through FLUJO" (the guided tour, also the one that opens by itself on the first start) and "Learn by doing", which remembers where the person stopped.
-- `help-problem`: "Report a problem": the button of the same name opens a form that shows everything before it goes out.
+- `help-problem`: "Report a problem": the button of the same name opens one field. "FLUJO adds its version and your system" shows what comes along; "Open on GitHub" opens the report there for the person to send.
 - `help-diagnostic-report`: under it, folded, "A report about this FLUJO, to send along" → "Create report" shows a read-only "Report (read it before you share it)" with "Copy" and "Save as file". It holds versions, counts and error counts only and is never sent (`GET /api/diagnostics/report`). Its "Runs" line splits every run into finished, failed, stopped, paused (waiting for an approval or the debugger), ended at a limit and unfinished, so the parts add up to the total. Testers in the user pilot share it by hand (`docs/pilots/product-fit/tester-guide.md`).
 - `help-news`: "What is new" leads to the changes in each version.
 - `help-developers`: "For developers" → folded "Use FLUJO from other programs": the base address and "All addresses (API)".

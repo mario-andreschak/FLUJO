@@ -1,14 +1,13 @@
 'use client';
 
-import { useState, type MouseEvent } from 'react';
-import { Divider, IconButton, Menu, MenuItem, Stack } from '@mui/material';
-import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
-import { useIsLookOnly } from '@/frontend/access/LookOnly';
+import { useState } from 'react';
+import { Stack } from '@mui/material';
 import { copyText } from '@/frontend/utils/copyText';
 import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
+import { MoreMenu } from '@/frontend/components/ui';
 import { folderOf, nameOfApp, type AppConfig } from './appFacts';
 
 export interface AppActions {
@@ -22,35 +21,22 @@ export interface AppActions {
 /** Everything a person can do with one app. */
 export default function AppMenu({ app, folders, actions }: { app: AppConfig; folders: string[]; actions: AppActions }) {
   const { t } = useI18n();
-  const isLookOnly = useIsLookOnly();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [folderAnchor, setFolderAnchor] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState<boolean>();
   const name = nameOfApp(app);
-  const item = (label: string, act: (() => void) | undefined) => act && !isLookOnly && (
-    <MenuItem key={label} onClick={() => { setAnchor(null); act(); }}>{label}</MenuItem>
-  );
-
   return (
     <Stack direction="row" sx={{ flexShrink: 0 }}>
       <CopyToTeamButton kind="mcp-server" itemId={app.name} itemName={name} />
-      <IconButton
-        aria-label={t('ui.list.moreFor', { name })}
-        aria-haspopup="menu"
-        onClick={(event: MouseEvent<HTMLElement>) => { setCopied(undefined); setAnchor(event.currentTarget); }}
-      >
-        <MoreHorizRounded fontSize="small" />
-      </IconButton>
-      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
-        {item(t('apps.do.restart'), actions.restart)}
-        {item(t(app.favorite ? 'ui.list.unstar' : 'ui.list.star'), actions.star)}
-        {item(t('ui.list.folder'), () => setFolderAnchor(anchor))}
-        <MenuItem onClick={() => void copyText(magicLinkUrl({ kind: 'mcp-server', id: app.name })).then(setCopied)}>
-          <span aria-live="polite">{t(copied === undefined ? 'magicLink.copy' : copied ? 'magicLink.copied' : 'magicLink.copyFailed')}</span>
-        </MenuItem>
-        {!isLookOnly && <Divider />}
-        {item(t('ui.list.delete'), actions.remove)}
-      </Menu>
+      <MoreMenu
+        label={t('ui.list.moreFor', { name })}
+        items={[
+          ...(actions.restart ? [{ key: 'restart', label: t('apps.do.restart'), onSelect: actions.restart }] : []),
+          { key: 'star', label: t(app.favorite ? 'ui.list.unstar' : 'ui.list.star'), onSelect: actions.star },
+          { key: 'folder', label: t('ui.list.folder'), onSelect: (button) => setFolderAnchor(button ?? null) },
+          { key: 'link', label: t(copied === undefined ? 'magicLink.copy' : copied ? 'magicLink.copied' : 'magicLink.copyFailed'), onSelect: () => void copyText(magicLinkUrl({ kind: 'mcp-server', id: app.name })).then(setCopied), onlyLooks: true },
+          { key: 'delete', label: t('ui.list.delete'), onSelect: actions.remove },
+        ]}
+      />
       <FolderAssignMenu
         anchorEl={folderAnchor}
         open={folderAnchor !== null}

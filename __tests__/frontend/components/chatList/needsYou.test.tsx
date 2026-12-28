@@ -129,12 +129,12 @@ describe('since the last visit', () => {
 
   it('Start says in one line what happened, and it leads to exactly these chats', async () => {
     await visitedBefore(MONDAY, weekend());
-    expect(line()).toHaveTextContent('Since Sunday: 2 finished, 1 waits for you, 1 could not go on');
+    expect(line()).toHaveTextContent('Since Dec 20: 2 finished, 1 waits for you, 1 could not go on');
     window.history.replaceState(null, '', line()!.getAttribute('href'));
     act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
     await pass();
     expect(Object.values(shownGroups()).flat().sort()).toEqual(['Asks', 'Done 1', 'Done 2', 'Trip']);
-    expect(screen.getByText(/^Since Sunday · 4 chats/)).toBeTruthy();
+    expect(screen.getByText(/^Since Dec 20 · 4 chats/)).toBeTruthy();
   });
 
   it('says nothing to somebody who was here a moment ago, on a first visit, and when all of it was seen', async () => {

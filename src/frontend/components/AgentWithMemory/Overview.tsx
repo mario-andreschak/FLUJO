@@ -77,7 +77,7 @@ function NeedsYou() {
 }
 
 function Now() {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatDay, formatDayAndTime } = useI18n();
   const { detail } = useAgentPage();
   const { control, openHref } = useTaskActions();
   const titleOf = useWorkTitle();
@@ -86,7 +86,7 @@ function Now() {
   const working = current?.summaryKind ? undefined : tasks.find((task) => task.state === 'in_progress');
   const status = OUTCOME_STATUS[current?.outcome ?? 'working'];
   const next = tasks.filter((task) => task.state === 'waiting');
-  const started = current ? t('agentPage.since', { time: formatDate(current.occurredAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : undefined;
+  const started = current ? t('agentPage.since', { time: formatDayAndTime(current.occurredAt) }) : undefined;
   return (
     <Section title={t('agentPage.now')}>
       {working ? (
@@ -149,7 +149,7 @@ function Goals() {
 }
 
 function Lately() {
-  const { t, formatDate } = useI18n();
+  const { t, formatDay, formatDayAndTime } = useI18n();
   const { detail, hrefTo } = useAgentPage();
   const { openHref } = useTaskActions();
   const done = detail.presentation.tasks.filter((task) => task.state === 'completed').slice(0, LATEST);
@@ -166,7 +166,7 @@ function Lately() {
                 secondary={(
                   <>
                     {task.resultSummary ? <CutText lines={3} variant="body2">{task.resultSummary}</CutText> : null}
-                    {task.completedAt ? <span>{formatDate(task.completedAt, { dateStyle: 'medium' })}</span> : null}
+                    {task.completedAt ? <span>{formatDay(task.completedAt)}</span> : null}
                   </>
                 )}
                 trailing={<RecordLinks links={task.recordLinks} />}

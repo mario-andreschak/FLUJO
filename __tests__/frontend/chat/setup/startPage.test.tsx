@@ -63,6 +63,15 @@ test('a message starts a chat with the best connected AI and opens it at once', 
   expect(setupOf()).toMatchObject({ answerer: { kind: 'ai', id: 'claude', name: 'Claude Sonnet' }, level: 'matters', apps: [] });
 });
 
+test('offers the whole setup only beside the choice of who answers', async () => {
+  await start();
+  fireEvent.click(screen.getByRole('button', { name: /^Who answers/ }));
+  expect(await screen.findByRole('button', { name: 'Whole setup' })).toBeTruthy();
+  fireEvent.click((await sheetOf('Who answers')).getByRole('button', { name: /Claude Sonnet/ }));
+  fireEvent.click(level());
+  expect(screen.queryByRole('button', { name: 'Whole setup' })).toBeNull();
+});
+
 test('without an AI the person types first, and one more click connects and sends', async () => {
   const { server, setupOf } = await start({ isNew: true });
   expect(screen.queryByRole('region', { name: 'Who should answer?' })).toBeNull();
@@ -315,13 +324,14 @@ test('an Ollama on a computer that is off holds up nothing and is named with its
   expect(await screen.findByText(/^Ollama does not answer at .* Start it there, or change the address below\.$/)).toBeTruthy();
 });
 
-test('the World is linked as soon as it has an AI to work with', async () => {
+test('the World is not repeated below the message box', async () => {
   await start({ isNew: true });
   await screen.findByRole('group', { name: /./ });
   expect(screen.queryByRole('link', { name: 'Open the world' })).toBeNull();
   cleanup();
   await start();
-  expect((await screen.findByRole('link', { name: 'Open the world' })).getAttribute('href')).toBe('/world');
+  await screen.findByRole('group', { name: /./ });
+  expect(screen.queryByRole('link', { name: 'Open the world' })).toBeNull();
 });
 
 test('Claude without its program says so before the click', async () => {
@@ -1042,7 +1052,7 @@ test('what failed and what works stays under the hand when more of it comes, and
   await waitFor(() => expect(goesOn.getByText('2 more are at work')).toBeTruthy());
   expect(buttons()).toEqual(before);
   fireEvent.pointerLeave(place);
-  expect(goesOn.getByRole('region', { name: '2 chats could not finish' })).toBeTruthy();
+  await waitFor(() => expect(goesOn.getByRole('region', { name: '2 chats could not finish' })).toBeTruthy());
   fireEvent.pointerMove(place);
   const named = () => within(goesOn.getByRole('region', { name: /chats could not finish/ })).getAllByRole('button').map(button => button.textContent);
   const two = named();
@@ -1074,13 +1084,13 @@ test('what goes on is the same as in the list, whatever the list shows now, and 
   server.ask('Put aside', 'quiet', { title: 'Put aside', text: 'Asked in the archive' });
   const { store } = await start({ server });
   const goesOn = within(await screen.findByRole('region', { name: 'Waiting or working' }));
-  const shown = () => [goesOn.getAllByRole('button').length, goesOn.getByText(/at work/).textContent];
-  expect(shown()).toEqual([3, '1 more is at work']);
+  const shown = () => goesOn.getAllByRole('button').length;
+  expect(shown()).toBe(3);
   expect(store.getState().matters.size).toBe(1);
   expect(screen.queryByText('Asked in the archive')).toBeNull();
   act(() => store.showList({ q: 'Two' }));
   await waitFor(() => expect(store.getState().list).toMatchObject({ loaded: true, total: 1 }));
-  expect(shown()).toEqual([3, '1 more is at work']);
+  expect(shown()).toBe(3);
 });
 
 test('what stands below the box comes at once when it is known, so nothing moves away under the hand', async () => {

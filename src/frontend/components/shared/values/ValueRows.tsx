@@ -108,7 +108,7 @@ export default function ValueRows({ rows, place, canRename = false, canAdd = tru
         </Stack>
       )}
       {canAdd && (
-        <QuietButton changes onClick={() => onChange([...rows, { id: uuid(), name: '', value: '', isSecret: false }])}>
+        <QuietButton changes sx={{ ml: -1.5 }} onClick={() => onChange([...rows, { id: uuid(), name: '', value: '', isSecret: false }])}>
           {t(place === 'env' ? 'values.add' : 'values.addHeader')}
         </QuietButton>
       )}

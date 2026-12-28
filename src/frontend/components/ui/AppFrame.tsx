@@ -48,9 +48,9 @@ export function useFrame(): Frame | undefined {
   return useContext(FrameContext);
 }
 
-export function WaitingBadge({ count }: { count: number }) {
+export function WaitingBadge({ count, beside = false }: { count: number; beside?: boolean }) {
   const { formatNumber } = useI18n();
-  return count > 0 ? <span className={styles.badge} aria-hidden>{formatNumber(count)}</span> : null;
+  return count > 0 ? <span className={styles.badge} data-beside={beside || undefined} aria-hidden>{formatNumber(count)}</span> : null;
 }
 
 /** Opened from the home screen of an iPhone or iPad there is no way back but a gesture few people know. Android has its own button. */
@@ -83,10 +83,11 @@ function ColumnButton() {
       data-menu-button
       aria-label={[t('frame.menu'), ...(waiting ? [tp('frame.needsYou', waiting)] : [])].join(', ')}
       aria-haspopup="dialog"
+      data-has-count={waiting > 0 || undefined}
       onClick={openColumn}
     >
       <MenuRounded aria-hidden />
-      <WaitingBadge count={waiting} />
+      <WaitingBadge count={waiting} beside />
     </button>
   );
 }
@@ -185,6 +186,7 @@ export default function AppFrame({ column, waiting, isWorld, notices, above, bel
     <FrameContext value={frame}>
       <div
         className={styles.frame}
+        data-app-frame
         style={{ '--page-left': beside ? columnWidth(narrow, width) : '0px' } as CSSProperties}
       >
         {notices}

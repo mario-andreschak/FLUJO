@@ -220,6 +220,19 @@ describe('the list', () => {
     expect(screen.getByText('1 chosen')).toBeInTheDocument();
   });
 
+  it('stars ordinary agents and agents with memory together', async () => {
+    mockWithMemory = [{ id: 'mina', name: 'Mina', mission: 'Remembers', status: 'up-next', updatedAt: 1 }];
+    const { flujo } = renderAgents({ agents: [report()] });
+    const setFlowLabels = jest.spyOn(flowService, 'setFlowLabels').mockResolvedValue({ success: true, flow: flujo.agents[0] });
+    const updatePersona = jest.spyOn(personasService, 'update').mockResolvedValue({} as never);
+    click(await screen.findByRole('button', { name: 'More for this list' }));
+    click(screen.getByRole('menuitem', { name: 'Choose several' }));
+    click(button('Choose all'));
+    click(button('Star'));
+    await waitFor(() => expect(setFlowLabels).toHaveBeenCalledWith('report', { favorite: true }));
+    expect(updatePersona).toHaveBeenCalledWith('mina', { favorite: true });
+  });
+
   it('takes back a star given to several agents, and leaves the one that had it before', async () => {
     const { flujo } = renderAgents({ agents: [{ ...report(), favorite: true }, report('mail', 'Read my mail')] });
     jest.spyOn(flowService, 'setFlowLabels').mockImplementation(async (id, { favorite }) => {
@@ -229,7 +242,7 @@ describe('the list', () => {
     click(await screen.findByRole('button', { name: 'More for this list' }));
     click(screen.getByRole('menuitem', { name: 'Choose several' }));
     click(button('Choose all'));
-    click(button('Add a star'));
+    click(button('Star'));
     expect(await screen.findByText('2 agents changed')).toBeInTheDocument();
     expect(flujo.agents.map(({ favorite }) => favorite)).toEqual([true, true]);
     click(button(/^Undo/));
@@ -277,7 +290,7 @@ describe('the list', () => {
     const { flujo } = renderAgents({ agents: [report()] });
     const label = jest.spyOn(flowService, 'setFlowLabels').mockResolvedValue({ success: true, flow: flujo.agents[0] });
     click(await screen.findByRole('button', { name: 'More for Weekly report' }));
-    click(screen.getByRole('menuitem', { name: 'Add a star' }));
+    click(screen.getByRole('menuitem', { name: 'Star' }));
     await waitFor(() => expect(label).toHaveBeenCalledWith('report', { favorite: true }));
   });
 
@@ -807,7 +820,7 @@ describe('a new agent', () => {
     const create = jest.spyOn(plannedExecutionsService, 'create').mockImplementation(async input => ({ success: true, execution: { ...input, id: 'morning', createdAt: '', updatedAt: '' } }));
     renderAgents({ address: '/flows?create=1' });
     type(await screen.findByLabelText('What should it do?'), 'Every morning, answer refunds.');
-    click(button('Build it'));
+    click(button('Create'));
 
     expect(await screen.findByText(/Every day at/)).toBeInTheDocument();
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ flowId: agent.id, enabled: true, prompt: 'Look at the refunds.', trigger: expect.objectContaining({ cron: '0 8 * * *' }) }));
@@ -956,7 +969,7 @@ describe('a new agent', () => {
       events.push(`made ${name}`);
       return { persona: { id: 'mina' } } as Awaited<ReturnType<typeof personasService.create>>;
     });
-    click(button('Create it'));
+    click(button('Create'));
     await waitFor(() => expect(events).toEqual(['saving']));
     await act(async () => end());
     await waitFor(() => expect(events).toEqual(['saving', 'saved', 'made Mina']));
@@ -975,7 +988,7 @@ describe('a new agent', () => {
     await waitFor(() => expect(field).toHaveValue('Claude'));
     fireEvent.mouseDown(field);
     click(await screen.findByRole('option', { name: 'Qwen' }));
-    click(button('Create it'));
+    click(button('Create'));
     await waitFor(() => expect(flujo.agents[0].nodes.find(({ id }) => id === 'think')?.data.properties?.boundModel).toBe('Qwen'));
   });
 
@@ -985,10 +998,10 @@ describe('a new agent', () => {
     expect(screen.getByRole('combobox', { name: 'Starts from' })).toHaveTextContent('Helper');
     const saveTemplate = jest.spyOn(rolesService, 'create').mockResolvedValue(template('helper', 'Helper'));
     const create = jest.spyOn(personasService, 'create').mockRejectedValueOnce(new Error('No answer.')).mockResolvedValueOnce({ persona: { id: 'mina' } } as Awaited<ReturnType<typeof personasService.create>>);
-    click(button('Create it'));
+    click(button('Create'));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(button('Create it')).toBeEnabled());
-    click(button('Create it'));
+    await waitFor(() => expect(button('Create')).toBeEnabled());
+    click(button('Create'));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Mina', roleVersionId: 'helper-v1' }));
     expect(saveTemplate).toHaveBeenCalledTimes(1);

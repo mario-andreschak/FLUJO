@@ -48,7 +48,7 @@ export function useApps() {
 
 const MOST_AT_ONCE = 100;
 
-async function everyAgentWithMemory(): Promise<PersonaSummary[]> {
+export async function everyAgentWithMemory(): Promise<PersonaSummary[]> {
   const found: PersonaSummary[] = [];
   let cursor: string | null = null;
   do {

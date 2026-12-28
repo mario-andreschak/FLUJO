@@ -2,7 +2,9 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import NotificationSettings from '@/frontend/components/Settings/NotificationSettings';
+import { PhoneLine } from '@/frontend/phone/PhoneLine';
 import PhonePage from '@/frontend/phone/PhonePage';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { offlinePage } from '@/frontend/phone/offlinePage';
 import { installChangeStream } from '../helpers/changeStream';
 import { showDetails } from '../helpers/showDetails';
@@ -19,6 +21,7 @@ const browser = (what: Record<string, unknown>) => {
   for (const [name, value] of Object.entries(what)) Object.defineProperty(navigator, name, { value, configurable: true });
 };
 
+const ADMINS_ONLY = Symbol('admins only');
 let subscription: { key: string; endpoint: string } | null;
 let listed: string[];
 let serverKey: string;
@@ -58,6 +61,7 @@ beforeEach(() => {
     asked.push(method);
     if (isAway) return { ok: false, status: 503, json: async () => ({ error: 'In English' }) };
     const other = Object.keys(others).find((start) => address.startsWith(start));
+    if (other && others[other] === ADMINS_ONLY) return { ok: false, status: 403, json: async () => ({ error: 'ADMIN_REQUIRED' }) };
     if (other) return { ok: true, json: async () => others[other] };
     if (method === 'PUT') {
       listed = ['phone'];
@@ -194,6 +198,18 @@ describe('the way to the phone', () => {
     expect(screen.queryAllByRole('heading', { name: 'For messages: a secure address' })).toHaveLength(guides);
   });
 
+  it.each([
+    [{ isOpen: true, addresses: [home] }, 'http://192.168.1.20:4200'],
+    [{ isOpen: false, addresses: [] }, 'Ask the person who looks after this FLUJO to open it for the home network.'],
+  ])('shows people without the right to change it the way in all the same (%j)', async (wayIn, words) => {
+    knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may: ['edit'] }]);
+    others = { '/api/phones/way-in': wayIn, '/api/network-exposure': ADMINS_ONLY };
+    await show();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    act(() => knownWorkspaces.set([]));
+  });
+
   const waitsForStart = (canStartAgain: boolean) => ({
     '/api/phones/way-in': { isOpen: false, addresses: [] },
     '/api/network-exposure': { chosen: 'network', active: 'localhost', isSignInSetUp: true, installMode: 'npm' },
@@ -251,4 +267,27 @@ it('keeps a page for the time FLUJO cannot be reached that needs nothing else an
   expect(page).toContain('A &#60;b&#62; &#38; &#34;c&#34;');
   expect(page).toContain('color-scheme: dark');
   expect(page).not.toMatch(/src=|href=/);
+});
+
+describe('the line on the start page of a computer', () => {
+  const line = () => screen.queryByRole('link', { name: 'Use FLUJO on your phone' });
+
+  it.each([
+    ['used', () => fireEvent.click(line()!)],
+    ['closed', () => fireEvent.click(screen.getByRole('button', { name: 'Close' }))],
+  ])('leads to the page once, and stays away after it was %s', (_what, settle) => {
+    browser({ userAgent: MAC, maxTouchPoints: 0 });
+    const { unmount } = render(<PhoneLine />);
+    expect(line()).toHaveAttribute('href', '/phone');
+    settle();
+    expect(line()).not.toBeInTheDocument();
+    unmount();
+    render(<PhoneLine />);
+    expect(line()).not.toBeInTheDocument();
+  });
+
+  it('is not there on a phone', () => {
+    render(<PhoneLine />);
+    expect(line()).not.toBeInTheDocument();
+  });
 });

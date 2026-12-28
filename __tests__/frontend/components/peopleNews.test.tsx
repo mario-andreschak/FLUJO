@@ -65,7 +65,7 @@ test('somebody hears that their workspace was deleted, and brings it back', asyn
   knownWorkspaces.set([{ ...workspace, may: ['read'] }]);
   news = { invitations: [], deletedWorkspaces: [{ name: 'eva-ws', title: 'My plans', by: 'Ravi', keptUntil: Date.UTC(2030, 0, 15, 12) }] };
   render(<NewsHere />);
-  expect(await screen.findByText('Ravi deleted your workspace My plans. It can be brought back until January 15, 2030.')).toBeInTheDocument();
+  expect(await screen.findByText('Ravi deleted your workspace My plans. It can be brought back until Jan 15, 2030.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
   await waitFor(() => expect(sent).toEqual([['POST', '/api/workspaces/deleted/eva-ws', {}]]));
   expect(await screen.findByText('nothing')).toBeInTheDocument();

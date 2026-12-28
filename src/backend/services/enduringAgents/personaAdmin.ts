@@ -86,6 +86,10 @@ export async function updatePersonaSettings(
       ...(patch.mission === null
         ? { mission: undefined }
         : patch.mission !== undefined ? { mission: patch.mission } : {}),
+      ...(patch.favorite !== undefined ? { favorite: patch.favorite } : {}),
+      ...(patch.folder === null
+        ? { folder: undefined }
+        : patch.folder !== undefined ? { folder: patch.folder } : {}),
       ...(presentation ? { presentation } : { presentation: undefined }),
       ...(patch.autonomyLevel !== undefined ? { autonomyLevel: patch.autonomyLevel } : {}),
       ...(patch.interruptionPolicy !== undefined

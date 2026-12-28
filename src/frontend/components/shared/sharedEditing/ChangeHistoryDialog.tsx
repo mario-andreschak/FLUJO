@@ -51,14 +51,14 @@ type Listing =
  * unless the older version uses another address: then the key is entered again.
  */
 export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRestored }: ChangeHistoryDialogProps) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const when = useCallback((at: number) => {
     try {
-      return formatDate(at, { dateStyle: 'medium', timeStyle: 'short' });
+      return formatDayAndTime(at);
     } catch {
       return '';
     }
-  }, [formatDate]);
+  }, [formatDayAndTime]);
   const [listing, setListing] = useState<Listing>({ state: 'loading' });
   const [viewing, setViewing] = useState<HistoryEntry | null>(null);
   const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'success'; text: string; reason?: string } | null>(null);

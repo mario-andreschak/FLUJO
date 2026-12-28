@@ -67,7 +67,7 @@ export default function RunEvidence({ run, modelName, inUse, busy, workspace, on
 }
 
 function WhereItStands({ run, modelName }: Pick<RunProps, 'run' | 'modelName'>) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const { state, label } = runState(run);
   const working = state === 'working';
   const { decision } = run;
@@ -83,7 +83,7 @@ function WhereItStands({ run, modelName }: Pick<RunProps, 'run' | 'modelName'>) 
       {working && <LinearProgress aria-label={t('harness.state.working')} />}
       {working && run.waiting && (
         <Alert severity="info">
-          {t(run.waiting.reason === 'plan' ? 'harness.waiting.plan' : 'harness.waiting.busy', { ai: run.waiting.ai ?? modelName, time: formatDate(run.waiting.until, { dateStyle: 'medium', timeStyle: 'short' }) })}
+          {t(run.waiting.reason === 'plan' ? 'harness.waiting.plan' : 'harness.waiting.busy', { ai: run.waiting.ai ?? modelName, time: formatDayAndTime(run.waiting.until) })}
         </Alert>
       )}
       {working && !run.waiting && run.standIn && <Alert severity="info">{t('harness.standIn', { ...run.standIn })}</Alert>}

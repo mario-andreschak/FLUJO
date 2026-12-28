@@ -19,7 +19,7 @@ export function NotLoaded({ from, children }: { from: Tried; children: React.Rea
     <Box role="alert" sx={{ p: 1 }}>
       <Box sx={{ color: 'text.secondary' }}><Reason says={children}>{reasonOf(from.failure)}</Reason></Box>
       {!isForbidden(from) && (
-        <QuietButton onClick={() => void from.readAgain()}>{t(from.isReadingAgain ? 'common.loading' : 'common.tryAgain')}</QuietButton>
+        <QuietButton sx={{ ml: -1.5 }} onClick={() => void from.readAgain()}>{t(from.isReadingAgain ? 'common.loading' : 'common.tryAgain')}</QuietButton>
       )}
     </Box>
   );

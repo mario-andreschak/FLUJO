@@ -18,7 +18,7 @@ export interface SingleCallsProps {
 }
 
 function useSingleCallWords() {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const words = useUsageWords();
   const titleOf = (row: StatisticsDetailRow): string => {
     if (row.kind === 'run') return `${row.flowName ?? row.flowId ?? row.runId} · ${t(`usage.status.${row.status}`)}`;
@@ -26,7 +26,7 @@ function useSingleCallWords() {
     return `${row.subflowName ?? row.subflowId} · ${t(`usage.status.${row.outcome}`)}`;
   };
   const factsOf = (row: StatisticsDetailRow): string[] => [
-    formatDate(row.timestamp, { dateStyle: 'medium', timeStyle: 'short' }),
+    formatDayAndTime(row.timestamp),
     ...(row.durationMs === undefined ? [] : [words.duration(row.durationMs)]),
     ...(row.kind === 'run' ? [
       `${t('usage.column.uses')}: ${words.count(row.toolCalls)}`,
@@ -81,7 +81,7 @@ function CallList({ kind, filters }: { kind: StatisticsDetailKind; filters: Stat
     <Stack spacing={2}>
       <Typography variant="body2" color="textSecondary">{t('usage.all.lead')}</Typography>
       {page?.recordsFrom && (
-        <Alert severity="info">{t('usage.list.recordsFrom', { day: words.day(page.recordsFrom, { dateStyle: 'medium' }) })}</Alert>
+        <Alert severity="info">{t('usage.list.recordsFrom', { day: words.day(page.recordsFrom) })}</Alert>
       )}
       {page && rows.length === 0 && <Typography>{t('usage.table.empty')}</Typography>}
       <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>

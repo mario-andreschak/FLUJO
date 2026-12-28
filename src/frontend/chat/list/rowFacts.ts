@@ -15,7 +15,7 @@ import {
   type TeamOfChat,
 } from '@/shared/types/chatPage';
 import { sayStep } from '@/frontend/utils/shippedApps';
-import { clock, sayAnswer, sayMachine, startOfDay, timeWords } from '../store/timeWords';
+import { sayAnswer, sayMachine, startOfDay, timeWords } from '../store/timeWords';
 
 type I18n = ReturnType<typeof useI18n>;
 
@@ -100,7 +100,7 @@ export function sayWhyFailed(row: ConversationListItem, i18n: Pick<I18n, 't' | '
 }
 
 function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): string {
-  const { t, formatDate } = i18n;
+  const { t, formatDay } = i18n;
   switch (fact.kind) {
     case 'elsewhere': return sayMachine(fact.machine, today, i18n);
     case 'answered': return sayAnswer(fact.machine, i18n);
@@ -119,7 +119,7 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
     case 'archived': return t('chat.list.archivedMark');
     case 'by': return t('chat.list.by', { name: fact.name });
     case 'deleted': return fact.by ? t('chat.list.deletedBy', { name: fact.by }) : whole ? t('chat.list.deletedAt', { time: timeWords(fact.at, today, i18n) }) : '';
-    case 'kept': return t('trash.keptUntil', { date: formatDate(fact.until, { month: 'long', day: 'numeric' }) });
+    case 'kept': return t('trash.keptUntil', { date: formatDay(fact.until) });
     case 'from': return t('chat.meeting.from', { name: fact.name });
     case 'folder': return fact.name;
   }
@@ -170,9 +170,6 @@ export function sourceNames(): Partial<Record<Source, TranslationKey>> {
 }
 
 /** The clock for today and yesterday, the day of the week for the last days, then the date. */
-export function timeOf(row: ConversationListItem, today: number, { formatDate }: I18n): string {
-  const time = chatTimeOf(row);
-  if (time >= startOfDay(today, 1)) return formatDate(time, clock);
-  if (time >= startOfDay(today, 6)) return formatDate(time, { weekday: 'short' });
-  return formatDate(time, { day: 'numeric', month: 'short' });
+export function timeOf(row: ConversationListItem, today: number, { formatNearTime }: I18n): string {
+  return formatNearTime(chatTimeOf(row), { now: today, isNarrow: true });
 }

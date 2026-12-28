@@ -56,6 +56,15 @@ it('shows what is left of each plan, what was spent, a bar per day and a row per
   expect(Object.fromEntries(asked[0].searchParams)).toMatchObject({ view: 'usage', by: 'models', from: dayAfter(TODAY, -6), to: TODAY, sort: 'tokens' });
 });
 
+it('omits a number when every row has nothing to report', async () => {
+  const notReported = { ...tokens(0), unreportedCalls: 1 };
+  answers(() => usage({ daily, rows: [row('llama', { usage: notReported }), row('qwen', { usage: notReported })] }));
+  open();
+  await screen.findByRole('link', { name: 'llama' });
+  expect(screen.queryByRole('columnheader', { name: 'Tokens' })).not.toBeInTheDocument();
+  expect(screen.queryByText('not reported')).not.toBeInTheDocument();
+});
+
 it('says when records still wait for storage and totals are incomplete', async () => {
   answers(() => usage({ daily, pendingEvents: 2 }));
   open();

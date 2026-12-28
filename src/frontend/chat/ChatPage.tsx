@@ -143,7 +143,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
   }, [mapOf, openDetails, t]);
 
   return (
-    <div ref={page} className={styles.chat} data-new={isStart || undefined} data-full={(isStart && start.isFull) || undefined} data-chat={chatId} data-state={state}>
+    <div ref={page} className={styles.chat} data-new={isStart || undefined} data-chat={chatId} data-state={state}>
       {isStart ? <header className={styles.headOfStart}><MenuButton /></header> : (
         <ChatHead
           key={chatId}
@@ -236,7 +236,7 @@ export function ChatPage() {
     [open, followUp],
   );
   return (
-    <div className={styles.page} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
+    <div className={styles.page} data-new={chatId === undefined || undefined} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
       <ChatWithDetails chatId={chatHere} startsAt={partOf(details)} opensAtFirst={place.opensDetails} renderTalk={renderTalk} openSetup={openSetup} followUp={followUp}>
         {isElsewhere
           ? <ChatElsewhere key={chatId} chatId={chatId} />

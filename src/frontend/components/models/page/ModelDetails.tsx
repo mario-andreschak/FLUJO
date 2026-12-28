@@ -6,7 +6,7 @@ import { Failed } from '@/frontend/chat/setup/Failed';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import UsedByList from '@/frontend/components/shared/UsedByList';
 import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/ChangeHistoryDialog';
-import { Fold, QuietButton } from '@/frontend/components/ui';
+import { DetailsHead, Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { isA2AModel, runsElsewhere } from '@/shared/a2aModels';
@@ -95,30 +95,26 @@ export default function ModelDetails(props: ModelDetailsProps) {
 
   return (
     <Stack component="section" aria-labelledby={titleId} data-ask-flujo-model-id={model.id} spacing={2.5} sx={{ minWidth: 0, pb: 4 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Typography id={titleId} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{nameOfModel(model)}</Typography>
-          <Typography variant="body2" color="textSecondary">
-            {connectionLine(connection, { t })}
-            {state && !isBroken(state) && state.kind !== 'noMachine' ? `. ${stateText(state)}.` : ''}
-          </Typography>
-          {state?.kind === 'noMachine' && <GoneLine gone={state.machine} />}
-          {isBroken(state) && (
-            <Typography variant="body2" color="error">
-              {stateText(state)}{' '}
-              <QuietButton changes size="small" onClick={props.onRepair}>{t(`aiModels.repair.${state.kind}`)}</QuietButton>
-            </Typography>
-          )}
-          <div aria-live="polite">
-            {others.length > 0 && (
-              <Typography variant="body2" color="textSecondary">{t('ui.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
-            )}
-            {problem && !problem.refused && <Typography variant="body2" color="error">{t('ui.savesLater')}</Typography>}
-            {problem?.refused && <Failed reason={problem.message}>{t('aiModels.notSaved')}</Failed>}
-          </div>
-        </div>
-        {menu}
-      </Stack>
+      <DetailsHead
+        id={titleId}
+        name={nameOfModel(model)}
+        about={`${connectionLine(connection, { t })}${state && !isBroken(state) && state.kind !== 'noMachine' ? `. ${stateText(state)}.` : ''}`}
+        menu={menu}
+      />
+      {state?.kind === 'noMachine' && <GoneLine gone={state.machine} />}
+      {isBroken(state) && (
+        <Typography variant="body2" color="error">
+          {stateText(state)}{' '}
+          <QuietButton changes size="small" onClick={props.onRepair}>{t(`aiModels.repair.${state.kind}`)}</QuietButton>
+        </Typography>
+      )}
+      <div aria-live="polite">
+        {others.length > 0 && (
+          <Typography variant="body2" color="textSecondary">{t('ui.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
+        )}
+        {problem && !problem.refused && <Typography variant="body2" color="error">{t('ui.savesLater')}</Typography>}
+        {problem?.refused && <Failed reason={problem.message}>{t('aiModels.notSaved')}</Failed>}
+      </div>
       {fallbackPolicy ? (
         <OrderSettings
           model={{ ...model, fallbackPolicy }}
@@ -150,7 +146,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
           </Fold>
         </>
       )}
-      {usedBy && <UsedByList refs={usedBy} title={tp('aiModels.usedBy', usedBy.length, { count: usedBy.length })} unused={t('whereUsed.modelUnused')} />}
+      {usedBy && <UsedByList refs={usedBy} title={tp('aiModels.usedBy', usedBy.length, { count: usedBy.length })} />}
       {hasManyPeople && (
         <>
           <QuietButton onClick={() => setIsHistoryOpen(true)} sx={{ alignSelf: 'flex-start' }}>{t('common.whoChangedWhat')}</QuietButton>

@@ -25,7 +25,7 @@ function treeOrder(cells: readonly Cell[]): Cell[] {
 
 /** The team FACTORY runs by itself: who works for whom, and what everyone is there for. It is only looked at here. */
 export default function FactoryTree({ tree: { snapshot, isStale } }: { tree: FactoryTreeState }) {
-  const { t, tp, formatDate, formatNumber } = useI18n();
+  const { t, tp, formatNearTime, formatNumber } = useI18n();
   const id = useId();
   const cells = useMemo(() => treeOrder(snapshot?.cells ?? []), [snapshot]);
   if (!snapshot) return <Typography>{t('magicLink.notFound')}</Typography>;
@@ -37,7 +37,7 @@ export default function FactoryTree({ tree: { snapshot, isStale } }: { tree: Fac
       <Stack spacing={0.5}>
         <StatusLabel state={status === 'active' ? 'working' : 'paused'} label={t(status === 'active' ? 'fleet.swarm.state.working' : 'fleet.swarm.state.paused')} />
         <Typography variant="body2" color="textSecondary">
-          {[t('machines.state.asOf', { time: clock(observedAt, { formatDate }) }), tp('machines.factory.tasks', tasks.length), unresolvedEffects > 0 && t('machines.factory.unsettled', { count: formatNumber(unresolvedEffects) })].filter(Boolean).join(' · ')}
+          {[t('machines.state.asOf', { time: clock(observedAt, { formatNearTime }) }), tp('machines.factory.tasks', tasks.length), unresolvedEffects > 0 && t('machines.factory.unsettled', { count: formatNumber(unresolvedEffects) })].filter(Boolean).join(' · ')}
         </Typography>
         {isStale && <Alert severity="warning">{t('ultrateam.fleet.unavailable')} {t('ultrateam.fleet.stale')}</Alert>}
         <Typography variant="body2" color="textSecondary">{t('machines.factory.onlyLook')}</Typography>

@@ -5,7 +5,7 @@ import { Alert, Box, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { useMachineChanges } from '@/frontend/components/MachineChanges/machineChanges';
-import { EmptyState, ListAndDetails, MainButton, MoreMenu, PageHead, Sheet, TabbedContent, UndoToast, type MoreMenuItem } from '@/frontend/components/ui';
+import { EmptyState, ListAndDetails, MainButton, MoreMenu, PageLayout, Sheet, TabbedContent, UndoToast, type MoreMenuItem } from '@/frontend/components/ui';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import NotRead from '@/frontend/components/shared/NotRead';
@@ -75,6 +75,7 @@ export default function MachinesPage() {
   const { opened, open } = address;
   const { waitingOn, isWaitingKnown, workingHere } = useChatsOnMachines(thisId);
   const known = [...(overview?.swarms ?? []), ...(factoryTree.snapshot && thisId ? [factoryTreeSummary(factoryTree.snapshot, thisId)] : [])];
+  const hasFactory = known.some(({ kind }) => kind === 'factory-fleet');
   const isUnknownTeam = opened?.kind === 'team' && !opened.on && !known.some(({ swarmId }) => swarmId === opened.id);
   const older = useOlderTeams(thisId, show === 'teams' || search !== '' || isUnknownTeam, known);
 
@@ -93,12 +94,9 @@ export default function MachinesPage() {
   const title = t('machines.page.title');
   if (!thisMachine) {
     return (
-      <>
-        <PageHead title={title} />
-        <Box sx={{ mt: 2 }}>
-          {fleet.problem ? <NotRead failure={fleet.problem} reason={saidBy(fleet.problem, t, words.locale)} onTryAgain={refresh} /> : <Spinner />}
-        </Box>
-      </>
+      <PageLayout title={title}>
+        {fleet.problem ? <NotRead failure={fleet.problem} reason={saidBy(fleet.problem, t, words.locale)} onTryAgain={refresh} /> : <Spinner />}
+      </PageLayout>
     );
   }
 
@@ -157,7 +155,7 @@ export default function MachinesPage() {
     ...(listsMachines && overview.machines.length > 1 ? [{ key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => several.choose([]) }] : []),
     { key: 'accounts', label: t('fleet.accounts.title'), onSelect: address.openAccounts },
     { key: 'agent', label: t('fleet.outside.connect'), onSelect: () => address.add('agent') },
-    { key: 'factory', label: t('ultrateam.fleet.connection'), onSelect: () => setIsFactoryOpen(true) },
+    ...(hasFactory ? [{ key: 'factory', label: t('ultrateam.fleet.connection'), onSelect: () => setIsFactoryOpen(true) }] : []),
     { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true) },
   ];
   const sections = sectionsOf(everything, several.chosen ? 'machines' : show, search, words, openKey);
@@ -220,9 +218,8 @@ export default function MachinesPage() {
   );
 
   return (
-    <>
-      <PageHead title={title} action={(isMap || !isAlone) && add} />
-      <Box sx={{ mt: 2 }}>
+    <PageLayout title={title} action={(isMap || !isAlone) && add}>
+      <Box>
         {offersMap ? (
           <TabbedContent
             label={title}
@@ -242,11 +239,13 @@ export default function MachinesPage() {
       </Box>
       <AddSheet address={address} page={page} accounts={overview.accounts} building={building} onAgentConnected={outside.put} />
       <AccountsSheet isOpen={address.isAccountsOpen} accounts={overview.accounts} page={page} onChanged={refresh} onClose={address.closeAccounts} />
-      <Sheet open={isFactoryOpen} title={t('ultrateam.fleet.connection')} onClose={() => setIsFactoryOpen(false)}>
-        <FactoryConnection fleetIds={known.filter((team) => team.kind === 'factory-fleet' && team.machineId === thisId).map(({ swarmId }) => swarmId)} onSaved={() => { void refresh({ fresh: true }); }} />
-      </Sheet>
+      {hasFactory && (
+        <Sheet open={isFactoryOpen} title={t('ultrateam.fleet.connection')} onClose={() => setIsFactoryOpen(false)}>
+          <FactoryConnection fleetIds={known.filter((team) => team.kind === 'factory-fleet' && team.machineId === thisId).map(({ swarmId }) => swarmId)} onSaved={() => { void refresh({ fresh: true }); }} />
+        </Sheet>
+      )}
       <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={() => Promise.all([outside.load(), refreshAll({ fresh: true })])} />
       <UndoToast endsByItself items={[...unlessUndone.toasts, ...outside.deletion.toasts]} onDismiss={(id) => { unlessUndone.dismiss(id); outside.deletion.dismiss(id); }} />
-    </>
+    </PageLayout>
   );
 }

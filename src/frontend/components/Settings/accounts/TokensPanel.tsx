@@ -8,7 +8,7 @@ import { type ApiToken } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 
 export default function TokensPanel({ tokens, loadedAt, reload }: { tokens: ApiToken[]; loadedAt: number; reload: () => void }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDay } = useI18n();
   const { busy, notice, setNotice, send } = useAccountRequest();
   const [label, setLabel] = useState('');
   const [newToken, setNewToken] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export default function TokensPanel({ tokens, loadedAt, reload }: { tokens: ApiT
         : (
           <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }}>
             {shown.map(token => {
-              const date = formatDate(token.expiresAt, { dateStyle: 'medium' });
+              const date = formatDay(token.expiresAt);
               return (
                 <Box component="li" key={token.id} sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                   <Typography sx={{ fontWeight: 600 }}>{token.label ?? t('settings.users.tokens.noLabel')}</Typography>

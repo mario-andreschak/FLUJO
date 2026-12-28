@@ -43,7 +43,7 @@ export default function SuggestionItem({ suggestion, onUse, onReject, onStop, on
   onStop: () => void;
   onShare: () => void;
 }) {
-  const { t, formatDate, formatList } = useI18n();
+  const { t, formatDay, formatList } = useI18n();
   const { detail } = useAgentPage();
   const { status, evalResults, validation, evidenceRefs, promotedRoleVersionId, outcome } = suggestion;
   const ability = detail.persona.composition?.behaviors?.find(({ ref, slotKey }) => (
@@ -61,7 +61,7 @@ export default function SuggestionItem({ suggestion, onUse, onReject, onStop, on
       <StatusLabel
         state={STATE[status]}
         label={t(`agentPage.suggestions.status.${status}`)}
-        detail={[ability?.name, formatDate(suggestion.updatedAt, { dateStyle: 'medium' })].filter(Boolean).join(' · ')}
+        detail={[ability?.name, formatDay(suggestion.updatedAt)].filter(Boolean).join(' · ')}
       />
       {suggestion.changeSummary ? <Typography color="textSecondary">{suggestion.rationale}</Typography> : null}
       {outcome ? <Results outcome={outcome} /> : null}

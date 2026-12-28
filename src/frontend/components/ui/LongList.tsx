@@ -61,6 +61,7 @@ export default function LongList<Item>({ items, itemKey, children, label, main =
       <Box
         component="ul"
         ref={list}
+        data-rows={main ? undefined : ''}
         aria-label={label}
         sx={{ listStyle: 'none', m: 0, p: 0, minWidth: 0, '& > li + li': main ? { mt: 0.25 } : { borderTop: 1, borderColor: 'divider' } }}
       >
@@ -74,7 +75,7 @@ export default function LongList<Item>({ items, itemKey, children, label, main =
         })}
       </Box>
       {rest > 0 ? (
-        <QuietButton ref={end} onClick={grow}>
+        <QuietButton ref={end} onClick={grow} sx={main ? undefined : { ml: -0.5 }}>
           {t('ui.showMore', { count: rest })}
         </QuietButton>
       ) : null}

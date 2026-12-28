@@ -12,9 +12,9 @@ import type { NoteActions } from './useNoteActions';
 const FIRST_OTHERS = 2;
 
 export function useNoteFacts() {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatDay } = useI18n();
   return (note: MemoryItem, now: number): string => {
-    const day = (time: number) => formatDate(time, { dateStyle: 'medium' });
+    const day = (time: number) => formatDay(time);
     const left = daysLeft(note, now);
     return [
       t(noteSource(note)),

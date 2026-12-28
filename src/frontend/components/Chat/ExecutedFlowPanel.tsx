@@ -116,6 +116,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
               attributionPosition="bottom-right"
+              proOptions={{ hideAttribution: true }}
               nodesDraggable={false}
               nodesConnectable={false}
               elementsSelectable={false}

@@ -30,7 +30,7 @@ export interface UsageChartProps {
 /** One bar per day, week or month. The arrow keys go from bar to bar, and a bar leads to its days. */
 export default function UsageChart({ label, bars, step, today, valueOf, describe, hrefOf }: UsageChartProps) {
   const { t } = useI18n();
-  const { day, days } = useUsageWords();
+  const { day, days, month } = useUsageWords();
   const list = useRef<HTMLUListElement>(null);
   const [reached, setReached] = useState<number>();
   const current = Math.min(reached ?? bars.length - 1, bars.length - 1);
@@ -39,9 +39,8 @@ export default function UsageChart({ label, bars, step, today, valueOf, describe
   const every = Math.ceil(bars.length / LABELS);
 
   const nameOf = (bar: UsageBar) => {
-    if (step === 'month') return day(bar.from, { month: 'short', year: '2-digit' });
-    if (step === 'week' || bars.length > LABELS) return day(bar.from, { day: 'numeric', month: 'short' });
-    return bar.to === today ? t('usage.chart.today') : day(bar.from, { weekday: 'short' });
+    if (step === 'month') return month(bar.from);
+    return step === 'day' && bars.length <= LABELS && bar.to === today ? t('usage.chart.today') : day(bar.from);
   };
   const move = (event: KeyboardEvent) => {
     const next = STEPS[event.key]?.(current, bars.length - 1);

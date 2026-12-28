@@ -102,7 +102,7 @@ export function WhatGoesOn({ onOpenChat }: { onOpenChat: (chatId: string) => voi
   const more = asks.length - cards.length;
 
   return (
-    <section aria-label={t('chat.start.goesOn')} className={styles.goesOn} data-cards data-needs-room {...pointer.handlers} {...focus.handlers}>
+    <section aria-label={t('chat.start.goesOn')} className={styles.goesOn} data-cards {...pointer.handlers} {...focus.handlers}>
       {cards.map(matter => under(rows.get(matter.chat) ?? { id: matter.chat, title: chatNameOf(matter) }, <MatterCard matter={matter} />))}
       {hasMore && more > 0 && <QuietButton size="small" href={CHATS_THAT_NEED_YOU}>{tp('chat.start.moreAsk', more)}</QuietButton>}
       {isOneForAll

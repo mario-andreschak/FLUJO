@@ -9,14 +9,15 @@ test('takes the longest block and the most memory of the server while a page loa
   assert.deepEqual(serverBetween(lines, 900, 1_300), { serverBlockedMs: 70, serverMemoryMb: 3 });
 });
 
-test('fails only what is plainly wrong: an error, more than five seconds of waiting, a server blocked for a second', () => {
-  const fine = { name: '/', width: 1440, firstContentMs: 4_900, serverBlockedMs: 900, browserBlockedMs: 8_000, shift: 3, cut: ['a'], sticksOut: [], pageErrors: [] };
+test('fails only what is plainly wrong: an error, more than five seconds of waiting, a server blocked for a second, a page that jumps', () => {
+  const fine = { name: '/', width: 1440, firstContentMs: 4_900, serverBlockedMs: 900, browserBlockedMs: 8_000, shift: 0.1, jumps: [], cut: ['a'], sticksOut: [], pageErrors: [] };
   assert.deepEqual(problemsOf(fine), []);
   assert.deepEqual(problemsOf({ ...fine, firstContentMs: 5_200, serverBlockedMs: 1_100, pageErrors: ['500 from /api/x'] }),
     ['500 from /api/x', 'the first content took 5.2 s', 'the server was blocked for 1.1 s']);
   assert.deepEqual(problemsOf({ name: '/chat: jump to its start', reached: false, note: 'not there after 60 s' }), ['did not get there: not there after 60 s']);
   assert.deepEqual(problemsOf({ ...fine, missing: true }), ['says "This page does not exist"']);
-  const step = { name: '/chat: send a message and watch the answer', reached: true, tookMs: 61_000 };
+  assert.deepEqual(problemsOf({ ...fine, width: 390, shift: 0.3 }), ['what was on the page moved by 0.3']);
+  const step = { name: '/chat: send a message and watch the answer', reached: true, tookMs: 61_000, shift: 3 };
   assert.deepEqual(problemsOf({ ...step, waitMs: 4_900 }), []);
   assert.deepEqual(problemsOf({ ...step, waitMs: 40_000 }), ['the person waited 40.0 s']);
   assert.deepEqual(problemsOf({ ...step, waitMs: 1_200, mostMs: 1_000 }), ['the person waited 1.2 s']);

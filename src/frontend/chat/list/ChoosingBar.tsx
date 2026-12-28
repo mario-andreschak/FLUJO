@@ -3,7 +3,7 @@ import ArchiveOutlined from '@mui/icons-material/ArchiveOutlined';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import DoneAllRounded from '@mui/icons-material/DoneAllRounded';
-import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
+import StarOutlineRounded from '@mui/icons-material/StarOutlineRounded';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatStore } from '../store/react';
@@ -37,8 +37,8 @@ export function ChoosingBar({ choosing, actions, focus }: {
       {can.has('put-away') && button(t('chat.card.putAway'), <CheckRounded />, () => actions.putAway(ids))}
       {can.has('retry') && button(t('chat.talk.tryAgain'), <ActionIcon.Retry />, () => actions.retry(ids))}
       {can.has('restore') && button(t('chat.list.restore'), <ActionIcon.Reset />, () => actions.restore(ids))}
-      {can.has('pin') && button(t('chat.list.pin'), <PushPinOutlined />, () => actions.pin(ids, true))}
-      {can.has('unpin') && button(t('chat.list.unpin'), <PushPinOutlined />, () => actions.pin(ids, false))}
+      {can.has('pin') && button(t('ui.list.star'), <StarOutlineRounded />, () => actions.pin(ids, true))}
+      {can.has('unpin') && button(t('ui.list.unstar'), <StarOutlineRounded />, () => actions.pin(ids, false))}
       {can.has('archive') && button(t('chat.list.archive'), <ArchiveOutlined />, () => void actions.archive(ids))}
       {can.has('unarchive') && button(t('chat.list.unarchive'), <ActionIcon.Reopen />, () => actions.unarchive(ids))}
       {can.has('delete') && button(t(can.has('restore') ? 'trash.deleteForGood' : 'chat.list.delete'), <ActionIcon.Delete />, () => actions.delete(ids))}

@@ -5,6 +5,7 @@ import { Alert, Box, Typography } from '@mui/material';
 import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoints';
 import { StartAgain } from '@/frontend/components/NewVersion/StartAgain';
 import WhenRead from '@/frontend/components/shared/WhenRead';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import NotSaved from '@/frontend/components/shared/NotSaved';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
@@ -103,6 +104,7 @@ function Exposure({ running, reading, reloadPage }: { running: NetworkExposure; 
       {!needsSignIn && running.active !== chosen && <Box sx={{ mt: 1 }}><StartAgain why={t('settings.network.restartRequired')} /></Box>}
       {!waiting && isOpen && <CloseForOthers exposure={running} readAgain={reading.readAgain} />}
       {running.installMode === 'container' && isOpen && <Typography color="textSecondary" sx={{ mt: 1 }}>{t('settings.network.containerPorts')}</Typography>}
+      <QuietButton href="/phone" sx={{ ml: -1.5 }}>{t('phone.title')}</QuietButton>
       {needsAppViewAddress && (
         <ServerAddressField
           name="FLUJO_MCP_APP_SANDBOX_PUBLIC_URL"

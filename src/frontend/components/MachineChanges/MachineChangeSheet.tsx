@@ -22,7 +22,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
   onClose: () => void;
   onNotice?: (text: string) => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatNearTime } = useI18n();
   const translate = useLatest(t);
   const [detail, setDetail] = useState<MachineChangeDetail | null>(null);
   const [problem, setProblem] = useState<{ during: 'read' | 'undo' | 'keep'; problem: FleetProblem } | null>(null);
@@ -78,10 +78,10 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
     <Sheet open onClose={onClose} title={changedItem(change, t)}>
       <Stack spacing={2}>
         <Box>
-          <Typography>{changeLine(detail ?? change, t, formatDate)}</Typography>
+          <Typography>{changeLine(detail ?? change, t, formatNearTime)}</Typography>
           {change.by.length > 1 && (
             <Typography variant="body2" color="textSecondary">
-              {t('machineChange.alsoBy', { names: change.by.slice(0, -1).map(entry => `${entry.name} (${changeTime(entry.at, formatDate)})`).join(', ') })}
+              {t('machineChange.alsoBy', { names: change.by.slice(0, -1).map(entry => `${entry.name} (${changeTime(entry.at, formatNearTime)})`).join(', ') })}
             </Typography>
           )}
           {change.kind === 'files' && <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{change.itemId}</Typography>}

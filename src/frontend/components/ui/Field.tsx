@@ -53,7 +53,6 @@ export default function Field({ label, isLabelHidden = false, help, error, id, s
       <FormLabel
         id={labelId}
         htmlFor={inputId}
-        required={props.required}
         sx={{ display: 'block', mb: 0.75, color: 'text.primary', fontWeight: 570, overflowWrap: 'anywhere' }}
       >
         {label}

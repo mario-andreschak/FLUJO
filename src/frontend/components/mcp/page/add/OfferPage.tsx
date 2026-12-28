@@ -7,7 +7,7 @@ import McpModelRiskAssessmentPanel from '@/frontend/components/mcp/McpModelRiskA
 import McpSecurityReviewPanel from '@/frontend/components/mcp/McpSecurityReviewPanel';
 import ValueRows from '@/frontend/components/shared/values/ValueRows';
 import { rowsOf, valuesOf, type ValuePlace, type ValueRow, type Values } from '@/frontend/components/shared/values/valuesInRows';
-import { MainButton, QuietButton } from '@/frontend/components/ui';
+import { MainButton, QuietButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { missingRequiredValues } from '@/utils/mcp/values';
@@ -58,8 +58,8 @@ function Choice({ choice, onAdd }: { choice: OfferChoice; onAdd: (app: NewApp) =
           <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('apps.offer.later')}</Typography>
         </div>
       )}
-      <MainButton type="submit" loading={adding.isBusy} sx={{ alignSelf: 'flex-start' }}>{t('apps.offer.add')}</MainButton>
       <AddFailed reason={adding.failed} />
+      <SheetFooter><MainButton type="submit" loading={adding.isBusy}>{t('common.add')}</MainButton></SheetFooter>
     </Stack>
   );
 }
@@ -96,7 +96,7 @@ export default function OfferPage({ offer, onAdd, onDownload, onOpen }: {
         <TextLink key={url} href={url} target="_blank" rel="noreferrer" sx={{ overflowWrap: 'anywhere' }}>{url}</TextLink>
       ))}
       {existingName ? (
-        <MainButton onClick={() => onOpen(existingName)} sx={{ alignSelf: 'flex-start' }}>{t('apps.offer.open')}</MainButton>
+        <SheetFooter><MainButton onClick={() => onOpen(existingName)}>{t('apps.offer.open')}</MainButton></SheetFooter>
       ) : (
         <>
           <CodeCheck repositoryUrl={repositoryUrl} />
@@ -120,15 +120,15 @@ export default function OfferPage({ offer, onAdd, onDownload, onOpen }: {
               </RadioGroup>
             </div>
           )}
+          {choice && repositoryUrl && <QuietButton onClick={() => onDownload(repositoryUrl)} sx={{ alignSelf: 'flex-start' }}>{t('apps.offer.downloadInstead')}</QuietButton>}
           {choice && <Choice key={at} choice={choice} onAdd={onAdd} />}
           {!choice && repositoryUrl && (
             <>
               <Typography>{t('apps.offer.onlySource')}</Typography>
-              <MainButton onClick={() => onDownload(repositoryUrl)} sx={{ alignSelf: 'flex-start' }}>{t('apps.offer.download')}</MainButton>
+              <SheetFooter><MainButton onClick={() => onDownload(repositoryUrl)}>{t('common.add')}</MainButton></SheetFooter>
             </>
           )}
           {!choice && !repositoryUrl && <Typography>{t('apps.offer.noWay')}</Typography>}
-          {choice && repositoryUrl && <QuietButton onClick={() => onDownload(repositoryUrl)} sx={{ alignSelf: 'flex-start' }}>{t('apps.offer.downloadInstead')}</QuietButton>}
         </>
       )}
     </Stack>

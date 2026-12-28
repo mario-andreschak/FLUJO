@@ -15,6 +15,19 @@ export type MoreMenuItem = { key: string; label: React.ReactNode } & (
   | { href?: never; onSelect?: never; why: string }
 );
 
+const STANDARD_ORDER = new Map([
+  ['star', 0], ['pin', 0], ['unpin', 0], ['folder', 1], ['duplicate', 2],
+  ['share', 3], ['save', 3], ['copy', 3], ['link', 4], ['delete', 5],
+]);
+
+/** Page-specific actions come first; the actions shared by every kind always follow in the same order. */
+export function inMoreMenuOrder<T extends { key: string }>(items: readonly T[]): T[] {
+  const own = items.filter(({ key }) => !STANDARD_ORDER.has(key));
+  const shared = items.filter(({ key }) => STANDARD_ORDER.has(key))
+    .sort((left, right) => STANDARD_ORDER.get(left.key)! - STANDARD_ORDER.get(right.key)!);
+  return [...own, ...shared];
+}
+
 export interface MoreMenuProps {
   /** Names the thing the actions are for, such as "More for Weekly report". */
   label: string;
@@ -32,7 +45,7 @@ export function useOffered(items: readonly MoreMenuItem[]): readonly MoreMenuIte
 
 /** An open menu keeps its entries, so that none moves away under the pointer. New ones are there the next time. */
 export default function MoreMenu({ label, text, items: all }: MoreMenuProps) {
-  const items = useOffered(all);
+  const items = useOffered(inMoreMenuOrder(all));
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [openedWith, setOpenedWith] = useState(items);
@@ -50,7 +63,7 @@ export default function MoreMenu({ label, text, items: all }: MoreMenuProps) {
   } as const;
   return (
     <>
-      {text ? <QuietButton size="small" {...button} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{text}</QuietButton> : <IconButton {...button}><MoreHorizRounded fontSize="small" /></IconButton>}
+      {text ? <QuietButton size="small" {...button} sx={{ flexShrink: 0, ml: -1.25, whiteSpace: 'nowrap' }}>{text}</QuietButton> : <IconButton {...button}><MoreHorizRounded fontSize="small" /></IconButton>}
       <Menu id={id} anchorEl={anchor} open={open} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': label, disabledItemsFocusable: true } }}>
         {openedWith.map((was) => items.find(({ key }) => key === was.key) ?? was).map((item) => (item.why === undefined ? (
           <MenuItem

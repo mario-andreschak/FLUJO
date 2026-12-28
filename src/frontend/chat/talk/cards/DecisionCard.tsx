@@ -39,7 +39,7 @@ const cutOffCalls = ({ matters }: ChatPageState): string[] => [...matters.values
 
 /** Work stopped, and only the person can say how it goes on. `onPutAway`: where it stands beside others, it is put away as in the list. */
 export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?: () => void }) {
-  const { t, tp, formatDate, formatNumber, locale } = useI18n();
+  const { t, tp, formatDayAndTime, formatNumber, locale } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const { answerMatter } = useChatActions();
   const cutOff = useChatStore(cutOffCalls);
@@ -90,7 +90,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
       tone={ended ? 'failed' : 'needs-you'}
       title={ended?.title ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
       why={[
-        help || (startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why),
+        help || (startedAt ? t('chat.card.cutOffHelp', { time: formatDayAndTime(startedAt) }) : matter.why),
         recovery?.sideEffectWarning && t('chat.card.mayHaveHappened'),
       ].filter(Boolean).join(' ') || undefined}
       problem={problem}

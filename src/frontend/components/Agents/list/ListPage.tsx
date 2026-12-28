@@ -6,7 +6,7 @@ import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
-import { ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton } from '@/frontend/components/ui';
+import { ChosenBar, DetailsHead, EmptyState, ListAndDetails, ListTools, MainButton, PageLayout, QuietButton, SecondButton } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -26,7 +26,7 @@ import { useAskFlujoAgents } from './useAskFlujoAgents';
 export interface ForSeveral {
   changeAi: (ids: string[]) => void;
   share: (ids: string[]) => void;
-  label: (ids: string[], change: { folder?: string | null; favorite?: boolean }) => void;
+  label: (items: AgentItem[], change: { folder?: string | null; favorite?: boolean }) => void;
   remove: (items: AgentItem[]) => void;
 }
 
@@ -45,14 +45,16 @@ const KINDS_IN_TRASH = ['flow', 'persona', 'persona-draft'];
 function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; folders: string[]; actions: ForSeveral; onDone: () => void }) {
   const { t } = useI18n();
   const [folderAt, setFolderAt] = useState<HTMLElement | null>(null);
-  const ids = items.filter(({ kind }) => kind === 'agent').map(({ id }) => id);
-  const areAllAgents = ids.length === items.length;
+  const agents = items.filter(({ kind }) => kind === 'agent');
+  const labeled = items.filter(({ kind }) => kind !== 'unfinished');
+  const ids = agents.map(({ id }) => id);
+  const areAllStarred = labeled.length > 0 && labeled.every(({ isStarred }) => isStarred);
   return (
     <>
       {ids.length > 0 && <QuietButton changes onClick={() => actions.changeAi(ids)}>{t('agents.changeAi')}</QuietButton>}
-      {areAllAgents && (
+      {labeled.length > 0 && (
         <>
-          <QuietButton changes onClick={() => actions.label(ids, { favorite: true })}>{t('ui.list.star')}</QuietButton>
+          <QuietButton changes onClick={() => actions.label(labeled, { favorite: !areAllStarred })}>{t(areAllStarred ? 'ui.list.unstar' : 'ui.list.star')}</QuietButton>
           <QuietButton changes onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
         </>
       )}
@@ -63,7 +65,7 @@ function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; fo
         open={folderAt !== null}
         folders={folders}
         onClose={() => setFolderAt(null)}
-        onAssign={folder => actions.label(ids, { folder: folder ?? null })}
+        onAssign={folder => actions.label(labeled, { folder: folder ?? null })}
       />
     </>
   );
@@ -143,14 +145,14 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
     if (open.kind === 'memory') return <MemoryDetails key={open.id} id={open.id} onDelete={() => actions.remove([open])} />;
     if (open.kind === 'unfinished') {
       return (
-        <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
-          <Typography component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{open.name || t('agents.noName')}</Typography>
-          <Typography color="textSecondary" sx={{ '&::first-letter': { textTransform: 'uppercase' } }}>{t('agents.unfinished')}</Typography>
-          <Stack direction="row" spacing={1}>
-            <MainButton onClick={() => goOn(open.id)}>{t('agents.goOn')}</MainButton>
-            <QuietButton changes onClick={() => actions.remove([open])}>{t('ui.list.delete')}</QuietButton>
-          </Stack>
-        </Stack>
+        <DetailsHead
+          id={`unfinished-${open.id}-title`}
+          name={open.name || t('agents.noName')}
+          about={t('agents.unfinished')}
+        >
+          <MainButton onClick={() => goOn(open.id)}>{t('agents.goOn')}</MainButton>
+          <SecondButton onClick={() => actions.remove([open])}>{t('ui.list.delete')}</SecondButton>
+        </DetailsHead>
       );
     }
     return openRow && (
@@ -165,8 +167,8 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
             item={open}
             folders={folders}
             actions={{
-              star: () => actions.label([open.id], { favorite: !open.isStarred }),
-              setFolder: folder => actions.label([open.id], { folder: folder ?? null }),
+              star: () => actions.label([open], { favorite: !open.isStarred }),
+              setFolder: folder => actions.label([open], { folder: folder ?? null }),
               duplicate: () => actions.duplicate(open.id),
               remove: () => actions.remove([open]),
             }}
@@ -211,14 +213,13 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
   };
 
   return (
-    <>
-      <PageHead title={t('agents.title')} action={items?.length !== 0 && add} />
-      <Box sx={{ mt: 2, '& > .MuiAlert-root': { mb: 2 } }}>
+    <PageLayout title={t('agents.title')} action={items?.length !== 0 && add}>
+      <Box sx={{ '& > .MuiAlert-root': { mb: 2 } }}>
         {items && Boolean(list.failure) && <MayBeOld failure={list.failure} onTryAgain={list.readAgain} />}
         {items && Boolean(memory.failure) && <MayBeOld failure={memory.failure} onTryAgain={memory.readAgain}>{t('agents.memoryNotRead')}</MayBeOld>}
         {content()}
       </Box>
       <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setTrashOpen(false)} onRestored={readAgain} />
-    </>
+    </PageLayout>
   );
 }

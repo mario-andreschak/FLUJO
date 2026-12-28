@@ -210,6 +210,11 @@ class PersonasService {
     return jsonRequest(BASE, 'POST', input);
   }
 
+  /** Its setup and abilities under another name, without its memory. */
+  duplicate(personaId: string, name: string): Promise<Persona> {
+    return jsonRequest(personaPath(personaId, '/duplicate'), 'POST', { name });
+  }
+
   listDrafts(): Promise<PersonaCreationDraft[]> {
     return parse(fetch(withWorkspaceUrl(DRAFT_BASE)));
   }
