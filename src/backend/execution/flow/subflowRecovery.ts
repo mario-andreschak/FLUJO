@@ -292,27 +292,83 @@ async function resumeReadyParent(parent: SharedState, invocation: SubflowInvocat
  * required lane is now complete, continue the parked parent from its Subflow
  * node with `runFlow`. Safe to call more than once for the same result. */
 export async function reportSubflowRunOutcome(result: SubflowRunOutcome, runFlow: SubflowRunner): Promise<void> {
+  await reportSubflowLaneOutcome(result, runFlow, false);
+}
+
+async function reportSubflowLaneOutcome(
+  result: SubflowRunOutcome,
+  runFlow: SubflowRunner,
+  fromManualRecovery: boolean,
+): Promise<boolean> {
   const child = result.sharedState;
   const laneRef = child.subflowLane ?? child.recovery?.lane;
   const parentId = child.parentRunId ?? child.parentConversationId;
-  if (!parentId || !laneRef?.invocationId || !laneRef.laneId) return;
+  if (!parentId || !laneRef?.invocationId || !laneRef.laneId) return false;
 
   const parent = await retryTransientFileOperation(
     () => loadConversationState(parentId, { throwOnReadError: true }), { label: 'subflow-parent-read' });
-  if (!parent) return;
+  if (!parent) return false;
   const invocation = findInvocation(parent, laneRef.invocationId);
-  if (!invocation || invocation.status === 'folded') return;
+  if (!invocation || invocation.status === 'folded') return false;
   const lane = invocation.lanes.find((candidate) => candidate.id === laneRef.laneId);
-  if (!lane || lane.conversationId !== result.conversationId) return;
+  if (!lane || lane.conversationId !== result.conversationId) return false;
 
   applyOutcome(lane, result);
   invocation.updatedAt = Date.now();
-  if (invocationReady(invocation)) invocation.status = 'ready';
+  if (invocationReady(invocation)) {
+    invocation.status = 'ready';
+    if (fromManualRecovery && parent.isCancelled && parent.status === 'error') {
+      parent.isCancelled = false;
+    }
+  }
   await persistSubflowParent(parent);
 
   if (invocation.status === 'ready') {
     await resumeReadyParent(parent, invocation, runFlow);
   }
+  return true;
+}
+
+async function reportDetachedHelperOutcome(outcome: SubflowRunOutcome): Promise<void> {
+  const child = outcome.sharedState;
+  const parentId = child.parentRunId ?? child.parentConversationId;
+  if (!parentId || !outcome.conversationId) return;
+  const { listTasks, patchTask } = await import('@/backend/services/subflowTasks');
+  const task = (await listTasks({ conversationId: parentId, recent: true }))
+    .find((candidate) => candidate.childConversationId === outcome.conversationId);
+  if (!task) return;
+  const completed = outcome.status === 'completed' || outcome.status === 'capped';
+  const updated = await patchTask(task.taskId, completed
+    ? {
+        status: 'completed',
+        outputText: outcome.outputText,
+        error: undefined,
+        failureReason: undefined,
+        cancelRequestedAt: undefined,
+        interruption: undefined,
+      }
+    : {
+        status: 'failed',
+        failureReason: 'child-error',
+        error: outcome.error?.message || 'Recovery run failed.',
+      });
+  if (!updated || updated.helper?.deliverToParent === false) return;
+  const { isRunOfChatWorking, saveBetweenRuns } = await import('./conversationChange');
+  if (completed && !isRunOfChatWorking(parentId)) {
+    await saveBetweenRuns(parentId, (parentState) => {
+      if (['running', 'awaiting_tool_approval', 'paused_debug'].includes(parentState.status ?? '')) return false;
+      if (!parentState.isCancelled && parentState.recovery?.classification !== 'cancelled') return false;
+      parentState.isCancelled = false;
+      if (parentState.recovery?.classification === 'cancelled') {
+        parentState.status = 'completed';
+        parentState.lastError = undefined;
+        parentState.recovery = { ...parentState.recovery, classification: 'completed', failure: undefined };
+      }
+      return true;
+    });
+  }
+  const { publishSubflowCompletion } = await import('./subflowCommunication');
+  await publishSubflowCompletion(updated);
 }
 
 /** Do not lengthen the child HTTP request just to run its ancestors. The
@@ -556,8 +612,10 @@ async function runRecoveryConversation(state: RecoveryConversation, runFlow: Sub
     if (isAnsweredByPersona(current)) {
       throw new Error('Persona-owned recovery must be coordinated by the Persona dispatcher.');
     }
-    if (current.recovery?.manualActionRequired) {
-      throw new Error(current.recovery.sideEffectWarning || 'Manual review is required before this conversation can be retried.');
+    const parentId = current.parentRunId ?? current.parentConversationId;
+    const liveParent = parentId ? FlowExecutor.conversationStates.get(parentId) : undefined;
+    if (liveParent?.isCancelled && !['running', 'awaiting_tool_approval', 'paused_debug'].includes(liveParent.status ?? '')) {
+      liveParent.isCancelled = false;
     }
     const source: FlowInvocationSource = current.source ?? (current.parentRunId ? 'subflow' : 'chat');
     return await runFlow({
@@ -627,7 +685,8 @@ export async function retrySubflowRecoveryScope(
     result.startedConversationIds.push(id);
     try {
       const outcome = await runRecoveryConversation(target, runFlow);
-      await reportSubflowRunOutcome(outcome, runFlow);
+      const updatedLane = await reportSubflowLaneOutcome(outcome, runFlow, true);
+      if (!updatedLane) await reportDetachedHelperOutcome(outcome);
       if (outcome.status === 'completed' || outcome.status === 'capped') {
         result.completedConversationIds.push(id);
       } else {
