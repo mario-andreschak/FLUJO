@@ -526,6 +526,20 @@ export function touchRunsInIndex(automation: string, everyRun: boolean): void {
   if (runs) touchConversationsInIndex(everyRun ? runs.all : [runs.newest]);
 }
 
+export function renameAgentInConversationIndex(flowId: string, agentName: string): void {
+  const index = host.__flujoConversationIndexes?.get(getWorkspaceDataDir());
+  if (!index) return;
+  const before = index.version;
+  for (const [id, summary] of index.summaries.entries) {
+    if (summary.flowId !== flowId || summary.agentName === agentName) continue;
+    index.summaries.entries.set(id, { ...summary, agentName });
+    changed(index, id);
+  }
+  if (index.version === before) return;
+  index.summaries.saveSoon();
+  tellChange('chats');
+}
+
 export function conversationActivity(id: string): ChatActivity | undefined {
   return currentIndex().activity.get(id)?.says;
 }

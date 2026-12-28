@@ -114,17 +114,20 @@ async function bringFromBackup(job: StoredJob, { backup: input, ids }: { backup:
   const { here, cameBack } = job.backup;
   let saved = Date.now();
   const isHere = new Set(here);
+  const newId = (id: string) => uuidv5(id, job.id);
   const noteWhatCame = async () => {
     const chats = await openConversationIndex();
     job.came = ids.flatMap(id => {
-      const chat = isHere.has(id) ? undefined : chats.get(id);
-      return chat ? [{ chat: id, title: chat.title, isNew: true }] : [];
+      if (isHere.has(id)) return [];
+      const where = chats.get(id) ? id : chats.get(newId(id)) ? newId(id) : undefined;
+      const chat = where === undefined ? undefined : chats.get(where);
+      return chat && where ? [{ chat: where, title: chat.title, isNew: true }] : [];
     });
   };
   const { leftOut = [] } = await readBackup({
     input, selections: ['chatHistory'], keep: isHere, unpackTo: path.join(jobs.folderOf(job.id), 'unpacked.dat'), signal,
     before: [{ entry: `storage/${STORAGE_KEYS.chatHistory}.json`, selection: 'chatHistory', restored: 0 }, ...cameBack],
-    newId: id => uuidv5(id, job.id),
+    newId,
     onProgress: (done, total) => { job.progress = done / Math.max(1, total); },
     onEntry: async entry => {
       if (entry) cameBack.push(entry);
