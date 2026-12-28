@@ -93,6 +93,7 @@ import {
   deleteRunHistory,
   drainStableTerminalPublications,
   findRunRecord,
+  hasPendingTerminalPublications,
   loadLastRunRecord,
   removeRunRecords,
   updateRunRecord,
@@ -349,6 +350,8 @@ type NotStarted = 'again' | 'later';
 
 /** Pauses before a start that could not begin is tried again. */
 const START_RETRY_DELAYS_MS = [1_000, 5_000, 15_000, 60_000];
+const TERMINAL_PUBLICATION_FIRST_RETRY_MS = 60_000;
+const TERMINAL_PUBLICATION_MAX_RETRY_MS = 60 * 60_000;
 
 export interface AdmittedPersonaFire {
   /** Stable scheduler run id derived from the trusted delivery identity. */
@@ -372,10 +375,13 @@ export interface QueuedSchedulerFire {
 export interface ApprovedPersonaTerminalInput {
   executionId: string;
   runId: string;
-  status: 'completed' | 'error';
+  status: 'completed' | 'capped' | 'error';
   finishedAt: string;
   outputText?: string;
   usage?: RunRecord['usage'];
+  cappedReason?: RunRecord['cappedReason'];
+  stalled?: RunRecord['stalled'];
+  problemReports?: RunRecord['problemReports'];
   error?: string;
   conversationId: string;
   firedAt: string;
@@ -511,6 +517,8 @@ export class SchedulerService {
   /** One bounded retry clock per file automation, however many batches wait. */
   private fileWatchIntentRetryTimers = new Map<string, NodeJS.Timeout>();
   private fileWatchIntentRetryAttempts = new Map<string, number>();
+  private terminalPublicationRetryTimer?: NodeJS.Timeout;
+  private terminalPublicationRetryAttempts = 0;
   /**
    * The workspace this scheduler belongs to (#406), captured at construction.
    *
@@ -539,7 +547,14 @@ export class SchedulerService {
   /** While its workspace is deleted, automations wait as if a person had paused them all. */
   async rest(isResting: boolean): Promise<void> {
     this.isResting = isResting;
-    if (this.started) await this.reconcile();
+    if (isResting && this.terminalPublicationRetryTimer) {
+      clearTimeout(this.terminalPublicationRetryTimer);
+      this.terminalPublicationRetryTimer = undefined;
+    }
+    if (this.started) {
+      await this.reconcile();
+      if (!isResting) void this.drainTerminalPublications();
+    }
   }
 
   /** Idempotent process-startup entry point (called from backend/init.ts). */
@@ -1271,6 +1286,7 @@ export class SchedulerService {
               );
             }),
             onError: bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
+            listenerKey: execution.id,
           })
         );
         break;
@@ -2152,6 +2168,11 @@ export class SchedulerService {
     return [...this.open.values()].filter(({ executionId }) => executionId === id);
   }
 
+  /** True while the scheduler is already watching this paused conversation to its end. */
+  isFollowingApproval(conversationId: string): boolean {
+    return this.answers.has(conversationId);
+  }
+
   /** What a run came to, once the person has answered what it asked. */
   private async afterAnswer(record: RunRecord): Promise<RunRecord> {
     return await this.answers.get(record.conversationId) ?? record;
@@ -2172,6 +2193,7 @@ export class SchedulerService {
       let result: FlowRunResult | undefined;
       do {
         this.open.set(conversationId, { ...run, asks: true });
+        this.drainExclusive();
         await whenAnswered(conversationId);
         this.open.set(conversationId, { ...run, asks: false });
         result = await resultAtRest(conversationId);
@@ -2195,6 +2217,7 @@ export class SchedulerService {
         this.answers.delete(conversationId);
         this.open.delete(conversationId);
         this.drainQueue(execution.id);
+        this.drainExclusive();
       });
   }
 
@@ -2350,10 +2373,15 @@ export class SchedulerService {
 
   // --- exclusive mode (issue #171) -----------------------------------------
 
-  /** True when NO run is in flight across ANY execution (scheduler-global idle). */
+  /** True when NO run is actively executing across ANY execution (scheduler-global idle). */
   private isSchedulerIdle(): boolean {
     for (const runs of this.running.values()) {
       if (runs.size > 0) {
+        return false;
+      }
+    }
+    for (const run of this.open.values()) {
+      if (!run.asks) {
         return false;
       }
     }
@@ -2445,7 +2473,8 @@ export class SchedulerService {
       started: this.started,
       pausedAtLastReconcile: this.pausedCache,
       armedTriggers: this.armed.size,
-      runningRuns: Array.from(this.running.values()).reduce((sum, runs) => sum + runs.size, 0),
+      runningRuns: Array.from(this.running.values()).reduce((sum, runs) => sum + runs.size, 0)
+        + [...this.open.values()].filter(({ asks }) => !asks).length,
       overlapQueued: Array.from(this.queued.values()).reduce((sum, queue) => sum + queue.length, 0),
       maxOverlapDepth: Array.from(this.queued.values()).reduce((depth, queue) => Math.max(depth, queue.length), 0),
       exclusiveWaiting: this.exclusiveWaiting.length,
@@ -2629,6 +2658,9 @@ export class SchedulerService {
         finishedAt: input.finishedAt,
         outputText: input.outputText,
         usage: input.usage,
+        ...(input.cappedReason !== undefined ? { cappedReason: input.cappedReason } : {}),
+        ...(input.stalled ? { stalled: true as const } : {}),
+        ...(input.problemReports?.length ? { problemReports: input.problemReports } : {}),
         error: input.error,
         pendingApproval: undefined,
       };
@@ -2652,15 +2684,19 @@ export class SchedulerService {
         chainDepth: input.terminalPublication.chainDepth,
         deliveryId: input.terminalPublication.deliveryId,
       };
-      const event = await this.buildFlowRunEvent(execution, record, payload);
-      const receipt: StableTerminalPublicationReceipt = {
-        id: event.deliveryId!,
-        executionId: execution.id,
-        runId: record.runId,
-        event,
-        record,
-        createdAt: record.finishedAt ?? new Date().toISOString(),
-      };
+      const publishable = record.status === 'completed' || record.status === 'error';
+      let receipt: StableTerminalPublicationReceipt | undefined;
+      if (publishable) {
+        const event = await this.buildFlowRunEvent(execution, record, payload);
+        receipt = {
+          id: event.deliveryId!,
+          executionId: execution.id,
+          runId: record.runId,
+          event,
+          record,
+          createdAt: record.finishedAt ?? new Date().toISOString(),
+        };
+      }
       const projectionId = this.personaProjectionId(execution, record.runId);
       const result = await withPersonaSchedulerProjectionGuard(
         execution.id,
@@ -2669,7 +2705,7 @@ export class SchedulerService {
         () => upsertStableRunRecord(execution.id, record, receipt),
       );
       if (!result) return null;
-      await this.drainTerminalPublications();
+      if (publishable) await this.drainTerminalPublications();
       await removePersonaSchedulerProjection(projectionId);
       return result.record;
     });
@@ -3189,6 +3225,7 @@ export class SchedulerService {
         record = await this.registerPersonaPendingApproval(execution, record, payload);
         asks = true;
         this.open.set(conversationId, { ...run, asks });
+        this.drainExclusive();
       }
       if (record.status === 'error' && !record.reason) {
         const chat = (await openConversationIndex()).get(conversationId);
@@ -3199,6 +3236,14 @@ export class SchedulerService {
         const { loadConversationState } = await import('@/backend/execution/flow/loadConversationState');
         const chat = await loadConversationState(record.conversationId).catch(() => undefined);
         if (chat?.usage) record = { ...record, usage: chat.usage };
+        if (record.status === 'capped') {
+          record = {
+            ...record,
+            cappedReason: chat?.cappedReason ?? 'maxTurns',
+            ...(chat?.stalled ? { stalled: true as const } : {}),
+            ...(chat?.problemReports?.length ? { problemReports: problemReportsForHistory(chat.problemReports) } : {}),
+          };
+        }
       }
       record = await this.finishFireRecord(execution, payload, record, projection.id);
       if (
@@ -3219,6 +3264,7 @@ export class SchedulerService {
       else {
         this.open.delete(conversationId);
         this.drainQueue(execution.id);
+        this.drainExclusive();
       }
     }).catch(() => { /* completion error belongs to the caller/reconciler */ });
     return continuation;
@@ -3248,6 +3294,7 @@ export class SchedulerService {
       await removePersonaSchedulerProjection(projection.id);
       this.open.delete(conversationId);
       this.drainQueue(execution.id);
+      this.drainExclusive();
       return record;
     });
     this.answers.set(conversationId, ended);
@@ -3256,6 +3303,7 @@ export class SchedulerService {
       this.answers.delete(conversationId);
       this.open.delete(conversationId);
       this.drainQueue(execution.id);
+      this.drainExclusive();
     });
   }
 
@@ -4310,15 +4358,42 @@ export class SchedulerService {
     return record;
   }
 
+  private clearTerminalPublicationRetry(): void {
+    if (this.terminalPublicationRetryTimer) {
+      clearTimeout(this.terminalPublicationRetryTimer);
+      this.terminalPublicationRetryTimer = undefined;
+    }
+    this.terminalPublicationRetryAttempts = 0;
+  }
+
+  private scheduleTerminalPublicationRetry(): void {
+    if (this.isResting || this.terminalPublicationRetryTimer) return;
+    const delay = Math.min(
+      TERMINAL_PUBLICATION_FIRST_RETRY_MS * 2 ** this.terminalPublicationRetryAttempts,
+      TERMINAL_PUBLICATION_MAX_RETRY_MS,
+    );
+    this.terminalPublicationRetryAttempts += 1;
+    const timer = setTimeout(this.bindToWorkspace(() => {
+      this.terminalPublicationRetryTimer = undefined;
+      void this.drainTerminalPublications();
+    }), delay);
+    timer.unref?.();
+    this.terminalPublicationRetryTimer = timer;
+  }
+
   private async drainTerminalPublications(): Promise<void> {
+    const bus = getFlowRunEventBus();
     try {
-      await drainStableTerminalPublications((event) => {
-        return getFlowRunEventBus().publishDurably(event);
-      });
+      await drainStableTerminalPublications(
+        (event) => bus.publishDurably(event, { keepDeliveryState: true }),
+        { onAcknowledged: (receiptId) => bus.forgetDelivery(receiptId) },
+      );
+      if (!(await hasPendingTerminalPublications())) {
+        this.clearTerminalPublicationRetry();
+      }
     } catch (error) {
-      // The receipt remains pending. Startup or the next stable terminal retry
-      // replays it with the same deliveryId.
       log.warn('Failed to drain scheduler terminal publication outbox:', error);
+      this.scheduleTerminalPublicationRetry();
     }
   }
 

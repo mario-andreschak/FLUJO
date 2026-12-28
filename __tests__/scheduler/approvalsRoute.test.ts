@@ -85,10 +85,13 @@ jest.mock('@/backend/services/scheduler/runHistory', () => ({
 }));
 
 const completeApprovedPersonaRunMock = jest.fn(async (_input?: unknown) => null);
+const isFollowingApprovalMock = jest.fn((_conversationId?: string) => false);
 jest.mock('@/backend/services/scheduler', () => ({
   getSchedulerService: () => ({
     completeApprovedPersonaRun: (...args: unknown[]) =>
       completeApprovedPersonaRunMock(...(args as [unknown])),
+    isFollowingApproval: (...args: unknown[]) =>
+      isFollowingApprovalMock(...(args as [string])),
   }),
 }));
 
@@ -135,6 +138,7 @@ beforeEach(() => {
   processChatCompletionMock.mockClear();
   updateRunRecordMock.mockReset().mockResolvedValue(null);
   completeApprovedPersonaRunMock.mockReset().mockResolvedValue(null);
+  isFollowingApprovalMock.mockReset().mockReturnValue(false);
   getFlowMock.mockReset().mockImplementation(async (id: string) => ({ id, name: 'TestFlow' }));
   resumePersonaFlowDispatchMock.mockReset();
   getPersonaFlowDispatchMock.mockReset().mockResolvedValue(null);
@@ -649,5 +653,147 @@ describe('one approval gate (#1284)', () => {
       pendingToolCalls: [{ id: 'call_later', name: 'delete_all' }],
     })]);
     expect(JSON.stringify(body)).not.toContain('arguments');
+  });
+
+  it('preserves capped status and metadata on post-approval completion instead of recording an error', async () => {
+    getPendingApprovalMock.mockResolvedValue(entry());
+    loadConversationStateMock
+      .mockResolvedValueOnce(awaitingState())
+      .mockResolvedValueOnce({
+        status: 'capped',
+        cappedReason: 'maxTurns',
+        stalled: true,
+        messages: [{ role: 'assistant', content: 'Partial summary.' }],
+        usage: { totalTokens: 7 },
+      });
+
+    const res = await makePost('conv-1', { action: 'approve' });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ status: 'capped', approvalId: 'conv-1' });
+    expect(updateRunRecordMock).toHaveBeenCalledWith(
+      'pe-1',
+      'run-1',
+      expect.objectContaining({
+        status: 'capped',
+        cappedReason: 'maxTurns',
+        stalled: true,
+        outputText: 'Partial summary.',
+        error: undefined,
+        pendingApproval: undefined,
+      }),
+    );
+    expect(removePendingApprovalMock).toHaveBeenCalledWith('conv-1');
+  });
+
+  it('lets scheduler followQuestion own the final updateRunRecord when the scheduler is following the approval', async () => {
+    isFollowingApprovalMock.mockReturnValue(true);
+    getPendingApprovalMock.mockResolvedValue(entry());
+    loadConversationStateMock
+      .mockResolvedValueOnce(awaitingState())
+      .mockResolvedValueOnce({
+        status: 'capped',
+        cappedReason: 'maxTurns',
+        messages: [{ role: 'assistant', content: 'Reached turn limit.' }],
+      });
+
+    const res = await makePost('conv-1', { action: 'approve' });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ status: 'capped', approvalId: 'conv-1' });
+    expect(updateRunRecordMock).not.toHaveBeenCalled();
+    expect(removePendingApprovalMock).not.toHaveBeenCalled();
+  });
+
+  it('treats a post-approval AI rate-limit pause as still running instead of a fake empty approval', async () => {
+    const rateLimitedState = {
+      conversationId: 'conv-1',
+      flowId: 'flow-1',
+      status: 'awaiting_tool_approval',
+      pendingToolCalls: [],
+      pendingInputs: [{
+        id: 'pause-1',
+        kind: 'pause',
+        resumesAt: Date.now() + 60_000,
+        reason: 'rate limit',
+        askedAt: Date.now(),
+        askedBy: { kind: 'automation' },
+      }],
+      messages: [],
+    };
+    getPendingApprovalMock.mockResolvedValue(entry());
+    loadConversationStateMock
+      .mockResolvedValueOnce(awaitingState())
+      .mockResolvedValueOnce(rateLimitedState);
+
+    const res = await makePost('conv-1', { action: 'approve' });
+    const body = await res.json();
+
+    expect(res.status).toBe(202);
+    expect(body).toMatchObject({ status: 'running', approvalId: 'conv-1' });
+    expect(putPendingApprovalMock).not.toHaveBeenCalled();
+    expect(updateRunRecordMock).not.toHaveBeenCalled();
+    expect(removePendingApprovalMock).not.toHaveBeenCalled();
+
+    listPendingApprovalsMock.mockResolvedValue([entry()]);
+    loadConversationStateMock.mockResolvedValueOnce(rateLimitedState);
+    const listRes = await GET();
+    expect(await listRes.json()).toMatchObject({ approvals: [] });
+    expect(removePendingApprovalMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves capped status and cappedReason in Persona approval completion and GET recovery', async () => {
+    const personaAttribution = {
+      personaId: 'persona_test',
+      activityId: 'activity_test',
+      behaviorRevisionId: 'revision_test',
+    };
+    const state = { ...awaitingState(), personaAttribution };
+    getPendingApprovalMock.mockResolvedValue(entry());
+    loadConversationStateMock
+      .mockResolvedValueOnce(state)
+      .mockResolvedValueOnce({
+        status: 'capped',
+        cappedReason: 'maxCost',
+        messages: [{ role: 'assistant', content: 'Stopped at cost cap.' }],
+        personaAttribution,
+      });
+    resumePersonaFlowDispatchMock.mockImplementation(async (input: any) => {
+      await input.prepare({
+        dispatch: { id: 'dispatch_capped' },
+        executionAuthority: { signal: new AbortController().signal, assertCurrent: jest.fn() },
+        installExecutionAuthority() {},
+      });
+      return { id: 'dispatch_capped', personaId: 'persona_test', state: 'completed', outcome: { status: 'capped' } };
+    });
+
+    const postRes = await makePost('conv-1', { action: 'approve' });
+    expect(postRes.status).toBe(200);
+    expect(await postRes.json()).toMatchObject({ status: 'capped', dispatchId: 'dispatch_capped' });
+    expect(completeApprovedPersonaRunMock).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'capped',
+      cappedReason: 'maxCost',
+      outputText: 'Stopped at cost cap.',
+      error: undefined,
+    }));
+
+    completeApprovedPersonaRunMock.mockClear();
+    listPendingApprovalsMock.mockResolvedValue([entry()]);
+    loadConversationStateMock.mockResolvedValueOnce({
+      status: 'capped',
+      cappedReason: 'maxTurns',
+      messages: [{ role: 'assistant', content: 'Recovered cap.' }],
+      personaAttribution,
+    });
+    const getRes = await GET();
+    expect(getRes.status).toBe(200);
+    expect(completeApprovedPersonaRunMock).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'capped',
+      cappedReason: 'maxTurns',
+      outputText: 'Recovered cap.',
+      error: undefined,
+    }));
   });
 });

@@ -100,7 +100,6 @@ Preconditions: a throwaway instance from the verify-flujo skill. A real answer n
 - Chats with an AI and no agent can be switched off in Settings → "Running and limits". Then "Who answers" lists only agents.
 - An Antigravity model without an API key runs at most four answers at once on the computer's Google sign-in. A fifth waits and says "Waiting for a free Antigravity run on this Google account"; "Stop" ends the wait.
 - To see the note under an answer that was cut off, set "Longest answer (tokens)" in the setup of the chat to 20 and ask for a long answer.
-- The guided tour starts on its own on Start until it was closed once; the steps files open `/chat`, where it does not.
 - `/compact` never changes the saved chat. It only shortens what the next answers send to the AI. A chat with an agent with memory does not offer it.
 - A folder outside your projects is refused unless Settings → "Folders apps may use" is "Every folder". Separate copies that FLUJO makes stand in `<repo>.worktrees` and are always allowed.
 - The list of commands opens while the message is a `/` and one word. Once a space follows, Enter runs the command with that text.

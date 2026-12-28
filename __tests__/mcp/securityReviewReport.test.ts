@@ -46,7 +46,21 @@ it('accepts the actual locally executed 2.12.0 static/offline report and retains
   expect(review.limitations.join(' ')).toContain('Scanner fully_inspected_files: 1.');
   expect(JSON.stringify(review)).not.toContain('"SAFE"');
 });
+it('shows the most severe findings of a long list first and says how many there are', () => {
+  const issue = (severity: string, line: number | null) => ({ severity, category: 'x', location: { file: 'a.js', start_line: line }, explanation: `odd \u001b[31m text ${'y'.repeat(3_000)}` });
+  const details = Array.from({ length: 1_048 }, (_, index) => ({ path: `file${index}`, reason_code: 'runtime_limit' }));
+  const body = fixtureReport();
+  const review = run({
+    ...body, issues: [...Array.from({ length: 600 }, () => issue('LOW', 4)), issue('CRITICAL', null), issue('SURPRISING', 0)],
+    analysis_completeness: { ...body.analysis_completeness, ledger_exceptions: details },
+  });
+  expect(review.status).toBe('partial');
+  expect(review.findings).toHaveLength(500);
+  expect(review.findings![0]).toEqual({ severity: 'CRITICAL', category: 'x', file: 'a.js', message: expect.stringMatching(/^odd \ufffd\[31m text y+…$/) });
+  expect(review.limitations).toContain('The scanner found 602 places. The 500 most severe ones are listed.');
+  expect(review.limitations).toContain('ledger_exceptions: 848 more are not listed here.');
+  expect(review.outOfTime).toBe(1_048);
+});
 it.each([
-  { analysis_completeness: {} }, { issues: Array(257).fill({}) }, { risk_assessment: { score: -1, severity: 'LOW' } },
-  { issues: [{ severity: 'HIGH', category: 'x', location: { file: 'a', start_line: 0 }, explanation: 'x' }] },
-])('rejects malformed/bounded report %j', patch => expect(() => run({ ...fixtureReport(), ...patch })).toThrow());
+  { analysis_completeness: {} }, { issues: 'none' }, { risk_assessment: { score: -1, severity: 'LOW' } },
+])('rejects malformed report %j', patch => expect(() => run({ ...fixtureReport(), ...patch })).toThrow());

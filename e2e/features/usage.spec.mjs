@@ -46,7 +46,7 @@ test('a person goes from the week to a day, to an agent and back with the keyboa
   const agent = page.getByRole('link', { name: 'Invoice check' });
   await agent.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/statistics\/all\?flowId=invoices$/);
+  await expect(page).toHaveURL(/\/statistics\/all\?by=flows&flowId=invoices$/);
   await expect(page.getByText('Agent: Invoice check')).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Usage', exact: true }).click();
   await expect(page.locator('[data-tabs]').getByText('By agent').or(page.locator('[data-tabs]').getByRole('combobox'))).toBeVisible();

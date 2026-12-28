@@ -3,6 +3,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { withoutTags } from './withoutTags.mjs';
 
 export const README = 'README.md';
 export const PROJECT_STATUS = 'docs/project-status.md';
@@ -193,8 +194,10 @@ export function checkDeletionDocs(files) {
   return problems;
 }
 
-const normalizeWord = (value) => value
-  .replace(/<[^>]+>/g, '')
+/** Settings before a command, such as `NAME=value OTHER="two words" `. */
+const ENVIRONMENT = String.raw`^(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*`;
+
+const normalizeWord = (value) => withoutTags(value)
   .replace(/[`*_]/g, '')
   .replace(/\s+/g, ' ')
   .trim()
@@ -274,14 +277,14 @@ export function checkUserDocReferences(docs, sources) {
       }
       if (!fenced) return;
       const command = line.trim().replace(/^\$\s*/, '');
-      const node = /^(?:[A-Za-z_][A-Za-z0-9_]*=.*\s+)*node\s+(?!-)([^\s'"]+)/.exec(command);
+      const node = new RegExp(`${ENVIRONMENT}node\\s+(?!-)([^\\s'"]+)`).exec(command);
       if (node && /^(?:\.\/)?(?:scripts|bin)\//.test(node[1])) {
         const target = node[1].replace(/^\.\//, '');
         if (!sources.repositoryPaths.has(target)) {
           problems.push(problem('missing-command-path', file, index + 1, `${file}:${index + 1} runs ${target}, but that file does not exist.`));
         }
       }
-      const npm = /^(?:[A-Za-z_][A-Za-z0-9_]*=.*\s+)*npm\s+run\s+([^\s]+)/.exec(command);
+      const npm = new RegExp(`${ENVIRONMENT}npm\\s+run\\s+([^\\s]+)`).exec(command);
       if (npm && !sources.packageScripts.has(npm[1])) {
         problems.push(problem('missing-npm-script', file, index + 1, `${file}:${index + 1} runs npm script ${npm[1]}, but package.json does not provide it.`));
       }
@@ -324,7 +327,7 @@ export function checkPublishedLabels(files, sources) {
         const parts = (match[1] ?? match[2]).split(/\s*→\s*/).filter(Boolean);
         for (let part = 0; part < parts.length; part += 1) {
           const label = parts[part].trim();
-          const prefix = line.slice(0, match.index).replace(/<[^>]+>/g, '');
+          const prefix = withoutTags(line.slice(0, match.index));
           const startsInstruction = part > 0 || /\b(?:open|choose|select|go to|from|under|in)\s+(?:the\s+)?$/i.test(prefix);
           if (sources.screenWords.has(label) && (startsInstruction || screen)) {
             screen = label;
@@ -410,8 +413,8 @@ export async function readReferenceSources(root = process.cwd()) {
     if (!/^src\/frontend\/i18n\/catalogs\/.+\.ts$/.test(file)) continue;
     const source = await readFile(path.join(root, ...file.split('/')), 'utf8');
     const words = new Set();
-    for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*'((?:\\.|[^'])*)'/gm)) words.add(decodeCatalogWord(match[1]));
-    for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*"((?:\\.|[^"])*)"/gm)) words.add(decodeCatalogWord(match[1], '"'));
+    for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*'((?:\\.|[^'\\])*)'/gm)) words.add(decodeCatalogWord(match[1]));
+    for (const match of source.matchAll(/^\s*'[^']+':\s*\[\s*"((?:\\.|[^"\\])*)"/gm)) words.add(decodeCatalogWord(match[1], '"'));
     for (const word of words) appWords.add(word);
     catalogWords.set(path.posix.basename(file), words);
   }

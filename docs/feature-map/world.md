@@ -10,7 +10,7 @@ The World is a full-screen, playful front door to FLUJO. An animated companion g
 - `world-connect`: "Find my AI", or the name of the AI in "Options" to take another one for the World alone, opens the "Connect your AI" dialog: it scans this machine ("Looking for connections…"), lists choices plus "More AI options", and tests the chosen one with "Connect and verify"; "Search again" rescans. When a newly saved connection does not work, corrected values are saved to that same connection and can be checked again.
 - `world-composer`: a text box labelled "Talk to me or write here…", "Send", and a microphone button "Talk" (only when voice is available); "Stop work" while it works; "See details" opens the conversation.
 - `world-talk`: after "Talk", speech, answers and the conversation may have any length. Long speech becomes one message, a long answer goes on when the AI reaches its limit or loses its connection, and "Mute voice" or speaking ends it at any time. An interrupted answer is remembered as far as it was heard.
-- `world-map`: "Explore my world" toggles the map with the landmarks "Headwater Springs", "Connector Harbor", "Flowwright Workshop", "Homes", "The Lockworks", "Gathering place", "Riverside Market", "Archive" and "Control House".
+- `world-map`: "Explore my world" toggles the map with the landmarks "Headwater Springs", "Connector Harbor", "Agent Workshop", "Homes", "The Lockworks", "Gathering place", "Riverside Market", "Archive" and "Control House".
 - `world-place`: a landmark opens a side sheet with everything there, however much it is: more comes while scrolling. "Talk · <name>" stands under agents and Personas that can chat; "View all" opens the real page in an "Open in FLUJO" panel.
 - `world-many`: a few things of each kind stand near and are drawn in full; all others are small lights far away. The number beside a landmark counts all of them. While the window is hidden the World draws and reads nothing.
 - `world-options`: the "Options" button opens settings: the AI in use (change it), "Language" (the seven app languages), the companion style (Moss, Orbit, Spark), "Hear the companion" and "Voice uses" (which saved OpenRouter model pays for the voice) when voice is available, "To talk with your voice, add an AI model from OpenRouter." with "Add an AI model" when it is not, and "Open in FLUJO" and "New conversation" once a conversation exists.
@@ -28,7 +28,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. With no model i
 
 - **Open the page**: `node scripts/flujo-drive.mjs open /world` → heading "A world waiting to wake." (or "What shall we do today?" when an AI is ready).
 - **Open the map**: `node scripts/flujo-drive.mjs click /world --role button --name "Explore my world" --then-shot world-map.png` → the landmarks on the map.
-- **Open a place**: use `steps /world --file <steps.json>`: click button "Explore my world", click button "Flowwright Workshop", then `aria` → a sheet titled "Flowwright Workshop" listing agents, or "This place starts with you.".
+- **Open a place**: use `steps /world --file <steps.json>`: click button "Explore my world", click button "Agent Workshop", then `aria` → a sheet titled "Agent Workshop" listing agents, or "This place starts with you.".
 - **Open the connect dialog**: `node scripts/flujo-drive.mjs click /world --role button --name "Find my AI" --then-aria world-connect.aria.txt` → dialog "Connect your AI" with the found connections and "More AI options".
 - **Proof**: an ARIA snapshot and a screenshot of the World with the map open.
 

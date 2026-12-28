@@ -15,8 +15,8 @@ explains how to launch a throwaway FLUJO and drive these steps.
   or agents with memory. Each entry's Preconditions line says what it needs first.
 - Run `node scripts/flujo-drive.mjs warm` once after `launch`, so dev mode has
   compiled every page before you time anything.
-- On a fresh instance the guided tour opens on the home page and blocks clicks
-  until "Close tour".
+- The guided tour never opens by itself. Start it from Help;
+  "Close tour" ends it.
 
 ## The frame around every page
 

@@ -243,7 +243,7 @@ export const STAGES = [
       await page.reload();
       await settle(page);
       await sendMessage(page, '/slow-checks go');
-      await seeText(page, `The workflow "${SECOND_WORKFLOW}" started.`);
+      await seeText(page, `“${SECOND_WORKFLOW}” has started.`);
     },
   },
   {

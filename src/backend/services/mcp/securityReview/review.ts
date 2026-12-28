@@ -1,37 +1,41 @@
 import type { McpSecurityReview } from '@/shared/mcpSecurityReview';
-import { fetchGithubReviewSource, UnsupportedReviewSource } from './githubSource';
+import { createLogger } from '@/utils/logger';
+import { WaitingLine } from '@/utils/waitingLine';
+import { fetchGithubReviewSource, GithubLimitReached, UnsupportedReviewSource } from './githubSource';
 import { normalizeSkillSpectorReport, REVIEW_LIMITATIONS } from './report';
 import { runSkillSpector } from './runner';
 
-// All workspaces share one owned scanner process slot; no queue or background run.
+const log = createLogger('backend/services/mcp/securityReview/review');
+const SOURCE_ARRIVES_WITHIN_MS = 5 * 60_000;
+
 declare global {
-  var __flujoMcpSourceReviewActive: boolean | undefined;
+  var __flujoSourceReviews: WaitingLine | undefined;
 }
+/** One check at a time for the whole installation. Whoever asks meanwhile waits. */
+const reviews = globalThis.__flujoSourceReviews ??= new WaitingLine({ places: () => 1, alwaysEnds: true });
+
 export async function reviewMcpGithubSource(repositoryUrl: string, revision?: string, requestSignal?: AbortSignal): Promise<McpSecurityReview> {
-  const failure = (status: McpSecurityReview['status'], message: string, source?: McpSecurityReview['source']): McpSecurityReview => ({ status, message, ...(source ? { source } : {}), limitations: [...REVIEW_LIMITATIONS] });
-  if (requestSignal?.aborted) return failure('cancelled', 'Source review was cancelled.');
-  if (globalThis.__flujoMcpSourceReviewActive) return failure('unavailable', 'Another source review is running. Try again after it finishes.');
-  globalThis.__flujoMcpSourceReviewActive = true;
-  const controller = new AbortController();
-  const onAbort = () => controller.abort();
-  requestSignal?.addEventListener('abort', onAbort, { once: true });
-  const deadline = setTimeout(() => controller.abort(), 120_000);
-  deadline.unref?.();
   let source: McpSecurityReview['source'];
+  const failure = (status: McpSecurityReview['status'], message: string): McpSecurityReview =>
+    ({ status, message, ...(source ? { source } : {}), limitations: [...REVIEW_LIMITATIONS] });
+  const signal = requestSignal ?? new AbortController().signal;
   try {
-    const captured = await fetchGithubReviewSource(repositoryUrl, revision, controller.signal);
-    source = captured.source;
-    controller.signal.throwIfAborted();
-    const result = await runSkillSpector(captured.files, controller.signal);
-    controller.signal.throwIfAborted();
-    return normalizeSkillSpectorReport(result, captured.source);
+    return await reviews.run(async () => {
+      signal.throwIfAborted();
+      const captured = await fetchGithubReviewSource(repositoryUrl, revision, AbortSignal.any([signal, AbortSignal.timeout(SOURCE_ARRIVES_WITHIN_MS)]));
+      source = captured.source;
+      signal.throwIfAborted();
+      const report = normalizeSkillSpectorReport(await runSkillSpector(captured.files, signal), captured.source);
+      signal.throwIfAborted();
+      return captured.leftOut.length === 0 ? report : { ...report, status: 'partial', leftOut: captured.leftOut };
+    }, { signal });
   } catch (error) {
-    if (controller.signal.aborted) return failure('cancelled', requestSignal?.aborted ? 'Source review was cancelled.' : 'Source review exceeded its time limit.', source);
-    if (error instanceof UnsupportedReviewSource) return failure('unsupported', error.message, source);
-    return failure('unavailable', 'Source review is unavailable. Check the locally provisioned scanner and public GitHub availability.', source);
-  } finally {
-    clearTimeout(deadline);
-    requestSignal?.removeEventListener('abort', onAbort);
-    globalThis.__flujoMcpSourceReviewActive = false;
+    if (signal.aborted) return failure('cancelled', 'Source review was cancelled.');
+    if (error instanceof UnsupportedReviewSource) return failure('unsupported', error.message);
+    log.warn('The source of an app could not be checked', { repositoryUrl, error });
+    if (error instanceof GithubLimitReached) {
+      return { ...failure('unavailable', 'GitHub allows no further requests at the moment.'), ...(error.until ? { githubAgainAt: error.until } : {}) };
+    }
+    return failure('unavailable', 'Source review is unavailable. The log of FLUJO names the reason.');
   }
 }
