@@ -734,7 +734,16 @@ async function contextTokensOf(participant: MeetingParticipant): Promise<number 
   return known.length ? Math.min(...known) : undefined;
 }
 
-async function nameOfChatPartner({ hostFlowId, hostModelId }: { hostFlowId?: string; hostModelId?: string }): Promise<string> {
+async function nameOfChatPartner({
+  hostPersonaId,
+  hostFlowId,
+  hostModelId,
+}: {
+  hostPersonaId?: string;
+  hostFlowId?: string;
+  hostModelId?: string;
+}): Promise<string> {
+  if (hostPersonaId) return (await getPersona(hostPersonaId).catch(() => null))?.name || 'Chat';
   if (hostFlowId) return (await flowService.getFlow(hostFlowId).catch(withoutUnreadable))?.name || 'Chat';
   const model = (await modelService.loadModels().catch(() => [])).find(({ id }) => id === hostModelId);
   return model?.displayName || model?.name || 'Chat';
@@ -2362,10 +2371,14 @@ export class MeetingEngine {
       const originCtx = await buildConsultPromptFromConversation(meetingBefore.origin.conversationId).catch(
         () => null,
       );
-      if (originCtx && (originCtx.hostFlowId || originCtx.hostModelId)) {
+      if (originCtx && (originCtx.hostPersonaId || originCtx.hostFlowId || originCtx.hostModelId)) {
         await this.addParticipant(meetingId, {
           name: await nameOfChatPartner(originCtx),
-          ...(originCtx.hostFlowId ? { flowId: originCtx.hostFlowId } : { modelId: originCtx.hostModelId }),
+          ...(originCtx.hostPersonaId
+            ? { personaId: originCtx.hostPersonaId }
+            : originCtx.hostFlowId
+              ? { flowId: originCtx.hostFlowId }
+              : { modelId: originCtx.hostModelId }),
         });
       }
     }

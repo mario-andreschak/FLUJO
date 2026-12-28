@@ -6,6 +6,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
+import { personasService } from '@/frontend/services/personas';
+import { rolesService } from '@/frontend/services/roles';
 import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
 import type { MeetingPlan } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
@@ -80,15 +82,56 @@ const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string) =>
   waitUntil(reached, { timeoutMs: 8_000, waitingFor });
 
 async function answerAi(needle: string, said: Parameters<RealChatServer['ai']['goOn']>[1] = 'Done.'): Promise<void> {
-  await wait(
-    () => flujo.ai.isThinkingAbout(needle),
-    `AI prompt "${needle}" (open=${flujo.ai.open.length})`,
-  );
+  try {
+    await wait(() => flujo.ai.isThinkingAbout(needle), `AI prompt "${needle}"`);
+  } catch (error) {
+    const snippets = flujo.ai.open.map(o => o.text.slice(0, 300)).join(' || ');
+    throw new Error(`${error instanceof Error ? error.message : String(error)} [open=${flujo.ai.open.length}: ${snippets}]`);
+  }
   await flujo.ai.goOn(needle, said);
 }
 
 const roomEnds = (chatId: string) =>
   wait(async () => (await flujo.api().openChat(chatId, {})).run === undefined, `${chatId} to finish running`);
+
+async function personasAtRest(): Promise<void> {
+  await flujo.rest();
+  const dispatcher = () =>
+    flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+      'backend/services/enduringAgents/personaDispatcher',
+    );
+  await wait(
+    async () =>
+      (await dispatcher().listPersonaFlowDispatches()).every(
+        ({ state }) => state !== 'queued' && state !== 'running',
+      ),
+    'agents with memory to finish',
+  );
+  await flujo
+    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
+      'backend/services/enduringAgents/behaviorMaintenance',
+    )
+    .reconcileBehaviorMaintenanceRuns();
+  await flujo.rest();
+}
+
+async function createMemoryAgent(name: string, memory: string) {
+  const role = await rolesService.create({
+    name: `${name} Role ${seq}`,
+    prompt: `You are ${name}.`,
+  });
+  const { persona } = await personasService.create({
+    name,
+    mission: `Help as ${name}`,
+    roleVersionId: role.currentVersionId,
+    interruptionPolicy: 'queue',
+    appRefs: [],
+    behaviorFlowRefs: [],
+    idempotencyKey: randomUUID(),
+    initialMemories: [{ content: memory }],
+  });
+  return persona;
+}
 
 async function bootUltrateam(): Promise<void> {
   await flujo
@@ -247,6 +290,108 @@ const rows: Row[] = [
         expect(await saidIn(opinionId)).toContain(`${hostName}: Host also read Architecture line 175.`);
       } finally {
         stopFollowingOpinions();
+      }
+    },
+  },
+  {
+    what: 'continues a second opinion as a meeting in a chat with an agent with memory',
+    state: 'promoted meeting includes the memory agent with its memories across rounds and restart',
+    run: async () => {
+      let stopFollowingOpinions = () => undefined;
+      try {
+        const maya = await createMemoryAgent('Maya', 'Release day is Friday.');
+        const mayaChat = nextId('maya-consult');
+        await personasService.startConversation({
+          id: mayaChat,
+          title: 'Release talk with Maya',
+          flowId: null,
+          personaTargetId: maya.id,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+
+        flujo.ai.thinks = false;
+        await flujo.api().sendMessage(mayaChat, {
+          clientId: 'maya-m1',
+          text: 'Should we ship on Thursday?',
+          when: 'after',
+          setup: {
+            answerer: { kind: 'memory', id: maya.id, name: maya.name },
+            apps: [],
+            level: 'never',
+          },
+        });
+        await personasAtRest();
+        await roomEnds(mayaChat);
+
+        page.openChat(mayaChat);
+        stopFollowingOpinions = page.followWork(mayaChat, 'opinions');
+        await wait(() => page.getState().chats.get(mayaChat)?.setup !== undefined, 'Maya chat to open on page');
+
+        flujo.ai.thinks = true;
+        await page.askAnotherAi(mayaChat, 'maya-m1', {
+          answerers: [{ kind: 'agent', id: 'agent', name: 'Critic' }],
+          question: 'What risks do you see?',
+        });
+        await answerAi('What risks do you see?', 'Shipping Thursday skips staging.');
+        await wait(
+          () => page.getState().work.get(mayaChat)?.opinions?.[0]?.state === 'answered',
+          'Critic second opinion to finish',
+        );
+        const opinionId = page.getState().work.get(mayaChat)!.opinions![0]!.id;
+
+        await page.actOnSecondOpinion(mayaChat, opinionId, 'make-meeting');
+
+        const promoted = await flujo.api().meeting(opinionId);
+        expect(promoted.participants.map(p => ({ name: p.name, personaId: p.personaId }))).toEqual([
+          { name: 'Critic', personaId: undefined },
+          { name: 'Maya', personaId: maya.id },
+        ]);
+
+        await page.goOnWithMeeting(opinionId, 1);
+        let sawMemory = false;
+        await wait(async () => {
+          if (flujo.ai.isThinkingAbout('Release day is Friday.')) {
+            sawMemory = true;
+            await flujo.ai.goOn('Release day is Friday.', 'Maya confirms release day is Friday.');
+          } else if (flujo.ai.isThinkingAbout('You are Critic')) {
+            await flujo.ai.goOn('You are Critic', 'Critic agrees Friday is safer.');
+          } else if (flujo.ai.open.length > 0) {
+            await flujo.ai.goOn('', 'Maya confirms release day is Friday.');
+          }
+          const spoken = await saidIn(opinionId);
+          return (
+            spoken.includes('Critic: Critic agrees Friday is safer.') &&
+            spoken.includes('Maya: Maya confirms release day is Friday.')
+          );
+        }, 'Critic and Maya to speak in promoted meeting');
+        expect(sawMemory).toBe(true);
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await roomEnds(opinionId);
+        await personasAtRest();
+
+        stopFollowingOpinions();
+        stopFollowingOpinions = () => undefined;
+        await restartFlujo();
+
+        const afterRestart = await flujo.api().meeting(opinionId);
+        expect(afterRestart.participants.map(p => ({ name: p.name, personaId: p.personaId }))).toEqual([
+          { name: 'Critic', personaId: undefined },
+          { name: 'Maya', personaId: maya.id },
+        ]);
+        expect(await saidIn(opinionId)).toEqual(
+          expect.arrayContaining([
+            'Critic: Shipping Thursday skips staging.',
+            'Critic: Critic agrees Friday is safer.',
+            'Maya: Maya confirms release day is Friday.',
+          ]),
+        );
+      } finally {
+        stopFollowingOpinions();
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await personasAtRest().catch(() => undefined);
       }
     },
   },
