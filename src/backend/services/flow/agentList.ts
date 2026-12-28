@@ -1,5 +1,6 @@
 import { chatsInList, conversationNow, openChats } from '@/backend/execution/flow/conversationList';
 import { flowService } from '@/backend/services/flow';
+import { isShippedAgentUnedited } from '@/backend/services/flow/defaultAgent';
 import { findFlowUsage } from '@/backend/services/flow/flowDeletion';
 import { goneIfNotHere } from '@/backend/services/missing/goneThings';
 import { modelService } from '@/backend/services/model';
@@ -69,6 +70,7 @@ export async function listAgents(personas: boolean): Promise<AgentRow[]> {
     id: flow.id,
     name: flow.name,
     description: flow.description,
+    isShipped: isShippedAgentUnedited(flow) || undefined,
     folder: flow.folder,
     favorite: flow.favorite,
     createdAt: flow.createdAt,

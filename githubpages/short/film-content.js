@@ -54,32 +54,32 @@ window.FLUJO_STUDIO = {
       "language": "en"
     },
     "george-de": {
-      "name": "George · German",
+      "name": "George",
       "source": "assets/audio/flujo-voiceover-george-de.mp3",
       "language": "de"
     },
     "george-es": {
-      "name": "George · Spanish",
+      "name": "George",
       "source": "assets/audio/flujo-voiceover-george-es.mp3",
       "language": "es"
     },
     "george-fr": {
-      "name": "George · French",
+      "name": "George",
       "source": "assets/audio/flujo-voiceover-george-fr.mp3",
       "language": "fr"
     },
     "george-it": {
-      "name": "George · Italian",
+      "name": "George",
       "source": "assets/audio/flujo-voiceover-george-it.mp3",
       "language": "it"
     },
     "george-pt-br": {
-      "name": "George · Portuguese",
+      "name": "George",
       "source": "assets/audio/flujo-voiceover-george-pt-br.mp3",
       "language": "pt-BR"
     },
     "george-zh-cn": {
-      "name": "George · Chinese",
+      "name": "George",
       "source": "assets/audio/flujo-voiceover-george-zh-cn.mp3",
       "language": "zh-CN"
     }

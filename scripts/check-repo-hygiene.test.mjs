@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findKeptTestFolders, findMissingScriptFiles, findNamesThatDifferInCase, findProblems } from './check-repo-hygiene.mjs';
+import { findKeptTestFolders, findMissingScriptFiles, findNamesThatDifferInCase, findProblems, findPublishedMediaReferences } from './check-repo-hygiene.mjs';
 
 const files = (...paths) => paths.map((file, index) => ({ path: file, blob: `blob${index}` }));
 const everywhere = () => true;
@@ -27,6 +27,18 @@ test('media that no page uses is flagged unless listed as known debt', () => {
   const unused = () => false;
   assert.equal(findProblems(files('docs/images/old.png'), unused).length, 1);
   assert.deepEqual(findProblems(files('docs/images/old.png'), unused, { unreferencedMedia: ['docs/images/old.png'] }), []);
+});
+
+test('published screenshot references are matched by their full repository path', () => {
+  const references = findPublishedMediaReferences([
+    { path: 'docs/guide.md', text: '![Current](../githubpages/assets/screens/chat.png)' },
+    { path: 'githubpages/index.html', text: '<img src="img/chat.png"> const cards = [{ id: 7, img: "img/usage.png" }]; case "img/old.png": return "img/old.png";' },
+  ]);
+  assert.equal(references.has('githubpages/assets/screens/chat.png'), true);
+  assert.equal(references.has('githubpages/img/chat.png'), true);
+  assert.equal(references.has('githubpages/img/usage.png'), true);
+  assert.equal(references.has('githubpages/img/old.png'), false);
+  assert.equal(references.has('docs/images/chat.png'), false);
 });
 
 test('fixed debt must be removed from the list', () => {

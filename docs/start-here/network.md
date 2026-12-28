@@ -17,13 +17,13 @@ When nobody could sign in as FLUJO starts (no sign-in, damaged accounts, an owne
 file without a valid credential), it opens on its own computer only, whatever was
 chosen, and says so on every page. In a container FLUJO cannot tell its own
 computer from others: there it answers nobody until somebody can sign in, and the
-page names the command: `node bin/flujo.mjs users init <name>`.
+page names the command: `docker compose exec flujo node scripts/accounts-cli.mjs init <name>`.
 
-The [owner access source contract](../../docs/security/owner-access-v1.md) describes
-an opt-in native API bearer policy. It retains anonymous localhost behavior when
-no policy is selected, has no browser login flow yet, and needs installed-client
-and independent security acceptance. Keep existing browser-dependent installs on
-their current profile until a compatible login/migration path is accepted.
+Turn on sign-in under **Settings → People and signing in**. [Several people on one
+FLUJO](../guides/multi-user.md) explains it, also for somebody who uses FLUJO alone.
+Whoever runs FLUJO for one owner on a server can use an owner file instead: programs
+send [a key of their own](../security/owner-access-v1.md), and the owner
+[signs in with one in the browser](../security/owner-browser-session-v1.md).
 
 App views require no additional configuration on localhost or a plain-HTTP Local
 Network install. FLUJO discovers the browser-visible host automatically and uses

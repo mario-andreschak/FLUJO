@@ -120,6 +120,7 @@ small,.small-text {
 code {
   font-family: ui-monospace,SFMono-Regular,Consolas,monospace;
   font-size: .88em;
+  font-variant-ligatures: none;
   overflow-wrap: anywhere;
 }
 
@@ -1015,8 +1016,7 @@ details p:last-child {
   font-size: .96rem;
 }
 
-.feature-row .feature-detail a {
-  display: inline-block;
+.feature-row .feature-detail .link-arrow {
   margin-top: 18px;
 }
 
@@ -1048,7 +1048,12 @@ details p:last-child {
 .comparison-row .section-label {
   font-size: .63rem;
   letter-spacing: .08em;
-  margin: 0 0 12px;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .source-link {
@@ -1436,7 +1441,11 @@ details p:last-child {
     font-size: 1.45rem;
   }
   .comparison-row .section-label {
+    position: static;
+    width: auto;
+    height: auto;
     margin-bottom: 7px;
+    clip-path: none;
   }
   .comparison-row p {
     margin-bottom: 5px;

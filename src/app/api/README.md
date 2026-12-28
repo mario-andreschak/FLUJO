@@ -162,7 +162,7 @@ The Flow API manages flow definitions. It follows standard REST resource convent
 - **POST /api/flow**: Create a flow (request body is the `Flow` object; a duplicate id is rejected with `409`)
 - **GET /api/flow/{id}**: Get a specific flow
 - **PUT /api/flow/{id}**: Update a flow (request body is the `Flow`; the path `{id}` is authoritative; `404` if it does not exist)
-- **DELETE /api/flow/{id}**: Delete a flow (`204`). While Personas, switched-on automations or other flows still use it, the answer is `409` with `code: "FLOW_IN_USE"` and `usage.uses` (one entry per place, each with a `key`). Send `{ "plan": { "choices": { "<key>": { "replaceWith": "<flow id>" } | { "remove": true } } } }` to switch or release every place first; the flow is deleted last (`200` with a `summary`). Changing a Persona needs a request from this computer, like the Persona routes
+- **DELETE /api/flow/{id}**: Without a plan, delete the agent at once by moving it to trash (`204`), where it can be restored. When the request supplies a plan that no longer covers every agent with memory, switched-on automation, or other agent that uses it, the answer is `409` with `code: "FLOW_IN_USE"` and the current `usage.uses` (one entry per place, each with a `key`). Send a current `{ "plan": { "choices": { "<key>": { "replaceWith": "<flow id>" } | { "remove": true } } } }` to switch or release the places as one controlled change; the agent is deleted last (`200` with a `summary`). Changing an agent with memory needs a request from this computer, like its own routes
 - **POST /api/flow/prompt-renderer**: Render a node's prompt within a flow
 
 ### Git Operations API

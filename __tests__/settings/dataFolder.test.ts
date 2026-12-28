@@ -75,6 +75,13 @@ it('says what is in a folder before anything counts, and gives the data a folder
   expect(await chosen()).toBeUndefined();
 });
 
+it('answers for a folder whose own FLUJO folder is a link back to it', async () => {
+  const photos = path.join(root, 'photos');
+  await fs.mkdir(photos);
+  await fs.symlink(photos, path.join(photos, 'FLUJO'), 'junction');
+  expect(await look(photos)).toEqual({ problem: 'failed' });
+});
+
 it('takes the data along while FLUJO works, and the next start finishes it', async () => {
   const to = path.join(root, 'new');
   const answer = await ask({ folder: to, how: 'taken' });

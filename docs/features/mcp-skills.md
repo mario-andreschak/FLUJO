@@ -6,9 +6,9 @@ The retained methods, entries, digests, 512-file/16MiB limits, nested skill cons
 and direct `skills/get` retrieval agree with the Final contract. SDK1 and split-SDK
 clients advertise the extension unless the user turned Skills off for the server.
 An empty/partial listing does not prevent direct URI retrieval. See the
-[scoreboard evidence](mcp-scoreboard/skills.md) for the client flow. Browser and installed
+[scoreboard evidence](../engineering/acceptance/mcp-scoreboard/skills.md) for the client flow. Browser and installed
 qualification remain separate from source/fixture results; see
-[MCP conformance qualification](mcp-conformance-1093-2026-10-12.md).
+[MCP conformance qualification](../engineering/acceptance/mcp-conformance-1093-2026-10-12.md).
 
 ## Enabling Skills
 

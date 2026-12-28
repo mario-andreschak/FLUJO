@@ -6,6 +6,7 @@ import { forgetPhonesOf } from '@/backend/services/phones';
 import { isSessionOf } from '@/backend/services/phones/whoHears';
 import { changeOwnPassword, SignInError, signIn } from '@/backend/services/accounts/signIn';
 import { loadAccountsState } from '@/backend/services/accounts/store';
+import { getInstallMode } from '@/utils/paths';
 import { accountErrorResponse, json, multiUserOff, readJsonObject, sameOriginChange, signInRequired } from '../_shared';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: signs people in and out of a multi-user installation (#574).
@@ -19,7 +20,7 @@ export async function GET(request: Request): Promise<Response> {
     if (state.mode === 'damaged') return json({ mode: 'damaged', user: null });
     if (state.mode === 'off') return json({ mode: 'off', user: null });
     const current = await accountRequestUser(request);
-    return json({ mode: 'on', user: current?.user ? publicUser(current.user) : null });
+    return json({ mode: 'on', user: current?.user ? publicUser(current.user) : null, installMode: getInstallMode() });
   } catch (error) {
     return accountErrorResponse(error);
   }

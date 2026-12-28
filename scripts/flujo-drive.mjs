@@ -73,7 +73,7 @@ Instance (one per checkout, never the instance on port 4200):
   warm [ROUTE...]     Load every page once (default: all pages without [params]) so dev mode compiles them
                       before you drive; the first compile of a large page takes up to a few minutes.
                       Not needed with --mode start.
-  seed [--size ${SEED_SIZES.join('|')}] [--seed N] [--today YYYY-MM-DD] [--data-dir DIR]
+  seed [--size ${SEED_SIZES.join('|')}] [--fixture documentation] [--seed N] [--today YYYY-MM-DD] [--data-dir DIR]
                       Fill the running instance with realistic data in every state: little (default, a new person
                       after a week), much (a heavy user after a year) or huge (10,000 chats, one with 100,000
                       messages). It closes FLUJO, fills its data folder and starts it again. The same number and day
@@ -506,7 +506,7 @@ async function seed(options, log) {
   claimDataDir(dataDir);
   assertFillable(dataDir);
   if (busy) await endInstance(busy);
-  log(`Filling ${dataDir} with ${request.size} data (number ${request.seed}, up to ${request.today}).`);
+  log(`Filling ${dataDir} with ${request.fixture ?? request.size} data (number ${request.seed}, up to ${request.today}).`);
   const seeded = await fillDataDir(dataDir, request, instanceEnv(process.env, { dataDir, port: running?.port ?? 0 }, log), log).catch((error) => {
     throw busy ? new Error(`${error.message}\nFLUJO was closed for this and is not running now. Run "stop", then "launch" without --data-dir to begin with an empty folder.`) : error;
   });
@@ -642,7 +642,7 @@ export async function loadChromium({ args = [] } = {}) {
 // FLUJO shows `.app-loading` while it opens the workspace; role="alert" marks a dead end (error, owner sign-in).
 // A dead end that offers "Retry" is retried a few times and reported, because dev mode answers slowly while it compiles.
 // A step that expects the dead end (for example a refused workspace link) passes `{ deadEnd: true }`.
-export async function settle(page, log, { deadEnd = false } = {}) {
+export async function settle(page, log, { deadEnd = false, failOnLoading = false } = {}) {
   await page.waitForLoadState('load');
   for (let attempt = 1; ; attempt += 1) {
     await page.waitForFunction(
@@ -668,7 +668,22 @@ export async function settle(page, log, { deadEnd = false } = {}) {
     () => ![...document.querySelectorAll('[role="progressbar"]:not([aria-valuenow])')].some((element) => element.getClientRects().length),
     null,
     { timeout: 60_000 },
-  ).catch(() => log('! A loading spinner was still showing after 60s.'));
+  ).catch(() => {
+    const message = 'A loading spinner was still showing after 60s.';
+    if (failOnLoading) throw new Error(message);
+    log(`! ${message}`);
+  });
+  if (failOnLoading) {
+    await page.waitForFunction(
+      () => ![...document.querySelectorAll('body *')].some((element) => (
+        element.getClientRects().length && /^loading(?:[.…]{1,3})?$/i.test(element.textContent?.trim() ?? '')
+      )),
+      null,
+      { timeout: 60_000 },
+    ).catch(() => {
+      throw new Error('Visible loading text was still showing after 60s.');
+    });
+  }
 }
 
 export async function gotoWithRetry(page, url, log) {
@@ -684,10 +699,10 @@ export async function gotoWithRetry(page, url, log) {
   }
 }
 
-export async function save(page, kind, file, log) {
+export async function save(page, kind, file, log, { fullPage = true } = {}) {
   const target = evidencePath(file);
   mkdirSync(path.dirname(target), { recursive: true });
-  if (kind === 'shot') await page.screenshot({ path: target, fullPage: true });
+  if (kind === 'shot') await page.screenshot({ path: target, fullPage });
   else writeFileSync(target, await page.locator('body').ariaSnapshot());
   log(`Saved ${kind === 'shot' ? 'screenshot' : 'ARIA snapshot'}: ${target}`);
 }
@@ -763,12 +778,12 @@ export async function runStep(page, step, baseUrl, log) {
     case 'goto': {
       const answer = await gotoWithRetry(page, routeUrl(baseUrl, step.route), log);
       if (answer?.status() === 404 && step.deadEnd !== true) throw new Error(`FLUJO has no page at ${step.route} (404).`);
-      await settle(page, log, { deadEnd: step.deadEnd === true });
+      await settle(page, log, { deadEnd: step.deadEnd === true, failOnLoading: step.failOnLoading === true });
       break;
     }
     case 'click':
       await byRole(scopeOf(page, step), step).click({ timeout });
-      if (step.settle !== false) await settle(page, log);
+      if (step.settle !== false) await settle(page, log, { failOnLoading: step.failOnLoading === true });
       break;
     case 'fill':
       await scopeOf(page, step).getByLabel(step.label, { exact: step.exact ?? false }).and(page.locator('input, textarea, [contenteditable]')).filter({ visible: true }).first().fill(step.value, { timeout });
@@ -827,7 +842,7 @@ export async function runStep(page, step, baseUrl, log) {
       break;
     }
     default:
-      await save(page, step.do, step.out, log);
+      await save(page, step.do, step.out, log, { fullPage: step.fullPage !== false });
   }
   log(`✓ ${step.do} ${step.route ?? step.name ?? step.label ?? step.key ?? step.text ?? step.out}`);
 }
@@ -838,12 +853,15 @@ async function drive(command, positional, options, log) {
   if (!baseUrl) throw new Error('No instance to drive. Run "launch" first, or pass --base-url.');
   if (new URL(baseUrl).port === '4200' && !options['base-url']) throw new Error('Refusing to drive port 4200 by default.');
   const route = positional[0] || '/';
-  const steps = [{ do: 'goto', route }];
-  if (command === 'click') steps.push({ do: 'click', role: options.role, name: options.name });
+  const strict = options['fail-on-problems'] === true;
+  const viewportOnly = options['viewport-only'] === true;
+  const steps = [{ do: 'goto', route, failOnLoading: strict }];
+  if (command === 'click') steps.push({ do: 'click', role: options.role, name: options.name, failOnLoading: strict });
   if (command === 'fill') steps.push({ do: 'fill', label: options.label, value: options.value });
-  if (command === 'shot') steps.push({ do: 'shot', out: options.out });
   if (command === 'steps') steps.push(...JSON.parse(readFileSync(String(options.file), 'utf8')));
-  if (options['then-shot']) steps.push({ do: 'shot', out: options['then-shot'] });
+  if (options['must-show']) steps.push({ do: 'expect-text', text: options['must-show'] });
+  if (command === 'shot') steps.push({ do: 'shot', out: options.out, fullPage: !viewportOnly });
+  if (options['then-shot']) steps.push({ do: 'shot', out: options['then-shot'], fullPage: !viewportOnly });
   if (options['then-aria']) steps.push({ do: 'aria', out: options['then-aria'] });
   validateSteps(steps);
 
@@ -856,6 +874,7 @@ async function drive(command, positional, options, log) {
       if (message.type() === 'error') problems.push(`console error: ${message.text()}`);
     });
     for (const step of steps) await runStep(page, step, baseUrl, log);
+    if (strict && problems.length) throw new Error(`The page reported a problem:\n${problems.join('\n')}`);
     if (command === 'open') {
       const headings = await page.getByRole('heading').allInnerTexts();
       log(`Title: ${await page.title()}\nURL: ${page.url()}\nHeadings: ${headings.slice(0, 12).join(' | ') || '(none)'}`);

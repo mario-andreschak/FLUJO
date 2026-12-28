@@ -93,7 +93,7 @@ conversation saves of a turn.
 ## In the container, on every CI run
 
 The container smoke (`scripts/smoke-container-image.mjs`, see
-[CI runtime identity](../operations/ci-node-runtime-verification.md#container-smoke))
+[CI runtime identity](../engineering/qualification/ci-node-runtime-verification.md#container-smoke))
 runs the production image on 1 CPU and 2 GB, the size of the voice app's cloud
 machine. Its voice check sends direct calls, tool turns and a continued
 conversation through a Claude subscription model (the bundled Claude Code

@@ -7,7 +7,7 @@
   { "do": "shot", "out": "personas/unfinished.png" },
   { "do": "click", "role": "button", "name": "Go on", "exact": true },
   { "do": "expect-text", "text": "Keeps the garden notes." },
-  { "do": "click", "role": "button", "name": "Create it", "exact": true },
+  { "do": "click", "role": "button", "name": "Create", "exact": true },
   { "do": "wait-for", "role": "tab", "name": "Overview", "timeout": 120000 },
   { "do": "expect-text", "text": "Keeps the garden notes." },
   { "do": "goto", "route": "/flows?show=memory" },

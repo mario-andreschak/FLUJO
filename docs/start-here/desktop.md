@@ -22,15 +22,14 @@ the new one.
 The app is not signed by Microsoft or Apple yet, so your computer asks once whether you trust it:
 
 - **Windows** says "Windows protected your PC". Choose **More info**, then **Run anyway**.
-- **macOS** says it could not check the app. Open **System Settings → Privacy & Security**, scroll down and choose
-  **Open Anyway**.
+- **macOS** says it could not check the app. Open the security settings for this app, scroll down and allow it to open.
 - **Linux, AppImage**: allow the file to run (`chmod +x flujo-desktop-linux-x86_64.AppImage`), then open it.
 
 Only do this with a file from the links above. You can check where a file comes from with the GitHub command line tool:
 `gh attestation verify <file> --repo mario-andreschak/FLUJO`.
 
 The first start takes longer than later ones. In the background FLUJO then downloads the browser that its browser app
-uses, once; **Connected apps** says so at the browser app until it is there. If the download did not work, FLUJO tries
+uses, once; **Apps** says so at the browser app until it is there. If the download did not work, FLUJO tries
 again by itself, and an agent that needs the browser sooner waits for it.
 
 ## Closing and quitting

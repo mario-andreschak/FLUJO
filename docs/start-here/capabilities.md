@@ -1,51 +1,86 @@
-# What can you do with FLUJO?
+# What FLUJO can do today
 
-Connect your models and tools once, build an agent around a job, and see how it works. Start with [a reusable Website Builder](../journeys/website-builder.md), then add more structure when you need it.
+FLUJO turns one request into a chat you can watch, then lets you save the useful way of working as an agent.
 
-## Make useful helpers
+## Ask for work
 
-**Choose the AI that fits the job.** Save cloud API connections, supported subscription logins or local Ollama models. Reuse them across agents. Ordered fallback policies can try a backup for selected limits or outages, before output or tool activity begins. Providers still determine availability, supported inputs, allowance and charges. [Model choices](../features/models/connecting.md) · [Fallback policies](../features/model-fallback-policies.md).
+Write what you want as you would to a person. Give the chat a folder when the work is about files. Choose when the agent asks before it uses tools. A new person's first chat starts with **Ask when it matters**; later new chats use that person's last choice.
 
-**Bring the right tools.** Connect a server from GitHub, the MCP Registry, a remote address or a local command. Test its tools before giving an agent access. Compatible servers can also supply reference material, reusable prompts and interactive interfaces. MCP is the shared connection standard behind these apps. [Apps](../features/mcp/overview.md).
+A question or approval waits under **Needs you**. Saved work that is safe to continue comes back after FLUJO starts again. A result still needs your judgment.
 
-**Build at your own pace.** Say what the agent should do in plain words, or start with one step and add more. Branches, loops, handoffs and other agents are steps too. AI can build an agent from your words; review its steps and tool access before running it. [Agent building](../features/flows/README.md).
+[Send the first message](../getting-started/README.md) · [When the agent asks](../features/tool-approval.md)
 
-## Keep the work visible
+## Choose the AI
 
-**Talk, look and adjust.** Watch steps and tool results in the chat, look at usage, let the agent ask first or hold it before each step. Edit a message or branch a chat to try another direction. Supported attachments bring files and audio into the work. [Running and debugging](../features/flows/running-flows.md).
+On **AI models**, you can:
 
-**Use interactive results.** Servers that implement MCP Apps can return an interface inside chat. Enable Apps for that connection; ordinary text results remain the fallback. The details of an app list its views under “What it can do”. [Apps support](../features/mcp/apps.md).
+- sign in with ChatGPT in the browser;
+- connect Claude or Google using the steps on the page;
+- enter a provider key;
+- use a model in Ollama on this computer or another one;
+- add fallbacks that try another model before output or tool work begins.
 
-**Put agents together.** Use subflows to reuse a helper inside another agent, or let several of them talk it over in a meeting. Each model and tool still needs the right connection and access.
+The provider decides which models, inputs, allowance, and prices are available. **Test it** checks the saved connection and a small tool round trip.
 
-## Reuse what you set up
+[AI model choices](../features/models/connecting.md) · [Fallbacks](../features/model-fallback-policies.md)
 
-**Separate projects.** Workspaces keep each project's agents, models, conversations, connected apps and settings together. Back up and restore one workspace at a time. They organize one trusted operator's work; they are not separate user accounts. [Workspaces](../features/workspaces.md).
+## Give it apps
 
-**Use connections from other software.** Compatible apps can call FLUJO agents through its OpenAI-compatible API or reuse configured MCP servers through its local proxy. [Integration guide](developers.md).
+On **Apps**, say what you need or paste an address, a GitHub link, or a command. Test an app before giving it to an agent. Apps can offer tools, reference material, reusable prompts, and small views inside a chat.
 
-**Move supported work carefully.** Workspace snapshots support a portable-worker path with explicit credential transfer and runtime preparation. This is an advanced setup: external files, unsupported local commands and copied schedules have limits, and a worker is a snapshot of the workspace rather than ongoing synchronization. [Portable workers](../features/hot-clone-workspace.md).
+An app may run on this computer or answer at an address. Some ask you to sign in or enter a key; public apps may need neither.
 
-## Return to work over time
+[Apps](../features/mcp/overview.md) · [Public Microsoft Learn example](../features/mcp/launch-and-connect.md#try-a-public-app-with-no-key)
 
-**Run an agent when something happens.** Schedules, webhooks, file changes, connected-tool polling and website changes can trigger work. Review run history and errors. The FLUJO server must be running, and failed tools, provider limits or approvals can need your attention. [Everyday automation](using-flujo.md#schedule-work-after-a-manual-run-succeeds).
+## Save an agent
 
-**Give a Persona continuing context — experimental.** A Persona has a name, instructions, memory and goals across conversations. You can review its activity and memories, adjust its tools and model, and pause or stop ongoing goals. Try [Maya's workshop example](../journeys/persona.md). Short demonstrations and controlled tests do not establish indefinite unattended reliability.
+An agent keeps its job, AI, apps, abilities, and memory together. Start from plain words or build its steps. Branches, loops, meetings, other agents, and human questions can all be steps. The diagram and the run show what happened.
 
-**See planned work on a day and on a map.** The tabs Day and Map of the page Automations show what starts when, and which agents start each other. They show the plan; the last runs of an automation show what really ran.
+An agent with memory keeps chosen facts and goals across chats. You can read and change its memory, pause its work, and decide what it may do alone. It may still wait for you, a provider, an app, or a machine.
 
-## Maturity at a glance
+[Build an agent](../features/flows/README.md) · [First agent](../journeys/first-agent.md)
 
-| Scope | Status and boundary |
+## Start it later
+
+An automation starts an agent at a time you choose or when something happens. It can watch a file or website, accept a call at an address, poll an app, or react to an event. Every run is a chat with a history.
+
+Automatic work needs FLUJO to be running. When a run needs an answer, it waits. Work that has a safe saved continuation resumes after a restart; an uncertain outside action asks what happened before it runs again.
+
+[Automations](using-flujo.md#schedule-work-after-a-manual-run-succeeds) · [Restart recovery](../architecture/goes-on-by-itself.md)
+
+## Use more than one computer
+
+**Machines** links another FLUJO. You can send work there, use its AI models, agents, and apps when allowed, and copy selected setup. **Keep up to date there** sends later changes for the selected AI models, apps, agents without memory, and settings. Agents with memory are copied by hand, and each copy keeps its own memory. Keys and logins move only when you choose that.
+
+[Machines](../features/fleet.md)
+
+## Work with several people
+
+An administrator can turn on sign-in under **Settings → People**. Each person has private workspaces. A team shares whole workspaces with owners, members, or people who may only look.
+
+When two people change different fields of an agent, AI model, or app, both changes stay. For the same field, the last change counts. Earlier text and settings remain under **Versions**.
+
+[Several people](../guides/multi-user.md)
+
+## Use another view or another program
+
+**World** is a spatial view of the same work in your FLUJO. You can talk, open agents, see places for apps and automations, and return to the regular pages. It does not connect unrelated public installations.
+
+Other programs can call agents through the OpenAI-compatible API or use configured apps through the MCP proxy. The in-app **Addresses for other programs (API)** page shows common examples; the repository has the complete reference.
+
+[For developers](developers.md) · [Complete routes](../api-reference/routes.md)
+
+## Know the boundary
+
+| Part | What happens today |
 | --- | --- |
-| Model connections, chat, Simple/Expert agents, debugging | Available; model and tool compatibility still matters |
-| MCP tools, resources, prompts and interactive Apps | Available; depends on the server and enabled permissions |
-| Workspaces, backups and integration endpoints | Available within their documented local/transfer boundaries |
-| Schedules and triggers | Available while the server runs; successful execution must be checked |
-| Personas, Roles and persistent goals | Experimental; owner supervision and recovery can be needed |
-| Meetings | Available; a discussion is not a verified completed task |
-| MCP Skills, beta protocol features and selected generators | Opt-in experiments; availability depends on configuration |
+| Chats and agents | Work runs, shows its steps, and waits when it needs you. |
+| Apps and AI models | Tests check a real connection, but outside services can still fail later. |
+| Automations | Start while FLUJO runs; saved safe work can recover after a restart. |
+| Agents with memory | Keep selected memory and goals; they still need review and can wait. |
+| Meetings | Keep the discussion and its result; a discussion is not proof the job is correct. |
+| Machines | Copy or keep selected setup in step; outside files and unselected items stay where they are. |
+| Several people | Sign-in separates private workspaces; team roles control a whole shared workspace. |
+| World | Shows the same FLUJO in another form; it is not a public shared world. |
 
-This page is a source-backed overview, not certification that every feature was tested on every platform. See [project status and acceptance evidence](../project-status.md), [privacy and costs](privacy.md), and [release notes](../../CHANGELOG.md).
-
-[Compare alternatives](compare.md) · [Start here](README.md)
+[What works today](../project-status.md) · [Privacy and costs](privacy.md) · [Compare alternatives](compare.md)

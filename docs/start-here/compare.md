@@ -1,34 +1,48 @@
 # Which way of working fits you?
 
-Choose the experience that fits your task, setup and accounts. These products overlap: model connections, MCP tools, schedules, memory and visual workflows are not exclusive to FLUJO.
+FLUJO is a useful choice when you want to start with one message, then keep the useful setup as an agent that can use different AI providers, apps, automations, and computers.
 
-**Consider FLUJO when you want to assemble reusable agents visually, choose their models and tools, and inspect their work in chat—all in a local installation you operate.** You describe a task to begin with; the map of steps gives you more control as it grows. [FLUJO capabilities and limits](capabilities.md).
+This is not a score. It is a short map of products that solve overlapping jobs in different ways.
 
-The fit descriptions below are editorial judgments based on official documentation checked **October 11, 2026**. They are not performance rankings or results from installing the other products. Features, plans and availability can change.
+## What was checked
 
-| Product | A useful starting point when you want… | Shared ground and things to check |
+<!-- BEGIN GENERATED: comparison -->
+Other products were checked from their makers' documentation, repositories, changelogs, and release notes. They were not installed for this comparison. They were checked on **December 23, 2026**. FLUJO was checked again in this repository on **December 27, 2026**.
+
+| Product | A good place to start when you want | What overlaps with FLUJO |
 | --- | --- | --- |
-| **Claude** | A ready-made workspace for research, writing, files and connected tasks using Claude. | Connectors/MCP, skills, memory, projects and scheduled work overlap. Claude Code is a separate coding agent with terminal, editor, desktop and browser access. Plan, rollout and surface affect availability. [Claude](https://claude.com/product/overview) · [Claude Code](https://code.claude.com/docs/en/overview) |
-| **Goose** | An agent in a desktop app or terminal, with shareable recipes for repeatable work. | Local operation, multiple model providers, MCP extensions, scheduled recipes and interactive MCP Apps overlap. Check provider and extension setup for your workflow. [Overview](https://goose-docs.ai/) · [Recipes](https://goose-docs.ai/docs/guides/recipes/session-recipes/) |
-| **Dify** | A visual platform for building and publishing AI applications with knowledge retrieval and operational logs. | Workflows organize jobs; Chatflows add conversation. Models, tools/MCP and scheduled workflows overlap. Its app publishing and deployment choices may suit a different audience from a personal local workspace. [Workflow and Chatflow](https://docs.dify.ai/en/cloud/use-dify/build/workflow-chatflow) · [Project](https://github.com/langgenius/dify) |
-| **n8n** | Business-system automation on a visual canvas, with AI agents as part of a larger process. | Model connections, chat, schedules and MCP overlap. Choose managed cloud or self-hosting; check execution allowances and the operational work of your chosen deployment. [Project](https://github.com/n8n-io/n8n) · [Deployment choices](https://docs.n8n.io/choose-how-to-use-n8n) |
-| **OpenClaw** | A self-hosted assistant reached through messaging apps such as Telegram, WhatsApp, Slack or Discord, with a browser control panel. | Multiple providers, MCP, memory, skills, schedules and multiple agents overlap. Its gateway centers ongoing assistant work in your communication channels. [Overview](https://docs.openclaw.ai/) · [Providers](https://docs.openclaw.ai/providers) |
-| **Hermes Agent by Nous Research** | A personal agent that carries context and reusable procedures between sessions, through desktop, terminal and messaging access. | Multiple providers, MCP, persistent memory, agent-managed skills and scheduled jobs overlap. Its learning loop uses saved memory, session recall and skills; this is a design focus, not a guarantee of improvement. [Overview](https://hermes-agent.nousresearch.com/docs/) · [Skills](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills) |
+| [T3 Code](https://github.com/pingdotgg/t3code) | One calm desktop list for Claude, Codex, Antigravity, and other coding agents. | Threads, projects, several machines, permissions, usage, and phone pairing. In FLUJO you also draw the steps of your own agents, connect any MCP app, and use your agents from other programs. |
+| [Orca](https://github.com/stablyai/orca) | One app for coding agents that is strong at picking up work again and at finding your way in long chats. | Chats, several machines, approvals, notifications, and resumable work. FLUJO has more kinds of agents, apps, and automations. |
+| [ChatGPT and Codex](https://learn.chatgpt.com/docs/whats-new/chat-and-work) | A ready chat that can grow into coding or longer work with OpenAI. | Chat, projects, coding agents, schedules, remote work, and notifications. In FLUJO, several providers and your own agents work side by side. |
+| [Claude and Claude Code](https://code.claude.com/docs/en/desktop) | Writing, research, files, and coding with Claude in desktop or terminal tools. | Projects, MCP, skills, memory, schedules, subagents, and approvals. What you get depends on the Claude app and plan. FLUJO adds other AIs and agents whose steps you draw. |
+| [OpenCode](https://github.com/anomalyco/opencode) | An open coding agent in the terminal or desktop with a choice of models. | Providers, tools, sessions, and local work. FLUJO adds agents whose steps you draw, automations, and linked computers. |
+| [n8n](https://github.com/n8n-io/n8n) | Business automation across many services, with AI agents inside larger processes. | Visual work, schedules, webhooks, chat, model connections, and MCP. n8n is built around business workflows, FLUJO around a person's chats and agents. |
+| [Dify](https://github.com/langgenius/dify) | Building and publishing AI applications with knowledge, logs, and team operations. | Visual workflows, chat, models, tools, MCP, and schedules. Dify has more ways to publish an application. FLUJO runs on your own computer. |
+| [Open WebUI](https://github.com/open-webui/open-webui) | Self-hosted chat for teams and local or cloud models. | Chat, projects, model connections, tools, memory, and automations. FLUJO adds agents whose steps you draw, linked computers, and agents that other programs can use. |
+| [OpenClaw](https://github.com/openclaw/openclaw) | A self-hosted personal assistant reached through messaging services. | Providers, MCP, memory, skills, schedules, and several agents. OpenClaw is built around messaging services, FLUJO around its own app, where you can look at every step of a run. |
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent) | A personal agent that remembers, and learns procedures it can use again. | Providers, MCP, memory, skills, schedules, and long work. FLUJO adds agents whose steps you draw, and a page for every run and every setting. |
+| [Goose](https://github.com/aaif-goose/goose) | A local desktop or terminal agent with shareable recipes. | Providers, MCP, recipes, schedules, and interactive apps. In FLUJO a job becomes an agent whose steps you can see, for your chats, your automations, and your other programs. |
+<!-- END GENERATED: comparison -->
 
-## A few details worth checking
+Products and plans change. Follow each source before choosing for a paid or important job.
 
-**Claude's surfaces are changing.** Its current overview describes Cowork becoming part of Claude through a gradual Pro/Max rollout. New scheduled work is documented as remote, while older local schedules can differ. Claude Code separately documents cloud routines, desktop schedules and session loops. [Claude scheduling](https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork) · [Claude Code scheduling](https://code.claude.com/docs/en/scheduled-tasks).
+## What is different about FLUJO today
 
-**Dify connects and publishes through MCP.** Its tool connections document HTTP transport, and apps can be published as MCP servers. Schedule triggers apply to Workflow apps. [MCP tools](https://docs.dify.ai/en/cloud/use-dify/workspace/tools) · [Publish through MCP](https://docs.dify.ai/en/cloud/use-dify/publish/publish-mcp) · [Schedules](https://docs.dify.ai/en/cloud/use-dify/nodes/trigger/schedule-trigger).
+- The first page is a chat. Type before you build anything.
+- An agent can use an API model, a supported subscription sign-in, or a local model.
+- The same agent can run in a chat, an automation, another program, or another linked FLUJO.
+- **Ask when it matters** is the first choice for a new person. Questions wait under **Needs you**.
+- Safe saved work can continue after a restart. Uncertain outside actions ask what happened.
+- **Machines** can link FLUJOs and keep selected AI models, apps, agents without memory, and settings in step. Agents with memory are copied by hand and keep separate memories.
+- An administrator can turn on sign-in for several people and share whole workspaces with teams.
+- **World** is another view of this FLUJO. It is not a public network of unrelated installations.
 
-**n8n can sit on either side of a tool connection.** It provides an MCP Client Tool and an MCP Server Trigger, plus hosted or embedded chat. Each chat message starts a workflow execution, which matters for applicable execution allowances. [MCP client](https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.toolmcp) · [MCP server](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-langchain.mcptrigger) · [Chat](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-langchain.chattrigger).
+FLUJO also has limits: an AI answer can be wrong, outside services can stop or change, automatic work needs FLUJO running, and long work still deserves review.
 
-**Memory and recurring work are shared ideas.** OpenClaw documents centralized MCP connections, memory and automations; Hermes documents MCP, persistent memory and cron jobs. FLUJO's particular combination of guided setup, visual agents, inspectable runs and experimental Personas is the reason to try it—not a claim that these ideas are absent elsewhere. [OpenClaw MCP](https://docs.openclaw.ai/cli/mcp/registry) · [Memory](https://docs.openclaw.ai/concepts/memory) · [Automations](https://docs.openclaw.ai/cron) · [Hermes MCP](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp) · [Memory](https://hermes-agent.nousresearch.com/docs/user-guide/features/memory) · [Cron](https://hermes-agent.nousresearch.com/docs/user-guide/features/cron).
+[What FLUJO can do](capabilities.md) · [What works today](../project-status.md) · [Privacy and costs](privacy.md)
 
-## Try one task before choosing
+## Try one real task
 
-Use a small job you can judge: build a local page, try its form, then revise it with one new constraint. Check the output, the setup effort, what data leaves your computer, and the provider or hosting costs. Avoid choosing from a feature count alone.
+Use a small job whose result you can judge. Start in chat. Then save the useful instructions as an agent, connect one app only if the job needs it, and add an automation only after the manual run works.
 
-For FLUJO, [create a reusable Website Builder](../journeys/website-builder.md). Personas remain experimental, schedules require a running server, and the default local profile has no owner login. [Privacy, costs and deployment boundaries](privacy.md).
-
-[Start here](README.md)
+[Send the first message](../getting-started/README.md) · [Make the first agent](../journeys/first-agent.md)

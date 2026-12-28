@@ -93,7 +93,8 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
   const [isTrashOpen, setTrashOpen] = useState(false);
   const [nobodyChose, setNobodyChose] = useState<string>();
 
-  const { agents, at } = list;
+  const { at } = list;
+  const agents = useMemo(() => list.agents?.map(row => row.isShipped ? { ...row, description: t('agents.flujo.about') } : row), [list.agents, t]);
   const items = useMemo(() => {
     if (!agents || (!memory.found && !memory.failure)) return undefined;
     const names = new Map(models?.map(model => [model.id, nameOfModel(model)]));

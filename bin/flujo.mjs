@@ -282,4 +282,4 @@ child.on('exit', async (code, signal) => {
   else await endAs(startAgain ? await startAgain(false) : { code: isTriedAgain ? TRY_AGAIN : START_AGAIN, signal: null });
 });
 
-if (!noOpen) stopOpening = openPageWhenReady(url);
+if (!noOpen) stopOpening = openPageWhenReady(port);

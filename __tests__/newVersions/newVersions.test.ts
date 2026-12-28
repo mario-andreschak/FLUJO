@@ -145,6 +145,12 @@ describe('looking for a newer version', () => {
     await expect(flujo.lookForNewest()).rejects.toMatchObject({ reason: 'offline' });
   });
 
+  it.each(['99.1.0/../../elsewhere', '99.1.0-beta/..', '99.1.0\\..'])('takes no name for a version that could lead out of its folder: %s', async (newest) => {
+    await setRegistry({ newest });
+    await expect(flujo.lookForNewest()).rejects.toMatchObject({ reason: 'notReady' });
+    expect((await flujo.versionNews()).newest?.version).toBe(NEWEST);
+  });
+
   it('says nothing about a version that is not newer', async () => {
     await setRegistry({ newest: RUNNING });
     await startAnew();

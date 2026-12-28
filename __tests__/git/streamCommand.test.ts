@@ -160,7 +160,7 @@ describe('git route streaming Install/Build (#65)', () => {
         if (name === 'FLUJO_OWNER_AUTH_FILE') {
           // The outer owner gate rejects invalid policy paths before the handler.
           expect(res.status).toBe(503);
-          expect(await res.json()).toEqual({ error: 'Owner authentication is unavailable.', code: 'OWNER_AUTH_UNAVAILABLE' });
+          expect(await res.json()).toMatchObject({ error: 'Owner authentication is unavailable.', code: 'OWNER_AUTH_UNAVAILABLE' });
         } else if (name === 'FLUJO_WORKER_MODE') {
           expect(res.status).toBe(503);
           expect(await res.json()).toEqual({ error: 'Snapshot control plane is not configured.' });

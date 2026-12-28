@@ -26,13 +26,14 @@ const answer = (status: number, body: unknown = {}) => ({ ok: status >= 200 && s
 const OPEN = answer(200, { workspaces: [{ name: 'default-workspace' }] });
 const OWNER_NEEDED = answer(401, { error: 'Authentication required.' });
 const PERSON_NEEDED = answer(401, { code: 'ACCOUNT_SIGN_IN_REQUIRED' });
+const NOBODY_YET = answer(200, { mode: 'on', user: null, installMode: 'container' });
 
 /** `signIn` answers the sign-in; after a good one FLUJO is open. */
 function serve(before: Response, signIn?: () => Response | Promise<Response>) {
   let isSignedIn = false;
   const posts: [string, RequestInit][] = [];
   global.fetch = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) => {
-    if (init?.method !== 'POST') return isSignedIn ? OPEN : before;
+    if (init?.method !== 'POST') return isSignedIn ? OPEN : String(address) === '/api/accounts/session' ? NOBODY_YET : before;
     posts.push([String(address), init]);
     const reply = await signIn!();
     isSignedIn = reply.ok;
@@ -162,7 +163,7 @@ describe('people with accounts of their own (#574)', () => {
     expect(screen.getByLabelText(/^Password/)).toHaveValue('');
     expect(mockReplace).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'I forgot my password' }));
-    expect(screen.getByText('node bin/flujo.mjs users reset-password <name>')).toBeInTheDocument();
+    expect(await screen.findByText('docker compose exec flujo node scripts/accounts-cli.mjs reset-password <name>')).toBeInTheDocument();
   });
 
   test('read that sign-in is unavailable when the accounts file is damaged', async () => {

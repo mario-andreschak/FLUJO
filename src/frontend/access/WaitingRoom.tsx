@@ -8,6 +8,7 @@ import { Fold, MainButton } from '@/frontend/components/ui';
 import { setSelectedWorkspace, workspaceLinkRecoveryUrl } from '@/frontend/utils/workspaceSelection';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { usersCommand } from '@/shared/usersCommand';
 import Door from './Door';
 import { PeopleNewsRows, usePeopleNews } from './PeopleNews';
 import SignInAsSomebodyElse from './SignInAsSomebodyElse';
@@ -15,13 +16,11 @@ import { AccountSignIn, OwnerSignIn } from './SignInForms';
 import type { NotInYet } from './useWayIn';
 import WaysOutOfDeleted from './WaysOutOfDeleted';
 
-const SET_UP_SIGN_IN = 'node bin/flujo.mjs users init <name>';
-
-const PROBLEMS: Readonly<Record<'unavailable' | 'accounts-damaged' | 'no-sign-in' | 'owner-file-unusable', { words: TranslationKey; command?: string }>> = {
-  unavailable: { words: 'shell.bootstrap.noAnswer' },
-  'accounts-damaged': { words: 'problem.ACCOUNTS_DAMAGED' },
-  'no-sign-in': { words: 'people.start.noSignIn', command: SET_UP_SIGN_IN },
-  'owner-file-unusable': { words: 'people.start.ownerFile', command: SET_UP_SIGN_IN },
+const PROBLEMS: Readonly<Record<'unavailable' | 'accounts-damaged' | 'no-sign-in' | 'owner-file-unusable', TranslationKey>> = {
+  unavailable: 'shell.bootstrap.noAnswer',
+  'accounts-damaged': 'problem.ACCOUNTS_DAMAGED',
+  'no-sign-in': 'people.start.noSignIn',
+  'owner-file-unusable': 'people.start.ownerFile',
 };
 
 function leaveTo(workspace: string) {
@@ -92,16 +91,14 @@ export default function WaitingRoom({ notInYet, isHeldBack = false, lookAgain }:
           <Box><MainButton onClick={lookAgain}>{t('shell.bootstrap.retry')}</MainButton></Box>
         </Door>
       );
-    default: {
-      const { words, command } = PROBLEMS[notInYet.kind];
+    default:
       return (
-        <Door isNews title={t(words)}>
-          {command && <CopyBlock text={command} />}
+        <Door isNews title={t(PROBLEMS[notInYet.kind])}>
+          {'installMode' in notInYet && <CopyBlock text={`${usersCommand(notInYet.installMode)} init <name>`} />}
           {isHeldBack && <Typography>{t('people.start.onlyHere')}</Typography>}
           {notInYet.kind === 'owner-file-unusable' && <Fold title={t('signIn.owner.pairing.title')}><FirstOwnerPairing onPaired={lookAgain} /></Fold>}
           <Box><MainButton onClick={lookAgain}>{t('shell.bootstrap.retry')}</MainButton></Box>
         </Door>
       );
-    }
   }
 }

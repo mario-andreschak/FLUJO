@@ -6,7 +6,7 @@ Use the [contributor setup](../contributing/README.md) for a clean development i
 
 - **OpenAI-compatible API:** point a compatible client at `http://localhost:4200/v1` and use `flow-<your-flow-name>`. The default local profile accepts a compatibility API-key value; an explicitly enabled owner policy requires an issued, scoped bearer. [API guide](../api-reference/README.md).
 - **MCP proxy:** a compatible client can reuse a configured server through `http://localhost:4200/mcp-proxy/<server-name>`, currently localhost-only. This is a separate path from connecting FLUJO to an MCP server.
-- **Built-in reference:** open `/docs` in the running app for searchable HTTP documentation covering conversations, models, agents, connected apps, automations and administration.
+- **Built-in reference:** open `/docs` in the running app and search the addresses programs use most: conversations, AI models, agents, apps, automations, backup and updates. It is a selection. The [list of routes](../api-reference/routes.md) names every one.
 
 FLUJO connects to Ollama as a model provider; it does not expose an Ollama-compatible server endpoint. For external clients, use the OpenAI-compatible endpoint above.
 

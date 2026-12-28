@@ -32,7 +32,7 @@ One calm page for everything that holds for the whole FLUJO. Six groups stand on
 - `settings-after-restart` (Running and limits): "After a restart" → "Go on with work after a restart", on at first. Agents that were working when FLUJO closed go on by themselves. Turned off, they stop, and their chat says so.
 - `settings-keep-awake` (Running and limits): "While agents work" → "Keep the computer awake while agents work": "When plugged in" (the default), "Always" or "Never". It belongs to the computer, not to the workspace, and is never copied to another machine. On a server, in a container and on a Linux without a desktop it is greyed out and says why. Nothing in a chat speaks of it.
 - `settings-agent-capacity` (Running and limits): "How much runs at once": "Size of an AI team", and folded "Set the numbers yourself". An empty number is worked out from this computer; work beyond it waits.
-- `settings-apps-kept-ready` (Running and limits): "Apps that stay ready", one switch for each app: first those that stay ready, below them "The other apps (12)" by name, folded when there are more than ten. The others close after 10 minutes without use and start again by themselves (`docs/features/mcp-lifecycle-hardening.md`).
+- `settings-apps-kept-ready` (Running and limits): "Apps that stay ready", one switch for each app: first those that stay ready, below them "The other apps (12)" by name, folded when there are more than ten. The others close after 10 minutes without use and start again by themselves (`docs/engineering/design/mcp-lifecycle-hardening.md`).
 - `settings-limits` (Running and limits): "What the AI gets to read" → "Shorten long results of tools": "Never" (the default), "As it suits the AI model", 32 KB to 1 MB. Stored per workspace through `GET`/`PATCH /api/tool-result-limit`; see `docs/features/tool-result-size-limit.md`.
 - `settings-month-amount` (Running and limits): "Spending per month" → "Tell me when a month costs more than": an amount in US dollars, with what this month came to so far. Only what AI services say about the price counts. Once it is spent, one line on every page says so and everything goes on; only with "Pause automations then" do automations rest until the next month.
 - `settings-earlier-values`: only when somebody saved one, each value FLUJO otherwise works out, in one sentence with "Let FLUJO decide". Lengths and summaries of chats, the line limit and text of files stand under "What the AI gets to read", when apps close or start under "Apps that stay ready", how long earlier states of files stay under "Earlier states of files".
@@ -45,6 +45,8 @@ One calm page for everything that holds for the whole FLUJO. Six groups stand on
 - `settings-process-env` (Running and limits): "For whoever looks after the server" → folded "How FLUJO is started": the values read when FLUJO starts, each with a sentence on what it is for, saved by itself into the file it names. The search finds each by its name and by that sentence.
 
 ## How to get to it (user POV)
+
+![The Settings page](../../githubpages/assets/screens/settings.png)
 
 - Choose "Settings" in the left column (`data-tour="nav-settings"`, at the bottom).
 - Choose the "Settings" link in the password notice on the home page.

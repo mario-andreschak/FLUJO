@@ -107,12 +107,12 @@ const waitsForApproval: Ending = (state, dice) => {
   };
 };
 
-const waitsForAnswer: Ending = (state, dice) => {
+/** The chat waits with a question to a person. */
+export const waitsForAnswerTo = (words: (dice: Dice) => { title: string; prompt: string; candidate: string }): Ending => (state, dice) => {
   const call: ToolCalls[number] = { id: `call_${uuid(dice).replaceAll('-', '')}`, type: 'function', function: { name: 'human_step', arguments: '{}' } };
   const task: NonNullable<SharedState['humanTask']> = {
-    requestId: uuid(dice), toolCallId: call.id, nodeId: state.currentNodeId ?? 'process', mode: 'approval', title: 'Please check', prompt: sentencesOf(2, dice),
-    candidate: answerOf(dice), format: 'text', outputVariable: 'answer', onReject: 'stop', onTimeout: 'stop', digest: '',
-    createdAt: new Date(state.updatedAt).toISOString(), expiresAt: new Date(state.updatedAt + 400 * DAY).toISOString(),
+    requestId: uuid(dice), toolCallId: call.id, nodeId: state.currentNodeId ?? 'process', mode: 'approval', ...words(dice), format: 'text', outputVariable: 'answer', onReject: 'stop', onTimeout: 'stop', digest: '',
+    createdAt: new Date(state.updatedAt).toISOString(),
   };
   return {
     status: 'awaiting_tool_approval', pendingToolCalls: [call], recovery: recoveryOf(state, 'paused'),
@@ -120,6 +120,8 @@ const waitsForAnswer: Ending = (state, dice) => {
     humanTask: { ...task, digest: humanTaskDigest(task) },
   };
 };
+
+const waitsForAnswer = waitsForAnswerTo(dice => ({ title: 'Please check', prompt: sentencesOf(2, dice), candidate: answerOf(dice) }));
 
 const asking: Ending[] = [waitsForApproval, waitsForAnswer];
 
