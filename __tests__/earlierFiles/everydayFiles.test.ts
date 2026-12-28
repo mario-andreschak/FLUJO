@@ -6,7 +6,7 @@
  * "Go back", trash/restore and FLUJO restarts. Only the AI is played.
  */
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +21,8 @@ import { flowService } from '@/frontend/services/flow';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { BroughtBackFiles, EarlierFilesStatus, FileChanges } from '@/shared/types/earlierFiles';
+import { countOfFiles, turnPartOf, withFiles } from '@/shared/utils/talkTurns';
+import { whatStepDid } from '@/shared/utils/whatStepDid';
 import { canonicalRealpath } from '@/utils/realpath';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -1249,6 +1251,181 @@ const ROWS: readonly Row[] = [
       });
       const branchAfterStoreLost = await chatService.getChangedFiles(branchedChat);
       expect(branchAfterStoreLost.isForgotten).toBe(true);
+    },
+  ],
+  [
+    'everyday editing, reading, background commands, inspecting differences, fileUrl serving, and per-file, per-turn, and whole-chat undo and redo',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('everyday-edits');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+
+      const notesFile = path.join(dir, 'notes.txt');
+      const untouchedFile = path.join(dir, 'private.txt');
+      const toDeleteFile = path.join(dir, 'obsolete.txt');
+      const bigTextFile = path.join(dir, 'big-log.txt');
+      const notesInitial = 'line 1\nline 2\nline 3\n';
+      const staleHash = createHash('sha256').update('stale-content').digest('hex');
+      await fs.writeFile(notesFile, notesInitial, 'utf8');
+      await fs.writeFile(untouchedFile, 'untouched secret\n', 'utf8');
+      await fs.writeFile(toDeleteFile, 'remove me\n', 'utf8');
+      await fs.writeFile(bigTextFile, 'entry line\n'.repeat(12_000), 'utf8');
+
+      const chatId = nextId('edits-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'ed1',
+        text: 'inspect and edit files in turn 1',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('inspect and edit files in turn 1', [
+        { name: encodeTool('filesystem', 'list_dir'), args: { path: '.' } },
+        { name: encodeTool('filesystem', 'dir_tree'), args: { path: '.', depth: 2 } },
+        { name: encodeTool('filesystem', 'search'), args: { path: '.', content: 'line 2' } },
+        { name: encodeTool('filesystem', 'read_file'), args: { path: 'notes.txt', from: 1, to: 2 } },
+        { name: encodeTool('filesystem', 'read_file'), args: { path: 'big-log.txt' } },
+        { name: encodeTool('filesystem', 'read_file'), args: { path: 'big-log.txt', pattern: 'entry line' } },
+        {
+          name: encodeTool('filesystem', 'edit_file'),
+          args: { path: 'notes.txt', expectedHash: staleHash, edits: [{ oldText: 'line 2', newText: 'bad' }] },
+        },
+        { name: encodeTool('filesystem', 'create_directory'), args: { path: 'docs/archive' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'created.txt', content: 'hello\nworld\n' } },
+        { name: encodeTool('filesystem', 'delete'), args: { path: 'obsolete.txt' } },
+      ]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('inspect and edit files in turn 1'), {
+        timeoutMs: 15_000,
+        waitingFor: 'turn 1 follow-up after reads',
+      });
+      const heardTools = flujo.ai.told.at(-1)!;
+      expect(heardTools).toContain('line 2');
+      expect(heardTools.toLowerCase()).toContain('hash');
+
+      await goOn('inspect and edit files in turn 1', [
+        {
+          name: encodeTool('filesystem', 'write_file'),
+          args: { path: 'notes.txt', mode: 'append', content: 'line 4\n' },
+        },
+        {
+          name: encodeTool('filesystem', 'edit_file'),
+          args: {
+            path: 'created.txt',
+            diff: '--- a/created.txt\n+++ b/created.txt\n@@ -1,2 +1,2 @@\n hello\n-world\n+universe\n',
+          },
+        },
+      ]);
+      await goOn('inspect and edit files in turn 1', [
+        {
+          name: encodeTool('filesystem', 'write_file'),
+          args: { path: 'notes.txt', mode: 'insert', startLine: 2, content: 'inserted' },
+        },
+        { name: encodeTool('filesystem', 'move'), args: { source: 'created.txt', destination: 'docs/archive/moved.txt' } },
+      ]);
+      await goOn('inspect and edit files in turn 1', [
+        {
+          name: encodeTool('filesystem', 'write_file'),
+          args: { path: 'notes.txt', mode: 'overwrite', startLine: 3, endLine: 3, content: 'line two' },
+        },
+      ]);
+      await goOn('inspect and edit files in turn 1', [
+        {
+          name: encodeTool('filesystem', 'edit_file'),
+          args: { path: 'notes.txt', edits: [{ oldText: 'line 3', newText: 'line three' }] },
+        },
+      ]);
+      await goOn('inspect and edit files in turn 1', 'Turn 1 edits done.');
+
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'ed2',
+        text: 'run background script in turn 2',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('run background script in turn 2', [
+        {
+          name: encodeTool('bash', 'start'),
+          args: { shell: 'bash', command: 'printf "bg-output\\n" > bg-made.txt' },
+        },
+      ]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('run background script in turn 2'), {
+        timeoutMs: 15_000,
+        waitingFor: 'bash start result',
+      });
+      const sessionMatch = /(bash-\d+-[0-9a-f-]+)/.exec(flujo.ai.told.at(-1)!);
+      expect(sessionMatch?.[1]).toBeTruthy();
+      await goOn('run background script in turn 2', [
+        { name: encodeTool('bash', 'wait'), args: { sessionId: sessionMatch![1], timeout: 30 } },
+      ]);
+      await goOn('run background script in turn 2', 'Background script finished.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const movedFile = path.join(dir, 'docs/archive/moved.txt');
+      const bgFile = path.join(dir, 'bg-made.txt');
+      const expectedNotes = 'line 1\ninserted\nline two\nline three\nline 4\n';
+      expect(await fs.readFile(notesFile, 'utf8')).toBe(expectedNotes);
+      expect(await fs.readFile(movedFile, 'utf8')).toBe('hello\nuniverse\n');
+      expect(await fs.readFile(bgFile, 'utf8')).toBe('bg-output\n');
+      await expect(fs.stat(toDeleteFile)).rejects.toThrow();
+
+      const editParts = whatStepDid({
+        app: 'filesystem',
+        toolName: 'edit_file',
+        arguments: JSON.stringify({ path: 'notes.txt', edits: [{ oldText: 'line 3', newText: 'line three' }] }),
+        result: 'ok',
+        failed: false,
+      });
+      expect(editParts.some(p => p.kind === 'lines' && p.lines.length > 0)).toBe(true);
+      const bashParts = whatStepDid({
+        app: 'bash',
+        toolName: 'run',
+        arguments: JSON.stringify({ command: 'echo hello' }),
+        result: JSON.stringify({ content: [{ type: 'text', text: 'hello\n' }] }),
+        failed: false,
+      });
+      expect(bashParts.some(p => p.kind === 'asked' && p.text.includes('echo hello'))).toBe(true);
+
+      const servedChanged = await fetch(chatService.fileUrl(chatId, notesFile));
+      expect(servedChanged.status).toBe(200);
+      expect(await servedChanged.text()).toContain('line three');
+      const servedUntouched = await fetch(chatService.fileUrl(chatId, untouchedFile));
+      expect(servedUntouched.status).toBe(404);
+
+      const opened = await open(chatId);
+      const turn2Part = turnPartOf(opened.messages);
+      expect(countOfFiles(turn2Part.files)).toBeGreaterThanOrEqual(1);
+      const allTurnFiles = withFiles([], opened.messages.flatMap(m => m.changedFiles ?? []));
+      expect(countOfFiles(allTurnFiles)).toBe(4);
+
+      const undoOne = await chatService.bringFilesBack(chatId, [toDeleteFile]);
+      expect(undoOne.files.map(f => f.outcome)).toEqual(['back']);
+      expect(await fs.readFile(toDeleteFile, 'utf8')).toBe('remove me\n');
+      await chatService.bringFilesBack(chatId, undefined, [undoOne.id]);
+      await expect(fs.stat(toDeleteFile)).rejects.toThrow();
+
+      const turn2Calls = turn2Part.files.flatMap(f => f.calls ?? []);
+      const undoTurn2 = await chatService.bringFilesBack(chatId, undefined, turn2Calls);
+      await expect(fs.stat(bgFile)).rejects.toThrow();
+      expect(await fs.readFile(movedFile, 'utf8')).toBe('hello\nuniverse\n');
+      await chatService.bringFilesBack(chatId, undefined, [undoTurn2.id]);
+      expect(await fs.readFile(bgFile, 'utf8')).toBe('bg-output\n');
+
+      const allPaths = (await chatService.getChangedFiles(chatId)).files.map(f => f.path);
+      const undoAll = await chatService.bringFilesBack(chatId, allPaths);
+      expect(undoAll.files.every(f => f.outcome === 'back')).toBe(true);
+      expect(await fs.readFile(notesFile, 'utf8')).toBe(notesInitial);
+      expect(await fs.readFile(toDeleteFile, 'utf8')).toBe('remove me\n');
+      await expect(fs.stat(movedFile)).rejects.toThrow();
+      await expect(fs.stat(bgFile)).rejects.toThrow();
+      expect((await chatService.getChangedFiles(chatId)).asBefore.length).toBeGreaterThan(0);
+
+      const redoAll = await chatService.bringFilesBack(chatId, undefined, [undoAll.id]);
+      expect(redoAll.files.every(f => f.outcome === 'back')).toBe(true);
+      expect(await fs.readFile(notesFile, 'utf8')).toBe(expectedNotes);
+      expect(await fs.readFile(movedFile, 'utf8')).toBe('hello\nuniverse\n');
+      expect(await fs.readFile(bgFile, 'utf8')).toBe('bg-output\n');
     },
   ],
 ];
