@@ -183,27 +183,11 @@ export async function resolveNonSecretGlobalVars(value: unknown): Promise<unknow
 }
 
 /**
- * Helper function to resolve and decrypt an API key or global variable
- * This handles both global variable references and encrypted values
- * 
- * The process follows this order:
- * 1. Decrypt (if encrypted)
- * 2. Resolve global variables (if it contains references)
- * 3. Repeat from step 1 if necessary (up to 10 levels deep)
- * 
- * @param value The value to resolve and decrypt
- * @param to Where the key goes
- * @param sharedValues Shared values to use instead of the saved ones
- * @param depth Current recursion depth (used internally)
- * @returns The resolved and decrypted value, or null if resolution failed
+ * Decrypts a text and fills in the shared values it names, also those these name, up to 10 levels deep.
+ * What is not there stays as it is written. Nothing when something cannot be decrypted.
  */
-export async function resolveAndDecryptApiKey(
-  value: string, 
-  to: GoesTo,
-  sharedValues?: SharedValues,
-  depth: number = 0,
-): Promise<string | null> {
-  log.debug(`Entering resolveAndDecryptApiKey method (depth: ${depth})`);
+async function fillIn(value: string, to: GoesTo, depth: number, sharedValues?: SharedValues): Promise<string | null> {
+  log.debug(`Entering fillIn method (depth: ${depth})`);
   
   // Check for empty input
   if (!value) {
@@ -249,11 +233,8 @@ export async function resolveAndDecryptApiKey(
       const resolved = await resolveGlobalVars(currentValue, to, sharedValues) as string;
       if (resolved !== currentValue) {
         log.debug(`Value changed after resolving globals at depth ${depth}, processing recursively`);
-        return resolveAndDecryptApiKey(resolved, to, sharedValues, depth + 1);
+        return fillIn(resolved, to, depth + 1, sharedValues);
       }
-
-      log.warn(`Failed to resolve global variables at depth ${depth}`);
-      return null;
     } catch (error) {
       if (error instanceof SharedValueWaitsError) throw error;
       log.error(`Error resolving global variables at depth ${depth}:`, error);
@@ -261,6 +242,20 @@ export async function resolveAndDecryptApiKey(
     }
   }
   
-  log.debug(`Completed resolveAndDecryptApiKey at depth ${depth}`);
+  log.debug(`Completed fillIn at depth ${depth}`);
   return currentValue;
+}
+
+/** A key or another value ready for use, or null when it cannot be decrypted or names a shared value that is not there. */
+export async function resolveAndDecryptApiKey(value: string, to: GoesTo, sharedValues?: SharedValues): Promise<string | null> {
+  const filled = await fillIn(value, to, 0, sharedValues);
+  if (!filled?.includes('${global:')) return filled;
+  log.warn('A value names a shared value that is not there.');
+  return null;
+}
+
+/** The names of the shared values that this text needs and that are not there. */
+export async function sharedValuesMissingIn(value: string, sharedValues?: SharedValues): Promise<string[]> {
+  const filled = await fillIn(value, 'compared-here', 0, sharedValues) ?? '';
+  return [...filled.matchAll(/\$\{global:([^}]+)\}/g)].map(([, name]) => name);
 }
