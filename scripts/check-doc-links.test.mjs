@@ -59,6 +59,10 @@ test('a heading has the address that GitHub gives it', () => {
   assert.deepEqual(checkLocalMarkdownLinks(files, new Set(['README.md'])).map(({ target }) => target), ['#start']);
 });
 
+test('a link that never ends is read at once', () => {
+  assert.deepEqual(checkLocalMarkdownLinks({ 'docs/start.md': `[Endless](${'\\a'.repeat(5_000)}` }), []);
+});
+
 test('web addresses, app routes and examples in code are not repository paths', () => {
   const files = {
     'README.md': [

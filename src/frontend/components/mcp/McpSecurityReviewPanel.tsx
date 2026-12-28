@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import Fold from '@/frontend/components/ui/Fold';
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { McpSecurityReview, SourceScannerState } from '@/shared/mcpSecurityReview';
+import type { McpSecurityReview, SourceLeftOut, SourceScannerState } from '@/shared/mcpSecurityReview';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
@@ -32,6 +33,7 @@ function isReview(value: unknown, target: string): value is McpSecurityReview {
     || !Number.isFinite(review.source.fileCount) || !Number.isFinite(review.source.bytes))) return false;
   if (review.scanner && (review.scanner.name !== 'SkillSpector' || review.scanner.version !== '2.12.0'
     || review.scanner.mode !== 'static' || review.scanner.dependencyLookup !== 'offline')) return false;
+  if (review.leftOut && (!Array.isArray(review.leftOut) || !review.leftOut.every(item => typeof item?.path === 'string'))) return false;
   if (review.risk && (!Number.isFinite(review.risk.score) || typeof review.risk.severity !== 'string')) return false;
   if (review.findings && (!Array.isArray(review.findings) || !review.findings.every(item => item
     && typeof item.severity === 'string' && typeof item.category === 'string' && typeof item.file === 'string'
@@ -47,6 +49,32 @@ const SCANNER_TEXT = {
   'not-prepared': 'mcp.securityReview.notPrepared',
   preparing: 'mcp.securityReview.preparing',
 } as const;
+
+const LEFT_OUT_TEXT = {
+  link: 'mcp.securityReview.leftOut.link',
+  'too-large': 'mcp.securityReview.leftOut.tooLarge',
+  name: 'mcp.securityReview.leftOut.name',
+  'too-many': 'mcp.securityReview.leftOut.tooMany',
+  'kept-elsewhere': 'mcp.securityReview.leftOut.keptElsewhere',
+  'not-delivered': 'mcp.securityReview.leftOut.notDelivered',
+} as const satisfies Record<SourceLeftOut['why'], string>;
+const FILES_NAMED = 10;
+
+function LeftOut({ files }: { files: SourceLeftOut[] }) {
+  const { t, formatList } = useI18n();
+  const reasons = Object.keys(LEFT_OUT_TEXT) as Array<keyof typeof LEFT_OUT_TEXT>;
+  return reasons.map((why) => {
+    const paths = files.filter(file => file.why === why).map(({ path }) => path);
+    if (paths.length === 0) return null;
+    const named = formatList(paths.slice(0, FILES_NAMED));
+    const more = paths.length - FILES_NAMED;
+    return (
+      <Typography key={why} variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+        {t(LEFT_OUT_TEXT[why], { files: more > 0 ? t('agents.andMore', { name: paths.slice(0, FILES_NAMED).join(', '), count: more }) : named })}
+      </Typography>
+    );
+  });
+}
 
 /** What is missing before a source can be checked here, and the one click that brings it. */
 function SourceScannerSetup({ scanner, onAsk }: {
@@ -84,7 +112,7 @@ function SourceScannerSetup({ scanner, onAsk }: {
 
 /** Assistive evidence only: no install, consent, model, or tool callbacks. */
 export default function McpSecurityReviewPanel({ repositoryUrl, active = true }: { repositoryUrl: string; active?: boolean }) {
-  const { t } = useI18n();
+  const { t, formatNearTime } = useI18n();
   const headingId = useId();
   const target = repositoryTarget(repositoryUrl);
   const currentUrl = useLatest(repositoryUrl);
@@ -184,9 +212,12 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
             {pending && <Button size="small" onClick={cancelReview}>{t('mcp.securityReview.cancel')}</Button>}
           </Box>
         )}
+        {pending && <Typography variant="body2" color="text.secondary">{t('mcp.securityReview.takesLonger')}</Typography>}
         <Box role="status" aria-live="polite" aria-busy={pending}>
           {review && <Alert severity={review.status === 'partial' || review.status === 'unavailable' ? 'warning' : 'info'}>
-            {t(statusKeys[review.status])}
+            {review.githubAgainAt
+              ? t('mcp.securityReview.githubLimit', { time: formatNearTime(review.githubAgainAt) })
+              : t(statusKeys[review.status])}
           </Alert>}
         </Box>
         {review?.source && <Box sx={{ overflowWrap: 'anywhere' }}>
@@ -204,9 +235,12 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
             <Typography variant="body2">{finding.message}</Typography>
           </Box>)}
         </Box>}
-        {!!review?.limitations.length && <Box>
+        {!!(review?.limitations.length || review?.leftOut?.length) && <Box>
           <Typography variant="subtitle2">{t('mcp.securityReview.limitations')}</Typography>
-          <Box component="ul" sx={{ m: 0, pl: 2, overflowWrap: 'anywhere' }}>{review.limitations.map((limitation, index) => <Typography component="li" variant="body2" key={index}>{limitation}</Typography>)}</Box>
+          <LeftOut files={review.leftOut ?? []} />
+          {review.limitations.length > 0 && <Fold title={t('mcp.securityReview.details')}>
+            <Box component="ul" sx={{ m: 0, pl: 2, overflowWrap: 'anywhere' }}>{review.limitations.map((limitation, index) => <Typography component="li" variant="body2" key={index}>{limitation}</Typography>)}</Box>
+          </Fold>}
         </Box>}
         <Typography variant="caption" color="text.secondary">{t('mcp.securityReview.disclaimer')}</Typography>
       </Stack>

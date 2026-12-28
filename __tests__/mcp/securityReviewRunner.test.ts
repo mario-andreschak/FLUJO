@@ -7,7 +7,7 @@ jest.mock('node:child_process', () => ({
 }));
 import { waitUntil } from '../helpers/waitFor';
 import { prepareSourceScanner, sourceScannerState } from '@/backend/services/mcp/securityReview/preparation';
-import { runSkillSpector, scannerSourceArchive, ScannerUnavailableError } from '@/backend/services/mcp/securityReview/runner';
+import { OUTPUT_LIMIT, runSkillSpector, scannerSourceArchive, ScannerUnavailableError, SOURCE_LIMITS } from '@/backend/services/mcp/securityReview/runner';
 
 const image = `sha256:${'a'.repeat(64)}`, seedId = 'b'.repeat(64), scannerId = 'c'.repeat(64);
 const files = [{ path: 'SKILL.md', content: Buffer.from('Untrusted bytes only') }];
@@ -119,7 +119,7 @@ it('continues seed and volume cleanup after scanner deletion fails and refuses s
   expect(calls()).toContainEqual(['volume', 'rm', volume]);
 });
 it('kills excessive scanner output then performs guarded resource cleanup', async () => {
-  override = args => args[0] === 'start' ? { output: 'x'.repeat(4 * 1024 * 1024 + 1) } : undefined;
+  override = args => args[0] === 'start' ? { output: 'x'.repeat(OUTPUT_LIMIT + 1) } : undefined;
   await expect(run()).rejects.toThrow(/output exceeded/);
   expect(killed).toContainEqual(['start', '--attach', scannerId]);
   expect(calls()).toContainEqual(['volume', 'rm', volume]);
@@ -133,7 +133,7 @@ it('times out a hanging attached client and waits for cleanup before rejecting',
     const pending = run();
     const rejected = expect(pending).rejects.toThrow(/time limit/);
     await ready;
-    await jest.advanceTimersByTimeAsync(90_000);
+    await jest.advanceTimersByTimeAsync(660_000);
     await rejected;
     expect(killed).toContainEqual(['start', '--attach', scannerId]);
     expect(calls()).toContainEqual(['rm', '--force', scannerId]);
@@ -146,7 +146,7 @@ it.each([
   { name: 'case-colliding files', files: [{ path: 'x', content: Buffer.alloc(0) }, { path: 'X', content: Buffer.alloc(0) }], reason: 'Unsupported source archive entry.' },
   { name: 'case-colliding directories', files: [{ path: 'Dir/a', content: Buffer.alloc(0) }, { path: 'dir/b', content: Buffer.alloc(0) }], reason: 'Conflicting source directories.' },
   { name: 'file/directory collision', files: [{ path: 'x', content: Buffer.alloc(0) }, { path: 'x/a', content: Buffer.alloc(0) }], reason: 'Conflicting source archive entries.' },
-  { name: 'oversized file', files: [{ path: 'x', content: Buffer.alloc(1024 * 1024 + 1) }], reason: 'Unsupported source archive entry.' },
+  { name: 'oversized file', files: [{ path: 'x', content: Buffer.alloc(SOURCE_LIMITS.fileBytes + 1) }], reason: 'Unsupported source archive entry.' },
 ])('refuses $name before Docker effects', async ({ files: invalidFiles, reason }) => {
   expect(() => scannerSourceArchive(invalidFiles)).toThrow(ScannerUnavailableError);
   expect(() => scannerSourceArchive(invalidFiles)).toThrow(reason);
