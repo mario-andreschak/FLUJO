@@ -87,18 +87,20 @@ interface LineCardProps {
   id: string;
   mark: ReactNode;
   words: string;
+  /** A sentence of FLUJO itself is never cut, however narrow the page is. */
+  isWhole?: boolean;
   side?: string;
   children?: ReactNode;
 }
 
 /** Something that needs nobody: one line, and what is in it opens on demand. */
-export function LineCard({ id, mark, words, side, children }: LineCardProps) {
+export function LineCard({ id, mark, words, isWhole = false, side, children }: LineCardProps) {
   const [isOpen, toggle] = useUnfold([id]);
   const line = (
     <>
       {mark}
       <span className={styles.about}>
-        <CutText className={styles.words} lines={2}>{words}</CutText>
+        {isWhole ? <span className={styles.words}>{words}</span> : <CutText className={styles.words} lines={2}>{words}</CutText>}
         {side && <span className={styles.side}>{side}</span>}
       </span>
       {children && <ChevronRightRounded className={styles.chevron} />}
