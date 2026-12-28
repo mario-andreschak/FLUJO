@@ -122,7 +122,13 @@ export async function modelChatFlow(conversationId: string, modelId: string): Pr
  * Creates a chat for a team (a Quick Chat with the given AI); with a `conversationId` that exists, keeps it. With
  * `agentTools` it has the built-in agent's tools; members of another machine's team work with their board tools only.
  */
-export async function createTeamChat(options: { title: string; modelId: string; conversationId?: string; agentTools?: boolean }): Promise<string> {
+export async function createTeamChat(options: {
+  title: string;
+  modelId: string;
+  conversationId?: string;
+  parentConversationId?: string;
+  agentTools?: boolean;
+}): Promise<string> {
   const conversationId = options.conversationId ?? randomUUID();
   return withConversationExecutionLock(conversationId, async () => {
     if (options.conversationId && await loadConversationState(conversationId).catch(() => undefined)) return conversationId;
@@ -139,6 +145,7 @@ export async function createTeamChat(options: { title: string; modelId: string; 
       createdAt: now,
       updatedAt: now,
       source: 'chat',
+      ...(options.parentConversationId ? { parentConversationId: options.parentConversationId } : {}),
     };
     await makeRoomFor(conversationId);
     await retryTransientFileOperation(() => saveConversationFile(conversationId, state), { label: 'ultrateam-chat-save' });

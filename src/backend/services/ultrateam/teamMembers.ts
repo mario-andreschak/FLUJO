@@ -376,7 +376,11 @@ async function startMeetingTeam(raw: Record<string, unknown>, motionId: string |
     const model = await resolveTeamModel(wanted);
     if (model) {
       await createTeamChat({
-        conversationId, title: (title.set && title.value) || `Meeting team · ${meeting.title.slice(0, 72)}`, modelId: model.id, agentTools: true,
+        conversationId,
+        parentConversationId: chatAbove(meeting),
+        title: (title.set && title.value) || `Meeting team · ${meeting.title.slice(0, 72)}`,
+        modelId: model.id,
+        agentTools: true,
       });
       await copyFolderOfChat(chatAbove(meeting), conversationId, folder);
     } else if (here.length > 0) {

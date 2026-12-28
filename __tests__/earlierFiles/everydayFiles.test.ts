@@ -734,6 +734,129 @@ const ROWS: readonly Row[] = [
       }
     },
   ],
+  [
+    'meetings and second opinion: meeting participants and askAnotherAi write in the chat folder, list changed files in the chat above, and bring them back',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('meeting-files');
+      const agendaFile = path.join(dir, 'agenda.txt');
+      await fs.writeFile(agendaFile, '1. Budget\n', 'utf8');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+
+      const PLAYED = { id: 'played', name: 'played' };
+      const FS_APP = { server: 'filesystem', name: 'filesystem' };
+
+      const faraAgent = newAgent('Fara Writer', {
+        name: 'FaraStep',
+        model: PLAYED,
+        instructions: 'SPECIAL_MEETING_FARA_PROMPT',
+        apps: [FS_APP],
+      });
+      const benAgent = newAgent('Ben Editor', {
+        name: 'BenStep',
+        model: PLAYED,
+        instructions: 'SPECIAL_MEETING_BEN_PROMPT',
+        apps: [FS_APP],
+      });
+      expect((await flowService.addFlow(faraAgent)).success).toBe(true);
+      expect((await flowService.addFlow(benAgent)).success).toBe(true);
+
+      const meetingChat = nextId('meeting-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(meetingChat, {
+        clientId: 'mt1',
+        text: 'draft minutes and update agenda',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'meeting', id: 'meeting', name: '' },
+          apps: [],
+          level: 'never',
+          folder,
+          meeting: {
+            participants: [
+              { id: 'fara', name: 'Fara', flowId: faraAgent.id },
+              { id: 'ben', name: 'Ben', flowId: benAgent.id },
+            ],
+            policy: { maxRounds: 1, concurrencyLimit: 1 },
+          },
+        },
+      });
+
+      await goOn('SPECIAL_MEETING_FARA_PROMPT', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'minutes.txt', content: 'Minutes by Fara\n' } },
+      ]);
+      await goOn('SPECIAL_MEETING_FARA_PROMPT', 'Fara wrote minutes.');
+      await goOn('SPECIAL_MEETING_BEN_PROMPT', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'agenda.txt', content: '1. Budget\n2. Release\n' } },
+      ]);
+      await goOn('SPECIAL_MEETING_BEN_PROMPT', 'Ben updated agenda.');
+      flujo.ai.thinks = false;
+      await waitUntil(async () => (await open(meetingChat)).run === undefined, {
+        timeoutMs: 15_000,
+        waitingFor: 'meeting round to finish',
+      });
+      await flujo.rest();
+
+      const minutesFile = path.join(dir, 'minutes.txt');
+      expect(await fs.readFile(minutesFile, 'utf8')).toBe('Minutes by Fara\n');
+      expect(await fs.readFile(agendaFile, 'utf8')).toBe('1. Budget\n2. Release\n');
+
+      const meetingChanges = await chatService.getChangedFiles(meetingChat);
+      expect(meetingChanges.files.map(f => f.path).sort()).toEqual([agendaFile, minutesFile].sort());
+      const undoMeeting = await chatService.bringFilesBack(meetingChat, [agendaFile, minutesFile]);
+      expect(undoMeeting.files.every(f => f.outcome === 'back')).toBe(true);
+      await expect(fs.stat(minutesFile)).rejects.toThrow();
+      expect(await fs.readFile(agendaFile, 'utf8')).toBe('1. Budget\n');
+
+      const criticAgent = newAgent('Second Opinion Critic', {
+        name: 'CriticStep',
+        model: PLAYED,
+        instructions: 'SPECIAL_SECOND_OPINION_PROMPT',
+        apps: [FS_APP],
+      });
+      expect((await flowService.addFlow(criticAgent)).success).toBe(true);
+
+      const consultChat = nextId('consult-chat');
+      await flujo.api().sendMessage(consultChat, {
+        clientId: 'cs1',
+        text: 'initial note',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await flujo.rest();
+      const lastMsgId = (await open(consultChat)).messages.at(-1)!.id;
+
+      flujo.ai.thinks = true;
+      await flujo.api().askAnotherAi(consultChat, lastMsgId, {
+        answerers: [{ kind: 'agent', id: criticAgent.id, name: criticAgent.name }],
+        question: 'Add review checklist file',
+      });
+      await goOn('SPECIAL_SECOND_OPINION_PROMPT', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'review-notes.txt', content: 'Checked by critic\n' } },
+      ]);
+      await waitUntil(
+        async () => (await flujo.api().needsYou()).matters.some(m => m.kind === 'approval'),
+        { timeoutMs: 15_000, waitingFor: 'second opinion file-write approval' },
+      );
+      const approval = (await flujo.api().needsYou()).matters.find(m => m.kind === 'approval')!;
+      await flujo.api().answerMatter(approval.id, { action: 'approve' });
+      await goOn('SPECIAL_SECOND_OPINION_PROMPT', 'Added review checklist.');
+      flujo.ai.thinks = false;
+      await waitUntil(
+        async () => (await flujo.api().secondOpinions(consultChat)).some(o => o.state === 'answered'),
+        { timeoutMs: 15_000, waitingFor: 'second opinion to finish' },
+      );
+      await flujo.rest();
+
+      const reviewFile = path.join(dir, 'review-notes.txt');
+      expect(await fs.readFile(reviewFile, 'utf8')).toBe('Checked by critic\n');
+      const consultChanges = await chatService.getChangedFiles(consultChat);
+      expect(consultChanges.files.map(f => f.path)).toContain(reviewFile);
+      await chatService.bringFilesBack(consultChat, [reviewFile]);
+      await expect(fs.stat(reviewFile)).rejects.toThrow();
+    },
+  ],
 ];
 
 describe('everyday files and bringing them back', () => {

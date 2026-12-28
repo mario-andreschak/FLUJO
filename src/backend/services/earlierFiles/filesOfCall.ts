@@ -8,6 +8,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { realFolderOf } from '@/backend/services/approvals/chatPlace';
 import type { TouchedFiles } from '@/backend/services/approvals/needsApproval';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { chatAboveOf } from '@/backend/execution/flow/summarizeConversation';
 import { askerOfWork } from '@/backend/services/projects/chatFolder';
 import { linkedMachineAtWork, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { noteFileChanges } from '@/backend/services/fleet/machineChanges';
@@ -129,7 +130,7 @@ function rootChatOf(own: string): string {
   for (;;) {
     seen.add(at);
     const state = states.get(at);
-    const next = state?.rootConversationId ?? (at === own ? askerOfWork() : undefined);
+    const next = state?.rootConversationId ?? (state && chatAboveOf(state)) ?? (at === own ? askerOfWork() : undefined);
     if (!next || seen.has(next)) return at;
     at = next;
   }
