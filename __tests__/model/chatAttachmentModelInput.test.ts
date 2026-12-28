@@ -39,6 +39,7 @@ describe('fitting chat attachments to the model (#1224)', () => {
     expect(modelReadsPdf({ provider: 'openrouter' })).toBe(true);
     expect(modelReadsPdf({ provider: 'ollama', adapter: 'openai' })).toBe(false);
     expect(modelReadsPdf({ provider: 'codex', adapter: 'codex-cli' })).toBe(false);
+    expect(modelReadsPdf({ provider: 'antigravity-cli', adapter: 'antigravity-cli' })).toBe(false);
     // A catalogue entry overrides the adapter's general ability.
     expect(modelReadsPdf({ provider: 'anthropic', adapter: 'anthropic', inputModalities: ['text', 'image'] })).toBe(false);
     expect(modelReadsPdf({ provider: 'ollama', adapter: 'openai', inputModalities: ['text', 'file'] })).toBe(true);
@@ -88,11 +89,30 @@ describe('fitting chat attachments to the model (#1224)', () => {
       content: [{ type: 'image_url', image_url: { url: 'data:image/heic;base64,AAAA' } }],
     }] as OpenAI.ChatCompletionMessageParam[];
     await expect(adaptMediaInputsForModel(messages, { provider: 'gemini', adapter: 'gemini' }, loadLimits)).resolves.toBe(messages);
+    await expect(adaptMediaInputsForModel(messages, { provider: 'antigravity-cli', adapter: 'antigravity-cli', ...antigravityInputs('gemini-4-carbon') }, loadLimits)).resolves.toEqual(messages);
+    const oss = await adaptMediaInputsForModel(messages, { provider: 'antigravity-cli', adapter: 'antigravity-cli', name: 'gpt-oss-120b' }, loadLimits);
+    expect(oss[0].content).toEqual([{
+      type: 'text',
+      text: '[Attachment not sent: this model cannot read images.]',
+    }]);
     const adapted = await adaptMediaInputsForModel(messages, { provider: 'anthropic', adapter: 'anthropic' }, loadLimits);
     expect(adapted[0].content).toEqual([{
       type: 'text',
       text: '[Attachment not sent: this model cannot read HEIC photos. Ask for a JPEG or PNG copy if it matters.]',
     }]);
+    expect(picturesForAntigravity(normalizeMessageInput([{
+      role: 'user',
+      content: [
+        { type: 'image_url', image_url: { url: 'data:image/HEIC;base64,AAAA' } },
+        { type: 'image_url', image_url: { url: 'data:image/JPG;base64,BBBB' } },
+      ],
+    }]).images, true)).toEqual({
+      pictures: [
+        { type: 'image', data: 'AAAA', mimeType: 'image/heic' },
+        { type: 'image', data: 'BBBB', mimeType: 'image/jpeg' },
+      ],
+      notes: [],
+    });
   });
 
   it('says so when a PDF without text reaches a model that neither reads PDFs nor sees images', async () => {
@@ -130,6 +150,8 @@ describe('PDF pages as pictures for models that see images but cannot read PDFs 
     expect(modelSeesImages(visionWithoutPdf)).toBe(true);
     expect(modelSeesImages({ provider: 'ollama', adapter: 'openai' })).toBe(false);
     expect(modelSeesImages({ provider: 'codex', adapter: 'codex-cli' })).toBe(true);
+    expect(modelSeesImages({ provider: 'antigravity-cli', adapter: 'antigravity-cli' })).toBe(true);
+    expect(modelSeesImages({ provider: 'antigravity-cli', adapter: 'antigravity-cli', name: 'gpt-oss-120b' })).toBe(false);
     expect(modelSeesImages({ provider: 'ollama', adapter: 'openai', inputModalities: ['text', 'image'] })).toBe(true);
     expect(modelSeesImages({ provider: 'anthropic', adapter: 'anthropic', visionInputCapability: 'unsupported' })).toBe(false);
   });
@@ -155,10 +177,15 @@ describe('PDF pages as pictures for models that see images but cannot read PDFs 
   });
 
   it('sends both through the Google sign-in too, as pictures Antigravity takes', async () => {
-    const adapted = await adaptMediaInputsForModel(await pdfMessage(), { provider: 'antigravity-cli', adapter: 'antigravity-cli', ...antigravityInputs() }, loadLimits);
-    const { text, images } = normalizeMessageInput(adapted);
-    expect(text).toContain('Tomatoes did well');
-    expect(picturesForAntigravity(images, true)).toMatchObject({ pictures: [{ type: 'image' }, { type: 'image' }], notes: [] });
+    for (const model of [
+      { provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const, ...antigravityInputs() },
+      { provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const },
+    ]) {
+      const adapted = await adaptMediaInputsForModel(await pdfMessage(), model, loadLimits);
+      const { text, images } = normalizeMessageInput(adapted);
+      expect(text).toContain('Tomatoes did well');
+      expect(picturesForAntigravity(images, true)).toMatchObject({ pictures: [{ type: 'image' }, { type: 'image' }], notes: [] });
+    }
   });
 
   it('draws a scanned page so the model can see what is on it', async () => {
