@@ -4,11 +4,14 @@ import { useState } from 'react';
 import { Box, Collapse } from '@mui/material';
 import { Field, QuietButton, type FieldProps } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import FolderPicker from './FolderPicker';
+import FolderPicker, { parentOf } from './FolderPicker';
 
-const parentOf = (path: string) => {
-  const folder = path.replace(/[\\/][^\\/]*$/, '');
-  return /^[A-Za-z]:$/.test(folder) ? `${folder}\\` : folder;
+const initialFolderOf = (entry: string, chooses: 'folder' | 'file' | 'both') => {
+  if (!entry || entry.startsWith('-')) return '';
+  if (chooses === 'file' || (chooses === 'both' && /\.[A-Za-z0-9]{1,8}$/.test(entry))) {
+    return parentOf(entry);
+  }
+  return entry;
 };
 
 /** A path on the computer of FLUJO, typed or chosen right below the field. With `several` there is one per line. */
@@ -32,7 +35,7 @@ export default function PathField({ value, onChange, onChoose = onChange, choose
         aria-expanded={startAt !== undefined}
         aria-label={`${action} ${field.label}`}
         disabled={field.disabled}
-        onClick={() => setStartAt(startAt === undefined ? chooses === 'file' ? parentOf(last) : last : undefined)}
+        onClick={() => setStartAt(startAt === undefined ? initialFolderOf(last, chooses) : undefined)}
       >
         {action}
       </QuietButton>
