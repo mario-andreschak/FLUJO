@@ -83,9 +83,7 @@ export async function decryptApiKey(encryptedApiKey: string): Promise<string | n
   try {
     // Check if this is a global variable reference
     if (encryptedApiKey && encryptedApiKey.startsWith('${global:')) {
-      // Resolve the global variable
-      const resolvedVars = await resolveGlobalVars({ key: encryptedApiKey }) as Record<string, string>;
-      return resolvedVars.key;
+      return await resolveAndDecryptApiKeyUtil(encryptedApiKey);
     }
     
     // Check if this is a failed encryption marker

@@ -238,13 +238,13 @@ export async function resolveAndDecryptApiKey(
     log.debug(`Resolving global variables at depth ${depth}`);
     try {
       const resolved = await resolveGlobalVars(currentValue, { sharedValues }) as string;
-      // If the value changed after resolution, process it again recursively
       if (resolved !== currentValue) {
         log.debug(`Value changed after resolving globals at depth ${depth}, processing recursively`);
         return resolveAndDecryptApiKey(resolved, depth + 1, sharedValues);
       }
-      
-      currentValue = resolved;
+
+      log.warn(`Failed to resolve global variables at depth ${depth}`);
+      return null;
     } catch (error) {
       log.error(`Error resolving global variables at depth ${depth}:`, error);
       return null;
