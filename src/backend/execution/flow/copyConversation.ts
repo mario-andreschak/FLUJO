@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { personOf } from '@/backend/services/accounts/person';
 import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { copyRunResourceToConversation, deleteRunResources, listRunResources } from '@/backend/services/runResources';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
 import type { StorageKey } from '@/shared/types/storage';
@@ -12,10 +13,11 @@ import { knownConversationSummaries } from './conversationIndex';
 import { setupForCopy } from './chatSetup/setupOfChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { restoreConversationFile } from './conversationFiles';
-import { appendAsOne, deleteConversationLog } from './conversationLog';
+import { appendAsOne, deleteConversationLog, withConversationLogEvents } from './conversationLog';
 import { bringToRest } from './interruptedRun';
 import { loadConversationStateReadOnly } from './loadConversationState';
 import { persistConversationState } from './persistConversationState';
+import { stepStateUpTo } from './recoveryRecord';
 import { eventsOfShownMessages, isInModelContext, shownMessages } from './shownMessages';
 import type { SharedState } from './types';
 
@@ -93,11 +95,19 @@ async function writeCopy(
   source: Readonly<SharedState>, part: readonly FlujoChatMessage[], conversationId: string, origin: Origin,
 ): Promise<void> {
   await deleteConversationLog(conversationId);
+  const keptState = part.length > 0 && source.conversationId
+    ? await withConversationLogEvents(source.conversationId, async events => stepStateUpTo(source, part, events))
+    : stepStateUpTo(source, part, undefined);
   const now = Date.now();
   const copy: SharedState = {
     conversationId,
     ...origin,
     ...await setupForCopy(source, conversationId),
+    ...(keptState.variables ? { variables: keptState.variables } : {}),
+    ...(keptState.variableSources ? { variableSources: keptState.variableSources } : {}),
+    ...(part.length > 0 && source.todos?.length ? { todos: structuredClone(source.todos) } : {}),
+    ...(part.length > 0 && source.learnedTools?.length ? { learnedTools: structuredClone(source.learnedTools) } : {}),
+    ...(part.length > 0 && source.toolNameMap ? { toolNameMap: structuredClone(source.toolNameMap) } : {}),
     trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
     messages: [],
     status: 'completed',
@@ -110,12 +120,43 @@ async function writeCopy(
   const rules = source.messages.filter(message => message.role === 'system');
   try {
     await logShownMessages(copy, part.map(message => message.notForAll ? { ...message, outOfContext: true } : message));
+    if (keptState.variables) {
+      await appendAsOne(copy, [{
+        type: 'recovery:checkpoint',
+        checkpoint: {
+          id: `copy-${conversationId}`,
+          phase: 'node:after',
+          attempt: 1,
+          safe: true,
+          effectStatus: 'none',
+          createdAt: now,
+          remembers: {
+            variables: keptState.variables,
+            ...(keptState.variableSources ? { variableSources: keptState.variableSources } : {}),
+          },
+        },
+      }]);
+    }
     copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
     copy.contextCheckpoints = await checkpointsForCopy(source, copy);
     await copyFolderOfChat(source.conversationId!, conversationId, source.nextSetup?.folder);
+    if (part.length > 0 && source.conversationId) {
+      for (const entry of await listRunResources(source.conversationId)) {
+        if (entry.producedBy?.source !== 'capture') continue;
+        if (keptState.capturedResourceUris && !keptState.capturedResourceUris.has(entry.uri)) continue;
+        await copyRunResourceToConversation({
+          uri: entry.uri,
+          conversationId,
+          name: entry.name,
+          idempotencyKey: entry.uri,
+          producedBy: entry.producedBy,
+        });
+      }
+    }
     await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);
   } catch (error) {
     await deleteConversationLog(conversationId);
+    await deleteRunResources(conversationId).catch(() => undefined);
     throw error;
   }
 }

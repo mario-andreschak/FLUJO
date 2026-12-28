@@ -13,8 +13,10 @@ import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
+import { stepStateUpTo } from '@/backend/execution/flow/recoveryRecord';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
+import { clearFrozenSystemPrompts } from '@/backend/execution/flow/systemPromptFreeze';
 import type { ChatEnd, SharedState } from '@/backend/execution/flow/types';
 import { noteCorrection } from '@/backend/execution/flow/chatVersions';
 import { bringBackFiles, changedFiles, differencesOf } from '@/backend/services/earlierFiles/changedFiles';
@@ -258,6 +260,7 @@ async function undoRestore(conversationId: string, state: SharedState, operation
     state.currentNodeId = own.findLast(message => message.processNodeId)?.processNodeId ?? state.currentNodeId;
     state.lastUserMessageAt = state.messages.findLast(message => message.role === 'user')?.timestamp;
     noteCorrection(state, own);
+    await restoreStepState(conversationId, state, shownMessages(state));
   }
 
   operation.undoneAt = Date.now();
@@ -265,6 +268,23 @@ async function undoRestore(conversationId: string, state: SharedState, operation
   FlowExecutor.conversationStates.set(conversationId, state);
   await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
   return NextResponse.json({ filesLeft: namesOf(operation.held) });
+}
+
+async function restoreStepState(conversationId: string, state: SharedState, kept: readonly FlujoChatMessage[]): Promise<void> {
+  let events: ExecutionEvent[] | undefined;
+  if (kept.length > 0) {
+    try {
+      const backwards: ExecutionEvent[] = [];
+      for await (const event of loggedBackwards(conversationId)) backwards.push(event);
+      if (backwards.length > 0) events = backwards.reverse();
+    } catch {
+      events = undefined;
+    }
+  }
+  const keptState = stepStateUpTo(state, kept, events);
+  state.variables = keptState.variables;
+  state.variableSources = keptState.variableSources;
+  clearFrozenSystemPrompts(state);
 }
 
 async function restore(conversationId: string, state: SharedState, body: RestoreRequest): Promise<NextResponse> {
@@ -299,6 +319,7 @@ async function restore(conversationId: string, state: SharedState, body: Restore
   if (restoresChat(mode)) {
     await rememberTakenOut(conversationId, tail);
     await appendAsOne(state, removeFromChat(state, head, tail));
+    await restoreStepState(conversationId, state, head);
   }
 
   const operationId = body.operationId ?? crypto.randomUUID();

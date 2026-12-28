@@ -1,7 +1,14 @@
 // How the recovery record of a run changes with what the run does. The run itself and the log of a run
 // that was cut off go through the same steps, so both end at the same record.
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ExecutionEvent, RecoveryCheckpointRef, RecoveryRecord, RecoveryToolEffect, StepMemory } from '@/shared/types/execution/events';
 import type { SharedState } from './types';
+
+export interface KeptStepState {
+  variables?: SharedState['variables'];
+  variableSources?: SharedState['variableSources'];
+  capturedResourceUris?: Set<string>;
+}
 
 /** The calls that began and of which nobody has written down yet how they ended. */
 function startedTools(before: RecoveryToolEffect[] = [], { phase, tools = [], createdAt }: RecoveryCheckpointRef): RecoveryToolEffect[] | undefined {
@@ -69,4 +76,68 @@ export function foldRecoveryEvent(state: SharedState, event: ExecutionEvent, sav
       startedTools: started ?? (runId === recovery.runId ? recovery.startedTools : undefined),
     };
   }
+}
+
+export function stepStateUpTo(
+  source: Pick<SharedState, 'variables' | 'variableSources'>,
+  kept: readonly Pick<FlujoChatMessage, 'id'>[],
+  events: readonly ExecutionEvent[] | undefined,
+): KeptStepState {
+  if (kept.length === 0) return { capturedResourceUris: new Set() };
+  if (!events) {
+    return {
+      ...(source.variables ? { variables: structuredClone(source.variables) } : {}),
+      ...(source.variableSources ? { variableSources: structuredClone(source.variableSources) } : {}),
+    };
+  }
+  const keptIds = new Set(kept.map(message => message.id));
+  const lastKeptId = kept.at(-1)!.id;
+  const variables: Record<string, string> = {};
+  const variableSources: NonNullable<SharedState['variableSources']> = {};
+  const everLogged = new Set<string>();
+  const capturedResourceUris = new Set<string>();
+  let sawLoggedResource = false;
+  let inKeptTurn = false;
+  let seenLastKept = false;
+  let pastLastKeptStep = false;
+
+  for (const event of events) {
+    if (event.depth) continue;
+    if (event.type === 'message' && event.message?.id && event.message.role !== 'system') {
+      inKeptTurn = keptIds.has(event.message.id);
+      if (seenLastKept && !inKeptTurn) pastLastKeptStep = true;
+      if (event.message.id === lastKeptId) {
+        seenLastKept = true;
+        pastLastKeptStep = false;
+      }
+    } else if (event.type === 'message:removed' && event.messageId === lastKeptId) {
+      seenLastKept = false;
+      pastLastKeptStep = false;
+    } else if ((event.type === 'run:start' || event.type === 'run:done') && seenLastKept) {
+      pastLastKeptStep = true;
+    } else if (event.type === 'recovery:checkpoint' && event.checkpoint.remembers) {
+      const { variables: remembered, variableSources: sources } = event.checkpoint.remembers;
+      if (remembered) {
+        for (const key of Object.keys(remembered)) everLogged.add(key);
+        if (inKeptTurn && !pastLastKeptStep) Object.assign(variables, remembered);
+      }
+      if (sources && inKeptTurn && !pastLastKeptStep) Object.assign(variableSources, sources);
+    } else if (event.type === 'resource:write' && event.source === 'capture') {
+      sawLoggedResource = true;
+      if (inKeptTurn && !pastLastKeptStep) capturedResourceUris.add(event.uri);
+    }
+  }
+
+  for (const [key, value] of Object.entries(source.variables ?? {})) {
+    if (!everLogged.has(key)) variables[key] = value;
+  }
+  for (const [key, value] of Object.entries(source.variableSources ?? {})) {
+    if (!everLogged.has(key) && Object.hasOwn(variables, key)) variableSources[key] = structuredClone(value);
+  }
+
+  return {
+    ...(Object.keys(variables).length > 0 ? { variables } : {}),
+    ...(Object.keys(variableSources).length > 0 ? { variableSources } : {}),
+    ...(sawLoggedResource ? { capturedResourceUris } : {}),
+  };
 }

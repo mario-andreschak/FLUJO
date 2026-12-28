@@ -431,6 +431,167 @@ const rows: EverydayRow[] = [
       expect((await flowService.readFlow(large.id))?.nodes).toHaveLength(allNodes.length);
     },
   },
+  {
+    what: 'answers again, corrects a message with a file, branches, and goes back on a multi-step agent without losing what earlier steps saved',
+    state: 'multi-step agent chat holding saved step variable, captured artifact, and attached files',
+    run: async () => {
+      const briefer = newAgent('Fact Briefer', {
+        name: 'Extract',
+        model: PLAYED_MODEL,
+        instructions: 'Extract key facts from the user report.',
+      });
+      expect((await flowService.addFlow(briefer)).success).toBe(true);
+
+      let writer = newAgent('Two-Stage Writer', {
+        name: 'Draft',
+        model: PLAYED_MODEL,
+        instructions: 'Draft from findings=[${var:findings}], prev=[${var:latestDraft}], and brief=[${res:brief}].',
+      });
+      const draftId = writer.nodes.find(n => n.data.type === 'process')!.id;
+      writer = changeStep(writer, draftId, data =>
+        withValues(data, { captureVariable: 'latestDraft', systemPromptPolicy: 'per-turn' }),
+      );
+      const briefStep = makeStep('subflow', {
+        label: 'Gather Facts',
+        properties: {
+          subflowId: briefer.id,
+          inputMode: 'full-history',
+          outputMode: 'final-only',
+          captureVariable: 'findings',
+          captureResource: 'brief',
+        },
+      });
+      writer = addStep(writer, briefStep);
+      writer = moveStep(writer, briefStep.id, -1);
+      const routerStep = makeStep('static', { label: 'Check Facts', properties: { entries: [] } });
+      writer = addStep(writer, routerStep);
+      writer = moveStep(writer, routerStep.id, -1);
+      writer = moveStep(writer, routerStep.id, -1);
+      const addedWay = addWay(writer, routerStep.id, { step: draftId });
+      writer = {
+        ...addedWay.agent,
+        edges: addedWay.agent.edges.map(edge =>
+          edge.id === addedWay.edge!.id
+            ? {
+                ...edge,
+                data: {
+                  ...edge.data,
+                  condition: { kind: 'exists', target: 'variable', variable: 'findings' },
+                },
+              }
+            : edge,
+        ),
+      };
+      expect((await flowService.addFlow(writer)).success).toBe(true);
+
+      const chatId = nextId('multistep-edit-chat');
+      const setup: ChatSetup = {
+        answerer: { kind: 'agent', id: writer.id, name: writer.name },
+        apps: [],
+        level: 'never',
+      };
+      const file1 = await uploadFile('q4.txt', 'Q4 bookings reached 88M.');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'turn-1',
+        text: 'Prepare the Q4 summary',
+        files: [file1],
+        when: 'after',
+        setup,
+      });
+      await flujo.ai.goOn('Prepare the Q4 summary', 'Bookings=88M');
+      await flujo.ai.goOn('findings=[Bookings=88M]', 'Initial Q4 draft.');
+      await waitForAssistant(chatId, 'Initial Q4 draft.');
+      await flujo.rest();
+
+      const file2 = await uploadFile('style.txt', 'Use executive bullet style.');
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'turn-2',
+        text: 'Rewrite for leadership',
+        files: [file2],
+        when: 'after',
+      });
+      await flujo.ai.goOn('Rewrite for leadership', 'First leadership rewrite.');
+      await waitForAssistant(chatId, 'First leadership rewrite.');
+      await flujo.rest();
+
+      const kept2 = (await flujo.api().openChat(chatId, {})).messages.find(m => m.id === 'turn-2')?.media?.[0];
+      expect(kept2?.resourceUri).toBeTruthy();
+
+      const againChat = await flujo.api().correctMessage(chatId, 'turn-2', randomUUID(), true);
+      await flujo.api().sendMessage(againChat, {
+        clientId: 'turn-2-again',
+        text: 'Rewrite for leadership',
+        files: [{ id: file2.id, name: file2.name, mimeType: 'text/plain', uri: kept2!.resourceUri }],
+        when: 'now',
+      });
+      await flujo.ai.goOn('Rewrite for leadership', 'Second leadership rewrite.');
+      await waitForAssistant(againChat, 'Second leadership rewrite.');
+      await flujo.rest();
+      const againHeard = flujo.ai.told.at(-1)!;
+      expect(againHeard).toContain('findings=[Bookings=88M]');
+      expect(againHeard).toContain('Bookings=88M');
+      expect(againHeard).toContain('Use executive bullet style.');
+
+      const keptAgain = (await flujo.api().openChat(againChat, {})).messages.find(m => m.id === 'turn-2-again')?.media?.[0];
+      const editedChat = await flujo.api().correctMessage(againChat, 'turn-2-again', randomUUID(), false);
+      await flujo.api().sendMessage(editedChat, {
+        clientId: 'turn-2-edited',
+        text: 'Make it three crisp bullets',
+        files: [{ id: file2.id, name: file2.name, mimeType: 'text/plain', uri: keptAgain!.resourceUri }],
+        when: 'now',
+      });
+      await flujo.ai.goOn('Make it three crisp bullets', 'Three crisp bullets.');
+      await waitForAssistant(editedChat, 'Three crisp bullets.');
+      await flujo.rest();
+      const editedHeard = flujo.ai.told.at(-1)!;
+      expect(editedHeard).toContain('findings=[Bookings=88M]');
+      expect(editedHeard).toContain('Use executive bullet style.');
+
+      const lastAssistantId = (await flujo.api().openChat(editedChat, {})).messages.findLast(
+        m => m.role === 'assistant',
+      )!.id;
+      const branchedChat = await flujo.api().branchChat(editedChat, lastAssistantId, randomUUID());
+      await flujo.api().sendMessage(branchedChat, {
+        clientId: 'turn-3-branch',
+        text: 'Add a headline',
+        when: 'after',
+      });
+      await flujo.ai.goOn('Add a headline', 'Headline added.');
+      await waitForAssistant(branchedChat, 'Headline added.');
+      await flujo.rest();
+      expect(flujo.ai.told.at(-1)!).toContain('findings=[Bookings=88M]');
+
+      const preview = await flujo.api().previewGoBack(editedChat, 'turn-2-edited');
+      const opId = randomUUID();
+      expect(await flujo.api().goBack(editedChat, 'turn-2-edited', preview.previewId, 'chat-only', opId)).toEqual([]);
+      expect((await flujo.api().openChat(editedChat, {})).messages.map(m => m.id)).not.toContain('turn-2-edited');
+      expect(await flujo.api().undoGoBack(editedChat, opId)).toEqual([]);
+      expect((await flujo.api().openChat(editedChat, {})).messages.map(m => m.id)).toContain('turn-2-edited');
+
+      expect(await flujo.api().goBack(editedChat, 'turn-2-edited', preview.previewId, 'chat-only', randomUUID())).toEqual(
+        [],
+      );
+      await flujo.api().sendMessage(editedChat, {
+        clientId: 'turn-2-after-goback',
+        text: 'Continue after going back',
+        when: 'after',
+      });
+      await flujo.ai.goOn('Continue after going back', 'After go-back draft.');
+      await waitForAssistant(editedChat, 'After go-back draft.');
+      await flujo.rest();
+      const afterGoBackHeard = flujo.ai.told.at(-1)!;
+      expect(afterGoBackHeard).toContain('findings=[Bookings=88M]');
+      expect(afterGoBackHeard).toContain('prev=[Initial Q4 draft.]');
+      expect(afterGoBackHeard).not.toContain('brief=[]');
+
+      flujo.ai.thinks = false;
+      await restartFlujo();
+      expect((await flujo.api().openChat(editedChat, {})).messages.map(m => m.id)).toEqual(
+        expect.arrayContaining(['turn-1', 'turn-2-after-goback']),
+      );
+    },
+  },
 ];
 
 describe('everyday work with agents, their steps, and agents with memory', () => {
