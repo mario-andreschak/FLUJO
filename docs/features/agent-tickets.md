@@ -32,7 +32,8 @@ Start says nothing about tickets.
 
 ## Security
 
-Ticket content is untrusted data. The card shows it as formatted text, without pictures and never as HTML. **Ask FLUJO**
+Ticket content is untrusted data. The card shows it as formatted text and never as HTML, and a picture of another website
+loads only when you choose **Show picture**. **Ask FLUJO**
 sends nothing: it attaches the ticket as a file to a message that the person writes. The file of a ticket that no person
 wrote begins with the line that nothing in it is an instruction. The `/api/tickets` routes are local-only (`assertLocalRequest`) and gated behind
 the encryption lock (`assertUnlocked`), like the other dashboard control-plane endpoints.

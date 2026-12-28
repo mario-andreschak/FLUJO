@@ -98,7 +98,7 @@ World is another view of your own FLUJO. It does not publish your work or join u
 
 ## For people building on FLUJO
 
-The app includes **Addresses for other programs (API)** at `/docs`. It shows the common addresses and examples, including the OpenAI-compatible API and the MCP proxy. The repository keeps the full developer reference:
+The app includes **Addresses for other programs (API)** at `/docs`. It shows the common addresses and examples, including the OpenAI-compatible API and the MCP proxy. A page of another website is turned away until you [allow it in Settings](docs/start-here/network.md#use-flujo-from-a-web-page). The repository keeps the full developer reference:
 
 - [Developer API reference](docs/api-reference/README.md)
 - [Complete API routes](docs/api-reference/routes.md)

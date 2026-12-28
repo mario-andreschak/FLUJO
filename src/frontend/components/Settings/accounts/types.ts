@@ -76,7 +76,7 @@ export interface TeamsList {
 export type ServerError = string | null;
 
 export interface Loaded {
-  mode: 'off' | 'on' | 'damaged';
+  mode: 'off' | 'on';
   user: Person | null;
   tokens: ApiToken[];
   people: PeopleList | null;

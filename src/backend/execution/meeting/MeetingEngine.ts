@@ -75,6 +75,8 @@ import type {
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import { openLinkedAsk } from '@/backend/execution/flow/linkedAsk';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
+import { continueWorkOf, currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { isForSomebodyElse, whoseSavedWork, whoseWorkNow, type WhoseWork } from '@/backend/services/accounts/whoseWork';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { buildConsultPromptFromConversation, chatCharactersFor, chatSince, mirrorAnswersToOriginChat, newestMessageOf } from './chatConsult';
 import { levelOfMeeting } from './levelOfMeeting';
@@ -139,6 +141,8 @@ interface RuntimeHandle {
   startIntentHeartbeat?: ReservationHeartbeat;
   /** The linked machine whose work this run is; undefined for this machine's own. */
   workOfMachine?: string;
+  /** The person it works for. */
+  startedBy?: string;
   /** The person changed who takes part while the meeting waited for somebody: it starts anew with the others. */
   startsAnew?: true;
   /** The round that was stopped or cut off, which this run brings to its end before anything else. */
@@ -164,6 +168,12 @@ interface PersonsWish {
   motion?: { kind: MeetingMotionKind; proposal?: string };
   group?: { participantIds: string[]; topic: string; maxRounds?: number };
 }
+
+const isFromSomebodyElse = (underWay: WhoseWork, { message, motion, group }: PersonsWish): boolean =>
+  isForSomebodyElse(whoseWorkNow(), underWay) && Boolean(message || motion?.proposal || group);
+
+const whoseRun = ({ startedBy, workOfMachine }: Pick<RuntimeHandle, 'startedBy' | 'workOfMachine'>): WhoseWork =>
+  ({ startedBy, linkedMachine: workOfMachine });
 
 const GROUP_ROUNDS = 2;
 
@@ -1641,6 +1651,7 @@ export class MeetingEngine {
         await Promise.all([...copies].map(([conversationId, messages]) => keepCopiedChat(conversationId, messages)));
         let meeting = await createMeeting(creationInput, personaBehaviorRevisionPins, {
           startedByMachine: linkedMachineCaller(),
+          startedBy: currentStarter(),
           participantModels,
           startsByItself,
         }).catch(async (error) => {
@@ -1686,6 +1697,7 @@ export class MeetingEngine {
     const handle: RuntimeHandle = {
       abortController: new AbortController(),
       cancelRequested: false,
+      startedBy: currentStarter(),
       startIntentOwnerId: randomUUID(),
       initialized: new Promise<MeetingRecord>((resolve, reject) => {
         initializeRun = resolve;
@@ -1749,6 +1761,7 @@ export class MeetingEngine {
         ) + 1;
         const attemptId = meetingPersonaReservationAttemptId(candidate, generation);
         candidate.runsForMachine = handle.workOfMachine;
+        candidate.startedBy = handle.startedBy ??= candidate.startedBy;
         candidate.startsByItself = undefined;
         candidate.personaReservationGeneration = generation;
         candidate.personaReservationIntent = {
@@ -1802,7 +1815,7 @@ export class MeetingEngine {
             admission.staleAttemptId,
           );
         }
-        const reservations = await runForLinkedMachine(handle.workOfMachine, () => reserveMeetingPersonas(reservationCandidate, {
+        const reservations = await continueWorkOf(reservationCandidate, () => runForLinkedMachine(handle.workOfMachine, () => reserveMeetingPersonas(reservationCandidate, {
           signal: handle.abortController.signal,
           attemptId: handle.personaReservationAttemptId,
           onWaiting: async (participantId) => {
@@ -1816,7 +1829,7 @@ export class MeetingEngine {
               initializeRun(await saveMeeting(waiting));
             });
           },
-        }));
+        })));
         handle.personas = new MeetingPersonas(admission.attemptId, handle.abortController.signal);
         handle.personas.hold(reservations);
         if (this.failpoints.afterPersonaClaimsBeforeRunningPersist) {
@@ -1905,7 +1918,7 @@ export class MeetingEngine {
       initializeRun(meeting);
       void this.bringAnswersToChat(meetingId);
 
-      const loop = runForLinkedMachine(handle.workOfMachine, () => this.runLoop(meeting!, handle))
+      const loop = continueWorkOf(meeting, () => runForLinkedMachine(handle.workOfMachine, () => this.runLoop(meeting!, handle)))
       .catch(async (error) => {
         const withoutDeleted = await this.endRoundOfDeleted(meetingId, handle);
         if (withoutDeleted) handle.startsAnew = true;
@@ -1990,7 +2003,8 @@ export class MeetingEngine {
 
   /**
    * Brings what a person wrote or asked for into the meeting: into the round that goes on, else the meeting goes on with
-   * it. It counts once, however often it is brought.
+   * it. It counts once, however often it is brought. The words of somebody else than whom the meeting works for wait
+   * until it has ended: everybody in it works with the rights of that person.
    */
   async hear(meetingId: string, wish: PersonsWish): Promise<void> {
     await this.outlastEarlierRun(meetingId);
@@ -2000,18 +2014,33 @@ export class MeetingEngine {
         return;
       } catch (error) {
         if (!(error instanceof MeetingActionError && error.status === 409)) throw error;
+        const run = this.runtimeRegistry.get(runtimeKey(meetingId));
+        if (run && isForSomebodyElse(whoseWorkNow(), whoseRun(run))) await run.promise.catch(() => undefined);
       }
     }
   }
 
-  /** The same only while somebody works in it. Undefined when nobody does. */
+  /** For whom a meeting works right now, or waits for somebody who takes part. */
+  private workOf(meeting: MeetingRecord): WhoseWork | undefined {
+    const run = this.runtimeRegistry.get(runtimeKey(meeting.id));
+    const isWaitingForSomebody = Boolean(run && !run.cancelRequested) && meeting.status === 'paused';
+    if (meeting.status !== 'running' && !isWaitingForSomebody) return undefined;
+    return run ? whoseRun(run) : whoseSavedWork(meeting);
+  }
+
+  /** Whether these words have to wait: everybody in the meeting works with the rights of somebody else now. */
+  worksForSomebodyElse(meeting: MeetingRecord, words: WhoseWork): boolean {
+    const underWay = this.workOf(meeting);
+    return underWay !== undefined && isForSomebodyElse(words, underWay);
+  }
+
+  /** The same only while somebody works in it. Undefined when nobody does, or not for whoever wrote this. */
   async tell(meetingId: string, wish: PersonsWish): Promise<MeetingEvent[] | undefined> {
     return withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);
-      const run = this.runtimeRegistry.get(runtimeKey(meetingId));
-      const isWaitingForSomebody = Boolean(run && !run.cancelRequested) && meeting.status === 'paused';
-      if (meeting.status !== 'running' && !isWaitingForSomebody) return undefined;
+      const run = this.workOf(meeting);
+      if (!run || isFromSomebodyElse(run, wish)) return undefined;
       meetingWorkCaller(meeting);
 
       const events: MeetingEvent[] = [];
@@ -2185,7 +2214,8 @@ export class MeetingEngine {
       if (isHeard) return 'heard';
       const run = this.runtimeRegistry.get(key);
       const isWaitingToStart = Boolean(run && !run.cancelRequested) && (meeting.status === 'paused' || meeting.status === 'draft');
-      if (meeting.status === 'running') {
+      const words = normalizedDirection ? { message: { content: normalizedDirection } } : options.wish ?? {};
+      if (meeting.status === 'running' || (isWaitingToStart && isFromSomebodyElse(whoseRun(run!), words))) {
         if (!normalizedDirection && !options.wish && options.maxRounds === undefined && options.addRounds === undefined) return 'at work';
         throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409, 'meeting-answering');
       }
@@ -2566,6 +2596,7 @@ export class MeetingEngine {
    * Heals a meeting FLUJO was stopped in. One that was about to start, or waited until everybody is free, starts, unless
    * the caller starts it itself (`startsWaiting: false`). Any other goes on where it was. It waits for the person when
    * they do not want work to go on after a restart, or when somebody may have done something that must not happen twice.
+   * It works for the same person as before, whoever opens it.
    */
   async reconcileInterrupted(meetingId: string, { startsWaiting = true } = {}): Promise<MeetingRecord | null> {
     if (this.isRunning(meetingId)) return getMeeting(meetingId);
@@ -2619,7 +2650,8 @@ export class MeetingEngine {
     }
     if (!reconciled) return reconciled;
     if (canGoOn) {
-      await this.start(meetingId).catch(async (error) => {
+      const goOn = () => runForLinkedMachine(reconciled.runsForMachine, () => this.start(meetingId));
+      await runForAutomationStarter(reconciled.startedBy, goOn).catch(async (error) => {
         log.warn('A meeting could not go on after a restart', { meetingId, error });
         await this.saveWhyItDidNotStart(meetingId, error);
       });

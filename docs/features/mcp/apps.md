@@ -170,7 +170,9 @@ answers to its own calls. A phone on the home network gets
 `http://<computer>:4201`, a hosted dashboard its configured HTTPS address, and the
 computer itself keeps `<app>.localhost`. So build every address from
 `publicOrigin` as given and never cut it into parts, and do not check a request's
-`Origin` header against it.
+`Origin` header against it. FLUJO does that check itself: a request that names an
+`Origin` reaches the App only from the App's own pages, from FLUJO and from the
+origins in `FLUJO_MCP_APP_HOST_ORIGINS`.
 
 On an address shared by all Apps (home network, or one hosted address without
 `{app}`) the links inside a sidecar's own pages do not name the App. FLUJO then

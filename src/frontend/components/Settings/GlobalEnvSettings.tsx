@@ -8,6 +8,7 @@ import {
 import { useStorage, type GlobalEnvChanges } from '@/frontend/contexts/StorageContext';
 import EnvEditor, { type EnvChanges } from '../mcp/MCPEnvManager/EnvEditor';
 import type { SavedValues } from '@/frontend/components/shared/values/valuesInRows';
+import WaitingValues from '@/frontend/components/shared/values/WaitingValues';
 import { ValuesChanged } from '@/frontend/services/sharedValues';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
@@ -76,6 +77,7 @@ export default function GlobalEnvSettings() {
 
   return (
     <Box sx={{ width: '100%' }}>
+      <WaitingValues showsRefused />
       {message && (
         <Alert severity={message.type} sx={{ mb: 2 }}>
           {message.text}

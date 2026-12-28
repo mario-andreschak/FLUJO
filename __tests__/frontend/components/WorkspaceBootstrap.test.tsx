@@ -328,16 +328,16 @@ describe('WorkspaceBootstrap deep links', () => {
     expect(window.location.pathname + window.location.search).toBe('/flows?workspace=team-b');
   });
 
-  it('shows the damaged accounts message instead of waiting a minute (#574)', async () => {
+  it('says that the list of people is missing instead of waiting a minute', async () => {
     const fetchMock = jest.fn().mockResolvedValue({
       ok: false, status: 503, headers: { get: () => '30' },
-      json: async () => ({ error: 'Sign-in is unavailable because the accounts file is damaged.', code: 'ACCOUNTS_DAMAGED' }),
+      json: async () => ({ code: 'ACCOUNTS_DAMAGED', problem: 'missing', installMode: 'container' }),
     });
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
     render(<WorkspaceBootstrap><div>never mounted</div></WorkspaceBootstrap>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('accounts file on the server is damaged');
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('heading', { name: 'The list of people of this FLUJO is missing' })).toBeInTheDocument();
+    expect(screen.queryByText('never mounted')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/workspaces'))).toHaveLength(1);
   });
 
   it.each([

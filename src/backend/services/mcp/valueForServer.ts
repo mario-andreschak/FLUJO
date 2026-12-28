@@ -1,11 +1,17 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
+import { resolveGlobalVars, type GoesTo } from '@/backend/utils/resolveGlobalVars';
+import { SharedValueWaitsError } from '@/backend/services/sharedValues/agreedPlaces';
+import { placeOfApp } from '@/backend/services/sharedValues/places';
 import { GLOBAL_VARIABLE_NOT_SENT, type MCPServiceResponse } from '@/shared/types/mcp';
 import { McpIsolationError } from '../security/isolatedMcp';
+import { isTeamWorkspace } from '../accounts/appsForEverybody';
 import { fillsGlobalVariables, type ToolCallSource } from './appsProtocol';
 import { executionApprovalFailure } from './executionApproval';
 import { assertMcpIsolationDispatch, getManagedMcpIsolation } from './isolation';
 import { getManagedTrustedHost } from './trustedHost';
+import { loadServerConfigs } from './config';
+import { serverConfigInUse } from './retiringServers';
+import { shippedDescriptorForConfig } from './shippedServers';
 
 export class GlobalVariableNotSentError extends Error {
   constructor(readonly errorType: 'mcp-isolation' | 'mcp-host-consent') {
@@ -30,6 +36,18 @@ export function refuseGlobalVariables(client: Client, value: unknown): void {
 }
 
 /**
+ * Where a text goes that FLUJO hands to an app. In a team, FLUJO's own tools keep the name of a secret value: whatever
+ * they save with it looks the value up, and asks about it, when it is used.
+ */
+export async function goesToApp(serverName: string): Promise<GoesTo> {
+  const configs = await loadServerConfigs(serverName);
+  const config = Array.isArray(configs) ? serverConfigInUse(configs, serverName) : undefined;
+  if (!config) return 'no-secrets';
+  const isOwnTools = config.transport === 'stdio' && shippedDescriptorForConfig(config)?.reaches === 'own-rights';
+  return isOwnTools && await isTeamWorkspace() ? 'no-secrets' : placeOfApp(config);
+}
+
+/**
  * A resource address or prompt arguments as they go to a server. `${global:NAME}` is filled in for
  * FLUJO's own calls only: an MCP App or another program would get the secret, and the approval of an isolated or
  * trusted server, checked again here, does not cover FLUJO's variables.
@@ -40,13 +58,26 @@ export async function valueForServer<T>(client: Client, serverName: string, valu
     refuseGlobalVariables(client, value);
     return value;
   }
-  return value === undefined || !fillsGlobalVariables(source) ? value : await resolveGlobalVars(value) as T;
+  return value === undefined || !fillsGlobalVariables(source) ? value : await resolveGlobalVars(value, await goesToApp(serverName)) as T;
 }
 
-/** The answer when the approval of an isolated or trusted server does not cover a call. */
+/** A folder as an app gets it. One named by a secret value that waits for a yes counts as no folder. */
+export async function folderForApp(entry: string, serverName: string): Promise<string> {
+  const goesTo = namesGlobalVariable(entry) ? await goesToApp(serverName) : 'no-secrets';
+  const folder = await resolveGlobalVars(entry, goesTo).catch((error: unknown) => {
+    if (error instanceof SharedValueWaitsError) return '';
+    throw error;
+  });
+  return String(folder);
+}
+
+/** The answer when a shared value may not go to the app, or the approval of an isolated or trusted server does not cover a call. */
 export function approvalRefusal(error: unknown): MCPServiceResponse<never> | undefined {
   if (error instanceof GlobalVariableNotSentError) {
     return { success: false, error: error.message, errorCode: GLOBAL_VARIABLE_NOT_SENT, errorType: error.errorType, statusCode: 403 };
+  }
+  if (error instanceof SharedValueWaitsError) {
+    return { success: false, error: error.message, errorCode: error.code, values: error.values, errorType: 'not-allowed', statusCode: error.status };
   }
   const refusal = executionApprovalFailure(error);
   if (!refusal) return undefined;

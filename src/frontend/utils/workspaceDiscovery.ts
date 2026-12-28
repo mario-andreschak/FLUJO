@@ -1,3 +1,4 @@
+import { peopleListGone, type PeopleListGone } from '@/frontend/access/peopleListGoneIn';
 import type { FolderProblem } from '@/shared/folderProblemTexts';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { DEFAULT_WORKSPACE, isValidWorkspaceName, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
@@ -21,8 +22,8 @@ export type DiscoveryOutcome =
   | { kind: 'owner-auth' }
   /** Multi-user mode is on and this browser is not signed in. */
   | { kind: 'account-sign-in' }
-  /** Multi-user mode is on but the accounts file on the server is damaged. */
-  | { kind: 'accounts-damaged' }
+  /** People sign in here, but their list is not there. */
+  | { kind: 'people-list-gone'; gone: PeopleListGone }
   /** Others can reach FLUJO, but nobody has set up a sign-in, so it answers nobody. */
   | { kind: 'no-sign-in'; installMode?: InstallMode }
   /** FLUJO cannot use the file with the owner's sign-in, or nothing in it is valid any more. */
@@ -97,7 +98,8 @@ export async function discoverWorkspaces({
         return denial?.code === 'ACCOUNT_SIGN_IN_REQUIRED' ? { kind: 'account-sign-in' } : { kind: 'owner-auth' };
       }
       const payload = await readPayload(response);
-      if (response.status === 503 && payload?.code === 'ACCOUNTS_DAMAGED') return { kind: 'accounts-damaged' };
+      const gone = peopleListGone(response.status, payload);
+      if (gone) return { kind: 'people-list-gone', gone };
       if (response.status === 503 && payload?.code === 'SIGN_IN_NOT_SET_UP') return { kind: 'no-sign-in', installMode: payload.installMode };
       if (response.status === 503 && payload?.code === 'OWNER_AUTH_UNAVAILABLE') return { kind: 'owner-file-unusable', installMode: payload.installMode };
       if (response.status === 403 && (payload?.code === 'ONLY_ITS_COMPUTER' || payload?.code === 'ADDRESS_NOT_OPEN')) {

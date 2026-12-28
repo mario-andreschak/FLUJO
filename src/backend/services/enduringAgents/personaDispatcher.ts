@@ -3,7 +3,7 @@ import { revisionWithAppNames } from '@/backend/execution/flow/appNamesInChat';
 import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import { createHash, randomUUID } from 'crypto';
 import { BACKGROUND_PAUSE_RETRY_MS, backgroundWorkPause } from '@/backend/services/accounts/background';
-import { currentAccountPrincipal, currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { continueWorkOf, currentAccountPrincipal, currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { bindPersonaNativeOriginalAuthority } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { captureOriginalOwnerAuthority, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/producer';
 import { limitedMachine, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
@@ -1658,6 +1658,7 @@ export class PersonaFlowDispatcher {
           let dispatch = current;
           const { decision } = await this.dependencies.routePersonaMailboxItemWithinRuntimeLock(this.routeInput(current), lock, {
             linkedMachine: limitedMachine(current.linkedMachine),
+            startedBy: current.startedBy,
             saveBefore: async (routed) => { dispatch = await this.saveRoute(current, routed); },
           });
           await saveWithIt?.();
@@ -3267,7 +3268,7 @@ export class PersonaFlowDispatcher {
       }));
       await this.inWorkspace(() => bindPersonaNativeOriginalAuthority(authority, originalInput));
       await this.inWorkspace(() => captureOriginalOwnerAuthority(authority, originalInput));
-      const asStarter = <T>(run: () => T) => record.startedBy ? runForAutomationStarter(record.startedBy, run) : run();
+      const asStarter = <T>(run: () => T) => record.startedBy ? continueWorkOf(record, run) : runForAutomationStarter(undefined, run);
       const withRightsOfCaller = preparation?.withRightsOfCaller ?? (<T>(run: () => T) => run());
       result = await withRightsOfCaller(() => this.inWorkspace(() => runForLinkedMachine(record.linkedMachine, () => asStarter(() => runOriginalOwnerNativeFlow({
         ...flowInput,

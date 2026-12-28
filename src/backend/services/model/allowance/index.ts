@@ -9,6 +9,7 @@ import { allowanceEntityModels } from './entities';
 import { collectCodexAllowance, readCodexAllowanceAccountKey } from './codex';
 import { collectClaudeAccountAllowance, ClaudeAllowanceError } from './claudeAccount';
 import { hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const refreshes = new Map<string, Promise<void>>();
 
@@ -30,7 +31,7 @@ async function allowanceOf(models: readonly Model[]): Promise<ModelAllowance[]> 
     if (plan === 'claude') {
       let resolved = credentials.get(model.ApiKey);
       if (!resolved) {
-        resolved = resolveAndDecryptApiKey(model.ApiKey).catch(() => null);
+        resolved = resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model)).catch(() => null);
         credentials.set(model.ApiKey, resolved);
       }
       const credential = await resolved;
@@ -79,9 +80,9 @@ export async function refreshWorkspaceAllowance(signal?: AbortSignal, modelIds?:
   const models = (modelIds ? catalogue.filter(model => requested.has(model.id)) : catalogue)
     .filter(model => !hostedCustomerModelRefusal(model));
   const tasks = new Map<string, () => Promise<void>>();
-  for (const encrypted of new Set(models.filter(model => !model.fallbackPolicy
-    && resolveModelAdapter(model.provider, model.adapter) === 'claude-cli').map(model => model.ApiKey))) {
-    const credential = await resolveAndDecryptApiKey(encrypted).catch(() => null);
+  const claude = models.filter(model => !model.fallbackPolicy && resolveModelAdapter(model.provider, model.adapter) === 'claude-cli');
+  for (const model of new Map(claude.map(item => [item.ApiKey, item])).values()) {
+    const credential = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model)).catch(() => null);
     if (!credential) continue;
     const key = allowanceAccountKey('claude', credential);
     tasks.set(key, async () => { recordAllowanceSnapshot(key, await collectClaudeAccountAllowance(credential)); });

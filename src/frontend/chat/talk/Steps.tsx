@@ -10,6 +10,7 @@ import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
 import { useServerNow } from '@/frontend/services/serverClock';
+import { heldBackInWords } from '@/frontend/utils/heldBack';
 import { appNameInWords, sayStep } from '@/frontend/utils/shippedApps';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { DayMark } from './DayMark';
@@ -70,6 +71,7 @@ const StepRow = memo(function StepRow({ step, onStay }: StepRowProps) {
   const id = idToOpen('step', step);
   const canOpen = step.helpers.length > 0 || renderStep !== undefined;
   const isOpen = canOpen && unfolded.has(id);
+  const refusal = step.state === 'failed' && step.result ? heldBackInWords(textOf(step.result)) : undefined;
   const sentence = stepLineOf({ ...step, helperName: step.helpers[0]?.name }, folder);
   const line = (
     <>
@@ -93,6 +95,7 @@ const StepRow = memo(function StepRow({ step, onStay }: StepRowProps) {
       {canOpen
         ? <button type="button" className={className} aria-expanded={isOpen} onClick={toggle} onFocus={stay}>{line}</button>
         : <div className={className}>{line}</div>}
+      {refusal && <p className={styles.helperName}>{refusal}</p>}
       {isOpen && (
         <div className={styles.inside}>
           {step.helpers.map(helper => (

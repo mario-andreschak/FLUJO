@@ -7,15 +7,16 @@ store, sign-in, sessions and tokens live in `src/backend/services/accounts/`,
 and `src/proxy.ts` and `withWorkspaceRoute` check every request with
 `requestAccess.ts`.
 
-Multi-user mode stays opt-in. While `<data>/accounts/accounts.json` is missing
-or says `"enabled": false`, FLUJO reads none of these files and every access
-rule answers "allowed" (`multi-user-off`), exactly like today.
+Multi-user mode stays opt-in. Until somebody turns sign-in on, there are no such
+files and every access rule answers "allowed" (`multi-user-off`), exactly like
+today. Once it was turned on, it stays on until somebody who may do so turns it
+off: a missing list of people never means "off".
 
 ## Where the contracts live
 
 | What | File |
 |---|---|
-| File formats, constants and schemas | `src/shared/types/accounts.ts` |
+| File formats, constants and schemas | `src/shared/types/accounts.ts`; the list of people itself in `scripts/people-list.mjs`, which the server command line shares |
 | Who may do what (pure functions) | `src/backend/services/accounts/access.ts` |
 | The kind of every HTTP route | `src/backend/services/accounts/routeCapabilities.ts` |
 | Tests that hold them in place | `__tests__/accounts/access.test.ts`, `routeCapabilities.test.ts`, `accountsSchema.test.ts` |
@@ -45,14 +46,41 @@ Rules for the store (#574):
   Windows), like the owner policy file today.
 - `accounts/` sits next to `workspaces/`, never inside it, so workspace
   backups, snapshots and exports never include it.
-- A broken `accounts.json` falls back to `accounts.json.bak` and logs it. If
-  both are broken, the mode counts as on (the file exists), nobody can sign in,
-  and requests answer 503 with a plain message. Every request reads again, so
-  restoring the file or running `node bin/flujo.mjs users off` heals it without
-  a restart. It never falls back to "no sign-in".
+- `<data>/workspaces/.sign-in.json` notes that sign-in is on or off, since when,
+  the id of the first person of the list it belongs to, and the revision it was
+  written with. It holds no names, passwords or tokens. The rules are in
+  `scripts/sign-in-note.mjs`, which the server and the command line share.
+- Turning sign-in on or off writes both files beside their places first, so a
+  full disk changes nothing, then puts the list in place, then the note. When
+  FLUJO ends between the two, the next look repairs the note: a list with a
+  higher revision than the note is the newer one.
+- A missing or broken `accounts.json` falls back to `accounts.json.bak` and logs
+  it. When there is no usable list although the note says sign-in is on, or the
+  list is not the one the note belongs to, nobody can sign in: every request
+  answers 503 with the code `ACCOUNTS_DAMAGED`, `problem` (`missing`, `damaged`
+  or `other`) and, for a browser on this computer, where the list belongs. An
+  unreadable note counts as "on". Every request reads again, so putting the list
+  back heals it without a restart.
+- Only somebody at the computer ends that state in another way: with
+  `users init <name>` (a new list; old files are set aside, nothing is deleted),
+  `users on` (goes on with the other list that lies there) or `users off`, or on
+  the page opened on this computer (`POST /api/accounts/mode`). A container
+  cannot tell who is at the computer, so there it is the command line only. It
+  judges a list with the same `accountsFileSchema` as the server.
+- When the list and the note vanish together from a running FLUJO, because its
+  whole data folder is away for a while, sign-in stays on.
+- Work that nobody has to sign in for (`loadAccountsForWork`) goes on with the
+  last list this process read, so it never gets more rights. After a restart
+  without a list nobody can be looked up: FLUJO starts no work and no apps
+  until the list is back (`src/instrumentation-node.ts`).
+- FLUJO 3.51.4 and older wrote no note. The first start with a list writes it.
+  Without a list, automations that name a person or a change history in a
+  workspace are a reason to ask (`didPeopleSignInBefore`), not to lock: a
+  workspace copied from another FLUJO looks the same.
 - `audit.jsonl` moves to `audit.1.jsonl` (replacing the older one) when it
   passes 10 MiB. A write never fails because the log is big.
-- Mode off means: no file, or a valid file with `"enabled": false`.
+- Mode off means: a valid list with `"enabled": false`, or no list and no note
+  that says sign-in is on.
 
 ## People, teams and generations
 
@@ -89,6 +117,7 @@ Rules for the store (#574):
 | Upgrades | Older settings still verify; the next successful sign-in stores a new hash with today's settings. |
 | Failed sign-ins | Wait 1 s after the first failure for that name, doubling up to 15 minutes. In memory only: cleared on success or restart, and entries drop once their wait has passed. Never a permanent lockout. |
 | Forgotten admin password | `node bin/flujo.mjs users reset-password <name>` on the server. Access to the server machine is the recovery authority. |
+| Missing list of people | The same authority: `users list` says where it belongs, `users init <name>` starts a new one, `users off` ends sign-in. |
 
 ## Browser sessions
 
@@ -206,6 +235,18 @@ each needs host access for the person behind the request, in a schedule or
 trigger for the person who set it up (`startedBy`), or for the workspace owner
 when other background work starts it (#574, step 574-4).
 
+Using an app is checked at every use, because a running program serves
+everybody: `leaseForPerson` (`src/backend/services/mcp/appUse.ts`) is the only
+way to a running app, for a tool call, a file, a prompt or an event. Without
+host access an app of FLUJO's own that `reaches` the whole computer answers
+`APP_NEEDS_RIGHT`, unless an admin opened it for this workspace
+(`appsForEverybody.ts`), and the filesystem app gets the folders of each call
+(`io.flujo/call-folders`) and keeps to them, away from the files Git keeps for
+itself (`io.flujo/own-files`). FLUJO's own programs may therefore be started for anyone;
+every other local program still needs host access when it starts. Work that goes
+on later runs through `continueWorkOf` for the person who began it. "When files
+change" asks `mayLookAt` when it is saved and each time it looks.
+
 Saving a local (stdio) MCP server outside a container needs the same access when
 the save changes what it starts (command, arguments, environment, folder), and
 when it adds one: `launchChangeRefused` in
@@ -257,7 +298,11 @@ person, but not the absence of a suspension stop.
 7. **Team workspaces.** Members use the team's secrets in runs but always see
    `********`. Only the workspace `admin` action shows plain text
    (`REVEAL_SECRETS_ACTION`). A personal key never moves into a team workspace by
-   itself.
+   itself. A secret shared value leaves only for a place in its list
+   (`src/backend/services/sharedValues/agreedPlaces.ts`): `resolveGlobalVars`
+   cannot be called without the place, and a place that is not agreed to answers
+   `SHARED_VALUE_WAITS` until somebody with that action says yes
+   (`PUT /api/env/places`).
 8. **Copying into a team (#575).** Copies never carry ciphertext or keys from
    one workspace to another (the team keyring could not read them anyway). An
    allowlist removes secret fields, and the copy lists each missing value so the

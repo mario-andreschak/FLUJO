@@ -69,9 +69,9 @@ this page: FLUJO would look empty. Nothing is gone when that happened. With the 
 ## Keep what is in an older container
 
 Up to version 3.51 the `docker-compose.yml` of the repository kept chats, agents, apps and settings of each workspace, but
-not what belongs to FLUJO as a whole: the connections to your other machines, the accounts for rented machines, the sign-in
-with Google and the start settings. The next update takes those away with the old container. To take them along, do these
-steps once, **before** you update:
+not what belongs to FLUJO as a whole: the list of people who sign in, the connections to your other machines, the accounts
+for rented machines, the sign-in with Google and the start settings. The next update takes those away with the old container.
+To take them along, do these steps once, **before** you update:
 
 1. Pack them and get the new `docker-compose.yml`. `git stash` puts aside what you changed in the files of FLUJO, such as
    the port. If you changed nothing, it does nothing.

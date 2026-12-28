@@ -2,7 +2,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { modelService } from '@/backend/services/model';
 import { asFleetModel, isFleetModel } from '@/shared/fleetModels';
 import type { FleetUsedHere } from '@/shared/types/fleet';
-import { serverRelayOf } from './relayHolders';
+import { serverRelayOf } from './relayPaths';
 import { shownAppNames } from './shownServerName';
 
 /** What the selected workspace uses of each other machine. */

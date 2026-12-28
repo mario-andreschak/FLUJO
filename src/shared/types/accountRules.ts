@@ -1,21 +1,8 @@
-/**
- * Role of a person inside one team (Tier 1, #575).
- *
- * - `owner`: everything in the team's workspaces, and manages the team.
- * - `member`: reads, edits and runs everything in the team's workspaces (the
- *   "editor" role); cannot reveal secrets or manage the workspace itself.
- * - `viewer`: only looks. Cannot change, run or reveal anything.
- */
-export const TEAM_ROLES = ['owner', 'member', 'viewer'] as const;
+import { TEAM_ROLES, USER_NAME_PATTERN } from '../../../scripts/account-rules.mjs';
+
+export * from '../../../scripts/account-rules.mjs';
+
 export type TeamRole = typeof TEAM_ROLES[number];
-
-export const PASSWORD_MIN_LENGTH = 15;
-
-/** Upper bound keeps one hash cheap enough; NIST asks to allow at least 64. */
-export const PASSWORD_MAX_LENGTH = 256;
-
-/** Sign-in name: lower case, no spaces. Unique ignoring case. */
-export const USER_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 /** The name a person signs in with, made from what somebody typed: "Ana Maria" signs in as "ana-maria". */
 export function signInNameFrom(typed: string): string {

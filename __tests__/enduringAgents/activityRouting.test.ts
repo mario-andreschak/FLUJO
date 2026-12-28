@@ -111,6 +111,21 @@ describe('enduring-agent Activity routing', () => {
     });
   });
 
+  it('joins running work only with input of the same person', async () => {
+    await inFreshWorkspace(async () => {
+      const [ben, cleo] = ['u_ben0000000000000000', 'u_cleo00000000000000'];
+      const { persona } = await createPersona('related_only', 'people');
+      const send = (key: string, startedBy: string) => routePersonaMailboxItem(assignment(persona.id, key, {
+        relationKey: 'conversation-1', relatedAction: 'steer',
+      }), { startedBy });
+
+      await send('bens', ben);
+      const { activity } = await claim(persona.id);
+      expect(await send('cleos', cleo)).toMatchObject({ decision: 'queued' });
+      expect(await send('bens-more', ben)).toMatchObject({ decision: 'steered', targetActivityId: activity.id });
+    });
+  });
+
   it('keeps queue policy and the legacy enqueue API queue-only', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersona('queue', 'queue-policy');

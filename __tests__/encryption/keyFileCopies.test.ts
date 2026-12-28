@@ -405,6 +405,18 @@ it('begins anew without a word where nothing is saved, and never uses a file it 
   expect(await happened()).toEqual([]);
 });
 
+it('still asks for the password of the person when the key file is missing and nothing is saved yet', async () => {
+  const before = await start(null);
+  expect(await before.initializeEncryption(PASSWORD)).toBe(true);
+  const whole = await damage(() => null);
+
+  const flujo = await start(null);
+  expect(await flujo.getEncryptionStatus()).toMatchObject({ initialized: true, locked: true, protection: 'passphrase' });
+  await expect(flujo.encryptWithPassword('not before the password')).rejects.toThrow(/locked/);
+  expect((await flujo.verifyPassword(PASSWORD)).valid).toBe(true);
+  expect(await keys()).toEqual(await keys(whole));
+});
+
 it('goes with its workspace, and only with that one', async () => {
   const flujo = await start(null);
   const { runWithWorkspace } = await import('@/utils/workspace');

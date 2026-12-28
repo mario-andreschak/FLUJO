@@ -84,6 +84,14 @@ that has it. The lists under the answers stay with the version that did it.
 
 The person's own changes between two calls are never part of a call.
 
+## Where several people use one FLUJO
+
+The lists and the way back follow the file app: whoever may use the computer sees and brings back every file. Everybody
+else sees the lines of files in the project of the chat and in the workspace's own folders, and brings those back. A file
+that lies elsewhere is named, with the sentence why it cannot be looked at. `onlyFoldersFor` in
+`src/backend/services/mcp/appUse.ts` says which folders these are, and `changedFiles.ts` asks it for every list, every
+difference and every way back.
+
 ## Room
 
 Earlier states take at most a twentieth of the disk, and at least 5 GB; numbers somebody set in an earlier FLUJO count

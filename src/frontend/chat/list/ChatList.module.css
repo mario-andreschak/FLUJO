@@ -171,14 +171,6 @@
   pointer-events: auto;
 }
 
-.checkbox {
-  grid-column: 1;
-  width: 16px;
-  height: 16px;
-  margin: 0 8px 0 0;
-  accent-color: var(--accent);
-}
-
 .title {
   grid-row: 1;
   grid-column: 2;
@@ -494,11 +486,6 @@
 
   .tidy button {
     margin-block: 0;
-  }
-
-  .checkbox {
-    width: 20px;
-    height: 20px;
   }
 }
 

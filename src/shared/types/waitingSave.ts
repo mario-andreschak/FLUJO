@@ -22,4 +22,6 @@ export interface StorageStatus {
   lostWithContainer?: LostWithContainer;
   /** FLUJO runs in Docker and cannot see that this page is open on the same computer. */
   isComputerUnknown?: boolean;
+  /** People signed in here before, but nothing says any more whether they still should. */
+  didPeopleSignInBefore: boolean;
 }

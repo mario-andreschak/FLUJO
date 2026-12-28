@@ -23,6 +23,7 @@ import type { CompletionAdapter, CompletionInput, CompletionResult, LocalToolCal
 import { executionExtensionSinglePhysicalAttempt, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { propertyOf } from '@/shared/utils/records';
 import { hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const cooldowns = new Map<string, { until: number; reason: FallbackTrigger }>();
 
@@ -122,7 +123,7 @@ export class FallbackAdapter implements CompletionAdapter {
       const markObservable = () => { observable = true; };
       try {
         await input.beforeModelDispatch?.();
-        const key = await resolveAndDecryptApiKey(model.ApiKey);
+        const key = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
         const apiKey = key ?? ((model.adapter === 'codex-cli' || model.adapter === 'claude-cli' || isA2AModel(model)) && !model.ApiKey?.trim() ? '' : null);
         if (apiKey === null) throw new Error('Failed to resolve a policy member credential.');
         await input.onRoutingModel?.(model);

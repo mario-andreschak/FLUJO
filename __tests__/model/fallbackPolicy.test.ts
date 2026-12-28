@@ -1,6 +1,6 @@
 jest.mock('@/utils/storage/backend', () => ({ loadItem: jest.fn() }));
 jest.mock('@/backend/services/model/encryption', () => ({ resolveAndDecryptApiKey: jest.fn(async key => key) }));
-jest.mock('@/utils/workspace', () => ({ workspaceCacheKey: (...parts: string[]) => `${workspace}:${parts.join(':')}` }));
+jest.mock('@/utils/workspace', () => ({ ...jest.requireActual('@/utils/workspace'), workspaceCacheKey: (...parts: string[]) => `${workspace}:${parts.join(':')}` }));
 
 import { loadItem } from '@/utils/storage/backend';
 import { FallbackAdapter, FallbackRoutingError, fallbackReason } from '@/backend/services/model/adapters/fallbackAdapter';

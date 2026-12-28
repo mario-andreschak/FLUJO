@@ -53,6 +53,7 @@ import {
   DEFAULT_GENERATED_SUBFLOW_DEPTH,
   GENERATED_FLOW_AUTHORING_POLICY,
 } from './generationDraft';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 import { refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/flow/generateFlow');
@@ -437,7 +438,7 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
   if (model.ownerCredentialBinding !== undefined) {
     return { success: false, error: 'Owner-bound models require an authorized model-step transport.', statusCode: 403 };
   }
-  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey);
+  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
   // Codex supports a keyless ChatGPT subscription login.  In that case the
   // SDK deliberately receives an empty key and the CLI uses `codex login`.
   // Keep this exception here (as in ModelHandler) rather than rejecting the
@@ -718,7 +719,7 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
   if (model.ownerCredentialBinding !== undefined) {
     return { success: false, error: 'Owner-bound models require an authorized model-step transport.', statusCode: 403 };
   }
-  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey);
+  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
   // An empty Codex key means use the local ChatGPT-plan session from
   // `codex login`; all other unresolved keys remain an error.
   const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);

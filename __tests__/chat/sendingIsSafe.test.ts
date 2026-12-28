@@ -774,6 +774,55 @@ it('a message works for the person who sent it, also after a restart', async () 
   expect(JSON.parse(await fs.readFile(flujo.inDb('chat-outbox', `${chat}.json`), 'utf8'))).toMatchObject({ messages: [{ clientId: 'again-his', sentBy: 'ben' }] });
 });
 
+describe('two people in one chat', () => {
+  const chatMessages = () => flujo.part<typeof import('@/backend/execution/flow/chatMessages')>('backend/execution/flow/chatMessages');
+  const context = () => flujo.part<typeof import('@/backend/services/accounts/context')>('backend/services/accounts/context');
+  /** For whom each run works, in the order in which they began. */
+  const watchPeople = () => {
+    const { readChatNews } = flujo.part<typeof import('@/backend/execution/flow/chatNews')>('backend/execution/flow/chatNews');
+    const people: Array<string | undefined> = [];
+    const { currentStarter } = context();
+    readChatNews('test', event => {
+      if (event.type === 'run:start' && event.conversationId === chat) people.push(currentStarter());
+    });
+    return people;
+  };
+
+  it('what one writes while the agent works for the other gets work of its own', async () => {
+    const people = watchPeople();
+    flujo.ai.thinks = true;
+    await chatMessages().sendMessage(chat, message('bens'), 'ben');
+    await isWorkingOn('bens');
+    await chatMessages().sendMessage(chat, message('cleos', { when: 'now' }), 'cleo');
+    await chatMessages().sendMessage(chat, message('bens-second', { when: 'now' }), 'ben');
+    await finish('bens');
+    await isWorkingOn('bens-second');
+    expect(await said()).toEqual(['bens', 'bens-second']);
+    expect(people).toEqual(['ben']);
+    await finish('bens-second');
+    await isWorkingOn('cleos');
+    expect(people).toEqual(['ben', 'cleo']);
+  });
+
+  it('a waiting message is from whoever wrote its words', async () => {
+    const people = watchPeople();
+    flujo.ai.thinks = true;
+    await chatMessages().sendMessage(chat, message('first'), 'ben');
+    await isWorkingOn('first');
+    await chatMessages().sendMessage(chat, message('second'), 'ben');
+    await chatMessages().sendMessage(chat, message('third'), 'ben');
+    await context().runForAutomationStarter('cleo', async () => {
+      await chatMessages().patchMessage(chat, 'second', { text: `new words of ${chat}` });
+      await chatMessages().patchMessage(chat, 'third', { when: 'after' });
+    });
+    await finish('first');
+    await waitUntil(() => flujo.ai.isThinkingAbout(`new words of ${chat}`), { waitingFor: 'the AI to think about the new words' });
+    await flujo.ai.goOn(`new words of ${chat}`);
+    await isWorkingOn('third');
+    expect(people).toEqual(['ben', 'cleo', 'ben']);
+  });
+});
+
 it('when the AI refuses, the message stays in the talk and the rest waits for the person', async () => {
   flujo.ai.thinks = true;
   await send('first');

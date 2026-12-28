@@ -2,7 +2,7 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { decideBackgroundAccess } from './access';
-import { loadAccountsState } from './store';
+import { loadAccountsForWork } from './store';
 
 const log = createLogger('backend/services/accounts/background');
 
@@ -12,8 +12,9 @@ const log = createLogger('backend/services/accounts/background');
  * When that owner is turned off (or the workspace has no active owner), the
  * work pauses: each run is skipped and retried on its next tick, so it resumes
  * by itself as soon as the owner is turned on again, also after a restart,
- * because nothing about the pause is stored. While multi-user mode is off
- * nothing ever pauses.
+ * because nothing about the pause is stored. While the list of people is gone,
+ * work goes on with the rights of the last list this FLUJO read. While
+ * multi-user mode is off nothing ever pauses.
  */
 
 /** How long paused persona work waits before it looks again. */
@@ -40,8 +41,8 @@ function note(workspace: string, reason: string | null): void {
 }
 
 /**
- * May background work run in this workspace now? Never throws: an unreadable
- * accounts file pauses. `startedBy` is the person who set the work up (#575):
+ * May background work run in this workspace now? Never throws: without a list of
+ * people it pauses. `startedBy` is the person who set the work up (#575):
  * it also pauses while that person may not run things in the workspace.
  */
 export async function backgroundWorkPause(workspace: string = getCurrentWorkspace(), now = Date.now(),
@@ -49,17 +50,17 @@ export async function backgroundWorkPause(workspace: string = getCurrentWorkspac
   if (isWorkerMode()) return RUNS;
   let state;
   try {
-    state = await loadAccountsState();
+    state = await loadAccountsForWork();
   } catch (error) {
     log.warn('Could not read the accounts file; background work waits and tries again.', error);
-    state = { mode: 'damaged' as const, accounts: null };
+    state = { mode: 'damaged' as const };
   }
   if (state.mode === 'off') {
     note(workspace, null);
     return RUNS;
   }
   if (state.mode === 'damaged') {
-    const reason = 'the accounts file is damaged. It runs again once an admin fixes it.';
+    const reason = 'the list of people of this FLUJO is missing. It runs again by itself once the list is back.';
     note(workspace, reason);
     return { paused: true, reason: `Paused: ${reason}` };
   }

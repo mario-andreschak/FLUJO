@@ -16,7 +16,7 @@ const ROOT = process.cwd();
 
 /** Files that start programs a person chooses or that can read other people's files. */
 const CHECKED: Readonly<Record<string, RegExp>> = {
-  'src/backend/services/mcp/connection.ts': /if \(!isolation\) attachHostAccessCheck\(transport\)/,
+  'src/backend/services/mcp/connection.ts': /if \(!isolation\) attachHostAccessCheck\(transport, config\)/,
   'src/backend/services/mcp/githubInstall.ts': /await assertHostAccess\('github-install'\)/,
   'src/backend/services/mcp/installerCommand.ts': /await assertHostAccess\('github-install'\)/,
   'src/backend/services/mcp/repositoryFolder.ts': /await assertHostAccess\('github-install'\)/,
@@ -88,7 +88,19 @@ describe('programs started on the server check host access', () => {
     const claude = fs.readFileSync(path.join(ROOT, 'src/backend/services/model/adapters/claudeSubscriptionAdapter.ts'), 'utf8');
     expect(claude).toMatch(/await assertHostAccess\('command-line-model'\);\s*try \{\s*if \(nativeOriginalProcessHost\)/);
     const v2 = fs.readFileSync(path.join(ROOT, 'src/backend/services/mcp/negotiatingClient.ts'), 'utf8');
-    expect(v2).toMatch(/if \(!isolation\) attachHostAccessCheck\(transport\)/);
+    expect(v2).toMatch(/if \(!isolation\) attachHostAccessCheck\(transport, config\)/);
+  });
+
+  it('asks before the tests of a team start, which its own library runs', () => {
+    const gates = fs.readFileSync(path.join(ROOT, 'src/backend/services/ultrateam/teamGates.ts'), 'utf8');
+    expect(gates).toMatch(/'factory_verification' && args\.action === 'capture' && !await mayStartHostProgram\(\)/);
+    expect(gates).toMatch(/if \(!await mayStartHostProgram\(\)\) \{\s*await this\.tryLater/);
+  });
+
+  it('asks before a program with full access joins a team, for the person the team works for', () => {
+    const runner = fs.readFileSync(path.join(ROOT, 'src/backend/services/ultrateam/teamRunner.ts'), 'utf8');
+    expect(runner.match(/'factory_start_worker'/g)).toHaveLength(1);
+    expect(runner).toMatch(/const refusal = await continueWorkOf\(record, outsideMembersRefusal\);\s*if \(refusal\) throw new Error\(refusal\);[\s\S]*?'factory_start_worker'/);
   });
 
   it('starts only the system\'s own key tools, at fixed paths and without a shell, from the key store', () => {

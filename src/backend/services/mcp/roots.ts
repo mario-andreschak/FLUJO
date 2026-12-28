@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { ListRootsRequestSchema, Root } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
-import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
+import { folderForApp } from './valueForServer';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { StorageKey, type Settings } from '@/shared/types/storage';
 import { isMcpTransport } from './transportAdmission';
@@ -27,7 +27,7 @@ import {
   folderOfWork,
   readEffectiveChatBinding,
 } from '@/backend/services/projects/projectStore';
-import { DEFAULT_MCP_FOLDER_ACCESS, MCP_CALL_FOLDERS_CAPABILITY, mcpFolderAccessOf, type McpFolderAccess } from '@/shared/config/mcpFolderAccess';
+import { MCP_CALL_FOLDERS_CAPABILITY, MCP_OWN_FILES_CAPABILITY, mcpFolderAccessOf, type McpFolderAccess } from '@/shared/config/mcpFolderAccess';
 
 const log = createLogger('backend/services/mcp/roots');
 
@@ -53,19 +53,25 @@ export async function unrestrictedHostRoots(): Promise<Root[]> {
   return [{ uri: pathToFileURL(fallback).href, name: fallback }];
 }
 
-/** Which folders apps may use, as chosen in Settings. */
+/** Which folders apps may use, as chosen in Settings. While that cannot be read, only the configured ones. */
 export async function loadMcpFolderAccess(): Promise<McpFolderAccess> {
   try {
     const { loadItem } = await import('@/utils/storage/backend');
     const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
     return mcpFolderAccessOf(settings);
   } catch (error) {
-    log.warn(`Could not read the folder access setting; using "${DEFAULT_MCP_FOLDER_ACCESS}"`, error);
-    return DEFAULT_MCP_FOLDER_ACCESS;
+    log.warn('Could not read which folders apps may use. Until it can be read again, they use only the configured folders.', error);
+    return 'always';
   }
 }
 
 type CapabilityOwner = { getServerCapabilities?: () => unknown };
+
+function declares(config: MCPServerConfig, owner: CapabilityOwner | undefined, capability: string): boolean {
+  if (!isProjectAwareServer(config)) return false;
+  const capabilities = owner?.getServerCapabilities?.() as { experimental?: Record<string, unknown> } | undefined;
+  return Boolean(capabilities?.experimental?.[capability]);
+}
 
 /**
  * Whether this connection's server honours the folders FLUJO sends with each
@@ -73,9 +79,12 @@ type CapabilityOwner = { getServerCapabilities?: () => unknown };
  * says so: an older or hand-edited workspace copy ignores them.
  */
 export function serverLimitsEachCall(config: MCPServerConfig, owner?: CapabilityOwner): boolean {
-  if (!isProjectAwareServer(config)) return false;
-  const capabilities = owner?.getServerCapabilities?.() as { experimental?: Record<string, unknown> } | undefined;
-  return Boolean(capabilities?.experimental?.[MCP_CALL_FOLDERS_CAPABILITY]);
+  return declares(config, owner, MCP_CALL_FOLDERS_CAPABILITY);
+}
+
+/** The same for a call that may touch only the own files of somebody who may start no program (`ownFilesOnly`). */
+export function serverKeepsToOwnFiles(config: MCPServerConfig, owner?: CapabilityOwner): boolean {
+  return declares(config, owner, MCP_OWN_FILES_CAPABILITY);
 }
 
 /**
@@ -173,6 +182,8 @@ export interface ToolCallFolders {
   cwd?: string;
   /** Under "auto", the folders a project chat's call is limited to. */
   roots?: string[];
+  /** For somebody who may start no program here: nothing is changed that would start one, such as the settings of Git. */
+  ownFilesOnly?: true;
 }
 
 /** Under "auto", when a call's chat folder cannot be looked up: the projects, else the data folder. */
@@ -385,8 +396,8 @@ function rootName(uri: string): string | undefined {
 }
 
 /** Resolve one raw root entry (path / file:// URI / ${global:VAR}) into a Root, or null. */
-async function resolveRootEntry(entry: string): Promise<Root | null> {
-  const resolved = (await resolveGlobalVars(entry)) as string;
+async function resolveRootEntry(entry: string, serverName: string): Promise<Root | null> {
+  const resolved = await folderForApp(entry, serverName);
   const uri = normalizeRootUri(resolved);
   return uri ? { uri, name: rootName(uri) } : null;
 }
@@ -416,7 +427,7 @@ export async function resolveServerRoots(
   const seen = new Set<string>();
   for (const entry of entries) {
     if (typeof entry !== 'string' || !entry.trim()) continue;
-    const root = await resolveRootEntry(entry);
+    const root = await resolveRootEntry(entry, config.name);
     if (root && !seen.has(root.uri)) {
       seen.add(root.uri);
       out.push(root);
@@ -425,7 +436,7 @@ export async function resolveServerRoots(
 
   // Default root: the server's own path, when the user configured no roots anywhere.
   if (out.length === 0 && typeof config.rootPath === 'string' && config.rootPath.trim()) {
-    const fallback = await resolveRootEntry(config.rootPath);
+    const fallback = await resolveRootEntry(config.rootPath, config.name);
     if (fallback) return [fallback];
   }
 

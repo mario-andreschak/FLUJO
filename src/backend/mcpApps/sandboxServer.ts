@@ -1356,6 +1356,22 @@ function requestOrigin(req: http.IncomingMessage): string | undefined {
 }
 
 /**
+ * Whether the page behind a request is neither the App's own nor FLUJO. A browser names the page in Origin with
+ * every request that sends something or opens a socket, and leaves it out when an App only loads its own files.
+ */
+function comesFromAnotherWebsite({ headers }: http.IncomingMessage): boolean {
+  if (!headers.origin || sandboxAllowAllContent()) return false;
+  const origin = parseHttpOrigin(headers.origin);
+  if (!origin) return true;
+  const { configuredHostOrigins, hostOrigins } = getOrInitRuntimeState();
+  const sharedAddress = getSharedSandboxPublicUrl();
+  return new URL(origin).host !== headers.host?.toLowerCase()
+    && origin !== (sharedAddress && new URL(sharedAddress).origin)
+    && !configuredHostOrigins.includes(origin)
+    && !hostOrigins.includes(origin);
+}
+
+/**
  * Request handler for sandbox proxy documents. Validates the authentication token
  * scoped to the originKey, and serves the sandbox proxy HTML with CSP headers.
  *
@@ -1368,6 +1384,10 @@ function handleSandboxRequest(
   req: http.IncomingMessage,
   res: http.ServerResponse,
 ): void {
+  if (comesFromAnotherWebsite(req)) {
+    res.writeHead(403, { 'Cache-Control': 'no-store' }).end('Forbidden');
+    return;
+  }
   // Never let an untrusted/malformed Host header participate in URL parsing.
   const url = new URL(req.url || '/', 'http://localhost');
   const scope = requestScope(req, url);
@@ -1446,7 +1466,7 @@ function handleSandboxUpgrade(
   head: Buffer,
 ): void {
   const scope = requestScope(req, new URL(req.url || '/', 'http://localhost'));
-  if (!handleMcpAppRuntimeUpgrade(req, socket, head, scope)) socket.destroy();
+  if (comesFromAnotherWebsite(req) || !handleMcpAppRuntimeUpgrade(req, socket, head, scope)) socket.destroy();
 }
 
 /**

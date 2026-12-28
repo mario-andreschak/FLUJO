@@ -3,8 +3,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import partition from 'lodash/partition';
 import { Typography } from '@mui/material';
-import CheckBoxOutlineBlankRounded from '@mui/icons-material/CheckBoxOutlineBlankRounded';
-import CheckBoxRounded from '@mui/icons-material/CheckBoxRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { connectionLine } from '@/frontend/components/models/page/modelFacts';
@@ -46,12 +44,6 @@ interface Choosing {
   onChoose: (answerer: Answerer) => void;
 }
 
-function Mark({ several, isChosen, isBusy }: { several: boolean; isChosen: boolean; isBusy: boolean }) {
-  if (isBusy) return <Spinner size="small" />;
-  if (!several) return isChosen && <CheckRounded color="primary" fontSize="small" />;
-  return isChosen ? <CheckBoxRounded color="primary" fontSize="small" /> : <CheckBoxOutlineBlankRounded color="disabled" fontSize="small" />;
-}
-
 function Group({ title, rows, chosen, several = false, busy = null, onChoose, more }: Choosing & {
   /** The one that is being made usable. */
   busy?: string | null;
@@ -78,7 +70,7 @@ function Group({ title, rows, chosen, several = false, busy = null, onChoose, mo
                 )}
                 selected={isChosen}
                 checked={several ? isChosen : undefined}
-                trailing={<Mark several={several} isChosen={isChosen} isBusy={busy === answerer.id} />}
+                trailing={busy === answerer.id ? <Spinner size="small" /> : !several && isChosen && <CheckRounded color="primary" fontSize="small" />}
                 onSelect={() => onChoose(answerer)}
               />
             </div>

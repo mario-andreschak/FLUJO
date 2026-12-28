@@ -332,6 +332,8 @@ export interface MCPServiceResponse<T = unknown> {
   progressToken?: string;
   errorType?: string;
   errorCode?: string;
+  /** What stands in the sentence of `errorCode`. */
+  values?: import('@/shared/refusal').ProblemValues;
   /** The app is on another computer, and that one is why it cannot be used. */
   away?: import('./missingApp').AppAway;
   requiresApproval?: boolean;

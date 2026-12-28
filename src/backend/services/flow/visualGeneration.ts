@@ -50,6 +50,7 @@ import { searchRegistry, installRegistryServer } from '@/backend/services/mcp/re
 import { loadAutoInstallSettings, appendInstallAudit } from '@/backend/services/mcp/autoInstall';
 import { noteInstalledByItself } from '@/backend/services/mcp/installedByItself';
 import { decideInstallConsent, planToAuditEntry } from '@/utils/mcp/autoInstallConsent';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const log = createLogger('backend/services/flow/visualGeneration');
 /** Turns in a row that bring the draft to no state it did not have before; then the AI is going in circles and the draft is handed over. */
@@ -1103,7 +1104,7 @@ export async function generateFlowVisually(
   if (model.ownerCredentialBinding !== undefined) {
     throw new Error('Owner-bound models require an authorized model-step transport.');
   }
-  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey);
+  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
   const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
   if (apiKey === null) throw new Error('Could not resolve the generator model API key.');
   const [context, storedFlows] = await Promise.all([

@@ -1,5 +1,7 @@
-import { RequestError } from '@/frontend/utils/request';
+import { answerOf, RequestError } from '@/frontend/utils/request';
 import type { ShownValues, ValuesChangedMeanwhile } from '@/shared/types/storage/globalValues';
+import type { WaitingValue } from '@/shared/types/valuePlaces';
+
 
 interface SharedValueChange {
   action: 'setAll';
@@ -29,4 +31,19 @@ export async function changeSharedValues(change: SharedValueChange): Promise<Sho
   const refused = await answer.json().catch(() => ({}));
   if (refused.code === 'VALUES_CHANGED_MEANWHILE') throw new ValuesChanged(refused.current);
   throw new RequestError(refused, answer.status);
+}
+
+/** The shared values that wait for a yes before they go to a new place. */
+export async function loadWaitingValues(): Promise<WaitingValue[]> {
+  const { waiting } = await answerOf<{ waiting?: WaitingValue[] }>(await fetch('/api/env/places'));
+  return waiting ?? [];
+}
+
+/** Says whether a shared value may go to this place. */
+export async function answerWaitingValue({ value, kind, address }: WaitingValue, mayGo: boolean): Promise<void> {
+  await answerOf(await fetch('/api/env/places', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value, kind, address, mayGo }),
+  }));
 }

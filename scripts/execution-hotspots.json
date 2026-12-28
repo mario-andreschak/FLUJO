@@ -33,7 +33,7 @@
     },
     {
       "file": "src/backend/execution/flow/handlers/ModelHandler.ts",
-      "maxLines": 1444,
+      "maxLines": 1440,
       "modules": [
         "src/backend/execution/flow/handlers/toolCallProcessing.ts",
         "src/backend/execution/flow/handlers/modelMedia.ts",
@@ -57,7 +57,7 @@
     },
     {
       "file": "src/backend/services/mcp/index.ts",
-      "maxLines": 2113,
+      "maxLines": 2056,
       "modules": [
         "src/backend/services/mcp/serviceRegistries.ts",
         "src/backend/services/mcp/serverConfigSave.ts",

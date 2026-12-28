@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { FLEET_HEADERS, FLEET_SCOPES, type FleetScope } from '@/shared/types/fleet';
-import type { AccountPrincipal } from '@/shared/types/accounts';
+import type { AccountPrincipal, AccountsFile } from '@/shared/types/accounts';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { fromBase64Url, hmacSha256, sameText, toBase64Url } from './encoding';
 import { FleetError } from './errors';
@@ -171,10 +171,23 @@ export async function checkFleetPrincipal(request: Request, now = Date.now()): P
   try {
     const url = new URL(request.url);
     assertFleetScope(request.method, `${url.pathname}${url.search}`, principal.scopes);
+    await installationAccounts();
   } catch (error) {
     return { kind: 'refused', response: fleetProblemResponse(error) };
   }
   return { kind: 'fleet', principal };
+}
+
+/** The people of this FLUJO, or null where nobody signs in. A linked machine cannot act here while their list is not there. */
+async function installationAccounts(): Promise<AccountsFile | null> {
+  const { AccountsDamagedError, loadAccountsState } = await import('@/backend/services/accounts/store');
+  const state = await loadAccountsState();
+  if (state.mode === 'damaged') {
+    throw FleetError.of('PEER_REFUSED', `${new AccountsDamagedError(state.problem).message} Connected machines cannot act here either.`, {
+      action: 'Open FLUJO on that machine. It says how the list comes back.',
+    });
+  }
+  return state.mode === 'on' ? state.accounts : null;
 }
 
 /**
@@ -182,15 +195,9 @@ export async function checkFleetPrincipal(request: Request, now = Date.now()): P
  * peer so the audit trail shows the call came over a fleet link. `multiUser: false` while the mode is off.
  */
 export async function fleetAccountPrincipal(principal: FleetPrincipal): Promise<{ multiUser: false } | { multiUser: true; principal: AccountPrincipal }> {
-  const { loadAccountsState } = await import('@/backend/services/accounts/store');
-  const state = await loadAccountsState();
-  if (state.mode === 'off') return { multiUser: false };
-  if (state.mode !== 'on') {
-    throw FleetError.of('PEER_REFUSED', 'The accounts file of this FLUJO is damaged, so connected machines cannot act here.', {
-      action: 'Open FLUJO on that machine and repair or restore its accounts.',
-    });
-  }
-  const admin = state.accounts.users
+  const accounts = await installationAccounts();
+  if (!accounts) return { multiUser: false };
+  const admin = accounts.users
     .filter(user => user.role === 'admin' && !user.disabled)
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))[0];
   if (!admin) {

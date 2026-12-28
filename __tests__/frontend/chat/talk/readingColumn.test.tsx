@@ -7,6 +7,8 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { OwnMessage } from '@/frontend/chat/store';
 import type { ChatRun, Matter } from '@/shared/types/chatPage';
 import { composeTriggerPrompt } from '@/shared/utils/automationMessage';
+import { needsRightText } from '@/shared/types/mcp/appUse';
+import { valueWaitsText } from '@/shared/types/valuePlaces';
 import { answers, asks, calls, pagesOf, results } from './talkFixtures';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
@@ -246,6 +248,18 @@ describe('ReadingColumn', () => {
   it('shows what the page adds to an opened step', () => {
     show({ unfolded: new Set(['1', 'step:a']), renderStep: (step: TalkStep) => <p>{`result: ${step.result?.content}`}</p> });
     expect(screen.getByText('result: ok')).toBeTruthy();
+  });
+
+  it('says in plain words why an app did nothing for this person', () => {
+    show({ unfolded: new Set(['1']), pages: pagesOf([asks('1'), calls('2', 'a', 'bash__run'), results('3', 'a', `Error: ${needsRightText('bash')}`), answers('4', 'I went on without it.')]) });
+    expect(screen.getByText(/This app reaches every file on the computer it runs on\. Only people who may use that computer/)).toBeTruthy();
+    expect(screen.queryByText(/Go on without it, and say so/)).toBeNull();
+  });
+
+  it('says in plain words that a shared value waits for a yes', () => {
+    const waits = valueWaitsText('CRM_KEY', { kind: 'app', name: 'crm', address: 'https://crm.example' });
+    show({ unfolded: new Set(['1']), pages: pagesOf([asks('1'), calls('2', 'a', 'crm__read'), results('3', 'a', `Error: ${waits}`), answers('4', 'I went on without it.')]) });
+    expect(screen.getByText(/The shared value “CRM_KEY” was not sent to “crm” \(https:\/\/crm\.example\)/)).toBeTruthy();
   });
 
   it('says what became of a message of the person, and lets them act on one that failed', () => {

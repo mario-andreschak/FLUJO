@@ -79,6 +79,14 @@ export const PLACES = [
     needs: 'installation',
   },
   {
+    id: 'websites',
+    group: 'access',
+    title: 'settings.section.websites',
+    description: 'settings.section.websitesDescription',
+    labels: ['websites.allowed', 'websites.turnedAway'],
+    needs: 'admin',
+  },
+  {
     id: 'encryption',
     group: 'access',
     title: 'settings.section.encryption',

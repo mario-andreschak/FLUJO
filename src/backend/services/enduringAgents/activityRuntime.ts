@@ -307,6 +307,8 @@ export interface PersonaMailboxAdmissionOptions {
   linkedMachine?: string;
   /** Saves what the input refers to, in one go with it: it is on the disk before the input is. */
   saveBefore?: (routed: RoutePersonaMailboxResult) => Promise<void>;
+  /** The person this input is from, where several people use this FLUJO. */
+  startedBy?: string;
 }
 
 export interface AcknowledgePersonaActivityDeliveryInput extends PersonaLeaseFence {
@@ -1534,7 +1536,7 @@ async function admitPersonaMailboxItem(
   lock: PersonaRuntimeLock,
   input: RoutePersonaMailboxItemInput,
   route: boolean,
-  { linkedMachine, saveBefore }: PersonaMailboxAdmissionOptions = {},
+  { linkedMachine, startedBy, saveBefore }: PersonaMailboxAdmissionOptions = {},
 ): Promise<RoutePersonaMailboxResult> {
   const idempotencyKey = sha256(input.idempotencyKey);
   const source = {
@@ -1623,7 +1625,8 @@ async function admitPersonaMailboxItem(
     && input.relationKey
     ? relatedCandidates.find(
       (candidate) => candidate.mailboxItem.relationKey === input.relationKey
-        && candidate.mailboxItem.linkedMachine === linkedMachine,
+        && candidate.mailboxItem.linkedMachine === linkedMachine
+        && candidate.mailboxItem.startedBy === startedBy,
     )
     : undefined;
 
@@ -1665,6 +1668,7 @@ async function admitPersonaMailboxItem(
     source,
     behaviorSlotKey,
     ...(linkedMachine ? { linkedMachine } : {}),
+    ...(startedBy ? { startedBy } : {}),
     ...(input.relationKey !== undefined ? { relationKey: input.relationKey } : {}),
     ...(input.relatedAction !== undefined ? { relatedAction: input.relatedAction } : {}),
     ...routingFields,

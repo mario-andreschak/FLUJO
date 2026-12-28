@@ -4,7 +4,7 @@
  * conversation while it is busy, and are never added twice.
  */
 import { createHmac } from 'crypto';
-import { currentAutomationStarter } from '@/backend/services/accounts/context';
+import { currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import {
@@ -93,6 +93,15 @@ describe('steerEventIntoConversation', () => {
     fold(state);
     await expect(steerEventIntoConversation(deps(state), request())).resolves.toEqual({ kind: 'delivered', via: 'transcript' });
     expect(state.messages.filter(message => message.id === 'mcp-event-abc')).toHaveLength(1);
+  });
+
+  it('waits while the conversation works for somebody else', async () => {
+    const state = running({ startedBy: 'ben' });
+    const steer = (person: string) => runForAutomationStarter(person, () => steerEventIntoConversation(deps(state), request()));
+    await expect(steer('cleo')).resolves.toMatchObject({ kind: 'busy' });
+    expect(peekSteeringMessages(CONVERSATION)).toHaveLength(0);
+    await steer('ben');
+    expect(peekSteeringMessages(CONVERSATION)).toHaveLength(1);
   });
 
   it('takes a leftover copy back when the conversation stopped, so a new run is the only delivery', async () => {

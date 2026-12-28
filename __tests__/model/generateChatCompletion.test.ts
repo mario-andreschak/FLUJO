@@ -297,7 +297,7 @@ describe('ModelService.testModel — local CLI authentication', () => {
     await expect(modelService.testModel({ modelId: 'm1', apiKey: '${env:MISSING_DRAFT_KEY}' }))
       .rejects.toThrow('Could not resolve an API key');
     expect(resolveAndDecryptApiKey).toHaveBeenCalledTimes(1);
-    expect(resolveAndDecryptApiKey).toHaveBeenCalledWith('${env:MISSING_DRAFT_KEY}');
+    expect(resolveAndDecryptApiKey).toHaveBeenCalledWith('${env:MISSING_DRAFT_KEY}', expect.objectContaining({ kind: 'ai' }));
     expect(testModelConnection).not.toHaveBeenCalled();
   });
 

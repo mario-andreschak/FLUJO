@@ -279,9 +279,9 @@ async function startedWithSavedSettings(client: Client, serverName: string): Pro
 }
 
 /** A local app that got other settings starts with them before it gets the call. */
-export async function leaseWithSavedSettings(
-  serverName: string, acquire: () => Promise<AcquireResult>, startAgain: () => Promise<unknown>,
-): Promise<AcquireResult> {
+export async function leaseWithSavedSettings<T extends AcquireResult>(
+  serverName: string, acquire: () => Promise<T>, startAgain: () => Promise<unknown>,
+): Promise<T> {
   const acquired = await acquire();
   if (!acquired.lease || await startedWithSavedSettings(acquired.lease.client, serverName)) return acquired;
   acquired.lease.release();

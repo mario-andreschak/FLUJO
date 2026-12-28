@@ -15,20 +15,14 @@ import type { ChatCompletionRequest, ParsedChatCompletionRequest } from '../chat
 
 const log = createLogger('app/v1/messages/service');
 
-export const messagesCorsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': '*',
-  'Access-Control-Allow-Headers': '*',
-};
-
 const STREAM_HEADERS = {
   'Content-Type': 'text/event-stream',
   'Cache-Control': 'no-cache',
   'Connection': 'keep-alive',
 };
 
-export function messagesErrorResponse(status: number, message: string, headers: Record<string, string> = {}) {
-  return NextResponse.json(errorBody(status, message), { status, headers: { ...messagesCorsHeaders, ...headers } });
+export function messagesErrorResponse(status: number, message: string, headers?: Record<string, string>) {
+  return NextResponse.json(errorBody(status, message), { status, headers });
 }
 
 function parsedChatRequest(translated: TranslatedMessagesRequest): ParsedChatCompletionRequest {
@@ -88,7 +82,7 @@ async function toMessagesReply(chat: Response, translated: TranslatedMessagesReq
     return messagesErrorResponse(chat.status, await chatErrorMessage(chat), retryAfter ? { 'Retry-After': retryAfter } : {});
   }
   const { model } = translated.chat;
-  const headers = { ...messagesCorsHeaders, ...leftOutHeaders({ tools: translated.ignoredTools, blocks: translated.ignoredBlocks, settings: translated.ignoredSettings }) };
+  const headers = leftOutHeaders({ tools: translated.ignoredTools, blocks: translated.ignoredBlocks, settings: translated.ignoredSettings });
   if (translated.chat.stream) {
     if (!chat.body) return messagesErrorResponse(502, 'The model produced no stream.');
     const builder = new MessagesStreamBuilder(model, translated.bindings, translated.stopSequences);
@@ -152,7 +146,7 @@ export async function handleCountTokensRequest(request: NextRequest, ingress: Ch
     }
     const translated = translateMessagesRequest(decoded.data as Record<string, unknown>);
     finishChatInputParsing(ingress, decoded.characters, decoded.values, decoded.rawBytes);
-    return NextResponse.json({ input_tokens: estimateWireInputTokens(translated.chat.messages, translated.chat.tools) }, { headers: messagesCorsHeaders });
+    return NextResponse.json({ input_tokens: estimateWireInputTokens(translated.chat.messages, translated.chat.tools) });
   } catch (error) {
     if (error instanceof MessagesRequestError) return refusedRequest(error);
     if (isChatIngressError(error)) {

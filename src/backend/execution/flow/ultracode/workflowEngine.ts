@@ -25,6 +25,8 @@ import { createLiveToolApproval } from '../toolApprovalGate';
 import { MAX_TIMER_MS, usageLimitResetAt } from '../retryAfter';
 import type { StepToolsSnapshot } from '../toolSets';
 import { startHelper, type HelperRequest } from '../helperAgents/startHelper';
+import { continueWorkOf, currentStarter } from '@/backend/services/accounts/context';
+import { continueLinkedWork, linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { deliverWorkflowResult } from './workflowDelivery';
 import { parseWorkflowScript } from './workflowScript';
 import { buildWorkflowPrelude, WORKFLOW_AGENT_CALL, WORKFLOW_LOG_CALL, WORKFLOW_PHASE_CALL } from './workflowPrelude';
@@ -613,6 +615,8 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
     executions: 0,
     ...(input.deliver === false ? { deliver: false } : {}),
     ...(input.stepTools ? { toolNames: [...allowedStepToolNames(input.stepTools)] } : {}),
+    startedBy: currentStarter(),
+    linkedMachine: linkedMachineMark(),
     createdAt: now,
     updatedAt: now,
   };
@@ -699,7 +703,8 @@ async function resumeRecord(stored: WorkflowRunRecord, extras: { stepTools?: Ste
     if (task) stored.taskId = task.taskId;
   }
   await saveWorkflowRun(stored);
-  return launch(stored, extras.stepTools ? extras : await toolsOfChat(stored));
+  const tools = extras.stepTools ? extras : await toolsOfChat(stored);
+  return continueWorkOf(stored, () => continueLinkedWork(stored, () => launch(stored, tools)));
 }
 
 /** After a restart the script calls the apps of its chat's step as before, and asks the person in that chat again. */

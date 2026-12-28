@@ -24,6 +24,7 @@ import {
 import { gatherGenerationContext } from './generationContext';
 import { flowService } from './index';
 import { FlowAuthoringValidationError } from './authoringErrors';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const log = createLogger('backend/services/flow/assistedAuthoring');
 
@@ -58,7 +59,7 @@ async function authoringCompletion(
   if (model.ownerCredentialBinding !== undefined) {
     throw new FlowAuthoringValidationError('Owner-bound models require an authorized model-step transport.');
   }
-  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey);
+  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
   const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
   if (apiKey === null) throw new FlowAuthoringValidationError('Could not resolve the selected AI model credentials.');
   const adapter = getCompletionAdapter(model);

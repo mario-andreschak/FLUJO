@@ -432,7 +432,7 @@ export async function resumeChatGoal(conversationId: string): Promise<ChatGoalCh
   const goal = await mutateChatGoal(conversationId, (current) => {
     if (!current || current.state !== 'paused') return { result: current };
     const next: ChatGoal = {
-      ...current, state: 'active', pause: undefined, quietRounds: 0, failedRounds: 0, retryAt: undefined, updatedAt: Date.now(),
+      ...current, state: 'active', startedBy: currentStarter(), linkedMachine: linkedMachineMark(), pause: undefined, quietRounds: 0, failedRounds: 0, retryAt: undefined, updatedAt: Date.now(),
     };
     return { goal: next, result: next };
   });

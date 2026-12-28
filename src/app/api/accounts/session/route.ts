@@ -5,7 +5,6 @@ import { clearSessionCookieHeader, endAccountSession, sessionCookieHeader } from
 import { forgetPhonesOf } from '@/backend/services/phones';
 import { isSessionOf } from '@/backend/services/phones/whoHears';
 import { changeOwnPassword, SignInError, signIn } from '@/backend/services/accounts/signIn';
-import { loadAccountsState } from '@/backend/services/accounts/store';
 import { getInstallMode } from '@/utils/paths';
 import { accountErrorResponse, json, multiUserOff, readJsonObject, sameOriginChange, signInRequired } from '../_shared';
 
@@ -16,13 +15,12 @@ export const runtime = 'nodejs';
 /** Whether sign-in is on here, and who is signed in. Works while signed out. */
 export async function GET(request: Request): Promise<Response> {
   try {
-    const state = await loadAccountsState();
-    if (state.mode === 'damaged') return json({ mode: 'damaged', user: null });
-    if (state.mode === 'off') return json({ mode: 'off', user: null });
     const current = await accountRequestUser(request);
-    return json({ mode: 'on', user: current?.user ? publicUser(current.user) : null, installMode: getInstallMode() });
+    return json(current
+      ? { mode: 'on', user: current.user ? publicUser(current.user) : null, installMode: getInstallMode() }
+      : { mode: 'off', user: null });
   } catch (error) {
-    return accountErrorResponse(error);
+    return accountErrorResponse(error, request);
   }
 }
 

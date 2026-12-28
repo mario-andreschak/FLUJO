@@ -99,7 +99,7 @@ describe('starting programs on the server', () => {
     await mutateAccounts(() => accounts());
     const spawn = jest.fn(async () => undefined);
     const transport = { start: spawn };
-    attachHostAccessCheck(transport);
+    attachHostAccessCheck(transport, { name: 'own', transport: 'stdio', command: 'own-program', args: [], env: {} } as unknown as MCPServerConfig);
     const refused = runWithAccountPrincipal(session(ids.anna), () => transport.start());
     await expect(refused).rejects.toThrow(/container profile or a remote server/);
     expect(spawn).not.toHaveBeenCalled();

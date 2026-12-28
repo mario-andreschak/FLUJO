@@ -1,7 +1,7 @@
 import { mcpService } from '@/backend/services/mcp';
 import { createLogger } from '@/utils/logger';
 import { linkName, listLinks } from './links';
-import { serverRelayOf } from './relayHolders';
+import { serverRelayOf } from './relayPaths';
 
 const log = createLogger('backend/services/fleet/appsElsewhere');
 

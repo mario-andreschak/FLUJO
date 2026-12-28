@@ -29,7 +29,7 @@ export interface PersonaSchedulerProjection {
     'kind' | 'summary' | 'cause' | 'chainDepth' | 'parentConversationId' | 'deliveryId'
   >;
   submission: SubmitPersonaFlowDispatchInput;
-  /** Multi-user mode: whom this work is done for. */
+  /** The person this one run is for: who pressed "Run now", else who set the automation up. */
   startedBy?: string;
   runId: string;
   conversationId: string;

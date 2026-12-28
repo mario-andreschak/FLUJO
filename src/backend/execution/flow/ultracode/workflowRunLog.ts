@@ -90,6 +90,9 @@ export interface WorkflowRunRecord {
   /** False for a saved agent's step, which answers with the result itself. */
   deliver?: false;
   stoppedByChatDeletion?: boolean;
+  /** Who it works for, also when it goes on after a restart or somebody else lets it go on. */
+  startedBy?: string;
+  linkedMachine?: string;
 }
 
 export function callHash(kind: 'agent' | 'tool', name: string, payload: unknown): string {

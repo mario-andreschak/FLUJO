@@ -63,7 +63,8 @@ a proxy. The endpoint supports `message/send`, `message/stream`, `tasks/get`,
 `SendStreamingMessage`, `GetTask`, `SubscribeToTask` and `CancelTask`. The name of the method
 decides in which version FLUJO answers; another version in the `A2A-Version` header is refused
 with error -32009. The same network, sign-in and workspace-lock settings as for the rest of
-`/v1` decide who reaches it.
+`/v1` decide who reaches it. A page of another website needs your permission first:
+[Use FLUJO from a web page](../start-here/network.md#use-flujo-from-a-web-page).
 
 - Without a choice, the built-in FLUJO agent answers. A caller picks another one with its id
   from the card, in `metadata.skillId`, or by asking `/v1/a2a?agent=<id>`.

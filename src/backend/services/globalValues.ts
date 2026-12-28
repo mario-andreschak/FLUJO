@@ -1,6 +1,7 @@
 import { appsKeepingSharedValues } from '@/backend/services/mcp/launchChange';
 import { startWaitingApps } from '@/backend/services/mcp/startWaitingApps';
 import { stableStringify } from '@/backend/services/sharedItems/kinds';
+import { valuesChanged } from '@/backend/services/sharedValues/agreedPlaces';
 import { identityDigest } from '@/backend/utils/identityDigest';
 import { MASKED_API_KEY, MASKED_STRING } from '@/shared/types/constants';
 import { StorageKey } from '@/shared/types/storage';
@@ -138,6 +139,11 @@ export async function changeGlobalValues({ set = {}, remove = [], renames = {}, 
     if (stableStringify(stored) !== stableStringify(next)) {
       const apps = await appsKeepingSharedValues(stored, next);
       if (apps.length > 0) return { status: 'apps-start-with-it', apps };
+      await valuesChanged({
+        typed: Object.keys(next).filter(name => next[name].value !== stored[name]?.value),
+        renamed: new Map([...copies].map(([name, { from }]) => [name, from])),
+        removed: Object.keys(stored).filter(name => !Object.hasOwn(next, name)),
+      });
       await save(next);
       void startWaitingApps(stored, next).catch(error => log.warn('Apps that waited for a value start with their next use', error));
     }

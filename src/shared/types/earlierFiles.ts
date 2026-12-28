@@ -47,6 +47,8 @@ export interface FileChange {
   isUnsure: boolean;
   /** Something lies at this path now. */
   isThere: boolean;
+  /** It lies outside the project, and the person who asks may not use the whole computer. */
+  isOutOfReach?: true;
 }
 
 /** A file that was changed and differs no more. */
@@ -93,9 +95,9 @@ export interface FileStep {
 /**
  * `beside`: the person had changed the file since, so the earlier one lies next to it. `stays`: the person's version
  * is what is there. `notKept`: FLUJO does not keep the earlier one any more. `held`: another program has it open.
- * `noRoom`: the disk has no room for it, or for keeping what is there now.
+ * `noRoom`: the disk has no room for it, or for keeping what is there now. `outOfReach`: the person may not use the whole computer.
  */
-export type BroughtBack = 'back' | 'beside' | 'stays' | 'notKept' | 'held' | 'noRoom';
+export type BroughtBack = 'back' | 'beside' | 'stays' | 'notKept' | 'held' | 'noRoom' | 'outOfReach';
 
 export interface BroughtBackFile {
   path: string;

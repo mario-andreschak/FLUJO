@@ -8,7 +8,7 @@ import { ReactFlow, useNodesState, useEdgesState, Node, Edge, ReactFlowProvider 
 import { Flow } from '@/shared/types/flow';
 import { createLogger } from '@/utils/logger';
 import ReadableView from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/components/ReadableView';
-import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
+import { ARROW, nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { NamesContext, useNames } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/names';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { loadChatAgent } from './chatAgent';
@@ -34,7 +34,7 @@ interface ExecutedFlowPanelProps {
   workingNodeId?: string;
 }
 
-/** The way the work took through the steps of its agent. Steps it did not come to are pale. */
+/** The way the work took through the steps of its agent. Steps it came to have a frame in colour. */
 const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
   conversationId,
   flowId,
@@ -75,24 +75,17 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
         selectable: false,
         connectable: false,
       })));
-      setEdges(flowDefinition.edges.map(edge => ({ ...edge, selectable: false })));
+      setEdges(flowDefinition.edges.map(edge => ({ ...edge, selectable: false, markerEnd: ARROW, markerStart: edge.markerStart && ARROW })));
     }
   }, [flowDefinition, setNodes, setEdges]);
 
   const executedSet = useMemo(() => new Set(executedNodeIds), [executedNodeIds]);
+  const focus = workingNodeId ?? executedNodeIds.at(-1);
 
   const displayNodes = useMemo(() => nodes.map((node: Node) => {
-    const isWorking = node.id === workingNodeId;
-    const { main } = isWorking ? theme.palette.primary : theme.palette.success;
-    const isOnTheWay = isWorking || executedSet.has(node.id);
-    return {
-      ...node,
-      style: {
-        ...node.style,
-        opacity: isOnTheWay ? 1 : 0.4,
-        border: isOnTheWay ? `2px solid ${main}` : `1px solid ${theme.palette.divider}`,
-      },
-    };
+    const { primary, success } = theme.palette;
+    const frame = node.id === workingNodeId ? primary : executedSet.has(node.id) ? success : undefined;
+    return { ...node, style: { ...node.style, borderRadius: theme.shape.borderRadius, outline: frame && `2px solid ${frame.main}` } };
   }), [nodes, executedSet, workingNodeId, theme]);
 
   return (
@@ -115,6 +108,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
               onEdgesChange={onEdgesChange}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
+              defaultMarkerColor={theme.palette.text.secondary}
               attributionPosition="bottom-right"
               proOptions={{ hideAttribution: true }}
               nodesDraggable={false}
@@ -126,7 +120,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
               zoomOnPinch
               zoomOnDoubleClick={false}
             >
-              <ReadableView focus={workingNodeId ?? executedNodeIds.at(-1)} />
+              <ReadableView key={focus} focus={focus} />
             </ReactFlow>
           </ReactFlowProvider></NamesContext>
         )}

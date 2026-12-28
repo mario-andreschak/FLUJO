@@ -92,6 +92,8 @@ interface MemberContext {
   /** Lower-case names already in the team. */
   taken: Set<string>;
   outsideAllowed?: boolean;
+  /** Why the person at work may have none, when that is so. */
+  outsideRefusal?: string;
   /** Its place in the list, to name a member that has no name. */
   index?: number;
 }
@@ -126,8 +128,8 @@ export function checkUltrateamMember(input: unknown, context: MemberContext): { 
     const folder = text(spec.folder);
     // A member that cannot be an outside worker still holds its role, so the team's roles are not named as missing too.
     const failOutside = (error: string) => ({ ok: false as const, error, role });
-    const hostedRefusal = hostedCustomerOutsideWorkersRefusal();
-    if (hostedRefusal) return failOutside(`${name}: ${hostedRefusal} Make ${name} a FLUJO member.`);
+    const refusal = hostedCustomerOutsideWorkersRefusal() ?? context.outsideRefusal;
+    if (refusal) return failOutside(`${name}: ${refusal} Make ${name} a FLUJO member.`);
     if (!context.outsideAllowed) return failOutside(`${name}: outside workers (Claude Code or Codex with full access to this computer) are switched off. Make ${name} a FLUJO member, or ask the person to allow outside workers.`);
     if (program !== 'claude' && program !== 'codex') return failOutside(`${name}: an outside worker runs claude or codex.`);
     if (!folder) return failOutside(`${name}: an outside worker needs the folder it may work in.`);
@@ -146,7 +148,7 @@ export function checkUltrateamMember(input: unknown, context: MemberContext): { 
  * "critic") are read as the matching role; every problem is named, so the agent
  * can fix it in one go.
  */
-export function checkUltrateamProposal(input: unknown, options: { outsideAllowed?: boolean } = {}): { ok: true; team: UltrateamProposal } | { ok: false; errors: string[] } {
+export function checkUltrateamProposal(input: unknown, options: Pick<MemberContext, 'outsideAllowed' | 'outsideRefusal'> = {}): { ok: true; team: UltrateamProposal } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const raw = (input && typeof input === 'object' ? input : {}) as { goal?: unknown; members?: unknown; checklist?: unknown };
   const goal = text(raw.goal);
@@ -156,7 +158,7 @@ export function checkUltrateamProposal(input: unknown, options: { outsideAllowed
   const taken = new Set<string>();
   if (!Array.isArray(raw.members) || !raw.members.length) errors.push('members: list the team: one lead, at least one builder and one reviewer.');
   for (const [index, item] of (Array.isArray(raw.members) ? raw.members : []).entries()) {
-    const checked = checkUltrateamMember(item, { taken, outsideAllowed: options.outsideAllowed, index });
+    const checked = checkUltrateamMember(item, { ...options, taken, index });
     const name = text((item as { name?: unknown } | null)?.name ?? (item as { id?: unknown } | null)?.id);
     if (MEMBER_NAME.test(name) && !RESERVED.has(name.toLowerCase())) taken.add(name.toLowerCase());
     if (!checked.ok) {

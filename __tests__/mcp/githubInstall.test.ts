@@ -28,6 +28,7 @@ jest.mock('simple-git', () => ({
 let mockDataDir = '';
 let mockWorkspaceDataDir = '';
 jest.mock('@/utils/workspace', () => ({
+  ...jest.requireActual('@/utils/workspace'),
   getWorkspaceDataDir: () => mockWorkspaceDataDir,
 }));
 

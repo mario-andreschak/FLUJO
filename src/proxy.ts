@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getExposureMode } from '@/utils/http/exposureMode';
-import { isLocalRequest, isRequestHostAllowed } from '@/utils/http/localRequest';
-import { isPublicApiPath, isPublicOpenAiPath, isPublicWellKnownPath } from '@/utils/http/publicApiAllowlist';
+import { isLocalRequest, isOnlyOpened, isRequestHostAllowed, otherWebsiteOf } from '@/utils/http/localRequest';
+import { isAiOrAgentPath, isPublicApiPath } from '@/utils/http/publicApiAllowlist';
 import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotControlAuth';
+import { answerBrowserQuestion, letIn, turnAwayWebsite } from '@/backend/services/websites/door';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { authorizeExecutionTransport } from '@/backend/execution/extensions';
 import { resolveBundledFlujoWorkloadRequest } from '@/backend/services/security/bundledFlujoWorkload';
 import {
-  assertOwnerRequest, resolveOwnerRequest, isRemoteAvatarVoiceRequest, assertRemoteAvatarVoiceOrigin,
+  assertOwnerRequest, isOwnerPolicyConfigured, resolveOwnerRequest, isRemoteAvatarVoiceRequest, assertRemoteAvatarVoiceOrigin,
 } from '@/backend/services/security/ownerAccess';
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { checkFleetPrincipal } from '@/backend/services/fleet/internalAuth';
@@ -30,11 +31,11 @@ import { compatibilityErrorResponse, compatibilityMethodError } from '@/app/v1/_
  * This proxy makes the guard SECURE-BY-DEFAULT: it runs the same pure
  * `isLocalRequest(host, origin)` check against EVERY `/api/:path*` and
  * `/v1/:path*` request and returns 403 unless the request is local. The only
- * exceptions to the same-Origin half are the small, explicit, reviewed sets of
- * protocol-public routes in `publicApiAllowlist.ts` (external webhooks + OAuth
- * redirect/flow via `isPublicApiPath`; the OpenAI surface
- * `/v1/chat/completions` + `/v1/models` via `isPublicOpenAiPath`). They still
- * pass the selected exposure mode's Host boundary. Any future
+ * exceptions to the same-Origin half are the small, explicit, reviewed sets in
+ * `publicApiAllowlist.ts`: external webhooks and OAuth redirects
+ * (`isPublicApiPath`), and the AI and agent addresses (`isAiOrAgentPath`),
+ * where `services/websites` decides which other websites may use them. They
+ * still pass the selected exposure mode's Host boundary. Any future
  * `/api` or `/v1` route is therefore fail-closed by construction — in
  * particular the internal `/v1/chat/conversations/**` control-plane
  * (list / respond-approve = RCE / PATCH / DELETE / debug / edit-state /
@@ -49,7 +50,8 @@ import { compatibilityErrorResponse, compatibilityMethodError } from '@/app/v1/_
  * OPTIONS/preflight: CORS preflight requests carry no credentials or body and
  * cannot themselves reach a sink, so we let `OPTIONS` pass through to avoid
  * confusing browser errors; the actual (non-OPTIONS) method is still blocked for
- * non-local callers, and CORS headers are tightened in `next.config.mjs`.
+ * non-local callers, and CORS headers are tightened in `next.config.mjs`. For the
+ * AI and agent addresses the proxy answers it, because the browser goes by it.
  */
 async function guardedRequest(request: NextRequest): Promise<NextResponse> {
   const workload = await resolveBundledFlujoWorkloadRequest(request);
@@ -64,18 +66,21 @@ async function guardedRequest(request: NextRequest): Promise<NextResponse> {
     const denied = await workload.authorization.recheck();
     return denied ? new NextResponse(denied.body, { status: denied.status, headers: denied.headers }) : NextResponse.next();
   }
-  // Let CORS preflight through; the real request is still guarded below.
-  if (request.method === 'OPTIONS') {
-    return NextResponse.next();
-  }
 
   const { pathname } = request.nextUrl;
+  const forAiOrAgent = isAiOrAgentPath(pathname);
+  // Let CORS preflight through; the real request is still guarded below.
+  if (request.method === 'OPTIONS') return forAiOrAgent ? answerBrowserQuestion(request) : NextResponse.next();
+  const goOn = () => {
+    const answer = compatibilityMethodError(request) ?? NextResponse.next();
+    return forAiOrAgent ? letIn(request, answer) : answer;
+  };
 
   // Optional trusted integrations may admit only their narrow execution surface.
   // The route authenticates again; proxy and handler need not share runtime state.
   const extensionResponse = authorizeExecutionTransport(request);
   if (extensionResponse !== undefined) return extensionResponse === null
-    ? NextResponse.next()
+    ? goOn()
     : new NextResponse(extensionResponse.body, { status: extensionResponse.status, headers: extensionResponse.headers });
 
   if (isWorkerMode()) {
@@ -95,7 +100,7 @@ async function guardedRequest(request: NextRequest): Promise<NextResponse> {
     if (unauthorized) return new NextResponse(unauthorized.body, {
       status: unauthorized.status, headers: unauthorized.headers,
     });
-    return compatibilityMethodError(request) ?? NextResponse.next();
+    return goOn();
   }
 
   // Fleet protocol routes (#1883) are reached by linked machines from anywhere
@@ -145,9 +150,6 @@ async function guardedRequest(request: NextRequest): Promise<NextResponse> {
     status: ownerDenied.status, headers: ownerDenied.headers,
   });
 
-  const methodError = compatibilityMethodError(request);
-  if (methodError) return methodError;
-
   // The private BFF may differ from this host. Only exact voice routes with a
   // strict workspace-bound voice principal and explicitly approved Origin pass.
   if (!multiUser && isRemoteAvatarVoiceRequest(request)) {
@@ -156,38 +158,28 @@ async function guardedRequest(request: NextRequest): Promise<NextResponse> {
     return denied ? new NextResponse(denied.body, { status: denied.status, headers: denied.headers }) : NextResponse.next();
   }
 
-  // MCP routes retain their existing inline Origin guards outside worker mode.
-  if (!pathname.startsWith('/api/') && !pathname.startsWith('/v1/') && !pathname.startsWith('/.well-known/')) return NextResponse.next();
+  if (forAiOrAgent) {
+    const hasKey = multiUser ? accountGate.principal?.kind === 'api-token' : isOwnerPolicyConfigured() && request.headers.has('authorization');
+    return await turnAwayWebsite(request, hasKey) ?? goOn();
+  }
 
-  // Public protocol surfaces do not require a same-origin browser request, but
+  // External webhooks and OAuth redirects come from elsewhere by design, but
   // they still cannot escape the selected Localhost/Network/Public host scope.
-  if (isPublicApiPath(pathname) || isPublicOpenAiPath(pathname) || isPublicWellKnownPath(pathname)) {
-    return NextResponse.next();
+  if (isPublicApiPath(pathname)) return NextResponse.next();
+
+  if (otherWebsiteOf(request) || isOnlyOpened(request)) {
+    return NextResponse.json({ error: 'Forbidden: this endpoint only accepts local requests.' }, { status: 403 });
   }
 
-  const local = isLocalRequest(
-    request.headers.get('host'),
-    request.headers.get('origin'),
-  );
-  if (!local) {
-    return new NextResponse(
-      JSON.stringify({ error: 'Forbidden: this endpoint only accepts local requests.' }),
-      { status: 403, headers: { 'content-type': 'application/json' } },
-    );
-  }
-
-  return NextResponse.next();
+  return goOn();
 }
 
 export async function proxy(request: NextRequest): Promise<Response> {
   return compatibilityErrorResponse(request, await guardedRequest(request));
 }
 
-/** Scope the proxy to the `/api` and `/v1` surfaces (see matcher-scope note
- * in `publicApiAllowlist.ts`). `/v1/:path*` is guarded too (#143), with only the
- * protocol-public OpenAI endpoints identified via `isPublicOpenAiPath`.
- * MCP HTTP surfaces are also matched for worker bearer authentication; ordinary
- * local installations retain their existing inline local-request guards. */
+/** Scope the proxy to the `/api` and `/v1` surfaces (see `publicApiAllowlist.ts`),
+ * the A2A card and the MCP HTTP surfaces, which keep their inline guards as well. */
 export const config = {
   matcher: ['/api/:path*', '/v1/:path*', '/.well-known/agent-card.json', '/mcp-proxy/:path*', '/mcp-flows/:path*'],
 };

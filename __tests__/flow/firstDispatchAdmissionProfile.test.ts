@@ -128,7 +128,7 @@ beforeAll(async () => {
   const loadModels = modelService.loadModels.bind(modelService);
   jest.spyOn(modelService, 'loadModels').mockImplementation(() => mockMeasure('modelCatalogRead', () => loadModels()));
   const resolveKey = modelService.resolveAndDecryptApiKey;
-  jest.spyOn(modelService, 'resolveAndDecryptApiKey').mockImplementation(key => mockMeasure('credentials', () => resolveKey(key)));
+  jest.spyOn(modelService, 'resolveAndDecryptApiKey').mockImplementation((key, to) => mockMeasure('credentials', () => resolveKey(key, to)));
   server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', chunk => chunks.push(Buffer.from(chunk)));

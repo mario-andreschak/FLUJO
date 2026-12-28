@@ -9,6 +9,9 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import type { ToolReferenceContext } from '@/backend/execution/flow/types';
 import { findPromptRefs, parseDynamicReference, type DynamicReference } from '@/utils/shared/promptRefs';
 import { resolveGlobalVars, resolveNonSecretGlobalVars } from './resolveGlobalVars';
+import { goesToApp } from '@/backend/services/mcp/valueForServer';
+import { SharedValueWaitsError } from '@/backend/services/sharedValues/agreedPlaces';
+import { mayLookAt } from '@/backend/services/projects/ownFolders';
 
 interface ReferenceEntity {
   id?: unknown;
@@ -21,9 +24,7 @@ async function fileEntity(target: string): Promise<ReferenceEntity> {
   let created: number | undefined;
   let updated: number | undefined;
   try {
-    const stat = await fs.stat(target);
-    created = stat.birthtimeMs;
-    updated = stat.mtimeMs;
+    if (await mayLookAt(target)) ({ birthtimeMs: created, mtimeMs: updated } = await fs.stat(target));
   } catch {
     // The selected path can legitimately disappear between authoring and run.
   }
@@ -171,14 +172,21 @@ export async function resolvePromptDynamicReferences(
   return resolveNonSecretGlobalVars(await resolveRecursive(value, context, admittedModel));
 }
 
-/** Resolve fixed tool arguments, including secret globals, immediately before dispatch. */
+/**
+ * Resolve fixed tool arguments, including secret globals, immediately before dispatch. A secret one that waits for a
+ * yes stays a reference: the call itself then answers why.
+ */
 export async function resolvePresetArguments(
   presetArgs: Record<string, unknown> | undefined,
   context: ToolReferenceContext | undefined,
 ): Promise<Record<string, unknown>> {
   if (!presetArgs || Object.keys(presetArgs).length === 0) return {};
   const dynamic = await resolveRecursive(presetArgs, context ?? {});
-  return await resolveGlobalVars(dynamic) as Record<string, unknown>;
+  const resolved = await resolveGlobalVars(dynamic, context?.appId ? await goesToApp(context.appId) : 'no-secrets').catch((error: unknown) => {
+    if (error instanceof SharedValueWaitsError) return resolveNonSecretGlobalVars(dynamic);
+    throw error;
+  });
+  return resolved as Record<string, unknown>;
 }
 
 /** Presets are authoritative: model-provided values can never override them. */

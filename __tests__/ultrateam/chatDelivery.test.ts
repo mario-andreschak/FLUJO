@@ -44,7 +44,7 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 import { deliverTeamMessageToChat, flushTeamOutbox, teamChatMessage } from '@/backend/services/ultrateam/chatDelivery';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 
-const conversationStates = FlowExecutor.conversationStates as Map<string, { status: string; isCancelled?: boolean; messages: Array<{ id?: string }> }>;
+const conversationStates = FlowExecutor.conversationStates as Map<string, { status: string; isCancelled?: boolean; startedBy?: string; messages: Array<{ id?: string }> }>;
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -78,6 +78,21 @@ describe('a team message that starts a chat turn', () => {
     runFlow.mockReset();
     loadConversationState.mockReset();
     loadConversationState.mockResolvedValue({ messages: [] });
+  });
+
+  it.each([
+    ['ben', undefined, 1],
+    ['cleo', undefined, 0],
+    ['ben', LINKED, 0],
+  ])('gives a message of a team of %s (machine %s) to a chat that works for ben %s times', async (startedBy, startedByMachine, given) => {
+    const record = { ...team(startedByMachine), startedBy, outbox: [message] };
+    records.set(record.teamId, record);
+    conversationStates.set(record.conversationId, { status: 'running', messages: [], startedBy: 'ben' });
+
+    await flushTeamOutbox(record);
+
+    expect(enqueueSteeringMessage).toHaveBeenCalledTimes(given);
+    expect(records.get(record.teamId)!.outbox).toEqual([message]);
   });
 
   it('runs as the work of the linked machine that started the team, also when the sweep delivers it', async () => {

@@ -11,6 +11,7 @@ import { GoneHere } from '@/frontend/components/trash/Gone';
 import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
+import { useDrawnTogether } from '@/frontend/hooks/useDrawnTogether';
 import { useIsReached } from '@/frontend/hooks/useIsReached';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -91,8 +92,9 @@ export default function MachinesPage() {
   const several = useSeveralMachines({ actions, refresh: refreshAll, unlessUndone, leave: address.leave });
 
   const isPhone = useIsSmallWindow();
+  const isDrawn = useDrawnTogether(thisMachine !== undefined, !building.loading && outside.isRead && isWaitingKnown);
   const title = t('machines.page.title');
-  if (!thisMachine) {
+  if (!thisMachine || !isDrawn) {
     return (
       <PageLayout title={title}>
         {fleet.problem ? <NotRead failure={fleet.problem} reason={saidBy(fleet.problem, t, words.locale)} onTryAgain={refresh} /> : <Spinner />}

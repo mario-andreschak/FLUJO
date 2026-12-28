@@ -10,7 +10,7 @@ jest.mock('flujo-factory/team', () => jest.requireActual('../ultrateam/fakeFacto
 jest.mock('@/backend/execution/meeting', () => ({
   meetingEngine: {
     create: jest.fn(), createConsult: jest.fn(), addParticipant: jest.fn(), start: jest.fn(), resume: jest.fn(),
-    promoteConsultToMeeting: jest.fn(), commissionTeam: jest.fn(), messageParticipants: jest.fn(),
+    promoteConsultToMeeting: jest.fn(), commissionTeam: jest.fn(), messageParticipants: jest.fn(), worksForSomebodyElse: jest.fn(),
   },
 }));
 jest.mock('@/backend/services/meetings/store', () => ({
@@ -32,7 +32,7 @@ import { POST as promote } from '@/app/v1/meetings/[meetingId]/promote/route';
 import { POST as startTeam } from '@/app/v1/meetings/[meetingId]/teams/route';
 import { POST as intervene } from '@/app/v1/meetings/[meetingId]/interventions/route';
 
-const engine = meetingEngine as unknown as Record<'create' | 'createConsult' | 'addParticipant' | 'start' | 'resume' | 'promoteConsultToMeeting' | 'commissionTeam' | 'messageParticipants', jest.Mock>;
+const engine = meetingEngine as unknown as Record<'create' | 'createConsult' | 'addParticipant' | 'start' | 'resume' | 'promoteConsultToMeeting' | 'commissionTeam' | 'messageParticipants' | 'worksForSomebodyElse', jest.Mock>;
 const params = { params: Promise.resolve({ meetingId: 'meeting_1' }) };
 const OWNER = { 'x-flujo-owner-action': '1' };
 const fleet = { name: 'Far', fleet: { machineId: 'm_abcdefghijklmnopqrstuvwxyz', target: 'flow-Builder', targetKind: 'agent' } };
@@ -49,6 +49,7 @@ const choosing: Array<[string, jest.Mock, (seat: unknown, headers?: Record<strin
 
 beforeEach(() => {
   for (const mock of Object.values(engine)) mock.mockReset().mockResolvedValue(stored);
+  engine.worksForSomebodyElse.mockReturnValue(false);
 });
 
 describe.each(choosing)('%s', (_name, action, call) => {

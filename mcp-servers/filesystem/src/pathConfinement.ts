@@ -35,6 +35,29 @@ async function physicalDestination(candidate: string): Promise<string> {
   }
 }
 
+const isThere = (place: string) => fs.access(place).then(() => true, () => false);
+
+/** Windows and Mac open `.git` under other spellings too, such as `.GIT`, `.git.` or `.git::$INDEX_ALLOCATION`. */
+const opensGit = (name: string) => name.replace(/\p{Cf}/gu, '').split(':')[0].replace(/[. ]+$/, '').toLowerCase() === '.git';
+
+/** A folder Git keeps a repository in. It may have any name when a file `.git` elsewhere points to it. */
+async function isRepository(folder: string): Promise<boolean> {
+  return (await Promise.all(['HEAD', 'objects', 'refs'].map(part => isThere(path.join(folder, part))))).every(Boolean);
+}
+
+function withParents(place: string): string[] {
+  const parent = path.dirname(place);
+  return parent === place ? [place] : [place, ...withParents(parent)];
+}
+
+/** Git starts programs that are named in its own files, and FLUJO asks Git by itself which branch a project is on. */
+export async function assertNotKeptByGit(candidate: string): Promise<void> {
+  const places = [...new Set([...withParents(candidate), ...withParents(await physicalDestination(candidate))])];
+  if (places.some(place => opensGit(path.basename(place))) || (await Promise.all(places.map(isRepository))).some(Boolean)) {
+    throw new Error(`"${candidate}" is one of the files Git keeps for itself. Only people who may use this computer can change those.`);
+  }
+}
+
 async function physicallyInside(roots: string[], candidate: string): Promise<boolean> {
   for (const root of roots) {
     if (isInside(await physicalDestination(root), candidate)) return true;

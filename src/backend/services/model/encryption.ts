@@ -1,5 +1,6 @@
 import { createLogger } from '@/utils/logger';
-import { resolveGlobalVars, resolveAndDecryptApiKey as resolveAndDecryptApiKeyUtil } from '@/backend/utils/resolveGlobalVars';
+import { resolveAndDecryptApiKey as resolveAndDecryptApiKeyUtil, type GoesTo } from '@/backend/utils/resolveGlobalVars';
+import { SharedValueWaitsError } from '@/backend/services/sharedValues/agreedPlaces';
 import {
   encryptWithPassword,
   decryptWithPassword,
@@ -81,11 +82,6 @@ export async function encryptApiKey(apiKey: string): Promise<string> {
 export async function decryptApiKey(encryptedApiKey: string): Promise<string | null> {
   log.debug('decryptApiKey: Entering method');
   try {
-    // Check if this is a global variable reference
-    if (encryptedApiKey && encryptedApiKey.startsWith('${global:')) {
-      return await resolveAndDecryptApiKeyUtil(encryptedApiKey);
-    }
-    
     // Check if this is a failed encryption marker
     if (encryptedApiKey && encryptedApiKey.startsWith('encrypted_failed:')) {
       // Read-only compatibility for historical plaintext records. Explicitly
@@ -119,12 +115,13 @@ export async function decryptApiKey(encryptedApiKey: string): Promise<string | n
  * This implementation delegates to the more robust implementation in resolveGlobalVars.ts
  * which properly handles recursive resolution and decryption
  */
-export async function resolveAndDecryptApiKey(encryptedApiKey: string): Promise<string | null> {
+export async function resolveAndDecryptApiKey(encryptedApiKey: string, to: GoesTo): Promise<string | null> {
   log.debug('resolveAndDecryptApiKey: Entering method');
   try {
     // Call the implementation in resolveGlobalVars.ts
-    return await resolveAndDecryptApiKeyUtil(encryptedApiKey);
+    return await resolveAndDecryptApiKeyUtil(encryptedApiKey, to);
   } catch (error) {
+    if (error instanceof SharedValueWaitsError) throw error;
     log.warn('resolveAndDecryptApiKey: Failed to resolve or decrypt API key:', error);
     return null;
   }

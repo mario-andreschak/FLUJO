@@ -110,7 +110,7 @@ jest.mock('@/backend/services/originalOwner/nativeAccount', () => ({
   installOriginalNativeProfile: jest.fn(),
   assertOriginalNativeAccount: async () => { if (!nativeAuthenticationCurrent) throw new Error('native login changed'); },
 }));
-jest.mock('@/utils/workspace', () => ({ getCurrentWorkspace: () => workspace,
+jest.mock('@/utils/workspace', () => ({ ...jest.requireActual('@/utils/workspace'), getCurrentWorkspace: () => workspace,
   workspaceCacheKey: (...parts: string[]) => [workspace, ...parts].join('\0'),
   runWithWorkspace: <T>(_workspace: string, task: () => T) => task() }));
 

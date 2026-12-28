@@ -242,6 +242,8 @@ export interface MeetingRecord {
   startedByMachine?: string;
   /** Internal: the linked machine whose call set the current run of this machine's own meeting going. */
   runsForMachine?: string;
+  /** Internal: the person the current run of the meeting is for; it goes on for them after a restart. */
+  startedBy?: string;
   /** Internal: whoever made this draft wanted it to start at once, so FLUJO starts it when a restart came first. */
   startsByItself?: true;
   /** Internal: the last event whose answer is saved in the origin chat. */

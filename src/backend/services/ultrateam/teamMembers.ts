@@ -15,11 +15,11 @@ import { chatAbove } from '@/backend/execution/meeting/participantTargets';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { checkUltrateamMember, checkUltrateamProposal, ULTRATEAM_EFFORTS, type UltrateamProposal } from './teamSpec';
 import { attachTeamToMeeting } from './meetingSink';
-import { enableUltrateamChat, loadUltrateamSettings, withOutsideFolder, withOutsideFolders } from './teamSettings';
+import { enableUltrateamChat, teamRules, withOutsideFolder, withOutsideFolders } from './teamSettings';
 import { createTeamChat, resolveTeamModel } from './teamChat';
 import { boardRefused, UltrateamActionError } from './teamErrors';
 import {
-  ensureUltrateamRunning, giveSeatFreshAgent, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, stopUltrateam, withUltrateamBoard,
+  ensureUltrateamRunning, giveSeatFreshAgent, letTeamWorkForWhoeverAsks, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, stopUltrateam, withUltrateamBoard,
 } from './teamRunner';
 import { loadUltrateam, mutateUltrateam, ULTRATEAM_GOAL_TASK, type UltrateamMemberRecord, type UltrateamRecord } from './teamStore';
 
@@ -36,11 +36,13 @@ const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const OPEN_FOR_PARTS = new Set(['ready', 'running', 'revision_required']);
 const CLOSED_TASK = new Set(['accepted', 'delivered', 'cancelled']);
 
-export async function liveRecord(teamId: string): Promise<UltrateamRecord> {
+/** The team somebody changes, which works for that person from then on. `check` first refuses what cannot be done, and then nothing changes. */
+export async function teamToChange<T>(teamId: string, check: (record: UltrateamRecord) => T | Promise<T>): Promise<T & { record: UltrateamRecord }> {
   const record = await loadUltrateam(teamId);
   if (!record) throw new UltrateamActionError('There is no such team.', 404, 'team-gone');
   if (!['working', 'paused'].includes(record.status)) throw new UltrateamActionError('The team is not at work anymore, so it cannot change.', 409, 'team-over');
-  return record;
+  const checked = await check(record);
+  return { ...checked, record: await letTeamWorkForWhoeverAsks(record) };
 }
 
 function memberOf(record: UltrateamRecord, name: unknown): UltrateamMemberRecord {
@@ -153,15 +155,17 @@ async function tellLead(record: UltrateamRecord, text: string): Promise<void> {
 
 /** Adds a builder to a team at work: its seat on the board, its tools, its loop; the lead hears of it. */
 export async function addUltrateamMember(teamId: string, input: unknown): Promise<UltrateamRecord> {
-  const record = await liveRecord(teamId);
-  const settings = await loadUltrateamSettings();
-  const checked = checkUltrateamMember(withOutsideFolder(input, settings.outsideFolder), {
-    taken: new Set(record.members.map((member) => member.name.toLowerCase())), outsideAllowed: settings.outsideAllowed,
+  const { record, member } = await teamToChange(teamId, async ({ members }) => {
+    const { outsideFolder, ...rules } = await teamRules();
+    const checked = checkUltrateamMember(withOutsideFolder(input, outsideFolder), {
+      ...rules, taken: new Set(members.map((member) => member.name.toLowerCase())),
+    });
+    if (!checked.ok) throw new UltrateamActionError(checked.error);
+    const { member } = checked;
+    if (member.role !== 'builder') throw new UltrateamActionError('Only builders can join a team at work: it keeps its one lead and its one reviewer. Replace the lead or the reviewer instead.', 400, 'team-only-builders-join');
+    if (member.machineId) await checkMemberMachine(member.machineId);
+    return { member };
   });
-  if (!checked.ok) throw new UltrateamActionError(checked.error);
-  const member = checked.member;
-  if (member.role !== 'builder') throw new UltrateamActionError('Only builders can join a team at work: it keeps its one lead and its one reviewer. Replace the lead or the reviewer instead.', 400, 'team-only-builders-join');
-  if (member.machineId) await checkMemberMachine(member.machineId);
   const lead = record.members.find((candidate) => candidate.role === 'lead')!;
   try {
     await onOpenBoard(teamId, async (team) => team.addMember({ id: member.name, role: 'developer', parentId: lead.name, purpose: member.instructions ?? record.goal }));
@@ -179,10 +183,11 @@ export async function addUltrateamMember(teamId: string, input: unknown): Promis
 
 /** Changes a member's AI, effort, machine or instructions; each applies from its next turn. */
 export async function setUltrateamMember(teamId: string, input: { name?: unknown } & SeatChanges): Promise<UltrateamRecord> {
-  const record = await liveRecord(teamId);
-  const member = memberOf(record, input.name);
-  if (member.retired) throw new UltrateamActionError(`${member.name} left the team.`, 409, 'team-member-gone', { member: member.name });
-  const changes = await memberChanges(member, input, { instructions: true });
+  const { record, member, changes } = await teamToChange(teamId, async (team) => {
+    const member = memberOf(team, input.name);
+    if (member.retired) throw new UltrateamActionError(`${member.name} left the team.`, 409, 'team-member-gone', { member: member.name });
+    return { member, changes: await memberChanges(member, input, { instructions: true }) };
+  });
   const updated = await mutateUltrateam(teamId, (current) => ({
     ...current,
     members: current.members.map((candidate) => {
@@ -206,10 +211,11 @@ export async function setUltrateamMember(teamId: string, input: { name?: unknown
  * Everything the seat owns on the board stays with it, so its tasks go on. Lifts a stop and a failure.
  */
 export async function replaceUltrateamMember(teamId: string, input: { name?: unknown } & SeatChanges): Promise<UltrateamRecord> {
-  const record = await liveRecord(teamId);
-  const member = memberOf(record, input.name);
-  if (member.retired) throw new UltrateamActionError(`${member.name} left the team; add a new builder instead.`, 409, 'team-member-gone', { member: member.name });
-  const changes = await memberChanges(member, { model: input.model, effort: input.effort, machineId: input.machineId }, { instructions: false });
+  const { member, changes } = await teamToChange(teamId, async (team) => {
+    const member = memberOf(team, input.name);
+    if (member.retired) throw new UltrateamActionError(`${member.name} left the team; add a new builder instead.`, 409, 'team-member-gone', { member: member.name });
+    return { member, changes: await memberChanges(member, { model: input.model, effort: input.effort, machineId: input.machineId }, { instructions: false }) };
+  });
   await stopMemberLoop(teamId, member.name);
   if (member.outside) await stopOutsideWorker(teamId, member.name);
   const updated = await giveSeatFreshAgent(teamId, member.name, 'replaced', { ...changes, autoReplaced: undefined, rests: undefined });
@@ -225,14 +231,17 @@ export async function replaceUltrateamMember(teamId: string, input: { name?: unk
  * taken back.
  */
 export async function retireUltrateamMember(teamId: string, name: unknown): Promise<UltrateamRecord> {
-  const record = await liveRecord(teamId);
-  const member = memberOf(record, name);
+  const onlyBuilder = (current: UltrateamRecord, leaves: string) => !current.members.some((candidate) => candidate.role === 'builder' && !candidate.retired && candidate.name !== leaves);
+  const { record, member } = await teamToChange(teamId, (team) => {
+    const member = memberOf(team, name);
+    if (member.retired) return { member };
+    if (member.role === 'lead') throw new UltrateamActionError(`${member.name} leads the team and stays. Replace it to give the seat a fresh agent.`, 409, 'team-one-lead-one-reviewer', { member: member.name });
+    if (member.role === 'reviewer') throw new UltrateamActionError(`${member.name} is the team's one reviewer and stays. Replace it to give the seat a fresh agent.`, 409, 'team-one-lead-one-reviewer', { member: member.name });
+    if (onlyBuilder(team, member.name)) throw new UltrateamActionError(`${member.name} is the team's only builder. Add another builder first, or replace ${member.name}.`, 409, 'team-last-builder', { member: member.name });
+    return { member };
+  });
   if (member.retired) return record;
-  if (member.role === 'lead') throw new UltrateamActionError(`${member.name} leads the team and stays. Replace it to give the seat a fresh agent.`, 409, 'team-one-lead-one-reviewer', { member: member.name });
-  if (member.role === 'reviewer') throw new UltrateamActionError(`${member.name} is the team's one reviewer and stays. Replace it to give the seat a fresh agent.`, 409, 'team-one-lead-one-reviewer', { member: member.name });
-  const onlyBuilder = (current: UltrateamRecord) => !current.members.some((candidate) => candidate.role === 'builder' && !candidate.retired && candidate.name !== member.name);
-  if (onlyBuilder(record)) throw new UltrateamActionError(`${member.name} is the team's only builder. Add another builder first, or replace ${member.name}.`, 409, 'team-last-builder', { member: member.name });
-  const marked = await mutateUltrateam(teamId, (current) => onlyBuilder(current) ? undefined : {
+  const marked = await mutateUltrateam(teamId, (current) => onlyBuilder(current, member.name) ? undefined : {
     ...current, members: current.members.map((candidate) => candidate.name === member.name ? { ...candidate, retired: true } : candidate),
   });
   if (!marked) throw new UltrateamActionError('There is no such team.', 404, 'team-gone');
@@ -287,12 +296,20 @@ function taskOperationId(value: unknown): string | undefined {
   return value.toLowerCase();
 }
 
+function builderOf(record: UltrateamRecord, name: unknown): UltrateamMemberRecord {
+  const member = memberWhoTakesWork(record, name);
+  if (member.role !== 'builder') throw new UltrateamActionError(`${member.name} does not build. Give the task to a builder.`, 409, 'team-member-not-builder', { member: member.name });
+  return member;
+}
+
 /** Gives a builder a task of the person's own, as a further part of the team's job; the lead hears of it (#1918). */
 export async function addUltrateamTask(teamId: string, input: { name?: unknown; text?: unknown; operationId?: unknown }): Promise<void> {
-  const record = await liveRecord(teamId);
   const operationId = taskOperationId(input.operationId);
-  const earlier = operationId ? record.taskAddOperations?.[operationId] : undefined;
-  const problem = earlier?.problem ?? textOf(input.text, 'what should be done');
+  const { record, earlier, problem } = await teamToChange(teamId, (team) => {
+    const earlier = operationId ? team.taskAddOperations?.[operationId] : undefined;
+    if (!earlier) builderOf(team, input.name);
+    return { earlier, problem: earlier?.problem ?? textOf(input.text, 'what should be done') };
+  });
   const assigned = await onOpenBoard(teamId, async (team) => {
     const board = team.supervisor();
     const { tasks = [] }: { tasks?: Array<{ taskId: string; status: string }> } = await board.call('factory_workflow', { action: 'list' });
@@ -300,8 +317,7 @@ export async function addUltrateamTask(teamId: string, input: { name?: unknown; 
     if (!OPEN_FOR_PARTS.has(tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK)?.status ?? '')) {
       throw new UltrateamActionError('The lead already handed in the whole job, so no part can be added now. Tell the lead what is missing.', 409, 'team-job-handed-in');
     }
-    const member = memberWhoTakesWork(record, earlier?.name ?? input.name);
-    if (member.role !== 'builder') throw new UltrateamActionError(`${member.name} does not build. Give the task to a builder.`, 409, 'team-member-not-builder', { member: member.name });
+    const member = builderOf(record, earlier?.name ?? input.name);
     let operation = earlier ?? { taskId: taskIdFor(problem, new Set(tasks.map((task) => task.taskId))), name: member.name, problem };
     if (operationId && !earlier) {
       const reserved = await mutateUltrateam(teamId, (current) => {
@@ -333,9 +349,7 @@ export async function addUltrateamTask(teamId: string, input: { name?: unknown; 
 
 /** A message from the person to the team's lead, about one task when `taskId` is given. */
 export async function messageUltrateamLead(teamId: string, text: unknown, taskId?: unknown): Promise<unknown> {
-  const record = await liveRecord(teamId);
-  const message = textOf(text, 'the message');
-  const about = stringChange(taskId, 'taskId', 128);
+  const { record, message, about } = await teamToChange(teamId, () => ({ message: textOf(text, 'the message'), about: stringChange(taskId, 'taskId', 128) }));
   const lead = record.members.find((member) => member.role === 'lead')!;
   try {
     return await onOpenBoard(teamId, (team) => team.supervisor().call('factory_message', {
@@ -347,8 +361,8 @@ export async function messageUltrateamLead(teamId: string, text: unknown, taskId
 }
 
 async function checkedProposal(raw: Record<string, unknown>): Promise<UltrateamProposal> {
-  const settings = await loadUltrateamSettings();
-  const checked = checkUltrateamProposal(withOutsideFolders(raw, settings.outsideFolder), { outsideAllowed: settings.outsideAllowed });
+  const { outsideFolder, ...rules } = await teamRules();
+  const checked = checkUltrateamProposal(withOutsideFolders(raw, outsideFolder), rules);
   if (!checked.ok) throw new UltrateamActionError(`The team was not started:\n- ${checked.errors.join('\n- ')}`, 400, 'team-not-started', undefined, checked.errors.join('\n'));
   for (const member of checked.team.members) if (member.machineId) await checkMemberMachine(member.machineId);
   return checked.team;

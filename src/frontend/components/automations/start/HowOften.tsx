@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Box, Checkbox, FormControlLabel, ListItemText, MenuItem, Stack, Typography } from '@mui/material';
-import { Field, Fold, QuietButton } from '@/frontend/components/ui';
+import { Field, Fold, QuietButton, Tick } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { plannedExecutionsService, type SchedulePreviewResult } from '@/frontend/services/plannedExecutions';
@@ -102,7 +102,7 @@ function WeekdaysField({ value, onChange }: { value: number[]; onChange: (days: 
     >
       {MONDAY_FIRST.map(day => (
         <MenuItem key={day} value={day}>
-          <Checkbox checked={value.includes(day)} tabIndex={-1} disableRipple sx={{ p: 0, mr: 1 }} />
+          <Tick isChosen={value.includes(day)} sx={{ mr: 1 }} />
           <ListItemText primary={weekdayName(day, i18n)} />
         </MenuItem>
       ))}

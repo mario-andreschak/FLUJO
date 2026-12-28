@@ -110,6 +110,8 @@ export interface UltrateamRecord {
   outbox?: TeamChatMessage[];
   /** The mark of the linked machine whose call started the team (#1894): its members' turns run as that machine's work. */
   startedByMachine?: string;
+  /** The person who started the team or last had a say in it: its members, its tests and its messages to the chat work for them. */
+  startedBy?: string;
   /** What the person said to the tests of the team, by hand-in and test, and how often each was asked. */
   testAnswers?: Record<string, { answer?: TestAnswer; asked: number }>;
   /** The board task reserved for each Add task request, so a lost answer can be retried without adding the work twice. */

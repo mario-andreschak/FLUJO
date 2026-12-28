@@ -110,7 +110,9 @@ async function restoreContextOf(conversationId: string, state: SharedState, mess
 }
 
 async function previewOf(conversationId: string, { head, tail, work }: RestoreContext): Promise<RestorePreview> {
-  const { files, isElsewhere } = await changedFiles({ chat: conversationId, ...work });
+  const changes = await changedFiles({ chat: conversationId, ...work });
+  const files = changes.files.filter(({ isOutOfReach }) => !isOutOfReach);
+  const isElsewhere = changes.isElsewhere || files.length < changes.files.length;
   const previewId = crypto
     .createHash('sha256')
     .update(JSON.stringify([

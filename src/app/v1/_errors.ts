@@ -1,18 +1,12 @@
 import { NextResponse } from 'next/server';
 import { errorBody } from '@/shared/anthropicMessages/wire';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': '*',
-  'Access-Control-Allow-Headers': '*',
-};
-
 export function openAiApiError(status: number, message: string, code: string, param: string | null = null): NextResponse {
-  return NextResponse.json({ error: { message, type: 'invalid_request_error', param, code } }, { status, headers: corsHeaders });
+  return NextResponse.json({ error: { message, type: 'invalid_request_error', param, code } }, { status });
 }
 
 export function anthropicApiError(status: number, message: string, type: string): NextResponse {
-  return NextResponse.json({ type: 'error', error: { type, message } }, { status, headers: corsHeaders });
+  return NextResponse.json({ type: 'error', error: { type, message } }, { status });
 }
 
 type CompatibilityProtocol = 'anthropic' | 'openai';
@@ -56,7 +50,6 @@ function codeOf(body: Record<string, unknown> | undefined): string | undefined {
 function responseHeaders(response: Response): Headers {
   const headers = new Headers(response.headers);
   headers.delete('content-length');
-  for (const [name, value] of Object.entries(corsHeaders)) headers.set(name, value);
   return headers;
 }
 

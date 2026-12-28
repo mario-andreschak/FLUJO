@@ -193,7 +193,7 @@ export function messagePatchOf(value: unknown): MessagePatch {
 const ownMessage = (outbox: Outbox, clientId: string): WaitingMessage | undefined =>
   outbox.messages.find(message => message.clientId === clientId && !message.from);
 
-/** Changes a message that waits, or sends one that failed again. */
+/** Changes a message that waits, or sends one that failed again. New words are those of whoever writes them. */
 export async function patchMessage(chat: string, clientId: string, patch: MessagePatch): Promise<ChangeAnswer> {
   const change = async () => {
     const outbox = await openOutbox(chat);
@@ -213,7 +213,10 @@ export async function patchMessage(chat: string, clientId: string, patch: Messag
       if (isRewritten) throw agentHasIt();
       return { at: await positionsOf(chat) };
     }
-    const changed: WaitingMessage = { ...waiting, ...patch, state: 'waiting', why: undefined };
+    const changed: WaitingMessage = {
+      ...waiting, ...patch, state: 'waiting', why: undefined,
+      ...(isRewritten ? { sentBy: currentStarter(), linkedMachine: linkedMachineMark() } : {}),
+    };
     await changeOutbox(chat, outbox, { messages: now => now.map(message => message.clientId === clientId ? changed : message) });
     return { at: await positionsOf(chat) };
   };

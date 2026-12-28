@@ -18,9 +18,9 @@ import { appGone } from './appRefusals';
 const log = createLogger('backend/services/mcp/resources');
 
 /** The calling chat's folders as they travel with a request, as with a tool call. */
-function chatFolders(client: Client, { cwd, roots }: ToolCallFolders): { _meta?: { flujo: ToolCallFolders } } {
+function chatFolders(client: Client, { cwd, roots, ownFilesOnly }: ToolCallFolders): { _meta?: { flujo: ToolCallFolders } } {
   if ((!cwd && !roots) || getManagedTrustedHost(client.transport) || getManagedMcpIsolation(client.transport)) return {};
-  return { _meta: { flujo: { ...(cwd ? { cwd } : {}), ...(roots ? { roots } : {}) } } };
+  return { _meta: { flujo: { ...(cwd ? { cwd } : {}), ...(roots ? { roots } : {}), ...(ownFilesOnly ? { ownFilesOnly } : {}) } } };
 }
 
 /**
@@ -117,6 +117,7 @@ export async function readResource(
   serverName: string,
   uri: string,
   source: ToolCallSource = 'host',
+  folders: ToolCallFolders = {},
 ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
   log.debug('Entering readResource method');
   if (!client) {
@@ -126,7 +127,7 @@ export async function readResource(
 
   try {
     log.info(`Reading resource ${uri} from server ${serverName}`);
-    const response = await client.readResource({ uri: await valueForServer(client, serverName, uri, source) });
+    const response = await client.readResource({ uri: await valueForServer(client, serverName, uri, source), ...chatFolders(client, folders) });
     return { success: true, data: response as MCPReadResourceResult };
   } catch (error) {
     const refusal = approvalRefusal(error);
