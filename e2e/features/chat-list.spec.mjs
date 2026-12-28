@@ -248,6 +248,7 @@ test('a deleted chat leaves the person in the box of a new one, on a phone in th
 test('the search finds a chat far below, and the arrows open it', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Search chats' }).click();
+  await expect(page.getByRole('searchbox')).toBeFocused();
   await page.keyboard.type('chat 987');
   const found = list(page).getByRole('status').filter({ hasNotText: 'Elsewhere in FLUJO' });
   await expect(found).toHaveText('20 chats');
@@ -346,7 +347,7 @@ for (const locale of ['en', 'es', 'de', 'fr', 'it', 'pt', 'zh']) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
       await page.goto(`${environment.baseURL}/chat`);
-      if (!isWide(page)) await page.locator('header button').first().click();
+      if (!isWide(page)) await page.locator('[data-menu-button]:visible').click();
       await expect(rowOf(page, 'waiting')).toBeVisible();
       const cut = await page.evaluate(() => {
         const column = document.querySelector('[role="dialog"], [role="separator"]')?.closest('[role="dialog"]')

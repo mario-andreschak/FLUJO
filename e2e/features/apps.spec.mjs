@@ -124,7 +124,7 @@ test('an app far down the list opens where the person is', async ({ page }) => {
   await page.setViewportSize({ width: page.viewportSize().width, height: 300 });
   await open(page);
   await rowOf(page, 'Mail').click();
-  await expect(page.locator('section h2')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('heading', { level: 2, name: 'Mail', exact: true })).toBeInViewport({ ratio: 1 });
 });
 
 for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {

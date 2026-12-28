@@ -1,6 +1,6 @@
 import { NEW_CHAT } from '@/frontend/chat/store';
 import { isUnread } from '@/shared/types/chatPage';
-import { aWhile, openWindow, settle } from '../../chat/chatWindow';
+import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
 import { StandInDevice, standInSetup, StandInServer, type StandInNetwork } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
@@ -171,22 +171,6 @@ describe('deleting', () => {
     expect([page.network.count('deleteChats'), page.network.count('restoreChats')]).toEqual([1, 1]);
     page.network.release();
     await settle();
-    expect(server.wholeList().sort()).toEqual(['chat-0', 'chat-1']);
-  });
-
-  it('is undone last when the page goes away and its requests break off before anybody hears that it goes', async () => {
-    const server = new StandInServer();
-    server.addChats(2);
-    const page = await openWindow(server);
-    page.network.loseNextAnswer('deleteChats');
-    void page.store.deleteChats(['chat-0']);
-    void page.store.restoreChats(['chat-0']);
-    await settle(1);
-    expect([page.network.count('deleteChats'), page.network.count('restoreChats')]).toEqual([1, 0]);
-    window.dispatchEvent(new Event('pagehide'));
-    page.stop();
-    await settle(1);
-    expect([page.network.count('deleteChats'), page.network.count('restoreChats')]).toEqual([2, 1]);
     expect(server.wholeList().sort()).toEqual(['chat-0', 'chat-1']);
   });
 
@@ -417,6 +401,97 @@ describe('deleting', () => {
       (await openWindow(server, { chat })).state().problems.get(`chat:${chat}`)?.key;
     expect(await problemOf('a')).toBe('chat.page.chatDeleted');
     expect(await problemOf('gone')).toBe('chat.page.chatNotHere');
+  });
+});
+
+describe('a page that goes away', () => {
+  /** Its open requests broke off before it hears that it goes. Those it makes then overtake each other. */
+  const goAway = async (page: ChatWindow) => {
+    page.network.held = [];
+    window.dispatchEvent(new Event('pagehide'));
+    page.stop();
+    page.network.release(held => held.reverse());
+    await settle(1);
+  };
+  const withChats = () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a', title: 'Before', messages: [{ id: 'm', role: 'user', content: 'Hello', timestamp: 1 }] });
+    server.addChats(3);
+    server.addChat({ id: 'failed' });
+    server.startRun('failed');
+    server.failRun('failed', { message: '402' });
+    server.addChat({ id: 'busy' });
+    server.startRun('busy');
+    server.send('busy', { clientId: 'waits', text: 'Before', when: 'after' });
+    return server;
+  };
+
+  type Route = Parameters<StandInNetwork['loseNextAnswer']>[0];
+  it.each<[string, Route, (store: ChatWindow['store']) => void, (server: StandInServer) => unknown, unknown]>([
+    ['the Undo of a deletion', 'deleteChats', (store) => {
+      void store.deleteChats(['a', 'chat-0']);
+      void store.restoreChats(['a', 'chat-0']);
+    }, server => [server.row('a').deletedAt, server.row('chat-0').deletedAt], [undefined, undefined]],
+    ['the deletion of a chat that had come back', 'restoreChats', (store) => {
+      void store.restoreChats(['a']);
+      void store.deleteChats(['a']);
+    }, server => server.row('a').deletedAt, expect.any(Number)],
+    ['the Undo of archiving', 'markChats', (store) => {
+      void store.markChats(['a', 'chat-0'], { archivedAt: 5 });
+      void store.markChats(['a', 'chat-0'], { archivedAt: null });
+    }, server => [server.row('a').archivedAt, server.row('chat-0').archivedAt], [undefined, undefined]],
+    ['the Undo of "Try again"', 'answerMatter', store => store.beginAgain(['failed']).takeBack(['failed']),
+      server => server.row('failed').status, 'error'],
+    ['the second name', 'renameChat', (store) => {
+      void store.renameChat('a', 'One');
+      void store.renameChat('a', 'Two');
+    }, server => server.row('a').title, 'Two'],
+    ['the second setup', 'changeSetup', (store) => {
+      void store.changeSetup('a', { ...standInSetup, instructions: 'One' });
+      void store.changeSetup('a', { ...standInSetup, instructions: 'Two' });
+    }, server => server.talk('a').setup.instructions, 'Two'],
+    ['a message that goes to the AI again', 'leaveOut', (store) => {
+      void store.leaveOut('a', 'm', true);
+      void store.leaveOut('a', 'm', false);
+    }, server => Boolean(server.talk('a').messages[0].disabled), false],
+    ['the second wording of a message that waits', 'patchMessage', (store) => {
+      void store.changeMessage('busy', 'waits', { text: 'One' });
+      void store.changeMessage('busy', 'waits', { text: 'Two' });
+    }, server => server.talk('busy').outbox[0].text, 'Two'],
+  ])('leaves %s as the last word, whether or not the server heard of what came before', async (_name, route, act, found, expected) => {
+    for (const isHeard of [true, false]) {
+      const server = withChats();
+      const page = await openWindow(server, { chat: 'a' });
+      if (isHeard) page.network.loseNextAnswer(route);
+      else page.network.refuseNext(route, 503);
+      act(page.store);
+      await settle(1);
+      expect(page.network.count(route)).toBe(1);
+      await goAway(page);
+      expect(found(server)).toEqual(expected);
+    }
+  });
+
+  it('asks again for the rest of a deletion of which one chat is back', async () => {
+    const server = withChats();
+    const page = await openWindow(server);
+    page.network.refuseNext('deleteChats', 503);
+    void page.store.deleteChats(['chat-0', 'chat-1', 'chat-2']);
+    void page.store.restoreChats(['chat-1']);
+    await settle(1);
+    await goAway(page);
+    expect(['chat-0', 'chat-1', 'chat-2'].filter(id => server.row(id).deletedAt === undefined)).toEqual(['chat-1']);
+  });
+
+  it('asks for both of two changes that set different things', async () => {
+    const server = withChats();
+    const page = await openWindow(server);
+    page.network.refuseNext('markChats', 503);
+    void page.store.markChats(['a'], { pinned: true });
+    void page.store.markChats(['a'], { archivedAt: 5 });
+    await settle(1);
+    await goAway(page);
+    expect(server.row('a')).toMatchObject({ pinned: true, archivedAt: 5 });
   });
 });
 
