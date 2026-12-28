@@ -6,15 +6,18 @@
  * files. Only the AI is played.
  */
 import { randomUUID } from 'node:crypto';
+import { createChatStore } from '@/frontend/chat/store';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
 import { chatService } from '@/frontend/services/chat';
 import { workflowService } from '@/frontend/services/workflows';
 import type { FileReference } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
+import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(180_000);
+jest.setTimeout(60_000);
 
 let flujo: RealChatServer;
 let chat: string;
@@ -294,6 +297,119 @@ return { a, b };`,
       expect(await workflowService.getChatUltracode(branchId)).toBe('on');
       const finalRuns = await workflowService.listRuns(branchId);
       expect(finalRuns[0]).toMatchObject({ status: 'completed', result: { a: 'alpha-done', b: 'beta-done' } });
+    },
+  },
+  {
+    what: 'stops one helper from Details and presses Go on for interrupted, stopped, and detached background helpers',
+    state: 'parent agent with subflow and detached background helpers across restart and manual stop',
+    run: async () => {
+      const tag = `hlp-go-${chats}`;
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const parentFlowId = `parent-helpers-${chats}`;
+      const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+        ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+      await flowService.saveFlow({
+        id: parentFlowId,
+        name: `Coordinator ${tag}`,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('sub', 'subflow', {
+            name: 'Worker',
+            subflowId: 'agent',
+            spawnBriefs: [`job-A-${tag}`, `job-B-${tag}`],
+            errorStrategy: 'fail-fast',
+          }),
+          mkNode('sum', 'process', { boundModel: 'played', promptTemplate: 'Summarize workers.' }),
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'sub', data: { edgeType: 'standard' } },
+          { id: 'e2', source: 'sub', target: 'sum', data: { edgeType: 'standard' } },
+        ],
+      } as unknown as Flow);
+
+      // 1. Restart with goOnAfterRestart: false -> helpers become 'interrupted' (manualActionRequired: true);
+      // clicking "Go on" on each helper completes them and resumes the Coordinator to its summary step!
+      await flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend').saveItem(
+        StorageKey.SPEECH_SETTINGS,
+        { goOnAfterRestart: false },
+      );
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'h1',
+        text: `coordinate ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'agent', id: parentFlowId, name: `Coordinator ${tag}` }, apps: [], level: 'never' },
+      });
+      await waitUntil(async () => (await flujo.api().helpers(chat)).length === 2, { timeoutMs: 15_000, waitingFor: '2 helpers created' });
+
+      await restartFlujo();
+
+      const afterRestartHelpers = await flujo.api().helpers(chat);
+      expect(afterRestartHelpers).toHaveLength(2);
+      for (const h of afterRestartHelpers) expect(h.recovery?.classification).toBe('interrupted');
+
+      flujo.ai.thinks = false;
+      for (const h of afterRestartHelpers) {
+        const resumed = await chatService.retrySubflowRecovery(h.id, 'branch');
+        expect(resumed.failed).toEqual([]);
+      }
+      await flujo.rest();
+      expect((await open(chat)).row.status).toBe('completed');
+
+      // 2. Detached background helper (`startHelper` with deliverToParent: true): person stops the helper, parent finishes,
+      // then person clicks "Go on" on the stopped helper -> its result wakes the resting parent chat!
+      await flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend').saveItem(
+        StorageKey.SPEECH_SETTINGS,
+        {},
+      );
+      const bgParent = `${chat}-bg`;
+      await flujo.api().sendMessage(bgParent, { clientId: 'bp1', text: `start bg ${tag}`, when: 'now', setup: realSetup });
+      await flujo.rest();
+
+      flujo.ai.thinks = true;
+      const { startHelper } = flujo.part<typeof import('@/backend/execution/flow/helperAgents/startHelper')>(
+        'backend/execution/flow/helperAgents/startHelper',
+      );
+      const bgJob = startHelper({
+        parentConversationId: bgParent,
+        prompt: `bg-audit-${tag}`,
+        label: 'Night Auditor',
+        deliverToParent: true,
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`bg-audit-${tag}`), { timeoutMs: 15_000, waitingFor: 'bg helper thinking' });
+      const bgHelpers = await flujo.api().helpers(bgParent);
+      expect(bgHelpers).toHaveLength(1);
+      const bgHelperId = bgHelpers[0]!.id;
+
+      // Person presses Stop on the single helper from Details -> Helpers (while viewing bgParent in the page store)
+      const device = new StandInDevice();
+      const page = createChatStore(flujo.api(), device.storage());
+      const leavePage = page.start();
+      try {
+        page.openChat(bgParent);
+        await waitUntil(() => page.getState().chats.get(bgParent)?.setup !== undefined, { timeoutMs: 15_000, waitingFor: 'page opened bgParent' });
+        await page.stopChat(bgHelperId, bgHelpers[0]!.run);
+      } finally {
+        leavePage();
+      }
+      expect((await bgJob).status).toBe('cancelled');
+      await flujo.rest();
+
+      // Now person presses "Go on" on the stopped helper -> it completes and delivers its result to bgParent!
+      const goOnPromise = chatService.retrySubflowRecovery(bgHelperId, 'branch');
+      await waitUntil(() => flujo.ai.isThinkingAbout(`bg-audit-${tag}`), { timeoutMs: 15_000, waitingFor: 'bg helper resumed' });
+      await flujo.ai.goOn(`bg-audit-${tag}`, `AuditComplete_${tag}`);
+      expect((await goOnPromise).failed).toEqual([]);
+
+      await waitUntil(() => flujo.ai.isThinkingAbout(`AuditComplete_${tag}`), {
+        timeoutMs: 15_000,
+        waitingFor: 'recovered helper result delivered to resting parent',
+      });
+      await flujo.ai.goOn(`AuditComplete_${tag}`, 'Parent acknowledged audit.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+      expect((await open(bgParent)).messages.map(m => textOf(m)).join('\n')).toContain('Parent acknowledged audit.');
     },
   },
 ];
