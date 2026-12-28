@@ -5,11 +5,14 @@
  * differences, and bringing files back across hand edits, concurrent chats, versions,
  * "Go back", trash/restore and FLUJO restarts. Only the AI is played.
  */
+import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createSetupServices } from '@/frontend/chat/setup/services';
-import { folderOf, folderTrouble, projectOf, type Folder } from '@/frontend/chat/setup/folders';
+import { folderAt, folderOf, folderTrouble, projectOf, type Folder } from '@/frontend/chat/setup/folders';
+import { switchableBranches } from '@/frontend/chat/setup/projects';
+import { chatService } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { canonicalRealpath } from '@/utils/realpath';
@@ -76,6 +79,20 @@ function filesSetup(folder?: Folder): ChatSetup {
     level: 'never',
     ...(folder ? { folder } : {}),
   };
+}
+
+function gitIn(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Lena',
+      GIT_AUTHOR_EMAIL: 'lena@example.com',
+      GIT_COMMITTER_NAME: 'Lena',
+      GIT_COMMITTER_EMAIL: 'lena@example.com',
+    },
+  }).trim();
 }
 
 beforeAll(async () => {
@@ -157,6 +174,110 @@ const ROWS: readonly Row[] = [
       const setupAfter = createSetupServices();
       await setupAfter.changeProjects('add', { path: folderA });
       expect((await open(chatId)).setup.folder?.path).toBe(folderA);
+    },
+  ],
+  [
+    'git folders: unborn repo without commits, dirty working tree branch guard, per-chat worktrees, merge conflict recovery, and cleanup',
+    async () => {
+      const setup = createSetupServices();
+
+      const unbornDir = await makeDir('git-unborn');
+      gitIn(unbornDir, 'init', '-b', 'main');
+      const unbornAdded = await setup.changeProjects('add', { path: unbornDir });
+      const unbornProj = projectOf(unbornAdded.projects, unbornDir)!;
+      expect(unbornProj.git).not.toBeNull();
+      expect(unbornProj.git?.branch).toBe('main');
+      expect(unbornProj.git?.head).toBeNull();
+      expect(unbornProj.git?.branches).toContain('main');
+      expect(switchableBranches(unbornProj.git)).toContain('main');
+      const createdUnbornBranch = await setup.changeProjects('createBranch', { path: unbornDir, branch: 'first-draft', createBranch: true });
+      const unbornAfterBranch = projectOf(createdUnbornBranch.projects, unbornDir)!;
+      expect(unbornAfterBranch.git?.branch).toBe('first-draft');
+      expect(switchableBranches(unbornAfterBranch.git)).toContain('first-draft');
+
+      const repoDir = await makeDir('git-project');
+      gitIn(repoDir, 'init', '-b', 'main');
+      await fs.writeFile(path.join(repoDir, 'app.ts'), 'export const v = 1;\n', 'utf8');
+      gitIn(repoDir, 'add', '.');
+      gitIn(repoDir, 'commit', '-m', 'Initial');
+      gitIn(repoDir, 'branch', 'release');
+
+      await fs.writeFile(path.join(repoDir, 'app.ts'), 'export const v = 1; // my local wip\n', 'utf8');
+      const repoAdded = await setup.changeProjects('add', { path: repoDir });
+      const repoProj = projectOf(repoAdded.projects, repoDir)!;
+      expect(repoProj.git?.changes).toBe(1);
+
+      await expect(setup.changeProjects('switchBranch', { path: repoDir, branch: 'release' })).rejects.toThrow();
+      expect(await fs.readFile(path.join(repoDir, 'app.ts'), 'utf8')).toBe('export const v = 1; // my local wip\n');
+
+      const wtCreated = await setup.changeProjects('addWorktree', {
+        path: repoDir,
+        branch: 'agent-feature',
+        createBranch: true,
+      });
+      expect(wtCreated.worktree).toBeDefined();
+      const wtCopy = projectOf(wtCreated.projects, wtCreated.worktree!)!.git!.worktrees.find(w => w.path === wtCreated.worktree)!;
+      const wtFolder = folderAt(repoProj, wtCopy);
+
+      const wtChat = nextId('worktree-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(wtChat, {
+        clientId: 'wt1',
+        text: 'work in worktree branch',
+        when: 'now',
+        setup: filesSetup(wtFolder),
+      });
+      await flujo.ai.goOn('work in worktree branch', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'app.ts', content: 'export const v = 2;\n' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'feature.ts', content: 'export const feat = true;\n' } },
+      ]);
+      await flujo.ai.goOn('work in worktree branch', 'Updated in worktree.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      expect(await fs.readFile(path.join(repoDir, 'app.ts'), 'utf8')).toBe('export const v = 1; // my local wip\n');
+      expect(await fs.readFile(path.join(wtCreated.worktree!, 'app.ts'), 'utf8')).toBe('export const v = 2;\n');
+
+      await expect(setup.changeProjects('removeWorktree', { path: repoDir, worktree: wtCreated.worktree })).rejects.toThrow();
+
+      const wtFiles = await chatService.getChangedFiles(wtChat);
+      await chatService.bringFilesBack(wtChat, wtFiles.files.map(f => f.path));
+      const afterRemoveWt = await setup.changeProjects('removeWorktree', { path: repoDir, worktree: wtCreated.worktree });
+      expect(projectOf(afterRemoveWt.projects, repoDir)?.git?.worktrees.some(w => w.path === wtCreated.worktree)).toBe(false);
+
+      const mergeDir = await makeDir('git-merge');
+      gitIn(mergeDir, 'init', '-b', 'main');
+      await fs.writeFile(path.join(mergeDir, 'conflict.txt'), 'base\n', 'utf8');
+      gitIn(mergeDir, 'add', '.');
+      gitIn(mergeDir, 'commit', '-m', 'base');
+      gitIn(mergeDir, 'checkout', '-b', 'other');
+      await fs.writeFile(path.join(mergeDir, 'conflict.txt'), 'theirs\n', 'utf8');
+      gitIn(mergeDir, 'commit', '-am', 'theirs');
+      gitIn(mergeDir, 'checkout', 'main');
+      await fs.writeFile(path.join(mergeDir, 'conflict.txt'), 'ours\n', 'utf8');
+      gitIn(mergeDir, 'commit', '-am', 'ours');
+      try { gitIn(mergeDir, 'merge', 'other'); } catch { /* expected merge conflict */ }
+      const conflictedBytes = await fs.readFile(path.join(mergeDir, 'conflict.txt'), 'utf8');
+      expect(conflictedBytes).toContain('<<<<<<<');
+
+      const mergeAdded = await setup.changeProjects('add', { path: mergeDir });
+      const mergeChat = nextId('merge-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(mergeChat, {
+        clientId: 'mg1',
+        text: 'resolve conflict',
+        when: 'now',
+        setup: filesSetup(folderOf(projectOf(mergeAdded.projects, mergeDir)!)),
+      });
+      await flujo.ai.goOn('resolve conflict', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'conflict.txt', content: 'resolved\n' } },
+      ]);
+      await flujo.ai.goOn('resolve conflict', 'Resolved.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      await chatService.bringFilesBack(mergeChat, [path.join(mergeDir, 'conflict.txt')]);
+      expect(await fs.readFile(path.join(mergeDir, 'conflict.txt'), 'utf8')).toBe(conflictedBytes);
     },
   ],
 ];
