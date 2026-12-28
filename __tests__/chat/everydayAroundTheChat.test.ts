@@ -222,8 +222,9 @@ function installBrowserGlobals(origin = 'http://localhost'): void {
   });
 }
 
-function lastAiHeard(): string {
-  const raw = flujo.ai.told.at(-1) ?? '';
+/** The last thing the AI was told in the chats of this walk. A meeting of an earlier walk goes on beside it. */
+function lastAiHeard(tag: string): string {
+  const raw = flujo.ai.told.findLast(said => said.includes(tag)) ?? '';
   try {
     const messages = JSON.parse(raw) as Array<{ content?: unknown }>;
     return messages.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
@@ -464,8 +465,8 @@ const ROWS: AroundRow[] = [
           waitingFor: 'Start page AI chat to complete',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`First with AI ${tag}`);
-        expect(lastAiHeard()).toContain(`AI start file payload ${tag}`);
+        expect(lastAiHeard(tag)).toContain(`First with AI ${tag}`);
+        expect(lastAiHeard(tag)).toContain(`AI start file payload ${tag}`);
         const aiSnap = await open(aiChatId);
         expect(aiSnap.setup.folder?.path).toBe(path.normalize(projectDir));
         expect(aiSnap.messages.flatMap(filesOf).map(f => f.name)).toContain(`start-ai-${tag}.txt`);
@@ -495,9 +496,9 @@ const ROWS: AroundRow[] = [
           waitingFor: 'Start page Agent chat to complete',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`First with Agent ${tag}`);
-        expect(lastAiHeard()).toContain(`keep-${tag}.bmp`);
-        expect(lastAiHeard()).not.toContain(`ShouldNotBeSent_${tag}`);
+        expect(lastAiHeard(tag)).toContain(`First with Agent ${tag}`);
+        expect(lastAiHeard(tag)).toContain(`keep-${tag}.bmp`);
+        expect(lastAiHeard(tag)).not.toContain(`ShouldNotBeSent_${tag}`);
 
         // 3. Start page -> start with an Agent with memory (Persona) + attached file
         const persona = await createPersona(`StartMemory ${tag}`);
@@ -636,8 +637,8 @@ const ROWS: AroundRow[] = [
           waitingFor: 'ticket work chat first turn to complete',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`Broken CSV export ${tag}`);
-        expect(lastAiHeard()).toContain('column mismatch');
+        expect(lastAiHeard(tag)).toContain(`Broken CSV export ${tag}`);
+        expect(lastAiHeard(tag)).toContain('column mismatch');
 
         // Write a follow-up message to that work!
         store.send(workChatId, { text: `Also check UTF-8 BOM handling ${tag}`, when: 'now' });
@@ -650,7 +651,7 @@ const ROWS: AroundRow[] = [
           { timeoutMs: 15_000, waitingFor: 'ticket follow-up turn to complete' },
         );
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`Also check UTF-8 BOM handling ${tag}`);
+        expect(lastAiHeard(tag)).toContain(`Also check UTF-8 BOM handling ${tag}`);
 
         // Ask FLUJO on a ticket whose linked chat is live vs deleted to Trash vs not in rows and gone on server!
         const linkedTicket = await ticketService.createTicket({
@@ -880,7 +881,7 @@ const ROWS: AroundRow[] = [
         await goOn(`helper write ${tag}`, 'Kept yes-1.');
         flujo.ai.thinks = false;
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`Do not overwrite yes-1 (${tag})`);
+        expect(lastAiHeard(tag)).toContain(`Do not overwrite yes-1 (${tag})`);
         expect(['always-1', 'always-2']).toContain(await fs.readFile(approvedPath, 'utf8'));
 
         // 2. Question in an Automation, Question in an Agent with memory, Question in a Meeting, and Form in a chat — answered in Needs you!
@@ -923,7 +924,7 @@ const ROWS: AroundRow[] = [
         await goOn(`automation asks question ${tag}`, 'Scheduled for Tonight.');
         flujo.ai.thinks = false;
         await flujo.rest();
-        expect(lastAiHeard()).toContain('Tonight');
+        expect(lastAiHeard(tag)).toContain('Tonight');
 
         // Agent with memory asking a question -> answered in Needs you!
         const persona = await createPersona(`AskingJim ${tag}`);
@@ -1012,7 +1013,7 @@ const ROWS: AroundRow[] = [
         await goOn(`form in needs you ${tag}`, 'Shipped to Lisbon.');
         flujo.ai.thinks = false;
         await flujo.rest();
-        expect(lastAiHeard()).toContain('Lisbon');
+        expect(lastAiHeard(tag)).toContain('Lisbon');
 
         // 3. Human task step (`human` node in flow) -> survives restart while waiting -> answered in Needs you!
         const humanFlowId = `human-step-flow-${tag}`;
@@ -1069,7 +1070,7 @@ const ROWS: AroundRow[] = [
           value: `Edited release notes ${tag}`,
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`Edited release notes ${tag}`);
+        expect(lastAiHeard(tag)).toContain(`Edited release notes ${tag}`);
 
         // 4. Failed chat decision in Needs you (`retry` and `put-away`)
         const failedChat = nextId('failed-needs-chat');
@@ -1231,8 +1232,8 @@ const ROWS: AroundRow[] = [
         when: 'now',
       });
       await flujo.rest();
-      expect(lastAiHeard()).toContain(`secret_${tag}_1`);
-      expect(lastAiHeard()).toContain(`Continue ChatGPT 1 in FLUJO ${tag}`);
+      expect(lastAiHeard(tag)).toContain(`secret_${tag}_1`);
+      expect(lastAiHeard(tag)).toContain(`Continue ChatGPT 1 in FLUJO ${tag}`);
 
       // Grow both chat #0 (untouched in FLUJO -> grows in place, isNew: false) and chat #1 (continued in FLUJO -> new copy, isNew: true)
       const grownConversations = chatGptConversations.slice(0, 2).map((conv, idx) => {
@@ -1292,8 +1293,8 @@ const ROWS: AroundRow[] = [
         when: 'now',
       });
       await flujo.rest();
-      expect(lastAiHeard()).toContain(`Attached ChatGPT file content ${tag}`);
-      expect(lastAiHeard()).toContain(`New turn in ChatGPT 0 (${tag})`);
+      expect(lastAiHeard(tag)).toContain(`Attached ChatGPT file content ${tag}`);
+      expect(lastAiHeard(tag)).toContain(`New turn in ChatGPT 0 (${tag})`);
 
       // 4. Claude export + mixed unknown/damaged entries + corrupt zip
       const claudeExport = [
@@ -1342,8 +1343,8 @@ const ROWS: AroundRow[] = [
         when: 'now',
       });
       await flujo.rest();
-      expect(lastAiHeard()).toContain(`ClaudeExtractedText_${tag}`);
-      expect(lastAiHeard()).toContain(`Claude final synthesis ${tag}`);
+      expect(lastAiHeard(tag)).toContain(`ClaudeExtractedText_${tag}`);
+      expect(lastAiHeard(tag)).toContain(`Claude final synthesis ${tag}`);
 
       // Corrupt zip -> fails cleanly with 'no-chats' without losing anything
       await bringInFile(new File([Buffer.from('PK\x03\x04corrupt-not-a-real-zip')], `damaged-${tag}.zip`, { type: 'application/zip' }));
@@ -1445,8 +1446,8 @@ const ROWS: AroundRow[] = [
         when: 'now',
       });
       await flujo.rest();
-      expect(lastAiHeard()).toContain(`Foreign FLUJO secret history ${tag}`);
-      expect(lastAiHeard()).toContain(`Continue foreign FLUJO chat here ${tag}`);
+      expect(lastAiHeard(tag)).toContain(`Foreign FLUJO secret history ${tag}`);
+      expect(lastAiHeard(tag)).toContain(`Continue foreign FLUJO chat here ${tag}`);
 
       await flujo.restart();
       installBrowserGlobals(flujo.address);
@@ -1533,7 +1534,7 @@ const ROWS: AroundRow[] = [
           when: 'now',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`Claude Code reply ${tag}`);
+        expect(lastAiHeard(tag)).toContain(`Claude Code reply ${tag}`);
 
         const closeLine = await fetch('/api/chat-imports/here', { method: 'DELETE' });
         expect(closeLine.status).toBe(204);
@@ -1661,7 +1662,7 @@ const ROWS: AroundRow[] = [
         expect((await flujo.api().helpers(richChat)).length).toBe(1);
         await flujo.api().sendMessage(richChat, { clientId: 'rc2', text: `after restore ${tag}`, when: 'now' });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`RichAttachment_${tag}`);
+        expect(lastAiHeard(tag)).toContain(`RichAttachment_${tag}`);
 
         // 3. Delete a WORKING chat and a WAITING-FOR-YES chat + persona chat + meeting chat!
         const persona = await createPersona(`TrashJim ${tag}`);
@@ -2202,8 +2203,8 @@ const ROWS: AroundRow[] = [
           when: 'now',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`Portable instructions ${tag}`);
-        expect(lastAiHeard()).toContain(`ws2 independent work ${tag}`);
+        expect(lastAiHeard(tag)).toContain(`Portable instructions ${tag}`);
+        expect(lastAiHeard(tag)).toContain(`ws2 independent work ${tag}`);
       });
     },
   },
@@ -2345,7 +2346,7 @@ const ROWS: AroundRow[] = [
           when: 'now',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`after agent and app undo ${tag}`);
+        expect(lastAiHeard(tag)).toContain(`after agent and app undo ${tag}`);
 
         await flujo.restart();
         installBrowserGlobals(flujo.address);
