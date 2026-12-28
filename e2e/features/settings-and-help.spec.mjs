@@ -47,7 +47,7 @@ test('the search finds a setting in any group, with the keyboard alone', async (
 
 test('addresses of earlier versions lead to where things are now', async ({ page }) => {
   await open(page, '/settings?section=theme');
-  await expect(page.getByRole('combobox', { name: 'Colours' })).toBeInViewport();
+  await expect(page.getByRole('combobox', { name: 'Colors' })).toBeInViewport();
   await open(page, '/docs#models');
   await expect(page).toHaveURL(/\/docs\/api#models$/);
   await open(page, '/settings?section=onboarding');

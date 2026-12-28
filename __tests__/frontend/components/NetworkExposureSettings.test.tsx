@@ -5,7 +5,7 @@ import NetworkExposureSettings from '@/frontend/components/Settings/NetworkExpos
 import { installChangeStream } from '../../helpers/changeStream';
 import { chooseOption } from '../../helpers/chooseOption';
 
-const NAME = 'FLUJO can be opened from';
+const NAME = 'Who can open FLUJO';
 const originalFetch = global.fetch;
 let stream: ReturnType<typeof installChangeStream>;
 let running: Record<string, unknown>;
