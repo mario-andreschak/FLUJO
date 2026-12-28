@@ -44,13 +44,12 @@ afterEach(() => ids.forEach(unmarkConversationDeleted));
 
 it('cold cancel and inject change nothing when the chat cannot be read', async () => {
   (loadItem as jest.Mock).mockRejectedValue(new Error('disk trouble'));
-  for (const handler of [cancel, inject]) {
+  for (const [handler, status] of [[cancel, 500], [inject, 409]] as const) {
     const response = await handler(makeLocalRequest({ body: { content: 'steer' } }), {
       params: Promise.resolve({ conversationId: 'cold-pressure' }),
     });
-    expect(response.ok).toBe(false);
+    expect(response.status).toBe(status);
   }
-  expect(loadItem).toHaveBeenCalledTimes(2);
   expect(FlowExecutor.conversationStates.size).toBe(0);
   for (const effect of [persistConversationState, executionEventBus.emit, cancelPersonaFlowDispatch,
     submitPersonaFlowDispatch, enqueueSteeringMessage, putConversationsInTrash]) expect(effect).not.toHaveBeenCalled();

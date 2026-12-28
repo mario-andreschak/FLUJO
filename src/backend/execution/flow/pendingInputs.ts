@@ -381,9 +381,10 @@ const CUT_OFF_RESULTS = {
   approve: 'The person wants it done again. Make the same call again: nobody is asked a second time.',
   reject: 'Nobody knows whether it happened, and the person does not want it done again.',
   happened: 'The person says that it happened. Its output is lost. Go on from there and do not do it again.',
+  cancel: 'Nobody knows whether it happened, and the person did not say. Look first what it has done. If you cannot find that out, ask them before you do it again.',
 };
 
-/** What a call that ended with FLUJO gets once the person decided about it. An approved one gets this only when FLUJO cannot run it itself. */
+/** What a call that ended with FLUJO gets once the person decided about it, or went on without that. An approved one gets this only when FLUJO cannot run it itself. */
 export function cutOffResult(action: keyof typeof CUT_OFF_RESULTS): PendingInputResolution {
   return { action, toolResult: `This call was cut off while it ran. ${CUT_OFF_RESULTS[action]}`, ...(action === 'happened' ? {} : { toolFailed: true }) };
 }
@@ -414,12 +415,17 @@ export function resultOfLostCall(
 
 /**
  * The chat stopped or went another way: nobody has to answer any more, and each open call gets this
- * result instead. Returns the helpers that asked, for the caller to end them.
+ * result instead. A call that was cut off says so, whatever ended the question. Returns the helpers that asked, for the
+ * caller to end them.
  */
 export function dropPendingInputs(state: SharedState, toolResult = 'The person stopped the run without an answer.'): Array<{ conversationId: string }> {
   state.pendingInputAnswers = state.pendingInputAnswers?.filter(({ toolCallId }) => toolCallId && !resultsInChat(state.messages).has(toolCallId));
   const open = state.pendingInputs ?? [];
-  for (const { id, kind } of open) settlePendingInput(state, id, { action: 'cancel', toolResult, ...(kind === 'question' ? {} : { toolFailed: true }) });
+  for (const input of open) {
+    settlePendingInput(state, input.id, input.kind === 'approval' && input.cutOff
+      ? cutOffResult('cancel')
+      : { action: 'cancel', toolResult, ...(input.kind === 'question' ? {} : { toolFailed: true }) });
+  }
   state.pendingInputs = undefined;
   state.helperCalls = undefined;
   state.callsElsewhere = undefined;
@@ -448,7 +454,7 @@ export function parkWaitingChat(state: SharedState): void {
   state.errorEventEmitted = false;
 }
 
-/** The chat stands still until the person says whether something happened. No run goes on before that. */
+/** The chat stands still until the person says whether something happened, or writes. No run goes on by itself before that. */
 export function asksWhetherItHappened(state: Pick<SharedState, 'status' | 'pendingInputs'>): boolean {
   return state.status === 'awaiting_tool_approval' && Boolean(state.pendingInputs?.some((input) => input.kind === 'approval' && input.cutOff));
 }

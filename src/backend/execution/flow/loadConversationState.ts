@@ -99,8 +99,6 @@ async function readWithoutRepair<Chat extends object>(
  *
  * Centralizes the memory→storage lookup that the resume/control routes
  * (respond, debug/step, debug/continue, breakpoints, edit-state) each repeated.
- * NOTE: the cancel route deliberately keeps its own load (it treats a storage
- * read error as a hard 500 rather than "not found"), so it does not use this.
  *
  * Issue #413: the durable half is COALESCED per conversation id. Once the bounded
  * cache may evict a completed conversation, several control routes can miss at

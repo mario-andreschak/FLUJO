@@ -38,6 +38,7 @@ jest.mock('@/backend/execution/flow/persistConversationState', () => ({
 
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(async () => undefined),
+  withConversationSnapshot: async (_id: string, consume: (state: undefined) => Promise<unknown>) => consume(undefined),
   // issue #126: persist/load choke points now validate the conversation id.
   assertSafeCollectionId: (id: string) => {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) {

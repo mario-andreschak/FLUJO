@@ -27,6 +27,7 @@ jest.mock('@/utils/workspace', () => ({
 const mockLog = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
 jest.mock('@/utils/logger', () => ({ createLogger: () => mockLog }));
 jest.mock('@/backend/execution/extensions', () => ({
+  choosesConversationsInList: () => false,
   exposeExecutionConversationInList: async () => true,
   isExecutionProtectedState: (state: { executionExtensionOwned?: boolean }) => !!state.executionExtensionOwned,
 }));

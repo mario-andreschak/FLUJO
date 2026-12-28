@@ -54,8 +54,9 @@ export function mediaOf(message: FlujoChatMessage): ModelMediaPart[] {
 /** The files of a message, the way another message takes them along. */
 export function filesOf(message: FlujoChatMessage): FileReference[] {
   return mediaOf(message).flatMap((part, index) => {
-    const uri = mediaDataUrl(part);
-    return uri ? [{ id: `${message.id}:${index}`, uri, name: part.name ?? '', mimeType: part.mimeType }] : [];
+    const { name = '', mimeType, resourceUri } = part;
+    const href = mediaDataUrl(part);
+    return href ? [{ id: `${message.id}:${index}`, uri: resourceUri ?? href, href, name, mimeType }] : [];
   });
 }
 

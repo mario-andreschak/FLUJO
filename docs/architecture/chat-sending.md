@@ -76,6 +76,8 @@ depend on this file.
 When every place for work is taken, a message waits for one, without an end. A
 message the agent could not take is `failed`; what went wrong stands in the log.
 Files are read before the turn of their message comes, so nobody waits for them.
+A corrected message takes its files along: they are copied from the chat they are
+in, also into another version of it.
 When something cannot be read or saved for a moment, the messages of the chat
 are looked at again by themselves, with growing pauses of at most a minute
 (`keepAt`). A damaged file of the chat is not such a moment: it is copied once,

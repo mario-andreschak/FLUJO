@@ -682,7 +682,7 @@ describe('a message written instead of an answer', () => {
     script = { 'Ask main.': [[question('Which colour?')]] };
     const run = start('message-question', chatFlow('message-question', 'Ask main.'));
     await matters();
-    expect(await send('inject', 'message-question', next)).toMatchObject({ status: 200, body: { status: 'queued' } });
+    expect(await send('inject', 'message-question', next)).toMatchObject({ status: 202, body: { accepted: true } });
     expect((await run).status).toBe('completed');
     const done = await finished('message-question');
     expect(resultOf(done, 'Askmain_0_0')).toEqual(['The person did not answer and wrote a new message instead.']);
@@ -699,7 +699,7 @@ describe('a message written instead of an answer', () => {
     };
     const run = start('message-approval', chatFlow('message-approval', 'Ask main.', { step: { boundModel: 'Codex' } }), { requireApproval: true });
     await matters();
-    expect((await send('inject', 'message-approval', next)).status).toBe(200);
+    expect((await send('inject', 'message-approval', next)).status).toBe(202);
     expect((await run).status).toBe('completed');
     expect(toolCalls('send_it')).toHaveLength(0);
     expect((await finished('message-approval')).messages.map((message) => message.content)).toContain('Forget it.');
@@ -1707,6 +1707,19 @@ describe('tools that FLUJO was closed over', () => {
     expect(resultOf(done, 'Askmain_0_1')).toEqual([expect.stringContaining('read_it worked')]);
     expect(done.messages.flatMap((message) => message.role === 'tool' ? [message.tool_call_id] : [])).toEqual(['Askmain_0_0', 'Askmain_0_1']);
     expect(toolCalls('read_it')).toHaveLength(1);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
+  it('tells the AI that nobody knows whether it happened when the person writes instead of saying it', async () => {
+    const id = 'writes-instead';
+    script = { 'Ask main.': [[srv('send_it')]] };
+    await cutOffWhileSending(id, isWrittenDown(id));
+    await matters();
+    const messages = [...(await savedChat(id))!.messages, { id: 'next', role: 'user', content: 'What about it?', timestamp: Date.now() }];
+    const next = await start(id, mockFlows.get(id) as Flow, { prompt: undefined, messages });
+    expect(next.status).toBe('completed');
+    expect(await openMatters()).toEqual([]);
+    expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual([expect.stringMatching(/cut off while it ran.*Nobody knows whether it happened.*ask them before you do it again/)]);
     expect(toolCalls('send_it')).toHaveLength(1);
   });
 

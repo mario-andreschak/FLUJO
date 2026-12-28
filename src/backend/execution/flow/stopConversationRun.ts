@@ -1,6 +1,6 @@
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { persistConversationAtRest, persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
 import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
@@ -89,6 +89,20 @@ export async function endStandingPersonaRun(conversationId: string, activityId: 
   });
 }
 
+/** Stop also holds the goal of the chat (#1225), so FLUJO starts no new turn for it. The person's next message lets it go on. */
+export const holdGoalOnStop = (conversationId: string) => pauseChatGoal(conversationId, 'stopped').catch((error: unknown) =>
+  log.warn('Could not pause the chat goal on Stop', { conversationId, error }));
+
+/**
+ * The person leaves it at that: the work of an agent with memory had ended, so no dispatcher closes its chat. The caller
+ * holds the lock of the chat.
+ */
+export async function closeEndedPersonaRun(conversationId: string, chat: SharedState): Promise<void> {
+  await Promise.all([holdMessages(conversationId), holdGoalOnStop(conversationId)]);
+  setRecoveryTransition(chat, 'cancelled', { ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now() });
+  await savedNowOrLater(conversationId, persistConversationAtRest(conversationId, chat));
+}
+
 /**
  * Stop of a conversation that no Persona owns: the chat's Stop button
  * (POST /v1/chat/conversations/:id/cancel) and an outside app that stops a run
@@ -106,10 +120,7 @@ export async function stopConversationRun(
 ): Promise<'stopped' | 'save_failed'> {
   const storageKey = `conversations/${conversationId}` as StorageKey;
   const held = endedBy === 'stop' ? holdMessages(conversationId) : undefined;
-  // Stop also holds the chat's goal (#1225), so FLUJO starts no new goal turn.
-  // The person's next message lets it go on.
-  if (endedBy !== 'deletion') await pauseChatGoal(conversationId, 'stopped').catch((error) =>
-    log.warn('Could not pause the chat goal on Stop', { requestId, conversationId, error }));
+  if (endedBy !== 'deletion') await holdGoalOnStop(conversationId);
 
   // 3. Durably record the cancellation request BEFORE signalling the live
   // state. The legacy isCancelled flag remains the cooperative abort signal;

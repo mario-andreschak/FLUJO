@@ -462,6 +462,8 @@ export function isExecutionProtectedState(state: unknown): boolean {
   return Boolean(state && typeof state === 'object' && (state as { executionExtensionOwned?: boolean }).executionExtensionOwned) ||
     Boolean(executionExtensionAdapter()?.isProtectedState?.(state));
 }
+/** Whether an extension says of each chat if the list shows it. Without one nobody has to be asked. */
+export const choosesConversationsInList = (): boolean => executionExtensionAdapter()?.exposeConversationInList !== undefined;
 export async function exposeExecutionConversationInList(conversation: string): Promise<boolean> {
   return await executionExtensionAdapter()?.exposeConversationInList?.(conversation) ?? true;
 }
