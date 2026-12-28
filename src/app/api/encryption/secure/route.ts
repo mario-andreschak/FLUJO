@@ -77,11 +77,14 @@ async function POST_handler(req: NextRequest) {
           return NextResponse.json({ error: 'Password is required' }, { status: 400 });
         }
         
-        const initialized = await initializeEncryption(password).catch(async (error: unknown) => {
-          if (!(error instanceof CredentialMigrationRequiredError)) throw error;
-          await replaceDefaultPassword(password);
-          return await authenticate(password) !== null;
-        });
+        const initialized = await initializeEncryption(password).then(
+          async ok => ok && await authenticate(password) !== null,
+          async (error: unknown) => {
+            if (!(error instanceof CredentialMigrationRequiredError)) throw error;
+            await replaceDefaultPassword(password);
+            return await authenticate(password) !== null;
+          },
+        );
         if (!initialized) {
           log.error(`Failed to initialize encryption`, { requestId });
           return NextResponse.json({ error: 'Failed to initialize encryption' }, { status: 500 });
