@@ -476,7 +476,7 @@ export class RealChatServer {
   async restart(meanwhile: () => Promise<void> = async () => undefined): Promise<void> {
     this.killed.push(this.server);
     this.server.close();
-    const ended = this.life.end();
+    const ended = this.end();
     this.way.breakAll();
     this.ai.forgetOpen();
     await ended;
@@ -502,7 +502,7 @@ export class RealChatServer {
     await this.part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>('backend/services/enduringAgents/behaviorMaintenance')
       .reconcileBehaviorMaintenanceRuns();
     await this.way.close();
-    await this.life.end();
+    await this.end();
     for (const server of [this.server, ...this.killed, this.provider]) await shut(server);
     Object.assign(globalThis, { fetch: this.before.fetch, EventSource: this.before.EventSource, BroadcastChannel: this.before.BroadcastChannel });
     this.forget();
@@ -510,6 +510,13 @@ export class RealChatServer {
     process.env.FLUJO_WRITER_LEASE_IDLE_MS = this.before.leaseIdle;
     for (const stop of this.stopWatching) stop();
     await fs.rm(this.folder, { recursive: true, force: true, maxRetries: 10 });
+  }
+
+  /** Its threads end with it: Windows deletes no folder in which one of them has a file open. */
+  private async end(): Promise<void> {
+    const keepers = (globalThis as { __flujoEarlierFiles?: Map<string, { close(): Promise<void> }> }).__flujoEarlierFiles?.values() ?? [];
+    await this.life.end();
+    await Promise.all([...keepers].map(keeper => keeper.close()));
   }
 
   /** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */

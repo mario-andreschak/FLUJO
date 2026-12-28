@@ -93,8 +93,8 @@ type WireResponse = WireSuccess | WireFailure;
 type ExitResult = { code: number | null; signal: NodeJS.Signals | null };
 
 /**
- * How long a freshly spawned Persona child gets to print its `ready` line
- * (issue #457).
+ * How long a Persona child may take to print its `ready` line (issue #457), to
+ * answer a command, and to end.
  *
  * The child transpiles the whole enduringAgents dependency graph on startup,
  * so the budget is dominated by machine speed, not by product behaviour. It
@@ -282,7 +282,7 @@ export async function startPersonaProcess(
     pending.clear();
   });
 
-  const waitForExit = (timeoutMs = 5_000) => withTimeout(
+  const waitForExit = (timeoutMs = READINESS_TIMEOUT_MS) => withTimeout(
     exited,
     timeoutMs,
     `Persona child ${child.pid} to exit`,
@@ -310,7 +310,7 @@ export async function startPersonaProcess(
 
   const request = <T = unknown>(
     command: PersonaProcessCommand,
-    timeoutMs = 10_000,
+    timeoutMs = READINESS_TIMEOUT_MS,
   ): Promise<T> => {
     if (!child.stdin || child.exitCode !== null || child.signalCode !== null) {
       return Promise.reject(new Error('Persona child is not running.'));
@@ -377,7 +377,7 @@ export async function waitFor<T>(
         lastError = error;
       }
       return accepted !== undefined;
-    }, { timeoutMs: options.timeoutMs ?? 10_000, waitingFor: description });
+    }, { timeoutMs: options.timeoutMs ?? READINESS_TIMEOUT_MS, waitingFor: description });
   } catch (error) {
     const suffix = lastError instanceof Error ? ` Last error: ${lastError.message}` : '';
     throw new Error(`${(error as Error).message}.${suffix}`);
