@@ -20,6 +20,9 @@ import { refusal } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/debug/continue/route');
 
+const notHeld = (status: string | undefined) =>
+  NextResponse.json({ error: `Cannot continue, conversation status is '${status}'` }, { status: 409 });
+
 async function POST_handler(
   request: NextRequest,
   { params }: { params: Promise<{ conversationId: string }> }
@@ -71,7 +74,7 @@ async function POST_handler(
     // accidentally start a second execution for an already-running conversation.
     if (sharedState.status !== 'paused_debug') {
       log.warn(`Debug continue requested but conversation status is not 'paused_debug'`, { requestId, conversationId, status: sharedState.status });
-      return NextResponse.json({ error: `Cannot continue, conversation status is '${sharedState.status}'` }, { status: 409 });
+      return notHeld(sharedState.status);
     }
 
     if (sharedState.personaAttribution) {
@@ -116,10 +119,15 @@ async function POST_handler(
         // Other parameters like temperature etc., are not relevant for continuation
     };
 
-    // 4. Atomically detach before resuming. "Continue" means leave debugging,
-    // not "run freely but keep an invisible debug session alive". Preserve the
-    // pending action/tool batch: runFlow consumes it exactly once on resume.
-    await letGo(conversationId, sharedState);
+    // 4. "Continue" means leave debugging, not "run freely but keep an invisible debug session alive". The
+    // pending action/tool batch stays: runFlow consumes it exactly once on resume. The work stays held until its
+    // turn has come, so no message that waits in the chat begins before it.
+    const first = async () => {
+      const held = await loadConversationState(conversationId, { throwOnReadError: true });
+      if (held?.status !== 'paused_debug') return notHeld(held?.status);
+      await letGo(conversationId, held);
+      return undefined;
+    };
 
     // 5. Call processChatCompletion with debugger stepping disabled.
     // Use the conversation's persisted requireApproval setting.
@@ -137,7 +145,8 @@ async function POST_handler(
       useRequireApproval, // Use the original setting from the state
       false, // flujodebug param is only consulted for NEW states; ignored on resume
       conversationId, // Pass the conversation ID to ensure state is used
-      true // continueDebug: do not single-step any legacy state during detach
+      true, // continueDebug: do not single-step any legacy state during detach
+      false, undefined, undefined, undefined, undefined, { first },
     ));
 
     log.info(`Debug continue execution finished. Returning response.`, { requestId, conversationId, status: response.status });

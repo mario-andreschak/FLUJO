@@ -26,9 +26,9 @@ export interface TicketCardProps {
 const safeFileName = (name: string) => name.replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim();
 
 function writerOf(ticket: Ticket, t: ReturnType<typeof useI18n>['t']): string {
-  if (ticket.author) return ticket.author;
+  if (ticket.author) return t('tickets.from', { name: ticket.author });
   if (ticket.source === 'person') return t('tickets.fromYou');
-  if (ticket.source === 'host') return 'FLUJO';
+  if (ticket.source === 'host') return t('tickets.from', { name: 'FLUJO' });
   return t('tickets.fromAgent');
 }
 
@@ -61,10 +61,7 @@ export function TicketCard({
   const { title, message } = ticketText(ticket, t);
   const shownTitle = title || t('tickets.title');
   const shownLabels = labels.map(label => ticketLabelText(ticket, label, t));
-  const from = t('tickets.from', {
-    name: writerOf(ticket, t),
-    when: formatDayAndTime(ticket.createdAt),
-  });
+  const from = `${writerOf(ticket, t)} · ${formatDayAndTime(ticket.createdAt)}`;
 
   const openConversation = () => {
     if (!ticket.conversationId) return;
