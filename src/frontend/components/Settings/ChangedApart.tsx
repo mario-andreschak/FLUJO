@@ -19,7 +19,7 @@ function rowsOf({ files, asBefore }: FileChanges): Array<FileChange | FileAsBefo
 
 /** Files that programs outside FLUJO changed with its apps. No chat shows them, so they come back from here. */
 export default function ChangedApart() {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const reading = useReading<FileChanges>('/api/snapshots?apart');
   const [isWorking, setIsWorking] = useState(false);
   const [notes, setNotes] = useState<string[]>([]);
@@ -56,7 +56,7 @@ export default function ChangedApart() {
               return (
                 <ItemRow
                   primary={file.shown}
-                  secondary={[words, formatDate(file.at, { dateStyle: 'short', timeStyle: 'short' })].filter(Boolean).join(' · ')}
+                  secondary={[words, formatDayAndTime(file.at)].filter(Boolean).join(' · ')}
                   state={isUndone ? undefined : <Counts of={file} />}
                   trailing={(isUndone || file.canComeBack) && (
                     <QuietButton

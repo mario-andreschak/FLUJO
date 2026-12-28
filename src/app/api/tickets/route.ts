@@ -4,7 +4,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { ticketService } from '@/backend/services/ticket';
 import { CreateTicketInputSchema } from '@/backend/services/ticket/schema';
-import { json } from './_helpers';
+import { forReader, json } from './_helpers';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import type { Translator } from '@/frontend/i18n';
 import { resolveLocale, type SupportedLocale } from '@/frontend/i18n/locales';
@@ -35,12 +35,13 @@ async function GET_handler(request: NextRequest) {
   const offset = Number(searchParams.get('offset') ?? 0);
   const search = searchParams.get('search');
   const locale = resolveLocale(searchParams.get('locale'));
-  return json(await ticketService.listTickets({
+  const page = await ticketService.listTickets({
     ...(status === 'open' || status === 'done' ? { status } : {}),
     ...(searchParams.get('label') ? { label: searchParams.get('label')! } : {}),
     ...(search ? { search } : {}),
     limit: Number.isFinite(limit) ? limit : 20, offset: Number.isFinite(offset) ? offset : 0,
-  }, search && locale ? await shownTexts(locale) : undefined));
+  }, search && locale ? await shownTexts(locale) : undefined);
+  return json({ ...page, items: page.items.map(forReader) });
 }
 
 async function POST_handler(request: NextRequest) {
@@ -50,7 +51,7 @@ async function POST_handler(request: NextRequest) {
   const parsed = CreateTicketInputSchema.safeParse(body);
   if (!parsed.success) return json({ error: 'Invalid ticket input.' }, 400);
   const result = await ticketService.createTicket(parsed.data);
-  return result.success ? json(result.ticket, 201) : json(refusalOf(result), 400);
+  return result.ticket ? json(forReader(result.ticket), 201) : json(refusalOf(result), 400);
 }
 
 async function DELETE_handler(request: NextRequest) {

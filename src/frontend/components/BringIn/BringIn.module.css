@@ -110,15 +110,6 @@
   background: var(--raised);
 }
 
-.quietLine {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  min-width: 0;
-  margin-top: 14px;
-  color: var(--text-2);
-}
-
 .coming {
   display: flex;
   gap: 4px;

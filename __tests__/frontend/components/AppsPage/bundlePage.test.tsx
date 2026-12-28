@@ -102,7 +102,7 @@ it('brings an app that is here to the new version and keeps its key', async () =
   expect(screen.getByText(/Leave empty to keep the saved value\./)).toBeInTheDocument();
   expect(screen.getByText(/The installed version was signed by Ada Example\./)).toBeInTheDocument();
   expect(screen.getByText(/hello-bundle 1\.0\.0 is installed\./)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
 });
 
 it('adds an app again of which only the settings are here', async () => {

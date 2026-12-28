@@ -80,7 +80,7 @@ export default function AppHelper({ app, reason, output, onSave }: {
         </Field>
       )}
       <Typography variant="body2" color="textSecondary">{t('apps.help.privacy')}</Typography>
-      <QuietButton loading={isBusy} onClick={ask} sx={{ alignSelf: 'flex-start' }}>{t('apps.help.ask')}</QuietButton>
+      <QuietButton loading={isBusy} onClick={ask} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('apps.help.ask')}</QuietButton>
       <Failed reason={failed}>{t('apps.help.failed')}</Failed>
       {answer && (
         <Stack spacing={1.5} role="status">

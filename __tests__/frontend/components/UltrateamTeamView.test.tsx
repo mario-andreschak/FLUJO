@@ -620,7 +620,7 @@ describe('a team on another machine (#1894)', () => {
     const events = routes[`${fleetTeam}/events`];
     routes[fleetTeam] = routes[`${fleetTeam}/events`] = away;
     await act(async () => { await jest.advanceTimersByTimeAsync(4_000); });
-    const line = await screen.findByText(/^Studio PC is not reachable\. This is how it stood at /);
+    const line = await screen.findByText(/^Studio PC is not reachable\. This is how it stood: /);
     expect(screen.getAllByRole('alert')).toEqual([line.closest('[role="alert"]')]);
     expect(screen.queryByText('Working')).toBeNull();
     expect(screen.queryByText(/ECONNREFUSED/)).toBeNull();
@@ -638,7 +638,7 @@ describe('a team on another machine (#1894)', () => {
   it('says how the team stood when its machine was away before the page was opened', async () => {
     routes[fleetTeam] = routes[`${fleetTeam}/events`] = () => ({ status: 503, body: { problem: { code: 'PEER_UNREACHABLE', message: 'The machine cannot be reached.', at: '' } } });
     render(<UltrateamTeamView teamId={TEAM} machineId={HOST} title="Guide" lastKnown={{ at: '2026-12-26T08:07:00.000Z', state: 'Not reachable', tasks: { done: 1, total: 3 } }} />);
-    expect(await screen.findByText(/^Studio PC is not reachable\. This is how it stood at /)).toBeInTheDocument();
+    expect(await screen.findByText(/^Studio PC is not reachable\. This is how it stood: /)).toBeInTheDocument();
     expect(screen.getByText('Not reachable · 1 of 3 tasks done')).toBeInTheDocument();
   });
 

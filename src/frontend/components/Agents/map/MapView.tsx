@@ -254,6 +254,7 @@ function TheMap({ shown }: { shown?: string }) {
           snapToGrid
           snapGrid={[15, 15]}
           attributionPosition="bottom-right"
+          proOptions={{ hideAttribution: true }}
         >
           <CanvasControls showMiniMap={false} />
           <Overview />

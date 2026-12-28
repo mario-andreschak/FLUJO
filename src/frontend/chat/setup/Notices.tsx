@@ -11,6 +11,7 @@ import { useTour } from '@/frontend/contexts/TourContext';
 import { useChatStore } from '../store/react';
 import { useSetupServices } from './services';
 import { useReading } from '@/frontend/hooks/useReading';
+import { PhoneLine } from '@/frontend/phone/PhoneLine';
 
 function useShowsNews(): boolean {
   const { isActive, isBigTutorialActive } = useTour();
@@ -47,6 +48,7 @@ export function Notices() {
         </Alert>
       )}
       {showsNews && <NewVersionNotice />}
+      {hasChats && <PhoneLine />}
     </>
   );
 }

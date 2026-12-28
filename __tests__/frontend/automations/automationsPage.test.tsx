@@ -35,6 +35,10 @@ const press = async (name: string | RegExp) => {
   await waitFor(() => expect(pressed).toBeEnabled());
   click(pressed);
 };
+const closeForm = async () => {
+  const form = await screen.findByRole('dialog');
+  click(within(form).getAllByRole('button', { name: 'Close' })[0]);
+};
 const type = (name: string | RegExp, value: string) => { fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } }); };
 const pick = async (label: RegExp | string, option: string) => {
   fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
@@ -186,7 +190,7 @@ describe('the list', () => {
     await press('Undo');
     await waitFor(() => expect(update).toHaveBeenCalledTimes(4));
     await waitFor(() => expect(known()).toEqual(before));
-    await press('Add a star');
+    await press('Star');
     expect(await screen.findByText('3 automations changed')).toBeInTheDocument();
     await waitFor(() => expect(known().report).toEqual([false, true, 'Work']));
     await press('Undo');
@@ -335,7 +339,7 @@ describe('a change', () => {
 
   it('keeps the place of "Pause all" while the automations are read, so nothing below moves', async () => {
     renderPage([mail()]);
-    expect(screen.getByRole('button', { name: 'Pause all' })).toBeDisabled();
+    expect(screen.getByText('Pause all').closest('button')).toBeDisabled();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Pause all' })).toBeEnabled());
   });
 
@@ -483,7 +487,7 @@ describe('one automation', () => {
     const { update } = renderPage([mail({ pausedUntil: '2026-12-31T08:00:00.000Z' })], { address: '/automation/triggers?automation=mail' });
     update.mockReturnValue(new Promise(() => undefined));
     await press('More for Morning mail');
-    click(await screen.findByRole('menuitem', { name: 'Add a star' }));
+    click(await screen.findByRole('menuitem', { name: 'Star' }));
     await waitFor(() => expect(update).toHaveBeenCalledWith('mail', { favorite: true }));
     expect(screen.getAllByText(/^Paused until /)).not.toHaveLength(0);
   });
@@ -579,7 +583,7 @@ describe('one automation', () => {
     const { create, flujo } = renderPage([entry('report', { ...report().execution, approvalPolicy: 'pause', folder: 'Office', enabled: false })]);
     await press('More for Weekly report');
     click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
-    await press('Save');
+    await press('Create');
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0][0]).toMatchObject({ name: 'Copy of Weekly report', flowId: 'write', approvalPolicy: 'pause', folder: 'Office', enabled: false, trigger: { type: 'webhook', token: expect.not.stringMatching(/^t$/) } });
     await waitFor(() => expect(window.location.search).toContain('automation='));
@@ -598,7 +602,7 @@ describe('the form', () => {
     await screen.findByRole('dialog', { name: 'New automation' });
     await pick('Who answers', 'Writer');
     type('Message to the agent', 'Write the news. Keep it short.');
-    await press('Save');
+    await press('Create');
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0][0]).toMatchObject({ name: 'Write the news', flowId: 'write', trigger: { type: 'schedule', cron: '0 9 * * *' }, overlapStrategy: 'queue' });
     await waitFor(() => expect(window.location.search).toMatch(/^\?automation=/));
@@ -642,7 +646,7 @@ describe('the form', () => {
     await pick('Who answers', 'Writer');
     let answer: (value: PlannedExecutionListResponse) => void = () => {};
     list.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
-    await press('Save');
+    await press('Create');
     await waitFor(() => expect(window.location.search).toMatch(/^\?automation=/));
     expect(screen.queryByText(/does not exist any more/)).not.toBeInTheDocument();
     expect(rowOf('Writer')).toBeInTheDocument();
@@ -662,7 +666,7 @@ describe('the form', () => {
       await press('New automation');
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue(''));
       type('Message to the agent', text);
-      await press('Cancel');
+      await closeForm();
       await waitFor(() => expect(window.location.search).toBe(''));
     }
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(2));
@@ -675,7 +679,7 @@ describe('the form', () => {
     await press('New automation');
     await screen.findByRole('dialog', { name: 'New automation' });
     type('Message to the agent', 'Half a thought');
-    await press('Cancel');
+    await closeForm();
     expect(await screen.findByText('Your changes to the automation were not saved.')).toBeInTheDocument();
     await press('Undo');
     await screen.findByRole('dialog', { name: 'New automation' });
@@ -687,21 +691,21 @@ describe('the form', () => {
     await press('New automation');
     await screen.findByRole('textbox', { name: 'Message to the agent' });
     type('Message to the agent', 'Half a thought');
-    await press('Cancel');
+    await closeForm();
     await press('Undo');
-    await press('Cancel');
+    await closeForm();
     expect(await screen.findByText('Your changes to the automation were not saved.')).toBeInTheDocument();
     click(within(rowOf('Weekly report')!).getByRole('link'));
     await press('More for Weekly report');
     click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('Copy of Weekly report');
     expect(screen.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue('');
-    await press('Cancel');
+    await closeForm();
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument());
 
     await press('Edit');
     type('Message to the agent', 'Not saved');
-    const close = async () => { await press('Cancel'); await waitFor(() => expect(window.location.search).toBe('?automation=report')); };
+    const close = async () => { await closeForm(); await waitFor(() => expect(window.location.search).toBe('?automation=report')); };
     await close();
     click((await screen.findAllByRole('button', { name: 'Undo' })).at(-1)!);
     await screen.findByRole('dialog', { name: 'Change the automation' });
@@ -727,9 +731,9 @@ describe('the form', () => {
     create.mockResolvedValueOnce({ success: false, error: 'timeout' }).mockResolvedValueOnce({ success: false, exists: true, error: 'exists' });
     await press('New automation');
     await pick('Who answers', 'Writer');
-    await press('Save');
+    await press('Create');
     await screen.findByText(/Everything you filled in is still here/);
-    await press('Save');
+    await press('Create');
     await waitFor(() => expect(update).toHaveBeenCalledWith(create.mock.calls[0][0].id, expect.objectContaining({ flowId: 'write' })));
   });
 
@@ -839,19 +843,19 @@ describe('the other tabs', () => {
     const row = await screen.findByRole('button', { name: /Morning mail.*Somebody stopped this run/ });
     expect(screen.getByRole('button', { name: /Morning mail.*The run before was still going/ })).toBeInTheDocument();
     click(row);
-    expect(await screen.findByRole('dialog', { name: /Today/ })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /^\w+ \d+, \d+:\d+/ })).toBeInTheDocument();
   });
 
   it('offers for a run of the day what helps, and leads to its automation', async () => {
     const noCredit = run('1', { status: 'error', firedAt: minutesAgo(90), reason: { kind: 'ended', error: { message: 'x', httpStatus: 402, provider: 'openai' } as never } });
     const { runNow } = renderPage([mail({ personaId: 'jim' }), report()], { address: '/automation/triggers?view=day', map, runs: [noCredit] });
     click(await screen.findByRole('button', { name: /Morning mail.*Failed/ }));
-    const sheet = within(await screen.findByRole('dialog', { name: /Today/ }));
+    const sheet = within(await screen.findByRole('dialog', { name: /^\w+ \d+, \d+:\d+/ }));
     expect(sheet.getByRole('link', { name: 'Use another AI' })).toHaveAttribute('href', agentHref('jim', { tab: 'setup' }));
     click(sheet.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(runNow).toHaveBeenCalledWith('mail', undefined));
     click(await screen.findByRole('button', { name: /Morning mail.*Failed/ }));
-    click(within(await screen.findByRole('dialog', { name: /Today/ })).getByRole('button', { name: 'Morning mail' }));
+    click(within(await screen.findByRole('dialog', { name: /^\w+ \d+, \d+:\d+/ })).getByRole('button', { name: 'Morning mail' }));
     expect(window.location.search).toBe('?automation=mail');
   });
 
@@ -861,7 +865,7 @@ describe('the other tabs', () => {
     await press('Run it now');
     await waitFor(() => expect(runNow).toHaveBeenCalledTimes(1));
     click(await screen.findByRole('button', { name: /Morning mail.*FLUJO was closed/ }));
-    click(within(await screen.findByRole('dialog', { name: /Today/ })).getByRole('button', { name: 'Run it now' }));
+    click(within(await screen.findByRole('dialog', { name: /^\w+ \d+, \d+:\d+/ })).getByRole('button', { name: 'Run it now' }));
     await waitFor(() => expect(runNow).toHaveBeenCalledTimes(2));
   });
 
@@ -922,7 +926,7 @@ it('starts a new one on the clock of this person when FLUJO runs in another time
   expect(await screen.findByText(`Every day at 8:00 AM (${elsewhere}) · Research assistant`)).toBeInTheDocument();
   await press('New automation');
   await pick('Who answers', 'Writer');
-  await press('Save');
+  await press('Create');
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0][0].trigger).toMatchObject({ type: 'schedule', timezone: own });
 });
@@ -936,7 +940,7 @@ it('makes up for a missed start by itself when it runs once a day at most, until
   await pick('How often', 'Every week');
   click(box);
   await pick('Who answers', 'Writer');
-  await press('Save');
+  await press('Create');
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0][0].trigger).toMatchObject({ cron: '0 9 * * 1', catchUp: false });
 });
@@ -948,7 +952,7 @@ it('begins with who answers a new chat, its folder and when it asks, and lets an
   expect(await button('Folder: Invoices')).toBeInTheDocument();
   expect(await button('When it asks you: Ask first')).toBeInTheDocument();
   await pick('Who answers', 'Claude');
-  await press('Save');
+  await press('Create');
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0][0]).toMatchObject({ flowId: '', modelId: 'claude', workFolder: 'C:/work/Invoices', approvalPolicy: 'pause' });
 });
@@ -957,7 +961,7 @@ it('takes the first agent when nobody answers a new chat yet', async () => {
   const { create } = renderPage([], { address: '/automation/triggers?add=1' });
   expect(await button('When it asks you: Ask when it matters')).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Who answers' })).toHaveValue('Research assistant'));
-  await press('Save');
+  await press('Create');
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0][0]).toMatchObject({ approvalPolicy: 'matters' });
 });

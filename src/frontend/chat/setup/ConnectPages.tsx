@@ -1,9 +1,14 @@
 'use client';
 
 import { Typography } from '@mui/material';
-import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import AccountCircleOutlined from '@mui/icons-material/AccountCircleOutlined';
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
+import ComputerRounded from '@mui/icons-material/ComputerRounded';
+import DevicesOtherRounded from '@mui/icons-material/DevicesOtherRounded';
+import KeyRounded from '@mui/icons-material/KeyRounded';
+import LinkRounded from '@mui/icons-material/LinkRounded';
 import { useMay } from '@/frontend/access/rights';
-import { ItemRow, QuietButton } from '@/frontend/components/ui';
+import { ChoiceRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { keysOf, services, signIns, signInsOn, useConnectionTitle, type Connection, type KeyServiceName, type SignIn } from './connections';
@@ -33,6 +38,15 @@ const signInAbout: Record<SignIn, TranslationKey> = {
   antigravity: 'chat.connect.antigravityAbout',
 };
 
+const SIGN_INS = new Set<string>(keysOf(signIns));
+const iconOf = (connection: Connection) => {
+  if (SIGN_INS.has(connection)) return <AccountCircleOutlined fontSize="small" />;
+  if (connection === 'free') return <AutoAwesomeOutlined fontSize="small" />;
+  if (connection === 'local') return <ComputerRounded fontSize="small" />;
+  if (connection === 'machine') return <DevicesOtherRounded fontSize="small" />;
+  return <KeyRounded fontSize="small" />;
+};
+
 function Group({ title, isTitleShown = true, connections, onOpen }: {
   title: string;
   isTitleShown?: boolean;
@@ -46,12 +60,12 @@ function Group({ title, isTitleShown = true, connections, onOpen }: {
     <section aria-label={title} className={styles.group}>
       {isTitleShown && <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>}
       {connections.map(([connection, about]) => (
-        <ItemRow
+        <ChoiceRow
           key={connection}
-          primary={titleOf(connection)}
-          secondary={t(about)}
-          trailing={<ChevronRightRounded fontSize="small" />}
-          onSelect={() => onOpen(connection)}
+          icon={iconOf(connection)}
+          name={titleOf(connection)}
+          about={t(about)}
+          onChoose={() => onOpen(connection)}
         />
       ))}
     </section>
@@ -87,7 +101,12 @@ export function ConnectMenu({ onOpen, onOtherWay }: {
       <KeysMenu onOpen={onOpen} />
       {mayUseComputer && <Group title={t('chat.connect.runsHere')} connections={[['local', 'chat.connect.localAbout']]} onOpen={onOpen} />}
       {mayOpenMachines && <Group title={t('chat.a2a.fleetSection')} connections={[['machine', 'chat.connect.machineAbout']]} onOpen={onOpen} />}
-      <QuietButton {...(onOtherWay ? { onClick: onOtherWay } : { href: '/models?add=manual' })}>{t('chat.connect.otherWays')}</QuietButton>
+      <ChoiceRow
+        icon={<LinkRounded fontSize="small" />}
+        name={t('chat.connect.otherWays')}
+        about={t('chat.connect.otherWays.about')}
+        {...(onOtherWay ? { onChoose: onOtherWay } : { href: '/models?add=manual' })}
+      />
     </div>
   );
 }

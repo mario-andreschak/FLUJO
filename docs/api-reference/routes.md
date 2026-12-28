@@ -396,6 +396,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/personas/{personaId}/composition/copy` | POST | [source](../../src/app/v1/personas/[personaId]/composition/copy/route.ts) | |
 | `/v1/personas/{personaId}/core/reconcile` | POST | [source](../../src/app/v1/personas/[personaId]/core/reconcile/route.ts) | |
 | `/v1/personas/{personaId}/deletion-preview` | GET | [source](../../src/app/v1/personas/[personaId]/deletion-preview/route.ts) | |
+| `/v1/personas/{personaId}/duplicate` | POST | [source](../../src/app/v1/personas/[personaId]/duplicate/route.ts) | |
 | `/v1/personas/{personaId}/execution-preview` | GET | [source](../../src/app/v1/personas/[personaId]/execution-preview/route.ts) | |
 | `/v1/personas/{personaId}/export` | POST | [source](../../src/app/v1/personas/[personaId]/export/route.ts) | |
 | `/v1/personas/{personaId}/export-preview` | POST | [source](../../src/app/v1/personas/[personaId]/export-preview/route.ts) | |

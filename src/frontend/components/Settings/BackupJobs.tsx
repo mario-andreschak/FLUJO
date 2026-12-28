@@ -81,7 +81,7 @@ interface BackupJobsProps {
 
 /** What is being saved or restored, how far it is, and the backups that are kept here. */
 export default function BackupJobs({ list, backups, file, onReview, onRestore, onSendAgain, onAsk }: BackupJobsProps) {
-  const { t, tp, formatDate, formatList, formatNumber } = useI18n();
+  const { t, tp, formatDayAndTime, formatList, formatNumber } = useI18n();
   const size = useSize();
   const [toRemove, setToRemove] = useState<BackupJob | null>(null);
   const [asking, setAsking] = useState(false);
@@ -89,7 +89,7 @@ export default function BackupJobs({ list, backups, file, onReview, onRestore, o
   const isAnythingOpen = backups.some((backup) => isAtWork(backup) || backup.state === 'review');
 
   const titleOf = ({ kind, createdAt, fileName }: BackupJob) => kind === 'backup'
-    ? t('settings.backup.of', { date: formatDate(createdAt, { dateStyle: 'medium', timeStyle: 'short' }) })
+    ? t('settings.backup.of', { date: formatDayAndTime(createdAt) })
     : t('settings.backup.restoreOf', { name: fileName });
 
   const resultOf = ({ kind, state, error, selections, missingBytes, backup, restore, agents, isUndoing, undone }: BackupJob): [StatusState, string] => {

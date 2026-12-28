@@ -3,7 +3,6 @@ import type { MessageRow } from '../schema';
 /** Making and changing an automation: when it starts, what happens, and the rules most people never need. */
 export const automationFormMessageRows = {
   'automations.form.change': ['Change the automation', 'Cambiar la automatización', 'Automation ändern', 'Modifier l’automatisation', 'Modifica l’automazione', 'Alterar a automação', '更改自动化'],
-  'automations.form.save': ['Save', 'Guardar', 'Speichern', 'Enregistrer', 'Salva', 'Salvar', '保存'],
   'automations.form.left': ['Your changes to the automation were not saved.', 'Tus cambios en la automatización no se guardaron.', 'Deine Änderungen an der Automation wurden nicht gespeichert.', 'Vos modifications de l’automatisation n’ont pas été enregistrées.', 'Le tue modifiche all’automazione non sono state salvate.', 'As suas alterações na automação não foram salvas.', '你对自动化的更改未保存。'],
   'automations.form.notSaved': ['It could not be saved. Everything you filled in is still here.', 'No se pudo guardar. Todo lo que escribiste sigue aquí.', 'Es konnte nicht gespeichert werden. Alles, was du eingetragen hast, ist noch da.', 'L’enregistrement a échoué. Tout ce que vous avez saisi est encore là.', 'Impossibile salvare. Tutto ciò che hai inserito è ancora qui.', 'Não foi possível salvar. Tudo o que você preencheu continua aqui.', '无法保存。你填写的内容仍在这里。'],
   'automations.form.name': ['Name', 'Nombre', 'Name', 'Nom', 'Nome', 'Nome', '名称'],

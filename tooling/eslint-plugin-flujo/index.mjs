@@ -7,12 +7,14 @@ import contentDispositionThroughHelper from './rules/content-disposition-through
 import agentOfChatThroughHelper from './rules/agent-of-chat-through-helper.mjs';
 import conversationFilesThroughModule from './rules/conversation-files-through-module.mjs';
 import createRequireThroughReflect from './rules/create-require-through-reflect.mjs';
+import dateTimeThroughHelper from './rules/date-time-through-helper.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
 import dialogThroughShell from './rules/dialog-through-shell.mjs';
 import fieldWithLabelAbove from './rules/field-with-label-above.mjs';
 import fleetTargetFromFixedOrigin from './rules/fleet-target-from-fixed-origin.mjs';
 import freeMemoryThroughHelper from './rules/free-memory-through-helper.mjs';
 import heardAsSeen from './rules/heard-as-seen.mjs';
+import hideReactFlowAttribution from './rules/hide-react-flow-attribution.mjs';
 import jsonBodyThroughHelper from './rules/json-body-through-helper.mjs';
 import lazyLoadNeedsBoundary from './rules/lazy-load-needs-boundary.mjs';
 import letterKeysThroughHelper from './rules/letter-keys-through-helper.mjs';
@@ -66,12 +68,14 @@ const flujoPlugin = {
     'agent-of-chat-through-helper': agentOfChatThroughHelper,
     'conversation-files-through-module': conversationFilesThroughModule,
     'create-require-through-reflect': createRequireThroughReflect,
+    'date-time-through-helper': dateTimeThroughHelper,
     'disable-needs-reason': disableNeedsReason,
     'dialog-through-shell': dialogThroughShell,
     'field-with-label-above': fieldWithLabelAbove,
     'fleet-target-from-fixed-origin': fleetTargetFromFixedOrigin,
     'free-memory-through-helper': freeMemoryThroughHelper,
     'heard-as-seen': heardAsSeen,
+    'hide-react-flow-attribution': hideReactFlowAttribution,
     'json-body-through-helper': jsonBodyThroughHelper,
     'lazy-load-needs-boundary': lazyLoadNeedsBoundary,
     'letter-keys-through-helper': letterKeysThroughHelper,

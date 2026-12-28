@@ -6,7 +6,9 @@ import { ThemeProvider } from '@mui/material/styles';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import {
   ButtonRow,
+  ChoiceRow,
   CutText,
+  DetailsHead,
   EmptyState,
   Field,
   Fold,
@@ -14,11 +16,15 @@ import {
   ListAndDetails,
   LongList,
   MainButton,
+  MoreMenu,
   PageHead,
+  PageLayout,
   Question,
   QuietButton,
+  SecondButton,
   SettingRow,
   Sheet,
+  SheetFooter,
   StatusLabel,
   UndoToast,
 } from '@/frontend/components/ui';
@@ -54,6 +60,16 @@ describe('the theme', () => {
   });
 });
 
+describe('PageLayout', () => {
+  it('keeps the page title in the shared frame and limits only what comes below it', () => {
+    renderUi(<PageLayout title="Help" width={760}><div data-testid="page-body">Answers</div></PageLayout>);
+    const layout = screen.getByRole('heading', { level: 1, name: 'Help' }).closest('[data-page-layout]');
+    expect(layout).not.toBeNull();
+    expect(screen.getByTestId('page-body').closest('[data-page-content]')).toHaveAttribute('data-page-width', '760');
+    expect(screen.getByTestId('page-body').closest('[data-page-content]')).not.toContainElement(screen.getByRole('heading', { name: 'Help' }));
+  });
+});
+
 describe('PageHead', () => {
   it('renders one page heading, with the way back and the state beside it, and an action', () => {
     renderUi(
@@ -68,6 +84,43 @@ describe('PageHead', () => {
     expect(heading).not.toContainElement(screen.getByRole('button', { name: 'Back to apps' }));
     expect(heading).not.toContainElement(screen.getByText('Draft'));
     expect(screen.getByRole('button', { name: 'Connect an app' })).toBeInTheDocument();
+  });
+});
+
+describe('DetailsHead', () => {
+  it('keeps the state and actions in the same order for every kind of item', () => {
+    renderUi(
+      <DetailsHead
+        id="calendar"
+        name="Calendar"
+        about="Ready"
+        menu={<button>More</button>}
+        switcher={<label>Agents may use it <input type="checkbox" /></label>}
+      >
+        <MainButton>Open</MainButton>
+        <SecondButton>Edit</SecondButton>
+      </DetailsHead>,
+    );
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass('MuiButton-outlined');
+    const words = screen.getByText('Calendar').closest('div')?.parentElement?.textContent ?? '';
+    expect(['Calendar', 'Ready', 'Open', 'Edit', 'More', 'Agents may use it'].map(word => words.indexOf(word))).toEqual([0, 8, 13, 17, 21, 25]);
+  });
+});
+
+describe('MoreMenu', () => {
+  it('keeps the shared actions in one order, however a page supplied them', () => {
+    renderUi(<MoreMenu label="More for Calendar" items={[
+      { key: 'delete', label: 'Delete', onSelect: jest.fn() },
+      { key: 'link', label: 'Copy link', onSelect: jest.fn() },
+      { key: 'share', label: 'Share', onSelect: jest.fn() },
+      { key: 'duplicate', label: 'Duplicate', onSelect: jest.fn() },
+      { key: 'folder', label: 'Folder', onSelect: jest.fn() },
+      { key: 'star', label: 'Star', onSelect: jest.fn() },
+    ]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More for Calendar' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Star', 'Folder', 'Duplicate', 'Share', 'Copy link', 'Delete',
+    ]);
   });
 });
 
@@ -92,12 +145,14 @@ describe('ListAndDetails', () => {
   function Example() {
     const [open, setOpen] = React.useState(false);
     return (
-      <ListAndDetails
-        list={<><button>First</button><button onClick={() => setOpen(true)}>Second</button></>}
-        details={<div>Details</div>}
-        detailsOpen={open}
-        onBack={() => setOpen(false)}
-      />
+      <PageLayout title="Agents">
+        <ListAndDetails
+          list={<><button>First</button><button onClick={() => setOpen(true)}>Second</button></>}
+          details={<><DetailsHead id="second-title" name="Second" /><div>Details</div></>}
+          detailsOpen={open}
+          onBack={() => setOpen(false)}
+        />
+      </PageLayout>
     );
   }
 
@@ -108,9 +163,25 @@ describe('ListAndDetails', () => {
     fireEvent.click(row);
     expect(screen.getByText('Details').closest('[tabindex="-1"]')).toHaveFocus();
     expect(row).not.toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Second' }).closest('[data-details-title]')).toContainElement(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('Details').closest('[data-details-open]')).toHaveAttribute('data-details-open', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(row).toHaveFocus();
+  });
+});
+
+describe('ListAndDetails whose details have no head of their own', () => {
+  it('still shows one way back', () => {
+    const onBack = jest.fn();
+    const page = (details: React.ReactNode) => <ListAndDetails list="List" details={details} detailsOpen onBack={onBack} />;
+    const { rerender } = renderUi(page(<div key="step">A step</div>));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    rerender(<ThemeProvider theme={createAppTheme('light')}>{page(<DetailsHead key="agent" id="agent" name="An agent" />)}</ThemeProvider>);
+    expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1);
+    rerender(<ThemeProvider theme={createAppTheme('light')}>{page(<div key="step">A step</div>)}</ThemeProvider>);
+    expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1);
   });
 });
 
@@ -143,6 +214,13 @@ describe('ItemRow', () => {
     expect(row).toHaveAttribute('aria-current', 'true');
     fireEvent.click(row);
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps room for secondary facts that are still being read', () => {
+    const { rerender } = renderUi(<ItemRow roomy primary="Calendar" secondaryLines={2} />);
+    expect(screen.getByText('Calendar').closest('[data-row-text]')?.querySelector('[data-row-secondary]')).toHaveStyle({ minHeight: '2.86em' });
+    rerender(<ThemeProvider theme={createAppTheme('light')}><ItemRow roomy primary="Calendar" secondary="Used by five agents" secondaryLines={2} /></ThemeProvider>);
+    expect(screen.getByText('Used by five agents')).toHaveAttribute('data-row-secondary');
   });
 
   it('keeps a menu button of its own beside the clickable part', () => {
@@ -240,6 +318,12 @@ describe('Field', () => {
     expect(input).toHaveAccessibleDescription(/Try another name.*People will see this/);
     expect(input).toBeInvalid();
     expect(screen.getByRole('alert')).toHaveTextContent('Try another name');
+  });
+
+  it('keeps required fields required without putting an asterisk beside the name', () => {
+    renderUi(<Field required label="Name" />);
+    expect(screen.getByRole('textbox', { name: 'Name' })).toBeRequired();
+    expect(screen.getByText('Name')).not.toHaveTextContent('*');
   });
 
   it('keeps what the caller sets on the input', () => {
@@ -492,6 +576,22 @@ describe('Sheet', () => {
     expect(screen.getByRole('dialog', { name: 'App details' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives every form one last row with its main action at the end', () => {
+    renderUi(<Sheet open title="New app" onClose={jest.fn()}><SheetFooter><MainButton>Add</MainButton></SheetFooter></Sheet>);
+    const footer = screen.getByRole('button', { name: 'Add' }).closest('[data-sheet-footer]');
+    expect(footer).toHaveStyle({ justifyContent: 'flex-end' });
+    expect(screen.getByRole('dialog', { name: 'New app' })).toContainElement(footer as HTMLElement);
+  });
+});
+
+describe('ChoiceRow', () => {
+  it('always has a sign, a name, one line, and the arrow that opens it', () => {
+    renderUi(<ChoiceRow icon={<span data-testid="choice-sign">+</span>} name="Another provider" about="Use its address" onChoose={jest.fn()} />);
+    const row = screen.getByRole('button', { name: /Another provider Use its address/ }).parentElement!;
+    expect(row).toContainElement(screen.getByTestId('choice-sign'));
+    expect(row.querySelector('[data-choice-arrow]')).toBeInTheDocument();
   });
 });
 

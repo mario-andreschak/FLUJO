@@ -4,7 +4,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { ticketService } from '@/backend/services/ticket';
 import { TicketPatchSchema } from '@/backend/services/ticket/schema';
-import { json } from '../_helpers';
+import { forReader, json } from '../_helpers';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { refusalOf } from '@/shared/refusal';
 
@@ -14,7 +14,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const lock = await assertUnlocked(); if (lock) return lock;
   const ticket = await ticketService.getTicket((await params).id);
-  return ticket ? json(ticket) : json({ error: 'Ticket not found.' }, 404);
+  return ticket ? json(forReader(ticket)) : json({ error: 'Ticket not found.' }, 404);
 }
 async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
@@ -23,7 +23,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   const parsed = TicketPatchSchema.safeParse(body);
   if (!parsed.success) return json({ error: 'Invalid ticket update.' }, 400);
   const result = await ticketService.updateTicket((await params).id, parsed.data);
-  return result.success ? json(result.ticket) : json(refusalOf(result), result.error === 'Ticket not found.' ? 404 : 400);
+  return result.ticket ? json(forReader(result.ticket)) : json(refusalOf(result), result.error === 'Ticket not found.' ? 404 : 400);
 }
 async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;

@@ -3,15 +3,27 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
+import { everyAgentWithMemory } from '@/frontend/components/Agents/useAgentsData';
+import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { MainButton, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useReading } from '@/frontend/hooks/useReading';
+import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
+import { copyText } from '@/frontend/utils/copyText';
 import { newMeeting } from '@/frontend/utils/chatAddresses';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { collectFolders } from '@/utils/shared/cardGrouping';
 import { useAgentPage } from './AgentContext';
+import { agentHref } from './agentPlace';
 import { agentStatus, isTurnedOff } from './agentStatus';
 import SaveCopySheet from './SaveCopySheet';
+
+async function readFolders(): Promise<string[]> {
+  const [agents, withMemory] = await Promise.all([flowService.listAgents(), everyAgentWithMemory()]);
+  return collectFolders([...agents.filter(({ personaId }) => !personaId), ...withMemory], ({ folder }) => folder);
+}
 
 /** What can be done with an agent as a whole, on its page and beside the list. */
 export function useAgentActions({ onDelete }: { onDelete: () => void }) {
@@ -21,6 +33,9 @@ export function useAgentActions({ onDelete }: { onDelete: () => void }) {
   const { persona } = detail;
   const [copying, setCopying] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [folderAnchor, setFolderAnchor] = useState<HTMLElement | null>(null);
+  const folders = useReading(folderAnchor && 'folders of agents', readFolders);
+  const [copied, setCopied] = useState<boolean>();
   const off = isTurnedOff(detail);
 
   const chat = async () => {
@@ -40,12 +55,30 @@ export function useAgentActions({ onDelete }: { onDelete: () => void }) {
     setStarting(false);
   };
 
+  const duplicate = () => act(async () => {
+    const { id } = await personasService.duplicate(persona.id, t('agents.copyName', { name: persona.name }));
+    router.push(agentHref(id, { tab: 'overview' }));
+  });
+
   const more: MoreMenuItem[] = [
     ...(off || persona.provisioningState === 'pending' ? [] : [{
       key: 'meet', label: t('agentPage.meet'), href: withWorkspaceUrl(newMeeting(persona.id)),
     }]),
     { key: 'improve', label: t('agentPage.improve'), href: withWorkspaceUrl(`/harness?personaId=${encodeURIComponent(persona.id)}`) },
-    { key: 'copy', label: t('agentPage.saveCopy'), onSelect: () => setCopying(true) },
+    {
+      key: 'star',
+      label: t(persona.favorite ? 'ui.list.unstar' : 'ui.list.star'),
+      onSelect: () => void act(() => personasService.update(persona.id, { favorite: !persona.favorite })),
+    },
+    { key: 'folder', label: t('ui.list.folder'), onSelect: (button) => setFolderAnchor(button ?? null) },
+    { key: 'duplicate', label: t('agentPage.duplicateWithoutMemory'), onSelect: () => void duplicate() },
+    { key: 'save', label: t('agentPage.saveCopy'), onSelect: () => setCopying(true) },
+    {
+      key: 'link',
+      label: t(copied === undefined ? 'magicLink.copy' : copied ? 'magicLink.copied' : 'magicLink.copyFailed'),
+      onSelect: () => void copyText(new URL(agentHref(persona.id, { tab: 'overview' }), window.location.origin).toString()).then(setCopied),
+      onlyLooks: true,
+    },
     { key: 'delete', label: t('agentPage.delete'), onSelect: onDelete },
   ];
 
@@ -59,6 +92,18 @@ export function useAgentActions({ onDelete }: { onDelete: () => void }) {
     ) : (
       <MainButton loading={starting} onClick={() => void chat()}>{t('agents.chat')}</MainButton>
     ),
-    sheet: <SaveCopySheet open={copying} onClose={() => setCopying(false)} />,
+    sheet: (
+      <>
+        <FolderAssignMenu
+          anchorEl={folderAnchor}
+          open={folderAnchor !== null && (folders.value ?? folders.failure) !== undefined}
+          currentFolder={persona.folder}
+          folders={folders.value ?? []}
+          onClose={() => setFolderAnchor(null)}
+          onAssign={(folder) => void act(() => personasService.update(persona.id, { folder: folder ?? null }))}
+        />
+        <SaveCopySheet open={copying} onClose={() => setCopying(false)} />
+      </>
+    ),
   };
 }

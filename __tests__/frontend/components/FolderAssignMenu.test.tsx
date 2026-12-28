@@ -42,6 +42,7 @@ describe('FolderAssignMenu', () => {
     render(<FolderMenuHarness onCardClick={onCardClick} onAssign={onAssign} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Move to folder' }));
+    expect(screen.getByRole('menu').querySelector('svg')).toBeNull();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Existing' }));
 
     expect(onAssign).toHaveBeenCalledWith('Existing');

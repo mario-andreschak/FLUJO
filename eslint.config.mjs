@@ -137,6 +137,7 @@ export default defineConfig([
       'flujo/no-literal-output-cap': 'error',
       'flujo/visually-hidden-from-mui': 'error',
       'flujo/wheel-stop-through-listener': 'error',
+      'flujo/hide-react-flow-attribution': 'error',
       '@typescript-eslint/ban-ts-comment': ['error', {
         'ts-expect-error': 'allow-with-description',
         'ts-ignore': true,
@@ -330,6 +331,22 @@ export default defineConfig([
     ignores: ['src/frontend/hooks/timing.ts'],
     rules: {
       'flujo/no-raw-timers': 'error',
+    },
+  },
+  {
+    files: ['src/frontend/**/*.{ts,tsx}'],
+    ignores: [
+      'src/frontend/i18n/core.ts',
+      'src/frontend/contexts/I18nContext.tsx',
+      'src/frontend/components/automations/plan/{DayPlan,MonthGrid}.tsx',
+      'src/frontend/components/automations/start/{HowOften,TimeZoneField}.tsx',
+      'src/frontend/components/Chat/McpAppFrame.tsx',
+      'src/frontend/chat/list/groupName.ts',
+      'src/frontend/services/statistics/index.ts',
+      'src/frontend/utils/{automationText,timeZones}.ts',
+    ],
+    rules: {
+      'flujo/date-time-through-helper': 'error',
     },
   },
   {

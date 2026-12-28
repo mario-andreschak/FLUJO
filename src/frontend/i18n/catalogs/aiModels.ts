@@ -3,7 +3,6 @@ import type { MessageRow } from '../schema';
 /** The page AI models. */
 export const aiModelsMessageRows = {
   'aiModels.title': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],
-  'aiModels.lead': ['Your chats and agents use these.', 'Los usan tus chats y agentes.', 'Deine Chats und Agenten benutzen sie.', 'Vos chats et agents les utilisent.', 'Li usano le tue chat e i tuoi agenti.', 'Seus chats e agentes usam estes.', '你的聊天和智能体会使用这些模型。'],
   'aiModels.empty': [
     'No AI is connected yet.', 'Aún no hay ninguna IA conectada.', 'Noch ist keine KI verbunden.', 'Aucune IA n’est encore connectée.',
     'Nessuna IA è ancora collegata.', 'Nenhuma IA está conectada ainda.', '尚未连接任何 AI。',
@@ -19,7 +18,6 @@ export const aiModelsMessageRows = {
     'Le nom que vous lui donnez. Vous pouvez laisser ce champ vide.', 'Come la chiami tu. Puoi lasciarlo vuoto.',
     'Como você a chama. Pode deixar em branco.', '你给它起的名字，可以留空。',
   ],
-  'aiModels.add.connect': ['Connect', 'Conectar', 'Verbinden', 'Connecter', 'Collega', 'Conectar', '连接'],
   'aiModels.add.together': ['Several together', 'Varias juntas', 'Mehrere zusammen', 'Plusieurs ensemble', 'Più di una insieme', 'Várias juntas', '多个一起使用'],
   'aiModels.add.order': [
     'First this, then that', 'Primero esta, luego aquella', 'Erst diese, dann jene', 'D’abord celle-ci, puis celle-là',
@@ -35,7 +33,7 @@ export const aiModelsMessageRows = {
   'aiModels.nothingFound': [
     'Nothing found.', 'No se encontró nada.', 'Nichts gefunden.', 'Rien trouvé.', 'Nessun risultato.', 'Nada encontrado.', '没有找到。',
   ],
-  'aiModels.view.order': ['In my order', 'En mi orden', 'In meiner Reihenfolge', 'Dans mon ordre', 'Nel mio ordine', 'Na minha ordem', '按我的顺序'],
+  'aiModels.view.order': ['All', 'Todos', 'Alle', 'Tous', 'Tutti', 'Todos', '全部'],
   'aiModels.view.name': ['By name', 'Por nombre', 'Nach Name', 'Par nom', 'Per nome', 'Por nome', '按名称'],
   'aiModels.view.connection': [
     'By plan or key', 'Por plan o clave', 'Nach Tarif oder Schlüssel', 'Par abonnement ou clé', 'Per piano o chiave', 'Por plano ou chave', '按套餐或密钥',
@@ -163,7 +161,6 @@ export const aiModelsMessageRows = {
     '无法读取此服务的列表。请检查地址和密钥，或输入准确名称。',
   ],
   'aiModels.connection.loadAgain': ['Load the list again', 'Cargar la lista de nuevo', 'Liste neu laden', 'Recharger la liste', 'Ricarica l’elenco', 'Carregar a lista de novo', '重新加载列表'],
-  'aiModels.connection.save': ['Save the connection', 'Guardar la conexión', 'Verbindung speichern', 'Enregistrer la connexion', 'Salva il collegamento', 'Salvar a conexão', '保存连接'],
   'aiModels.key.label': ['Key', 'Clave', 'Schlüssel', 'Clé', 'Chiave', 'Chave', '密钥'],
   'aiModels.key.missing': ['Enter the key.', 'Escribe la clave.', 'Gib den Schlüssel ein.', 'Saisissez la clé.', 'Inserisci la chiave.', 'Digite a chave.', '请输入密钥。'],
   'aiModels.key.works': ['The key works.', 'La clave funciona.', 'Der Schlüssel funktioniert.', 'La clé fonctionne.', 'La chiave funziona.', 'A chave funciona.', '密钥有效。'],
@@ -295,11 +292,6 @@ export const aiModelsMessageRows = {
   'aiModels.do.test': ['Test it', 'Probar', 'Ausprobieren', 'Tester', 'Prova', 'Testar', '测试'],
   'aiModels.do.chat': ['Start a chat with it', 'Iniciar un chat con ella', 'Einen Chat mit ihr beginnen', 'Commencer un chat avec elle', 'Inizia una chat con lei', 'Iniciar um chat com ela', '用它开始聊天'],
   'aiModels.do.agent': ['Make an agent of it', 'Crear un agente con ella', 'Einen Agenten daraus machen', 'En faire un agent', 'Fanne un agente', 'Criar um agente com ela', '用它创建智能体'],
-  'aiModels.do.star': ['Add a star', 'Añadir estrella', 'Stern geben', 'Ajouter une étoile', 'Aggiungi stella', 'Adicionar estrela', '加星标'],
-  'aiModels.do.unstar': ['Remove the star', 'Quitar la estrella', 'Stern entfernen', 'Retirer l’étoile', 'Togli la stella', 'Remover a estrela', '取消星标'],
-  'aiModels.do.folder': ['Put in a folder…', 'Poner en una carpeta…', 'In einen Ordner legen…', 'Mettre dans un dossier…', 'Metti in una cartella…', 'Colocar em uma pasta…', '放入文件夹…'],
-  'aiModels.do.duplicate': ['Duplicate', 'Duplicar', 'Duplizieren', 'Dupliquer', 'Duplica', 'Duplicar', '复制一份'],
-  'aiModels.do.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],
   'aiModels.agentName': ['{name} agent', 'Agente {name}', '{name}-Agent', 'Agent {name}', 'Agente {name}', 'Agente {name}', '{name} 智能体'],
 
   'aiModels.notSaved': ['This could not be saved.', 'No se pudo guardar.', 'Das konnte nicht gespeichert werden.', 'Cela n’a pas pu être enregistré.', 'Non è stato possibile salvare.', 'Não foi possível salvar.', '无法保存。'],

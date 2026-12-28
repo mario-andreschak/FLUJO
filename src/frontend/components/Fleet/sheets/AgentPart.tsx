@@ -51,7 +51,7 @@ export default function AgentPart({ onConnected }: { onConnected: (agent: A2APee
       />
       <Typography variant="body2" color="textSecondary">{t('fleet.outside.forDevelopers')}</Typography>
       {failure && <OutsideFailure failure={failure} isBusy={isBusy} onAgree={(address) => { void connect(address); }} />}
-      <SheetButtons><MainButton type="submit" disabled={isBusy || !url.trim()}>{t('fleet.outside.connectButton')}</MainButton></SheetButtons>
+      <SheetButtons><MainButton type="submit" disabled={isBusy || !url.trim()}>{t('common.add')}</MainButton></SheetButtons>
     </Stack>
   );
 }

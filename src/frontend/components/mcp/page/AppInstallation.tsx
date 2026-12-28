@@ -35,13 +35,13 @@ export default function AppInstallation({ app, updating, isInstalling, onInstall
         onChange={event => onChange({ _buildCommand: event.target.value })}
       />
       {hasCommand && (
-        <QuietButton changes loading={isInstalling} onClick={onInstall} sx={{ alignSelf: 'flex-start' }}>{t('apps.install.now')}</QuietButton>
+        <QuietButton changes loading={isInstalling} onClick={onInstall} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('apps.install.now')}</QuietButton>
       )}
       {found.value?.isGitRepo && !found.value.updateAvailable && (
         <Typography variant="body2" color="textSecondary">{t('apps.update.newest')}</Typography>
       )}
       {found.value?.isGitRepo && (
-        <QuietButton changes loading={found.isReadingAgain} onClick={updating.lookAgain} sx={{ alignSelf: 'flex-start' }}>{t('apps.update.look')}</QuietButton>
+        <QuietButton changes loading={found.isReadingAgain} onClick={updating.lookAgain} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('apps.update.look')}</QuietButton>
       )}
     </>
   );

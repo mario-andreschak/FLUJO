@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { notePersonaParts, type PersonaParts } from '@/backend/services/fleet/machineChanges';
 import { flowService } from '@/backend/services/flow';
 import {
+  DuplicatePersonaInputSchema,
   ENDURING_AGENT_SCHEMA_VERSION,
   EnduringAgentIdSchema,
   FlowSnapshotSchema,
@@ -19,8 +20,10 @@ import {
   type PersonaFlowBinding,
 } from '@/shared/types/enduringAgent';
 
-import { PersonaDomainConflictError, PersonaDomainNotFoundError, withPersonaDomainMutation } from './domainMutation';
-import { personaAppGrantId, stableEnduringAgentId } from './ids';
+import {
+  PersonaDomainConflictError, PersonaDomainNotFoundError, finishPersonaProvisioning, withPersonaDomainMutation,
+} from './domainMutation';
+import { personaAppGrantId, randomEnduringAgentId, stableEnduringAgentId } from './ids';
 import { linksBetween } from './memoryLifecycle';
 import { ensurePersonaNamespaces } from './namespaces';
 import { bindBehavior, effectiveFlowRef, normalizeBehaviorBinding, readPersonaComposition } from './personaComposition';
@@ -244,7 +247,21 @@ export async function storePersonaMemories(sentId: string, value: unknown): Prom
 
 /** Creates the Persona, or gives the one an earlier copy made its new settings. Without `memory`, its memories here stay as they are. */
 export async function storePersonaCopy(sentId: string, sent: PersonaCopy, memory?: PersonaMemoryCopy): Promise<Persona> {
-  const personaId = await copiedPersonaId(sentId);
+  return storeCopyAs(await copiedPersonaId(sentId), sentId, sent, memory);
+}
+
+/** A second Persona with its own copy of everything the first one is and can do, and nothing of what it remembers. */
+export async function duplicatePersona(personaId: string, value: unknown): Promise<Persona> {
+  const { name } = DuplicatePersonaInputSchema.parse(value);
+  const { name: nameBefore, favorite, folder } = await finishPersonaProvisioning(personaId);
+  const copy = await readPersonaCopy(personaId);
+  const flows = copy.flows.map(flow => ({ ...flow, name: flow.name.replace(nameBefore, name), folder: `Persona ${name}`, createdAt: undefined, updatedAt: undefined }));
+  return storeCopyAs(randomEnduringAgentId('persona'), personaId, { ...copy, name, flows }, undefined, { favorite, folder });
+}
+
+async function storeCopyAs(
+  personaId: string, sentId: string, sent: PersonaCopy, memory?: PersonaMemoryCopy, place: Pick<Persona, 'favorite' | 'folder'> = {},
+): Promise<Persona> {
   const copy = await withIdsHere(sentId, personaId, sent);
   await storeRole(copy);
   await ensurePersonaNamespaces(personaId);
@@ -292,6 +309,7 @@ export async function storePersonaCopy(sentId: string, sent: PersonaCopy, memory
       : persona.coreMemoryItemIds ?? persona.composition?.memoryRefs ?? [];
     return updatePersona(PersonaSchema.parse({
       ...persona,
+      ...place,
       ...settings,
       lifecycleState: persona.provisioningState === 'pending' ? 'idle' : persona.lifecycleState,
       provisioningState: 'ready',

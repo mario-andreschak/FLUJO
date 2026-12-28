@@ -29,6 +29,8 @@ export interface PersonaSummary {
   role: Pick<RoleVersion, 'id' | 'name' | 'version'>;
   presentation?: { avatarUrl?: string };
   mission?: string;
+  favorite?: boolean;
+  folder?: string;
   status: PersonaHumanStatus;
   currentWork: null | {
     activityId: string;
@@ -179,6 +181,8 @@ export async function listPersonaSummaries(
         ? { presentation: { avatarUrl: persona.presentation.avatarUrl } }
         : {}),
       ...(persona.mission ? { mission: persona.mission } : {}),
+      ...(persona.favorite ? { favorite: true } : {}),
+      ...(persona.folder ? { folder: persona.folder } : {}),
       status: humanStatus(persona, current, queuedCount > 0 || openWorkCount > 0),
       currentWork: current
         ? {

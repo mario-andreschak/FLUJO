@@ -3,7 +3,7 @@ import { ComingChat } from '@/frontend/chat/ComingChat';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatOfAddress, isChatPage } from '@/frontend/utils/chatAddresses';
 import Spinner from './shared/Spinner';
-import { HeadSearch, PageHead, WayUp } from './ui';
+import { HeadSearch, PageLayout } from './ui';
 import { WIDE_PAGE } from './ui/pageMargins';
 import { headAt } from './ui/places';
 
@@ -15,18 +15,15 @@ export default function ComingPage({ address }: { address: Pick<URL, 'pathname' 
   if (isChatPage(address.pathname)) return <ComingChat chatId={chatOfAddress(address)} />;
   const head = headAt(address.pathname);
   if (!head) return <Box sx={WIDE_PAGE}><Spinner /></Box>;
-  const { up, title, lead, search, margins = WIDE_PAGE, width } = head;
+  const { up, title, lead, search } = head;
   return (
-    <Box sx={margins}>
-      <Box sx={{ maxWidth: width, mx: 'auto' }}>
-        {up && <WayUp href={up.path}>{t(up.title)}</WayUp>}
-        <PageHead
-          title={t(title)}
-          description={lead && t(lead)}
-          action={search && <Box inert><HeadSearch label={t(search)} typed="" onTyped={nothing} says={undefined} /></Box>}
-        />
-        <Box sx={{ mt: 3 }}><Spinner /></Box>
-      </Box>
-    </Box>
+    <PageLayout
+      title={t(title)}
+      description={lead && t(lead)}
+      back={up && { label: t(up.title), href: up.path }}
+      action={search && <Box inert><HeadSearch label={t(search)} typed="" onTyped={nothing} says={undefined} /></Box>}
+    >
+      <Spinner />
+    </PageLayout>
   );
 }

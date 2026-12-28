@@ -31,7 +31,8 @@ export function normalizeTicket(value: unknown): Ticket | null {
     ...optional('messageId', raw.messageId),
     ...optional('flowId', raw.flowId),
     ...optional('nodeId', raw.nodeId),
-    ...(raw.source === 'agent' || raw.source === 'host' ? { source: raw.source } : {}),
+    ...(raw.source === 'agent' || raw.source === 'host' || raw.source === 'person' ? { source: raw.source } : {}),
+    ...optional('author', raw.author),
     ...(event ? { event } : {}),
   };
 }

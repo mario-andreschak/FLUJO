@@ -2,10 +2,7 @@
 
 import { useState } from 'react';
 import { TicketsSection, useOpenTickets } from '@/frontend/components/Tickets/TicketsSection';
-import { MainThingIsElsewhere, QuietButton } from '@/frontend/components/ui';
-import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useLandscapeMode } from '@/frontend/contexts/ThemeContext';
-import { WORLD } from '@/frontend/components/ui/columnWidth';
+import { MainThingIsElsewhere } from '@/frontend/components/ui';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { doesSomethingGoOn } from './goesOn';
 import { WhatGoesOn } from './lazily';
@@ -22,18 +19,15 @@ const isKnown = ({ value, failure }: Pick<Reading<unknown>, 'value' | 'failure'>
  * What stands below the message box of a new chat. What waits for the person comes at once, so nothing moves away from
  * somebody who has begun to read or to answer. What may come later stands last.
  */
-export function StartNews({ isAsking, hasAnswerer, onAsk, onOpenChat }: {
+export function StartNews({ isAsking, onAsk, onOpenChat }: {
   /** The page asks who should answer. Nothing else wants an answer meanwhile. */
   isAsking: boolean;
-  /** An AI is connected, so the World has one too. */
-  hasAnswerer: boolean;
-  onAsk: (words: string, chatId?: string) => void;
+  onAsk: (attachment: File, chatId?: string) => void;
   onOpenChat: (chatId: string) => void;
 }) {
-  const { t } = useI18n();
-  const landscapeMode = useLandscapeMode();
   const tickets = useOpenTickets();
   const goesOn = useChatStore(doesSomethingGoOn);
+  const hasChats = useChatStore(({ rows }) => rows.size > 0);
   const cards = useReading(goesOn ? 'cards' : null, WhatGoesOn.bring);
   const isReady = useChatStore(areChatsKnown) && isKnown(tickets) && (!goesOn || isKnown(cards));
   const [isShown, setIsShown] = useState(isReady);
@@ -46,9 +40,8 @@ export function StartNews({ isAsking, hasAnswerer, onAsk, onOpenChat }: {
         <SinceLastVisit />
         {goesOn && <WhatGoesOn onOpenChat={onOpenChat} />}
       </MainThingIsElsewhere>
-      <div className={styles.notices}><TicketsSection tickets={tickets} onAsk={onAsk} /></div>
+      <div className={styles.notices}><TicketsSection tickets={tickets} isKnownHere={hasChats} onAsk={onAsk} /></div>
       <NewAnswers onOpenChat={onOpenChat} />
-      {!isAsking && hasAnswerer && landscapeMode !== 'off' && <QuietButton href={WORLD}>{t('settings.worldOpen')}</QuietButton>}
       {!isAsking && <div className={styles.notices}><Notices /></div>}
     </>
   );

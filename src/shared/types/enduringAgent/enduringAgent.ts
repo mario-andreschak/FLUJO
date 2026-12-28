@@ -218,6 +218,8 @@ export interface Persona {
   roleVersionId: string;
   lifecycleState: PersonaLifecycleState;
   mission?: string;
+  favorite?: boolean;
+  folder?: string;
   presentation?: PersonaPresentation;
   autonomyLevel: PersonaAutonomyLevel;
   interruptionPolicy: PersonaInterruptionPolicy;
@@ -309,6 +311,8 @@ export interface UpdatePersonaInput {
   /** Selects the immutable Role version used to frame future Activities. */
   roleVersionId?: string;
   mission?: string | null;
+  favorite?: boolean;
+  folder?: string | null;
   presentation?: {
     avatarUrl?: string | null;
     language?: string | null;

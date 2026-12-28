@@ -146,6 +146,7 @@ export default function PackageFlowPreview({ flow, defaultTextual = false }: Pro
               edgeTypes={edgeTypes}
               fitView
               attributionPosition="bottom-right"
+              proOptions={{ hideAttribution: true }}
               nodesDraggable={false}
               nodesConnectable={false}
               elementsSelectable={false}

@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Stack, Typography } from '@mui/material';
+import { Stack } from '@mui/material';
 import { AgentProvider, useAgentFeedback, useAgentPage } from '@/frontend/components/AgentWithMemory/AgentContext';
 import AgentGone from '@/frontend/components/AgentWithMemory/AgentGone';
 import { listHref } from '@/frontend/components/AgentWithMemory/agentPlace';
@@ -9,7 +9,7 @@ import ProblemNote from '@/frontend/components/AgentWithMemory/ProblemNote';
 import { useAgent } from '@/frontend/components/AgentWithMemory/useAgent';
 import { useAgentActions } from '@/frontend/components/AgentWithMemory/useAgentActions';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { MoreMenu, QuietButton, StatusLabel, UndoToast } from '@/frontend/components/ui';
+import { DetailsHead, MoreMenu, SecondButton, StatusLabel, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 function Head({ onDelete }: { onDelete: () => void }) {
@@ -17,18 +17,18 @@ function Head({ onDelete }: { onDelete: () => void }) {
   const { detail: { persona }, hrefTo } = useAgentPage();
   const { status, main, more, sheet } = useAgentActions({ onDelete });
   return (
-    <Stack spacing={1.5}>
-      <div>
-        <Typography component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{persona.name}</Typography>
-        {status && <StatusLabel state={status.state} label={t(status.key)} />}
-      </div>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+    <>
+      <DetailsHead
+        id={`memory-${persona.id}-title`}
+        name={persona.name}
+        about={status && <StatusLabel state={status.state} label={t(status.key)} />}
+        menu={<MoreMenu label={t('agentPage.more', { name: persona.name })} items={more} />}
+      >
         {main}
-        <QuietButton href={hrefTo({ tab: 'overview' })}>{t('agents.open')}</QuietButton>
-        <MoreMenu label={t('agentPage.more', { name: persona.name })} items={more} />
-      </Box>
+        <SecondButton href={hrefTo({ tab: 'overview' })}>{t('agents.open')}</SecondButton>
+      </DetailsHead>
       {sheet}
-    </Stack>
+    </>
   );
 }
 

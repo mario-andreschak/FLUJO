@@ -17,6 +17,8 @@ interface ItemRowContent {
   /** A text takes two lines at most. */
   primary: React.ReactNode;
   secondary?: React.ReactNode;
+  /** Keeps this many lines ready for facts that are still being read. */
+  secondaryLines?: number;
   leading?: React.ReactNode;
   /** A row of a page has more air than one in a side list or a sheet. */
   roomy?: boolean;
@@ -37,7 +39,7 @@ interface ItemRowContent {
  */
 export type ItemRowProps = ItemRowContent & { href?: string; onSelect?: () => void };
 
-export default function ItemRow({ primary, secondary, leading, state, trailing, repair, roomy = false, selected = false, checked, onSelect, href }: ItemRowProps) {
+export default function ItemRow({ primary, secondary, secondaryLines, leading, state, trailing, repair, roomy = false, selected = false, checked, onSelect, href }: ItemRowProps) {
   const opens = Boolean(href || onSelect);
   const gap = roomy ? 1.5 : 1;
   const text = (
@@ -47,7 +49,17 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: `${GAP}px`, rowGap: 0.5, [STATE_AT_THE_END]: { '& > :where(:not([data-row-text]))': { maxWidth: '50%', textAlign: 'right' } } }}>
           <Box data-row-text sx={{ minWidth: 0, flex: `1 1 ${NAME_WIDTH}px`, overflowWrap: 'anywhere' }}>
             {typeof primary === 'string' ? <CutText component="div" lines={2}>{primary}</CutText> : <Typography component="div">{primary}</Typography>}
-            {secondary ? <Typography component="div" variant="body2" color="textSecondary">{secondary}</Typography> : null}
+            {secondary || secondaryLines ? (
+              <Typography
+                component="div"
+                variant="body2"
+                color="textSecondary"
+                data-row-secondary
+                sx={{ minHeight: secondaryLines ? `${(secondaryLines * 1.43).toFixed(2)}em` : undefined }}
+              >
+                {secondary}
+              </Typography>
+            ) : null}
           </Box>
           {state}
         </Box>

@@ -171,6 +171,22 @@
   padding: 0;
 }
 
+.narrow .needsYou {
+  flex-direction: column;
+  gap: 0;
+  width: 40px;
+  min-height: 44px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.narrow .needsYou:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
 .narrow .foot {
   display: grid;
   margin-top: auto;

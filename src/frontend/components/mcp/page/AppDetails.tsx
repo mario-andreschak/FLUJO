@@ -1,10 +1,10 @@
 'use client';
 
 import { useId, useState, type ReactNode } from 'react';
-import { Stack, Switch, Typography } from '@mui/material';
+import { FormControlLabel, Stack, Switch, Typography } from '@mui/material';
 import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/ChangeHistoryDialog';
 import UsedByList from '@/frontend/components/shared/UsedByList';
-import { QuietButton, SettingRow } from '@/frontend/components/ui';
+import { DetailsHead, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { shippedAppOf } from '@/frontend/utils/shippedApps';
@@ -84,30 +84,30 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
 
   return (
     <Stack component="section" aria-labelledby={titleId} spacing={2.5} sx={{ minWidth: 0, pb: 4 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Typography id={titleId} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{nameOfApp(app)}</Typography>
-          {shipped && <Typography>{t(`apps.shipped.${shipped}.about`)}</Typography>}
-          <Typography variant="body2" color="textSecondary">{line}</Typography>
-          <div role="status">{state && <><span className="sr-only">{nameOfApp(app)}: </span><AppStateText state={state} /></>}</div>
-          <div aria-live="polite">
-            {others.length > 0 && (
-              <Typography variant="body2" color="textSecondary">{t('ui.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
-            )}
-          </div>
-        </div>
-        {menu}
-      </Stack>
-      <SettingRow label={t('apps.isOn')}>
-        {({ id }) => (
-          <Switch data-tour="app-switch" checked={!app.disabled} onChange={event => act.onSwitch(event.target.checked)} slotProps={{ input: { id } }} />
+      <DetailsHead
+        id={titleId}
+        name={nameOfApp(app)}
+        about={line}
+        menu={menu}
+        switcher={(
+          <FormControlLabel
+            label={t('apps.isOn')}
+            control={<Switch data-tour="app-switch" checked={!app.disabled} onChange={event => act.onSwitch(event.target.checked)} />}
+          />
         )}
-      </SettingRow>
+      />
+      {shipped && <Typography>{t(`apps.shipped.${shipped}.about`)}</Typography>}
+      <div role="status">{state && <><span className="sr-only">{nameOfApp(app)}: </span><AppStateText state={state} /></>}</div>
+      <div aria-live="polite">
+        {others.length > 0 && (
+          <Typography variant="body2" color="textSecondary">{t('ui.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
+        )}
+      </div>
       {status?.people && <AppPeople app={app} people={status.people} onOpen={act.onOpenToAll} />}
       {sharedValues.length > 0 && (
         <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
           <Typography>{t('apps.values.shared', { names: formatList(sharedValues) })}</Typography>
-          <QuietButton href="/settings?section=globalEnv">{t('settings.section.globalEnv')}</QuietButton>
+          <QuietButton href="/settings?section=globalEnv" sx={{ ml: -1.5 }}>{t('settings.section.globalEnv')}</QuietButton>
         </Stack>
       )}
       <AppSignIn
@@ -123,18 +123,19 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
       {state?.kind === 'broken' && <AppTrouble app={app} state={state} onRestart={act.onRestart} onSave={act.onSave} />}
       <InstallationNews name={app.name} installation={installation} onInstall={() => act.onInstall('install')} onWaitNoLonger={act.onWaitNoLonger} onChooseFile={act.onChooseFile} onEnd={act.onEndInstallation} />
       {(state?.kind === 'startUnknown' || state?.kind === 'noAddress') && (
-        <QuietButton changes onClick={() => setWantsForm(true)} sx={{ alignSelf: 'flex-start' }}>{t(state.kind === 'noAddress' ? 'apps.enterAddress' : 'apps.repository.myself')}</QuietButton>
+        <QuietButton changes onClick={() => setWantsForm(true)} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t(state.kind === 'noAddress' ? 'apps.enterAddress' : 'apps.repository.myself')}</QuietButton>
       )}
       {!goesOn && !installation?.needsInstall && <AppUpdate updating={updating} onUpdate={() => act.onInstall('update')} />}
       <AppAbilities app={app} state={state} status={status} tool={tool} onTool={act.onTool} />
-      {usedBy && usedBy.length > 0 && <UsedByList refs={usedBy} title={t('apps.usedBy')} />}
+      {usedBy && <UsedByList refs={usedBy} title={t('apps.usedBy')} />}
       {app.installedByItself && <InstalledByItself about={app.installedByItself} />}
-      <Stack component="section" aria-label={t('apps.settings')} spacing={2}>
-        <Typography component="h3" sx={{ fontWeight: 600 }}>{t('apps.settings')}</Typography>
-        <AppSettings app={app} onRename={act.onRename} onSave={act.onSave} />
-        {source?.type === 'mcpb' && !installation?.needsFile && <Typography variant="body2" color="textSecondary">{t('apps.bundle.source', { version: source.version })}</Typography>}
-        {USES_THE_COMPUTER.has(app.name) && <QuietButton onClick={act.onComputer} sx={{ alignSelf: 'flex-start' }}>{t('apps.computer')}</QuietButton>}
-      </Stack>
+      <Section title={t('apps.settings')}>
+        <Stack spacing={2}>
+          <AppSettings app={app} onRename={act.onRename} onSave={act.onSave} />
+          {source?.type === 'mcpb' && !installation?.needsFile && <Typography variant="body2" color="textSecondary">{t('apps.bundle.source', { version: source.version })}</Typography>}
+          {USES_THE_COMPUTER.has(app.name) && <QuietButton onClick={act.onComputer} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('apps.computer')}</QuietButton>}
+        </Stack>
+      </Section>
       <div>
         <Part title={t('apps.may')}><AppPermissions app={app} onChange={act.onChange} /></Part>
         <Part title={t('apps.presets')}><AppPresets app={app} state={state} onChange={act.onChange} /></Part>
@@ -148,7 +149,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
       </div>
       {hasManyPeople && (
         <>
-          <QuietButton onClick={() => setIsHistoryOpen(true)} sx={{ alignSelf: 'flex-start' }}>{t('common.whoChangedWhat')}</QuietButton>
+          <QuietButton onClick={() => setIsHistoryOpen(true)} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('common.whoChangedWhat')}</QuietButton>
           <ChangeHistoryDialog open={isHistoryOpen} kind="mcp-server" itemId={app.name} onClose={() => setIsHistoryOpen(false)} onRestored={act.onRestored} />
         </>
       )}

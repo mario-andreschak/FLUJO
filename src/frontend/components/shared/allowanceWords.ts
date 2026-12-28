@@ -1,3 +1,4 @@
+import { startOfDay } from '@/frontend/chat/store/timeWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { tightestLimit, type AllowanceWindow, type ModelAllowance } from '@/shared/types/model/allowance';
 
@@ -47,16 +48,11 @@ export function useAllowanceWords(accounts: readonly ModelAllowance[], now: numb
   return { accountKey, accountNumber, accountName, relativeTime, windowName, outdatedSince, stateOf };
 }
 
-const DAY_MS = 86_400_000;
-
-/** When a limit is full again, as near as a person thinks of it: a time today, a weekday within the week, or a date. */
+/** When a limit is full again: the clock of today, or the day. */
 export function useNearTime() {
-  const { formatDate } = useI18n();
+  const { formatDay, formatDayAndTime, formatNearTime } = useI18n();
   return (at: string, now: number, withTime = false): { unit: 'Time' | 'Day'; text: string } => {
-    const away = Date.parse(at) - now;
-    if (away < DAY_MS) return { unit: 'Time', text: formatDate(at, { timeStyle: 'short' }) };
-    return { unit: 'Day', text: formatDate(at, {
-      ...(away < 6 * DAY_MS ? { weekday: 'long' } : { day: 'numeric', month: 'long' }), ...(withTime ? { hour: 'numeric', minute: '2-digit' } : {}),
-    }) };
+    if (startOfDay(Date.parse(at)) === startOfDay(now)) return { unit: 'Time', text: formatNearTime(at, { now }) };
+    return { unit: 'Day', text: withTime ? formatDayAndTime(at, { now }) : formatDay(at, { now }) };
   };
 }

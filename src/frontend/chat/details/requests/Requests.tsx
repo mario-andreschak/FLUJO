@@ -98,7 +98,7 @@ function Usage({ chatId, requests }: { chatId: string; requests: readonly ModelT
 
 /** Everything that was sent to an AI in this chat: which one it was, how much it got and what came of it. */
 export default function Requests({ chatId }: PartProps) {
-  const { t, tp, formatDate, formatNumber } = useI18n();
+  const { t, tp, formatNearTime, formatNumber } = useI18n();
   const { openItem } = useDetails();
   const read = useCallback(async () => (await chatService.getModelTurns(chatId)).turns, [chatId]);
   const { copy } = useLiveCopy(chatId, read, withRequest);
@@ -118,7 +118,7 @@ export default function Requests({ chatId }: PartProps) {
                 <Card
                   state={markOfRequest[outcome]}
                   title={modelName}
-                  side={<span className={styles.when}>{formatDate(timestamp, { timeStyle: 'medium' })}</span>}
+                  side={<span className={styles.when}>{formatNearTime(timestamp, { withSeconds: true })}</span>}
                   detail={[
                     ownStepName(node.nodeName),
                     tp('chat.details.ai.messages', wireMessageCount),

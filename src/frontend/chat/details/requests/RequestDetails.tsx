@@ -77,7 +77,7 @@ function Answer({ chatId, request }: { chatId: string; request: ModelTurnInspect
 
 /** One request to an AI, exactly as it was sent, and what came back. */
 export default function RequestDetails({ chatId, id }: ItemProps) {
-  const { t, tp, formatDate, formatNumber } = useI18n();
+  const { t, tp, formatDayAndTime, formatNumber } = useI18n();
   const read = useCallback(() => chatService.getModelTurnInspection(chatId, id), [chatId, id]);
   const { copy } = useLiveCopy(chatId, read, withAnswer);
   const request = copy.value;
@@ -100,7 +100,7 @@ export default function RequestDetails({ chatId, id }: ItemProps) {
           {[
             t(`chat.details.ai.outcome.${entry.outcome}`),
             ownStepName(entry.node.nodeName),
-            formatDate(entry.timestamp, { dateStyle: 'short', timeStyle: 'medium' }),
+            formatDayAndTime(entry.timestamp, { withSeconds: true }),
             entry.attempt > 1 && t('chat.details.ai.attempt', { number: formatNumber(entry.attempt) }),
           ].filter(Boolean).join(' · ')}
         </span>

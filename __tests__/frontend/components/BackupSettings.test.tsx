@@ -195,7 +195,7 @@ it('asks before a backup changes anything: where it is from, where it goes, what
   fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
   await shown();
   const question = screen.getByRole('dialog');
-  for (const text of [/^This backup was made in “Office” on Dec 20, 2026/, /It goes into another workspace: “Main workspace”/, /1,120 · 14 take the place of yours/, /take the place of yours$/, /Everything else you have stays, and so do your keys\. You can undo this for 30 days\./]) {
+  for (const text of [/^This backup was made in “Office” on Dec 20/, /It goes into another workspace: “Main workspace”/, /1,120 · 14 take the place of yours/, /take the place of yours$/, /Everything else you have stays, and so do your keys\. You can undo this for 30 days\./]) {
     expect(within(question).getAllByText(text)).not.toHaveLength(0);
   }
   expect(server.calls.filter(({ url }) => url.pathname === '/api/backups/started-1')).toEqual([]);

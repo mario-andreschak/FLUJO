@@ -73,6 +73,7 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       'personas.list',
       'personas.read',
       'personas.create',
+      'personas.duplicate',
       'personas.creation-readiness',
       'personas.update',
       'personas.read-history',
@@ -94,6 +95,7 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       'GET /v1/personas/settings-options',
       'GET /v1/personas/[personaId]',
       'PATCH /v1/personas/[personaId]',
+      'POST /v1/personas/[personaId]/duplicate',
       'GET /v1/personas/[personaId]/page',
       'GET /v1/personas/[personaId]/history',
       'GET /v1/personas/[personaId]/history/[key]',
@@ -111,6 +113,7 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       entryPoints: [
         'src/frontend/components/Agents/list/ListPage.tsx',
         'src/frontend/components/Agents/create/MakeMemoryAgent.tsx',
+        'src/frontend/components/AgentWithMemory/useAgentActions.tsx',
         'src/frontend/components/AgentWithMemory/setup/About.tsx',
         'src/frontend/components/AgentWithMemory/setup/OnItsOwn.tsx',
         'src/frontend/components/AgentWithMemory/EarlierVersions.tsx',

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { MenuItem, Stack } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
+import { Field, MainButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { rolesService } from '@/frontend/services/roles';
 import type { PublicRole } from '@/shared/types/enduringAgent';
@@ -12,11 +12,10 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import { appLabel } from '../steps/editor';
 
 /** A new template, or another version of one. Agents made from it before keep the version they have. */
-export default function TemplateForm({ template, apps, onSaved, onCancel }: {
+export default function TemplateForm({ template, apps, onSaved }: {
   template?: PublicRole;
   apps: readonly MCPServerConfig[];
   onSaved: (template: PublicRole) => void;
-  onCancel: () => void;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState(template?.name ?? '');
@@ -48,10 +47,9 @@ export default function TemplateForm({ template, apps, onSaved, onCancel }: {
         </Field>
       )}
       <Failed reason={doing.failed}>{t('agents.templates.notChanged')}</Failed>
-      <Stack direction="row" spacing={1}>
-        <MainButton type="submit" loading={doing.isBusy} disabled={!name.trim() || !prompt.trim()}>{t('agents.templates.save')}</MainButton>
-        <QuietButton onClick={onCancel}>{t('common.cancel')}</QuietButton>
-      </Stack>
+      <SheetFooter>
+        <MainButton type="submit" loading={doing.isBusy} disabled={!name.trim() || !prompt.trim()}>{t(template ? 'common.save' : 'common.create')}</MainButton>
+      </SheetFooter>
     </Stack>
   );
 }

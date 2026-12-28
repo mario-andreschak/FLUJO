@@ -69,7 +69,7 @@ describe('ReadingColumn', () => {
       asks('1', composeTriggerPrompt('Say one word.', {}, { trigger: 'manual', nextPlannedRun }), { timestamp: at }),
       answers('2', 'Hello', { timestamp: at }),
     ]) });
-    expect(screen.getByText(/^Started by hand · Next: Tue, May 5, 8:00\sAM$/)).toBeTruthy();
+    expect(screen.getByText(/^Started by hand · Next: May 5, 8:00\sAM$/)).toBeTruthy();
     const message = screen.getByText('Say one word.').closest<HTMLElement>('[data-message]')!;
     expect(message.textContent).not.toContain('Run info');
     const details = within(message).getByText('Details').closest('details')!;
@@ -143,7 +143,7 @@ describe('ReadingColumn', () => {
   it('says when the AI is asked again, with the day when that is not today', () => {
     const retryAt = Date.now() + 3 * 24 * 60 * 60_000;
     show({ pages: pagesOf([asks('1')]), run: { id: 'r', startedAt: 1000, steps: [], retryAt } });
-    const day = new Date(retryAt).toLocaleDateString('en', { dateStyle: 'medium' });
+    const day = new Date(retryAt).toLocaleDateString('en', { weekday: 'short' });
     expect(screen.getByText(text => text.startsWith('The AI does not answer. Next try: ') && text.includes(day))).toBeTruthy();
   });
 

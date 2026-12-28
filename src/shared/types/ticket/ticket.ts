@@ -16,7 +16,11 @@ export interface Ticket {
   title?: string;
   /** Set only on tickets FLUJO files itself. */
   event?: TicketEvent;
-  source?: 'agent' | 'host';
+  source?: 'agent' | 'host' | 'person';
+  /** The name at the time the ticket was written, so it survives later changes. */
+  author?: string;
+  /** The account of the person who wrote it, where several people use FLUJO. */
+  authorId?: string;
   personaId?: string;
   activityId?: string;
   behaviorRevisionId?: string;
@@ -30,7 +34,7 @@ export interface CreateTicketInput {
   messageId?: string;
   flowId?: string;
   nodeId?: string;
-  source?: 'agent' | 'host';
+  source?: 'agent' | 'host' | 'person';
 }
 
 export interface TicketQuery {

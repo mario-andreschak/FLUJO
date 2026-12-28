@@ -2,12 +2,15 @@
 
 import { useState, type ReactNode } from 'react';
 import { Stack, Typography, useMediaQuery } from '@mui/material';
-import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
+import LinkRounded from '@mui/icons-material/LinkRounded';
+import TuneRounded from '@mui/icons-material/TuneRounded';
+import UploadFileRounded from '@mui/icons-material/UploadFileRounded';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useReading } from '@/frontend/hooks/useReading';
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
-import { CutText, Field, Found, ItemRow, LongList, QuietButton, Said } from '@/frontend/components/ui';
+import { ChoiceRow, CutText, Field, Found, LongList, QuietButton, Said } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
 import { mcpService } from '@/frontend/services/mcp';
@@ -51,12 +54,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function OfferRow({ offer, onOpen }: { offer: AppOffer; onOpen: () => void }) {
   return (
-    <ItemRow
-      onSelect={onOpen}
-      leading={<ServerLogo name={offer.title} config={{ ...offer.choices[0]?.config, source: undefined } as MCPServerConfig} size={32} />}
-      primary={offer.title}
-      secondary={offer.about && <CutText component="span" variant="body2" color="textSecondary" lines={2}>{offer.about}</CutText>}
-      trailing={<ChevronRightRounded fontSize="small" />}
+    <ChoiceRow
+      onChoose={onOpen}
+      icon={<ServerLogo name={offer.title} config={{ ...offer.choices[0]?.config, source: undefined } as MCPServerConfig} size={32} />}
+      name={offer.title}
+      about={offer.about && <CutText component="span" variant="body2" color="textSecondary" lines={2}>{offer.about}</CutText>}
     />
   );
 }
@@ -97,6 +99,8 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself, onC
   };
 
   const offered = pasted.kind === 'search' ? undefined : t(adding.isBusy ? 'apps.add.adding' : `apps.add.pasted.${pasted.kind}`);
+  const offeredAbout = pasted.kind === 'github' ? shortAddress(pasted.repositoryUrl) : pasted.kind === 'address' ? shortAddress(pasted.url)
+    : pasted.kind === 'command' ? pasted.text : t('apps.add.pasted.about');
 
   return (
     <Stack spacing={2.5} data-tour="add-app">
@@ -117,20 +121,14 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself, onC
       <Said>{offered}</Said>
       {offered && (
         <div>
-          <ItemRow
-            onSelect={use}
-            primary={offered}
-            secondary={pasted.kind === 'github' ? shortAddress(pasted.repositoryUrl) : pasted.kind === 'address' ? shortAddress(pasted.url)
-              : pasted.kind === 'command' ? pasted.text : undefined}
-            trailing={<ChevronRightRounded fontSize="small" />}
-          />
+          <ChoiceRow icon={<LinkRounded fontSize="small" />} name={offered} about={offeredAbout} onChoose={use} />
           <AddFailed reason={adding.failed}>{t('apps.add.notUnderstood')}</AddFailed>
         </div>
       )}
-      <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', columnGap: 1 }}>
-        <QuietButton onClick={() => onAi(words)}>{t('apps.add.ai')}</QuietButton>
-        <QuietButton onClick={onChooseFile}>{t('apps.add.chooseFile')}</QuietButton>
-        <QuietButton onClick={onMyself}>{t('apps.add.myself')}</QuietButton>
+      <Stack>
+        <ChoiceRow icon={<AutoAwesomeOutlined fontSize="small" />} name={t('apps.add.ai')} about={t('apps.add.ai.about')} onChoose={() => onAi(words)} />
+        <ChoiceRow icon={<UploadFileRounded fontSize="small" />} name={t('apps.add.chooseFile')} about={t('apps.add.chooseFile.about')} onChoose={onChooseFile} />
+        <ChoiceRow icon={<TuneRounded fontSize="small" />} name={t('apps.add.myself')} about={t('apps.add.myself.about')} onChoose={onMyself} />
       </Stack>
       {pasted.kind === 'search' && readyMatches.length > 0 && (
         <Section title={t('apps.add.ready')}>

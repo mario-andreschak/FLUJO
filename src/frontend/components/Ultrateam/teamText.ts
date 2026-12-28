@@ -1,5 +1,6 @@
 import { machineProblem } from '@/frontend/components/Fleet/problemWords';
 import type { StatusState } from '@/frontend/components/ui';
+import type { I18nContextValue } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import type { UltrateamView, UltrateamViewMember, UltrateamViewTask } from '@/shared/types/ultrateam';
 
@@ -52,7 +53,7 @@ export const canGoOn = ({ status }: Pick<UltrateamView, 'status'>): boolean => s
 
 export const isTeamLive = ({ status }: Pick<UltrateamView, 'status'>): boolean => status === 'working' || status === 'paused';
 
-export function shortTime(at: string | number, formatDate: (date: Date, options?: Intl.DateTimeFormatOptions) => string): string {
+export function shortTime(at: string | number, formatNearTime: I18nContextValue['formatNearTime']): string {
   const date = new Date(at);
-  return Number.isNaN(date.getTime()) ? '' : formatDate(date, { timeStyle: 'short' });
+  return Number.isNaN(date.getTime()) ? '' : formatNearTime(date);
 }

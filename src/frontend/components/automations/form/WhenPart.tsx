@@ -62,7 +62,7 @@ export default function WhenPart(props: WhenPartProps) {
     <Stack spacing={1.5}>
       <Typography id="automation-when" component="h3" variant="h2">{t('automations.form.when')}</Typography>
       <RadioGroup aria-labelledby="automation-when" value={trigger.type} onChange={(_event, type) => choose(type as TriggerType)}>
-        {START_TYPES.map(type => <FormControlLabel key={type} value={type} control={<Radio />} label={t(`automations.form.when.${type}`)} />)}
+        {START_TYPES.map((type, index) => <FormControlLabel key={type} value={type} control={<Radio autoFocus={!props.isSaved && index === 0} />} label={t(`automations.form.when.${type}`)} />)}
       </RadioGroup>
       <StartSettings key={trigger.type} {...props} />
     </Stack>

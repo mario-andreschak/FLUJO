@@ -7,6 +7,7 @@ import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import AutomationForm, { type AutomationFormProps, type AutomationWork } from './AutomationForm';
 
 export interface AutomationSheetProps extends Omit<AutomationFormProps, 'work' | 'onWork'> {
+  onCancel: () => void;
   /** Closed when missing. */
   work?: AutomationWork;
   /** Closed with changes that are not saved. */
@@ -14,7 +15,7 @@ export interface AutomationSheetProps extends Omit<AutomationFormProps, 'work' |
 }
 
 /** A new or an existing automation on one page. */
-export default function AutomationSheet({ work, onLeft, onSaved, ...form }: AutomationSheetProps) {
+export default function AutomationSheet({ work, onLeft, onSaved, onCancel, ...form }: AutomationSheetProps) {
   const { t } = useI18n();
   const unsaved = useRef<AutomationWork>(undefined);
   const openId = work?.id;
@@ -31,7 +32,7 @@ export default function AutomationSheet({ work, onLeft, onSaved, ...form }: Auto
   }, [openId, onLeft]);
   useEffect(() => { if (resumed) unsaved.current = resumed; }, [resumed]);
   return (
-    <Sheet open={work !== undefined} title={t(shown?.isSaved ? 'automations.form.change' : 'automations.page.add')} onClose={form.onCancel}>
+    <Sheet open={work !== undefined} title={t(shown?.isSaved ? 'automations.form.change' : 'automations.page.add')} onClose={onCancel}>
       <div inert={!work}>
         {shown && (
           <AutomationForm

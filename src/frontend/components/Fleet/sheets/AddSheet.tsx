@@ -6,7 +6,7 @@ import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import CloudOutlined from '@mui/icons-material/CloudOutlined';
 import ContentPasteRounded from '@mui/icons-material/ContentPasteRounded';
 import MailOutlineRounded from '@mui/icons-material/MailOutlineRounded';
-import { ItemRow, QuietButton, Sheet } from '@/frontend/components/ui';
+import { ChoiceRow, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -40,7 +40,7 @@ function Ways({ onChoose }: { onChoose: (page: AddPage) => void }) {
   return (
     <Box component="ul" sx={{ listStyle: 'none', m: 0, mx: -1, p: 0 }}>
       {WAYS.map(({ page, about, Icon }) => (
-        <li key={page}><ItemRow roomy leading={<Icon fontSize="small" />} primary={t(TITLES[page])} secondary={t(about)} onSelect={() => onChoose(page)} /></li>
+        <li key={page}><ChoiceRow icon={<Icon fontSize="small" />} name={t(TITLES[page])} about={t(about)} onChoose={() => onChoose(page)} /></li>
       ))}
     </Box>
   );

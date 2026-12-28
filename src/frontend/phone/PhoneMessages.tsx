@@ -92,7 +92,7 @@ export function TellThisPhone({ phones }: { phones: Reading<PhonesView> }) {
 type Tried = 'taken' | 'later' | 'gone';
 
 function PhoneRow({ phone, isThis }: { phone: PhoneView; isThis: boolean }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDay } = useI18n();
   const { name, id, since, isWaiting } = phone;
   const [said, setSaid] = useState<ReactNode>();
   const doing = async (work: () => Promise<string | undefined>) => {
@@ -103,7 +103,7 @@ function PhoneRow({ phone, isThis }: { phone: PhoneView; isThis: boolean }) {
     const { state } = await request<{ state: Tried }>(`${PHONES}/${id}/try`, 'POST');
     return t(`phone.try.${state}`, { name });
   };
-  const date = formatDate(new Date(since), { dateStyle: 'medium' });
+  const date = formatDay(new Date(since));
   return (
     <SettingRow
       label={name}

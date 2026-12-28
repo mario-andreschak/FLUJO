@@ -15,7 +15,8 @@ How FLUJO comes onto a phone: the address to scan, how to put it on the home scr
 
 ## How to get to it (user POV)
 
-- Choose the sign of a phone at the bottom of the left column (`data-tour="nav-phone"`, "Phone"). It is not there when FLUJO was opened from a home screen.
+- Help > "Use FLUJO on your phone", or Settings > Privacy and access > "Use FLUJO on your phone".
+- On a computer, a line at the end of Start says it once, after the first chat. Used or closed, it is gone.
 - Search Settings for "phone".
 - Open `http://127.0.0.1:<port>/phone`.
 

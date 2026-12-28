@@ -59,7 +59,7 @@ function MadeFile({ file: { id, conversationId, name, kind, size, origin, uri, p
 
 /** The messages of the person the files and the talk can go back to, newest first. */
 function GoBack({ chatId, talk }: PartProps) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const { turns, earlier } = useWork(chatId, talk);
   const [goesTo, setGoesTo] = useState<FlujoChatMessage>();
   const points = useMemo(() => turns.flatMap(turn => turn.request ?? []).toReversed(), [turns]);
@@ -73,7 +73,7 @@ function GoBack({ chatId, talk }: PartProps) {
           <li key={message.id} className={styles.point}>
             <span className={styles.words}>
               <CutText lines={2}>{withNames(text).text}</CutText>
-              <span className={styles.when}>{formatDate(message.timestamp, { dateStyle: 'short', timeStyle: 'short' })}</span>
+              <span className={styles.when}>{formatDayAndTime(message.timestamp)}</span>
             </span>
             <QuietButton size="small" onClick={() => setGoesTo(message)}>{t('chat.talk.goBack')}</QuietButton>
           </li>

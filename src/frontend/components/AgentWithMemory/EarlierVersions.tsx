@@ -30,7 +30,7 @@ const FIELD_LABEL: Record<PersonaVersion['fields'][number]['field'], Translation
 };
 
 function Versions({ taskId, updatedAt }: { taskId?: string; updatedAt: number }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const { id, act, offerUndo } = useAgentPage();
   const [pages, setPages] = useState<PersonaVersionPage | null>(null);
   const [failed, setFailed] = useState(false);
@@ -57,7 +57,7 @@ function Versions({ taskId, updatedAt }: { taskId?: string; updatedAt: number })
     <>
       <LongList items={pages.versions} itemKey={(version) => version.id}>
         {(version) => {
-          const date = formatDate(version.changedAt, { dateStyle: 'medium', timeStyle: 'short' });
+          const date = formatDayAndTime(version.changedAt);
           return (
             <Stack sx={{ py: 1.5, alignItems: 'flex-start' }}>
               <Typography variant="body2" color="textSecondary">

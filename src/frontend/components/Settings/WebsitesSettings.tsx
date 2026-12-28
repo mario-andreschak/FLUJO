@@ -16,7 +16,7 @@ const USUALLY: WebsitesAnswer = { allowed: [], turnedAway: [], needsKey: false }
 
 /** Other websites that may use the agents and AIs, and the last ones that were turned away. */
 export default function WebsitesSettings() {
-  const { t, formatDate } = useI18n();
+  const { t, formatDayAndTime } = useI18n();
   const reading = useReading<WebsitesAnswer>(ADDRESS, request, TOPICS);
   const [said, setSaid] = useState<{ text: string; failed?: boolean }>();
 
@@ -38,7 +38,7 @@ export default function WebsitesSettings() {
           <LongList items={turnedAway} itemKey={({ website }) => website} label={t('websites.turnedAway')}>
             {({ website, at }) => {
               const nameless = website === NAMELESS_WEBSITE;
-              const when = t('websites.askedLast', { when: formatDate(at, { dateStyle: 'medium', timeStyle: 'short' }) });
+              const when = t('websites.askedLast', { when: formatDayAndTime(at) });
               return (
                 <ItemRow
                   primary={nameless ? t('websites.nameless') : nameOf(website)}

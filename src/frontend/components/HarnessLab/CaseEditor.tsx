@@ -58,7 +58,7 @@ export default function CaseEditor({ cases, tools = [], disabled, onChange }: {
           <ToolAnswers example={example} tools={tools} disabled={disabled} onChange={answers => update(index, { answers })} />
         </Stack>
       ))}
-      <QuietButton disabled={disabled} startIcon={<AddRounded />} sx={{ alignSelf: 'flex-start' }} onClick={() => onChange([...cases, {
+      <QuietButton disabled={disabled} startIcon={<AddRounded />} sx={{ alignSelf: 'flex-start', ml: -1.5 }} onClick={() => onChange([...cases, {
         id: crypto.randomUUID(), split: harnessSplitAt(cases.length), input: '', required: [], forbidden: [],
       }])}>{t('harness.addExample')}</QuietButton>
     </Stack>

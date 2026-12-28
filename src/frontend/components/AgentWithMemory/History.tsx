@@ -20,14 +20,14 @@ const FIRST_CHATS = 10;
 const NO_FILTER = { kind: '', outcome: '', since: '' };
 
 function Chats({ chats: { count, shown }, onMore }: Pick<PersonaHistory, 'chats'> & { onMore: (wanted: number) => void }) {
-  const { t, tp, formatDate } = useI18n();
+  const { t, tp, formatDayAndTime } = useI18n();
   return (
     <Section title={t('agentPage.chats')} anchor="chats">
       {count === 0 ? <Typography color="textSecondary">{t('agentPage.noChats')}</Typography> : (
         <LongList items={shown} total={count} onMore={onMore} itemKey={(chat) => chat.conversationId} first={FIRST_CHATS}>
           {(chat) => {
             const { state, key } = OUTCOME_STATUS[chat.active && chat.outcome === 'completed' ? 'working' : chat.outcome];
-            const when = formatDate(chat.occurredAt, { dateStyle: 'medium', timeStyle: 'short' });
+            const when = formatDayAndTime(chat.occurredAt);
             return (
               <ItemRow
                 href={withWorkspaceUrl(magicLinkPath({ kind: 'conversation', id: chat.conversationId }))}
@@ -64,7 +64,7 @@ function useResult(): (entry: PersonaHistoryEntry) => string | undefined {
 }
 
 function Entry({ entry }: { entry: PersonaHistoryEntry }) {
-  const { t, formatDate, formatNumber } = useI18n();
+  const { t, formatDayAndTime, formatNumber } = useI18n();
   const { state, key } = OUTCOME_STATUS[entry.outcome];
   const result = useResult()(entry);
   const read = entry.memoryUpkeep?.read;
@@ -78,7 +78,7 @@ function Entry({ entry }: { entry: PersonaHistoryEntry }) {
             <StatusLabel
               state={state}
               label={t(key)}
-              detail={formatDate(entry.occurredAt, { dateStyle: 'medium', timeStyle: 'short' })}
+              detail={formatDayAndTime(entry.occurredAt)}
             />
             {result ? <Box sx={{ color: 'text.primary' }}>{result}</Box> : null}
             {entry.memoryUpkeep?.passedOver ? (

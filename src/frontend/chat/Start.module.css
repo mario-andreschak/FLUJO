@@ -1,9 +1,9 @@
 .title {
   flex: none;
-  margin: 24px auto 22px;
+  margin: 20px auto 14px;
   padding: 0 24px;
   color: var(--text);
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 620;
   letter-spacing: -0.02em;
   line-height: 1.25;
@@ -40,11 +40,6 @@
   width: 100%;
 }
 
-[data-full] > .title {
-  margin: 20px auto 14px;
-  font-size: 22px;
-}
-
 .since.since {
   align-self: flex-start;
   max-width: 100%;
@@ -54,15 +49,18 @@
 
 .goesOn {
   width: 100%;
-  margin-top: 28px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   container: goes-on / inline-size;
 }
 
-[data-full] .goesOn {
-  margin-top: 0;
+.below > :is(section, div, a):not(:empty, .examples) {
+  margin-top: 16px;
+}
+
+.below > :is(section, div, a):not(:empty, .examples) ~ :is(section, div, a):not(:empty, .examples) {
+  margin-top: 28px;
 }
 
 .goesOn > a {
@@ -74,7 +72,7 @@
   justify-content: flex-start;
 }
 
-[data-full] .goesOn section[data-asks] {
+.goesOn section[data-asks] {
   padding-block: 10px;
 }
 
@@ -120,10 +118,6 @@
   gap: 8px;
 }
 
-.notices:not(:empty) {
-  margin-top: 28px;
-}
-
 .waits.waits {
   width: 100%;
   margin-top: 14px;
@@ -165,5 +159,22 @@
 
   .examples button {
     min-height: 44px;
+  }
+}
+
+/* Words are read on solid ground, never on the landscape. */
+@media (min-width: 768px) and (min-height: 600px) {
+  :global(:root.living-world-active) .below > :is(section, div, a):not(:empty, .examples) {
+    border-radius: 4px;
+    background: var(--page);
+    box-shadow: 0 0 0 16px var(--page);
+  }
+
+  :global(:root.living-world-active) .below > :is(section, div, a):not(:empty, .examples) ~ :is(section, div, a):not(:empty, .examples) {
+    box-shadow: 0 0 0 16px var(--page), 0 -12px 0 16px var(--page);
+  }
+
+  :global(:root.living-world-active) .examples button {
+    background: var(--page);
   }
 }

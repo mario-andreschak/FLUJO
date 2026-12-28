@@ -53,11 +53,13 @@ export default function Overview({ answer, period, today, hrefOf, onList }: Over
         />
         <NumberCard title={t('usage.column.runTime')} value={words.duration(summary.runDuration.totalMs)} note={t('usage.card.mostRuns', { time: words.duration(summary.runDuration.p95Ms) })} />
         <NumberCard title={t('usage.column.usesFailed')} value={words.count(summary.toolFailures)} note={t('usage.card.ofUses', { count: words.count(summary.toolCalls) })} />
-        <NumberCard
-          title={t('usage.column.fromMemory')}
-          value={words.share(cache.requests > 0 ? cache.hitRate : undefined)}
-          note={t('usage.card.cache', { hits: words.count(cache.hits), requests: words.count(cache.requests) })}
-        />
+        {cache.requests > 0 && (
+          <NumberCard
+            title={t('usage.column.fromMemory')}
+            value={words.share(cache.hitRate)}
+            note={t('usage.card.cache', { hits: words.count(cache.hits), requests: words.count(cache.requests) })}
+          />
+        )}
       </NumberCards>
       {bars.length > 1 && (
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(2, minmax(0, 1fr))' }, gap: 3 }}>
