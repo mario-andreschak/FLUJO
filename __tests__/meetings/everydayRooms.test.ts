@@ -9,6 +9,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
+import { readTeam } from '@/frontend/components/Ultrateam/api';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { chatService } from '@/frontend/services/chat';
 import { personasService } from '@/frontend/services/personas';
@@ -90,7 +91,7 @@ async function answerAi(needle: string, said: Parameters<RealChatServer['ai']['g
   try {
     await wait(() => flujo.ai.isThinkingAbout(needle), `AI prompt "${needle}"`);
   } catch (error) {
-    const snippets = flujo.ai.open.map(o => o.text.slice(0, 300)).join(' || ');
+    const snippets = flujo.ai.open.map(o => o.text.slice(-300)).join(' || ');
     throw new Error(`${error instanceof Error ? error.message : String(error)} [open=${flujo.ai.open.length}: ${snippets}]`);
   }
   await flujo.ai.goOn(needle, said);
@@ -144,8 +145,32 @@ async function bootUltrateam(): Promise<void> {
     .sweepUltrateamRuntime();
 }
 
+async function killInMemoryTeamsForRestart(): Promise<void> {
+  const map = (
+    globalThis as {
+      __flujoUltrateams?: Map<
+        string,
+        {
+          busy: Map<string, unknown>;
+          loops: Map<string, AbortController>;
+          team: { close: () => Promise<void> };
+        }
+      >;
+    }
+  ).__flujoUltrateams;
+  if (!map) return;
+  for (const live of map.values()) {
+    for (const [name, ctrl] of live.loops) {
+      if (!live.busy.has(name)) ctrl.abort();
+    }
+    await live.team.close().catch(() => undefined);
+  }
+  map.clear();
+}
+
 async function restartFlujo(): Promise<void> {
   leavePage();
+  await killInMemoryTeamsForRestart();
   await flujo.restart();
   await bootUltrateam();
   page = createChatStore(flujo.api(), new StandInDevice().storage());
@@ -164,7 +189,10 @@ beforeAll(async () => {
   await bootUltrateam();
 });
 
-afterAll(() => flujo.close());
+afterAll(async () => {
+  await killInMemoryTeamsForRestart();
+  await flujo.close();
+});
 
 beforeEach(() => {
   page = createChatStore(flujo.api(), new StandInDevice().storage());
@@ -618,10 +646,19 @@ const rows: Row[] = [
         ]);
         await answerAi('Complete.', 'Approved goal.');
 
-        // Wait for team completion message in meetingChat
+        // Wait for team completion message and saved fleet summary before restarting
         await wait(
-          async () => (await flujo.api().openChat(meetingChat, {})).messages.some(m => String(m.content).includes('Audit complete.')),
+          async () =>
+            (await flujo.api().openChat(meetingChat, {})).messages.some(m =>
+              String(m.content).includes('Audit complete.'),
+            ),
           'team completion in meetingChat',
+        );
+        const ultrateamSvc = () =>
+          flujo.part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam');
+        await wait(
+          async () => (await ultrateamSvc().listMeetingUltrateams(meetingChat)).every(t => Boolean(t.fleetSummary)),
+          'meeting team fleetSummary saved',
         );
 
         // 2. The meeting's own Files panel lists report.md and downloads its full content
@@ -651,14 +688,193 @@ const rows: Row[] = [
         await answerAi('You are Ada', [
           { name: 'read_resource', args: { uri: teamReportUri, search_text: 'TEAM_FINAL_FINDING_99' } },
         ]);
-        await wait(() => flujo.ai.isThinkingAbout('TEAM_FINAL_FINDING_99'), 'Ada reading team report via read_resource');
-        await answerAi('TEAM_FINAL_FINDING_99', 'Ada verified TEAM_FINAL_FINDING_99.');
+        await wait(
+          () => flujo.ai.isThinkingAbout('Literal, case-sensitive matches'),
+          'Ada reading team report via read_resource',
+        );
+        expect([...flujo.ai.told].at(-1)).toContain('TEAM_FINAL_FINDING_99');
+        expect([...flujo.ai.told].at(-1)).not.toContain('Only stored text');
+        await answerAi('Literal, case-sensitive matches', 'Ada verified TEAM_FINAL_FINDING_99.');
         await answerAi('You are Ben', 'Ben concurs.');
         await roomEnds(meetingChat);
 
         await restartFlujo();
         expect((await chatService.getRunResources(meetingChat)).some(r => r.name === 'report.md')).toBe(true);
         expect(await saidIn(meetingChat)).toContain('Ada: Ada verified TEAM_FINAL_FINDING_99.');
+      } finally {
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await projectStore().removeProject(project).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+  },
+  {
+    what: 'restarts while a team member waits for the person to approve a command',
+    state: 'the approval survives the restart, runs once approved, and the team finishes its job',
+    run: async () => {
+      const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-team-restart-'));
+      const projectStore = () =>
+        flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+      const project = await projectStore().addProject(folder);
+      try {
+        const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+        const toolAgent = newAgent('TeamHostAgent', {
+          name: 'LeadHost',
+          model: { id: 'played', name: 'played', provider: 'openai', adapter: 'openai', ApiKey: 'played' },
+          instructions: 'Coordinate work.',
+          apps: [
+            { server: 'bash', name: 'bash', tools: ['run'] },
+            { server: 'filesystem', name: 'filesystem', tools: ['read_file', 'write_file'] },
+          ],
+        });
+        await flowService.saveFlow(toolAgent);
+
+        const teamChat = nextId('team-approval-restart');
+        flujo.ai.thinks = false;
+        await flujo.api().sendMessage(teamChat, {
+          clientId: 'tr-1',
+          text: 'Start working in this folder.',
+          when: 'now',
+          setup: {
+            answerer: { kind: 'agent', id: toolAgent.id, name: toolAgent.name },
+            apps: [],
+            folder: { path: folder, name: path.basename(folder) },
+            level: 'matters',
+          },
+        });
+        await flujo.rest();
+
+        flujo.ai.thinks = true;
+        const startRes = await fetch('/api/ultrateam', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            conversationId: teamChat,
+            goal: 'Run verification script and deliver summary',
+            members: [
+              { name: 'planner', role: 'lead' },
+              { name: 'builder', role: 'builder' },
+              { name: 'reviewer', role: 'reviewer' },
+            ],
+          }),
+        });
+        expect(startRes.status).toBe(201);
+        const { teamId } = (await startRes.json()) as { teamId: string };
+
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const bashRunTool = encodeToolName('bash', 'run');
+        const reviewed = { mode: 'review-only', reason: 'Reviewer checks it.' };
+
+        await answerAi('You lead this team.', [
+          { name: 'factory_workflow', args: { action: 'claim', taskId: 'goal' } },
+          {
+            name: 'factory_assign',
+            args: {
+              taskId: 'part-1',
+              assignee: 'builder',
+              parentTask: 'goal',
+              problem: 'Run script',
+              acceptance: 'Script ran.',
+              verificationPolicy: reviewed,
+            },
+          },
+        ]);
+        await answerAi('part-1', 'Assigned part-1.');
+
+        const outFile = path.join(folder, 'approved-after-restart.txt').replaceAll('\\', '/');
+        await answerAi('You are builder', [
+          { name: 'factory_workflow', args: { action: 'claim', taskId: 'part-1' } },
+          {
+            name: bashRunTool,
+            args: { command: `node -e "require('node:fs').writeFileSync('${outFile}', 'APPROVED_OK')"` },
+          },
+        ]);
+
+        await wait(
+          async () => (await flujo.api().needsYou()).matters.some(m => m.chat === teamChat && m.kind === 'approval'),
+          'builder approval matter before restart',
+        );
+        const beforeMatter = (await flujo.api().needsYou()).matters.find(
+          m => m.chat === teamChat && m.kind === 'approval',
+        )!;
+        const builderConvId = beforeMatter.helper!;
+        expect(builderConvId).toBeTruthy();
+
+        await wait(async () => {
+          const raw = await fs.readFile(flujo.inDb('conversations', `${builderConvId}.json`), 'utf8').catch(() => '{}');
+          const parsed = JSON.parse(raw) as { pendingInputs?: unknown[]; pendingToolCalls?: unknown[] };
+          return (parsed.pendingInputs?.length ?? 0) + (parsed.pendingToolCalls?.length ?? 0) > 0;
+        }, 'builder pending approval saved on disk');
+
+        // Restart FLUJO while the team member is waiting for the person!
+        await restartFlujo();
+        flujo.ai.thinks = true;
+
+        // The approval MUST still be waiting for the person — not wiped out or failed by sweepUltrateams!
+        const afterMatters = (await flujo.api().needsYou()).matters.filter(m => m.chat === teamChat);
+        expect(afterMatters.some(m => m.kind === 'approval')).toBe(true);
+        const { team: teamAfterRestart } = await readTeam(teamId);
+        expect(teamAfterRestart.members.find(m => m.name === 'builder')?.failed).toBeFalsy();
+
+        const afterMatter = afterMatters.find(m => m.kind === 'approval')!;
+        await flujo.api().answerMatter(afterMatter.id, { action: 'approve' });
+
+        await wait(
+          async () => (await fs.readFile(outFile, 'utf8').catch(() => '')) === 'APPROVED_OK',
+          'approved command to write approved-after-restart.txt after restart',
+        );
+
+        await answerAi('You are builder', [
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: 'part-1',
+              submissionId: 'sub-part-1',
+              summary: 'Script ran cleanly',
+              files: [{ path: 'result.txt', content: 'APPROVED_OK' }],
+            },
+          },
+        ]);
+        await answerAi('sub-part-1', 'Submitted part-1.');
+
+        await answerAi('You are reviewer', [
+          { name: 'factory_review', args: { candidateId: 'sub-part-1', accepted: true, rationale: 'Verified.' } },
+        ]);
+        await answerAi('accepted', 'Accepted part-1.');
+
+        await answerAi('integrate', [
+          { name: 'factory_workflow', args: { action: 'claim', taskId: 'goal' } },
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: 'goal',
+              submissionId: 'sub-goal',
+              summary: 'All checks ran after restart.',
+              files: [{ path: 'result.txt', content: 'APPROVED_OK' }],
+            },
+          },
+        ]);
+        await wait(() => flujo.ai.isThinkingAbout('sub-goal'), 'planner turn after submitting goal');
+        expect([...flujo.ai.told].at(-1)).not.toContain('"isError":true');
+        await answerAi('sub-goal', 'Submitted goal.');
+
+        await answerAi('review goal', [
+          { name: 'factory_review', args: { candidateId: 'sub-goal', accepted: true, rationale: 'Done.' } },
+        ]);
+        await answerAi('Done.', 'Goal accepted.');
+
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        const ultrateamSvc = () =>
+          flujo.part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam');
+        await wait(
+          async () => Boolean((await ultrateamSvc().loadUltrateam(teamId))?.fleetSummary),
+          'team to finish and save fleetSummary after restart',
+        );
+        await flujo.rest();
       } finally {
         flujo.ai.thinks = false;
         flujo.ai.finishAll();

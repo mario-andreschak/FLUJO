@@ -293,12 +293,13 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
   if (input.data) {
     if ('base64' in input.data) {
       payload = Buffer.from(input.data.base64, 'base64');
-      encoding = 'base64';
+      encoding = input.kind === 'text' ? 'utf8' : 'base64';
     }
   }
   return storePreparedRunResource(input, {
     size: payload?.byteLength ?? 0,
     encoding,
+    fingerprint: input.idempotencyKey && payload ? async () => createHash('sha256').update(payload).digest('hex') : undefined,
     persist: payload ? async filename => {
       await writeNewFile(filename, payload);
       return createHash('sha256').update(payload).digest('hex');
