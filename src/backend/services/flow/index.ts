@@ -704,21 +704,14 @@ export class FlowService { // Add export keyword here
 
   /** Archived (superseded) versions of a flow, newest first. */
   async listFlowVersions(flowId: string): Promise<FlowVersionSummary[]> {
-    const summaries = await listFlowVersions(flowId);
-    return this.readableVersions(flowId, summaries);
+    const versions = await listFlowVersions(flowId);
+    const isOwned = versions.length > 0 && await this.getFlowVersion(flowId, versions[0].versionId);
+    return isOwned ? versions : [];
   }
 
   /** The agent as it is now, and after it every earlier version, newest first. */
-  async listFlowVersionsFromNow(now: Flow): Promise<FlowVersionSummary[]> {
-    const [inUse, ...earlier] = await listFlowVersions(now.id, now);
-    return [inUse, ...await this.readableVersions(now.id, earlier)];
-  }
-
-  private async readableVersions(flowId: string, summaries: readonly FlowVersionSummary[]): Promise<FlowVersionSummary[]> {
-    const readable = await Promise.all(summaries.map(async (summary) => (
-      await this.getFlowVersion(flowId, summary.versionId) ? summary : null
-    )));
-    return readable.filter((summary): summary is FlowVersionSummary => summary !== null);
+  listFlowVersionsFromNow(now: Flow): Promise<FlowVersionSummary[]> {
+    return listFlowVersions(now.id, now);
   }
 
   /** One archived version with its full definition, or null. */
@@ -735,9 +728,9 @@ export class FlowService { // Add export keyword here
   }
 
   /**
-   * Restore an archived version as the flow's current definition. Goes through
-   * saveFlow, so the definition being reverted AWAY from is archived first —
-   * a revert is itself reversible.
+   * Restore an archived version as the flow's current definition. It is saved
+   * like any other change, so the definition being reverted AWAY from is
+   * archived first — a revert is itself reversible.
    */
   async revertFlow(flowId: string, versionId: string): Promise<FlowServiceResponse> {
     const record = await getFlowVersion(flowId, versionId);
@@ -745,7 +738,9 @@ export class FlowService { // Add export keyword here
       return { success: false, error: `No version "${versionId}" of flow ${flowId}` };
     }
     // The id is pinned to the live flow id (defensive — records store it too).
-    return this.saveFlow({ ...record.flow, id: flowId });
+    const earlier = { ...record.flow, id: flowId };
+    const reverted = await this.updateStoredFlow(flowId, ({ favorite, folder }) => ({ ...earlier, favorite, folder }));
+    return reverted.found ? reverted : this.saveFlow(earlier);
   }
 
   /**

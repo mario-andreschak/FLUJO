@@ -195,7 +195,9 @@ export function reconcileHandoffPromptForTopologyChange(
       if (conditions.size === 0 && (!hasOtherWays || namedInText.has(handoff.toolName))) return [];
       const former = formerOf(handoff);
       const condition = former && conditions.get(former.toolName);
-      const isUpToDate = condition !== undefined && (former === replaced || condition !== fallbackPromptHandoffCondition(former));
+      const isUpToDate = condition !== undefined
+        && (!former || condition !== `${GOES_ON}${former.targetLabel}`)
+        && (former === replaced || condition !== fallbackPromptHandoffCondition(former));
       return [[handoff.toolName, isUpToDate ? condition : fallbackPromptHandoffCondition(handoff)] as const];
     })),
   });

@@ -20,13 +20,13 @@ const readAutomations = () => plannedExecutionsService.list({ throwOnError: true
 
 type Automations = Awaited<ReturnType<typeof readAutomations>>;
 
-function Runs({ entry, all, lastRun, onAsked }: { entry: PlannedExecutionListEntry; all: Automations; lastRun: string; onAsked: () => void }) {
+function Runs({ entry, all, onAsked }: { entry: PlannedExecutionListEntry; all: Automations; onAsked: () => void }) {
   const { names } = useAutomationNames(all.executions, all.timezone);
   const { run, notStarted } = useRunNow(entry.execution.id, hasStarted => { if (hasStarted) onAsked(); });
   return (
     <>
       {notStarted}
-      <LastRuns execution={entry.execution} now={entry.now ?? []} lastRunId={lastRun} at={serverNow()} names={names} onRun={runId => void run(runId)} />
+      <LastRuns execution={entry.execution} now={entry.now ?? []} lastRun={entry.lastRun} at={serverNow()} names={names} onRun={runId => void run(runId)} />
     </>
   );
 }
@@ -61,9 +61,8 @@ function ChatsOfDeleted({ automation, onOpen }: { automation: string; onOpen: (c
 }
 
 /** The runs of the automation that wrote a chat, each with its answer. */
-export default function EarlierRuns({ automation, lastRun, onAsked, onOpen }: {
+export default function EarlierRuns({ automation, onAsked, onOpen }: {
   automation: string;
-  lastRun: string;
   onAsked: () => void;
   onOpen: (chatId: string) => void;
 }) {
@@ -74,7 +73,7 @@ export default function EarlierRuns({ automation, lastRun, onAsked, onOpen }: {
       {all => {
         const entry = all.executions.find(({ execution }) => execution.id === automation);
         return entry
-          ? <Runs entry={entry} all={all} lastRun={lastRun} onAsked={onAsked} />
+          ? <Runs entry={entry} all={all} onAsked={onAsked} />
           : <ChatsOfDeleted automation={automation} onOpen={onOpen} />;
       }}
     </Loaded>

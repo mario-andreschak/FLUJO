@@ -85,6 +85,25 @@ it('keeps what could not be saved while its field is not on the page, and warns 
   expect(mayLeave()).toBe(true);
 });
 
+it('lets the window close once a refused value has left the page, and has it again when its field is back', async () => {
+  const save = jest.fn().mockRejectedValue(Object.assign(new Error('no'), { status: 400 }));
+  const open = () => renderHook(() => useSavedValue<string>('refused', 'old', save));
+  const first = open();
+  act(() => first.result.current.change('typed'));
+  await pass(700);
+  expect(mayLeave()).toBe(false);
+  first.unmount();
+  await settle();
+  expect(mayLeave()).toBe(true);
+  const again = open();
+  expect(again.result.current.value).toBe('typed');
+  expect(mayLeave()).toBe(false);
+  save.mockResolvedValue(undefined);
+  act(() => again.result.current.flush());
+  await settle();
+  expect(mayLeave()).toBe(true);
+});
+
 it('does not save a value that is not ready', async () => {
   const save = jest.fn().mockResolvedValue(undefined);
   const open = () => renderHook(() => useSavedValue<string>('ready', 'old', save, (value) => value !== ''));

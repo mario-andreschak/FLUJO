@@ -165,6 +165,17 @@ describe('cron occurrence accounting across re-enable/reconcile (#539)', () => {
       expect(leftOut()).toHaveLength(1);
     });
 
+    it('still knows what was left out after the automation got a star and another folder', async () => {
+      execution = (await scheduler.create({ ...daily, trigger: { ...daily.trigger, catchUp: false } })).execution!;
+      await scheduler.update(execution.id, { pausedUntil: '2026-10-02T09:00:00.000Z' });
+      await jest.advanceTimersByTimeAsync(4 * HOUR);
+      await scheduler.update(execution.id, { favorite: true });
+      await scheduler.update(execution.id, { folder: 'Mail' });
+      await jest.advanceTimersByTimeAsync(20 * HOUR);
+      await flush();
+      expect(leftOut()).toEqual([['paused', { count: 1, from: '2026-10-01T14:00:00.000Z', to: '2026-10-01T14:00:00.000Z' }]]);
+    });
+
     it('says nothing when none was missed', async () => {
       execution = (await scheduler.create(daily)).execution!;
       await passWithoutFlujo(1);

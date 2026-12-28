@@ -14,6 +14,7 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
+import { exchangeSaved, savedUpTo, type SavedBySteps } from '@/backend/execution/flow/savedBySteps';
 import { eventsOfShownMessages, isInModelContext, LoggedMessages, shownMessages } from '@/backend/execution/flow/shownMessages';
 import type { ChatEnd, SharedState } from '@/backend/execution/flow/types';
 import { noteCorrection } from '@/backend/execution/flow/chatVersions';
@@ -276,6 +277,7 @@ async function undoRestore(conversationId: string, state: SharedState, operation
     state.currentNodeId = own.findLast(message => message.processNodeId)?.processNodeId ?? state.currentNodeId;
     state.lastUserMessageAt = state.messages.findLast(message => message.role === 'user')?.timestamp;
     noteCorrection(state, own);
+    if (operation.saved) exchangeSaved(state, operation.saved);
     FlowExecutor.conversationStates.set(conversationId, state);
   }
 
@@ -321,9 +323,12 @@ async function restore(conversationId: string, state: SharedState, body: Restore
     files = { ...work, back: done.id, held: heldOf(done) };
   }
 
+  let saved: SavedBySteps | undefined;
   if (restoresChat(mode)) {
+    const before = await savedUpTo(conversationId, state, head);
     await rememberTakenOut(conversationId, tail);
     await appendAsOne(state, removeFromChat(state, head, tail));
+    saved = exchangeSaved(state, before);
   }
 
   const operationId = body.operationId ?? crypto.randomUUID();
@@ -332,6 +337,7 @@ async function restore(conversationId: string, state: SharedState, body: Restore
     mode,
     ...files,
     ...(restoresChat(mode) ? { chatHead: endOf(head), chatTail: { first: messageId, messages: tail.length } } : {}),
+    ...(saved ? { saved } : {}),
     createdAt: Date.now(),
   };
   state.revertOperations = { ...state.revertOperations, [operationId]: operation };
