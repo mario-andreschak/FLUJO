@@ -1168,6 +1168,8 @@ export interface SharedState extends DebuggerStateView {
         /** The same as every message, in chats of older FLUJO. */
         chatHeadMessageIds?: string[];
         chatTailMessageIds?: string[];
+        /** What the steps of the agent had saved before, and its list of tasks, when that was something else. */
+        saved?: Pick<SharedState, 'variables' | 'variableSources' | 'todos'>;
         createdAt: number;
         undoneAt?: number;
     }>;

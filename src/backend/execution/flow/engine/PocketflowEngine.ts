@@ -157,7 +157,7 @@ export class PocketflowEngine implements FlowEngine {
 
       if (currentId === nodeId) {
         log.verbose(`Found node ${nodeId}`);
-        return currentNode;
+        return currentNode === startNode ? currentNode : currentNode.clone();
       }
 
       if (currentNode.successors instanceof Map) {
@@ -165,7 +165,7 @@ export class PocketflowEngine implements FlowEngine {
           const successorId = successor.node_params?.id;
           if (typeof successorId === 'string' && successorId.length > 0 && !visited.has(successorId)) {
             visited.add(successorId);
-            queue.push(successor.clone());
+            queue.push(successor);
           }
         }
       }
