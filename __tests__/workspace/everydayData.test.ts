@@ -124,7 +124,7 @@ async function uploadAndRestore(
   fileName = 'backup.zip',
 ): Promise<BackupJob> {
   const uploadId = randomUUID();
-  const fileBlob = new File([bytes], fileName, { type: 'application/zip' });
+  const fileBlob = new File([new Uint8Array(bytes)], fileName, { type: 'application/zip' });
   await uploadInParts(fileBlob, `&workspace=${encodeURIComponent(workspace)}`, { id: uploadId });
   const started = (await apiJson<{ backup: BackupJob }>(workspace, '/api/backups', 'POST', {
     selections,
@@ -290,6 +290,193 @@ const rows: DataRow[] = [
     },
   },
   {
+    what: 'brings a backup back into an empty FLUJO workspace, restores a second time without duplicates, and copies a workspace with its keys',
+    state: 'restore into empty workspace, idempotent second restore, dormant webhook automation with fresh token, and sealed credential transfer with keys across restart',
+    run: async () => {
+      const sourceWs = await makeWorkspace(nextId('Source Full'));
+      const emptyWs = await makeWorkspace(nextId('Empty Target'));
+      let copiedWs = '';
+      try {
+        const playedBaseUrl = (await apiJson<Model[]>('default-workspace', '/api/model')).body[0].baseUrl;
+
+        await withBrowserEnv(sourceWs, async () => {
+          await apiJson(sourceWs, '/api/init');
+          const localRes = await apiJson<Model>(sourceWs, '/api/model', 'POST', {
+            id: 'local-computer-ai',
+            name: 'played',
+            displayName: 'Local Computer AI',
+            provider: 'ollama',
+            adapter: 'openai',
+            baseUrl: playedBaseUrl,
+            ApiKey: '',
+          });
+          expect(localRes.status).toBe(201);
+
+          const cloudRes = await apiJson<Model>(sourceWs, '/api/model', 'POST', {
+            id: 'cloud-router-ai',
+            name: 'openai/gpt-5',
+            displayName: 'Cloud Router AI',
+            provider: 'openrouter',
+            adapter: 'openai',
+            baseUrl: 'https://openrouter.ai/api/v1',
+            ApiKey: 'sk-cloud-router-secret',
+          });
+          expect(cloudRes.status).toBe(201);
+
+          await apiJson(sourceWs, '/api/env', 'POST', {
+            action: 'setAll',
+            variables: {
+              SHARED_WEBHOOK_SECRET: { value: 'whsec-998877', metadata: { isSecret: true } },
+            },
+          });
+
+          const agent = newAgent('Portable Writer', {
+            name: 'Write',
+            model: localRes.body,
+            instructions: 'Write clearly.',
+          });
+          const webhookStart = { ...newStart('webhook'), type: 'webhook' as const, token: 'original-webhook-token-123456' };
+          const autoInput = automationInputOf(
+            {
+              ...automationDraftOf(),
+              flowId: agent.id,
+              prompt: 'Handle incoming webhook',
+              trigger: webhookStart,
+            },
+            'Incoming Webhook Job',
+          );
+          await withWorkspaceFetch(sourceWs, async () => {
+            expect((await flowService.addFlow(agent)).success).toBe(true);
+            expect((await plannedExecutionsService.create(autoInput)).success).toBe(true);
+          });
+
+          const portableChat = nextId('portable-chat');
+          const aiChatSetup: ChatSetup = {
+            answerer: { kind: 'ai', id: 'local-computer-ai', name: 'Local Computer AI' },
+            apps: [],
+            level: 'never',
+          };
+          await withWorkspaceFetch(sourceWs, async () => {
+            await flujo.api().sendMessage(portableChat, {
+              clientId: 'p1',
+              text: 'Message carried into empty FLUJO',
+              when: 'after',
+              setup: aiChatSetup,
+            });
+            await flujo.rest();
+          });
+
+          const allSelections = BACKUP_PARTS.map(p => p.key);
+          const backupJob = (await apiJson<{ backup: BackupJob }>(sourceWs, '/api/backups', 'POST', { selections: allSelections })).body.backup;
+          const finishedBackup = await waitForBackupJob(sourceWs, backupJob.id, j => j.state === 'finished' || j.state === 'failed');
+          expect(finishedBackup.state).toBe('finished');
+          const archiveBytes = new Uint8Array(
+            await (await realFetch(withWorkspaceUrl(`/api/backups/${finishedBackup.id}/file`, sourceWs))).arrayBuffer(),
+          );
+
+          const transferPassphrase = 'transfer-envelope-passphrase-2026!';
+          const localCopyPassphrase = 'copied-workspace-local-pass-2026!';
+          const transferRes = await realFetch(withWorkspaceUrl('/api/credential-transfer', sourceWs), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ recipientPassphrase: transferPassphrase, confirmCredentialTransfer: true }),
+          });
+          expect(transferRes.status).toBe(200);
+          const transferEnvelope = Buffer.from(await transferRes.arrayBuffer());
+
+          await apiJson(emptyWs, '/api/init');
+          const firstRestore = await withBrowserEnv(emptyWs, () =>
+            uploadAndRestore(emptyWs, archiveBytes, allSelections, 'into-empty.zip'),
+          );
+          expect(firstRestore.state).toBe('finished');
+          expect(firstRestore.restore?.status).toBe('complete');
+
+          const neededNames = (firstRestore.restore?.stillNeeded ?? []).map(n => `${n.selection}:${n.name}:${n.what}`);
+          expect(neededNames).toContain('models:Cloud Router AI:key');
+          expect(neededNames).toContain('globalEnvVars:SHARED_WEBHOOK_SECRET:key');
+          expect(neededNames.some(entry => entry.includes('Local Computer AI'))).toBe(false);
+
+          const restoredAutos = (await apiJson<{ executions: Array<{ execution: PlannedExecution; status: string }> }>(
+            emptyWs,
+            '/api/planned-executions',
+          )).body.executions;
+          const webhookAuto = restoredAutos.find(e => e.execution.name === 'Incoming Webhook Job')!;
+          expect(webhookAuto).toBeDefined();
+          expect(webhookAuto.execution.enabled).toBe(false);
+          expect(webhookAuto.execution.trigger.type === 'webhook' && webhookAuto.execution.trigger.token).not.toBe(
+            'original-webhook-token-123456',
+          );
+
+          await withWorkspaceFetch(emptyWs, async () => {
+            const openedPortable = await flujo.api().openChat(portableChat, {});
+            expect(openedPortable.messages.some(m => String(m.content).includes('Message carried into empty FLUJO'))).toBe(true);
+
+            const builtInChat = nextId('empty-builtin-chat');
+            await flujo.api().sendMessage(builtInChat, {
+              clientId: 'eb-1',
+              text: 'Ask built-in agent in restored empty workspace',
+              when: 'after',
+              setup: { answerer: { kind: 'agent', id: DEFAULT_FLUJO_AGENT_ID, name: 'FLUJO' }, apps: [], level: 'never' },
+            });
+            await flujo.rest();
+            const builtInSnap = await flujo.api().openChat(builtInChat, {});
+            expect(builtInSnap.messages.some(m => m.role === 'assistant' && String(m.content).includes('Done.'))).toBe(true);
+          });
+
+          const modelsCount1 = (await apiJson<Model[]>(emptyWs, '/api/model')).body.length;
+          const autosCount1 = restoredAutos.length;
+          const secondRestore = await withBrowserEnv(emptyWs, () =>
+            uploadAndRestore(emptyWs, archiveBytes, allSelections, 'into-empty-again.zip'),
+          );
+          expect(secondRestore.state).toBe('finished');
+          expect((await apiJson<Model[]>(emptyWs, '/api/model')).body.length).toBe(modelsCount1);
+          expect((await apiJson<{ executions: unknown[] }>(emptyWs, '/api/planned-executions')).body.executions.length).toBe(autosCount1);
+
+          const targetCopyName = `copied-ws-${seq}`;
+          const form = new FormData();
+          form.set('file', new File([transferEnvelope], 'flujo-credentials.flujo-transfer'));
+          form.set('recipientPassphrase', transferPassphrase);
+          form.set('localPassphrase', localCopyPassphrase);
+          form.set('workspace', targetCopyName);
+          form.set('confirmCredentialTransfer', 'true');
+          const copyRes = await realFetch(withWorkspaceUrl('/api/credential-transfer/restore', sourceWs), {
+            method: 'POST',
+            body: form,
+          });
+          expect(copyRes.status).toBe(200);
+          copiedWs = ((await copyRes.json()) as { workspace: string }).workspace;
+
+          const authCopy = await apiJson(copiedWs, '/api/encryption/secure', 'POST', {
+            action: 'authenticate',
+            password: localCopyPassphrase,
+          });
+          expect(authCopy.status).toBe(200);
+
+          const mergedInCopy = await withBrowserEnv(copiedWs, () =>
+            uploadAndRestore(copiedWs, archiveBytes, allSelections, 'copy-data.zip'),
+          );
+          expect(mergedInCopy.state).toBe('finished');
+          expect(mergedInCopy.restore?.stillNeeded).toBeUndefined();
+
+          await flujo.restart();
+          await apiJson(copiedWs, '/api/encryption/secure', 'POST', {
+            action: 'authenticate',
+            password: localCopyPassphrase,
+          });
+          const secretsInCopy = (await apiJson<{ variables: Record<string, { value: string }> }>(
+            copiedWs,
+            '/api/env?includeSecrets=true',
+          )).body.variables;
+          expect(secretsInCopy.SHARED_WEBHOOK_SECRET.value).toBe('whsec-998877');
+        });
+      } finally {
+        await cleanupWorkspace(sourceWs);
+        await cleanupWorkspace(emptyWs);
+        if (copiedWs) await cleanupWorkspace(copiedWs);
+      }
+    },
+  },
+  {
     what: 'restores backups of version 3.51.4 (both thin v1.2 with single-file chats and v1.1 with encrypted keys) and handles backups cut off in the middle',
     state: 'truncated zip archive, damaged chat entry inside valid zip, 3.51.4 v1.2 thin models/apps/chat, and 3.51.4 v1.1 password-encrypted keys',
     run: async () => {
@@ -444,7 +631,7 @@ const rows: DataRow[] = [
         const v11JobId = await withBrowserEnv(legacyPwTarget, async () => {
           const uploadId = randomUUID();
           await uploadInParts(
-            new File([v11Bytes], 'flujo-v1.1-keys.zip', { type: 'application/zip' }),
+            new File([new Uint8Array(v11Bytes)], 'flujo-v1.1-keys.zip', { type: 'application/zip' }),
             `&workspace=${encodeURIComponent(legacyPwTarget)}`,
             { id: uploadId },
           );
@@ -485,6 +672,145 @@ const rows: DataRow[] = [
         await cleanupWorkspace(ws);
         await cleanupWorkspace(legacyPwSource);
         await cleanupWorkspace(legacyPwTarget);
+      }
+    },
+  },
+  {
+    what: 'makes, renames, updates folders of, switches between, and deletes a workspace with Undo while a chat is actively streaming in it, across restarts',
+    state: 'in-flight streaming chat in a workspace that is renamed, given roots, switched away from, deleted, restarted, brought back, and deleted for good',
+    run: async () => {
+      const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-ws-root-'));
+      const liveWs = await makeWorkspace(nextId('Studio Live'));
+      const otherWs = await makeWorkspace(nextId('Studio Other'));
+      try {
+        const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+        const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        const { flowService: backendFlows } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+        const [models, agent] = await Promise.all([
+          loadItem('models' as StorageKey, []),
+          backendFlows.getFlow('agent'),
+        ]);
+        for (const target of [liveWs, otherWs]) {
+          await runWithWorkspace(target, async () => {
+            await saveItem('models' as StorageKey, models);
+            await backendFlows.saveFlow(agent!);
+          });
+        }
+
+        const streamChat = nextId('live-ws-stream');
+        const partialWords = 'Drafting architecture section 1... ';
+        flujo.ai.thinks = true;
+        await withWorkspaceFetch(liveWs, async () => {
+          await flujo.api().sendMessage(streamChat, {
+            clientId: 's1',
+            text: `stream-in-${streamChat}`,
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.ai.begin(`stream-in-${streamChat}`, partialWords);
+          await waitUntil(
+            async () => JSON.stringify(await flujo.api().openChat(streamChat, {})).includes(partialWords),
+            { waitingFor: 'the first streamed words to appear in liveWs' },
+          );
+        });
+
+        const patchRes = await realFetch('/api/workspaces', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: liveWs, title: 'Renamed Live Studio', roots: [rootDir] }),
+        });
+        expect(patchRes.status).toBe(200);
+        const listedAfterRename = ((await (await realFetch('/api/workspaces')).json()) as {
+          workspaces: Array<{ name: string; title?: string; roots?: string[] }>;
+        }).workspaces;
+        expect(listedAfterRename.find(w => w.name === liveWs)).toMatchObject({
+          name: liveWs,
+          title: 'Renamed Live Studio',
+          roots: [rootDir],
+        });
+        expect(flujo.ai.isThinkingAbout(`stream-in-${streamChat}`)).toBe(true);
+
+        const sideChat = nextId('other-ws-chat');
+        await withWorkspaceFetch(otherWs, async () => {
+          await flujo.api().sendMessage(sideChat, {
+            clientId: 'o1',
+            text: `quick-in-${sideChat}`,
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.ai.goOn(`quick-in-${sideChat}`, 'Answered in otherWs.');
+          await waitUntil(
+            async () => (await flujo.api().openChat(sideChat, {})).row.status === 'completed',
+            { waitingFor: 'otherWs chat to complete while liveWs keeps streaming' },
+          );
+          const otherList = await flujo.api().list({});
+          expect(otherList.rows.some(item => item.id === streamChat)).toBe(false);
+        });
+        expect(flujo.ai.isThinkingAbout(`stream-in-${streamChat}`)).toBe(true);
+
+        const unsaved = (globalThis as unknown as { __flujoUnsavedIndexes?: Set<{ save(): Promise<void> }> }).__flujoUnsavedIndexes;
+        if (unsaved) await Promise.all([...unsaved].map(list => list.save()));
+
+        const delRes = await realFetch('/api/workspaces', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: liveWs }),
+        });
+        expect(delRes.status).toBe(200);
+        expect((await realFetch(withWorkspaceUrl('/v1/models', liveWs))).status).toBe(404);
+
+        const trashList = (await (await realFetch('/api/workspaces/deleted')).json()) as TrashEntry[];
+        expect(trashList.find(t => t.itemId === liveWs)?.label).toBe('Renamed Live Studio');
+
+        await waitUntil(() => !flujo.ai.isThinkingAbout(`stream-in-${streamChat}`), {
+          waitingFor: 'deleted workspace streaming run to pause into trash',
+        });
+        const trashFolder = path.join(process.env.FLUJO_DATA_DIR!, 'workspaces', liveWs, 'db', 'conversation-trash');
+        await waitUntil(
+          async () => (await fs.readdir(trashFolder, { recursive: true }).catch(() => [])).some(f => String(f).endsWith(`${streamChat}.json`)),
+          { waitingFor: 'the streaming chat to be saved in conversation-trash before restart' },
+        );
+
+        await flujo.restart();
+        flujo.ai.thinks = true;
+
+        const restoreWsRes = await realFetch(`/api/workspaces/deleted/${encodeURIComponent(liveWs)}`, { method: 'POST' });
+        expect(restoreWsRes.status).toBe(200);
+
+        await waitUntil(() => flujo.ai.isThinkingAbout(partialWords), {
+          waitingFor: 'restored workspace chat to resume from its partial words',
+        });
+        await flujo.ai.goOn(partialWords, 'and section 2 finished.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        await withWorkspaceFetch(liveWs, async () => {
+          const finalSnap = await flujo.api().openChat(streamChat, {});
+          expect(finalSnap.row.status).toBe('completed');
+          expect(finalSnap.messages.some(m => String(m.content).includes('and section 2 finished.'))).toBe(true);
+        });
+
+        await realFetch('/api/workspaces', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: liveWs }),
+        });
+        const forGoodRes = await realFetch(`/api/workspaces/deleted/${encodeURIComponent(liveWs)}`, { method: 'DELETE' });
+        expect(forGoodRes.status).toBe(200);
+
+        const recreated = await makeWorkspace('Studio Recreated Clean');
+        try {
+          await withWorkspaceFetch(recreated, async () => {
+            expect((await flujo.api().list({})).rows).toEqual([]);
+          });
+        } finally {
+          await cleanupWorkspace(recreated);
+        }
+      } finally {
+        flujo.ai.thinks = false;
+        await cleanupWorkspace(liveWs);
+        await cleanupWorkspace(otherWs);
+        await fs.rm(rootDir, { recursive: true, force: true }).catch(() => undefined);
       }
     },
   },
