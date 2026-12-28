@@ -621,8 +621,14 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
 
 /** When the workflows of every workspace go on by themselves: now while a script uses an app, else at the end of a pause that has one. */
 export function workflowsGoOnAt(now = Date.now()): number[] {
-  return [...runs.values()].flatMap(({ appCallsAtWork, record: { status, pausedUntil = 0 } }) => {
+  return [...runs.values()].flatMap(({ appCallsAtWork, unsavedEnd, record: { status, pausedUntil = 0, calls } }) => {
+    if (unsavedEnd) return [];
     if (appCallsAtWork > 0) return now;
+    if (status === 'running') {
+      const hasWaitingHelper = calls.some((call) => call.kind === 'helper' && call.state === 'waiting');
+      const hasRunningHelper = calls.some((call) => call.kind === 'helper' && call.state === 'running');
+      if (hasWaitingHelper && !hasRunningHelper) return now;
+    }
     return status === 'paused' && pausedUntil > now ? pausedUntil : [];
   });
 }

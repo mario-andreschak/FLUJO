@@ -412,6 +412,114 @@ return { a, b };`,
       expect((await open(bgParent)).messages.map(m => textOf(m)).join('\n')).toContain('Parent acknowledged audit.');
     },
   },
+  {
+    what: 'keeps the computer awake across goal inter-turn pauses and workflow transitions, and releases sleep when waiting only for the person',
+    state: 'active goal between rounds, running and person-paused workflow, usage-limit pause, and chat asking a question',
+    run: async () => {
+      const tag = `awake-${chats}`;
+      const isAnythingAtWork = () =>
+        flujo.part<typeof import('@/backend/services/stayAwake/atWork')>('backend/services/stayAwake/atWork').isAnythingAtWork();
+
+      await flujo.rest();
+      expect(await isAnythingAtWork()).toBe(false);
+
+      // 1. Active chat goal stays at-work during the 1-second gap between rounds, drops to false when paused by the person,
+      // and drops to false when the agent asks the person a question and waits all night!
+      await flujo.api().sendMessage(chat, { clientId: 'aw1', text: `goal awake ${tag}`, when: 'now', setup: realSetup });
+      await flujo.rest();
+      expect(await isAnythingAtWork()).toBe(false);
+
+      flujo.ai.thinks = true;
+      await chatService.setChatGoal(chat, 'Keep going until GOAL DONE');
+      await waitUntil(() => flujo.ai.isThinkingAbout('Keep going until GOAL DONE'), { timeoutMs: 15_000, waitingFor: 'goal round 1' });
+      expect(await isAnythingAtWork()).toBe(true);
+
+      // Round 1 finishes without GOAL DONE -> during the 1s inter-round delay (no active runFlow!), FLUJO still reports at-work!
+      await flujo.ai.goOn('Keep going until GOAL DONE', [{ name: 'list_mcp_resources', args: {} }]);
+      await flujo.ai.goOn('Keep going until GOAL DONE', 'Finished batch 1.');
+      await flujo.rest();
+      expect(await isAnythingAtWork()).toBe(true);
+
+      // Person pauses the goal -> immediately lets the computer sleep!
+      await chatService.updateChatGoal(chat, 'pause');
+      expect(await isAnythingAtWork()).toBe(false);
+
+      // Person resumes the goal, and in round 2 the agent asks the person a question -> lets the computer sleep while waiting for the person!
+      await chatService.updateChatGoal(chat, 'resume');
+      await waitUntil(() => flujo.ai.isThinkingAbout('Keep going until GOAL DONE'), { timeoutMs: 15_000, waitingFor: 'goal round 2' });
+      await flujo.ai.goOn('Keep going until GOAL DONE', [{
+        name: 'question',
+        args: { questions: [{ prompt: `Which branch ${tag}?`, options: ['main', 'dev'] }] },
+      }]);
+      await waitUntil(async () => (await flujo.api().needsYou()).matters.some(m => m.chat === chat && m.kind === 'question'), {
+        timeoutMs: 15_000,
+        waitingFor: 'question waiting for person',
+      });
+      expect(await isAnythingAtWork()).toBe(false);
+
+      const matter = (await open(chat)).matters[0]!;
+      await flujo.api().answerMatter(matter.id, { action: 'answer', answers: [['main']] });
+      await waitUntil(() => flujo.ai.isThinkingAbout('main'), { timeoutMs: 15_000, waitingFor: 'question answered' });
+      expect(await isAnythingAtWork()).toBe(true);
+      await flujo.ai.goOn('main', 'GOAL DONE\nGOAL ACHIEVED');
+      await flujo.rest();
+      await waitUntil(async () => (await flujo.api().goal(chat))?.state === 'achieved', { timeoutMs: 15_000, waitingFor: 'goal achieved' });
+      expect(await isAnythingAtWork()).toBe(false);
+
+      // 2. Workflow reports at-work while running, and false when paused by the person or paused for out-of-credit until Continue!
+      const wfChat = `${chat}-wf`;
+      await flujo.api().sendMessage(wfChat, { clientId: 'wf1', text: `wf awake ${tag}`, when: 'now', setup: realSetup });
+      await flujo.ai.goOn(`wf awake ${tag}`, 'Ready.');
+      await flujo.rest();
+      await workflowService.setChatUltracode(wfChat, 'on');
+
+      await flujo.api().sendMessage(wfChat, { clientId: 'wf2', text: `launch wf ${tag}`, when: 'now' });
+      await flujo.ai.goOn(`launch wf ${tag}`, [{
+        name: 'run_workflow',
+        args: {
+          args: { tag },
+          script: `export const meta = { name: 'Awake Flow' };
+const first = await agent('wf-h1-' + args.tag, { label: 'H1' });
+const second = await agent('wf-h2-' + args.tag, { label: 'H2' });
+return { first, second };`,
+        },
+      }]);
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-h1-${tag}`), { timeoutMs: 15_000, waitingFor: 'wf-h1 started' });
+      await flujo.ai.goOn(`launch wf ${tag}`, 'Launched.');
+      await waitUntil(async () => (await open(wfChat)).row.status === 'completed', { timeoutMs: 15_000, waitingFor: 'wfChat idle' });
+      expect(await isAnythingAtWork()).toBe(true);
+
+      const runId = (await workflowService.listRuns(wfChat))[0]!.runId;
+      await workflowService.act(wfChat, runId, 'pause');
+      await flujo.ai.goOn(`wf-h1-${tag}`, 'h1-ok');
+      await waitUntil(async () => (await workflowService.listRuns(wfChat))[0]?.status === 'paused', {
+        timeoutMs: 15_000,
+        waitingFor: 'workflow paused after h1',
+      });
+      await flujo.rest();
+      expect(await isAnythingAtWork()).toBe(false);
+
+      // Resume workflow: out-of-credit 402 pauses workflow and lets computer sleep until Continue!
+      await workflowService.act(wfChat, runId, 'continue');
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-h2-${tag}`), { timeoutMs: 15_000, waitingFor: 'wf-h2 started' });
+      await flujo.ai.goOn(`wf-h2-${tag}`, { refusal: 'Insufficient credits in your account.', status: 402 });
+      await waitUntil(async () => (await workflowService.listRuns(wfChat))[0]?.status === 'paused', {
+        timeoutMs: 15_000,
+        waitingFor: 'workflow out-of-credit pause',
+      });
+      await flujo.rest();
+      expect(await isAnythingAtWork()).toBe(false);
+
+      await workflowService.act(wfChat, runId, 'continue');
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-h2-${tag}`), { timeoutMs: 15_000, waitingFor: 'wf-h2 resumed after credit top-up' });
+      await flujo.ai.goOn(`wf-h2-${tag}`, 'h2-ok');
+      await waitUntil(() => flujo.ai.isThinkingAbout('h1-ok'), { timeoutMs: 15_000, waitingFor: 'wf result delivered' });
+      await flujo.ai.goOn('h1-ok', 'Workflow complete.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+      expect(await isAnythingAtWork()).toBe(false);
+    },
+  },
 ];
 
 describe('everyday work that goes on for days', () => {

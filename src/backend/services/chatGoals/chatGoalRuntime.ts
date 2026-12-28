@@ -18,6 +18,7 @@ import { loadConversationState, loadConversationStateReadOnly } from '@/backend/
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { giveToPersona, liesWithPersona, takeFromPersona, untilPersonaTookIt } from '@/backend/execution/flow/personaChatDelivery';
 import { withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
+import { everyCallWaits } from '@/backend/execution/flow/runParking';
 import { runFlow, type FlowRunMessageInput } from '@/backend/execution/flow/runFlow';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -47,6 +48,8 @@ export const CHAT_GOAL_CHECK_DELAY_MS = 1_000;
 const LONGEST_PAUSE_AFTER_FAILURE_MS = 60_000;
 
 type CheckEntry = {
+  workspace: string;
+  conversationId: string;
   running: boolean;
   again: boolean;
   dueAt: number;
@@ -99,9 +102,9 @@ export function scheduleChatGoalCheck(conversationId: string, delayMs = CHAT_GOA
     if (existing.timer) clearTimeout(existing.timer);
     checks().delete(key);
   }
-  const entry: CheckEntry = { running: false, again: false, dueAt };
-  checks().set(key, entry);
   const workspace = getCurrentWorkspace();
+  const entry: CheckEntry = { workspace, conversationId, running: false, again: false, dueAt };
+  checks().set(key, entry);
   const fire = () => onItsOwn(() => runWithWorkspace(workspace, async () => {
     entry.running = true;
     entry.timer = undefined;
@@ -442,7 +445,15 @@ export async function resumeChatGoal(conversationId: string): Promise<ChatGoalCh
 
 /** When the active goals of every workspace that wait for their next turn go on. */
 export async function chatGoalsGoOnAt(): Promise<number[]> {
-  return (await Promise.all([...listeners()].map((workspace) => runWithWorkspace(workspace, chatGoalRetryTimes)))).flat();
+  const retryTimes = (await Promise.all([...listeners()].map((workspace) => runWithWorkspace(workspace, chatGoalRetryTimes)))).flat();
+  const scheduled = (await Promise.all([...checks().values()].map((entry) => runWithWorkspace(entry.workspace, async () => {
+    const goal = await loadChatGoal(entry.conversationId);
+    if (!goal || goal.state !== 'active' || goal.retryAt !== undefined) return [];
+    const live = FlowExecutor.conversationStates.get(entry.conversationId);
+    if (live && (live.status === 'awaiting_tool_approval' || live.status === 'paused_debug' || everyCallWaits(live))) return [];
+    return [entry.running ? Date.now() : entry.dueAt];
+  })))).flat();
+  return [...retryTimes, ...scheduled];
 }
 
 /**
