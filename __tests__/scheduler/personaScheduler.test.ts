@@ -1647,4 +1647,88 @@ describe('SchedulerService Persona dispatch adapter', () => {
       jest.useRealTimers();
     }
   });
+
+  it('preserves capped status and cappedReason in completeApprovedPersonaRun without emitting an error event', async () => {
+    const execution = (await scheduler.create(scheduleInput({
+      id: 'exec_persona_capped_approval',
+      personaId: PERSONA_ID,
+    }))).execution!;
+    mockLoadConversationState.mockResolvedValue({
+      status: 'awaiting_tool_approval',
+      pendingToolCalls: [{
+        id: 'call_capped_approval',
+        type: 'function',
+        function: { name: 'send_email', arguments: '{}' },
+      }],
+    });
+    mockSubmitPersonaFlowDispatch.mockResolvedValueOnce({
+      dispatch: {
+        ...completedDispatch({
+          personaId: PERSONA_ID,
+          kind: 'scheduled',
+          source: { kind: 'schedule', sourceId: `${execution.id}:${execution.generationId}` },
+          relationKey: `planned-execution:${execution.id}:${execution.generationId}`,
+          summary: 'Approval',
+          flowInput: { conversationId: 'conv_capped_approval', runId: 'run_capped_approval' },
+        }, 'capped_wait'),
+        state: 'waiting',
+        waitingReason: 'approval',
+        outcome: {
+          status: 'awaiting_tool_approval',
+          conversationId: 'conv_capped_approval',
+          runId: 'run_capped_approval',
+          personaId: PERSONA_ID,
+          activityId: 'activity_capped_wait',
+          behaviorRevisionId: 'revision_capped_wait',
+        },
+      },
+      decision: 'queued',
+    });
+
+    const record = await scheduler.fire(execution, {
+      kind: 'schedule',
+      summary: 'Approval',
+      deliveryId: 'schedule-capped-approval',
+    }, 'run_capped_approval');
+    const pending = (storage.get('pending_approvals') as Record<string, any>)[record.conversationId];
+
+    const events: string[] = [];
+    const unsubscribe = getFlowRunEventBus().subscribe((event) => {
+      if ('status' in event) events.push(`${event.runId}:${event.status}`);
+    });
+    try {
+      await scheduler.completeApprovedPersonaRun({
+        executionId: execution.id,
+        runId: record.runId,
+        status: 'capped',
+        cappedReason: 'maxTurns',
+        stalled: true,
+        finishedAt: '2026-08-09T13:00:00.000Z',
+        outputText: 'Reached turn limit.',
+        conversationId: record.conversationId,
+        firedAt: record.firedAt,
+        triggerSummary: record.triggerSummary,
+        personaAttribution: {
+          personaId: PERSONA_ID,
+          activityId: record.activityId!,
+          behaviorRevisionId: record.behaviorRevisionId!,
+        },
+        terminalPublication: pending.terminalPublication,
+      });
+    } finally {
+      unsubscribe();
+    }
+
+    expect(readRuns(execution.id)).toEqual([
+      expect.objectContaining({
+        runId: record.runId,
+        status: 'capped',
+        cappedReason: 'maxTurns',
+        stalled: true,
+        outputText: 'Reached turn limit.',
+      }),
+    ]);
+    expect(readRuns(execution.id)[0].error).toBeUndefined();
+    expect(events).toEqual([]);
+  });
 });

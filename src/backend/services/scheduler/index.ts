@@ -375,10 +375,13 @@ export interface QueuedSchedulerFire {
 export interface ApprovedPersonaTerminalInput {
   executionId: string;
   runId: string;
-  status: 'completed' | 'error';
+  status: 'completed' | 'capped' | 'error';
   finishedAt: string;
   outputText?: string;
   usage?: RunRecord['usage'];
+  cappedReason?: RunRecord['cappedReason'];
+  stalled?: RunRecord['stalled'];
+  problemReports?: RunRecord['problemReports'];
   error?: string;
   conversationId: string;
   firedAt: string;
@@ -2165,6 +2168,11 @@ export class SchedulerService {
     return [...this.open.values()].filter(({ executionId }) => executionId === id);
   }
 
+  /** True while the scheduler is already watching this paused conversation to its end. */
+  isFollowingApproval(conversationId: string): boolean {
+    return this.answers.has(conversationId);
+  }
+
   /** What a run came to, once the person has answered what it asked. */
   private async afterAnswer(record: RunRecord): Promise<RunRecord> {
     return await this.answers.get(record.conversationId) ?? record;
@@ -2642,6 +2650,9 @@ export class SchedulerService {
         finishedAt: input.finishedAt,
         outputText: input.outputText,
         usage: input.usage,
+        ...(input.cappedReason !== undefined ? { cappedReason: input.cappedReason } : {}),
+        ...(input.stalled ? { stalled: true as const } : {}),
+        ...(input.problemReports?.length ? { problemReports: input.problemReports } : {}),
         error: input.error,
         pendingApproval: undefined,
       };
@@ -2665,15 +2676,19 @@ export class SchedulerService {
         chainDepth: input.terminalPublication.chainDepth,
         deliveryId: input.terminalPublication.deliveryId,
       };
-      const event = await this.buildFlowRunEvent(execution, record, payload);
-      const receipt: StableTerminalPublicationReceipt = {
-        id: event.deliveryId!,
-        executionId: execution.id,
-        runId: record.runId,
-        event,
-        record,
-        createdAt: record.finishedAt ?? new Date().toISOString(),
-      };
+      const publishable = record.status === 'completed' || record.status === 'error';
+      let receipt: StableTerminalPublicationReceipt | undefined;
+      if (publishable) {
+        const event = await this.buildFlowRunEvent(execution, record, payload);
+        receipt = {
+          id: event.deliveryId!,
+          executionId: execution.id,
+          runId: record.runId,
+          event,
+          record,
+          createdAt: record.finishedAt ?? new Date().toISOString(),
+        };
+      }
       const projectionId = this.personaProjectionId(execution, record.runId);
       const result = await withPersonaSchedulerProjectionGuard(
         execution.id,
@@ -2682,7 +2697,7 @@ export class SchedulerService {
         () => upsertStableRunRecord(execution.id, record, receipt),
       );
       if (!result) return null;
-      await this.drainTerminalPublications();
+      if (publishable) await this.drainTerminalPublications();
       await removePersonaSchedulerProjection(projectionId);
       return result.record;
     });
@@ -3212,6 +3227,14 @@ export class SchedulerService {
         const { loadConversationState } = await import('@/backend/execution/flow/loadConversationState');
         const chat = await loadConversationState(record.conversationId).catch(() => undefined);
         if (chat?.usage) record = { ...record, usage: chat.usage };
+        if (record.status === 'capped') {
+          record = {
+            ...record,
+            cappedReason: chat?.cappedReason ?? 'maxTurns',
+            ...(chat?.stalled ? { stalled: true as const } : {}),
+            ...(chat?.problemReports?.length ? { problemReports: problemReportsForHistory(chat.problemReports) } : {}),
+          };
+        }
       }
       record = await this.finishFireRecord(execution, payload, record, projection.id);
       if (

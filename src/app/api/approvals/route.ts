@@ -17,6 +17,8 @@ import { getSchedulerService } from '@/backend/services/scheduler';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { pausedUntil } from '@/backend/execution/flow/pendingInputs';
+import { approvedTerminalOutcome } from './_terminalOutcome';
 
 const log = createLogger('app/api/approvals/route');
 
@@ -96,6 +98,7 @@ async function GET_handler(request: Request) {
       // A conversation that could not be read is not known to be finished:
       // keep its entry, and list it again once it can be read.
       if (stateUnknown) continue;
+      if (state && pausedUntil(state) !== undefined) continue;
       if (!stillAwaiting) {
         const personaTerminal = Boolean(
           state?.personaAttribution
@@ -180,11 +183,11 @@ async function GET_handler(request: Request) {
     await Promise.all(personaRecoveries.map(async ({ entry, state }) => {
       const attribution = state.personaAttribution;
       if (!attribution?.activityId || !attribution.behaviorRevisionId) return;
-      const status: 'completed' | 'error' = state.status === 'completed' ? 'completed' : 'error';
+      const outcome = approvedTerminalOutcome(state);
       await getSchedulerService().completeApprovedPersonaRun({
         executionId: entry.plannedExecutionId,
         runId: entry.runId,
-        status,
+        ...outcome,
         finishedAt: new Date().toISOString(),
         conversationId: entry.conversationId,
         firedAt: entry.createdAt,
@@ -195,9 +198,6 @@ async function GET_handler(request: Request) {
           behaviorRevisionId: attribution.behaviorRevisionId,
         },
         terminalPublication: entry.terminalPublication,
-        error: status === 'completed'
-          ? undefined
-          : `Run ended with status "${state.status}" after approval`,
       });
     }));
     await Promise.all(staleApprovalIds.map((approvalId) => (
