@@ -7,13 +7,17 @@ import {
 } from '@/backend/services/scheduler/runHistory';
 
 const storage = new Map<string, unknown>();
+let failHistoryRead = false;
 let failHistoryWrite = false;
 let failOutboxAck = false;
 
 jest.mock('@/utils/storage/backend', () => ({
-  loadItem: jest.fn(async (key: string, defaultValue: unknown) => (
-    storage.has(key) ? structuredClone(storage.get(key)) : defaultValue
-  )),
+  loadItem: jest.fn(async (key: string, defaultValue: unknown) => {
+    if (failHistoryRead && key === 'planned-execution-runs/execution_outbox') {
+      throw Object.assign(new Error('EBUSY: history momentarily locked'), { code: 'EBUSY' });
+    }
+    return storage.has(key) ? structuredClone(storage.get(key)) : defaultValue;
+  }),
   saveItem: jest.fn(async (key: string, value: unknown) => {
     if (failHistoryWrite && key === 'planned-execution-runs/execution_outbox') {
       failHistoryWrite = false;
@@ -87,6 +91,7 @@ describe('stable scheduler terminal publication outbox', () => {
   beforeEach(() => {
     storage.clear();
     lockChains.clear();
+    failHistoryRead = false;
     failHistoryWrite = false;
     failOutboxAck = false;
   });
@@ -230,6 +235,32 @@ describe('stable scheduler terminal publication outbox', () => {
     expect(storage.get('scheduler-terminal-publication-outbox')).toEqual({
       version: 1,
       pending: {},
+    });
+  });
+
+  it('does not overwrite prior history when draining a receipt whose history file is unreadable', async () => {
+    const priorRecord: RunRecord = {
+      ...record,
+      runId: 'prior_run_kept',
+      conversationId: 'prior_conv_kept',
+    };
+    storage.set('planned-execution-runs/execution_outbox', [priorRecord]);
+    storage.set('scheduler-terminal-publication-outbox', {
+      version: 1,
+      pending: { [receipt.id]: receipt },
+    });
+
+    failHistoryRead = true;
+    const published: string[] = [];
+    await expect(drainStableTerminalPublications((candidate) => {
+      published.push(candidate.deliveryId!);
+    })).rejects.toMatchObject({ code: 'EBUSY' });
+
+    expect(published).toEqual([]);
+    expect(storage.get('planned-execution-runs/execution_outbox')).toEqual([priorRecord]);
+    expect(storage.get('scheduler-terminal-publication-outbox')).toEqual({
+      version: 1,
+      pending: { [receipt.id]: receipt },
     });
   });
 });

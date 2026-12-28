@@ -15,6 +15,7 @@ import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { getFlowRunEventBus, type FlowRunEvent } from './flowRunEventBus';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 const log = createLogger('backend/services/scheduler/runHistory');
 
@@ -124,9 +125,11 @@ async function saveRecentRuns(
   await saveRuns(executionId, recent);
 }
 
-/** One of the RUNS_PER_PAGE newest runs, also when long outputs already moved it into a packed page. */
-export async function findRunRecord(executionId: string, runId: string): Promise<RunRecord | undefined> {
-  const recent = await loadRunRecords(executionId);
+async function findRunRecordIn(
+  executionId: string,
+  runId: string,
+  recent: readonly RunRecord[],
+): Promise<RunRecord | undefined> {
   let found = recent.find(record => record.runId === runId);
   let seen = recent.length;
   if (found || seen >= RUNS_PER_PAGE) return found;
@@ -138,6 +141,11 @@ export async function findRunRecord(executionId: string, runId: string): Promise
     if (found || seen >= RUNS_PER_PAGE) break;
   }
   return found;
+}
+
+/** One of the RUNS_PER_PAGE newest runs, also when long outputs already moved it into a packed page. */
+export async function findRunRecord(executionId: string, runId: string): Promise<RunRecord | undefined> {
+  return findRunRecordIn(executionId, runId, await loadRunRecords(executionId));
 }
 
 const appendChains = new Map<string, Promise<unknown>>();
@@ -206,12 +214,9 @@ export async function anonymizeRunHistoryPersonaAttribution(
         terminalReceipts: 0,
       };
       for (const executionId of await listRunHistoryExecutionIds()) {
-        const stored = await loadItem<unknown>(runsKey(executionId), []);
-        if (!Array.isArray(stored)) {
-          throw new Error(`Run history ${executionId} is not an array.`);
-        }
+        const stored = await loadRunRecordsForChange(executionId);
         let changed = false;
-        const records = (stored as RunRecord[]).map((record) => {
+        const records = stored.map((record) => {
           const anonymized = anonymizeRunRecord(record, personaId);
           if (anonymized.changed) {
             changed = true;
@@ -255,10 +260,21 @@ export async function anonymizeRunHistoryPersonaAttribution(
   ))();
 }
 
+async function loadRunRecordsForChange(executionId: string): Promise<RunRecord[]> {
+  const stored = await retryTransientFileOperation(
+    () => loadItem<RunRecord[]>(runsKey(executionId), []),
+    { label: 'run-history-read' },
+  );
+  if (!Array.isArray(stored)) {
+    throw new Error(`Run history ${executionId} is not an array.`);
+  }
+  return stored;
+}
+
 /** The newest runs, all those that wait for a person among them. */
 export async function loadRunRecords(executionId: string): Promise<RunRecord[]> {
   try {
-    return await loadItem<RunRecord[]>(runsKey(executionId), []);
+    return await loadRunRecordsForChange(executionId);
   } catch (error) {
     // A corrupt history file must never break the scheduler or the UI list.
     log.error(`Failed to load run history for ${executionId}:`, error);
@@ -291,7 +307,7 @@ export async function appendRunRecords(executionId: string, added: readonly RunR
   const append = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
     TERMINAL_PUBLICATION_LOCK_ID,
     async (lock) => {
-      const records = await loadRunRecords(executionId);
+      const records = await loadRunRecordsForChange(executionId);
       for (const record of added) {
         const index = records.findIndex((candidate) => candidate.runId === record.runId);
         if (index < 0) records.push(record);
@@ -310,7 +326,7 @@ export async function removeRunRecords(executionId: string, runIds: readonly str
     async (lock) => {
       const missing = new Set(runIds);
       const without = (records: RunRecord[]) => records.filter(({ runId }) => !missing.has(runId));
-      const recent = await loadRunRecords(executionId);
+      const recent = await loadRunRecordsForChange(executionId);
       let kept = without(recent);
       let left = missing.size - (recent.length - kept.length);
       const directory = runPagesDir(executionId);
@@ -360,9 +376,9 @@ export async function upsertStableRunRecord(
   const upsert = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
     TERMINAL_PUBLICATION_LOCK_ID,
     async (lock) => {
-      const records = await loadRunRecords(executionId);
+      const records = await loadRunRecordsForChange(executionId);
       const index = records.findIndex((candidate) => candidate.runId === record.runId);
-      const existing = index < 0 ? await findRunRecord(executionId, record.runId) : records[index];
+      const existing = index < 0 ? await findRunRecordIn(executionId, record.runId, records) : records[index];
       if (existing && isPublishableTerminal(existing)) {
         result = {
           record: existing,
@@ -451,7 +467,8 @@ export async function drainStableTerminalPublications(
           // A crash after the write-ahead receipt but before the terminal row
           // leaves an orphan pending receipt. Its canonical record repairs that
           // missing transition before publication, without a source retry.
-          const stored = await findRunRecord(receipt.executionId, receipt.runId);
+          const records = await loadRunRecordsForChange(receipt.executionId);
+          const stored = await findRunRecordIn(receipt.executionId, receipt.runId, records);
           if (!stored || !isPublishableTerminal(stored)) {
             if (
               receipt.record.runId !== receipt.runId
@@ -460,7 +477,6 @@ export async function drainStableTerminalPublications(
             ) {
               throw new Error(`Corrupt terminal publication receipt ${receipt.id}.`);
             }
-            const records = await loadRunRecords(receipt.executionId);
             const priorIndex = records.findIndex((candidate) => candidate.runId === receipt.runId);
             if (priorIndex < 0) records.push(receipt.record);
             else records[priorIndex] = receipt.record;
@@ -525,7 +541,7 @@ export async function updateRunRecord(
   const update = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
     TERMINAL_PUBLICATION_LOCK_ID,
     async (lock) => {
-      const records = await loadRunRecords(executionId);
+      const records = await loadRunRecordsForChange(executionId);
       const index = records.findIndex(r => r.runId === runId);
       if (index < 0) {
         updated = null;
@@ -546,7 +562,7 @@ export async function loadLastRunRecord(executionId: string): Promise<RunRecord 
   const key = lastRunKey(executionId);
   const known = lastRuns.get(key);
   if (known) return known;
-  const read = loadItem<RunRecord[]>(runsKey(executionId), []).then(records => records.at(-1) ?? null);
+  const read = loadRunRecordsForChange(executionId).then(records => records.at(-1) ?? null);
   lastRuns.set(key, read);
   return read.catch(error => {
     if (lastRuns.get(key) === read) lastRuns.delete(key);
