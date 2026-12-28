@@ -27,7 +27,7 @@ Only the sign-in page has none.
   narrow", "New chat", "Search chats", "More for the chat list" (filter, group,
   "All meetings", "Connected chats", "Deleted chats"), the places Agents,
   Automations, Apps, AI models and Machines, the chats, and at the bottom Usage,
-  a phone ("Phone"), Settings and Help.
+  Settings and Help.
 - The workspace menu carries the name of the workspace. It changes to another
   one, creates one, and "Name and folders: <name>" changes its name and the
   folders its agents may use; both are saved by themselves. "Delete: <name>"
