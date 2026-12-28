@@ -296,7 +296,7 @@ describe('ongoing Persona goal runtime', () => {
         };
         const conversationId = `goal-supervisor-round-${round}`;
         FlowExecutor.conversationStates.set(conversationId, {
-          conversationId, logicalRunId: claim.activity.id, flowId: revision.flowSnapshot.id,
+          conversationId, logicalRunId: claim.activity.id, flowId: revision.flowSnapshot.id, status: 'running',
           flowSnapshot: revision.flowSnapshot, executionAuthority: authority,
           personaAttribution: { personaId: persona.id, activityId: claim.activity.id, behaviorRevisionId: revision.id },
           subflowDetachedToolNameMap: { start_subflow_worker: 'delegate' },
