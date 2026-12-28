@@ -5,11 +5,14 @@ import path from 'node:path';
 import type { Flow } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
 import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
+import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { isAsideFolder } from './flowVersions';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+
+const log = createLogger('backend/services/flow/personaOwnedFlows');
 
 const together = new AsyncLocalStorage<{ isGoingOn: boolean }>();
 
@@ -96,52 +99,71 @@ export interface PersonaOwnedFlowInspection {
   files: Array<{ path: string; sha256: string; bytes: number; ownerEvidence: boolean }>;
 }
 
-/** Caller holds the authoring lock for the complete inspection/erasure. */
+interface FlowArtifact {
+  path: string;
+  source: 'flow' | 'version' | 'backup';
+}
+
+function flowIn(bytes: Buffer, flowId: string, file: FlowArtifact): Flow | undefined {
+  try {
+    const value = JSON.parse(bytes.toString('utf8'));
+    const flow = FlowSnapshotSchema.parse(file.source === 'flow' ? value : value.flow);
+    if (flow.id !== flowId && !(file.source === 'version' && isAsideFolder(flowId))) throw new Error('Flow artifact identity mismatch.');
+    return flow;
+  } catch (error) {
+    log.warn(`${file.path} is damaged, so it does not say whose it is`, error);
+    return undefined;
+  }
+}
+
+/**
+ * Caller holds the authoring lock for the complete inspection/erasure. What is damaged belongs to the Persona when
+ * another record of the same Flow says so; otherwise it stays where it is and keeps nobody from deleting a Persona.
+ */
 export async function inspectPersonaOwnedFlowsWithinLock(personaId: string): Promise<PersonaOwnedFlowInspection> {
   assertSafeCollectionId(personaId);
-  const candidates = new Map<string, Array<{ path: string; source: 'flow' | 'version' | 'backup' }>>();
-  const add = (id: string, file: string, source: 'flow' | 'version' | 'backup') => {
-    assertSafeCollectionId(id);
+  const candidates = new Map<string, FlowArtifact[]>();
+  const unread = new Map<string, unknown>();
+  const add = (id: string, file: string, source: FlowArtifact['source']) => {
     const list = candidates.get(id) ?? []; list.push({ path: file, source }); candidates.set(id, list);
   };
   for (const collection of ['flows', 'flow-behavior-rules-backups'] as const) {
     for (const filename of await children(`db/${collection}`)) {
       // Include atomic-write residue and corruption backups for an owned Flow.
       const match = /^([A-Za-z0-9_-]+)\.json(?:$|\.)/.exec(filename);
-      if (!match) throw new Error('Unrecognized Flow artifact; repair it before Persona deletion.');
-      add(match[1], `db/${collection}/${filename}`, collection === 'flows' ? 'flow' : 'backup');
+      if (match) add(match[1], `db/${collection}/${filename}`, collection === 'flows' ? 'flow' : 'backup');
     }
   }
   for (const id of await children('db/flow-versions')) {
-    assertSafeCollectionId(id);
-    for (const filename of await children(`db/flow-versions/${id}`)) {
-      add(id, `db/flow-versions/${id}/${filename}`, 'version');
+    try {
+      assertSafeCollectionId(id);
+      for (const filename of await children(`db/flow-versions/${id}`)) {
+        add(id, `db/flow-versions/${id}/${filename}`, 'version');
+      }
+    } catch (error) {
+      unread.set(id, error);
     }
   }
   const result: PersonaOwnedFlowInspection = { flowIds: [], files: [] };
   for (const [flowId, files] of [...candidates].sort(([a], [b]) => a.localeCompare(b))) {
     const inspected: PersonaOwnedFlowInspection['files'] = [];
     const owners = new Set<string>();
+    let current: Flow | undefined;
     for (const file of files) {
-      const bytes = await readArtifact(file.path);
-      if (!bytes) throw new Error('Flow artifact disappeared during inspection.');
-      let owner: string | undefined;
-      try {
-        const value = JSON.parse(bytes.toString('utf8'));
-        const flow = FlowSnapshotSchema.parse(file.source === 'flow' ? value : value.flow);
-        if (flow.id !== flowId && !(file.source === 'version' && isAsideFolder(flowId))) throw new Error('Flow artifact identity mismatch.');
-        owner = flow.personaOwnership?.personaId;
-        if (owner) owners.add(owner);
-      } catch (error) {
-        // Canonical records establish ownership; a damaged temporary/backup copy
-        // can be erased only after another valid record establishes that owner.
-        if (file.path.endsWith('.json')) throw error;
-      }
+      const bytes = await readArtifact(file.path).catch((error) => {
+        unread.set(flowId, error);
+        return undefined;
+      });
+      if (!bytes) continue;
+      const flow = flowIn(bytes, flowId, file);
+      const owner = flow?.personaOwnership?.personaId;
+      if (owner) owners.add(owner);
+      if (file.path === `db/flows/${flowId}.json`) current = flow;
       inspected.push({ path: file.path, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, ownerEvidence: owner === personaId });
     }
     if (!owners.has(personaId)) continue;
+    if (unread.has(flowId)) throw unread.get(flowId);
     if (owners.size !== 1) throw new Error('Flow history has conflicting Persona ownership; repair it before deletion.');
-    const current = await readStoredFlow(flowId);
     if (current && current.personaOwnership?.personaId !== personaId) {
       throw new Error('An owned Flow history conflicts with a shared current Flow.');
     }

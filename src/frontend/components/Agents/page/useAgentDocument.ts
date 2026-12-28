@@ -8,8 +8,13 @@ import { RequestError } from '@/frontend/utils/request';
 
 /** Agents with something that is not saved yet stay here, also when their page is left. */
 const documents = new Map<string, AgentDocument>();
+const pagesOpen = new Map<string, number>();
 
 const keyOf = (workspace: string, id: string) => JSON.stringify([workspace, id]);
+
+function forgetWhenLeft(key: string, document: AgentDocument): void {
+  if (!pagesOpen.get(key) && documents.get(key) === document && document.getState().saving === 'saved') documents.delete(key);
+}
 
 const saveIn = (workspace: string): SaveEdit => async (base, mine, keepsVersion) => {
   try {
@@ -54,11 +59,13 @@ export function useOpenedAgent(id: string): [OpenedAgent, () => void] {
 
   useEffect(() => {
     const key = keyOf(workspace, id);
+    pagesOpen.set(key, (pagesOpen.get(key) ?? 0) + 1);
     return () => {
+      pagesOpen.set(key, pagesOpen.get(key)! - 1);
       const document = documents.get(key);
-      void document?.flush().then(() => {
-        if (document.getState().saving === 'saved') documents.delete(key);
-      });
+      if (!document) return;
+      forgetWhenLeft(key, document);
+      void document.flush().then(() => forgetWhenLeft(key, document));
     };
   }, [workspace, id]);
 

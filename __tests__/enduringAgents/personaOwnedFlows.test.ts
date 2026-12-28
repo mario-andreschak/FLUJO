@@ -40,6 +40,34 @@ describe('Persona-owned authoring Flow erasure', () => {
     expect(await flowService.getFlow(flow.id)).toBeNull();
   }));
 
+  it.each([
+    ['a damaged agent', 'flows/broken.json', '{"id":"broken"'],
+    ['a file the computer put beside the agents', 'flows/.DS_Store', 'Finder'],
+    ['a damaged version of another agent', 'flow-versions/shared_source/1-abcd.json', '{'],
+    ['a file the computer put beside the versions', 'flow-versions/.DS_Store', 'Finder'],
+    ['a damaged copy', 'flow-behavior-rules-backups/broken.json', '[]'],
+  ])('erases a Persona although there is %s, which stays', async (_what, file, content) => fresh(async () => {
+    const { persona, flow } = await setup();
+    const place = path.join(getWorkspaceDbDir(), file);
+    await fs.mkdir(path.dirname(place), { recursive: true });
+    await fs.writeFile(place, content);
+    const preview = await previewPersonaDeletion(persona.id);
+    await deletePersona(persona.id, confirm(preview.previewToken));
+    expect((await getPersonaDeletionTombstone(persona.id))?.status).toBe('completed');
+    expect(await loadCollectionItem('flows', flow.id, null)).toBeNull();
+    expect(await fs.readFile(place, 'utf8')).toBe(content);
+  }));
+
+  it('erases a damaged Flow of the Persona when an earlier version says whose it is', async () => fresh(async () => {
+    const { persona, flow } = await setup();
+    await flowService.saveFlow({ ...flow, name: 'Private revision' });
+    const file = path.join(getWorkspaceDbDir(), 'flows', `${flow.id}.json`);
+    await fs.writeFile(file, '{"id":');
+    const preview = await previewPersonaDeletion(persona.id);
+    await deletePersona(persona.id, confirm(preview.previewToken));
+    await expect(fs.access(file)).rejects.toThrow('ENOENT');
+  }));
+
   it('invalidates a reviewed deletion after an owned edit and rejects ownership stripping or adoption', async () => fresh(async () => {
     const { persona, flow, shared } = await setup();
     const preview = await previewPersonaDeletion(persona.id);
