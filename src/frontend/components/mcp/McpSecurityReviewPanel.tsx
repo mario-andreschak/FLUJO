@@ -8,6 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { McpSecurityReview, SourceLeftOut, SourceScannerState } from '@/shared/mcpSecurityReview';
 import { useInterval } from '@/frontend/hooks/timing';
+import { createDraftStore } from '@/frontend/hooks/useDrafts';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
 function repositoryTarget(value: string): string | null {
@@ -110,11 +111,20 @@ function SourceScannerSetup({ scanner, onAsk }: {
   );
 }
 
+const { useDraft: useSavedSecurityReview } = createDraftStore<McpSecurityReview>({ warn: false });
+
+export function useHasSavedSecurityReview(repositoryUrl?: string): boolean {
+  const target = repositoryUrl ? repositoryTarget(repositoryUrl) : null;
+  const [saved] = useSavedSecurityReview(target ?? '');
+  return Boolean(target && saved);
+}
+
 /** Assistive evidence only: no install, consent, model, or tool callbacks. */
 export default function McpSecurityReviewPanel({ repositoryUrl, active = true }: { repositoryUrl: string; active?: boolean }) {
   const { t, formatNearTime } = useI18n();
   const headingId = useId();
   const target = repositoryTarget(repositoryUrl);
+  const [savedReview, setSavedReview] = useSavedSecurityReview(target ?? '');
   const currentUrl = useLatest(repositoryUrl);
   const request = useRef<AbortController | null>(null);
   const activeRef = useLatest(active);
@@ -159,7 +169,7 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
 
   const visible = state?.url === repositoryUrl && state.workspace === getSelectedWorkspace() ? state : null;
   const pending = Boolean(visible?.pending);
-  const review = visible?.review;
+  const review = visible ? visible.review : (target ? savedReview : undefined);
 
   async function startReview() {
     if (!activeRef.current || !target || request.current) return;
@@ -167,6 +177,7 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
     const workspace = getSelectedWorkspace();
     const controller = new AbortController();
     request.current = controller;
+    setSavedReview(undefined);
     setState({ url, workspace, pending: true });
     const isCurrent = () => activeRef.current && request.current === controller && !controller.signal.aborted
       && currentUrl.current === url && getSelectedWorkspace() === workspace;
@@ -178,7 +189,10 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
       const body: unknown = await response.json();
       const envelope = body as { success?: boolean; review?: unknown } | null;
       if (!response.ok || envelope?.success !== true || !isReview(envelope.review, target)) throw new Error('Review unavailable');
-      if (isCurrent()) setState({ url, workspace, review: envelope.review });
+      if (isCurrent()) {
+        if (envelope.review.status === 'reviewed' || envelope.review.status === 'partial') setSavedReview(envelope.review);
+        setState({ url, workspace, review: envelope.review });
+      }
     } catch {
       if (isCurrent()) setState({ url, workspace, review: { status: 'unavailable', message: '', limitations: [] } });
     } finally {
@@ -189,6 +203,7 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
   function cancelReview() {
     request.current?.abort();
     request.current = null;
+    setSavedReview(undefined);
     setState({ url: repositoryUrl, workspace: getSelectedWorkspace(), review: { status: 'cancelled', message: '', limitations: [] } });
   }
 

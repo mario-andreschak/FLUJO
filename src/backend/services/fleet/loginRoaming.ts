@@ -8,7 +8,7 @@ import { getLink, updateLink } from './links';
 import { type CodexLogin, envelopeOf, loginFromEnvelope, readCodexLogin, writeCodexLogin } from './codexLogin';
 import { lookRegularly } from './regularLook';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
-import { readFleetState, updateFleetState } from './store';
+import { installState, readFleetState, updateFleetState } from './store';
 
 /**
  * Codex login roaming (#1887, docs/features/fleet.md "Logins").
@@ -72,9 +72,15 @@ export async function readRoamingState(): Promise<CodexRoamingState | undefined>
   return (await readFleetState<LoginsState>(STATE, EMPTY)).codex;
 }
 
+interface RoamingRuntime {
+  steps: Map<string, Promise<unknown>>;
+  round?: Promise<void>;
+}
+
+const roamingRuntime = (): RoamingRuntime => installState<RoamingRuntime>('loginRoaming', () => ({ steps: new Map() }));
+
 /** Serialises every roaming step in this process: a push received while the watcher sends never interleaves. */
-const steps = new Map<string, Promise<unknown>>();
-const serial = <T>(task: () => Promise<T>): Promise<T> => oneAfterTheOther(steps, STATE, task);
+const serial = <T>(task: () => Promise<T>): Promise<T> => oneAfterTheOther(roamingRuntime().steps, STATE, task);
 
 const changeState = (change: (state: CodexRoamingState) => CodexRoamingState): Promise<void> =>
   updateFleetState<LoginsState, void>(STATE, EMPTY, current =>
@@ -237,11 +243,10 @@ function notice(): Promise<{ login: CodexLogin; targets: string[] } | null> {
  * side while this machine is sending is never stuck behind it. One round runs at a time.
  */
 export function roamOnce(): Promise<void> {
-  roundState.round ??= round().finally(() => { roundState.round = undefined; });
-  return roundState.round;
+  const state = roamingRuntime();
+  state.round ??= round().finally(() => { state.round = undefined; });
+  return state.round;
 }
-
-const roundState: { round?: Promise<void> } = {};
 
 async function round(): Promise<void> {
   const plan = await notice();
