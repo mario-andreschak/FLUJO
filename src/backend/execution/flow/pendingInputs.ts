@@ -17,7 +17,7 @@ import { addToolResult } from './conversationMessages';
 import { getConversationStates } from './conversationStateRegistry';
 import { pushStepNotice } from './flujoControlMessage';
 import { resultsInChat } from './grownChat';
-import { persistConversationState } from './persistConversationState';
+import { persistConversationAtRest, persistConversationState } from './persistConversationState';
 import { markOwnRun } from './runOwner';
 import type { SharedState } from './types';
 
@@ -179,11 +179,15 @@ export function dropAnsweredInputs(state: SharedState): SharedState[] {
   return stale;
 }
 
-/** Another FLUJO with the same data sees by the time of the run that its copy of the chat is outdated. */
+/**
+ * Another FLUJO with the same data sees by the time of the run that its copy of the chat is outdated. An agent with memory
+ * holds the right to a chat only while it works there.
+ */
 async function save(state: SharedState): Promise<void> {
   state.updatedAt = Date.now();
   if (state.recovery) state.recovery.updatedAt = state.updatedAt;
-  await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
+  if (state.personaAttribution && !state.executionAuthority) await persistConversationAtRest(state.conversationId!, state);
+  else await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
 }
 
 /** A chat the disk does not take is saved as soon as there is room; the run that waits can be answered all the same. */
