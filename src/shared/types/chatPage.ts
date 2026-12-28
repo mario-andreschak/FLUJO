@@ -672,7 +672,7 @@ export interface SendMessage {
   isTrial?: true;
 }
 
-export interface OutboxEntry extends Pick<SendMessage, 'to'> {
+export interface OutboxEntry extends Pick<SendMessage, 'to' | 'skills'> {
   clientId: string;
   text: string;
   files?: FileReference[];

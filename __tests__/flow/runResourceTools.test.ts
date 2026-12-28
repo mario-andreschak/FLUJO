@@ -18,6 +18,7 @@ jest.mock('@/backend/execution/flow/handlers/mcpResourceTools', () => ({
   executeNativeReadResource: (...args: unknown[]) => nativeReadResourceMock(...args),
 }));
 jest.mock('@/backend/services/runResources', () => ({
+  listRunResources: async () => [],
   writeRunResource: (...args: unknown[]) => writeRunResourceMock(...args),
   readRunResourceBounded: (...args: unknown[]) => readRunResourceMock(...args),
   getRunResourceLocalPath: (...args: unknown[]) => getRunResourceLocalPathMock(...args),
