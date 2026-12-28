@@ -62,6 +62,7 @@ import {
 import { asksForChatName } from './first-journey/stub-model.mjs';
 import { createSmokeOperator } from './smoke-bundled-operator.mjs';
 import { readTraceLines } from './turn-trace-lines.mjs';
+import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 // ---------------------------------------------------------------- arguments
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -341,7 +342,7 @@ function safeEnvironment() {
   for (const [name, value] of Object.entries(process.env)) {
     if (/^(path|systemroot|windir|comspec|pathext|systemdrive|programfiles(?:\(x86\))?|programdata|number_of_processors|processor_architecture)$/i.test(name) && value) safe[name] = value;
   }
-  return { ...safe, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1',
+  return { ...safe, NODE_ENV: 'production', ...UNCOUNTED_INSTANCE,
     HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'),
     APPDATA: path.join(root, 'home', 'roaming'), LOCALAPPDATA: path.join(root, 'home', 'local'),
     XDG_CONFIG_HOME: path.join(root, 'home', 'config'), XDG_CACHE_HOME: path.join(root, 'home', 'cache'),
