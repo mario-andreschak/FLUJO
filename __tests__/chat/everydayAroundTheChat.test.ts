@@ -422,6 +422,387 @@ interface AroundRow {
 
 const ROWS: AroundRow[] = [
   {
+    what: 'brings over a large ChatGPT export, a Claude export, the same ones again, an updated export, a damaged export, and a backup from another FLUJO; takes an import back and brings it in again; and goes on in each brought-over chat with an AI of our own across a restart',
+    run: async () => {
+      const tag = nextId('import');
+      installBrowserGlobals(flujo.address);
+
+      // 1. Build a realistic large ChatGPT export zip (25 chats + attached file + missing file + assistant tool step)
+      const chatGptZip = new JSZip();
+      const chatGptConversations = Array.from({ length: 25 }, (_, i) => {
+        const convId = `cgpt-${tag}-${i}`;
+        const hasAttachment = i === 0;
+        return {
+          id: convId,
+          conversation_id: convId,
+          title: `ChatGPT Migration ${i} (${tag})`,
+          create_time: 1_700_000_000 + i * 60,
+          update_time: 1_700_000_030 + i * 60,
+          current_node: hasAttachment ? 'n4' : 'n2',
+          mapping: {
+            root: { id: 'root', parent: null, message: null },
+            n1: {
+              id: 'n1',
+              parent: 'root',
+              message: {
+                id: 'u1',
+                author: { role: 'user' },
+                create_time: 1_700_000_010 + i * 60,
+                content: {
+                  content_type: 'text',
+                  parts: [`Imported ChatGPT question ${i} secret_${tag}_${i}`],
+                },
+                metadata: hasAttachment
+                  ? {
+                      attachments: [
+                        { id: 'file-abc12345', name: `spec-${tag}.txt`, mime_type: 'text/plain' },
+                        { id: 'file-missing99', name: 'vanished-diagram.png', mime_type: 'image/png' },
+                      ],
+                    }
+                  : {},
+              },
+            },
+            n2: {
+              id: 'n2',
+              parent: 'n1',
+              message: hasAttachment
+                ? {
+                    id: 'a-step',
+                    author: { role: 'assistant' },
+                    recipient: 'python',
+                    create_time: 1_700_000_015,
+                    content: { content_type: 'code', text: 'print(42)' },
+                    metadata: { model_slug: 'gpt-4o' },
+                  }
+                : {
+                    id: 'a1',
+                    author: { role: 'assistant' },
+                    create_time: 1_700_000_020 + i * 60,
+                    content: { content_type: 'text', parts: [`ChatGPT answer ${i} for ${tag}`] },
+                    metadata: { model_slug: 'gpt-4o' },
+                  },
+            },
+            ...(hasAttachment
+              ? {
+                  n3: {
+                    id: 'n3',
+                    parent: 'n2',
+                    message: {
+                      id: 't-res',
+                      author: { role: 'tool', name: 'python' },
+                      create_time: 1_700_000_018,
+                      content: { content_type: 'execution_output', text: '42' },
+                      metadata: {},
+                    },
+                  },
+                  n4: {
+                    id: 'n4',
+                    parent: 'n3',
+                    message: {
+                      id: 'a-final',
+                      author: { role: 'assistant' },
+                      create_time: 1_700_000_025,
+                      content: { content_type: 'text', parts: [`Analyzed spec for ${tag}`] },
+                      metadata: { model_slug: 'gpt-4o' },
+                    },
+                  },
+                }
+              : {}),
+          },
+        };
+      });
+      chatGptZip.file('conversations.json', JSON.stringify(chatGptConversations));
+      chatGptZip.file(`file-abc12345-spec-${tag}.txt`, `Attached ChatGPT file content ${tag}`);
+      const chatGptBytes = await chatGptZip.generateAsync({ type: 'uint8array' });
+
+      await bringInFile(new File([chatGptBytes as BlobPart], `chatgpt-${tag}.zip`, { type: 'application/zip' }));
+      const job1 = await waitForImportFinished();
+      expect(job1.state).toBe('finished');
+      expect(job1.came).toHaveLength(25);
+      expect(job1.alreadyHere).toBe(0);
+
+      const firstBroughtGptId = job1.came.find(c => c.title === `ChatGPT Migration 0 (${tag})`)!.chat;
+      const secondBroughtGptId = job1.came.find(c => c.title === `ChatGPT Migration 1 (${tag})`)!.chat;
+      const firstGptSnap = await open(firstBroughtGptId);
+      expect(firstGptSnap.messages.some(m => textOf(m).includes('(vanished-diagram.png)'))).toBe(true);
+      const attachedInGpt = firstGptSnap.messages.flatMap(filesOf);
+      expect(attachedInGpt).toHaveLength(1);
+      expect(await (await fetch(attachedInGpt[0]!.href!)).text()).toBe(`Attached ChatGPT file content ${tag}`);
+
+      // 2. Bring over the exact same ChatGPT export again -> 25 alreadyHere, 0 new duplicates!
+      await bringInFile(new File([chatGptBytes as BlobPart], `chatgpt-again-${tag}.zip`, { type: 'application/zip' }));
+      const job1Again = await waitForImportFinished();
+      expect(job1Again.state).toBe('finished');
+      expect(job1Again.came).toHaveLength(0);
+      expect(job1Again.alreadyHere).toBe(25);
+
+      // 3. Go on in ChatGPT chat #1 with our own AI (`played-two`), then import an updated ChatGPT export where BOTH #0 and #1 grew!
+      await flujo.api().changeSetup(secondBroughtGptId, secondAi);
+      await flujo.api().sendMessage(secondBroughtGptId, {
+        clientId: 'cont-gpt-1',
+        text: `Continue ChatGPT 1 in FLUJO ${tag}`,
+        when: 'now',
+      });
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`secret_${tag}_1`);
+      expect(lastAiHeard()).toContain(`Continue ChatGPT 1 in FLUJO ${tag}`);
+
+      // Grow both chat #0 (untouched in FLUJO -> grows in place, isNew: false) and chat #1 (continued in FLUJO -> new copy, isNew: true)
+      const grownConversations = chatGptConversations.slice(0, 2).map((conv, idx) => {
+        const prevEnd = idx === 0 ? 'n4' : 'n2';
+        return {
+          ...conv,
+          update_time: conv.update_time + 500,
+          current_node: 'n-more-2',
+          mapping: {
+            ...conv.mapping,
+            'n-more-1': {
+              id: 'n-more-1',
+              parent: prevEnd,
+              message: {
+                id: 'u-more',
+                author: { role: 'user' },
+                create_time: conv.update_time + 100,
+                content: { content_type: 'text', parts: [`New turn in ChatGPT ${idx} (${tag})`] },
+                metadata: {},
+              },
+            },
+            'n-more-2': {
+              id: 'n-more-2',
+              parent: 'n-more-1',
+              message: {
+                id: 'a-more',
+                author: { role: 'assistant' },
+                create_time: conv.update_time + 200,
+                content: { content_type: 'text', parts: [`New ChatGPT reply ${idx} (${tag})`] },
+                metadata: { model_slug: 'gpt-4o' },
+              },
+            },
+          },
+        };
+      });
+      const grownZip = new JSZip();
+      grownZip.file('conversations.json', JSON.stringify(grownConversations));
+      grownZip.file(`file-abc12345-spec-${tag}.txt`, `Attached ChatGPT file content ${tag}`);
+      await bringInFile(
+        new File([(await grownZip.generateAsync({ type: 'uint8array' })) as BlobPart], `chatgpt-grown-${tag}.zip`, {
+          type: 'application/zip',
+        }),
+      );
+      const grownJob = await waitForImportFinished();
+      expect(grownJob.state).toBe('finished');
+      const grown0 = grownJob.came.find(c => c.title === `ChatGPT Migration 0 (${tag})`)!;
+      const grown1 = grownJob.came.find(c => c.title === `ChatGPT Migration 1 (${tag})`)!;
+      expect(grown0).toMatchObject({ chat: firstBroughtGptId, isNew: false });
+      expect(grown1.isNew).toBe(true);
+      expect(grown1.chat).not.toBe(secondBroughtGptId);
+
+      // Continue in ChatGPT chat #0 with our own AI and confirm it hears BOTH the attached file and the newly appended ChatGPT turn!
+      await flujo.api().changeSetup(firstBroughtGptId, secondAi);
+      await flujo.api().sendMessage(firstBroughtGptId, {
+        clientId: 'cont-gpt-0',
+        text: `Follow up after growth ${tag}`,
+        when: 'now',
+      });
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`Attached ChatGPT file content ${tag}`);
+      expect(lastAiHeard()).toContain(`New turn in ChatGPT 0 (${tag})`);
+
+      // 4. Claude export + mixed unknown/damaged entries + corrupt zip
+      const claudeExport = [
+        {
+          uuid: `claude-conv-${tag}`,
+          name: `Claude Architecture (${tag})`,
+          created_at: '2026-06-01T10:00:00Z',
+          updated_at: '2026-06-01T10:05:00Z',
+          chat_messages: [
+            {
+              uuid: 'cm-1',
+              sender: 'human',
+              created_at: '2026-06-01T10:00:00Z',
+              text: `Review Claude notes ${tag}`,
+              attachments: [{ file_name: `claude-doc-${tag}.txt`, extracted_content: `ClaudeExtractedText_${tag}` }],
+              files: [{ file_name: `claude-doc-${tag}.txt` }, { file_name: 'unexported.pdf' }],
+              content: [{ type: 'text', text: `Review Claude notes ${tag}` }],
+            },
+            {
+              uuid: 'cm-2',
+              sender: 'assistant',
+              created_at: '2026-06-01T10:01:00Z',
+              content: [
+                { type: 'text', text: 'Checking tool...' },
+                { type: 'tool_use', id: 'tu-1', name: 'web_search', input: { q: 'flujo' } },
+                { type: 'tool_result', tool_use_id: 'tu-1', content: `SearchHit_${tag}` },
+                { type: 'text', text: `Claude final synthesis ${tag}` },
+              ],
+            },
+          ],
+        },
+        { completely_unknown_format: true, foo: 'bar' },
+      ];
+      await bringInFile(new File([JSON.stringify(claudeExport)], `claude-${tag}.json`, { type: 'application/json' }));
+      const claudeJob = await waitForImportFinished();
+      expect(claudeJob.state).toBe('finished');
+      expect(claudeJob.came).toHaveLength(1);
+      expect(claudeJob.notRead).toHaveLength(1);
+      expect(claudeJob.notRead[0]?.reason).toBe('format');
+
+      const claudeChatId = claudeJob.came[0]!.chat;
+      await flujo.api().changeSetup(claudeChatId, secondAi);
+      await flujo.api().sendMessage(claudeChatId, {
+        clientId: 'cont-claude',
+        text: `Go on from Claude ${tag}`,
+        when: 'now',
+      });
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`ClaudeExtractedText_${tag}`);
+      expect(lastAiHeard()).toContain(`Claude final synthesis ${tag}`);
+
+      // Corrupt zip -> fails cleanly with 'no-chats' without losing anything
+      await bringInFile(new File([Buffer.from('PK\x03\x04corrupt-not-a-real-zip')], `damaged-${tag}.zip`, { type: 'application/zip' }));
+      const damagedJob = await waitForImportFinished();
+      expect(damagedJob).toMatchObject({ state: 'failed', problem: 'no-chats' });
+      await endBringingIn(damagedJob);
+
+      // 5. Bring over a backup zip from ANOTHER FLUJO (with a foreign agent not here + an overlapping chat id),
+      //    go on in it with our own AI, test Take back, and immediately bring the same FLUJO backup in again!
+      const otherFlujoWs = await createWorkspace(nextId('Other FLUJO Backup Source'));
+      const sharedExistingId = nextId('already-on-this-flujo');
+      const foreignChatId = nextId('from-other-flujo');
+
+      // Chat that already exists on THIS FLUJO (must stay untouched!)
+      await flujo.api().sendMessage(sharedExistingId, {
+        clientId: 'local-1',
+        text: `Local version stays ${tag}`,
+        when: 'now',
+        setup: realSetup,
+      });
+      await flujo.rest();
+
+      let otherFlujoBackupBytes!: Uint8Array;
+      await withWorkspace(otherFlujoWs, async () => {
+        const baseUrl = (await withWorkspace('default-workspace', () => modelService.loadModels())).find(m => m.id === 'played')!.baseUrl!;
+        await modelService.addModel({
+          id: 'other-flujo-ai',
+          name: 'played',
+          displayName: 'Other FLUJO AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-other',
+        } as Model);
+        await flowService.addFlow({
+          id: 'foreign-only-agent',
+          name: 'Foreign Only Agent',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'other-flujo-ai', promptTemplate: 'Foreign agent.' }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+
+        await flujo.api().sendMessage(sharedExistingId, {
+          clientId: 'other-1',
+          text: `Other FLUJO copy that should be skipped ${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: 'foreign-only-agent', name: 'Foreign Only Agent' }, apps: [], level: 'never' },
+        });
+        await flujo.api().sendMessage(foreignChatId, {
+          clientId: 'f-1',
+          text: `Foreign FLUJO secret history ${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: 'foreign-only-agent', name: 'Foreign Only Agent' }, apps: [], level: 'never' },
+        });
+        await flujo.rest();
+
+        const startRes = await fetch('/api/backups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ selections: BACKUP_PARTS.map(p => p.key) }),
+        });
+        const { backup } = (await startRes.json()) as { backup: BackupJob };
+        await waitUntil(async () => {
+          const list = (await (await fetch('/api/backups')).json()) as { backups: BackupJob[] };
+          const found = list.backups.find(b => b.id === backup.id);
+          return found?.state === 'finished' || found?.state === 'failed';
+        }, { timeoutMs: 20_000, waitingFor: 'other FLUJO backup export' });
+        otherFlujoBackupBytes = new Uint8Array(await (await fetch(`/api/backups/${backup.id}/file`)).arrayBuffer());
+      });
+
+      await bringInFile(new File([otherFlujoBackupBytes as BlobPart], `other-flujo-${tag}.zip`, { type: 'application/zip' }));
+      const flujoImport1 = await waitForImportFinished();
+      expect(flujoImport1.state).toBe('finished');
+      expect(flujoImport1.alreadyHere).toBe(1);
+      expect(flujoImport1.came.map(c => c.chat)).toEqual([foreignChatId]);
+
+      // Local chat stayed untouched!
+      expect((await open(sharedExistingId)).messages.some(m => textOf(m).includes(`Local version stays ${tag}`))).toBe(true);
+      expect((await open(sharedExistingId)).messages.some(m => textOf(m).includes('should be skipped'))).toBe(false);
+
+      // Take back the FLUJO backup import -> moves foreignChatId to trash, THEN immediately bring in the same backup again!
+      await takeBack(flujoImport1);
+      expect((await flujo.api().list({ view: 'deleted' })).rows.some(r => r.id === foreignChatId)).toBe(true);
+
+      await bringInFile(new File([otherFlujoBackupBytes as BlobPart], `other-flujo-rebring-${tag}.zip`, { type: 'application/zip' }));
+      const flujoImport2 = await waitForImportFinished();
+      expect(flujoImport2.state).toBe('finished');
+      expect(flujoImport2.came.map(c => c.chat)).toEqual([foreignChatId]);
+
+      // Foreign agent does not exist here -> openChat shows setup.missing, and switching to our own AI lets us continue!
+      const foreignSnap = await open(foreignChatId);
+      expect(foreignSnap.setup.missing).toBeDefined();
+      await flujo.api().changeSetup(foreignChatId, secondAi);
+      await flujo.api().sendMessage(foreignChatId, {
+        clientId: 'f-2',
+        text: `Continue foreign FLUJO chat here ${tag}`,
+        when: 'now',
+      });
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`Foreign FLUJO secret history ${tag}`);
+      expect(lastAiHeard()).toContain(`Continue foreign FLUJO chat here ${tag}`);
+
+      await flujo.restart();
+      installBrowserGlobals(flujo.address);
+      expect((await open(foreignChatId)).messages.some(m => m.id === 'f-2')).toBe(true);
+
+      // Bring in a FLUJO backup zip while the chat ID inside it is currently execution-locked (e.g. deleted & still locked,
+      // so readBackup saves it beside under newId(id) = uuidv5(id, job.id)) -> job.came records the newId and takeBack removes it!
+      await flujo.api().deleteChats([foreignChatId]);
+      await waitUntil(
+        async () => (await flujo.api().list({ view: 'deleted' })).rows.some(r => r.id === foreignChatId),
+        { waitingFor: 'foreignChatId moved to trash before locked backup import' },
+      );
+      let releaseLock!: () => void;
+      const liveLock = flujo.part<typeof import('@/backend/execution/flow/conversationExecutionLock')>(
+        'backend/execution/flow/conversationExecutionLock',
+      );
+      const liveWorkspace = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+      const lockReady = new Promise<void>(resolve => {
+        void liveWorkspace.runWithWorkspace(liveWorkspace.DEFAULT_WORKSPACE, () =>
+          liveLock.withConversationExecutionLock(foreignChatId, async () => {
+            resolve();
+            await new Promise<void>(done => { releaseLock = done; });
+          }),
+        );
+      });
+      await lockReady;
+      let lockedImport!: BringingIn;
+      try {
+        await bringInFile(new File([otherFlujoBackupBytes as BlobPart], `locked-flujo-${tag}.zip`, { type: 'application/zip' }));
+        lockedImport = await waitForImportFinished();
+      } finally {
+        releaseLock();
+      }
+      expect(lockedImport.state).toBe('finished');
+      expect(lockedImport.came).toHaveLength(1);
+      const besideChatId = lockedImport.came[0]!.chat;
+      expect(besideChatId).not.toBe(foreignChatId);
+      expect((await open(besideChatId)).messages.some(m => textOf(m).includes(`Foreign FLUJO secret history ${tag}`))).toBe(true);
+      await takeBack(lockedImport);
+      expect((await flujo.api().list({ view: 'deleted' })).rows.some(r => r.id === besideChatId)).toBe(true);
+    },
+  },
+  {
     what: 'keeps two open windows in sync when starring, renaming and answering Needs you, and recovers cleanly when a chat’s agent and app are renamed or deleted and undone',
     run: async () => {
       const tag = nextId('twowin');
