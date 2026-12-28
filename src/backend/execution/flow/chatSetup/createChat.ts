@@ -1,5 +1,5 @@
 import { resolveEffectiveBehaviorRevision } from '@/backend/services/enduringAgents/behaviorFlowResolver';
-import { placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { copyFolderOfChat, placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { Person } from '@/shared/types/accounts';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { MeetingPlan } from '@/shared/types/meeting';
@@ -53,6 +53,7 @@ export async function createChatBeside(of: SharedState, conversationId: string, 
   const parent = of.conversationId!;
   const { revision: { flowSnapshot } } = await resolveEffectiveBehaviorRevision(
     memoryAgentOf(of)!, of.personaBehaviorSlotKey ?? MAIN_ROLE);
+  await copyFolderOfChat(parent, conversationId);
   await saveNewChat(conversationId, {
     ...emptyChat(conversationId, title),
     flowId: flowSnapshot.id,
