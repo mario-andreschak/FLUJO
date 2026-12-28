@@ -8,7 +8,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { createBoxCommands } from '@/frontend/chat/box/useCommands';
-import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
+import { filesOf, savedFileOf, textOf } from '@/frontend/chat/talk/messageContent';
 import { createChatStore, messageOf, NEW_CHAT, waitingMessages, withNames, withWords, wordsForAddress } from '@/frontend/chat/store';
 import { chatService } from '@/frontend/services/chat';
 import { answersToMessage, matterOfEnd, versionsOfMessage, type ChatSetup, type FileReference } from '@/shared/types/chatPage';
@@ -55,6 +55,8 @@ createInterface({ input: process.stdin }).on('line', line => {
     send({ id, result: { tools: [
       { name: 'ask_form', description: 'Ask a shipping form', inputSchema: { type: 'object', properties: {} } },
       { name: 'slow_step', description: 'Wait until stopped', inputSchema: { type: 'object', properties: {} } },
+      { name: 'big_output', description: 'Return a long tool output', inputSchema: { type: 'object', properties: { tag: { type: 'string' } } } },
+      { name: 'make_blob', description: 'Return binary media or file', inputSchema: { type: 'object', properties: { data: { type: 'string' }, mimeType: { type: 'string' }, asFile: { type: 'boolean' } } } },
     ] } });
   } else if (method === 'tools/call' && params.name === 'ask_form') {
     const elicitId = ++nextId;
@@ -73,6 +75,16 @@ createInterface({ input: process.stdin }).on('line', line => {
         send({ id, result: { content: [{ type: 'text', text: 'cancelled' }], isError: true } });
       }
     }, 20);
+  } else if (method === 'tools/call' && params.name === 'big_output') {
+    const tag = params.arguments?.tag ?? 'x';
+    const body = 'HEAD_' + tag + ' ' + 'A'.repeat(20000) + ' SECRET_MIDDLE_' + tag + ' ' + 'B'.repeat(20000) + ' TAIL_' + tag;
+    send({ id, result: { content: [{ type: 'text', text: body }] } });
+  } else if (method === 'tools/call' && params.name === 'make_blob') {
+    const data = String(params.arguments?.data ?? '');
+    const mimeType = String(params.arguments?.mimeType ?? 'image/bmp');
+    send({ id, result: { content: [params.arguments?.asFile
+      ? { type: 'resource', resource: { uri: 'formapp://generated/made.pdf', mimeType, blob: data } }
+      : { type: 'image', data, mimeType }] } });
   } else if (method === 'ping') {
     send({ id, result: {} });
   } else if (id !== undefined) {
@@ -116,7 +128,7 @@ async function registerFormApp() {
 beforeAll(async () => {
   Object.assign(globalThis, {
     window: Object.assign(new EventTarget(), { location: new URL('http://localhost') }),
-    document: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
+    document: Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { lang: 'en' } }),
     requestAnimationFrame: setTimeout,
     cancelAnimationFrame: clearTimeout,
   });
@@ -534,17 +546,22 @@ describe('payloads x core talk actions', () => {
     const branchId = `${chat}-branch`;
     await flujo.api().branchChat(chat, 'follow', branchId);
 
-    // If the payload had a stored flujo://run/... URI, verify the AI in the branch hears a branch-owned URI and can read_resource it!
+    const expectedStoredEnd = kind === 'a long document' ? 'Line 1499 of the plan' : `End marker ${tag}.`;
+    let storedUriInText: string | undefined;
     if (payload.hasStoredUri) {
       flujo.ai.thinks = true;
-      await flujo.api().sendMessage(branchId, { clientId: 'read-it', text: `read stored file ${tag}`, when: 'now' });
-      await waitUntil(() => flujo.ai.isThinkingAbout(`read stored file ${tag}`), { waitingFor: 'branch turn to reach AI' });
+      await flujo.api().sendMessage(branchId, { clientId: 'read-before', text: `read stored file before ${tag}`, when: 'now' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`read stored file before ${tag}`), { waitingFor: 'branch turn to reach AI' });
       const uriMatch = lastAiHeard().match(/flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/);
-      expect(uriMatch?.[0]).toMatch(new RegExp(`^flujo://run/${branchId}/`));
-      await flujo.ai.goOn(`read stored file ${tag}`, [{ name: 'read_resource', args: { uri: uriMatch![0] } }]);
-      await flujo.ai.goOn(`read stored file ${tag}`, 'Read it fine.');
+      expect(uriMatch?.[0]).toMatch(new RegExp(`^flujo://run/${chat}/`));
+      storedUriInText = uriMatch![0];
+      await flujo.ai.goOn(`read stored file before ${tag}`, [
+        { name: 'read_resource', args: { uri: storedUriInText, search_text: expectedStoredEnd } },
+      ]);
+      await flujo.ai.goOn(`read stored file before ${tag}`, 'Read it before delete.');
       flujo.ai.thinks = false;
       await flujo.rest();
+      expect(lastAiHeard()).toContain(expectedStoredEnd);
       expect(lastAiHeard()).not.toContain('is not part of this run');
       expect(lastAiHeard()).not.toContain('Run resource not found');
     } else {
@@ -556,6 +573,20 @@ describe('payloads x core talk actions', () => {
     await flujo.api().deleteChats([chat]);
     await flujo.api().deleteForGood([chat]);
     await flujo.rest();
+
+    if (storedUriInText) {
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(branchId, { clientId: 'read-after', text: `read stored file after ${tag}`, when: 'now' });
+      await flujo.ai.goOn(`read stored file after ${tag}`, [
+        { name: 'read_resource', args: { uri: storedUriInText, search_text: expectedStoredEnd } },
+      ]);
+      await flujo.ai.goOn(`read stored file after ${tag}`, 'Read it after delete.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(expectedStoredEnd);
+      expect(lastAiHeard()).not.toContain('is not part of this run');
+      expect(lastAiHeard()).not.toContain('Run resource not found');
+    }
 
     const branchSnap = await open(branchId);
     const firstInBranch = branchSnap.messages.find(m => m.id === firstId)!;
@@ -675,6 +706,86 @@ describe('answers that changed files', () => {
 
         await flujo.restart();
         expect((await activeChanged()).length).toBeGreaterThan(0);
+      } finally {
+        const store = flujo.part<typeof import('@/backend/services/projects/projectStore')>(
+          'backend/services/projects/projectStore',
+        );
+        await store.removeProject(project).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'when the first undo fails at the files, the second brings everything back once (restart between: %s)',
+    async restartBetween => {
+      const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', `work-retry-${chats}`);
+      await fs.mkdir(folder, { recursive: true });
+      const filePath = path.join(folder, 'plan.txt');
+      await fs.writeFile(filePath, 'before\n', 'utf8');
+
+      const { addProject } = flujo.part<typeof import('@/backend/services/projects/projectStore')>(
+        'backend/services/projects/projectStore',
+      );
+      const project = await addProject(folder);
+      try {
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const writeFileTool = encodeToolName('filesystem', 'write_file');
+        const folderSetup: ChatSetup = {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: 'filesystem' }],
+          folder: { path: folder, name: 'work' },
+          level: 'never',
+        };
+
+        await flujo.api().sendMessage(chat, { clientId: 't1', text: 'hello folder', when: 'now', setup: folderSetup });
+        await flujo.rest();
+
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chat, { clientId: 't2', text: `write plan retry ${chats}`, when: 'now' });
+        await flujo.ai.goOn(`write plan retry ${chats}`, [
+          { name: writeFileTool, args: { path: filePath, content: 'after\n', mode: 'overwrite' } },
+        ]);
+        await flujo.ai.goOn(`write plan retry ${chats}`, 'Updated plan.txt.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        const beforeGoBackIds = (await open(chat)).messages.map(m => m.id);
+        const preview = await flujo.api().previewGoBack(chat, 't2');
+        const opId = randomUUID();
+        await flujo.api().goBack(chat, 't2', preview.previewId, 'chat-and-files', opId);
+        expect(await fs.readFile(filePath, 'utf8')).toBe('before\n');
+
+        const keepers = (globalThis as {
+          __flujoEarlierFiles?: Map<string, { ask: (...args: unknown[]) => Promise<unknown> }>;
+        }).__flujoEarlierFiles!;
+        const keeperInstance = [...keepers.values()][0]!;
+        const failOnce = jest.spyOn(keeperInstance, 'ask').mockRejectedValueOnce(new Error('file is locked'));
+        await expect(flujo.api().undoGoBack(chat, opId)).rejects.toThrow();
+        failOnce.mockRestore();
+
+        // Messages are already back, file is still at 'before\n'
+        expect(await fs.readFile(filePath, 'utf8')).toBe('before\n');
+        expect((await userMessages(chat)).map(m => m.id)).toEqual(['t1', 't2']);
+
+        if (restartBetween) await flujo.restart();
+
+        // Second press finishes restoring the files without duplicating any message
+        await flujo.api().undoGoBack(chat, opId);
+        expect(await fs.readFile(filePath, 'utf8')).toBe('after\n');
+        expect((await open(chat)).messages.map(m => m.id)).toEqual(beforeGoBackIds);
+        const activeChanged = (await open(chat)).messages.flatMap(m => m.changedFiles ?? []).filter(f => f.back === undefined);
+        expect(activeChanged.length).toBeGreaterThan(0);
+
+        // A third press is a clean no-op
+        await flujo.api().undoGoBack(chat, opId);
+        expect((await open(chat)).messages.map(m => m.id)).toEqual(beforeGoBackIds);
+
+        await flujo.restart();
+        expect(await fs.readFile(filePath, 'utf8')).toBe('after\n');
+        expect((await open(chat)).messages.map(m => m.id)).toEqual(beforeGoBackIds);
       } finally {
         const store = flujo.part<typeof import('@/backend/services/projects/projectStore')>(
           'backend/services/projects/projectStore',
@@ -1575,6 +1686,465 @@ describe('approvals, questions, forms, goals, shortening, setup changes, multi-s
     }
   }, 40_000);
 });
+
+describe('copied chats and their stored resources', () => {
+  it('reads a long app tool result by the address in its text in corrected, answer-again, continued and copy-of-copy chats, before and after deleting earlier chats for good', async () => {
+    const tag = `tr-${chats}`;
+    const { updateToolResultLimitSettings } = flujo.part<typeof import('@/backend/services/runResources')>(
+      'backend/services/runResources',
+    );
+    const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+      'backend/execution/flow/handlers/toolNamespace',
+    );
+    const bigTool = encodeToolName('formapp', 'big_output');
+    await updateToolResultLimitSettings({
+      toolResultTruncationEnabled: true,
+      toolResultLimitMode: 'custom',
+      toolResultMaxBytes: 4096,
+    });
+    try {
+      const appSetup: ChatSetup = {
+        answerer: { kind: 'ai', id: 'played', name: 'played' },
+        apps: [{ server: 'formapp' }],
+        level: 'never',
+      };
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'm1', text: `call big tool ${tag}`, when: 'now', setup: appSetup });
+      await flujo.ai.goOn(`call big tool ${tag}`, [{ name: bigTool, args: { tag } }]);
+      await flujo.ai.goOn(`call big tool ${tag}`, 'Got preview.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const uriMatch = lastAiHeard().match(/flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/);
+      expect(uriMatch?.[0]).toMatch(new RegExp(`^flujo://run/${chat}/`));
+      const originalToolUri = uriMatch![0];
+      expect(lastAiHeard()).not.toContain(`SECRET_MIDDLE_${tag}`);
+
+      await flujo.api().sendMessage(chat, { clientId: 'm2', text: `second turn ${tag}`, when: 'now' });
+      await flujo.rest();
+
+      // 1. Corrected chat
+      const corrected = `${chat}-corr`;
+      await flujo.api().correctMessage(chat, 'm2', corrected);
+      await flujo.api().sendMessage(corrected, { clientId: 'm2-corr', text: `corrected turn ${tag}`, when: 'now' });
+      await flujo.rest();
+
+      // 2. Answer again chat
+      const again = `${chat}-again`;
+      await flujo.api().correctMessage(chat, 'm2', again, true);
+      await flujo.api().sendMessage(again, { clientId: 'm2-again', text: `second turn ${tag}`, when: 'now' });
+      await flujo.rest();
+
+      // 3. Continued from a message (branch)
+      const branch = `${chat}-cont`;
+      await flujo.api().branchChat(chat, 'm2', branch);
+
+      // 4. Copy of a copy (continued, corrected, and answer-again off the second-generation branch)
+      const copyOfCopy = `${branch}-copy2`;
+      await flujo.api().branchChat(branch, 'm2', copyOfCopy);
+      const corrOfCopy2 = `${copyOfCopy}-corr`;
+      await flujo.api().correctMessage(copyOfCopy, 'm2', corrOfCopy2);
+      await flujo.api().sendMessage(corrOfCopy2, { clientId: 'm2-c2', text: `corrected copy2 ${tag}`, when: 'now' });
+      await flujo.rest();
+      const againOfCopy2 = `${copyOfCopy}-again`;
+      await flujo.api().correctMessage(copyOfCopy, 'm2', againOfCopy2, true);
+      await flujo.api().sendMessage(againOfCopy2, { clientId: 'm2-a2', text: `second turn ${tag}`, when: 'now' });
+      await flujo.rest();
+
+      const assertReadsOriginalUri = async (targetChat: string, phase: string) => {
+        const prompt = `read tool result ${phase} in ${targetChat}`;
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(targetChat, { clientId: `ask-${phase}`, text: prompt, when: 'now' });
+        await waitUntil(() => flujo.ai.isThinkingAbout(prompt), { waitingFor: prompt });
+        expect(lastAiHeard()).toContain(originalToolUri);
+        await flujo.ai.goOn(prompt, [
+          { name: 'read_resource', args: { uri: originalToolUri, search_text: `SECRET_MIDDLE_${tag}` } },
+        ]);
+        await flujo.ai.goOn(prompt, 'Found middle.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`SECRET_MIDDLE_${tag}`);
+        expect(lastAiHeard()).not.toContain('is not part of this run');
+        expect(lastAiHeard()).not.toContain('Run resource not found');
+      };
+
+      for (const copyId of [corrected, again, branch, copyOfCopy, corrOfCopy2, againOfCopy2]) {
+        await assertReadsOriginalUri(copyId, 'before');
+      }
+
+      // Permanently delete BOTH the first chat (with its versions) and the intermediate branch!
+      await flujo.api().deleteChats([chat, branch]);
+      await flujo.api().deleteForGood([chat, branch]);
+      await flujo.rest();
+
+      for (const copyId of [copyOfCopy, corrOfCopy2, againOfCopy2]) {
+        await assertReadsOriginalUri(copyId, 'after');
+      }
+    } finally {
+      await updateToolResultLimitSettings({ toolResultTruncationEnabled: false });
+    }
+  });
+
+  it('keeps the words of copied messages identical to the last character as the AI hears them, including summaries', async () => {
+    const tag = `exact-${chats}`;
+    const { updateToolResultLimitSettings } = flujo.part<typeof import('@/backend/services/runResources')>(
+      'backend/services/runResources',
+    );
+    const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+      'backend/execution/flow/handlers/toolNamespace',
+    );
+    const bigTool = encodeToolName('formapp', 'big_output');
+    await updateToolResultLimitSettings({
+      toolResultTruncationEnabled: true,
+      toolResultLimitMode: 'custom',
+      toolResultMaxBytes: 4096,
+    });
+    try {
+      const appSetup: ChatSetup = {
+        answerer: { kind: 'ai', id: 'played', name: 'played' },
+        apps: [{ server: 'formapp' }],
+        level: 'never',
+      };
+      const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+      const pic = await upload(`exact-${tag}.bmp`, bmpBytes, 'image/bmp');
+      const longFile = await upload('Pasted text.txt', `Start ${tag} ` + 'Words in line. '.repeat(25_000), 'text/plain');
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'u1',
+        text: `turn one ${tag}`,
+        when: 'now',
+        files: [pic, longFile],
+        setup: appSetup,
+      });
+      await flujo.ai.goOn(`turn one ${tag}`, [{ name: bigTool, args: { tag } }]);
+      await flujo.ai.goOn(`turn one ${tag}`, `Answer one for ${tag}.`);
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      await flujo.api().sendMessage(chat, { clientId: 'u2', text: `turn two ${tag}`, when: 'now' });
+      await flujo.rest();
+
+      // Attach a valid contextCheckpoint covering through u1's assistant answer to confirm summaries stay intact too
+      const { loadConversationState } = flujo.part<typeof import('@/backend/execution/flow/loadConversationState')>(
+        'backend/execution/flow/loadConversationState',
+      );
+      const { persistConversationState } = flujo.part<typeof import('@/backend/execution/flow/persistConversationState')>(
+        'backend/execution/flow/persistConversationState',
+      );
+      const state = (await loadConversationState(chat))!;
+      const boundaryIndex = state.messages.findIndex(m => m.id === 'u2') - 1;
+      const boundaryMsg = state.messages[boundaryIndex]!;
+      const summaryText = `Exact summary referencing flujo://run/${chat}/kept-as-is for ${tag}.`;
+      state.contextCheckpoints = {
+        conversation: {
+          version: 1,
+          boundaryId: boundaryMsg.id,
+          foldedMessages: boundaryIndex + 1,
+          foldedTurns: 1,
+          summary: summaryText,
+          rules: [{ id: 'u1', text: `Rule referencing flujo://run/${chat}/rule-ref` }],
+          turns: [`Turn note with flujo://run/${chat}/turn-ref`],
+          createdAt: Date.now(),
+        },
+      };
+      await persistConversationState(`conversations/${chat}` as StorageKey, state);
+
+      const u2AnswerId = state.messages.at(-1)!.id;
+      const prefixBefore = (marker: string) => {
+        const call = flujo.ai.told
+          .map(raw => JSON.parse(raw) as unknown[])
+          .findLast(msgs => msgs.some(m => JSON.stringify(m).includes(marker)));
+        expect(call).toBeDefined();
+        const at = call!.findIndex(m => JSON.stringify(m).includes(marker));
+        return call!.slice(0, at);
+      };
+
+      // Probe what the AI hears on turn 3 in the original chat
+      await flujo.api().sendMessage(chat, { clientId: 'u3', text: `probe original ${tag}`, when: 'now' });
+      await flujo.rest();
+      const originalPrefix = prefixBefore(`probe original ${tag}`);
+
+      // Correct turn 3 -> every earlier wire message the AI hears must match to the last character!
+      const corrected = `${chat}-exact-corr`;
+      await flujo.api().correctMessage(chat, 'u3', corrected);
+      expect((await loadConversationState(corrected))!.contextCheckpoints).toEqual(state.contextCheckpoints);
+      await flujo.api().sendMessage(corrected, { clientId: 'u3-new', text: `probe copy ${tag}`, when: 'now' });
+      await flujo.rest();
+      expect(prefixBefore(`probe copy ${tag}`)).toEqual(originalPrefix);
+
+      // Branch from u2's answer -> every earlier wire message the AI hears must ALSO match to the last character!
+      const branched = `${chat}-exact-branch`;
+      await flujo.api().branchChat(chat, u2AnswerId, branched);
+      expect((await loadConversationState(branched))!.contextCheckpoints).toEqual(state.contextCheckpoints);
+      await flujo.api().sendMessage(branched, { clientId: 'u3-branch', text: `probe branch ${tag}`, when: 'now' });
+      await flujo.rest();
+      expect(prefixBefore(`probe branch ${tag}`)).toEqual(originalPrefix);
+    } finally {
+      await updateToolResultLimitSettings({ toolResultTruncationEnabled: false });
+    }
+  });
+
+  it('correcting a chat with 2,000 stored results writes the copy index once and reads no stored payload file', async () => {
+    const tag = `many-${chats}`;
+    await flujo.api().sendMessage(chat, { clientId: 'm1', text: `first ${tag}`, when: 'now', setup: realSetup });
+    await flujo.rest();
+    await flujo.api().sendMessage(chat, { clientId: 'm2', text: `second ${tag}`, when: 'now' });
+    await flujo.rest();
+
+    const {
+      writeRunResource,
+      restoreRunResourceEntries,
+      listRunResources,
+      readRunResource,
+      deleteRunResources,
+      buildRunResourceUri,
+    } = flujo.part<typeof import('@/backend/services/runResources')>('backend/services/runResources');
+    const { inParallel } = flujo.part<typeof import('@/utils/inParallel')>('utils/inParallel');
+
+    const first = await writeRunResource({
+      conversationId: chat,
+      mimeType: 'text/plain',
+      kind: 'text',
+      data: { text: 'payload-0' },
+      producedBy: { source: 'tool-result', server: 'formapp', toolName: 'big_output', toolCallId: 'tc-0' },
+    });
+    if ('skipped' in first) throw new Error('unexpected skip');
+
+    const runDir = flujo.inDb('run-resources', chat);
+    const extraEntries = Array.from({ length: 1999 }, (_, idx) => {
+      const n = idx + 1;
+      const id = `bulk-res-${String(n).padStart(4, '0')}`;
+      return {
+        ...first,
+        id,
+        uri: buildRunResourceUri(chat, id),
+        producedBy: { source: 'tool-result' as const, server: 'formapp', toolName: 'big_output', toolCallId: `tc-${n}` },
+      };
+    });
+    await inParallel(extraEntries, async entry => {
+      await fs.writeFile(path.join(runDir, `${entry.id}.dat`), `payload-${entry.id}`, 'utf8');
+    }, 32);
+    await restoreRunResourceEntries(chat, extraEntries);
+    expect(await listRunResources(chat)).toHaveLength(2000);
+
+    const copyId = `${chat}-2000-copy`;
+    const copyIndexSuffix = path.join('run-resources', copyId, 'index.json');
+    let copyIndexWrites = 0;
+    let payloadFileReads = 0;
+
+    const renameSpy = jest.spyOn(fs, 'rename');
+    const writeFileSpy = jest.spyOn(fs, 'writeFile');
+    const readFileSpy = jest.spyOn(fs, 'readFile');
+    const openSpy = jest.spyOn(fs, 'open');
+
+    try {
+      await flujo.api().correctMessage(chat, 'm2', copyId);
+
+      const renamedToCopyIndex = renameSpy.mock.calls.filter(([, dest]) => String(dest).endsWith(copyIndexSuffix)).length;
+      const directWriteToCopyIndex = writeFileSpy.mock.calls.filter(([dest]) => String(dest).endsWith(copyIndexSuffix)).length;
+      copyIndexWrites = renamedToCopyIndex + directWriteToCopyIndex;
+
+      const isPayloadPath = (target: unknown) => {
+        const s = String(target);
+        return s.includes('run-resources') && s.endsWith('.dat');
+      };
+      payloadFileReads =
+        readFileSpy.mock.calls.filter(([target]) => isPayloadPath(target)).length +
+        openSpy.mock.calls.filter(([target]) => isPayloadPath(target)).length;
+    } finally {
+      renameSpy.mockRestore();
+      writeFileSpy.mockRestore();
+      readFileSpy.mockRestore();
+      openSpy.mockRestore();
+    }
+
+    expect(copyIndexWrites).toBe(1);
+    expect(payloadFileReads).toBe(0);
+    expect(await listRunResources(copyId)).toHaveLength(2000);
+
+    await deleteRunResources(chat);
+
+    const sample = await readRunResource(buildRunResourceUri(copyId, 'bulk-res-1999'));
+    expect(sample?.contents.contents[0]).toMatchObject({ text: 'payload-bulk-res-1999' });
+  });
+
+  it('after a correction the file of the message is stored once, not twice, and an earlier file of the same name in the copy still opens', async () => {
+    const tag = `once-${chats}`;
+    const { listRunResources, deleteRunResources } = flujo.part<typeof import('@/backend/services/runResources')>(
+      'backend/services/runResources',
+    );
+
+    // Case 1: earlier message and corrected message each have their own file named "report.txt"
+    const firstReport = await upload('report.txt', `First report ${tag}`, 'text/plain');
+    await flujo.api().sendMessage(chat, { clientId: 'm1', text: `here is v1 ${tag}`, when: 'now', files: [firstReport], setup: realSetup });
+    await flujo.rest();
+
+    const secondReport = await upload('report.txt', `Second report ${tag}`, 'text/plain');
+    await flujo.api().sendMessage(chat, { clientId: 'm2', text: `here is v2 ${tag}`, when: 'now', files: [secondReport] });
+    await flujo.rest();
+
+    const snap = await open(chat);
+    const m2Files = filesOf(snap.messages.find(m => m.id === 'm2')!);
+    expect(await listRunResources(chat)).toHaveLength(2);
+
+    const copyA = `${chat}-corr-a`;
+    await flujo.api().correctMessage(chat, 'm2', copyA);
+    await flujo.api().sendMessage(copyA, {
+      clientId: 'm2-edited',
+      text: `corrected v2 ${tag}`,
+      when: 'now',
+      files: m2Files,
+    });
+    await flujo.rest();
+
+    expect(await listRunResources(copyA)).toHaveLength(2);
+
+    // Case 2: earlier message and corrected message share the exact same underlying file named "report.txt"
+    const sharedChat = `${chat}-shared`;
+    const sharedUpload = await upload('report.txt', `Shared report ${tag}`, 'text/plain');
+    await flujo.api().sendMessage(sharedChat, { clientId: 's1', text: `shared 1 ${tag}`, when: 'now', files: [sharedUpload], setup: realSetup });
+    await flujo.rest();
+    const s1Files = filesOf((await open(sharedChat)).messages.find(m => m.id === 's1')!);
+    await flujo.api().sendMessage(sharedChat, { clientId: 's2', text: `shared 2 ${tag}`, when: 'now', files: s1Files });
+    await flujo.rest();
+    expect(await listRunResources(sharedChat)).toHaveLength(1);
+
+    const copyB = `${sharedChat}-corr-b`;
+    const s2Files = filesOf((await open(sharedChat)).messages.find(m => m.id === 's2')!);
+    await flujo.api().correctMessage(sharedChat, 's2', copyB);
+    await flujo.api().sendMessage(copyB, {
+      clientId: 's2-edited',
+      text: `corrected shared 2 ${tag}`,
+      when: 'now',
+      files: s2Files,
+    });
+    await flujo.rest();
+    expect(await listRunResources(copyB)).toHaveLength(1);
+
+    // Delete original stores and verify BOTH the earlier message's file and the corrected message's file still open!
+    await deleteRunResources(chat);
+    await deleteRunResources(sharedChat);
+
+    const copyASnap = await open(copyA);
+    await verifyFilesDownloadable(filesOf(copyASnap.messages.find(m => m.id === 'm1')!), Buffer.from(`First report ${tag}`));
+    await verifyFilesDownloadable(filesOf(copyASnap.messages.find(m => m.id === 'm2-edited')!), Buffer.from(`Second report ${tag}`));
+
+    const copyBSnap = await open(copyB);
+    await verifyFilesDownloadable(filesOf(copyBSnap.messages.find(m => m.id === 's1')!), Buffer.from(`Shared report ${tag}`));
+    await verifyFilesDownloadable(filesOf(copyBSnap.messages.find(m => m.id === 's2-edited')!), Buffer.from(`Shared report ${tag}`));
+  });
+
+  it('a picture in an answer of the AI and a file made by a tool still open in the copy after the first chat was deleted for good', async () => {
+    const tag = `made-${chats}`;
+    const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+    const pdfBytes = await fs.readFile(path.join(fixturesDir, 'sample.pdf'));
+    const bmpDataUrl = `data:image/bmp;base64,${bmpBytes.toString('base64')}`;
+
+    const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+    const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+      'backend/execution/flow/handlers/toolNamespace',
+    );
+    const makeBlobTool = encodeToolName('formapp', 'make_blob');
+
+    const makerFlowId = `maker-flow-${chats}`;
+    const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+      ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+    await flowService.saveFlow({
+      id: makerFlowId,
+      name: `Maker ${tag}`,
+      nodes: [
+        mkNode('start', 'start'),
+        mkNode('proc', 'process', { name: 'Worker', boundModel: 'played', promptTemplate: 'You create files and pictures.' }),
+        mkNode('mcp-form', 'mcp', { boundServer: 'formapp', enabledTools: 'all' }),
+        mkNode('res-out', 'resource', { scope: 'run', runName: 'report.md' }),
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'proc', data: { edgeType: 'standard' } },
+        { id: 'e3', source: 'mcp-form', target: 'proc', data: { edgeType: 'mcp' } },
+        { id: 'e4', source: 'proc', target: 'res-out', data: { edgeType: 'resource' } },
+      ],
+    } as unknown as Flow);
+
+    flujo.ai.thinks = true;
+    await flujo.api().sendMessage(chat, {
+      clientId: 'm1',
+      text: `make files and picture ${tag}`,
+      when: 'now',
+      setup: {
+        answerer: { kind: 'agent', id: makerFlowId, name: `Maker ${tag}` },
+        apps: [],
+        level: 'never',
+      },
+    });
+    await flujo.ai.goOn(`make files and picture ${tag}`, [
+      { name: 'write_resource', args: { name: 'report.md', content: `# Report ${tag}` } },
+      { name: makeBlobTool, args: { data: pdfBytes.toString('base64'), mimeType: 'application/pdf', asFile: true } },
+      { name: makeBlobTool, args: { data: bmpBytes.toString('base64'), mimeType: 'image/bmp' } },
+    ]);
+    await flujo.ai.goOn(`make files and picture ${tag}`, {
+      text: `Here is your picture ${tag}.`,
+      images: [bmpDataUrl],
+    });
+    flujo.ai.thinks = false;
+    await flujo.rest();
+
+    await flujo.api().sendMessage(chat, { clientId: 'm2', text: `follow ${tag}`, when: 'now' });
+    await flujo.rest();
+
+    const origBlobMsg = (await open(chat)).messages.find(m => m.role === 'tool' && (m.media?.length ?? 0) > 0)!;
+    const origBlobId = origBlobMsg.media![0]!.resourceUri!.split('/').pop()!;
+    const expectedBlobBytes = Buffer.from(await (await fetch(chatService.runResourceUrl(chat, origBlobId))).arrayBuffer());
+    expect(expectedBlobBytes.length).toBeGreaterThan(0);
+
+    const branchId = `${chat}-media-branch`;
+    await flujo.api().branchChat(chat, 'm2', branchId);
+    const corrOfBranch = `${branchId}-corr`;
+    await flujo.api().correctMessage(branchId, 'm2', corrOfBranch);
+
+    // Permanently delete the first chat for good!
+    await flujo.api().deleteChats([chat]);
+    await flujo.api().deleteForGood([chat]);
+    await flujo.rest();
+
+    for (const copyId of [branchId, corrOfBranch]) {
+      const copySnap = await open(copyId);
+
+      // 1. Picture in the answer of the AI opens in the copy
+      const aiAnswer = copySnap.messages.find(m => m.role === 'assistant' && textOf(m).includes(`Here is your picture ${tag}.`))!;
+      expect(aiAnswer).toBeDefined();
+      const aiPictures = filesOf(aiAnswer);
+      expect(aiPictures.length).toBeGreaterThanOrEqual(1);
+      await verifyFilesDownloadable(aiPictures, bmpBytes);
+
+      // 2. File saved with the chat by write_resource opens in the copy
+      const savedToolMsg = copySnap.messages.find(m => m.role === 'tool' && textOf(m).includes('"report.md"'))!;
+      const saved = savedFileOf(savedToolMsg, copyId);
+      expect(saved).toBeDefined();
+      const savedRes = await fetch(saved!.url);
+      expect(savedRes.status).toBe(200);
+      expect(await savedRes.text()).toBe(`# Report ${tag}`);
+
+      // 3. Binary file (PDF) made by an MCP tool opens in the copy
+      const pdfToolMsg = copySnap.messages.find(m => m.role === 'tool' && textOf(m).includes('application/pdf'))!;
+      const pdfUriInText = textOf(pdfToolMsg).match(/flujo:\/\/run\/[A-Za-z0-9_-]+\/([A-Za-z0-9_-]+)/);
+      expect(pdfUriInText?.[1]).toBeTruthy();
+      const pdfRes = await fetch(chatService.runResourceUrl(copyId, pdfUriInText![1]));
+      expect(pdfRes.status).toBe(200);
+      expect(Buffer.from(await pdfRes.arrayBuffer()).equals(pdfBytes)).toBe(true);
+
+      // 4. Picture returned by an MCP tool opens in the copy
+      const blobToolMsg = copySnap.messages.find(m => m.role === 'tool' && (m.media?.length ?? 0) > 0)!;
+      expect(blobToolMsg.media?.[0]?.resourceUri).toMatch(new RegExp(`^flujo://run/${copyId}/`));
+      const blobId = blobToolMsg.media![0]!.resourceUri!.split('/').pop()!;
+      const blobRes = await fetch(chatService.runResourceUrl(copyId, blobId));
+      expect(blobRes.status).toBe(200);
+      expect(Buffer.from(await blobRes.arrayBuffer()).equals(expectedBlobBytes)).toBe(true);
+    }
+  });
+});
+
 
 
 

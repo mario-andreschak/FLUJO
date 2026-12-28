@@ -24,7 +24,8 @@ import { nextTurn, waitUntil } from './waitFor';
  */
 
 type Tools = Array<{ name: string; args: Record<string, unknown> }>;
-type Said = string | Tools | { refusal: string; status?: number };
+type PictureReply = { text: string; images: string[] };
+type Said = string | Tools | PictureReply | { refusal: string; status?: number };
 interface Asked { text: string; answer: (said: Said) => void; begin: (words: string) => void }
 
 /** The AI behind the agents of the test. */
@@ -72,7 +73,7 @@ export class PlayedAi {
     }
     this.told.push(text);
     const answer = (said: Said) => {
-      if (typeof said === 'string' || Array.isArray(said)) speak(response, body.stream === true, said, this.told.length);
+      if (typeof said === 'string' || Array.isArray(said) || 'images' in said) speak(response, body.stream === true, said, this.told.length);
       else response.writeHead(said.status ?? 400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: said.refusal } }));
     };
     if (this.refusesWith !== undefined) {
@@ -94,11 +95,20 @@ function write(response: ServerResponse, delta: unknown, finish: string | null =
   response.write(`data: ${JSON.stringify({ ...PLAYED, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
 }
 
-function speak(response: ServerResponse, streamed: boolean, said: string | Tools, turn: number): void {
-  const calls = typeof said === 'string' ? undefined : said.map(({ name, args }, index) => ({
+function speak(response: ServerResponse, streamed: boolean, said: string | Tools | PictureReply, turn: number): void {
+  const calls = Array.isArray(said) ? said.map(({ name, args }, index) => ({
     id: `call_${turn}_${index}`, index, type: 'function', function: { name, arguments: JSON.stringify(args) },
-  }));
-  const message = { role: 'assistant', content: calls ? null : said, ...(calls ? { tool_calls: calls } : {}) };
+  })) : undefined;
+  const images = !Array.isArray(said) && typeof said !== 'string'
+    ? said.images.map(url => ({ image_url: { url } }))
+    : undefined;
+  const content = Array.isArray(said) ? null : typeof said === 'string' ? said : said.text;
+  const message = {
+    role: 'assistant',
+    content,
+    ...(calls ? { tool_calls: calls } : {}),
+    ...(images ? { images } : {}),
+  };
   const reason = calls ? 'tool_calls' : 'stop';
   if (!streamed) {
     response.writeHead(200, { 'Content-Type': 'application/json' });

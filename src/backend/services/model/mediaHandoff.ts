@@ -3,6 +3,7 @@ import { createLogger } from '@/utils/logger';
 import {
   getRunResourceLocalPath,
   readRunResource,
+  runResourceUriInChat,
 } from '@/backend/services/runResources';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 
@@ -26,11 +27,14 @@ function nestedPart(value: unknown): WirePart | undefined {
 export async function materializeRunResourceMediaPaths(
   parts: ModelMediaPart[],
   commitDurableMutation?: <T>(task: () => Promise<T>) => Promise<T>,
+  conversationId?: string,
 ): Promise<ModelMediaPart[]> {
   let changed = false;
   const resolved = await Promise.all(parts.map(async (part) => {
     if (!part.resourceUri?.startsWith('flujo://run/')) return part;
-    const resolve = () => getRunResourceLocalPath(part.resourceUri!);
+    const resolve = async () => getRunResourceLocalPath(
+      runResourceUriInChat ? await runResourceUriInChat(part.resourceUri!, conversationId) : part.resourceUri!,
+    );
     const localPath = commitDurableMutation
       ? await commitDurableMutation(resolve)
       : await resolve();
@@ -198,6 +202,7 @@ export async function hydrateRunResourceMedia(
   messages: OpenAI.ChatCompletionMessageParam[],
   nodeId?: string,
   options: {
+    conversationId?: string;
     strictOpenAiAudioFormats?: boolean;
     commitDurableMutation?: <T>(task: () => Promise<T>) => Promise<T>;
   } = {},
@@ -206,8 +211,9 @@ export async function hydrateRunResourceMedia(
     if (!Array.isArray(message.content)) return message;
     const content = await Promise.all(message.content.map(async (rawPart) => {
       const part: WirePart = { ...rawPart };
-      const uri = referencedUri(part);
-      if (!uri?.startsWith('flujo://run/')) return rawPart;
+      const rawUri = referencedUri(part);
+      if (!rawUri?.startsWith('flujo://run/')) return rawPart;
+      const uri = runResourceUriInChat ? await runResourceUriInChat(rawUri, options.conversationId) : rawUri;
       let read: Awaited<ReturnType<typeof readRunResource>> = null;
       try {
         const load = () => readRunResource(uri, {

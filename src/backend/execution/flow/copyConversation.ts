@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { personOf } from '@/backend/services/accounts/person';
 import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
-import { buildRunResourceUri, copyRunResourceToConversation, parseRunResourceUri } from '@/backend/services/runResources';
-import type { FlujoChatMessage } from '@/shared/types/chat';
+import { buildRunResourceUri, deleteRunResources, parseRunResourceUri, takeRunResourcesAlong } from '@/backend/services/runResources';
+import type { FlujoChatMessage, LazyToolCallPayloads, LazyToolPayloadRef } from '@/shared/types/chat';
 import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { StorageKey } from '@/shared/types/storage';
@@ -91,51 +91,60 @@ export async function copyConversation(
   });
 }
 
-const RUN_URI = /flujo:\/\/run\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})/g;
-const RESOURCE_URL = /\/v1\/chat\/conversations\/([^/?#\s"']+)\/resources\/([A-Za-z0-9_-]{1,64})\/content/g;
+const MEDIA_PART_TYPES = new Set([
+  'image_url', 'input_image', 'audio_url', 'input_audio', 'video_url', 'input_video', 'file', 'input_file',
+]);
+const CONTENT_URL = /^\/v1\/chat\/conversations\/([^/?#]+)\/resources\/([^/?#]+)\/content([?#][\s\S]*)?$/;
 
-const resourceUrl = (conversationId: string, id: string) =>
-  `/v1/chat/conversations/${encodeURIComponent(conversationId)}/resources/${encodeURIComponent(id)}/content`;
-
-function scanContentPart(part: unknown, scanText: (text: string) => void): void {
-  if (!part || typeof part !== 'object') return;
-  const record = part as Record<string, unknown>;
-  if (typeof record.text === 'string') scanText(record.text);
-  for (const key of ['image_url', 'audio_url', 'video_url', 'file'] as const) {
-    const nested = record[key];
-    if (nested && typeof nested === 'object') {
-      for (const field of ['url', 'file_data', 'file_url'] as const) {
-        const value = (nested as Record<string, unknown>)[field];
-        if (typeof value === 'string') scanText(value);
-      }
-    }
-  }
-  for (const field of ['url', 'file_data', 'file_url'] as const) {
-    const value = record[field];
-    if (typeof value === 'string') scanText(value);
-  }
+function uriForCopy(uri: string, conversationId: string, known: ReadonlySet<string>): string {
+  const parsed = parseRunResourceUri(uri);
+  return parsed && parsed.conversationId !== conversationId && known.has(parsed.id)
+    ? buildRunResourceUri(conversationId, parsed.id)
+    : uri;
 }
 
-function rewriteContentPart<T>(part: T, rewrite: (text: string) => string): T {
+function urlForCopy(url: string, conversationId: string, known: ReadonlySet<string>): string {
+  const asUri = uriForCopy(url, conversationId, known);
+  if (asUri !== url) return asUri;
+  const match = CONTENT_URL.exec(url);
+  if (!match) return url;
+  try {
+    const chat = decodeURIComponent(match[1]);
+    const id = decodeURIComponent(match[2]);
+    if (chat !== conversationId && known.has(id)) {
+      return `/v1/chat/conversations/${encodeURIComponent(conversationId)}/resources/${encodeURIComponent(id)}/content${match[3] ?? ''}`;
+    }
+  } catch {
+    return url;
+  }
+  return url;
+}
+
+function contentPartForCopy<T>(part: T, conversationId: string, known: ReadonlySet<string>): T {
   if (!part || typeof part !== 'object') return part;
   const record = part as Record<string, unknown>;
+  if (typeof record.type !== 'string' || !MEDIA_PART_TYPES.has(record.type)) return part;
   let next: Record<string, unknown> | undefined;
   const set = (key: string, value: unknown) => {
     if (value === record[key]) return;
     next ??= { ...record };
     next[key] = value;
   };
-  if (typeof record.text === 'string') set('text', rewrite(record.text));
   for (const key of ['image_url', 'audio_url', 'video_url', 'file'] as const) {
     const nested = record[key];
-    if (nested && typeof nested === 'object') {
+    if (typeof nested === 'string') {
+      set(key, urlForCopy(nested, conversationId, known));
+    } else if (nested && typeof nested === 'object') {
       const obj = nested as Record<string, unknown>;
       let nextNested: Record<string, unknown> | undefined;
       for (const field of ['url', 'file_data', 'file_url'] as const) {
         const value = obj[field];
         if (typeof value === 'string') {
-          const updated = rewrite(value);
-          if (updated !== value) { nextNested ??= { ...obj }; nextNested[field] = updated; }
+          const updated = urlForCopy(value, conversationId, known);
+          if (updated !== value) {
+            nextNested ??= { ...obj };
+            nextNested[field] = updated;
+          }
         }
       }
       if (nextNested) set(key, nextNested);
@@ -143,119 +152,86 @@ function rewriteContentPart<T>(part: T, rewrite: (text: string) => string): T {
   }
   for (const field of ['url', 'file_data', 'file_url'] as const) {
     const value = record[field];
-    if (typeof value === 'string') set(field, rewrite(value));
+    if (typeof value === 'string') set(field, urlForCopy(value, conversationId, known));
   }
   return (next ?? part) as T;
 }
 
-function collectResourceUris(
-  messages: readonly FlujoChatMessage[],
-  checkpoints: SharedState['contextCheckpoints'],
-  destination: string,
-): string[] {
-  const found = new Set<string>();
-  const add = (uri: string | undefined) => {
-    const parsed = uri && parseRunResourceUri(uri);
-    if (parsed && parsed.conversationId !== destination) found.add(uri);
-  };
-  const scanText = (text: string) => {
-    for (const match of text.matchAll(RUN_URI)) add(match[0]);
-    for (const match of text.matchAll(RESOURCE_URL)) {
-      try { add(buildRunResourceUri(decodeURIComponent(match[1]), match[2])); } catch { /* ignore malformed encoding */ }
-    }
-  };
-  for (const message of messages) {
-    if (typeof message.content === 'string') scanText(message.content);
-    else if (Array.isArray(message.content)) {
-      for (const part of message.content) scanContentPart(part, scanText);
-    }
-    for (const call of message.tool_calls ?? []) scanText(call.function.arguments);
-    for (const part of message.media ?? []) {
-      add(part.resourceUri);
-      if (part.url) scanText(part.url);
-    }
-  }
-  for (const cp of Object.values(checkpoints ?? {})) {
-    scanText(cp.summary);
-    for (const rule of cp.rules) scanText(rule.text);
-    for (const turn of cp.turns) scanText(turn);
-    if (cp.open) {
-      scanText(cp.open.request);
-      for (const receipt of cp.open.receipts) scanText(receipt);
-    }
-  }
-  return [...found];
-}
-
-function rewriteText(text: string, rewrites: ReadonlyMap<string, { uri: string; url: string }>): string {
-  const withUris = text.replace(RUN_URI, match => rewrites.get(match)?.uri ?? match);
-  return withUris.replace(RESOURCE_URL, (match, chat: string, id: string) => {
-    try { return rewrites.get(buildRunResourceUri(decodeURIComponent(chat), id))?.url ?? match; } catch { return match; }
-  });
-}
-
-function rewriteMedia(part: ModelMediaPart, rewrites: ReadonlyMap<string, { uri: string; url: string }>): ModelMediaPart {
-  const url = part.url ? rewriteText(part.url, rewrites) : undefined;
-  const nextUri = part.resourceUri ? rewrites.get(part.resourceUri)?.uri : undefined;
-  if (!nextUri && url === part.url) return part;
-  const { localPath: _stale, ...rest } = part;
+function mediaForCopy(part: ModelMediaPart, conversationId: string, known: ReadonlySet<string>): ModelMediaPart {
+  const resourceUri = part.resourceUri ? uriForCopy(part.resourceUri, conversationId, known) : undefined;
+  const url = part.url ? urlForCopy(part.url, conversationId, known) : undefined;
+  if (resourceUri === part.resourceUri && url === part.url && part.localPath === undefined) return part;
+  const { localPath: _localPath, ...rest } = part;
   return {
     ...rest,
-    ...(part.resourceUri ? { resourceUri: nextUri ?? part.resourceUri } : {}),
+    ...(resourceUri !== undefined ? { resourceUri } : {}),
     ...(url !== undefined ? { url } : {}),
   };
 }
 
-function rewriteCheckpoints(
-  checkpoints: SharedState['contextCheckpoints'],
-  rewrite: (text: string) => string,
-): SharedState['contextCheckpoints'] {
-  if (!checkpoints) return undefined;
-  return Object.fromEntries(Object.entries(checkpoints).map(([scope, cp]) => [scope, {
-    ...cp,
-    summary: rewrite(cp.summary),
-    rules: cp.rules.map(rule => ({ ...rule, text: rewrite(rule.text) })),
-    turns: cp.turns.map(rewrite),
-    ...(cp.open ? { open: { ...cp.open, request: rewrite(cp.open.request), receipts: cp.open.receipts.map(rewrite) } } : {}),
-  }]));
+function payloadRefForCopy(ref: LazyToolPayloadRef, conversationId: string, known: ReadonlySet<string>): LazyToolPayloadRef {
+  const uri = uriForCopy(ref.uri, conversationId, known);
+  const href = urlForCopy(ref.href, conversationId, known);
+  return uri === ref.uri && href === ref.href ? ref : { ...ref, uri, href };
 }
 
-/** Files and stored texts referenced in the copied talk get their own copies under the new chat. */
-async function withOwnFiles(
+function toolPayloadsForCopy(
+  toolPayloads: NonNullable<FlujoChatMessage['toolPayloads']>,
   conversationId: string,
-  messages: readonly FlujoChatMessage[],
-  checkpoints: SharedState['contextCheckpoints'],
-): Promise<{ messages: FlujoChatMessage[]; rewrite?: (text: string) => string }> {
-  const uris = collectResourceUris(messages, checkpoints, conversationId);
-  if (uris.length === 0) return { messages: [...messages] };
-  const rewrites = new Map<string, { uri: string; url: string }>();
-  for (const uri of uris) {
-    const copied = await copyRunResourceToConversation({ uri, conversationId, idempotencyKey: uri }).catch(() => null);
-    if (copied && !('skipped' in copied)) rewrites.set(uri, { uri: copied.uri, url: resourceUrl(copied.conversationId, copied.id) });
+  known: ReadonlySet<string>,
+): NonNullable<FlujoChatMessage['toolPayloads']> {
+  let changed = false;
+  const next: Record<string, LazyToolCallPayloads> = {};
+  for (const [callId, payloads] of Object.entries(toolPayloads)) {
+    const args = payloads.arguments ? payloadRefForCopy(payloads.arguments, conversationId, known) : undefined;
+    const result = payloads.result ? payloadRefForCopy(payloads.result, conversationId, known) : undefined;
+    if (args !== payloads.arguments || result !== payloads.result) {
+      changed = true;
+      next[callId] = {
+        ...payloads,
+        ...(args ? { arguments: args } : {}),
+        ...(result ? { result } : {}),
+      };
+    } else {
+      next[callId] = payloads;
+    }
   }
-  if (rewrites.size === 0) return { messages: [...messages] };
-  const rewrite = (text: string) => rewriteText(text, rewrites);
+  return changed ? next : toolPayloads;
+}
+
+function messageForCopy(message: FlujoChatMessage, conversationId: string, known: ReadonlySet<string>): FlujoChatMessage {
+  let content = message.content;
+  if (known.size > 0 && Array.isArray(message.content)) {
+    let contentChanged = false;
+    const parts = message.content.map(part => {
+      const updated = contentPartForCopy(part, conversationId, known);
+      if (updated !== part) contentChanged = true;
+      return updated;
+    });
+    if (contentChanged) content = parts as typeof message.content;
+  }
+  let media = message.media;
+  if (message.media) {
+    let mediaChanged = false;
+    const parts = message.media.map(part => {
+      const updated = mediaForCopy(part, conversationId, known);
+      if (updated !== part) mediaChanged = true;
+      return updated;
+    });
+    if (mediaChanged) media = parts;
+  }
+  const toolPayloads = known.size > 0 && message.toolPayloads
+    ? toolPayloadsForCopy(message.toolPayloads, conversationId, known)
+    : message.toolPayloads;
+  if (content === message.content && media === message.media && toolPayloads === message.toolPayloads) {
+    return message;
+  }
   return {
-    rewrite,
-    messages: messages.map(message => {
-      const content = typeof message.content === 'string'
-        ? rewrite(message.content)
-        : Array.isArray(message.content)
-          ? message.content.map(part => rewriteContentPart(part, rewrite))
-          : message.content;
-      const toolCalls = message.tool_calls?.map(call => {
-        const updated = rewrite(call.function.arguments);
-        return updated === call.function.arguments ? call : { ...call, function: { ...call.function, arguments: updated } };
-      });
-      const media = message.media?.map(part => rewriteMedia(part, rewrites));
-      return {
-        ...message,
-        content,
-        ...(toolCalls ? { tool_calls: toolCalls } : {}),
-        ...(media ? { media } : {}),
-      } as FlujoChatMessage;
-    }),
-  };
+    ...message,
+    content,
+    ...(media ? { media } : {}),
+    ...(toolPayloads ? { toolPayloads } : {}),
+  } as FlujoChatMessage;
 }
 
 async function writeCopy(
@@ -278,15 +254,19 @@ async function writeCopy(
   };
   const rules = source.messages.filter(message => message.role === 'system');
   try {
-    const { messages: owned, rewrite } = await withOwnFiles(conversationId, part, source.contextCheckpoints);
-    await logShownMessages(copy, owned.map(message => message.notForAll ? { ...message, outOfContext: true } : message));
+    const known = await takeRunResourcesAlong(source.conversationId!, conversationId);
+    const messages = part.map(message => {
+      const owned = messageForCopy(message, conversationId, known);
+      return owned.notForAll ? ({ ...owned, outOfContext: true } as FlujoChatMessage) : owned;
+    });
+    await logShownMessages(copy, messages);
     copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
-    const checkpoints = await checkpointsForCopy(source, copy);
-    copy.contextCheckpoints = rewrite ? rewriteCheckpoints(checkpoints, rewrite) : checkpoints;
+    copy.contextCheckpoints = await checkpointsForCopy(source, copy);
     await copyFolderOfChat(source.conversationId!, conversationId, source.nextSetup?.folder);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);
   } catch (error) {
     await deleteConversationLog(conversationId);
+    await deleteRunResources(conversationId).catch(() => undefined);
     throw error;
   }
 }

@@ -10,6 +10,7 @@ import {
   parseRunResourceUri,
   getRunResourceLocalPath,
   fileFromPerson,
+  runResourceUriInChat,
 } from '@/backend/services/runResources';
 import { ToolDefinition, ResourceNodeReference, MCPNodeReference, type SharedState } from '../types';
 import { getConversationStates } from '../conversationStateRegistry';
@@ -276,13 +277,15 @@ async function executeReadResource(
   if (ctx.conversationId && !ctx.mcpNodes?.length && !uri.startsWith(RUN_RESOURCE_SCHEME)) {
     const match = /^([a-z]+):\/\/run\/(.+)$/i.exec(uri);
     if (match && isSingleSchemeTypo(match[1].toLowerCase(), 'flujo')) {
-      const candidate = RUN_RESOURCE_SCHEME + match[2];
+      const rawCandidate = RUN_RESOURCE_SCHEME + match[2];
+      const candidate = runResourceUriInChat ? await runResourceUriInChat(rawCandidate, ctx.conversationId) : rawCandidate;
       if (parseRunResourceUri(candidate)?.conversationId === ctx.conversationId) {
         log.info('Recovered run-resource scheme transcription', { originalUri: uri, uri: candidate });
         uri = candidate;
       }
     }
   }
+  if (runResourceUriInChat) uri = await runResourceUriInChat(uri, ctx.conversationId);
   const parsed = parseRunResourceUri(uri);
   if (!parsed) {
     // The run-resource scheme is reserved for FLUJO. Malformed values must

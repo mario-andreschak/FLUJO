@@ -131,12 +131,16 @@ export function AnswerAgainFiles({ chatId, files }: { chatId: string; files: rea
   );
 }
 
-function SavedFiles({ files }: { files: readonly SavedFile[] }) {
+function SavedFiles({ chatId, files }: { chatId: string; files: readonly SavedFile[] }) {
   const { t } = useI18n();
   return (
     <ul className={styles.list} aria-label={t('chat.card.savedFiles')}>
       {files.map(({ name, url }) => {
-        const address = withWorkspaceUrl(url);
+        const inThisChat = url.replace(
+          /^\/v1\/chat\/conversations\/[^/]+(\/resources\/[^/?#]+\/content)/,
+          `/v1/chat/conversations/${encodeURIComponent(chatId)}$1`,
+        );
+        const address = withWorkspaceUrl(inThisChat);
         return (
           <li key={name} className={styles.saved}>
             <a className={styles.file} href={address} target="_blank" rel="noopener">
@@ -185,7 +189,7 @@ export function FilesCard({ id, chatId, files, saved, onShow }: {
         <AllFiles chatId={chatId} files={files} />
       </div>
       <Said>{said}</Said>
-      {saved.length > 0 && <SavedFiles files={saved} />}
+      {saved.length > 0 && <SavedFiles chatId={chatId} files={saved} />}
     </div>
   );
 }

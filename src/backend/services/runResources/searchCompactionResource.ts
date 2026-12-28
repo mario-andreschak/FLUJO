@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readStableFile } from '@/utils/readStableFile';
-import { getRunResourceLocalPath, listRunResources, parseRunResourceUri } from './index';
+import { getRunResourceLocalPath, listRunResources, parseRunResourceUri, runResourceUriInChat } from './index';
 
 /** Search original message text or exact source IDs, never generated summary prose. Traversal is
  * scoped to one immutable summary tree and conversation. Each payload is
@@ -17,8 +17,9 @@ export async function searchCompactionResource(input: {
   const visited = new Set<string>();
   const maxChars = Math.max(512, Math.min(20_000, input.maxChars));
   let bytesRead = 0, resultChars = 0, position = 0, nextMessage: number | undefined;
-  const walk = async (uri: string): Promise<void> => {
+  const walk = async (rawUri: string): Promise<void> => {
     if (nextMessage !== undefined) return;
+    const uri = runResourceUriInChat ? await runResourceUriInChat(rawUri, input.conversationId) : rawUri;
     const parsed = parseRunResourceUri(uri), entry = entries.get(uri);
     if (parsed?.conversationId !== input.conversationId || !entry
       || entry.producedBy.source !== 'compaction-artifact' || entry.encoding !== 'utf8'

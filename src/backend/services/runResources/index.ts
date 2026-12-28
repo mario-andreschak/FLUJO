@@ -21,6 +21,7 @@ import type { MCPReadResourceResult } from '@/shared/types/mcp';
 import type { VisualArchiveResourceMetadata } from '@/shared/types/visualArchive';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { copyChangingFile } from '@/utils/copyChangingFile';
+import { inParallel } from '@/utils/inParallel';
 import { readPayloadProjection } from './readPayloadProjection';
 import { copyPayloadSnapshot, fingerprintPayloadSnapshot } from './copyPayloadSnapshot';
 import { prepareJsonPayload } from './jsonPayload';
@@ -259,7 +260,7 @@ export type CopyRunResourceInput = {
   conversationId: string;
   /** Optional stable destination name. Omitted for ordinary generated media. */
   name?: string;
-  producedBy?: RunResourceProducer;
+  producedBy: RunResourceProducer;
 };
 
 async function moveIntoStore(source: string, filename: string): Promise<void> {
@@ -708,12 +709,8 @@ export async function copyRunResourceToConversation(
     if (!source) return null;
     const destination: WriteRunResourceInput = {
       idempotencyKey: input.idempotencyKey,
-      conversationId: input.conversationId,
-      name: input.name ?? (input.producedBy === undefined ? source.name : undefined),
-      mimeType: source.mimeType,
-      kind: source.kind,
-      producedBy: input.producedBy ?? source.producedBy,
-      archive: source.archive,
+      conversationId: input.conversationId, name: input.name, mimeType: source.mimeType,
+      kind: source.kind, producedBy: input.producedBy, archive: source.archive,
       origin: source.kind === 'link' ? source.origin : { server: 'flujo', uri: source.uri },
     };
     if (source.kind === 'link') {
@@ -745,8 +742,82 @@ export async function copyRunResourceToConversation(
   }));
 }
 
+const LINKS_AT_ONCE = 16;
+
+async function takePayloadAlong(source: string, destination: string): Promise<boolean> {
+  try {
+    await fs.link(source, destination);
+    return true;
+  } catch (error) {
+    const code = fileErrorCode(error);
+    if (code === 'EEXIST') return true;
+    if (code === 'ENOENT') return false;
+  }
+  try {
+    await copyChangingFile(source, destination);
+    return true;
+  } catch (error) {
+    await fs.rm(destination, { force: true }).catch(() => undefined);
+    if (fileErrorCode(error) === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+/** Takes the files and entries of `from` along into `to` under their own ids, without archives. */
+export async function takeRunResourcesAlong(from: string, to: string): Promise<Set<string>> {
+  assertSafeId(from, 'conversationId');
+  assertSafeId(to, 'conversationId');
+  if (from === to) return new Set((await loadIndex(to)).map(({ id }) => id));
+  const source = (await loadIndex(from)).filter(entry => entry.producedBy.source !== 'compaction-artifact');
+  if (source.length === 0) return new Set();
+  return mutateIndex(to, async entries => {
+    const known = new Set(entries.map(({ id }) => id));
+    const candidates = source.filter(({ id }) => !known.has(id));
+    if (candidates.length === 0) return { next: entries, result: known };
+    if (candidates.some(entry => entry.kind !== 'link')) {
+      await fs.mkdir(conversationDir(to), { recursive: true });
+    }
+    const ready = new Set<string>();
+    await inParallel(candidates, async entry => {
+      if (entry.kind === 'link' || await takePayloadAlong(payloadPath(from, entry.id), payloadPath(to, entry.id))) {
+        ready.add(entry.id);
+      }
+    }, LINKS_AT_ONCE);
+    if (ready.size === 0) return { next: entries, result: known };
+    const added = candidates.filter(({ id }) => ready.has(id)).map(entry => {
+      known.add(entry.id);
+      const { idempotencyKey: _key, effectFingerprint: _fingerprint, ...kept } = structuredClone(entry);
+      return {
+        ...kept,
+        conversationId: to,
+        uri: buildRunResourceUri(to, entry.id),
+        readBy: [],
+        verifications: [],
+      };
+    });
+    return { next: [...entries, ...added], result: known };
+  });
+}
+
+/** Uses the file of `conversationId` when `uri` names a run resource and `conversationId` has one with the same id. */
+export async function runResourceUriInChat(uri: string, conversationId: string | undefined): Promise<string> {
+  if (!conversationId || !SAFE_ID.test(conversationId)) return uri;
+  const parsed = parseRunResourceUri(uri);
+  if (!parsed || parsed.conversationId === conversationId) return uri;
+  const hasOwn = Boolean(heldTextOf(conversationId, parsed.id))
+    || (await loadIndex(conversationId)).some(({ id }) => id === parsed.id);
+  return hasOwn ? buildRunResourceUri(conversationId, parsed.id) : uri;
+}
+
 /** Copies a file a person added to a chat into another chat. Asked again, or for the same chat, it finds what is there. */
 export async function copyFileFromPerson(uri: string, conversationId: string): Promise<WriteRunResourceResult | null> {
+  const parsed = parseRunResourceUri(uri);
+  if (!parsed) return null;
+  assertSafeId(conversationId, 'conversationId');
+  const own = await fileFromPerson(buildRunResourceUri(conversationId, parsed.id));
+  if (own && (own.kind === 'link' || await fs.access(payloadPath(conversationId, parsed.id)).then(() => true, () => false))) {
+    return own;
+  }
   const file = await fileFromPerson(uri);
   return file
     ? copyRunResourceToConversation({ uri: file.uri, conversationId, name: file.name, idempotencyKey: file.uri, producedBy: { source: 'user-input' } })

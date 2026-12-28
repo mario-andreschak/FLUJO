@@ -61,12 +61,12 @@ export function filesOf(message: FlujoChatMessage): FileReference[] {
 }
 
 /** What the tool that keeps a file with the chat says about it. */
-export function savedFileOf(result: FlujoChatMessage): SavedFile | undefined {
+export function savedFileOf(result: FlujoChatMessage, chatId?: string): SavedFile | undefined {
   try {
     const { name, uri } = JSON.parse(textOf(result)) as { name?: unknown; uri?: unknown };
     const [, chat, id] = /^flujo:\/\/run\/([^/]+)\/([^/]+)$/.exec(String(uri)) ?? [];
     return typeof name === 'string' && id
-      ? { name, url: `/v1/chat/conversations/${encodeURIComponent(chat)}/resources/${encodeURIComponent(id)}/content` }
+      ? { name, url: `/v1/chat/conversations/${encodeURIComponent(chatId ?? chat)}/resources/${encodeURIComponent(id)}/content` }
       : undefined;
   } catch {
     return undefined;

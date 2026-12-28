@@ -817,6 +817,7 @@ export class ModelHandler {
                 attemptMessages,
                 opts?.nodeId,
                 {
+                  conversationId: opts?.conversationId,
                   strictOpenAiAudioFormats:
                     model.adapter === 'openai' || model.adapter === 'openai-responses',
                   commitDurableMutation: <T>(task: () => Promise<T>) =>

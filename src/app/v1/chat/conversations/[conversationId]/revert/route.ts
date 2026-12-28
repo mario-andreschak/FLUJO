@@ -128,6 +128,20 @@ function isAsRestored(state: SharedState, { chatHead, chatHeadMessageIds = [] }:
     .some(now => now.length === messages && now.at(-1)?.id === last);
 }
 
+/** Whether the chat already holds the restored messages again and nothing after them. */
+function isAsUndone(
+  state: SharedState,
+  { chatHead, chatHeadMessageIds = [] }: RestoreOperation,
+  restoredMessages: readonly FlujoChatMessage[],
+): boolean {
+  const { messages, last } = chatHead ?? { messages: chatHeadMessageIds.length, last: chatHeadMessageIds.at(-1) };
+  const shown = shownMessages(state);
+  return shown.length === messages + restoredMessages.length
+    && shown.slice(0, messages).at(-1)?.id === last
+    && restoredMessages.every((message, index) =>
+      shown[messages + index]?.id === message.id && shown[messages + index]?.timestamp === message.timestamp);
+}
+
 /** What a restore took out, as it was logged last. Undefined when something of it is not in the log. */
 async function takenOut(conversationId: string, { chatTail, chatTailMessageIds }: RestoreOperation): Promise<FlujoChatMessage[] | undefined> {
   const removed: string[] = [];
@@ -237,23 +251,28 @@ async function GET_handler(
 async function undoRestore(conversationId: string, state: SharedState, operation: RestoreOperation): Promise<NextResponse> {
   const mode = operation.mode ?? 'files-only';
   let restoredMessages: FlujoChatMessage[] | undefined;
+  let chatNeedsLog = false;
   if (restoresChat(mode)) {
-    if (!isAsRestored(state, operation)) return cannotBeUndoneAnyMore();
+    const asRestored = isAsRestored(state, operation);
     restoredMessages = await takenOut(conversationId, operation);
+    if (!asRestored && (!restoredMessages || !isAsUndone(state, operation, restoredMessages))) {
+      return cannotBeUndoneAnyMore();
+    }
     if (!restoredMessages) {
       return NextResponse.json(refusal('files-not-restorable', 'Original chat messages are unavailable'), { status: 409 });
     }
+    chatNeedsLog = asRestored;
   }
   if (restoresFiles(mode) && operation.back === undefined) {
     return NextResponse.json(refusal('files-not-restorable', 'File undo data is unavailable'), { status: 409 });
   }
 
   if (restoredMessages) {
-    await appendAsOne(state, eventsOfShownMessages(restoredMessages));
+    if (chatNeedsLog) await appendAsOne(state, eventsOfShownMessages(restoredMessages));
     const inChat = placesInChat(state.messages);
     const own = restoredMessages.filter(message => !message.depth);
     const back = restoredMessages.filter(message => isInModelContext(message) && !inChat.has(message.id));
-    state.messages = [...state.messages, ...back];
+    if (back.length > 0) state.messages = [...state.messages, ...back];
     state.currentNodeId = own.findLast(message => message.processNodeId)?.processNodeId ?? state.currentNodeId;
     state.lastUserMessageAt = state.messages.findLast(message => message.role === 'user')?.timestamp;
     noteCorrection(state, own);
