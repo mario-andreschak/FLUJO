@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { personOf } from '@/backend/services/accounts/person';
 import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { deleteRunResources, takeRunResourcesAlong } from '@/backend/services/runResources';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChangedFileInTalk } from '@/shared/types/earlierFiles';
 import type { StorageKey } from '@/shared/types/storage';
@@ -15,6 +16,7 @@ import { restoreConversationFile } from './conversationFiles';
 import { appendAsOne, deleteConversationLog } from './conversationLog';
 import { bringToRest } from './interruptedRun';
 import { loadConversationStateReadOnly } from './loadConversationState';
+import { filesNamedIn, messageForCopy } from './messagesOfCopy';
 import { persistConversationState } from './persistConversationState';
 import { eventsOfShownMessages, isInModelContext, shownMessages } from './shownMessages';
 import type { SharedState } from './types';
@@ -50,6 +52,8 @@ interface Copy {
   again?: boolean;
   /** Files changed by the answer that is being asked again. */
   answerAgainFiles?: ChangedFileInTalk[];
+  /** What the first chat holds besides. Files that only these messages name stay there. */
+  leftOut?: readonly FlujoChatMessage[];
 }
 
 /** What the person makes out of a chat is found again by its name: "Trip", "Trip 2", "Trip 3". */
@@ -81,16 +85,16 @@ async function originOf(source: Readonly<SharedState>, part: readonly FlujoChatM
 
 /** Copies `part` of what a chat shows into a new chat. The copy exists once its last file is written. */
 export async function copyConversation(
-  source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { id = randomUUID(), ...copy }: Copy = {},
+  source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { id = randomUUID(), leftOut = [], ...copy }: Copy = {},
 ): Promise<string> {
   return withConversationExecutionLock(id, async () => {
-    if (!isConversationDeleted(id) && !await loadConversationStateReadOnly(id)) await writeCopy(source, part, id, await originOf(source, part, copy));
+    if (!isConversationDeleted(id) && !await loadConversationStateReadOnly(id)) await writeCopy(source, part, leftOut, id, await originOf(source, part, copy));
     return id;
   });
 }
 
 async function writeCopy(
-  source: Readonly<SharedState>, part: readonly FlujoChatMessage[], conversationId: string, origin: Origin,
+  source: Readonly<SharedState>, part: readonly FlujoChatMessage[], leftOut: readonly FlujoChatMessage[], conversationId: string, origin: Origin,
 ): Promise<void> {
   await deleteConversationLog(conversationId);
   const now = Date.now();
@@ -109,13 +113,21 @@ async function writeCopy(
   };
   const rules = source.messages.filter(message => message.role === 'system');
   try {
-    await logShownMessages(copy, part.map(message => message.notForAll ? { ...message, outOfContext: true } : message));
+    const besides = await filesNamedIn(leftOut);
+    if (besides.size > 0) for (const id of await filesNamedIn(part)) besides.delete(id);
+    const known = await takeRunResourcesAlong(source.conversationId!, conversationId, besides);
+    const messages = part.map(message => {
+      const owned = messageForCopy(message, conversationId, known);
+      return owned.notForAll ? ({ ...owned, outOfContext: true } as FlujoChatMessage) : owned;
+    });
+    await logShownMessages(copy, messages);
     copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
     copy.contextCheckpoints = await checkpointsForCopy(source, copy);
     await copyFolderOfChat(source.conversationId!, conversationId, source.nextSetup?.folder);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);
   } catch (error) {
     await deleteConversationLog(conversationId);
+    await deleteRunResources(conversationId).catch(() => undefined);
     throw error;
   }
 }

@@ -143,6 +143,7 @@ describe('lazy tool payload projection and hydration', () => {
     projected[1] = { ...projected[1], toolPayloads: { 'call-1': { result: {
       uri: resultEntry.uri, href: '/result', size: resultEntry.size,
     } } } };
+    listMock.mockResolvedValue([]);
     readMock.mockImplementation(async (uri) => {
       const entry = uri === argsEntry.uri ? argsEntry : resultEntry;
       const text = uri === argsEntry.uri ? args : result;
