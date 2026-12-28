@@ -801,9 +801,9 @@ export async function stopWorkflowsOfChat(conversationId: string): Promise<void>
   await Promise.all(active.map(({ runId }) => stopWorkflowRun(runId, conversationId)));
 }
 
-export async function holdWorkflowsOfDeletedChat(conversationId: string): Promise<void> {
-  const active = await listWorkflowRuns((run) => run.conversationId === conversationId && ACTIVE_STATUSES.has(run.status));
-  await Promise.all(active.map(async ({ runId, status }) => {
+export async function holdWorkflowsOfDeletedChats(chats: ReadonlySet<string>): Promise<void> {
+  const active = await listWorkflowRuns((run) => chats.has(run.conversationId) && ACTIVE_STATUSES.has(run.status));
+  await Promise.all(active.map(async ({ runId, status, conversationId }) => {
     const wasRunning = status === 'running';
     await stopWorkflowRun(runId, conversationId);
     if (!wasRunning) return;
@@ -815,12 +815,12 @@ export async function holdWorkflowsOfDeletedChat(conversationId: string): Promis
   }));
 }
 
-export async function resumeWorkflowsOfRestoredChat(conversationId: string): Promise<void> {
-  const stopped = await listWorkflowRuns((run) => run.conversationId === conversationId && run.status === 'stopped');
+export async function resumeWorkflowsOfRestoredChats(chats: ReadonlySet<string>): Promise<void> {
+  const stopped = await listWorkflowRuns((run) => chats.has(run.conversationId) && run.status === 'stopped');
   for (const record of stopped) {
     if (!record.stoppedByChatDeletion) continue;
     record.stoppedByChatDeletion = undefined;
     await saveWorkflowRun(record);
-    await continueWorkflowRun(record.runId, { conversationId });
+    await continueWorkflowRun(record.runId, { conversationId: record.conversationId });
   }
 }

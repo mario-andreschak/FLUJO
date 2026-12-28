@@ -33,7 +33,7 @@ export function takeBackResult(state: SharedState, messageId: string): void {
 }
 
 /** A helper that has ended gave its own answer already. Then the chat it worked for goes on with this one. */
-async function chatThatListens(conversationId: string): Promise<{ id: string; state?: SharedState }> {
+export async function chatThatListens(conversationId: string): Promise<{ id: string; state?: SharedState }> {
   let id = conversationId;
   let state = await loadConversationState(id);
   while (state?.parentRunId && hasEnded(state)) {

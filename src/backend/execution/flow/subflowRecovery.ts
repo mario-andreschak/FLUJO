@@ -369,7 +369,6 @@ async function reportDetachedHelperOutcome(outcome: SubflowRunOutcome): Promise<
   }
   const { publishSubflowCompletion } = await import('./subflowCommunication');
   await publishSubflowCompletion(updated);
-
 }
 
 /** Do not lengthen the child HTTP request just to run its ancestors. The

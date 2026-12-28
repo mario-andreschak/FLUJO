@@ -382,11 +382,11 @@ export async function restoreChatGoalOnUndo(
   if (restored?.state === 'active') scheduleChatGoalCheck(conversationId, 0);
 }
 
-export async function resumeChatGoalOfRestoredChat(conversationId: string): Promise<void> {
-  const goal = await loadChatGoal(conversationId);
-  if (!goal || goal.state !== 'active') return;
+export async function resumeChatGoalsOfRestoredChats(chats: ReadonlySet<string>): Promise<void> {
+  const active = (await listDueChatGoals(Infinity)).filter(id => chats.has(id));
+  if (active.length === 0) return;
   ensureChatGoalListener();
-  scheduleChatGoalCheck(conversationId, 0);
+  for (const id of active) scheduleChatGoalCheck(id, 0);
 }
 
 function newGoal(conversationId: string, text: string, state: Readonly<SharedState>, now: number): ChatGoal {

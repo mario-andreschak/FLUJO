@@ -4,6 +4,8 @@ import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import { getTask, listTasks } from '@/backend/services/subflowTasks';
 import { taskTiming, type TaskTiming } from '@/backend/services/subflowTasks/timing';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
+import { continueWorkOf } from '@/backend/services/accounts/context';
+import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { flowService } from '@/backend/services/flow';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { FlowExecutor } from './FlowExecutor';
@@ -195,18 +197,18 @@ export async function publishSubflowCompletion(task: SubflowTaskRecord): Promise
     return;
   }
   if (task.status === 'cancelled') return;
-  const resting = parent ?? await loadConversationStateReadOnly(task.originConversationId);
+  const { chatThatListens } = await import('./bringResult');
+  const { id, state: resting } = await chatThatListens(task.originConversationId);
   if (!resting || resting.ephemeral || resting.isCancelled || resting.recovery?.classification === 'cancelled') return;
   if (resting.messages.some(message => message.id === messageId)) return;
   const child = FlowExecutor.conversationStates.get(task.childConversationId)
     ?? await loadConversationStateReadOnly(task.childConversationId);
-  const result = await resultForChat(resting, task.originConversationId, messageId, task.error ?? task.outputText ?? '');
+  const result = await resultForChat(resting, id, messageId, task.error ?? task.outputText ?? '');
   const unfinished = unfinishedItemsText(task.childConversationId, child?.todos);
   const content = `Task ${task.taskId} ${task.status}.\n${result}` + (unfinished ? `\n${unfinished}` : '');
-  await writeToAgent(
-    task.originConversationId,
-    makeMessage(task.childConversationId, task.originConversationId, child ?? undefined, content, 'completion', messageId),
-  );
+  const work = child ?? resting;
+  await continueWorkOf(work, () => continueLinkedWork(work, () =>
+    writeToAgent(id, makeMessage(task.childConversationId, id, child ?? undefined, content, 'completion', messageId))));
 }
 
 /** A background helper that went on after a restart brings its result to its parent like any other. */
