@@ -1731,4 +1731,118 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect(readRuns(execution.id)[0].error).toBeUndefined();
     expect(events).toEqual([]);
   });
+
+  it('waits for an actively running Persona automation before starting an Exclusive automation, and starts it once the Persona waits for a person or finishes', async () => {
+    const personaExec = (await scheduler.create(scheduleInput({
+      id: 'exec_persona_running_exclusive',
+      personaId: PERSONA_ID,
+    }))).execution!;
+    const exclusiveExec = (await scheduler.create(scheduleInput({
+      id: 'exec_exclusive_waits_persona',
+      personaId: undefined,
+      startRestriction: 'exclusive',
+    }))).execution!;
+
+    let personaDispatchState: Record<string, any>;
+    mockSubmitPersonaFlowDispatch.mockImplementationOnce(async (input: Record<string, any>) => {
+      personaDispatchState = {
+        ...completedDispatch(input, 'live_running'),
+        state: 'running',
+        completedAt: undefined,
+        outcome: undefined,
+      };
+      return { dispatch: personaDispatchState, decision: 'queued' };
+    });
+    mockGetPersonaFlowDispatch.mockImplementation(async () => personaDispatchState);
+
+    const personaRun = scheduler.fire(personaExec, {
+      kind: 'schedule',
+      summary: 'Persona tick',
+      deliveryId: 'delivery-persona-running',
+    }, 'run_persona_running');
+    await waitUntil(() => mockSubmitPersonaFlowDispatch.mock.calls.length === 1);
+    expect(scheduler.isRunning(personaExec.id)).toBe(true);
+
+    const exclusiveRun = scheduler.fire(exclusiveExec, {
+      kind: 'schedule',
+      summary: 'Exclusive tick',
+    }, 'run_exclusive_waits');
+    await waitUntil(() => scheduler.inspectOperations([]).exclusiveWaiting === 1, {
+      waitingFor: 'exclusive automation to wait for running Persona',
+    });
+    expect(mockRunFlow).not.toHaveBeenCalled();
+
+    personaDispatchState = {
+      ...personaDispatchState!,
+      state: 'completed',
+      completedAt: 2,
+      outcome: {
+        status: 'completed',
+        conversationId: personaDispatchState!.flowInput.conversationId,
+        runId: personaDispatchState!.flowInput.runId,
+        outputText: 'done',
+        personaId: PERSONA_ID,
+        activityId: 'activity_live_running',
+        behaviorRevisionId: 'revision_pinned_live_running',
+      },
+    };
+    await personaRun;
+    const exclusiveRecord = await exclusiveRun;
+    expect(exclusiveRecord.status).toBe('completed');
+    expect(mockRunFlow).toHaveBeenCalledTimes(1);
+
+    // Now test transitioning to waiting-for-person (asks: true): not running, so Exclusive starts.
+    mockLoadConversationState.mockResolvedValue({
+      status: 'awaiting_tool_approval',
+      pendingToolCalls: [{ id: 'call_ask', type: 'function', function: { name: 'send_email', arguments: '{}' } }],
+    });
+    mockSubmitPersonaFlowDispatch.mockImplementationOnce(async (input: Record<string, any>) => {
+      personaDispatchState = {
+        ...completedDispatch(input, 'live_asking'),
+        state: 'running',
+        completedAt: undefined,
+        outcome: undefined,
+      };
+      return { dispatch: personaDispatchState, decision: 'queued' };
+    });
+    const askingRun = scheduler.fire(personaExec, {
+      kind: 'schedule',
+      summary: 'Persona asks',
+      deliveryId: 'delivery-persona-asking',
+    }, 'run_persona_asking');
+    await waitUntil(() => mockSubmitPersonaFlowDispatch.mock.calls.length === 2);
+
+    const exclusiveWhileAsking = scheduler.fire(exclusiveExec, {
+      kind: 'schedule',
+      summary: 'Exclusive while asking',
+    }, 'run_exclusive_asking');
+    await waitUntil(() => scheduler.inspectOperations([]).exclusiveWaiting === 1, {
+      waitingFor: 'exclusive automation to wait until Persona asks',
+    });
+    expect(mockRunFlow).toHaveBeenCalledTimes(1);
+
+    personaDispatchState = {
+      ...personaDispatchState!,
+      state: 'waiting',
+      waitingReason: 'approval',
+      outcome: {
+        status: 'awaiting_tool_approval',
+        conversationId: personaDispatchState!.flowInput.conversationId,
+        runId: personaDispatchState!.flowInput.runId,
+        personaId: PERSONA_ID,
+        activityId: 'activity_live_asking',
+        behaviorRevisionId: 'revision_pinned_live_asking',
+      },
+    };
+    await askingRun;
+    expect(scheduler.isRunning(personaExec.id)).toBe(false);
+    const secondExclusive = await exclusiveWhileAsking;
+    expect(secondExclusive.status).toBe('completed');
+    expect(mockRunFlow).toHaveBeenCalledTimes(2);
+
+    // Clean up the background approval watcher so it does not outlive the test.
+    mockLoadConversationState.mockResolvedValue(undefined);
+    touchConversationsInIndex([personaDispatchState!.flowInput.conversationId]);
+    await waitUntil(() => !scheduler.isFollowingApproval(personaDispatchState!.flowInput.conversationId));
+  });
 });

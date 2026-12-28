@@ -1463,7 +1463,7 @@ export class SchedulerService {
       const file = await this.loadFile();
       const execution = file.executions.find(candidate => candidate.id === id);
       if (!execution) throw new Error('Planned execution not found');
-      if (input.enabled && this.isRunning(id)) throw new Error('Plan has a live run; enrollment cannot replace it');
+      if (input.enabled && this.hasOpenRun(id)) throw new Error('Plan has a live run; enrollment cannot replace it');
       await lock.assertOwned();
       await enrollWorkerRecovery(execution, input.enabled, input.expectedGenerationId, input.expectedDefinitionSha256);
     });
@@ -2159,9 +2159,14 @@ export class SchedulerService {
 
   // --- overlap tracking (issue #121) ---------------------------------------
 
-  /** True while a run of this automation is not over, also while it waits for the answer of a person. */
+  /** True while a run of this automation is actively executing (not merely waiting for a person). */
   isRunning(id: string): boolean {
-    return this.running.has(id) || this.openRunsOf(id).length > 0;
+    return (this.running.get(id)?.size ?? 0) > 0 || this.openRunsOf(id).some(({ asks }) => !asks);
+  }
+
+  /** True while a run of this automation is not over, including while it waits for a person. */
+  private hasOpenRun(id: string): boolean {
+    return this.isRunning(id) || this.openRunsOf(id).length > 0;
   }
 
   private openRunsOf(id: string): OpenRun[] {
@@ -2193,6 +2198,7 @@ export class SchedulerService {
       let result: FlowRunResult | undefined;
       do {
         this.open.set(conversationId, { ...run, asks: true });
+        this.drainExclusive();
         await whenAnswered(conversationId);
         this.open.set(conversationId, { ...run, asks: false });
         result = await resultAtRest(conversationId);
@@ -2216,6 +2222,7 @@ export class SchedulerService {
         this.answers.delete(conversationId);
         this.open.delete(conversationId);
         this.drainQueue(execution.id);
+        this.drainExclusive();
       });
   }
 
@@ -2366,15 +2373,20 @@ export class SchedulerService {
   /** Sends the first start waiting for this automation on its way, once nothing of it runs or is being checked. */
   private drainQueue(id: string): void {
     const next = this.queued.get(id)?.[0];
-    if (next && !this.isRunning(id) && !this.isBeingChecked(id)) next.wake?.();
+    if (next && !this.hasOpenRun(id) && !this.isBeingChecked(id)) next.wake?.();
   }
 
   // --- exclusive mode (issue #171) -----------------------------------------
 
-  /** True when NO run is in flight across ANY execution (scheduler-global idle). */
+  /** True when NO run is actively executing across ANY execution (scheduler-global idle). */
   private isSchedulerIdle(): boolean {
     for (const runs of this.running.values()) {
       if (runs.size > 0) {
+        return false;
+      }
+    }
+    for (const run of this.open.values()) {
+      if (!run.asks) {
         return false;
       }
     }
@@ -2466,7 +2478,8 @@ export class SchedulerService {
       started: this.started,
       pausedAtLastReconcile: this.pausedCache,
       armedTriggers: this.armed.size,
-      runningRuns: Array.from(this.running.values()).reduce((sum, runs) => sum + runs.size, 0),
+      runningRuns: Array.from(this.running.values()).reduce((sum, runs) => sum + runs.size, 0)
+        + [...this.open.values()].filter(({ asks }) => !asks).length,
       overlapQueued: Array.from(this.queued.values()).reduce((sum, queue) => sum + queue.length, 0),
       maxOverlapDepth: Array.from(this.queued.values()).reduce((depth, queue) => Math.max(depth, queue.length), 0),
       exclusiveWaiting: this.exclusiveWaiting.length,
@@ -3087,7 +3100,7 @@ export class SchedulerService {
       throw new TypeError('Durable Persona admission requires a Persona target.');
     }
     const known = this.effectiveRunId(execution, payload, runId);
-    if (!isWorkerMode() && this.isRunning(execution.id) && !this.openRunsOf(execution.id).some(open => open.runId === known)) {
+    if (!isWorkerMode() && this.hasOpenRun(execution.id) && !this.openRunsOf(execution.id).some(open => open.runId === known)) {
       const queued = await this.queueFire(execution, payload, runId);
       return { runId: queued.runId, completion: queued.completion };
     }
@@ -3217,6 +3230,7 @@ export class SchedulerService {
         record = await this.registerPersonaPendingApproval(execution, record, payload);
         asks = true;
         this.open.set(conversationId, { ...run, asks });
+        this.drainExclusive();
       }
       if (record.status === 'error' && !record.reason) {
         const chat = (await openConversationIndex()).get(conversationId);
@@ -3255,6 +3269,7 @@ export class SchedulerService {
       else {
         this.open.delete(conversationId);
         this.drainQueue(execution.id);
+        this.drainExclusive();
       }
     }).catch(() => { /* completion error belongs to the caller/reconciler */ });
     return continuation;
@@ -3284,6 +3299,7 @@ export class SchedulerService {
       await removePersonaSchedulerProjection(projection.id);
       this.open.delete(conversationId);
       this.drainQueue(execution.id);
+      this.drainExclusive();
       return record;
     });
     this.answers.set(conversationId, ended);
@@ -3292,6 +3308,7 @@ export class SchedulerService {
       this.answers.delete(conversationId);
       this.open.delete(conversationId);
       this.drainQueue(execution.id);
+      this.drainExclusive();
     });
   }
 
@@ -3561,7 +3578,7 @@ export class SchedulerService {
         ? 'queue'
         : configuredStrategy;
     if (strategy === 'parallel') return undefined;
-    const isAtWork = this.isRunning(execution.id);
+    const isAtWork = this.hasOpenRun(execution.id);
     if (!isAtWork && !(strategy === 'queue' && this.hasStartBefore(live))) return undefined;
     const reason: AutomationReason = { kind: this.openRunsOf(execution.id).some(({ asks }) => asks) ? 'waits-for-answer' : 'still-running' };
     return this.standBack(strategy, reason, execution, payload, runId, firedAt, live);
