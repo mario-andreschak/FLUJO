@@ -13,6 +13,7 @@ export class FilesystemRootViolation extends Error {
 async function physicalDestination(candidate: string): Promise<string> {
   const missing: string[] = [];
   let current = path.resolve(candidate);
+  let appeared: string | undefined;
   for (;;) {
     try {
       return path.join(await fs.realpath(current), ...missing.reverse());
@@ -20,8 +21,12 @@ async function physicalDestination(candidate: string): Promise<string> {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       // A dangling link exists, but cannot be resolved. Do not treat it as a
       // missing directory and manufacture an apparently confined destination.
+      // A directory that is there now was made by another call since the first look.
       try {
-        await fs.lstat(current);
+        if (!(await fs.lstat(current)).isSymbolicLink() && appeared !== current) {
+          appeared = current;
+          continue;
+        }
       } catch (entryError) {
         if ((entryError as NodeJS.ErrnoException).code !== 'ENOENT') throw entryError;
         const parent = path.dirname(current);
