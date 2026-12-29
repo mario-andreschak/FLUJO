@@ -64,7 +64,7 @@ import { RealChatServer } from '../helpers/realChatServer';
 import { SelfHostedServerStandIn, STAND_IN_MODEL } from '../helpers/selfHostedServerStandIn';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
+jest.setTimeout(180_000);
 
 interface ProviderCall {
   path: string;

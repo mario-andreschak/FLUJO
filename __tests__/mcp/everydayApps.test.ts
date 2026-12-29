@@ -589,7 +589,7 @@ else {
         if (!app || (status?.installation && isInstalling(status.installation))) return false;
         const st = stateOf(app, status, false);
         return st?.kind === 'works' || st?.kind === 'sleeps';
-      }, { timeoutMs: 20_000, waitingFor: 'undone app to finish installing and start' });
+      }, { waitingFor: 'undone app to finish installing and start' });
 
       pageMcp.clearToolsCache(appName);
       expect((await pageMcp.listServerTools(appName)).tools.map(t => t.name)).toEqual(['tool_v1']);

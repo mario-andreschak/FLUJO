@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { attemptFailures, onlyLackedMachine, readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
+import { attemptFailures, attemptJobs, onlyLackedMachine, readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
 import { runReleaseCommand } from './npm-release.mjs';
 import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
@@ -251,9 +251,8 @@ async function main() {
       '--workflow', String(workflow.id), '--commit', revision, '--branch', 'main', '--event', 'push', '--limit', '10',
       '--json', 'databaseId,workflowDatabaseId,headSha,headBranch,event,status,conclusion,attempt'], 'listing verification runs'),
     readFailedJobs: async (id, attempt) => {
-      const pages = await read(['api', `${runEndpoint(id)}/attempts/${attempt}/jobs?per_page=100`, '--paginate', '--slurp'], `reading failed jobs of verification run ${id}`);
-      return (Array.isArray(pages) ? pages : []).flatMap((page) => page?.jobs ?? [])
-        .filter((job) => ['failure', 'timed_out'].includes(job?.conclusion)).map((job) => job.name);
+      const jobs = await attemptJobs({ run: exec, repository: REPOSITORY, runId: id, attempt });
+      return jobs.filter((job) => ['failure', 'timed_out'].includes(job.conclusion)).map((job) => job.name);
     },
     releaseHold: () => releaseHold({ repo: REPOSITORY, run: exec }),
     triesWithoutMachine: async (id, attempts) => {
@@ -294,18 +293,17 @@ async function main() {
       assertVerificationAttempt(run, { revision, workflowId: workflow.id, runId: id });
       // Read this attempt explicitly. A previous successful attempt cannot
       // supply jobs omitted or skipped by the current attempt.
-      const pages = await read(['api', `${endpoint}/attempts/${run.run_attempt}/jobs?per_page=100`, '--paginate', '--slurp'], `reading verification run ${id} jobs`);
-      if (!Array.isArray(pages) || pages.some((page) => !Array.isArray(page.jobs))) throw new Error('Invalid paginated job evidence.');
+      const jobs = await attemptJobs({ run: exec, repository: REPOSITORY, runId: id, attempt: run.run_attempt });
       const current = await read(['api', endpoint], `reading verification run ${id}`);
       assertVerificationAttempt(current, { revision, workflowId: workflow.id, runId: id });
       if (current.run_attempt !== run.run_attempt) throw new Error('Verification was rerun while reading job evidence.');
-      return { run, jobs: pages.flatMap((page) => page.jobs) };
+      return { run, jobs };
     },
     readFailure: (id, attempt) => readAttemptFailure({ run: readLogs, repository: REPOSITORY, runId: id, attempt }),
     watchRun: (id) => watchUntilDoneOrRed({
       runId: id, deadline, waitMinutes,
       readRun: () => read(['api', runEndpoint(id)], `reading verification run ${id}`),
-      readJobs: async (attempt) => (await read(['api', `${runEndpoint(id)}/attempts/${attempt}/jobs?per_page=100`], `reading verification run ${id} jobs`))?.jobs ?? [],
+      readJobs: (attempt) => attemptJobs({ run: exec, repository: REPOSITORY, runId: id, attempt }),
       readFailure: (attempt, jobs) => readAttemptFailure({ run: readLogs, repository: REPOSITORY, runId: id, attempt, jobs }),
     }),
   });

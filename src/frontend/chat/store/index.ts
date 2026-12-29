@@ -3,7 +3,7 @@ import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/fr
 import { readWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { onCameBack } from '@/frontend/services/changes';
-import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
+import { DEFAULT_WORKSPACE, getSelectedWorkspace, workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
 import { chatTimeOf, type ChatHelper, type ChatNewsCount, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf, isRefusal } from './asking';
@@ -245,11 +245,15 @@ export function createChatStore(
         ? savedPins.filter((id): id is string => typeof id === 'string' && id.length > 0)
         : [];
       if (oldPins.length > 0) {
+        const isDefaultWorkspace = getSelectedWorkspace() === DEFAULT_WORKSPACE;
         const key = workspaceLocalStorageKey(OLD_PINS);
         void asking.until(async () => {
           const resetsBefore = list.copy.resets();
           const { at } = await api.markChats([], {}, oldPins);
-          try { window.localStorage.removeItem(key); } catch { /* private mode */ }
+          try {
+            window.localStorage.removeItem(key);
+            if (isDefaultWorkspace) window.localStorage.removeItem(OLD_PINS);
+          } catch { /* private mode */ }
           if (at.list !== undefined && !list.copy.hasReached(at.list, resetsBefore)) await list.copy.refresh();
         }, { isFinal: error => !isHere || isRefusal(error) }).catch(() => undefined);
       }

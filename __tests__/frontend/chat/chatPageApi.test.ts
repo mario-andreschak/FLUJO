@@ -92,6 +92,7 @@ describe('the requests of the chat page', () => {
     ['changeSetup', () => api.changeSetup('a/b', standInSetup), 'PATCH', `${chat}/setup`, standInSetup],
     ['renameChat', () => api.renameChat('a/b', 'New'), 'PATCH', chat, { title: 'New' }],
     ['markChats', () => api.markChats(['a', 'b'], { pinned: null }), 'PATCH', '/v1/chat/conversations/marks', { updates: [{ id: 'a', marks: { pinned: null } }, { id: 'b', marks: { pinned: null } }] }],
+    ['markChats with legacy pins', () => api.markChats([], {}, ['old-1']), 'PATCH', '/v1/chat/conversations/marks', { updates: [], legacyPinnedIds: ['old-1'] }],
     ['deleteChats', () => api.deleteChats(['a']), 'POST', '/v1/chat/conversations/delete', { ids: ['a'] }],
     ['restoreChats', () => api.restoreChats(['a']), 'POST', '/v1/chat/conversations/restore', { ids: ['a'] }],
     ['needsYou', () => api.needsYou(), 'GET', '/api/needs-you', undefined],

@@ -290,7 +290,7 @@ export function liveSources({ repository = REPOSITORY, run = runFile, fetchImpl 
     },
     runs: (sha) => ghLines(`${repo}/actions/runs?head_sha=${sha}&per_page=100`,
       '.workflow_runs[] | {id, name, path, event, headBranch: .head_branch, status, conclusion, createdAt: .created_at, url: .html_url, attempt: .run_attempt} | @json'),
-    jobs: (runId) => ghLines(`${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
+    jobs: (runId) => ghLines(`${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=30`,
       '.jobs[] | {name, status, conclusion} | @json'),
     artifacts: (runId) => ghLines(`${repo}/actions/runs/${runId}/artifacts?per_page=100`,
       '.artifacts[] | {id, name, size: .size_in_bytes, expired, expiresAt: .expires_at} | @json'),

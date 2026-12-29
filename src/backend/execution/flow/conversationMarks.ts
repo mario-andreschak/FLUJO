@@ -149,11 +149,14 @@ export async function changeConversationMarks(
   updates: MarkUpdate[],
   oldPins: string[] = [],
 ): Promise<number> {
-  const patches = await withPinsOnAutomations(updates);
+  const [patches, oldPinPatches] = await Promise.all([
+    withPinsOnAutomations(updates),
+    oldPins.length ? withPinsOnAutomations(oldPins.map(id => ({ id, marks: { pinned: true } }))) : Promise.resolve([]),
+  ]);
   await change(currentPerson(), before => {
-    const takesOldPins = oldPins.length > 0 && !before.oldPinsTaken;
+    const takesOldPins = oldPinPatches.length > 0 && !before.oldPinsTaken;
     const marks = { ...before.marks };
-    if (takesOldPins) for (const id of oldPins) patch(marks, id, { pinned: true });
+    if (takesOldPins) for (const update of oldPinPatches) patch(marks, firstVersionOf(update.id), update.marks);
     for (const update of patches) patch(marks, firstVersionOf(update.id), update.marks);
     return { ...before, ...(takesOldPins ? { oldPinsTaken: true as const } : {}), marks };
   });

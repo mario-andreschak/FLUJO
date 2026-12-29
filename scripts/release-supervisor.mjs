@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { attemptFailures as readAttemptFailures, attemptJobs as readAttemptJobs, cancelledByPerson, failedBefore, failedBeforeText, failedJobNames, failedJobsText, GitHubLoginError, machineRetryAt,
-  onlyLackedMachine, onlyReports, readGitHub, reasonOf, rerunFailedJobs, stoppedByGitHub, triesUsedUp } from './github-run-watch.mjs';
+  jobsOf as listJobs, onlyLackedMachine, onlyReports, readGitHub, reasonOf, rerunFailedJobs, stoppedByGitHub, triesUsedUp } from './github-run-watch.mjs';
 import { ATTENTION_LABEL, BOOKKEEPING_JOBS, jobStarted, jobStartedWriting, packagesOnNpm, PROOF_JOB, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
 import { readAttemptFailure, rerunCanHelp } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
@@ -534,7 +534,7 @@ export async function checkSupervisorAwake({ run, now = Date.now(), wait, log = 
       return log(`${attention.map((issue) => `#${issue.number}`).join(', ')} waits for a fix on main; the release supervisor was started to look at this commit.`);
     }
     for (const item of runs.filter((entry) => entry.status === 'completed' && entry.display_title === SUPERVISOR_TITLE).sort((a, b) => b.id - a.id).slice(0, 1)) {
-      jobsOf.set(item.id, (await api(run, `actions/runs/${item.id}/jobs?per_page=100`, `reading the jobs of run ${item.id}`, wait)).jobs ?? []);
+      jobsOf.set(item.id, await runJobs(run, item.id, wait));
     }
     const why = supervisorSilence({ runs, now, lastStartedNext: (item) => (jobsOf.get(item.id) ?? []).some((job) => job.name === NEXT_RUN_JOB && !['skipped', 'cancelled'].includes(job.conclusion)) });
     if (!why) return log('The release supervisor is awake.');
@@ -643,6 +643,7 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
   }
 }
 
+const runJobs = (run, runId, wait, which = '') => readGitHub(() => listJobs(run, `repos/${RELEASE_REPOSITORY}/actions/runs/${runId}/jobs${which}`), { what: `reading the jobs of run ${runId}`, wait });
 const api = async (run, endpoint, what, wait) => readGitHub(() => JSON.parse(run('gh', ['api', `repos/${RELEASE_REPOSITORY}/${endpoint}`])), { what, wait });
 const listIssues = async (run, label, wait) => readGitHub(() => JSON.parse(run('gh', ['issue', 'list', '--repo', RELEASE_REPOSITORY, '--label', label,
   '--state', 'open', '--limit', '50', '--json', 'number,title,body'])), { what: `listing ${label} issues`, wait });
@@ -768,7 +769,7 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
   const passedAtTag = ofVersion.filter((item) => green(item) && item.head_sha === tag);
   const runs = [];
   for (const item of passedAtTag.length > 0 ? [...passedAtTag, ...ofVersion.filter(isActive)] : ofVersion) {
-    const jobs = (await api(run, `actions/runs/${item.id}/jobs?filter=all&per_page=100`, `reading the jobs of run ${item.id}`, wait)).jobs ?? [];
+    const jobs = await runJobs(run, item.id, wait, '?filter=all');
     const attempt = isActive(item) ? { failedJobs: [] } : { failedJobs: [], ...await rerunFacts({ run, item, workflow: RELEASE_WORKFLOW, tries: RELEASE_RERUNS + 1, wait }) };
     const why = failed(item) && !attempt.queueCancelled && !attempt.stoppedByPerson
       ? { failure: await readAttemptFailure({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt: item.run_attempt ?? 1, wait }) } : {};
@@ -848,7 +849,7 @@ export async function releaseGoing({ run, wait }) {
   }
   for (const item of going.filter(isActive).sort((a, b) => a.id - b.id)) {
     if (item.status !== 'in_progress') return item.id;
-    const jobs = (await api(run, `actions/runs/${item.id}/jobs?per_page=100`, `reading the jobs of run ${item.id}`, wait)).jobs ?? [];
+    const jobs = await runJobs(run, item.id, wait);
     if (jobs.length === 0 || jobs.some((job) => !BOOKKEEPING_JOBS.includes(job.name) && job.status !== 'completed')) return item.id;
   }
   return null;

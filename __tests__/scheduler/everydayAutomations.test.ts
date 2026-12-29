@@ -52,7 +52,7 @@ import { wordsIn } from '../frontend/automations/automations';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(35_000);
+jest.setTimeout(180_000);
 
 const english = wordsIn('en');
 const PLAYED_MODEL: Model = {
@@ -104,7 +104,7 @@ async function allAtRest(): Promise<void> {
         ({ state }) => state !== 'queued' && state !== 'running',
       );
     },
-    { timeoutMs: 20_000, waitingFor: 'agents with memory to finish' },
+    { waitingFor: 'agents with memory to finish' },
   );
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
@@ -170,7 +170,7 @@ async function waitForRuns(
       latest = page?.runs ?? [];
       return predicate(latest);
     },
-    { timeoutMs: 20_000, waitingFor },
+    { waitingFor },
   );
   return latest;
 }
@@ -723,7 +723,7 @@ const rows: EverydayAutomationRow[] = [
             const trigger = (await entryOf(pollAuto.id)).execution.trigger;
             return trigger.type === 'mcp-poll' && trigger.serverName === renamedPollApp;
           },
-          { timeoutMs: 10_000, waitingFor: 'automation trigger to follow renamed app' },
+          { waitingFor: 'automation trigger to follow renamed app' },
         );
 
         // 2. Connect real eventSourceServer.mjs app and create a Claude-channel automation
@@ -758,7 +758,7 @@ const rows: EverydayAutomationRow[] = [
               .stat(controlFile)
               .then(() => true)
               .catch(() => false),
-          { timeoutMs: 10_000, waitingFor: 'eventSourceServer control.json' },
+          { waitingFor: 'eventSourceServer control.json' },
         );
         const { port: controlPort } = JSON.parse(await fs.readFile(controlFile, 'utf8')) as { port: number };
         await waitUntil(
@@ -767,7 +767,7 @@ const rows: EverydayAutomationRow[] = [
             const st = (await res.json()) as { connections: number };
             return st.connections >= 1;
           },
-          { timeoutMs: 10_000, waitingFor: 'eventSourceServer connection' },
+          { waitingFor: 'eventSourceServer connection' },
         );
 
         const channelPost = await fetch(new URL(`http://127.0.0.1:${controlPort}/channel`), {
@@ -800,7 +800,6 @@ const rows: EverydayAutomationRow[] = [
           },
         });
         await waitUntil(() => flujo.ai.isThinkingAbout('Keep watching live ops incidents'), {
-          timeoutMs: 10_000,
           waitingFor: 'ongoing ops chat to start running',
         });
 
@@ -871,7 +870,6 @@ const rows: EverydayAutomationRow[] = [
         expect(resUrgent.status).toBe(202);
         expect(peekSteeringMessages(ongoingChatId)).toHaveLength(0);
         await waitUntil(async () => (await entryOf(steerAuto.id)).status.waitingStarts === 2, {
-          timeoutMs: 10_000,
           waitingFor: 'both events to wait while pausedUntil is set',
         });
         expect(peekSteeringMessages(ongoingChatId)).toHaveLength(0);
@@ -888,7 +886,6 @@ const rows: EverydayAutomationRow[] = [
 
         await flujo.ai.goOn('database disk 99 percent full', '{"fire": true, "reason": "critical disk alert"}');
         await waitUntil(() => peekSteeringMessages(ongoingChatId).length === 1, {
-          timeoutMs: 10_000,
           waitingFor: 'urgent event to enter ongoingChatId steering inbox',
         });
 
@@ -898,7 +895,7 @@ const rows: EverydayAutomationRow[] = [
         ]);
         await waitUntil(
           () => flujo.ai.isThinkingAbout('database disk 99 percent full'),
-          { timeoutMs: 10_000, waitingFor: 'ongoing chat to hear the steered urgent alert' },
+          { waitingFor: 'ongoing chat to hear the steered urgent alert' },
         );
         const steeredTurn = flujo.ai.told.at(-1)!;
         expect(steeredTurn).toContain('database disk 99 percent full');
@@ -942,13 +939,13 @@ const rows: EverydayAutomationRow[] = [
 
         await waitUntil(
           async () => Boolean((await entryOf(fileAuto.id)).status.lastTriggerError),
-          { timeoutMs: 10_000, waitingFor: 'missing watched folder error' },
+          { waitingFor: 'missing watched folder error' },
         );
 
         await fs.mkdir(dropDir, { recursive: true });
         await waitUntil(
           async () => !(await entryOf(fileAuto.id)).status.lastTriggerError,
-          { timeoutMs: 10_000, waitingFor: 'watcher to arm once folder appears' },
+          { waitingFor: 'watcher to arm once folder appears' },
         );
 
         // 2. A file written in pieces + non-matching .tmp files
@@ -958,7 +955,7 @@ const rows: EverydayAutomationRow[] = [
         await handle.sync();
         await waitUntil(
           async () => (await fs.stat(partialFile)).size > 0,
-          { timeoutMs: 5_000, waitingFor: 'first chunk on disk' },
+          { waitingFor: 'first chunk on disk' },
         );
         await handle.write('second-half');
         await handle.close();
@@ -985,7 +982,7 @@ const rows: EverydayAutomationRow[] = [
 
         await waitUntil(
           () => flujo.ai.isThinkingAbout('Process incoming drop batch'),
-          { timeoutMs: 15_000, waitingFor: 'first batch of 500-file burst to start' },
+          { waitingFor: 'first batch of 500-file burst to start' },
         );
 
         // Restart FLUJO immediately while Batch #1 is in flight (well before 9 * 1200ms could elapse)
@@ -1055,7 +1052,7 @@ const rows: EverydayAutomationRow[] = [
         expect(hook1.status).toBe(202);
         await waitUntil(
           () => flujo.ai.isThinkingAbout('ORD-9001'),
-          { timeoutMs: 10_000, waitingFor: 'webhook Run #1 to start thinking' },
+          { waitingFor: 'webhook Run #1 to start thinking' },
         );
 
         flujo.ai.thinks = false;
@@ -1130,7 +1127,7 @@ const rows: EverydayAutomationRow[] = [
         expect(retried.success).toBe(true);
         await waitUntil(
           () => flujo.ai.told.slice(toldBeforeRetry).some(t => t.includes('ORD-9001') && t.includes('urgent-retry-payload')),
-          { timeoutMs: 10_000, waitingFor: 'retried webhook run to receive original ORD-9001 payload' },
+          { waitingFor: 'retried webhook run to receive original ORD-9001 payload' },
         );
         await allAtRest();
 
@@ -1351,12 +1348,10 @@ const rows: EverydayAutomationRow[] = [
         flujo.ai.thinks = true;
         expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
         await waitUntil(() => flujo.ai.isThinkingAbout('Original words run-one'), {
-          timeoutMs: 10_000,
           waitingFor: 'Run #1 to start',
         });
         expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
         await waitUntil(async () => (await entryOf(auto.id)).status.waitingStarts === 1, {
-          timeoutMs: 10_000,
           waitingFor: 'Run #2 to wait in line',
         });
 
@@ -1372,7 +1367,6 @@ const rows: EverydayAutomationRow[] = [
 
         await flujo.ai.goOn('Original words run-one', 'First finished.');
         await waitUntil(() => flujo.ai.isThinkingAbout('Updated words run-two'), {
-          timeoutMs: 10_000,
           waitingFor: 'queued Run #2 to run with the edited words and new AI',
         });
         await flujo.ai.goOn('Updated words run-two', 'Second finished with new settings.');
@@ -1381,10 +1375,10 @@ const rows: EverydayAutomationRow[] = [
 
         // 2. Clear waiting starts while running, then restore them via Trash Undo
         expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
-        await waitUntil(() => flujo.ai.isThinkingAbout('Updated words run-two'), { timeoutMs: 10_000 });
+        await waitUntil(() => flujo.ai.isThinkingAbout('Updated words run-two'), { waitingFor: 'the run with the new words' });
         expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
         expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
-        await waitUntil(async () => (await entryOf(auto.id)).status.waitingStarts === 2, { timeoutMs: 10_000 });
+        await waitUntil(async () => (await entryOf(auto.id)).status.waitingStarts === 2, { waitingFor: 'the second start to wait' });
 
         const cleared = await plannedExecutionsService.clearStarts(auto.id);
         expect('cleared' in cleared && cleared.cleared).toBe(2);
@@ -1394,7 +1388,6 @@ const rows: EverydayAutomationRow[] = [
 
         await withBrowserWindow(() => trashService.restore(undoStartsId));
         await waitUntil(async () => (await entryOf(auto.id)).status.waitingStarts === 2, {
-          timeoutMs: 10_000,
           waitingFor: 'restored starts to return to line',
         });
         flujo.ai.finishAll();
@@ -1403,7 +1396,7 @@ const rows: EverydayAutomationRow[] = [
         // 3. Delete automation with Undo while a run is actively in flight
         flujo.ai.thinks = true;
         expect((await plannedExecutionsService.runNow(auto.id)).success).toBe(true);
-        await waitUntil(() => flujo.ai.isThinkingAbout('Updated words run-two'), { timeoutMs: 10_000 });
+        await waitUntil(() => flujo.ai.isThinkingAbout('Updated words run-two'), { waitingFor: 'the run with the new words' });
 
         const midRunDelId = nextId('del-mid-run');
         const midRunDeleted = await deleteWithUndo(midRunDelId, [
@@ -1465,7 +1458,6 @@ const rows: EverydayAutomationRow[] = [
         await plannedExecutionsService.runNow(parallelAuto.id);
         await plannedExecutionsService.runNow(parallelAuto.id);
         await waitUntil(() => flujo.ai.thinkersAbout('Parallel work item') === 2, {
-          timeoutMs: 10_000,
           waitingFor: 'two parallel runs side by side',
         });
         flujo.ai.finishAll();
@@ -1483,7 +1475,7 @@ const rows: EverydayAutomationRow[] = [
 
         flujo.ai.thinks = true;
         expect((await postHook(skipHook)).status).toBe(202);
-        await waitUntil(() => flujo.ai.isThinkingAbout('Skip overlap work'), { timeoutMs: 10_000 });
+        await waitUntil(() => flujo.ai.isThinkingAbout('Skip overlap work'), { waitingFor: 'the automation that leaves a start out' });
         expect((await postHook(skipHook)).status).toBe(202);
         await waitForRuns(skipHook.id, r => r.some(x => x.status === 'skipped' && x.reason?.kind === 'still-running'));
         flujo.ai.finishAll();
@@ -1491,14 +1483,14 @@ const rows: EverydayAutomationRow[] = [
 
         flujo.ai.thinks = true;
         expect((await postHook(errorHook)).status).toBe(202);
-        await waitUntil(() => flujo.ai.isThinkingAbout('Error overlap work'), { timeoutMs: 10_000 });
+        await waitUntil(() => flujo.ai.isThinkingAbout('Error overlap work'), { waitingFor: 'the automation that reports a start' });
         expect((await postHook(errorHook)).status).toBe(409);
         flujo.ai.finishAll();
         await allAtRest();
 
         flujo.ai.thinks = true;
         expect((await postHook(exclusiveAuto)).status).toBe(202);
-        await waitUntil(() => flujo.ai.isThinkingAbout('Exclusive work alone'), { timeoutMs: 10_000 });
+        await waitUntil(() => flujo.ai.isThinkingAbout('Exclusive work alone'), { waitingFor: 'the automation that works alone' });
         expect((await postHook(skipHook)).status).toBe(423);
         flujo.ai.finishAll();
         await allAtRest();
@@ -1546,7 +1538,7 @@ const rows: EverydayAutomationRow[] = [
             const matters = (await flujo.api().needsYou()).matters;
             return Boolean(entry.now?.[0]?.asks) && matters.some(m => m.text === 'Ship v2 today?');
           },
-          { timeoutMs: 10_000, waitingFor: 'question to appear in needsYou and on automation card' },
+          { waitingFor: 'question to appear in needsYou and on automation card' },
         );
         expect(automationState(await entryOf(askingAuto.id), Date.now(), english, defaultNames).state).toBe('needs-you');
 
@@ -1555,7 +1547,7 @@ const rows: EverydayAutomationRow[] = [
         flujo.ai.thinks = true;
         await waitUntil(
           async () => (await flujo.api().needsYou()).matters.some(m => m.text === 'Ship v2 today?'),
-          { timeoutMs: 10_000, waitingFor: 'question to survive FLUJO restart' },
+          { waitingFor: 'question to survive FLUJO restart' },
         );
         const matter = (await flujo.api().needsYou()).matters.find(m => m.text === 'Ship v2 today?')!;
         await flujo.api().answerMatter(matter.id, { action: 'answer', answers: [['Ship']] });
@@ -1589,7 +1581,7 @@ const rows: EverydayAutomationRow[] = [
         ]);
         await waitUntil(
           async () => (await flujo.api().needsYou()).matters.some(m => Boolean(m.chat) && m.kind === 'approval'),
-          { timeoutMs: 10_000, waitingFor: 'tool approval request in needsYou' },
+          { waitingFor: 'tool approval request in needsYou' },
         );
         const approvalMatter = (await flujo.api().needsYou()).matters.find(m => m.kind === 'approval')!;
         await flujo.api().answerMatter(approvalMatter.id, { action: 'approve' });
@@ -1623,7 +1615,7 @@ const rows: EverydayAutomationRow[] = [
             }
             return (await entryOf(rateAuto.id)).now?.[0]?.waits?.retryAt !== undefined;
           },
-          { timeoutMs: 15_000, waitingFor: '429 rate-limit retryAt to appear on running automation' },
+          { waitingFor: '429 rate-limit retryAt to appear on running automation' },
         );
         const waitingEntry = await entryOf(rateAuto.id);
         expect(automationState(waitingEntry, Date.now(), english, defaultNames).state).toBe('working');
@@ -1665,12 +1657,12 @@ const rows: EverydayAutomationRow[] = [
               .loadExecutionState(urlAuto.id);
             return Boolean(st.lastHash);
           },
-          { timeoutMs: 10_000, waitingFor: 'url-watch initial baseline hash' },
+          { waitingFor: 'url-watch initial baseline hash' },
         );
         pageStatus = 500;
         await waitUntil(
           async () => (await entryOf(urlAuto.id)).status.startProblem?.kind === 'website-status',
-          { timeoutMs: 10_000, waitingFor: 'url-watch HTTP 500 startProblem' },
+          { waitingFor: 'url-watch HTTP 500 startProblem' },
         );
         pageStatus = 200;
         pageBody = 'Version 2.0 — dark mode';

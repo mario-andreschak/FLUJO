@@ -1,6 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { chatService } from '@/frontend/services/chat';
+import { DEFAULT_WORKSPACE, setSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { actionsOf, choose, chooseAction, click, fieldOf, messageWith, openTalk, wait, write } from './openTalk';
 import { aWhile } from '../chatWindow';
 import { standInSetup } from '../standInServer';
@@ -539,6 +540,24 @@ describe('a place in the talk', () => {
       .toEqual([['AAAA.png', 'CCCC.png'], ['BBBB.csv', 'DDDD.csv']]);
     fireEvent.click(screen.getByRole('button', { name: /CCCC\.png/ }));
     expect(screen.getByRole('dialog', { name: 'CCCC.png' })).toBeTruthy();
+  });
+
+  it('points stored pictures and files to the workspace the page has open', async () => {
+    setSelectedWorkspace('second-harbour');
+    try {
+      await openTalk([
+        asks('1', 'Look', {
+          media: [
+            { type: 'image', url: '/v1/chat/conversations/c1/resources/r1/content', name: 'chart.png', mimeType: 'image/png' },
+            { type: 'file', url: '/v1/chat/conversations/c1/resources/r2/content', name: 'invoice.pdf', mimeType: 'application/pdf' },
+          ],
+        }),
+      ]);
+      expect(screen.getByRole('img', { name: 'chart.png' }).getAttribute('src')).toContain('workspace=second-harbour');
+      expect(screen.getByRole('link', { name: 'invoice.pdf' }).getAttribute('href')).toContain('workspace=second-harbour');
+    } finally {
+      setSelectedWorkspace(DEFAULT_WORKSPACE);
+    }
   });
 
   it('gives back the files of a message as well, and takes exactly them out again', async () => {

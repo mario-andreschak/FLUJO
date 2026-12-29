@@ -195,6 +195,6 @@
     "base64": "NDliMTBjOTU1NDFiOGM4NGI3YzU4M2RmNWI3ZmUyNDhjZmY2ZjA1Zgo="
   },
   "ui-preferences.json": {
-    "utf8": "{\n  \"flujo-ui:chat-sidebar:pinned\": [\n    \"chat-pinned-v330\"\n  ],\n  \"flujo-ui:chat-sidebar:pinned::workspace:default-workspace\": [\n    \"chat-pinned-v330\"\n  ],\n  \"flujo-ui:chat-sidebar:group\": \"flow\"\n}"
+    "utf8": "{\n  \"flujo-ui:chat-sidebar:pinned\": [\n    \"chat-pinned-v330\"\n  ],\n  \"flujo-ui:chat-sidebar:group\": \"flow\"\n}"
   }
 }
