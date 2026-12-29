@@ -60,7 +60,7 @@ export function FolderChooser({ folder, works, onChange }: {
   const whoGivesRights = useWhoGivesRights();
   const services = useSetupServices();
   const there = useFolderThere(works && { ...works, folder });
-  const loaded = useReading('folders', services.projects);
+  const loaded = useReading('folders', services.projects, ['projects']);
   const [isBrowsing, setIsBrowsing] = useState(false);
   const [copied, setCopied] = useState<string>();
   const leaving = useDoing();

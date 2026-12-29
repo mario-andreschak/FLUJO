@@ -624,6 +624,8 @@ export interface RunRecord {
   triggerSummary: string;
   /** Missing in records older than this field. */
   cause?: RunCause;
+  /** See {@link TriggerFirePayload.changeId}. */
+  changeId?: string;
   /** Final assistant output, truncated for storage. Surfaced in run history and
    *  carried on the flow-run event bus (FlowRunEvent.outputText) so downstream
    *  flow-event triggers can chain it explicitly. */
@@ -719,6 +721,8 @@ export interface TriggerFirePayload {
   summary: string;
   /** Details of what fired, beyond `kind`. */
   cause?: RunCause;
+  /** Which change of a watched page or tool this is. A check that finds it again joins the run that works on it. */
+  changeId?: string;
   /** Structured data appended to the run prompt as a fenced JSON block. */
   context?: unknown;
   /**

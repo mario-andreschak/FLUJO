@@ -26,7 +26,7 @@ export function appsWords(isAgent: boolean, answererId: string | undefined) {
 export function useAppsText(apps: Apps): string | undefined {
   const { t, tp, formatList } = useI18n();
   const services = useSetupServices();
-  const connected = useReading(apps.length ? 'apps' : null, services.apps).value;
+  const connected = useReading(apps.length ? 'apps' : null, services.apps, ['servers', 'connections']).value;
   if (!apps.length) return undefined;
   return formatList(apps.map(({ server, tools }) => {
     const name = connected?.find(app => app.server === server)?.name ?? server;
@@ -65,7 +65,7 @@ export function AppsChooser({ apps, help, onChange, onTools }: {
 }) {
   const { t } = useI18n();
   const services = useSetupServices();
-  const loaded = useReading('apps', services.apps);
+  const loaded = useReading('apps', services.apps, ['servers', 'connections']);
   const [before] = useState(apps);
   const awayText = useAwayText((loaded.value ?? []).map(({ machineId }) => machineId));
 
@@ -118,7 +118,7 @@ export function ToolsChooser({ server, apps, onChange }: {
 }) {
   const { t } = useI18n();
   const services = useSetupServices();
-  const loaded = useReading(server, services.toolsOf);
+  const loaded = useReading(server, services.toolsOf, ['servers']);
   const chosen = apps.find(app => app.server === server)?.tools;
   const isChosen = (name: string) => chosen === undefined || chosen.includes(name);
   const change = (tools: string[] | undefined) =>

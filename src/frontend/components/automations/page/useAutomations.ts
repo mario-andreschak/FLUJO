@@ -62,7 +62,7 @@ export function useAutomations() {
   }, []);
 
   useEffect(() => () => { lastRead.current += 1; }, []);
-  useUpToDate(['automations'], () => isReading.current ? false : load());
+  useUpToDate(['automations', 'agents', 'personas', 'models', 'servers'], () => isReading.current ? false : load());
   useInterval(() => setLoaded(shown => shown && { ...shown, at: serverNow() }), MINUTE);
 
   const write = async <Answer>(send: () => Promise<Answer>): Promise<Answer> => {

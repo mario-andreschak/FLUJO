@@ -901,10 +901,20 @@ describe('the other tabs', () => {
     const since = minutesAgo(60);
     const working = { ...map, executions: [planned('mail', 'Morning mail', { status: { armed: true, running: true, runningSince: since } })] } as unknown as AutomationMapResponse;
     const runs = [run('1', { firedAt: minutesAgo(90), finishedAt: minutesAgo(89) }), run('2', { firedAt: minutesAgo(30), finishedAt: minutesAgo(29) })];
-    renderPage([mail()], { address: '/automation/triggers?view=day', map: working, runs });
+    const { flujo } = renderPage([mail({}, { status: { armed: true, running: true, runningSince: since } })], { address: '/automation/triggers?view=day', map: working, runs });
     await screen.findAllByRole('button', { name: /Morning mail.*Done/ });
     const rows = screen.getAllByRole('button', { name: /\d:\d\d.*Morning mail/ }).map(({ textContent }) => /Working/.test(textContent!));
     expect(rows.slice(0, 3)).toEqual([false, true, false]);
+
+    const finished = run('3', { firedAt: since, finishedAt: minutesAgo(59) });
+    flujo.runs = [runs[0], finished, runs[1]];
+    flujo.entries = [mail({}, { lastRun: finished, status: { armed: true, running: false } })];
+    stream.changed('automations');
+    await seconds(3);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Morning mail.*Working/ })).not.toBeInTheDocument());
+    await seconds(8);
+    expect(screen.queryByRole('button', { name: /Morning mail.*Working/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Morning mail.*Done/ })).toHaveLength(3);
   });
 
   it('shows a day, moves to another one in the address and opens what is clicked', async () => {
@@ -1069,3 +1079,53 @@ it('says what an automation used this month, and nothing about money nobody repo
   const line = await screen.findByRole('link', { name: /^This month: .*10 runs$/ });
   expect(line).not.toHaveTextContent(/\$|USD|not reported/);
 });
+
+it('updates open app, tool and folder choices in the form when apps connect or folders change elsewhere', async () => {
+  let projects = [{ path: '/work/one', name: 'one', git: null }];
+  renderPage(
+    [mail({ trigger: { type: 'mcp-poll', serverName: 'gmail', toolName: '', evaluate: { mode: 'on-change' } } })],
+    { address: '/automation/triggers?edit=mail' },
+  );
+  const baseFetch = global.fetch;
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/projects') {
+      return { ok: true, status: 200, json: async () => ({ projects }) } as Response;
+    }
+    return baseFetch(url, init);
+  }) as typeof fetch;
+  let configs = [{ name: 'gmail', shownName: 'Gmail' }];
+  let statuses: Record<string, { status: string }> = { gmail: { status: 'requires_authentication' } };
+  let toolsResult: { tools: Array<{ name: string; inputSchema: Record<string, unknown> }>; error?: string } = {
+    tools: [],
+    error: 'signed out',
+  };
+  jest.spyOn(mcpService, 'loadServerConfigs').mockImplementation(async () => configs as never);
+  jest.spyOn(mcpService, 'loadStatuses').mockImplementation(async () => statuses as never);
+  jest.spyOn(mcpService, 'listServerTools').mockImplementation(async () => toolsResult as never);
+
+  const form = await screen.findByRole('dialog', { name: 'Change the automation' });
+  expect(await within(form).findByText(/Gmail is signed out/)).toBeInTheDocument();
+
+  statuses = { gmail: { status: 'connected' }, slack: { status: 'connected' } };
+  toolsResult = { tools: [{ name: 'list_inbox', inputSchema: { type: 'object' } }] };
+  stream.changed('connections');
+  await seconds(1);
+  await waitFor(() => expect(within(form).queryByText(/Gmail is signed out/)).not.toBeInTheDocument());
+  fireEvent.mouseDown(within(form).getByRole('combobox', { name: 'Tool to ask' }));
+  expect(await screen.findByRole('option', { name: 'list_inbox' })).toBeInTheDocument();
+
+  await press(/^Apps and tools:/);
+  expect(await within(form).findByRole('checkbox', { name: /Gmail/ })).toBeInTheDocument();
+  configs = [...configs, { name: 'slack', shownName: 'Slack' }];
+  stream.changed('servers');
+  await seconds(1);
+  expect(await within(form).findByRole('checkbox', { name: /Slack/ })).toBeInTheDocument();
+
+  await press(/^Folder:/);
+  expect(await within(form).findByText('one')).toBeInTheDocument();
+  projects = [...projects, { path: '/work/two', name: 'two', git: null }];
+  stream.changed('projects');
+  await seconds(1);
+  expect(await within(form).findByText('two')).toBeInTheDocument();
+});
+
