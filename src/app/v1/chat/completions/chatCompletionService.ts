@@ -170,7 +170,7 @@ function resolveChatRequestSettings(
 ): { messages: OpenAI.ChatCompletionMessageParam[]; tools?: OpenAI.ChatCompletionFunctionTool[]; maxTokens?: number; stopSequences: string[] } | Response {
   const stopSequences = stopSequencesOf(data.stop);
   if (stopSequences instanceof Response) return stopSequences;
-  const maxTokens = data.max_completion_tokens ?? data.max_tokens;
+  const maxTokens = data.max_completion_tokens ?? data.max_tokens ?? undefined;
   let tools = data.tools;
   const words: string[] = [];
   const choice = data.tool_choice;
@@ -194,8 +194,13 @@ function resolveChatRequestSettings(
       if (Array.isArray(allowed?.tools)) {
         const names = new Set(allowed.tools.map(entry => entry?.function?.name).filter((name): name is string => Boolean(name)));
         tools = (tools ?? []).filter(tool => tool.type === 'function' && names.has(tool.function.name));
+        if (allowed.mode === 'required' && tools.length === 0) {
+          return openAiApiError(400, 'tool_choice names a tool the request does not offer.', 'invalid_request', 'tool_choice');
+        }
         if (isDirect && allowed.mode === 'required' && tools.length > 0) words.push(mustCallTool());
       }
+    } else if (choice.type === 'custom') {
+      return openAiApiError(400, 'tool_choice names a tool the request does not offer.', 'invalid_request', 'tool_choice');
     }
   }
   if (isDirect && data.response_format && typeof data.response_format === 'object') {
@@ -266,9 +271,9 @@ async function processChatCompletionInternal(
     hasConversationId: Boolean(conversationId),
   });
 
-  const maxTokens = data.max_completion_tokens ?? data.max_tokens;
+  const maxTokens = data.max_completion_tokens ?? data.max_tokens ?? undefined;
   const requestModelOverrides = {
-    ...(data.temperature !== undefined ? { temperature: data.temperature } : {}),
+    ...(data.temperature !== undefined && data.temperature !== null ? { temperature: data.temperature } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
   };
   const result = await runFlow({
@@ -332,8 +337,10 @@ async function processChatCompletionInternal(
   // --- Success (Final, Tool Call, Stay, or Awaiting Approval) ---
   // An app whose tools the run offers gets only its own calls (callerToolRuns.ts), never FLUJO's (#1975).
   const waitingOutside = result.sharedState.status === 'awaiting_tool_approval' && !flujo && !fleet;
-  const rawOutputText = waitingOutside && (!result.outputText || result.outputText === 'Processing complete.')
-    ? waitingHandoff(result.conversationId, result.sharedState).text
+  const priorOutputText = result.outputText === 'Processing complete.' ? '' : result.outputText;
+  const waitingNote = waitingOutside ? waitingHandoff(result.conversationId, result.sharedState).text : '';
+  const rawOutputText = waitingOutside
+    ? (priorOutputText ? `${priorOutputText}\n\n${waitingNote}` : waitingNote)
     : result.outputText;
   const stopFilter = options.stopSequences?.length ? new StopSequences(options.stopSequences) : undefined;
   const outputText = stopFilter ? stopFilter.push(rawOutputText) + stopFilter.rest() : rawOutputText;
@@ -1264,6 +1271,7 @@ export function createStreamingResponse(
           // The client stores exactly the text it was streamed, across every
           // assistant message in the turn, and resends that as history.
           let streamedText = '';
+          const tracksStreamedText = Boolean(externalTurn) || options.outsideCaller === true;
           const streamStop = options.stopSequences?.length ? new StopSequences(options.stopSequences) : undefined;
           const cutStreamText = (raw: string): string => (streamStop ? streamStop.push(raw) : raw);
 
@@ -1302,11 +1310,11 @@ export function createStreamingResponse(
               ) {
                 const cut = cutStreamText(msg.content);
                 if (cut.length > 0) {
-                  if (externalTurn) streamedText += cut;
+                  if (tracksStreamedText) streamedText += cut;
                   send(baseChunk({ content: cut }, null));
                 }
               }
-              if (msg.media && msg.media.length > 0) {
+              if (!streamStop?.reached && msg.media && msg.media.length > 0) {
                 send(baseChunk({ media: msg.media }, null));
               }
               if (fleet) {
@@ -1314,7 +1322,7 @@ export function createStreamingResponse(
                 if (step) send({ ...baseChunk({}, null), flujo_step: step });
                 return;
               }
-              if (hidesOwnToolCalls) return;
+              if (hidesOwnToolCalls || streamStop?.reached) return;
               const seenToolParts = streamedToolParts.get(msg.id);
               const missingToolCalls = requireFunctionToolCalls(msg.tool_calls).flatMap((toolCall, index) => {
                 const seen = seenToolParts?.get(index);
@@ -1355,7 +1363,7 @@ export function createStreamingResponse(
               if (streamStop) {
                 const tail = streamStop.rest();
                 if (tail.length > 0) {
-                  if (externalTurn) streamedText += tail;
+                  if (tracksStreamedText) streamedText += tail;
                   send(baseChunk({ content: tail }, null));
                 }
               }
@@ -1365,8 +1373,8 @@ export function createStreamingResponse(
               const finishReason = pausedFor === 'awaiting_caller_tools' ? 'tool_calls'
                 : status === 'error' ? 'error' : reachedOutputLimit ? 'length' : 'stop';
               // The model ended without an answer: say so, as the JSON reply does (#1419).
-              if (status === 'completed' && latestTurnHasNoAnswer(endedTurn ?? currentState?.messages ?? [])) {
-                if (externalTurn) streamedText += NO_ANSWER_TEXT;
+              if (!streamStop?.reached && status === 'completed' && latestTurnHasNoAnswer(endedTurn ?? currentState?.messages ?? [])) {
+                if (tracksStreamedText) streamedText += NO_ANSWER_TEXT;
                 send(baseChunk({ content: NO_ANSWER_TEXT, flujo_no_answer: true }, null));
               }
               if (status === 'completed') {
@@ -1421,7 +1429,7 @@ export function createStreamingResponse(
               const note = waitingHandoff(conversationId, currentState).text;
               const text = cutStreamText(streamedText ? `\n\n${note}` : note);
               if (text.length > 0) {
-                if (externalTurn) streamedText += text;
+                if (tracksStreamedText) streamedText += text;
                 send(baseChunk({ content: text }, null));
               }
             }
@@ -1462,14 +1470,14 @@ export function createStreamingResponse(
                 streamedTextMessageIds.add(event.messageId);
                 const cut = cutStreamText(event.delta);
                 if (cut.length > 0) {
-                  if (externalTurn) streamedText += cut;
+                  if (tracksStreamedText) streamedText += cut;
                   delta.content = cut;
                 }
               }
-              if (event.mediaPart) {
+              if (event.mediaPart && !streamStop?.reached) {
                 delta.media = [event.mediaPart];
               }
-              if (event.toolCallDelta && !hidesOwnToolCalls) {
+              if (event.toolCallDelta && !hidesOwnToolCalls && !streamStop?.reached) {
                 const part = event.toolCallDelta;
                 const calls = streamedToolParts.get(event.messageId) ?? new Map();
                 const seen = calls.get(part.index) ?? { id: false, name: false, arguments: false };

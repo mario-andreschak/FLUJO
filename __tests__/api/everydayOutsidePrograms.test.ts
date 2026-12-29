@@ -99,6 +99,19 @@ async function registerAgents() {
       ],
     } as unknown as Flow);
   }
+  if (!(await flowService.getFlow('preamble-question-flow'))) {
+    await flowService.saveFlow({
+      id: 'preamble-question-flow',
+      name: 'PreambleQuestionFlow',
+      nodes: [
+        mkNode('start', 'start'),
+        mkNode('ask', 'process', { boundModel: 'watched', allowQuestion: true, promptTemplate: 'Summarize before asking.' }),
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'ask', data: { edgeType: 'standard' } },
+      ],
+    } as unknown as Flow);
+  }
   for (const [id, name] of [['outside-chat-flow', 'OutsideChatFlow'], ['outside-resp-flow', 'OutsideRespFlow'], ['outside-msg-flow', 'OutsideMsgFlow']] as const) {
     if (!(await flowService.getFlow(id))) {
       await flowService.saveFlow({
@@ -367,6 +380,11 @@ describe('clear errors of the right kind across outside client libraries', () =>
     );
     expect(unencoded.status).toBe(200);
     expect(await unencoded.json()).toEqual({ id, object: 'model' });
+    const headRes = await catchAll.HEAD(
+      new Request(`http://localhost/v1/${pathSegments.join('/')}`, { method: 'HEAD' }),
+      { params: Promise.resolve({ path: pathSegments }) },
+    );
+    expect(headRes.status).toBe(200);
   });
 });
 
@@ -418,16 +436,29 @@ describe('chat completions structured output, tool_choice, max_completion_tokens
 
         flujo.ai.thinks = true;
         try {
-          const flowStream = openAiClient().chat.completions.stream({
+          const sawMediaChunks: unknown[] = [];
+          const flowRawStream = await openAiClient().chat.completions.create({
             model: 'flow-Agent',
+            stream: true,
             messages: [{ role: 'user', content: 'flow-stop-stream-check' }],
             stop: ['<<CUT>>'],
           });
-          const [flowFinal] = await Promise.all([
-            flowStream.finalChatCompletion(),
-            flujo.ai.goOn('flow-stop-stream-check', 'Kept part<<CUT>>Dropped part'),
+          let flowText = '';
+          await Promise.all([
+            (async () => {
+              for await (const chunk of flowRawStream) {
+                const delta = chunk.choices[0]?.delta as { content?: string; media?: unknown } | undefined;
+                if (delta?.content) flowText += delta.content;
+                if (delta?.media) sawMediaChunks.push(delta.media);
+              }
+            })(),
+            flujo.ai.goOn('flow-stop-stream-check', {
+              text: 'Kept part<<CUT>>Dropped part',
+              images: [`data:image/png;base64,${ONE_PIXEL_PNG_B64}`],
+            }),
           ]);
-          expect(flowFinal.choices[0]?.message.content).toBe('Kept part');
+          expect(flowText).toBe('Kept part');
+          expect(sawMediaChunks).toEqual([]);
         } finally {
           flujo.ai.thinks = false;
         }
@@ -457,6 +488,16 @@ describe('chat completions structured output, tool_choice, max_completion_tokens
           messages: [{ role: 'user', content: 'Demand missing tool' }],
           tools: [sampleTool],
           tool_choice: { type: 'function', function: { name: 'not_offered' } },
+        })).rejects.toMatchObject({ status: 400, param: 'tool_choice' });
+
+        await expect(openAiClient().chat.completions.create({
+          model: 'model-Watched',
+          messages: [{ role: 'user', content: 'Demand missing allowed_tools' }],
+          tools: [sampleTool],
+          tool_choice: {
+            type: 'allowed_tools',
+            allowed_tools: { mode: 'required', tools: [{ type: 'function', function: { name: 'not_offered' } }] },
+          },
         })).rejects.toMatchObject({ status: 400, param: 'tool_choice' });
       },
     },
@@ -594,6 +635,46 @@ describe('agents that ask a question or wait for a yes when called by outside pr
         expect(streamed.choices[0]?.finish_reason).toBe('stop');
         expect(streamed.choices[0]?.message.tool_calls).toBeUndefined();
         expect(streamed.choices[0]?.message.content).toContain('waiting for a person');
+
+        const preambleQuestionReply = () => ({
+          body: {
+            id: 'chatcmpl-prep',
+            object: 'chat.completion',
+            created: 1,
+            model: 'watched',
+            choices: [{
+              index: 0,
+              finish_reason: 'tool_calls',
+              message: {
+                role: 'assistant',
+                content: 'PREAMBLE_BEFORE_WAIT.',
+                tool_calls: [{
+                  index: 0,
+                  id: 'call_prep_q1',
+                  type: 'function',
+                  function: {
+                    name: 'question',
+                    arguments: JSON.stringify({ questions: [{ prompt: 'Proceed with deploy?', options: ['Yes', 'No'] }] }),
+                  },
+                }],
+              },
+            }],
+          },
+        });
+        nextWireReply = preambleQuestionReply();
+        const onceWithPreamble = await openAiClient().chat.completions.create({
+          model: 'flow-PreambleQuestionFlow',
+          messages: [{ role: 'user', content: 'Deploy with preamble once' }],
+        });
+        expect(onceWithPreamble.choices[0]?.message.content).toMatch(/^PREAMBLE_BEFORE_WAIT\.\n\nThe flow is waiting for a person/);
+
+        nextWireReply = preambleQuestionReply();
+        const streamedWithExplicitConv = await openAiClient().chat.completions.stream({
+          model: 'flow-PreambleQuestionFlow',
+          messages: [{ role: 'user', content: 'Deploy with preamble stream' }],
+          metadata: { conversationId: `outside-conv-${randomUUID()}` },
+        } as OpenAI.Chat.Completions.ChatCompletionStreamParams).finalChatCompletion();
+        expect(streamedWithExplicitConv.choices[0]?.message.content).toMatch(/^PREAMBLE_BEFORE_WAIT\.\n\nThe flow is waiting for a person/);
       },
     },
     {
@@ -1598,8 +1679,3 @@ describe('starting, looking at, stopping and listing work through FLUJO MCP serv
     await run();
   });
 });
-
-
-
-
-

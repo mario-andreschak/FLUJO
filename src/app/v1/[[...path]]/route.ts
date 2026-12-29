@@ -31,7 +31,7 @@ const POST_handler = notFound_handler;
 const PUT_handler = notFound_handler;
 const PATCH_handler = notFound_handler;
 const DELETE_handler = notFound_handler;
-const HEAD_handler = notFound_handler;
+const HEAD_handler = GET_handler;
 const OPTIONS_handler = notFound_handler;
 
 export const GET = withCompatibility(withWorkspaceRoute(GET_handler));

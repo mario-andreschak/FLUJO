@@ -109,7 +109,7 @@ const compatibilityMethods: ReadonlyArray<{
   { path: /^\/v1\/messages(?:\/count_tokens)?$/, methods: ['POST'], protocol: 'anthropic' },
   { path: /^\/v1\/responses$/, methods: ['POST'], protocol: 'openai' },
   { path: /^\/v1\/responses\/[^/]+\/cancel$/, methods: ['POST'], protocol: 'openai' },
-  { path: /^\/v1\/models(?:\/[^/]+)?$/, methods: ['GET', 'HEAD'], protocol: 'openai' },
+  { path: /^\/v1\/models(?:\/.+)?$/, methods: ['GET', 'HEAD'], protocol: 'openai' },
   { path: /^\/v1\/chat\/completions$/, methods: ['GET', 'POST'], protocol: 'openai' },
 ];
 
@@ -117,7 +117,7 @@ export function compatibilityMethodError(request: Request): NextResponse | null 
   const pathname = new URL(request.url).pathname.replace(/\/$/, '');
   const route = compatibilityMethods.find(candidate => candidate.path.test(pathname));
   if (!route || route.methods.includes(request.method)) return null;
-  return route.protocol === 'anthropic'
+  return (protocolFor(request) ?? route.protocol) === 'anthropic'
     ? anthropicMethodNotAllowed(request)
     : openAiMethodNotAllowed(request);
 }
