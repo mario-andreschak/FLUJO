@@ -14,6 +14,7 @@ type CompatibilityProtocol = 'anthropic' | 'openai';
 function protocolFor(request: Request): CompatibilityProtocol | undefined {
   const pathname = new URL(request.url).pathname.replace(/\/$/, '');
   if (/^\/v1\/messages(?:\/|$)/.test(pathname)) return 'anthropic';
+  if (/^\/v1\/models(?:\/|$)/.test(pathname) && request.headers.has('anthropic-version')) return 'anthropic';
   if (/^\/v1\/(?:responses|chat\/completions|models)(?:\/|$)/.test(pathname)) return 'openai';
   return undefined;
 }

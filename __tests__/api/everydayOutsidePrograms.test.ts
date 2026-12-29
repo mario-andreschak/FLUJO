@@ -40,6 +40,19 @@ async function registerWatchedModel() {
       displayName: 'Watched',
       baseUrl: `http://127.0.0.1:${port}/v1`,
     },
+    {
+      ...models[0],
+      id: 'slashed-id',
+      name: 'openai/gpt-4o-mini',
+      displayName: 'openai/gpt-4o-mini',
+    },
+    {
+      ...models[0],
+      id: 'policy-fast',
+      name: 'policy/fast',
+      displayName: 'policy/fast',
+      fallbackPolicy: { modelIds: ['played', 'watched'] },
+    },
   ]);
 }
 
@@ -236,6 +249,22 @@ describe('clear errors of the right kind across outside client libraries', () =>
       code: undefined,
       type: 'invalid_request_error',
     },
+    {
+      name: 'unknown workspace on /v1/models list from versioned messages client',
+      ask: () => anthropicClient({ 'x-flujo-workspace': 'missing-workspace' }).models.list(),
+      kind: 'anthropic' as const,
+      status: 404,
+      code: undefined,
+      type: 'not_found_error',
+    },
+    {
+      name: 'unknown model on /v1/models/{id} retrieve from versioned messages client',
+      ask: () => anthropicClient().models.retrieve('model-DoesNotExist'),
+      kind: 'anthropic' as const,
+      status: 404,
+      code: undefined,
+      type: 'not_found_error',
+    },
   ])('returns a structured protocol error for $name', async ({ ask, kind, status, code, type }) => {
     let caught: unknown;
     try {
@@ -258,6 +287,21 @@ describe('clear errors of the right kind across outside client libraries', () =>
       expect(apiErr.status).toBe(status);
       expect((apiErr.error as { error?: { type?: string } })?.error?.type).toBe(type);
     }
+  });
+
+  it.each([
+    { id: 'policy/fast', pathSegments: ['models', 'policy', 'fast'] },
+    { id: 'model-openai/gpt-4o-mini', pathSegments: ['models', 'model-openai', 'gpt-4o-mini'] },
+  ])('retrieves slashed model id $id via SDKs and unencoded multi-segment /v1/models path', async ({ id, pathSegments }) => {
+    expect(await openAiClient().models.retrieve(id)).toMatchObject({ id, object: 'model' });
+    expect(await anthropicClient().models.retrieve(id)).toMatchObject({ id });
+    const catchAll = flujo.part<typeof import('@/app/v1/[[...path]]/route')>('app/v1/[[...path]]/route');
+    const unencoded = await catchAll.GET(
+      new Request(`http://localhost/v1/${pathSegments.join('/')}`),
+      { params: Promise.resolve({ path: pathSegments }) },
+    );
+    expect(unencoded.status).toBe(200);
+    expect(await unencoded.json()).toEqual({ id, object: 'model' });
   });
 });
 
