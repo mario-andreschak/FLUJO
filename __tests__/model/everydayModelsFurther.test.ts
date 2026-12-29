@@ -864,6 +864,252 @@ const rows: FurtherRow[] = [
       }
     },
   },
+  {
+    what: 'syncs fallback policy program names and custom thinking levels across two windows without overwriting on blur, repairs a deleted policy member, and adopts a restored AI for the built-in agent',
+    state: 'AiModelsPage open in Window 1 while Window 2 edits OrderSettings and MoreSettings, deletes a member, and deletes all AIs before Bring back restores one',
+    run: async () => {
+      const ws = await makeWorkspace(nextId('Models Two Windows'));
+      try {
+        resetBrowserWorkspace(ws, `/models?workspace=${encodeURIComponent(ws)}`);
+
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+        const { flowService } = require('@/frontend/services/flow') as typeof import('@/frontend/services/flow');
+        const { translate } = require('@/frontend/i18n/messages') as typeof import('@/frontend/i18n/messages');
+        const { newChatAiOf } = require('@/shared/types/model/newChats') as typeof import('@/shared/types/model/newChats');
+        const { DEFAULT_FALLBACK_TRIGGERS } =
+          require('@/shared/types/model/fallbackPolicy') as typeof import('@/shared/types/model/fallbackPolicy');
+
+        const primaryRes = await modelService.addModel({
+          id: nextId('primary-studio'),
+          name: 'studio-primary',
+          displayName: 'Primary Studio AI',
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl: keyProvider.baseUrl,
+          ApiKey: 'sk-live-good',
+          reasoningEffortOptions: ['low', 'high'],
+        });
+        expect(primaryRes.success).toBe(true);
+        const primaryAi = primaryRes.model!;
+
+        const backupRes = await modelService.addModel({
+          id: nextId('backup-studio'),
+          name: 'studio-backup',
+          displayName: 'Backup Studio AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl: keyProvider.baseUrl,
+          ApiKey: 'sk-live-good',
+        });
+        expect(backupRes.success).toBe(true);
+        const backupAi = backupRes.model!;
+
+        const thirdRes = await modelService.addModel({
+          id: nextId('third-studio'),
+          name: 'studio-third',
+          displayName: 'Third Studio AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl: keyProvider.baseUrl,
+          ApiKey: 'sk-live-good',
+        });
+        expect(thirdRes.success).toBe(true);
+        const thirdAi = thirdRes.model!;
+
+        const policyRes = await modelService.addModel({
+          id: nextId('order-studio'),
+          name: 'policy/initial-order',
+          displayName: 'Studio Order',
+          ApiKey: '',
+          fallbackPolicy: {
+            modelIds: [primaryAi.id, backupAi.id],
+            triggers: DEFAULT_FALLBACK_TRIGGERS,
+          },
+        });
+        expect(policyRes.success).toBe(true);
+        const policyAi = policyRes.model!;
+
+        const loadModelsPage = () =>
+          (require('@/frontend/components/models/page/AiModelsPage') as typeof import('@/frontend/components/models/page/AiModelsPage')).default;
+
+        // 1. Open Studio Order in Window 1 with Technical fold open; Window 2 renames policy/initial-order -> policy/team-routing.
+        window.history.replaceState(
+          null,
+          '',
+          `/models?workspace=${encodeURIComponent(ws)}&edit=${encodeURIComponent(policyAi.id)}`,
+        );
+        const view = await mountShell(h(loadModelsPage()));
+
+        let techFoldBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', { name: translate('en', 'aiModels.details.technical') });
+          if (btn) techFoldBtn = btn;
+          return Boolean(btn);
+        }, 'OrderSettings Technical fold button to appear');
+        await act(async () => {
+          fireEvent.click(techFoldBtn);
+        });
+
+        let programInput!: HTMLInputElement;
+        await wait(() => {
+          const el = document.querySelector('input[name="name"]') as HTMLInputElement | null;
+          if (el && el.value === 'initial-order') programInput = el;
+          return Boolean(el && el.value === 'initial-order');
+        }, 'OrderSettings NameForPrograms input to show initial-order');
+
+        const patchRes1 = await modelService.changeModel(policyAi.id, { name: 'policy/team-routing' });
+        expect(patchRes1.success).toBe(true);
+
+        await wait(
+          () => (document.querySelector('input[name="name"]') as HTMLInputElement | null)?.value === 'team-routing',
+          'OrderSettings NameForPrograms input to follow Window 2 rename to team-routing',
+        );
+
+        // Focusing and blurring in Window 1 must NOT overwrite Window 2's rename back to initial-order.
+        await act(async () => {
+          fireEvent.focus(programInput);
+          fireEvent.blur(programInput);
+        });
+        const afterBlurModel = (await modelService.readModels()).find(m => m.id === policyAi.id)!;
+        expect(afterBlurModel.name).toBe('policy/team-routing');
+
+        // 2. Switch Window 1 to Primary Studio AI; Window 2 updates reasoningEffortOptions -> ['off', 'medium', 'high'].
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            `/models?workspace=${encodeURIComponent(ws)}&edit=${encodeURIComponent(primaryAi.id)}`,
+          );
+        });
+        await wait(
+          () =>
+            (document.querySelector('input[name="reasoningEffortOptions"]') as HTMLInputElement | null)?.value ===
+            'low, high',
+          'MoreSettings ThinkingLevels input to show low, high',
+        );
+        const patchRes2 = await modelService.changeModel(primaryAi.id, {
+          reasoningEffortOptions: ['off', 'medium', 'high'],
+        });
+        expect(patchRes2.success).toBe(true);
+        await wait(
+          () =>
+            (document.querySelector('input[name="reasoningEffortOptions"]') as HTMLInputElement | null)?.value ===
+            'off, medium, high',
+          'MoreSettings ThinkingLevels input to follow Window 2 update to off, medium, high',
+        );
+
+        // 3. Window 2 deletes Primary Studio AI; open Studio Order in Window 1, see (Removed AI), add Third Studio AI, remove (Removed AI), and run fallback chat!
+        await modelService.deleteModel(primaryAi.id);
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            `/models?workspace=${encodeURIComponent(ws)}&edit=${encodeURIComponent(policyAi.id)}`,
+          );
+        });
+        const goneMemberLabel = translate('en', 'aiModels.order.gone');
+        await wait(
+          () => screen.queryByText(goneMemberLabel) !== null,
+          'OrderSettings to display (Removed AI) for deleted member',
+        );
+
+        const addToOrderCombo = screen.getByLabelText(translate('en', 'aiModels.order.add'));
+        await act(async () => {
+          fireEvent.mouseDown(addToOrderCombo);
+        });
+        const thirdOption = await screen.findByRole('option', { name: 'Third Studio AI' });
+        await act(async () => {
+          fireEvent.click(thirdOption);
+        });
+        await wait(
+          () => screen.queryByRole('button', { name: translate('en', 'aiModels.order.remove', { name: goneMemberLabel }) }) !== null,
+          'remove button to appear after adding Third Studio AI',
+        );
+        await act(async () => {
+          fireEvent.click(
+            screen.getByRole('button', { name: translate('en', 'aiModels.order.remove', { name: goneMemberLabel }) }),
+          );
+        });
+        await wait(
+          async () => {
+            const saved = (await modelService.readModels()).find(m => m.id === policyAi.id);
+            return JSON.stringify(saved?.fallbackPolicy?.modelIds) === JSON.stringify([backupAi.id, thirdAi.id]);
+          },
+          'repaired fallback policy [backupAi, thirdAi] saved',
+        );
+
+        const rateLimitTurn: CustomTurn = {
+          status: 429,
+          headers: { 'retry-after-ms': '1' },
+          errorBody: { error: { message: 'Rate limit reached', code: 'rate_limit_exceeded' } },
+        };
+        keyProvider.scriptedByModel.set('studio-backup', [rateLimitTurn, rateLimitTurn, rateLimitTurn, rateLimitTurn]);
+        const fallbackChat = nextId('repaired-order-chat');
+        await chatApi().sendMessage(fallbackChat, {
+          clientId: 'm-ord-1',
+          text: 'Route over repaired fallback order',
+          when: 'after',
+          setup: aiSetup(policyAi),
+        });
+        await flujo.rest();
+        const openedFallback = await chatApi().openChat(fallbackChat, {});
+        expect(
+          openedFallback.messages.some(
+            m => m.role === 'assistant' && String(m.content).includes('Answered by studio-third.'),
+          ),
+        ).toBe(true);
+
+        // 4. Delete all remaining AIs, add a temporary AI (adopted by default-flujo-agent), delete the temporary AI too,
+        //    then navigate to deleted primaryAi on AiModelsPage and click "Bring back" in GoneHere!
+        for (const m of await modelService.readModels()) {
+          await modelService.deleteModel(m.id);
+        }
+        const tempAi = (
+          await modelService.addModel({
+            id: nextId('temp-studio'),
+            name: 'studio-temp',
+            displayName: 'Temporary AI',
+            provider: 'openai',
+            adapter: 'openai',
+            baseUrl: keyProvider.baseUrl,
+            ApiKey: 'sk-live-good',
+          })
+        ).model!;
+        expect(newChatAiOf(await flowService.loadFlows({ refresh: true }))).toBe(tempAi.id);
+        await modelService.deleteModel(tempAi.id);
+
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            `/models?workspace=${encodeURIComponent(ws)}&edit=${encodeURIComponent(primaryAi.id)}`,
+          );
+        });
+        let bringBackBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', { name: translate('en', 'gone.bringBack') });
+          if (btn) bringBackBtn = btn;
+          return Boolean(btn);
+        }, 'GoneHere Bring back button for deleted Primary Studio AI');
+
+        await act(async () => {
+          fireEvent.click(bringBackBtn);
+        });
+        await wait(
+          async () => (await modelService.readModels()).some(m => m.id === primaryAi.id),
+          'Primary Studio AI restored from trash',
+        );
+        expect(newChatAiOf(await flowService.loadFlows({ refresh: true }))).toBe(primaryAi.id);
+
+        view.unmount();
+        await restartFlujo(ws, `/models?workspace=${encodeURIComponent(ws)}`);
+        const postRestartFlowSvc = (require('@/frontend/services/flow') as typeof import('@/frontend/services/flow')).flowService;
+        expect(newChatAiOf(await postRestartFlowSvc.loadFlows({ refresh: true }))).toBe(primaryAi.id);
+      } finally {
+        await cleanupWorkspace(ws);
+      }
+    },
+  },
 ];
 
 describe('second-round everyday work with AI models, usage, settings, backups, and workspaces', () => {

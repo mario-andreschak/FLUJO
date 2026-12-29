@@ -58,6 +58,7 @@ import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import { withModelCatalogEdit, type DeletedModel } from './catalogAdmission';
 import { modelApiName, withModelApiName } from '@/shared/types/model/apiName';
+import { answersNewChats } from '@/shared/types/model/newChats';
 import { AisNotReadableError, loadStoredModels, withKeysWhereNoneIsNeeded, withPicturesThroughAntigravity } from './storedModels';
 import { v4 as uuidv4 } from 'uuid';
 import { noteItemSave, sameContent } from '@/backend/services/fleet/machineChanges';
@@ -76,6 +77,7 @@ import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerMode
 import { refusal, refusalOf } from '@/shared/refusal';
 import { placeOfModel } from '@/backend/services/sharedValues/places';
 import { placesChosen, SharedValueWaitsError } from '@/backend/services/sharedValues/agreedPlaces';
+import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { answerInTime } from './answerInTime';
 
 /** A Fleet model without the name FLUJO gives it after its machine's. */
@@ -554,14 +556,28 @@ class ModelService {
 
   /** Brings a deleted model back to its place. A new one under the same id keeps it; the old one then gets its own. */
   async restoreModel({ model, position }: DeletedModel): Promise<string> {
-    return withModelCatalogEdit(async () => {
+    const restoredId = await withModelCatalogEdit(async () => {
       const { models } = await loadStoredModels();
       const restored = models.some(other => other.id === model.id) ? { ...model, id: uuidv4() } : model;
       const named = withModelApiName(restored, models);
       await saveItem(StorageKey.MODELS, [...models.slice(0, position), named, ...models.slice(position)]);
+      await placesChosen({}, { models: [named] });
       await noteModelSave(null, named);
       return restored.id;
     });
+    if (!isWorkerMode()) {
+      try {
+        const models = await this.loadModels();
+        const first = answersNewChats(models);
+        if (first) {
+          const { adoptFirstModelForDefaultAgent } = await import('@/backend/services/flow/defaultAgent');
+          await adoptFirstModelForDefaultAgent(first, current => !models.some(({ id }) => id === current));
+        }
+      } catch (error) {
+        log.warn('The FLUJO agent could not adopt the restored AI; the user can choose it in the agent', error);
+      }
+    }
+    return restoredId;
   }
 
   /**
