@@ -25,7 +25,7 @@ export function useAgents() {
     setRead({ agents: rows, at: serverNow() });
     setFailure(undefined);
   }, setFailure);
-  useUpToDate(['agents', 'chats', 'models'], readNow);
+  useUpToDate(['agents', 'chats', 'models', 'servers'], readNow);
   useInterval(() => setRead(shown => ({ ...shown, at: serverNow() })), MINUTE_MS);
   return { agents, at, failure, readAgain: readNow };
 }

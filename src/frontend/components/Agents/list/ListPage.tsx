@@ -165,6 +165,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
         at={at}
         onChat={() => actions.chat(open.id)}
         onEdit={() => navigation.open({ agent: open.id, isPage: true })}
+        onAppBack={list.readAgain}
         menu={(
           <AgentMenu
             item={open}
