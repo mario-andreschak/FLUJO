@@ -293,8 +293,7 @@ export const OWNER_GATE_HEADER = 'x-flujo-owner-gate';
  * Whether a request came through the owner's sign-in proxy: a FLUJO kept in localhost mode on a server, reachable
  * only through a password gate in front of it (for example Caddy with basic auth, which rewrites Host and Origin to
  * localhost). That proxy adds `X-Flujo-Owner-Gate: <FLUJO_OWNER_GATE_TOKEN>` after the sign-in and overwrites any
- * such header a client sent. Only routes that opt in (`ownerGate: true`, read-only owner views such as the Waves
- * views) accept it; everything else stays strict loopback. Needs a token of at least 32 characters.
+ * such header a client sent. Needs a token of at least 32 characters.
  */
 export function hasOwnerGateProof(request: Request): boolean {
   const expected = process.env.FLUJO_OWNER_GATE_TOKEN ?? '';
@@ -303,6 +302,18 @@ export function hasOwnerGateProof(request: Request): boolean {
   let difference = 0;
   for (let index = 0; index < expected.length; index++) difference |= expected.charCodeAt(index) ^ given.charCodeAt(index);
   return difference === 0;
+}
+
+/**
+ * The owner, signed in at their own gate. The gate rewrites Host and Origin to localhost, and a browser sends the
+ * sign-in along with a request another website starts, so those prove nothing here. `Sec-Fetch-Site` does: the browser
+ * sets it itself. What changes something has to come from FLUJO's own page.
+ */
+function isOwnerThroughGate(request: Request): boolean {
+  if (getExposureMode() !== 'localhost' || !hasOwnerGateProof(request)
+    || !isLoopbackRequest(request.headers.get('host'), request.headers.get('origin'))) return false;
+  const site = request.headers.get('sec-fetch-site');
+  return site === 'same-origin' || ((site === null || site === 'none') && ['GET', 'HEAD'].includes(request.method));
 }
 
 /** Host-only half of the exposure policy for intentionally public routes. */
@@ -336,21 +347,17 @@ export function mayBeAtUnknownComputer(request: Request): boolean {
  * `strictLoopback` asks for the person this FLUJO belongs to. Without sign-in that is whoever sits at this computer.
  * When people sign in, it is the person (or the automation) this request works for, wherever they are:
  * `gateAccountRequest` has already checked what they may do in this workspace, and that is the same at the computer
- * and away from it.
+ * and away from it. The owner's own sign-in in front of FLUJO is one, too (`isOwnerThroughGate`).
  * `thisComputerOnly` is for what a sign-in is not enough for: the screen, the key that opens every workspace, and
  * proof that both programs run on the same computer.
  */
 export function assertLocalRequest(
   request: Request,
-  options: { strictLoopback?: boolean; ownerGate?: boolean; thisComputerOnly?: boolean } = {},
+  options: { strictLoopback?: boolean; thisComputerOnly?: boolean } = {},
 ): NextResponse | null {
   if (options.strictLoopback && !options.thisComputerOnly && currentActor()) return assertLocalRequest(request);
+  if (options.strictLoopback && !options.thisComputerOnly && isOwnerThroughGate(request)) return null;
   const hasForwardingHeaders = hasUntrustedForwarding(request);
-  // A read-only owner view may also be reached through the owner's own sign-in proxy (see hasOwnerGateProof).
-  if (options.strictLoopback && options.ownerGate && getExposureMode() === 'localhost'
-    && isLoopbackRequest(request.headers.get('host'), request.headers.get('origin')) && hasOwnerGateProof(request)) {
-    return null;
-  }
   const allowed = options.strictLoopback
     // Host and Origin are client-controlled headers. They become a meaningful
     // local trust boundary only while FLUJO's launcher has selected localhost
@@ -370,17 +377,13 @@ export function assertLocalRequest(
 }
 
 /**
- * Owner-only check for a route that CHANGES something and also accepts the owner's sign-in gate (#1817, the first
- * such route: the swarm fleets' controls). Returns a 403 response, or null when the request may proceed.
+ * Owner-only check for a route that acts outside this FLUJO: the swarm fleets' controls (#1817), linked machines.
+ * Returns a 403 response, or null when the request may proceed.
  *
- * - On the machine itself: the strict loopback rule of `assertLocalRequest(request, { strictLoopback: true })`.
- * - Through the owner's sign-in proxy: `hasOwnerGateProof`, only while FLUJO is in localhost mode.
- *
- * Either way it must be a same-origin request of FLUJO's own page. The sign-in proxy rewrites Host and Origin to
- * localhost, and a browser sends the proxy's sign-in along with a request another site starts, so Host/Origin prove
- * nothing there. What does: `Sec-Fetch-Site`, which the browser sets itself and no page can change, must be
- * `same-origin` (a same-site page or another site is refused); and the body must be `application/json` plus the
- * `X-Flujo-Owner-Action: 1` header, which another site cannot send without a CORS preflight FLUJO never grants.
+ * Besides `assertLocalRequest(request, { strictLoopback: true })` it must be a same-origin request of FLUJO's own
+ * page: `Sec-Fetch-Site`, which the browser sets itself and no page can change, must be `same-origin` (a same-site
+ * page or another site is refused); and the body must be `application/json` plus the `X-Flujo-Owner-Action: 1`
+ * header, which another site cannot send without a CORS preflight FLUJO never grants.
  * A native client on the machine (no Sec-Fetch-Site) is still allowed by the loopback rule alone, as everywhere else.
  * When people sign in, the signed-in person takes the place of the machine, as in `assertLocalRequest`.
  */
@@ -392,12 +395,8 @@ export function assertOwnerWriteRequest(request: Request): NextResponse | null {
   const marked = request.headers.get(OWNER_ACTION_HEADER) === '1';
   if (contentType !== 'application/json' || !marked) return nonLocalResponse();
   if (fetchSite !== null && fetchSite !== 'same-origin') return nonLocalResponse();
-  const viaGate = request.headers.get(OWNER_GATE_HEADER) !== null;
-  if (viaGate) {
-    // Behind the gate only a browser that says where the request comes from is trusted.
-    if (fetchSite !== 'same-origin' || !hasOwnerGateProof(request) || getExposureMode() !== 'localhost'
-      || !isLoopbackRequest(request.headers.get('host'), request.headers.get('origin'))) return nonLocalResponse();
-    return null;
+  if (request.headers.get(OWNER_GATE_HEADER) !== null) {
+    return fetchSite === 'same-origin' && isOwnerThroughGate(request) ? null : nonLocalResponse();
   }
   return assertLocalRequest(request, { strictLoopback: true });
 }

@@ -13,7 +13,7 @@ export async function mayUseEveryWorkspace(): Promise<boolean> {
 
 /** Whether this person may use the linked machines, as on the Machines page: at this computer or behind its sign-in, and with several people only an admin. */
 async function mayUseMachines(request: Request): Promise<boolean> {
-  if (linkedMachineCaller() || assertLocalRequest(request, { strictLoopback: true, ownerGate: true })) return false;
+  if (linkedMachineCaller() || assertLocalRequest(request, { strictLoopback: true })) return false;
   return mayUseEveryWorkspace();
 }
 

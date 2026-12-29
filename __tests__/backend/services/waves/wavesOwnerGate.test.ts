@@ -42,10 +42,7 @@ import { GET as getWaves } from '@/app/api/waves/route';
 import { GET as getPlannedExecutions } from '@/app/api/planned-executions/route';
 import { POST as reconcilePlannedExecutions } from '@/app/api/planned-executions/reconcile/route';
 
-/**
- * Exercises the real `assertLocalRequest` guard (not a mock) across Waves read-only
- * routes and strict-loopback-only Automations routes (#1807).
- */
+/** Exercises the real `assertLocalRequest` guard (not a mock) across the views and changes of Automations (#1807). */
 const GATE = 'gate-0123456789abcdefghijklmnopqrstuvwxyz';
 
 function throughGate(path: string, headers: Record<string, string> = {}, method = 'GET') {
@@ -147,18 +144,19 @@ describe('Waves routes through the owner sign-in gate (#1807)', () => {
     expect(ensureBackendInitializedMock).not.toHaveBeenCalled();
   });
 
-  test('non-opted-in strict-loopback routes stay closed even with a valid owner-gate header', async () => {
+  test('the owner has all their automations through the gate, and only FLUJO\'s own page changes something', async () => {
     const gated = { 'x-flujo-owner-gate': GATE };
     const listResponse = await getPlannedExecutions(throughGate('/api/planned-executions', gated));
     expect(listResponse.status).toBe(200);
     const listBody = await listResponse.json() as { executions: Array<{ execution: { id: string } }> };
-    expect(listBody.executions.map((item) => item.execution.id)).toEqual(['legacy-plan']);
-    expect(ensureBackendInitializedMock).not.toHaveBeenCalled();
+    expect(listBody.executions.map((item) => item.execution.id)).toEqual(['legacy-plan', 'persona-plan']);
 
-    const reconcileResponse = await reconcilePlannedExecutions(
-      throughGate('/api/planned-executions/reconcile', gated, 'POST'),
-    );
-    expect(reconcileResponse.status).toBe(403);
+    const reconcile = (headers: Record<string, string>) =>
+      reconcilePlannedExecutions(throughGate('/api/planned-executions/reconcile', { ...gated, ...headers }, 'POST'));
+    expect((await reconcile({ 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+    expect((await reconcile({})).status).toBe(403);
     expect(schedulerReconcileMock).not.toHaveBeenCalled();
+    expect((await reconcile({ 'sec-fetch-site': 'same-origin' })).status).toBe(200);
+    expect(schedulerReconcileMock).toHaveBeenCalledTimes(1);
   });
 });

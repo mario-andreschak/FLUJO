@@ -35,7 +35,7 @@ test('requires strict loopback (or the owner gate proof) before reading FACTORY'
   localGuard.mockReturnValue(new Response('Forbidden', { status: 403 }));
   const response = await GET(request);
   expect(response.status).toBe(403);
-  expect(localGuard).toHaveBeenCalledWith(request, { strictLoopback: true, ownerGate: true });
+  expect(localGuard).toHaveBeenCalledWith(request, { strictLoopback: true });
   expect(readSnapshot).not.toHaveBeenCalled();
   const fleets = new Request('http://127.0.0.1/api/factory-observatory?fleets', { headers: { host: '127.0.0.1' } });
   expect((await GET(fleets)).status).toBe(403);
