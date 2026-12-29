@@ -1,4 +1,5 @@
 import { followMatters } from '@/backend/services/pendingInputs/matterNews';
+import { bringToMemberChat } from '@/backend/services/ultrateam/chatTeams';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isUnread, sourceOf, type ChatSnapshot, type ConversationListItem, type MessagePage, type SeenMessage } from '@/shared/types/chatPage';
 import { belongsToTalk, isFromPerson } from '@/shared/utils/talkTurns';
@@ -44,21 +45,48 @@ export function messagePageOf({ messages, hasMoreBefore, begin, hasMoreAfter, en
 
 /** One page of a talk. The place somebody asks for may be gone meanwhile; they get the newest messages then. */
 export async function readTalkPage(chat: string, query: ConversationMessagePageQuery): Promise<ConversationPage | undefined> {
+  let page: ConversationPage | undefined;
   try {
-    return await readConversationPage(chat, query);
+    page = await readConversationPage(chat, query);
   } catch (error) {
     if (!(error instanceof ConversationMessageNotFoundError)) throw error;
-    return readConversationPage(chat, { limit: query.limit });
+    page = await readConversationPage(chat, { limit: query.limit });
   }
+  if (!page || page.hasMoreAfter) return page;
+  const { dueConsultMessages } = await import('@/backend/execution/meeting/chatConsult');
+  const due = await dueConsultMessages(chat, page.state);
+  if (!due.length) return page;
+  const savedMessages = (page.state as Partial<SharedState>).messages ?? page.messages;
+  const known = new Set(savedMessages.map(message => message.id));
+  const afterDue = query.after === undefined ? -1 : due.findIndex(message => message.id === query.after);
+  const beforeDue = query.before === undefined ? -1 : due.findIndex(message => message.id === query.before);
+  const slice = due.slice(afterDue >= 0 ? afterDue + 1 : 0, beforeDue >= 0 ? beforeDue : undefined);
+  const visible = slice
+    .map(displayedMessage)
+    .filter(message => !known.has(message.id));
+  const addedCount = due.filter(message => !known.has(message.id)).length;
+  if (!visible.length && beforeDue < 0 && afterDue < 0) return page;
+  const baseMessages = afterDue >= 0 ? [] : page.messages;
+  const startIndex = afterDue >= 0 ? page.endIndex + afterDue + 1 : page.startIndex;
+  return {
+    ...page,
+    messages: [...baseMessages, ...visible],
+    totalCount: page.totalCount + addedCount,
+    startIndex,
+    endIndex: (afterDue >= 0 ? startIndex : page.endIndex) + visible.length,
+    hasMoreBefore: afterDue >= 0 ? page.totalCount + afterDue + 1 > 0 : page.hasMoreBefore,
+    hasMoreAfter: beforeDue >= 0,
+  };
 }
 
 /** The chat for this caller, or why there is none. */
 async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
   let chats = await openChats(personas, chat);
   if (!chats.get(chat) && !chats.isHidden(chat)) {
-    await refreshConversationInIndex(chat);
     const { bringToRoom } = await import('@/backend/execution/meeting/room/meetingRoom');
     await bringToRoom(chat);
+    await bringToMemberChat(chat);
+    await refreshConversationInIndex(chat);
     chats = await openChats(personas, chat);
   }
   if (chats.get(chat)) return chats;

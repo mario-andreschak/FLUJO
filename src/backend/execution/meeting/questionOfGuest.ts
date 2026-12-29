@@ -1,19 +1,20 @@
 // What a guest asks the person outlives FLUJO: the turn waits for the answer and goes on from the saved call
 // (docs/architecture/human-input-waiting.md).
 import { setTimeout as pause } from 'node:timers/promises';
-import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { hasAllAnswers, isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
-import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
-import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
+import { endStoppedMeetingGuest } from '@/backend/execution/flow/stopConversationRun';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { MeetingParticipant } from '@/shared/types/meeting';
 
 const LOOK_AGAIN_MS = 60_000;
 
-const isSetAside = (saved: SharedState | undefined): saved is SharedState =>
-  saved?.status === 'awaiting_tool_approval' && (isWaitingForPerson(saved) || hasAllAnswers(saved));
+type SavedGuest = Omit<SharedState, 'messages'>;
+
+const isSetAside = (saved: SavedGuest | undefined): saved is SavedGuest =>
+  (saved?.status === 'awaiting_tool_approval' && (isWaitingForPerson(saved) || hasAllAnswers(saved)))
+  || (saved?.status === 'running' && isWaitingForPerson(saved));
 
 /** Whether this turn asked the person something and did not go on since, also when the answer is there already. */
 export async function hasAskedThePerson({ conversationId }: MeetingParticipant, turnId: string): Promise<boolean> {
@@ -51,9 +52,6 @@ export async function untilThePersonAnswered(seat: MeetingParticipant, turnId: s
 /** The meeting was stopped, so nobody has to answer its guests any more. */
 export async function dropQuestionsOfGuests(seats: readonly MeetingParticipant[]): Promise<void> {
   for (const { conversationId } of seats) {
-    const saved = await loadConversationState(conversationId);
-    if (isSetAside(saved) && !isAnsweredByPersona(saved) && !isConversationExecutionLocked(conversationId)) {
-      await stopConversationRun(conversationId, saved, conversationId);
-    }
+    await endStoppedMeetingGuest(conversationId, isSetAside);
   }
 }

@@ -10,6 +10,7 @@ import { personOf } from '@/backend/services/accounts/person';
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import { personAtWork } from '@/backend/services/approvals/permissions';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
+import { bringToMemberChat, holdTeams } from '@/backend/services/ultrateam/chatTeams';
 import { isConversationDeleted } from './cancellation';
 import { deliverSoon, goesOutAtOnce, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
 import { keepFiles } from './chatFiles';
@@ -93,7 +94,11 @@ const chatIsDeleted = () => new ChatRequestError(410, 'This chat was deleted.', 
 
 async function livingChat(chat: string): Promise<SharedState | undefined> {
   if (isConversationDeleted(chat)) throw chatIsDeleted();
-  const state = await loadConversationState(chat, { throwOnReadError: true });
+  let state = await loadConversationState(chat, { throwOnReadError: true });
+  if (!state && !(await deletedConversations()).has(chat)) {
+    await bringToMemberChat(chat);
+    state = await loadConversationState(chat, { throwOnReadError: true });
+  }
   if (!state && (await deletedConversations()).has(chat)) throw chatIsDeleted();
   return state;
 }
@@ -284,7 +289,7 @@ export async function stopWork(chat: string, { run, messages }: StopChat): Promi
   if (isMeant) {
     const { status, body } = await stopChat(chat, `chat-stop-${Date.now()}`);
     if (status >= 400) throw new ChatRequestError(status, body.error ?? 'The work could not be stopped.');
-    if (teamOfChat(chat)) await (await import('@/backend/services/ultrateam')).holdTeamsOfChat(chat);
+    await holdTeams(chat);
   } else if (notBegun && outboxOf(chat)?.messages.some(({ clientId }) => messages.includes(clientId))) {
     await holdMessages(chat);
   }

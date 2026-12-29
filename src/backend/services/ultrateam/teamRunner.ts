@@ -21,6 +21,7 @@ import { stopConversationRun } from '@/backend/execution/flow/stopConversationRu
 import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { goalAcceptance } from '@/shared/types/ultrateam';
+import { ultrateamToolSetName } from './chatTeams';
 import { factoryAgentsFor, type UltrateamProposal } from './teamSpec';
 import { tellChange } from '@/utils/workspaceChanges';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
@@ -125,10 +126,6 @@ const host = globalThis as typeof globalThis & { __flujoUltrateams?: Map<string,
 const liveTeams = (): Map<string, LiveTeam> => (host.__flujoUltrateams ??= new Map());
 const liveKey = (teamId: string) => workspaceCacheKey('ultrateam', teamId);
 const liveTeam = (teamId: string): LiveTeam | undefined => liveTeams().get(liveKey(teamId));
-
-export function ultrateamToolSetName(teamId: string, member: string): string {
-  return `ultrateam.${teamId}.${member}`;
-}
 
 /** Turns of the agent in the seat now; records from before seats counted every turn in `turns`. */
 export function occupantTurnsOf(member: Pick<UltrateamMemberRecord, 'occupantTurns' | 'turns'>): number {
@@ -421,10 +418,12 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     const seat = member;
     if (!seat.machineId && await untilMemberTurnIsFree(seat.childConversationId, signal, thenGoesOn)) {
       if (signal.aborted) return;
+      const hadTeamTurn = !first || Boolean((await loadConversationState(seat.childConversationId).catch(() => undefined))
+        ?.messages.some((message) => typeof message.content === 'string' && message.content.includes("The team's goal:")));
       await mutateUltrateam(live.teamId, (current) => ({
         ...current,
         members: current.members.map((candidate) => candidate.name === name && candidate.childConversationId === seat.childConversationId
-          ? { ...candidate, conversationBegun: true, occupantTurns: Math.max(1, occupantTurnsOf(candidate)) }
+          ? { ...candidate, conversationBegun: true, ...(hadTeamTurn ? { occupantTurns: Math.max(1, occupantTurnsOf(candidate)) } : {}) }
           : candidate),
       }));
       live.team.notify();
@@ -434,7 +433,9 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     const turn: RunningTurn = { end: new AbortController(), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
     live.busy.set(name, turn);
     tellChange('teams');
-    const result = await runTurn(live, record, seat, handle, wait, first, !first || Boolean(seat.conversationBegun), AbortSignal.any([signal, turn.end.signal])).finally(() => {
+    const alreadyTalked = !seat.machineId && first && !seat.conversationBegun
+      && Boolean((await loadConversationState(seat.childConversationId).catch(() => undefined))?.messages?.length);
+    const result = await runTurn(live, record, seat, handle, wait, first, !first || Boolean(seat.conversationBegun) || alreadyTalked, AbortSignal.any([signal, turn.end.signal])).finally(() => {
       if (live.busy.get(name) === turn) live.busy.delete(name);
       tellChange('teams');
     });
@@ -453,7 +454,7 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
         members: current.members.map((candidate) => candidate.name === name && candidate.childConversationId === seat.childConversationId ? { ...candidate, ...lastError(waiting, result.unreachable) } : candidate),
       }));
       log.info('An Ultrateam member\'s machine could not be reached; its turn waits for it', { teamId: live.teamId, member: name, pauseMs: pause });
-      await thenGoesOn(sleep(pause, signal));
+      await thenGoesOn(Promise.race([live.resume.promise, sleep(pause, signal)]));
       again = await stillWaiting();
       continue;
     }
@@ -935,6 +936,23 @@ export async function resumeTeamOfContinuedMeeting(teamId: string, meetingId: st
   });
 }
 
+export function wakeUltrateamMembers(teamId: string): void {
+  const live = liveTeam(teamId);
+  if (!live) return;
+  const gate = live.resume;
+  live.resume = openGate();
+  gate.open();
+}
+
+export function wakeWaitingUltrateamMembers(): void {
+  for (const live of liveTeams().values()) {
+    if (live.isPaused || live.goesOn.size === 0) continue;
+    const gate = live.resume;
+    live.resume = openGate();
+    gate.open();
+  }
+}
+
 async function letTeamGoOn(record: UltrateamRecord): Promise<void> {
   // Stop in the chat leaves its idle state marked stopped until its next run; the person resuming the team lifts
   // that mark, or every member would be stopped again at once.
@@ -947,9 +965,7 @@ async function letTeamGoOn(record: UltrateamRecord): Promise<void> {
     await mutateUltrateam(record.teamId, (current) => current.status === 'working' && current.resumePending
       ? { ...current, resumePending: undefined }
       : undefined);
-    const gate = live.resume;
-    live.resume = openGate();
-    gate.open();
+    wakeUltrateamMembers(record.teamId);
   }
 }
 
@@ -1021,9 +1037,23 @@ async function ordinaryTeamsOfChat(conversationId: string): Promise<UltrateamRec
   return (await listUltrateams((team) => team.open && team.conversationId === conversationId)).filter(({ sink }) => sink?.kind !== 'meeting');
 }
 
-/** Stop in a chat also stops what its teams do. They go on when the person says so. */
-export async function holdTeamsOfChat(conversationId: string): Promise<void> {
-  await Promise.all((await ordinaryTeamsOfChat(conversationId)).map(({ teamId }) => holdUltrateam(teamId)));
+/**
+ * Stop in a chat also stops what its teams do. They go on when the person says so. When only a part of the chat goes
+ * away, that ends the teams started in it (`startedSince`), and one from before works on.
+ */
+export async function holdTeamsOfChat(conversationId: string, startedSince = 0): Promise<string[]> {
+  const teams = (await ordinaryTeamsOfChat(conversationId)).filter(({ createdAt }) => createdAt >= startedSince);
+  const working = teams.filter(({ status }) => status === 'working').map(({ teamId }) => teamId);
+  await Promise.all(teams.map(({ teamId }) => holdUltrateam(teamId)));
+  return working;
+}
+
+export async function resumeTeamsOnUndo(conversationId: string, teamIds: readonly string[] | undefined): Promise<void> {
+  if (!teamIds?.length) return;
+  const wanted = new Set(teamIds);
+  const teams = (await ordinaryTeamsOfChat(conversationId))
+    .filter(({ teamId, status, pausedBy }) => wanted.has(teamId) && status === 'paused' && pausedBy === 'chat-stopped');
+  await Promise.all(teams.map(({ teamId }) => resumeUltrateam(teamId)));
 }
 
 export async function holdTeamsOfDeletedChat(conversationId: string): Promise<void> {
