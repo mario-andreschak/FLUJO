@@ -93,7 +93,7 @@ interface Questions {
   steps: { ask: { selection: Selection; file: string }; answer: Step[] };
   texts: { ask: { selection: Selection; files: string[] }; answer: Array<{ path: string; was: KeptText; now: KeptText }> };
   bringBack: {
-    ask: { selection: Selection; paths?: string[]; call: CallFacts; again?: number };
+    ask: { selection: Selection; paths?: string[]; allowed?: string[]; call: CallFacts; again?: number };
     answer: { call: number; results: Array<{ path: string; outcome: BroughtBack; beside?: string; calls: number[] }> };
   };
   /** Whether the work of another machine goes on in this folder. */

@@ -119,20 +119,21 @@ interface WayBack {
 /** The files a way back is about, by whether the person who asks may change them. `paths` stays as it was where they may change all. */
 async function inAndOutOfReach(selection: Selection, chat: string | undefined, paths: string[] | undefined) {
   const folders = await foldersInReach(chat);
-  if (!folders) return { paths, left: [] };
+  if (!folders) return { paths, left: [], allowed: undefined };
   const { files } = await askEarlierFiles('list', { selection });
   const outOfReach = await filesOutside(folders, files);
-  const isAsked = ({ path, isUnsure }: { path: string; isUnsure: boolean }) => paths ? paths.some(asked => isInside(asked, path)) : !isUnsure;
+  const isAsked = ({ path, from, isUnsure }: { path: string; from?: string; isUnsure: boolean }) =>
+    paths ? paths.some(asked => isInside(asked, path) || (from !== undefined && isInside(asked, from))) : !isUnsure;
   const [left, within] = partition(files.filter(isAsked).map(({ path }) => path), path => outOfReach.has(path));
-  return { paths: within, left };
+  return { paths: within, left, allowed: files.map(({ path }) => path).filter(path => !outOfReach.has(path)) };
 }
 
 /** Brings files back, all of the choice or some. A chat shows in its talk that they are back, in each version the choice is about. */
 export async function bringBackFiles(selection: Selection, { paths: asked, chat, call = {}, again }: WayBack): Promise<BroughtBackFiles> {
   const versions = chat ? versionsOf(selection) : [];
   await Promise.all(versions.map(takeOverChat));
-  const { paths, left } = await inAndOutOfReach(selection, chat ?? chatOf(selection), asked);
-  const { call: id, results } = await askEarlierFiles('bringBack', { selection, paths, again, call: { ...call, ...(chat ? { chat, conversation: chat } : {}) } });
+  const { paths, left, allowed } = await inAndOutOfReach(selection, chat ?? chatOf(selection), asked);
+  const { call: id, results } = await askEarlierFiles('bringBack', { selection, paths, allowed, again, call: { ...call, ...(chat ? { chat, conversation: chat } : {}) } });
   results.push(...left.map(path => ({ path, outcome: 'outOfReach' as const, calls: [] })));
   const isTold = new Set(results.map(({ path }) => path));
   results.push(...asked?.filter(path => !isTold.has(path)).map(path => ({ path, outcome: 'notKept' as const, calls: [] })) ?? []);
