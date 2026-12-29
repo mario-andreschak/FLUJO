@@ -1,6 +1,6 @@
 // What an app was called before, so that whatever still knows it by an earlier name finds it.
 import type { Flow } from '@/shared/types/flow';
-import { appCalled, type MCPServerConfig } from '@/shared/types/mcp';
+import { appCalled, type MCPServerConfig } from '@/shared/types/mcp/mcp';
 export { appCalled };
 import { StorageKey } from '@/shared/types/storage';
 import type { StoredTrashItem } from '@/backend/services/trash';
