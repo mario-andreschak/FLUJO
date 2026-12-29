@@ -769,6 +769,130 @@ const ROWS: FurtherRow[] = [
       }
     },
   },
+  {
+    what: 'renames an agent with memory between two chats and updates both chats in Group by Agent, Filter by Agent, Elsewhere in FLUJO search, two open windows, and after a restart',
+    run: async () => {
+      const tag = nextId('mem-rename');
+      const oldName = `Memory Before ${tag}`;
+      const newName = `Memory Renamed ${tag}`;
+      const persona = await createPersona(oldName);
+
+      const memChat1 = randomUUID();
+      await flujo.api().sendMessage(memChat1, {
+        clientId: `m1-${tag}`,
+        text: `First memory question ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'memory', id: persona.id, name: persona.name }, apps: [], level: 'never' },
+      });
+      await settlePersonas();
+      await until(async () => (await open(memChat1)).row.status === 'completed', 'memChat1 completed');
+
+      let win1 = await mountChatWindow({ url: `/chat?conversation=${encodeURIComponent(memChat1)}`, separateContainer: true });
+      const win2 = await mountChatWindow({ url: `/chat?conversation=${encodeURIComponent(memChat1)}`, separateContainer: true });
+      try {
+        await until(() => win1.store.getState().chats.get(memChat1)?.setup.answerer.name === oldName, 'win1 initial persona name');
+        await until(() => win2.store.getState().chats.get(memChat1)?.setup.answerer.name === oldName, 'win2 initial persona name');
+
+        // Rename the agent with memory while both windows are open
+        const patchRes = await fetch(`/v1/personas/${encodeURIComponent(persona.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: newName }),
+        });
+        expect(patchRes.status).toBe(200);
+
+        // Both open windows update the open chat's setup answerer name live
+        await until(() => win1.store.getState().chats.get(memChat1)?.setup.answerer.name === newName, 'win1 setup updated to new persona name');
+        await until(() => win2.store.getState().chats.get(memChat1)?.setup.answerer.name === newName, 'win2 setup updated to new persona name');
+
+        // Start a second chat with the renamed agent with memory
+        const memChat2 = randomUUID();
+        await flujo.api().sendMessage(memChat2, {
+          clientId: `m2-${tag}`,
+          text: `Second memory question ${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'memory', id: persona.id, name: newName }, apps: [], level: 'never' },
+        });
+        await settlePersonas();
+        await until(async () => (await open(memChat2)).row.status === 'completed', 'memChat2 completed');
+
+        // Both chats must carry the renamed agentName in both windows' chat stores
+        await until(
+          () => win1.store.getState().rows.get(memChat1)?.agentName === newName
+            && win1.store.getState().rows.get(memChat2)?.agentName === newName,
+          'win1 chat list rows updated memChat1 and memChat2 to renamed memory agent',
+        );
+        await until(
+          () => win2.store.getState().rows.get(memChat1)?.agentName === newName
+            && win2.store.getState().rows.get(memChat2)?.agentName === newName,
+          'win2 chat list rows updated memChat1 and memChat2 to renamed memory agent',
+        );
+
+        // Open "Filter and group…" in Window 1's ChatColumn -> Group by Agent & Filter by Agent
+        await clickButton(within(win1.container).getByRole('button', { name: 'More for the chat list' }));
+        const filterItem = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('Filter and group')),
+          'Filter and group menu item',
+        );
+        await clickButton(filterItem);
+        const filterDialog = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => el.getAttribute('aria-label') === 'Filter and group'),
+          'FilterPanel dialog',
+        );
+
+        const groupBySelect = within(filterDialog).getByLabelText<HTMLSelectElement>('Group by');
+        await act(async () => { fireEvent.change(groupBySelect, { target: { value: 'agent' } }); });
+
+        const chatsRegion = within(win1.container).getByRole('region', { name: 'Chats' });
+        await until(
+          () => [...chatsRegion.querySelectorAll('h3')].some(h3 => (h3.textContent ?? '').includes(newName))
+            && ![...chatsRegion.querySelectorAll('h3')].some(h3 => (h3.textContent ?? '').includes(oldName)),
+          'Group by Agent places both chats under the renamed memory agent without old group',
+        );
+
+        const agentSelect = await untilFound(
+          () => within(filterDialog).queryByLabelText<HTMLSelectElement>('Agent'),
+          'Agent filter select',
+        );
+        const optionTexts = [...agentSelect.options].map(opt => opt.textContent ?? '');
+        expect(optionTexts).toContain(newName);
+        expect(optionTexts).not.toContain(oldName);
+
+        await act(async () => { fireEvent.change(agentSelect, { target: { value: newName } }); });
+        await until(
+          () => chatsRegion.querySelector(`[data-chat="${memChat1}"]`) !== null
+            && chatsRegion.querySelector(`[data-chat="${memChat2}"]`) !== null,
+          'Filtering by renamed memory agent shows both pre-rename and post-rename chats',
+        );
+
+        // Clear filter and search in ListHead -> AlsoInFlujo ("Elsewhere in FLUJO") finds renamed memory agent
+        await clickButton(within(filterDialog).getByRole('button', { name: 'Show all chats' }));
+        await act(async () => { fireEvent.keyDown(filterDialog, { key: 'Escape' }); });
+        await clickButton(within(win1.container).getByRole('button', { name: 'Search chats' }));
+        const searchBox = within(win1.container).getByRole<HTMLInputElement>('searchbox', { name: 'Search chats' });
+        await typeInField(searchBox, newName);
+        await until(
+          () => (chatsRegion.textContent ?? '').includes(newName),
+          'AlsoInFlujo search finds renamed memory agent',
+        );
+
+        // Restart FLUJO and reload Window 1 -> renamed memory agent persists on both chats and in FilterChoices
+        win2.unmount();
+        win1 = await win1.restartAndReload(`/chat?conversation=${encodeURIComponent(memChat1)}`);
+        await until(
+          () => win1.store.getState().rows.get(memChat1)?.agentName === newName
+            && win1.store.getState().rows.get(memChat2)?.agentName === newName,
+          'after restart both chats still belong to renamed memory agent',
+        );
+        const choicesAfterRestart = await flujo.api().filterChoices();
+        expect(choicesAfterRestart.agent.map(c => c.name)).toContain(newName);
+        expect(choicesAfterRestart.agent.map(c => c.name)).not.toContain(oldName);
+      } finally {
+        win1.unmount();
+        win2.unmount();
+      }
+    },
+  },
 ];
 
 describe('everyday work around the chats — second round on the real pages', () => {
