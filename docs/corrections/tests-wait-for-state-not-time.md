@@ -29,6 +29,11 @@ A page test that uses `findBy…` or `waitFor` without a time waits up to 10 sec
 A test with the real scheduler gives its automation a start far away and starts it itself. One with a start every five
 minutes got a second start from the clock when it ran at 09:50 and then waited for ever (December 27, 2026).
 
+A walk with two windows waits until the second window shows the state before the next click: for a moment it still has the
+button of the state before that one. A file that another program writes is read until it is whole. A walk through many steps
+has four minutes (`jest.setTimeout(240_000)`), because GitHub's Windows machines need twice as long as its Linux ones
+(December 29, 2026).
+
 The lint rule covers every file under `__tests__`, new folders included
 (#1627). The few real pauses left (a model's token pace, an endurance run, a
 retry of an OS check) each carry an `eslint-disable-next-line` with the reason.

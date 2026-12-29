@@ -96,4 +96,18 @@ describe('listing MCP Skills keeps a working connection', () => {
     expect(result.error).toBe('Connection closed');
     expect(backend.forceReconnect).toHaveBeenCalledTimes(1);
   });
+
+  it('connects again when the connection was replaced just after it was made', async () => {
+    const client = skillsClient(jest.fn(async () => ({ resultType: 'complete', skills: [entry] })), jest.fn(async () => ({})));
+    const connectServer = jest.fn(async () => ({ success: true }));
+    const getClient = () => (connectServer.mock.calls.length > 1 ? client as Client : undefined);
+    await expect(listServerSkills({ ...host(client), connectServer, getClient }, 'skills-server'))
+      .resolves.toMatchObject({ availability: 'available', skills: [{ uri: entry.uri }] });
+  });
+
+  it('never says that an app without a connection has no skills', async () => {
+    await expect(listServerSkills({ ...host({}), getClient: () => undefined }, 'skills-server'))
+      .resolves.toMatchObject({ availability: 'available', error: "Failed to connect to MCP server 'skills-server'." });
+    await expect(listMcpSkills(undefined, true)).rejects.toThrow('The MCP server is not connected.');
+  });
 });
