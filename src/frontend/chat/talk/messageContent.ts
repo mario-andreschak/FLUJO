@@ -1,9 +1,10 @@
 import type { TranslationKey } from '@/frontend/i18n';
+import type { ApiContentPart } from '@/shared/chatAttachments/apiContent';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Translator } from '@/frontend/i18n/core';
 import type { FileReference } from '@/shared/types/chatPage';
 import type { FlujoNoticeKind } from '@/shared/types/flujoNotice';
-import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
+import { mediaDataUrl, mediaTypeFromMime, type ModelMediaPart } from '@/shared/types/model/media';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import { automationMessageOf, type AutomationMessage } from '@/shared/utils/automationMessage';
@@ -12,14 +13,61 @@ import type { SavedFile } from './types';
 /** FLUJO begins the message of another agent with a line in brackets that tells the AI who wrote it. The person sees the name above. */
 const SENDER_LINE = /^\[[^\n]*\]\n/;
 
-function partsOf({ content }: FlujoChatMessage) {
-  return Array.isArray(content) ? content : [];
+const ATTACHED_NOTE = /^\[Attached file "([^\n"]+)"[^\n]*\]$/;
+const DATA_MIME = /^data:([^;,]+)[;,]/;
+
+function partsOf({ content }: FlujoChatMessage): readonly ApiContentPart[] {
+  return Array.isArray(content) ? (content as readonly ApiContentPart[]) : [];
+}
+
+function noteNameOf(part: ApiContentPart | undefined): string | undefined {
+  return part?.type === 'text' ? ATTACHED_NOTE.exec(part.text)?.[1] : undefined;
+}
+
+function attachedPart(part: ApiContentPart | undefined, notedName?: string): ModelMediaPart | undefined {
+  if (!part) return undefined;
+  const withMeta = (base: ModelMediaPart, url?: string, explicitName?: string, explicitMime?: string): ModelMediaPart => {
+    const name = explicitName || notedName;
+    const mimeType = explicitMime || (url ? DATA_MIME.exec(url)?.[1] : undefined) || base.mimeType;
+    return {
+      ...base,
+      ...(name ? { name } : {}),
+      ...(mimeType ? { mimeType } : {}),
+    };
+  };
+  if (part.type === 'image_url') {
+    return part.image_url?.url ? withMeta({ type: 'image', url: part.image_url.url }, part.image_url.url) : undefined;
+  }
+  if (part.type === 'input_audio') {
+    const { data, format } = part.input_audio ?? {};
+    const mimeType = format === 'mp3' ? 'audio/mpeg' : `audio/${format ?? 'wav'}`;
+    return data ? withMeta({ type: 'audio', data, mimeType }) : undefined;
+  }
+  if (part.type === 'audio_url') {
+    const { url, mime_type } = part.audio_url ?? {};
+    return url ? withMeta({ type: 'audio', url }, url, undefined, mime_type) : undefined;
+  }
+  if (part.type === 'video_url') {
+    const { url, mime_type } = part.video_url ?? {};
+    return url ? withMeta({ type: 'video', url }, url, undefined, mime_type) : undefined;
+  }
+  if (part.type === 'file') {
+    const { file_data: url, filename, mime_type } = part.file ?? {};
+    const mimeType = mime_type || (url ? DATA_MIME.exec(url)?.[1] : undefined);
+    return url ? withMeta({ type: mediaTypeFromMime(mimeType), url }, url, filename, mimeType) : undefined;
+  }
+  return undefined;
 }
 
 function writtenIn(message: FlujoChatMessage): string {
-  return typeof message.content === 'string'
-    ? message.content
-    : partsOf(message).flatMap(part => part.type === 'text' ? [part.text] : []).join('\n\n');
+  if (message.written !== undefined) return message.written;
+  if (typeof message.content === 'string') return message.content;
+  const parts = partsOf(message);
+  return parts.flatMap((part, index) => {
+    if (part.type !== 'text') return [];
+    if (noteNameOf(part) !== undefined && attachedPart(parts[index + 1]) !== undefined) return [];
+    return [part.text];
+  }).join('\n\n');
 }
 
 /** What an automation told the AI at its start, or while it worked. */
@@ -38,15 +86,10 @@ export function textOf(message: FlujoChatMessage): string {
 
 /** Pictures, sound, videos and files of a message, attached or made by the AI. */
 export function mediaOf(message: FlujoChatMessage): ModelMediaPart[] {
-  const attached = partsOf(message).flatMap((part): ModelMediaPart[] => {
-    if (part.type === 'image_url') {
-      return part.image_url?.url ? [{ type: 'image', url: part.image_url.url }] : [];
-    }
-    if (part.type === 'input_audio') {
-      const { data, format } = part.input_audio ?? {};
-      return data ? [{ type: 'audio', data, mimeType: `audio/${format ?? 'wav'}` }] : [];
-    }
-    return [];
+  const parts = message.written !== undefined && message.media?.length ? [] : partsOf(message);
+  const attached = parts.flatMap((part, index) => {
+    const media = attachedPart(part, noteNameOf(parts[index - 1]));
+    return media ? [media] : [];
   });
   return [...attached, ...(message.media ?? [])];
 }

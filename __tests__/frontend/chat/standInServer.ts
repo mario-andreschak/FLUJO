@@ -1145,7 +1145,8 @@ export class StandInNetwork {
       changeSetup: (id, setup) => ask('changeSetup', () => server.changeSetup(id, setup)),
       saveAsAgent: (id, creationId, name) => ask('saveAsAgent', () => server.saveAsAgent(id, creationId, name)),
       renameChat: (id, title) => ask('renameChat', () => server.changeRows([id], row => ({ ...row, title }))),
-      markChats: (ids, marks) => ask('markChats', () => {
+      markChats: (ids, marks, legacyPinnedIds) => ask('markChats', () => {
+        if (legacyPinnedIds?.length) server.mark(legacyPinnedIds, { pinned: true });
         const given = Object.fromEntries(Object.entries(marks).map(([mark, value]) => [mark, value ?? undefined]));
         return server.mark(ids, given);
       }),
