@@ -19,6 +19,7 @@ import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/
 import { chatForNextMessage } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { asNextAnswerFinds } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { traceMark, traceSpan, withTurnTrace } from '@/backend/execution/flow/turnTrace';
+import { compatibilityErrorResponse } from '../../_errors';
 
 const log = createLogger('app/v1/chat/completions/route');
 
@@ -172,7 +173,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
       : undefined;
 
     // An outside app's tools reach a flow's steps; their calls come back to it (docs/features/caller-tools.md).
-    const runOptions = { callerTools: !flujo && Boolean(completionData.tools?.length) };
+    const runOptions = { callerTools: !flujo && completionData.tool_choice !== 'none' && Boolean(completionData.tools?.length) };
     const response = await (externalTurn
       ? processChatCompletion(
           {
@@ -320,7 +321,7 @@ function withChatIngress(handler: (request: NextRequest, ingress: ChatIngressPer
         headers: error.status === 429 || error.status === 503 ? { 'Retry-After': '5' } : undefined,
       });
     }
-    try { return await inWorkspace(request, ingress); }
+    try { return await inWorkspace(request, ingress).then(response => compatibilityErrorResponse(request, response)); }
     finally { ingress.release(); }
   });
 }

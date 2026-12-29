@@ -57,6 +57,15 @@ it.each([
   ['a wrong method at the OpenAI models address', () => wrongMethod('/v1/models', 'POST'), 405, {
     error: { type: 'invalid_request_error', code: 'method_not_allowed' },
   }],
+  ['a wrong method at a slashed OpenAI model address', () => wrongMethod('/v1/models/policy/fast', 'DELETE'), 405, {
+    error: { type: 'invalid_request_error', code: 'method_not_allowed' },
+  }],
+  ['a wrong method at a slashed model address from a versioned messages client', () => proxy(new NextRequest('http://localhost:4200/v1/models/policy/fast', {
+    method: 'POST',
+    headers: { host: 'localhost:4200', 'anthropic-version': '2023-06-01' },
+  })), 405, {
+    type: 'error', error: { type: 'invalid_request_error' },
+  }],
   ['another method at an unknown Anthropic address', () => DELETE_UNKNOWN(new Request('http://localhost/v1/messages/unknown', { method: 'DELETE' }), context(['messages', 'unknown'])), 404, {
     type: 'error', error: { type: 'not_found_error' },
   }],

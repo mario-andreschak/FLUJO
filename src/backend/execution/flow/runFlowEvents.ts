@@ -3,8 +3,10 @@ import { getFlowRunEventBus, type FlowRunFiredBy } from '@/backend/services/sche
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { assertFlowExecutionCurrent } from '@/backend/execution/flow/executionAuthority';
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { EmitFn } from '@/shared/types/execution/events';
 import { flowService } from '@/backend/services/flow/index';
 import { latestAnswer } from './conversationMessages';
+import type { FlowRunStatus } from './runFlowContract';
 import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import { createLogger } from '@/utils/logger';
 
@@ -68,5 +70,30 @@ export async function publishRunFlowEvent(
     });
   } catch (error) {
     log.warn('Failed to publish runFlow flow-run event:', error);
+  }
+}
+
+export async function publishTerminalRunOutcome(input: {
+  sharedState: SharedState;
+  finalStatus: FlowRunStatus;
+  endAbort: string | null | undefined;
+  isUpkeep: boolean;
+  publishTerminalEvent: (event: Parameters<EmitFn>[0]) => Promise<void>;
+  onSequenceFailure: (error: unknown) => void;
+}): Promise<void> {
+  const { sharedState, finalStatus, endAbort, isUpkeep, publishTerminalEvent, onSequenceFailure } = input;
+  if (finalStatus === 'completed' || finalStatus === 'error' || finalStatus === 'capped') {
+    try {
+      await publishTerminalEvent({
+        type: 'run:done',
+        status: finalStatus,
+        ...(finalStatus === 'error' && sharedState.lastError ? { error: sharedState.lastError } : {}),
+      });
+    } catch (error) { onSequenceFailure(error); }
+    if (!isUpkeep && isAnnounced(sharedState)) void publishRunFlowEvent(sharedState, finalStatus);
+  } else if (finalStatus === 'awaiting_tool_approval' && endAbort === 'parked') {
+    try {
+      await publishTerminalEvent({ type: 'run:awaiting_approval', pendingToolCalls: sharedState.pendingToolCalls ?? [] });
+    } catch (error) { onSequenceFailure(error); }
   }
 }

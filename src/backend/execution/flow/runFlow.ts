@@ -81,7 +81,7 @@ import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoo
 import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
 import { answerFromHandoffArguments, lacksFinishAnswer, markNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult, FlowRunStatus } from './runFlowContract';
-import { isAnnounced, publishRunFlowEvent } from './runFlowEvents';
+import { publishTerminalRunOutcome } from './runFlowEvents';
 import { unattendedDriveForward, type UnattendedProgress } from './unattendedDriveForward';
 import { waitForRetryWindow } from './retryAfter';
 import { findStagedHandoffAssistant, isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
@@ -95,8 +95,8 @@ import { routeTurnStart } from './runTurnRouting';
 import { runPreflightChecks, withFlowRunCaller } from './runPreflight';
 import { installRunInputs, isPausedRunContinued, openRunState } from './runStateSetup';
 import {
-  consumeAttachRequest, hasAttachRequest, latestModelInput, matchedToolBreakpointName, pauseForAttachAtSafePoint,
-  pauseForDebug, previewNextModelInput, toolNodeIdsFor, type BoundaryDetails,
+  clearTerminalDebugState, consumeAttachRequest, hasAttachRequest, latestModelInput, matchedToolBreakpointName,
+  pauseForAttachAtSafePoint, pauseForDebug, previewNextModelInput, toolNodeIdsFor, type BoundaryDetails,
 } from './runDebugPause';
 import { accumulateUsage } from './runUsage';
 import { drainSteering } from './runSteeringDrain';
@@ -149,7 +149,7 @@ async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionP
     const execute = async () => {
       traceMark('runFlow.locked');
       recheckFlowRunAdmission(admission, registeredInput);
-      return afterAnswer(await runFlowUnlocked(registeredInput));
+      return afterAnswer(await runFlowUnlocked(registeredInput, registration.bindConversation));
     };
     if (!registeredInput.conversationId) return await execute();
     const run = () => withConversationExecutionLock(registeredInput.conversationId!, execute);
@@ -166,7 +166,7 @@ async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionP
   }
 }
 
-async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
+async function runFlowUnlocked(input: FlowRunInput, bindConversation?: (conversationId: string) => void): Promise<FlowRunResult> {
   const { personaInstructionContext, personaCoreAppRefs } = validateFlowRunInput(input);
 
   const startTime = Date.now();
@@ -200,6 +200,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   // --- 1. Initialize or Retrieve State ---
   const effectiveConvId = input.conversationId || crypto.randomUUID();
+  if (!ephemeral) bindConversation?.(effectiveConvId);
   await traceSpan('runFlow.warmSequence', () => warmConversationSequence(effectiveConvId));
   prepareConversationSequence(effectiveConvId);
   const storageKey = `conversations/${effectiveConvId}` as StorageKey;
@@ -1578,29 +1579,11 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     }
   }
   catch (error) { recordTerminalSequenceFailure(error); }
-  if (finalStatus === 'completed' || finalStatus === 'error' || finalStatus === 'capped') {
-    try { await publishTerminalEvent({
-      type: 'run:done',
-      status: finalStatus,
-      ...(finalStatus === 'error' && sharedState.lastError ? { error: sharedState.lastError } : {}),
-    }); } catch (error) { recordTerminalSequenceFailure(error); }
-    // An agent with memory that sorts its notes after its work has not done new work.
-    const isUpkeep = input.lastWord !== undefined;
-    if (!isUpkeep && isAnnounced(sharedState)) void publishRunFlowEvent(sharedState, finalStatus);
-  }
-
-  // Debugging is run-scoped. Once this run is terminal, do not leave a hidden
-  // debugMode/breakpoint payload attached to the conversation for its next user
-  // turn (or paint the sidebar as though an old debug session were still live).
-  if (finalStatus === 'completed' || finalStatus === 'error' || finalStatus === 'capped') {
-    sharedState.debugMode = false;
-    sharedState.debugPauseRequested = false;
-    sharedState.debugPendingAction = undefined;
-    sharedState.debugPendingToolCalls = undefined;
-    sharedState.debugBoundary = undefined;
-    sharedState.breakpoints = [];
-    sharedState.lastBreakNodeId = undefined;
-  }
+  await publishTerminalRunOutcome({
+    sharedState, finalStatus, endAbort, isUpkeep: input.lastWord !== undefined,
+    publishTerminalEvent, onSequenceFailure: recordTerminalSequenceFailure,
+  });
+  clearTerminalDebugState(sharedState, finalStatus);
 
   // Terminal event publication can still downgrade a successful fold to an
   // error. Retain the active visit until those sequence-sensitive emissions
