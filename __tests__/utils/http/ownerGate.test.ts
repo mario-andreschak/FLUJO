@@ -1,3 +1,4 @@
+import { noteContainerCallers } from '@/utils/http/callers';
 import { assertLocalRequest, hasOwnerGateProof } from '@/utils/http/localRequest';
 
 const GATE = 'gate-0123456789abcdefghijklmnopqrstuvwxyz';
@@ -11,7 +12,7 @@ function throughGate(headers: Record<string, string> = {}, method = 'GET') {
 
 const saved = { ...process.env };
 beforeEach(() => { process.env.FLUJO_OWNER_GATE_TOKEN = GATE; process.env.FLUJO_EXPOSURE_MODE = 'localhost'; });
-afterEach(() => { process.env = { ...saved }; });
+afterEach(() => { process.env = { ...saved }; noteContainerCallers(undefined); });
 
 test('through their own sign-in the owner counts as at the computer, except for what belongs to the computer itself', () => {
   const request = throughGate({ 'x-flujo-owner-gate': GATE, 'sec-fetch-site': 'same-origin' }, 'POST');
@@ -21,7 +22,7 @@ test('through their own sign-in the owner counts as at the computer, except for 
 });
 
 test('in Docker, too, FLUJO says that the computer itself is needed, and not that it cannot see who is there', async () => {
-  process.env.FLUJO_CONTAINER = '1';
+  noteContainerCallers({ mark: 'mark' });
   const request = throughGate({ 'x-flujo-owner-gate': GATE, 'sec-fetch-site': 'same-origin' }, 'POST');
   const codeOf = async (asked: Request) => (await assertLocalRequest(asked, { strictLoopback: true, thisComputerOnly: true })?.json())?.code;
   await expect(codeOf(request)).resolves.toBe('THIS_COMPUTER_ONLY');
