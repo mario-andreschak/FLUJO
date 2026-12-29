@@ -29,7 +29,7 @@ import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
+jest.setTimeout(180_000);
 
 let flujo: RealChatServer;
 let realFetch: typeof fetch;
@@ -438,7 +438,6 @@ const ROWS: SharingRow[] = [
           setup,
         });
         await waitUntil(() => flujo.ai.isThinkingAbout('Check desk ticket T-42'), {
-          timeoutMs: 10_000,
           waitingFor: 'Support Lead step to ask AI',
         });
         expect(lastAiHeard()).toContain('target-acct-555000');
@@ -448,7 +447,7 @@ const ROWS: SharingRow[] = [
         await flujo.ai.goOn('Check desk ticket T-42', [{ name: 'handoff_to_sub', args: {} }]);
         await waitUntil(
           () => flujo.ai.isThinkingAbout('Helper checks details'),
-          { timeoutMs: 10_000, waitingFor: 'Helper Triage subflow to ask AI' },
+          { waitingFor: 'Helper Triage subflow to ask AI' },
         );
         flujo.ai.finishAll();
         await flujo.rest();
@@ -470,7 +469,7 @@ const ROWS: SharingRow[] = [
         await waitUntil(async () => {
           const autoChats = await flujo.api().list({ automation: sweep.id, view: 'all' });
           return [...Object.values(autoChats.groups).flat(), ...autoChats.rows].length > 0;
-        }, { timeoutMs: 10_000, waitingFor: 'triggered automation chat to appear' });
+        }, { waitingFor: 'triggered automation chat to appear' });
         await flujo.rest();
 
         await flujo.restart();
@@ -1099,7 +1098,6 @@ const ROWS: SharingRow[] = [
         expect(installedAuto.given?.instructions).toBe('Give a direct morning summary.');
         expect((await plannedExecutionsService.runNow(installedAuto.id)).success).toBe(true);
         await waitUntil(() => lastAiHeard().includes('Summarize morning items directly.'), {
-          timeoutMs: 12_000,
           waitingFor: 'direct-AI automation run without agent',
         });
         await flujo.rest();

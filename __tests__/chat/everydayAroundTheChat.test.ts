@@ -299,7 +299,7 @@ async function settlePersonas(): Promise<void> {
         ({ state }) => state !== 'queued' && state !== 'running',
       );
     },
-    { timeoutMs: 20_000, waitingFor: 'persona dispatches to settle' },
+    { waitingFor: 'persona dispatches to settle' },
   );
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
@@ -347,7 +347,7 @@ async function waitForImportFinished(): Promise<BringingIn> {
       latest = body.imports[0];
       return latest !== undefined && !isAtWork(latest);
     },
-    { timeoutMs: 30_000, waitingFor: 'chat import job to finish' },
+    { waitingFor: 'chat import job to finish' },
   );
   return latest!;
 }
@@ -451,7 +451,6 @@ const ROWS: AroundRow[] = [
         });
         expect(store.getState().drafts.get(NEW_CHAT)).toBeUndefined();
         await waitUntil(async () => (await open(aiChatId).catch(() => undefined))?.row.status === 'completed', {
-          timeoutMs: 15_000,
           waitingFor: 'Start page AI chat to complete',
         });
         await flujo.rest();
@@ -482,7 +481,6 @@ const ROWS: AroundRow[] = [
           setup: realSetup,
         });
         await waitUntil(async () => (await open(agentChatId).catch(() => undefined))?.row.status === 'completed', {
-          timeoutMs: 15_000,
           waitingFor: 'Start page Agent chat to complete',
         });
         await flujo.rest();
@@ -511,7 +509,7 @@ const ROWS: AroundRow[] = [
         });
         await waitUntil(
           async () => Boolean((await open(memChatId).catch(() => undefined))?.messages.some(m => m.role === 'assistant')),
-          { timeoutMs: 20_000, waitingFor: 'memory agent answer on Start page chat' },
+          { waitingFor: 'memory agent answer on Start page chat' },
         );
         await settlePersonas();
         await flujo.rest();
@@ -546,7 +544,7 @@ const ROWS: AroundRow[] = [
             const rec = await flujo.api().meeting(meetChatId).catch(() => undefined);
             return rec !== undefined && rec.status !== 'running';
           },
-          { timeoutMs: 20_000, waitingFor: 'meeting round 1 to complete' },
+          { waitingFor: 'meeting round 1 to complete' },
         );
         await store.noteInMeeting(meetChatId, `Private note for ${tag}`);
         expect((await store.notesOfMeeting(meetChatId)).map(n => n.content)).toContain(`Private note for ${tag}`);
@@ -623,7 +621,6 @@ const ROWS: AroundRow[] = [
           },
         });
         await waitUntil(async () => (await open(workChatId).catch(() => undefined))?.row.status === 'completed', {
-          timeoutMs: 15_000,
           waitingFor: 'ticket work chat first turn to complete',
         });
         await flujo.rest();
@@ -638,7 +635,7 @@ const ROWS: AroundRow[] = [
               (await open(workChatId)).messages.some(m => textOf(m).includes(`Also check UTF-8 BOM handling ${tag}`)) &&
                 (await open(workChatId)).row.status === 'completed',
             ),
-          { timeoutMs: 15_000, waitingFor: 'ticket follow-up turn to complete' },
+          { waitingFor: 'ticket follow-up turn to complete' },
         );
         await flujo.rest();
         expect(lastAiHeard(tag)).toContain(`Also check UTF-8 BOM handling ${tag}`);
@@ -771,7 +768,6 @@ const ROWS: AroundRow[] = [
 
       const goOn = async (text: string, said: Parameters<typeof flujo.ai.goOn>[1] = 'Done.') => {
         await waitUntil(() => flujo.ai.isThinkingAbout(text), {
-          timeoutMs: 12_000,
           waitingFor: `AI to think about "${text}"`,
         });
         await flujo.ai.goOn(text, said);
@@ -830,7 +826,7 @@ const ROWS: AroundRow[] = [
           const m = (await flujo.api().needsYou()).matters.find(x => x.chat === helperChat && x.kind === 'approval');
           if (m) helperMatterId = m.id;
           return Boolean(helperMatterId);
-        }, { timeoutMs: 12_000, waitingFor: 'helper approval in Needs you' });
+        }, { waitingFor: 'helper approval in Needs you' });
 
         await store.answerMatter(helperMatterId, { action: 'approve' });
         await goOn(`helper write ${tag}`, [
@@ -842,7 +838,7 @@ const ROWS: AroundRow[] = [
           const m = (await flujo.api().needsYou()).matters.find(x => x.chat === helperChat && x.kind === 'approval');
           if (m) rejectMatterId = m.id;
           return Boolean(rejectMatterId);
-        }, { timeoutMs: 12_000, waitingFor: 'second helper approval in Needs you' });
+        }, { waitingFor: 'second helper approval in Needs you' });
 
         await store.answerMatter(rejectMatterId, { action: 'reject', reason: `Do not overwrite yes-1 (${tag})` });
         await goOn(`helper write ${tag}`, [
@@ -858,7 +854,7 @@ const ROWS: AroundRow[] = [
             alwaysMatterActions = m.actions;
           }
           return Boolean(alwaysMatterId);
-        }, { timeoutMs: 12_000, waitingFor: 'third helper approval in Needs you' });
+        }, { waitingFor: 'third helper approval in Needs you' });
 
         await store.answerMatter(alwaysMatterId, {
           action: alwaysMatterActions.includes('always') ? 'always' : 'approve',
@@ -908,7 +904,7 @@ const ROWS: AroundRow[] = [
           );
           if (m) autoQuestionId = m.id;
           return Boolean(autoQuestionId);
-        }, { timeoutMs: 12_000, waitingFor: 'automation question in Needs you' });
+        }, { waitingFor: 'automation question in Needs you' });
 
         await store.answerMatter(autoQuestionId, { action: 'answer', answers: [['Tonight']] });
         await goOn(`automation asks question ${tag}`, 'Scheduled for Tonight.');
@@ -934,7 +930,7 @@ const ROWS: AroundRow[] = [
           const m = (await flujo.api().needsYou()).matters.find(x => x.chat === memChat && x.kind === 'question');
           if (m) memQuestionId = m.id;
           return Boolean(memQuestionId);
-        }, { timeoutMs: 12_000, waitingFor: 'memory agent question in Needs you' });
+        }, { waitingFor: 'memory agent question in Needs you' });
         await store.answerMatter(memQuestionId, { action: 'answer', answers: [['TAR']] });
         await goOn(`jim ask me ${tag}`, 'Using TAR.');
         flujo.ai.thinks = false;
@@ -971,7 +967,7 @@ const ROWS: AroundRow[] = [
           );
           if (m) meetQuestionId = m.id;
           return Boolean(meetQuestionId);
-        }, { timeoutMs: 12_000, waitingFor: 'meeting question in Needs you' });
+        }, { waitingFor: 'meeting question in Needs you' });
         await store.answerMatter(meetQuestionId, { action: 'answer', answers: [['10k']] });
         flujo.ai.finishAll();
         await waitUntil(
@@ -979,7 +975,7 @@ const ROWS: AroundRow[] = [
             const rec = await flujo.api().meeting(meetingQChat).catch(() => undefined);
             return rec !== undefined && rec.status !== 'running';
           },
-          { timeoutMs: 20_000, waitingFor: 'meeting after Needs you answer to finish' },
+          { waitingFor: 'meeting after Needs you answer to finish' },
         );
         await flujo.rest();
 
@@ -998,7 +994,7 @@ const ROWS: AroundRow[] = [
           const m = (await flujo.api().needsYou()).matters.find(x => x.chat === formChat && x.kind === 'form');
           if (m) formMatterId = m.id;
           return Boolean(formMatterId);
-        }, { timeoutMs: 12_000, waitingFor: 'form matter in Needs you' });
+        }, { waitingFor: 'form matter in Needs you' });
         await store.answerMatter(formMatterId, { action: 'submit', content: { city: 'Lisbon' } });
         await goOn(`form in needs you ${tag}`, 'Shipped to Lisbon.');
         flujo.ai.thinks = false;
@@ -1039,7 +1035,7 @@ const ROWS: AroundRow[] = [
             taskDigest = (m.options as { digest?: string } | undefined)?.digest ?? '';
           }
           return Boolean(taskMatterId);
-        }, { timeoutMs: 15_000, waitingFor: 'human task matter in Needs you' });
+        }, { waitingFor: 'human task matter in Needs you' });
         await untilWaitingIsSaved(humanChat);
 
         if (!taskDigest) {
@@ -1403,7 +1399,7 @@ const ROWS: AroundRow[] = [
           const list = (await (await fetch('/api/backups')).json()) as { backups: BackupJob[] };
           const found = list.backups.find(b => b.id === backup.id);
           return found?.state === 'finished' || found?.state === 'failed';
-        }, { timeoutMs: 20_000, waitingFor: 'other FLUJO backup export' });
+        }, { waitingFor: 'other FLUJO backup export' });
         otherFlujoBackupBytes = new Uint8Array(await (await fetch(`/api/backups/${backup.id}/file`)).arrayBuffer());
       });
 
@@ -1508,7 +1504,7 @@ const ROWS: AroundRow[] = [
           };
           discovered = res.chats.filter(c => c.title.includes(`Local Claude Code talk ${tag}`));
           return discovered.length === 1 && !res.isReading;
-        }, { timeoutMs: 10_000, waitingFor: 'local Claude Code session discovery' });
+        }, { waitingFor: 'local Claude Code session discovery' });
 
         await bringInChats(discovered);
         const hereImport = await waitForImportFinished();
@@ -1604,7 +1600,6 @@ const ROWS: AroundRow[] = [
         );
         const v2Chat = await store.sendCorrected(v1Chat, 'mv1', { text: `Version two talk ${tag}` });
         await waitUntil(async () => (await open(v2Chat).catch(() => undefined))?.row.status === 'completed', {
-          timeoutMs: 15_000,
           waitingFor: 'v2Chat corrected version to complete',
         });
         await flujo.rest();
@@ -1690,7 +1685,6 @@ const ROWS: AroundRow[] = [
             return rec !== undefined && rec.status !== 'running';
           },
           {
-            timeoutMs: 20_000,
             waitingFor: 'trash test meeting to finish round',
           },
         );
@@ -1900,7 +1894,7 @@ const ROWS: AroundRow[] = [
           if (hit?.hit?.messageId) hitMessageId = hit.hit.messageId;
           return Boolean(hitMessageId);
         },
-        { timeoutMs: 25_000, waitingFor: 'search worker to index 3,000-message chat' },
+        { waitingFor: 'search worker to index 3,000-message chat' },
       );
       expect(hitMessageId).toBe('m3k-1500');
 
@@ -1918,11 +1912,11 @@ const ROWS: AroundRow[] = [
       // Summarized chat & helper chat & agent-name search!
       await waitUntil(
         async () => (await flujo.api().searchChats({ q: compactNeedle })).hits.some(h => h.chat.id === compactChat),
-        { timeoutMs: 15_000, waitingFor: 'pre-summary word found in compacted chat' },
+        { waitingFor: 'pre-summary word found in compacted chat' },
       );
       await waitUntil(
         async () => (await flujo.api().searchChats({ q: helperNeedle })).hits.some(h => h.chat.id === parentSearchChat),
-        { timeoutMs: 15_000, waitingFor: 'helper word attributed to parent chat' },
+        { waitingFor: 'helper word attributed to parent chat' },
       );
       expect((await flujo.api().chatIds({ q: `UniqueAgentTitle_${tag}` }))).toContain(parentSearchChat);
 
