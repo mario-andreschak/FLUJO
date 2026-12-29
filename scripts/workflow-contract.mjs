@@ -92,7 +92,7 @@ export function assertFirstUseJourneyJob(workflow) {
   const job = workflow?.jobs?.['first-use-journey'];
   const steps = job?.steps ?? [];
   const at = (run) => steps.findIndex(step => step.run === run);
-  const [browser, desktop, phone, bigApp, frontDoor] = ['npx playwright install --with-deps chromium',
+  const [browser, desktop, phone, bigApp, frontDoor] = ['timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium',
     JOURNEY_DESKTOP, JOURNEY_PHONE, BIG_APP, FRONT_DOOR].map(at);
   const build = sharedBuildAt(job, LINUX_BUILD);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
@@ -135,7 +135,7 @@ export function assertFeatureStepsJob(workflow) {
   const steps = job?.steps ?? [];
   const at = (run) => steps.findIndex(step => step.run === run);
   const build = sharedBuildAt(job, LINUX_BUILD);
-  const browser = at('npx playwright install --with-deps chromium');
+  const browser = at('timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium');
   const checks = [FEATURE_STEPS, MULTI_USER].map(at);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
@@ -159,7 +159,7 @@ export function assertBrowserChecksJob(workflow) {
   const steps = job?.steps ?? [];
   const at = (run) => steps.findIndex(step => step.run === run);
   const build = sharedBuildAt(job, LINUX_BUILD);
-  const [browser, checks] = ['npx playwright install --with-deps chromium', BROWSER_CHECKS].map(at);
+  const [browser, checks] = ['timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium', BROWSER_CHECKS].map(at);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
   if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix: { screen: BROWSER_SCREENS } })

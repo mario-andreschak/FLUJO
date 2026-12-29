@@ -6,6 +6,7 @@ import {
   AntigravityProblem, antigravityProblem, antigravityTextProblem, authenticateProblem, googleAnswer, isAgentNotice, isAntigravityProblem,
   mentionsGoogleSignIn, requestProblem, runtimeProblem, selectionProblem,
 } from '@/backend/services/model/adapters/antigravityAcpErrors';
+import { isPlanUsedUp, planAutomaticRetry, usageLimitResetAt } from '@/backend/execution/flow/retryAfter';
 import { antigravitySignInRunCount, assertAntigravitySignInUse, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
 
 jest.mock('@/backend/services/accounts/hostAccess', () => ({ mayUseComputerSignIn: jest.fn(async () => true) }));
@@ -86,6 +87,43 @@ test('the two recorded 429 notices are told apart: quota used up, or too many re
   const [quota, rate] = notices.notices.filter(text => text.includes('Error 429'));
   expect(antigravityTextProblem(quota, false)).toMatchObject({ code: 'quota_exhausted' });
   expect(antigravityTextProblem(rate, false)).toMatchObject({ code: 'rate_limited' });
+});
+
+describe('an allowance that is used up', () => {
+  const words = 'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in';
+  const now = Date.UTC(2026, 11, 29, 3, 14, 20);
+  beforeEach(() => { jest.spyOn(Date, 'now').mockReturnValue(now); });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  test.each([
+    ['the short notice of the chat', `\n⚠ ${words} 50m9s.\n`, '2026-12-29 at 04:05 UTC'],
+    ['the long one with codes', `\n⚠ agent executor error: generating and executing: transport error (ResourceExhausted, HTTP 429): ${words} 50m9s.: RESOURCE_EXHAUSTED (code 429): ${words} 50m9s.\n`, '2026-12-29 at 04:05 UTC'],
+    ['seconds', `⚠ ${words} 15s.`, '2026-12-29 at 03:15 UTC'],
+    ['hours', `⚠ ${words} 4h59m0s.`, '2026-12-29 at 08:14 UTC'],
+    ['a week', `⚠ ${words} 167h0m0s.`, '2027-01-05 at 02:15 UTC'],
+    ['days', `⚠ ${words} 6d 3h.`, '2027-01-04 at 06:15 UTC'],
+  ])('is no refusal, and says when it starts anew: %s', (_name, text, starts) => {
+    const problem = antigravityTextProblem(text, true);
+    expect(problem).toMatchObject({ code: 'quota_exhausted', status: 429, transient: false });
+    expect(problem.message).toBe(`Google reports the Antigravity quota for this account or key is used up for now. It starts anew on ${starts}.`);
+    const failure = { details: { status: 429, code: 'quota_exhausted', transient: false, message: problem.message }, message: problem.message };
+    expect(planAutomaticRetry(failure)).toBeUndefined();
+    expect(isPlanUsedUp(failure)).toBe(true);
+    expect(usageLimitResetAt(problem.message)).toBe(Date.parse(`${starts.replace(' at ', 'T').replace(' UTC', '')}:00Z`));
+  });
+
+  test('is told without a time when Google names none', () => {
+    expect(antigravityTextProblem('⚠ You have exhausted your quota on this model.', true)).toMatchObject({
+      code: 'quota_exhausted', message: 'Google reports the Antigravity quota for this account or key is used up for now.',
+    });
+  });
+});
+
+test('a short notice FLUJO does not know keeps Google\'s own words instead of a guess', () => {
+  expect(antigravityTextProblem('\n⚠ Something new happened to someone@example.com.\n', true)).toMatchObject({
+    code: 'google_refused',
+    message: 'Google\'s Antigravity service refused this request. Google\'s answer: "Something new happened to …"',
+  });
 });
 
 test('a network notice and a broken agent configuration are named', () => {

@@ -35,6 +35,9 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
+/** The addresses other programs use (/v1/chat/completions) say why inside `error`. */
+const refusalIn = answer => answer.json?.error?.message ?? answer.json?.error;
+
 function parse(argv) {
   const options = { url: undefined, browserSteps: undefined, keepOn: false };
   for (let index = 0; index < argv.length; index++) {
@@ -120,7 +123,7 @@ export async function checkMultiUser({ url: given, browserSteps, keepOn = false 
     const viaQuery = await call(method, `${route}?workspace=${annaWs}`, { cookie: ben, body: method === 'GET' ? undefined : {} });
     const viaHeader = await call(method, route, { cookie: ben, headers: { 'x-flujo-workspace': annaWs }, body: method === 'GET' ? undefined : {} });
     const unknown = await call(method, `${route}?workspace=no-such-workspace`, { cookie: ben, body: method === 'GET' ? undefined : {} });
-    const looksUnknown = answer => answer.status === 404 && answer.json?.error === `Unknown workspace: ${annaWs}`;
+    const looksUnknown = answer => answer.status === 404 && refusalIn(answer) === `Unknown workspace: ${annaWs}`;
     check(`${action} ${method} ${route}: ben gets 404 for anna's workspace by query`, looksUnknown(viaQuery), viaQuery);
     check(`${action} ${method} ${route}: ben gets 404 for anna's workspace by header`, looksUnknown(viaHeader), viaHeader);
     check(`${action} ${method} ${route}: same answer as a workspace that does not exist`, unknown.status === 404, unknown);
@@ -293,7 +296,7 @@ async function checkTeamJourney({ call, check, admin, anna, ben, people, annaWs,
 
   const ranAsMember = await call('POST', inTeam('/v1/chat/completions'), { cookie: ben, body: { model: `flow-${flowId}`, messages: [] } });
   check('team: a member may run things (the request is not refused for access)',
-    ![401, 403].includes(ranAsMember.status) && ranAsMember.json?.error !== `Unknown workspace: ${workspace}`, ranAsMember);
+    ![401, 403].includes(ranAsMember.status) && refusalIn(ranAsMember) !== `Unknown workspace: ${workspace}`, ranAsMember);
 
   const secret = `check-secret-${randomBytes(6).toString('hex')}`;
   const personalFlow = `check-personal-${suffix}`;
@@ -350,7 +353,7 @@ async function checkTeamJourney({ call, check, admin, anna, ben, people, annaWs,
   const removed = await call('PATCH', '/api/accounts/teams', { cookie: anna, body: { teamId, member: { userId: benId, remove: true } } });
   const afterRemoval = await call('GET', inTeam('/api/flow'), { cookie: ben });
   check('team: removing Ben cuts him off at the next request, like a workspace that does not exist',
-    removed.status === 200 && afterRemoval.status === 404 && afterRemoval.json?.error === `Unknown workspace: ${workspace}`, afterRemoval);
+    removed.status === 200 && afterRemoval.status === 404 && refusalIn(afterRemoval) === `Unknown workspace: ${workspace}`, afterRemoval);
   check('team: Anna keeps working after Ben is gone', (await call('GET', inTeam('/api/flow'), { cookie: anna })).status === 200, null);
   return { workspace, teamId };
 }
