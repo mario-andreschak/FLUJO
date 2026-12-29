@@ -322,7 +322,7 @@ async function moveServerToTrash(
   const result = await removeServerConfig(serverName, beforeChange);
   if (!result.success) {
     await discardTrashItem(trash.id);
-    if (result.errorCode === 'app-gone') return { status: 'not-found' };
+    if (result.code === 'app-gone') return { status: 'not-found' };
     return { status: 'refused', ...refusalOf(result, 'Failed to delete the app.') };
   }
   const removed = result.data && typeof result.data === 'object' && 'name' in result.data
