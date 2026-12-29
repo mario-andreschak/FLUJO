@@ -88,7 +88,7 @@ export async function compatibilityErrorResponse(request: Request, response: Res
   const code = codeOf(body);
   return protocol === 'anthropic'
     ? NextResponse.json(errorBody(response.status, message, code), { status: response.status, headers })
-    : NextResponse.json({ error: {
+    : NextResponse.json({ ...body, error: {
       message, type: openAiType(response.status), param: null, code: code ?? openAiCode(response.status),
     } }, { status: response.status, headers });
 }

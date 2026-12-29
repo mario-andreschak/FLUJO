@@ -19,6 +19,7 @@ import type { AccountUser } from '@/shared/types/accounts';
 import type { WebsitesAnswer } from '@/shared/types/websites';
 import { PUBLIC_OPENAI_EXACT_PATHS, PUBLIC_WELL_KNOWN_EXACT_PATHS } from '@/utils/http/publicApiAllowlist';
 import { TEST_LOG_N, useTemporaryDataDir } from '../accounts/helpers';
+import { refusalIn } from '../helpers/refusals';
 
 const DOORS = [...PUBLIC_OPENAI_EXACT_PATHS, ...PUBLIC_WELL_KNOWN_EXACT_PATHS];
 const SITE = 'https://shop.example';
@@ -184,7 +185,7 @@ it('lets a website in with the key of a person, not because the person is signed
   expect(isLetIn(await ask('/v1/models', signedIn))).toBe(true);
   const refused = await ask('/v1/chat/completions', { ...signedIn, origin: SITE }, 'POST');
   expect(refused.status).toBe(403);
-  expect((await refused.json()).error).toMatch(/needs a key/);
+  expect((await refusalIn(refused)).error).toMatch(/needs a key/);
   for (const page of [{ origin: SITE }, { referer: `${SITE}/` }, {}] as Headers[]) {
     expect((await ask('/v1/chat/completions', { ...signedIn, ...page })).status).toBe(403);
   }
@@ -204,7 +205,7 @@ it('lets no other website start a chat with an address alone, also when an older
   }
   const fromMail = await ask(chat, { 'user-agent': BROWSER, 'sec-fetch-site': 'none' });
   expect(fromMail.status).toBe(403);
-  expect((await fromMail.json()).error).toMatch(/link in a mail/);
+  expect((await refusalIn(fromMail)).error).toMatch(/link in a mail/);
   expect((await ask('/v1/chat/completion%73?model=a&message=b', { 'user-agent': BROWSER, 'sec-fetch-site': 'none' })).status).toBe(403);
   expect(isLetIn(await ask(chat, { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; en-US) PowerShell/7.5.0' }))).toBe(true);
   expect(isLetIn(await ask(chat, { 'user-agent': BROWSER, 'sec-fetch-site': 'same-origin' }))).toBe(true);
