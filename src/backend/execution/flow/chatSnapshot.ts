@@ -57,16 +57,23 @@ export async function readTalkPage(chat: string, query: ConversationMessagePageQ
   if (!due.length) return page;
   const savedMessages = (page.state as Partial<SharedState>).messages ?? page.messages;
   const known = new Set(savedMessages.map(message => message.id));
+  const afterDue = query.after === undefined ? -1 : due.findIndex(message => message.id === query.after);
   const beforeDue = query.before === undefined ? -1 : due.findIndex(message => message.id === query.before);
-  const visible = (beforeDue >= 0 ? due.slice(0, beforeDue) : due)
+  const slice = due.slice(afterDue >= 0 ? afterDue + 1 : 0, beforeDue >= 0 ? beforeDue : undefined);
+  const visible = slice
     .map(displayedMessage)
     .filter(message => !known.has(message.id));
-  if (!visible.length && beforeDue < 0) return page;
+  const addedCount = due.filter(message => !known.has(message.id)).length;
+  if (!visible.length && beforeDue < 0 && afterDue < 0) return page;
+  const baseMessages = afterDue >= 0 ? [] : page.messages;
+  const startIndex = afterDue >= 0 ? page.endIndex + afterDue + 1 : page.startIndex;
   return {
     ...page,
-    messages: [...page.messages, ...visible],
-    totalCount: page.totalCount + due.filter(message => !known.has(message.id)).length,
-    endIndex: page.endIndex + visible.length,
+    messages: [...baseMessages, ...visible],
+    totalCount: page.totalCount + addedCount,
+    startIndex,
+    endIndex: (afterDue >= 0 ? startIndex : page.endIndex) + visible.length,
+    hasMoreBefore: afterDue >= 0 ? page.totalCount + afterDue + 1 > 0 : page.hasMoreBefore,
     hasMoreAfter: beforeDue >= 0,
   };
 }

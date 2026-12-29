@@ -195,11 +195,11 @@ async function worksElsewhere(chats: SharedState[]): Promise<boolean> {
  * Another FLUJO can work on the chat at this moment, or have the work of an agent with memory or have left it on its way.
  * A person's answer waits until it is free again.
  */
-async function whenWorkIsFree<Taken>(root: SharedState, waitMs: number, take: () => Promise<Taken | 'busy'>): Promise<Taken> {
+async function whenWorkIsFree<Taken>(root: SharedState, throughPersona: boolean, waitMs: number, take: () => Promise<Taken | 'busy'>): Promise<Taken> {
   for (const waitsUntil = Date.now() + waitMs; ;) {
     const taken = await take();
     if (taken !== 'busy') return taken;
-    const personaId = isAnsweredByPersona(root) ? workOfPersona(root).personaId : undefined;
+    const personaId = throughPersona ? workOfPersona(root).personaId : undefined;
     if (Date.now() >= waitsUntil) {
       throw personaId ? new Error('This agent with memory cannot go on with its work now.') : new ChatWorksElsewhereError();
     }
@@ -265,7 +265,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
     ...parents.map((parent) => parent.conversationId!),
   ])];
   const throughPersona = isAnsweredByPersona(root) && !await activeMeetingOf(root);
-  const persona = throughPersona || isAnsweredByPersona(state);
+  const persona = throughPersona || isAnsweredByPersona(root) || isAnsweredByPersona(state);
 
   try {
     if (earlier) {
@@ -301,7 +301,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
         const give = (asking: SharedState, asked: PendingInput) =>
           answerParkedChat(asking, asked, answer, goesOnLater ? undefined : (saved) => resolve({ answer: saved }));
         if (!throughPersona || goesOnLater) {
-          const taken = { answer: await (goesOnLater || isAnsweredByPersona(state) ? withRightAtRest(waiting, () => give(state, input)) : give(state, input)) };
+          const taken = { answer: await (goesOnLater || waiting.some(isAnsweredByPersona) ? withRightAtRest(waiting, () => give(state, input)) : give(state, input)) };
           resolve(taken);
           // Such a run holds other work back from the approved tool to its end.
           if (state.superExclusive) await runAnsweredChat(chat);
@@ -321,7 +321,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
         if (answered) return { answer: answered };
         return isTerminalDispatch(stands) ? undefined : 'busy' as const;
       });
-      whenWorkIsFree(root, answer.kind === 'pause' ? 0 : chatAdmissionWaitMs(), take).then(resolve).catch((error) => {
+      whenWorkIsFree(root, throughPersona, answer.kind === 'pause' ? 0 : chatAdmissionWaitMs(), take).then(resolve).catch((error) => {
         log.warn('An answer could not be taken or its chat could not go on', { conversationId: chat, error });
         reject(error);
       });

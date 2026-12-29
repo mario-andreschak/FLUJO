@@ -127,7 +127,11 @@ async function runWithAnswers(conversationId: string, onStart: () => void): Prom
     }
     return;
   }
-  if (isAnsweredByPersona(waiting)) return;
+  if (isAnsweredByPersona(waiting)) {
+    onStart();
+    startWorkOfPersona(conversationId);
+    return;
+  }
   await withWorkspaceRunAdmission({ conversationId, ...aloneRunOf(waiting) }, () => runWhenPlaceIsFree(conversationId, onStart));
   await tellWhoWaited(conversationId);
 }

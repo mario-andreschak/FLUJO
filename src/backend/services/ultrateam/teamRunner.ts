@@ -421,10 +421,12 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     const seat = member;
     if (!seat.machineId && await untilMemberTurnIsFree(seat.childConversationId, signal, thenGoesOn)) {
       if (signal.aborted) return;
+      const hadTeamTurn = !first || Boolean((await loadConversationState(seat.childConversationId).catch(() => undefined))
+        ?.messages.some((message) => typeof message.content === 'string' && message.content.includes("The team's goal:")));
       await mutateUltrateam(live.teamId, (current) => ({
         ...current,
         members: current.members.map((candidate) => candidate.name === name && candidate.childConversationId === seat.childConversationId
-          ? { ...candidate, conversationBegun: true, occupantTurns: Math.max(1, occupantTurnsOf(candidate)) }
+          ? { ...candidate, conversationBegun: true, ...(hadTeamTurn ? { occupantTurns: Math.max(1, occupantTurnsOf(candidate)) } : {}) }
           : candidate),
       }));
       live.team.notify();
@@ -945,6 +947,15 @@ export function wakeUltrateamMembers(teamId: string): void {
   gate.open();
 }
 
+export function wakeWaitingUltrateamMembers(): void {
+  for (const live of liveTeams().values()) {
+    if (live.isPaused || live.goesOn.size === 0) continue;
+    const gate = live.resume;
+    live.resume = openGate();
+    gate.open();
+  }
+}
+
 async function letTeamGoOn(record: UltrateamRecord): Promise<void> {
   // Stop in the chat leaves its idle state marked stopped until its next run; the person resuming the team lifts
   // that mark, or every member would be stopped again at once.
@@ -1046,29 +1057,27 @@ export async function resumeTeamsOnUndo(conversationId: string, teamIds: readonl
 }
 
 export async function bringToMemberChat(conversationId: string): Promise<void> {
-  const record = (await listUltrateams()).find((team) =>
-    team.members?.some((member) =>
-      !member.outside && !member.machineId && (
-        member.childConversationId === conversationId
-        || Boolean(member.formerOccupants?.some((former) => former.childConversationId === conversationId))
-      )));
-  if (!record) return;
-  const member = record.members.find((candidate) =>
-    !candidate.outside && !candidate.machineId && (
-      candidate.childConversationId === conversationId
-      || Boolean(candidate.formerOccupants?.some((former) => former.childConversationId === conversationId))
-    ));
-  if (!member) return;
-  await ensureRestingHelperConversation({
-    parentConversationId: record.conversationId,
-    childConversationId: conversationId,
-    label: member.name,
-    ...(member.model ? { model: member.model } : {}),
-    ...(member.apps ? { apps: member.apps } : {}),
-    modelOverrides: member.effort ? { reasoningEffort: member.effort } : null,
-    toolSets: [ultrateamToolSetName(record.teamId, member.name)],
-    deliverToParent: false,
-  });
+  const matches = (team: { memberChats?: string[] }) => team.memberChats ? team.memberChats.includes(conversationId) : true;
+  for (const record of await listUltrateams(matches)) {
+    for (const member of record.members ?? []) {
+      if (member.outside) continue;
+      const isCurrent = !member.machineId && member.childConversationId === conversationId;
+      const former = isCurrent ? undefined : member.formerOccupants?.find((entry) => !entry.machineId && entry.childConversationId === conversationId);
+      if (!isCurrent && !former) continue;
+      const model = isCurrent ? member.model : (former?.model ?? member.model);
+      await ensureRestingHelperConversation({
+        parentConversationId: record.conversationId,
+        childConversationId: conversationId,
+        label: member.name,
+        ...(model ? { model } : {}),
+        ...(member.apps ? { apps: member.apps } : {}),
+        modelOverrides: member.effort ? { reasoningEffort: member.effort } : null,
+        toolSets: [ultrateamToolSetName(record.teamId, member.name)],
+        deliverToParent: false,
+      });
+      return;
+    }
+  }
 }
 
 export async function holdTeamsOfDeletedChat(conversationId: string): Promise<void> {

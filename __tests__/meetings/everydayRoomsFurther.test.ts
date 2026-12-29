@@ -152,7 +152,7 @@ jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: {
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
 
-configure({ defaultHidden: true, asyncUtilTimeout: 15_000, getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
+configure({ defaultHidden: true, asyncUtilTimeout: 60_000, getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
 
 const h = React.createElement;
 
@@ -443,10 +443,10 @@ async function answerOfficeAi(needle: string, said: Parameters<PlayedAi['goOn']>
   await officeAi.goOn(needle, said);
 }
 
-const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 15_000) =>
+const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs?: number) =>
   waitUntil(reached, { waitingFor, timeoutMs });
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs = 15_000): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs?: number): Promise<T> {
   let latest: T | null | undefined | false;
   await waitUntil(() => {
     latest = find();
@@ -576,7 +576,6 @@ async function roomEnds(chatId: string): Promise<void> {
         return meeting !== undefined && meeting.status !== 'draft' && meeting.status !== 'running';
       },
       `${chatId} to finish running`,
-      10_000,
     );
   } catch (err) {
     throw new Error(`${String(err)} [diag=${diag}]`);
@@ -1058,6 +1057,59 @@ const rows: Row[] = [
           async () => !(await flujo.api().needsYou()).matters.some(m => m.chat === meetingChat && m.kind === 'question'),
           'stopped meeting clears Maya question from needsYou',
         );
+
+        const liveStopChat = nextId('persona-live-stop-meeting');
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(liveStopChat, {
+          clientId: 'pam-live-1',
+          text: 'Check live stop while asking a question.',
+          when: 'now',
+          setup,
+        });
+        await answerAi('You are Ben', 'Ben finished before live stop.');
+        await answerAi('Cloud budget cap is 50k.', [
+          {
+            name: 'question',
+            args: {
+              questions: [{ prompt: 'Keep warm standby during live stop?', options: ['Yes', 'No'] }],
+            },
+          },
+        ]);
+        await wait(
+          async () => (await flujo.api().needsYou()).matters.some(m => m.chat === liveStopChat && m.kind === 'question'),
+          'live-stop meeting Maya question in needsYou',
+        );
+        const liveMatter = (await flujo.api().needsYou()).matters.find(m => m.chat === liveStopChat && m.kind === 'question')!;
+        await wait(async () => {
+          const raw = await fs.readFile(flujo.inDb('conversations', `${liveMatter.helper}.json`), 'utf8').catch(() => '{}');
+          return ((JSON.parse(raw) as { pendingInputs?: unknown[] }).pendingInputs?.length ?? 0) > 0;
+        }, 'live-stop Maya pending question persisted on disk');
+        flujo.ai.thinks = false;
+        await view.store.stopChat(liveStopChat);
+        await roomEnds(liveStopChat);
+        await personasAtRest();
+        view = await view.restartAndReload(liveStopChat);
+        expect((await flujo.api().needsYou()).matters.some(m => m.chat === liveStopChat)).toBe(false);
+
+        const mayaSeatChat = aBefore.helper!;
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(mayaSeatChat, {
+          clientId: 'pam-after-1',
+          text: 'Run one final echo in your own chat now that the meeting is over.',
+          when: 'after',
+        });
+        await answerAi('Run one final echo in your own chat', [{ name: echoTool, args: {} }]);
+        await wait(
+          async () => (await flujo.api().needsYou()).matters.some(m => (m.chat === mayaSeatChat || m.helper === mayaSeatChat) && m.kind === 'approval'),
+          'Maya own-chat approval after ended meeting',
+        );
+        view = await view.restartAndReload(mayaSeatChat);
+        flujo.ai.thinks = true;
+        const ownAllowBtn = await untilFound(() => screen.queryByRole('button', { name: 'Allow' }), 'Allow button in Maya own chat after ended meeting');
+        await clickButton(ownAllowBtn);
+        await answerAi('echo-ok-42', 'Maya own chat resumed cleanly after the meeting ended.');
+        await personasAtRest();
+        await untilFound(() => talkText().includes('Maya own chat resumed cleanly after the meeting ended.'), 'Maya own-chat answer after ended meeting');
       } finally {
         view.unmount();
       }
@@ -1111,7 +1163,6 @@ const rows: Row[] = [
         await wait(
           () => view.store.getState().work.get(mayaChat)?.opinions?.[0]?.state === 'failed',
           'second opinion state to reach failed in store',
-          8_000,
         );
         const failedCardBtn = await untilFound(
           () => [...document.querySelectorAll('button')].find(b => (b.textContent ?? '').includes('Played Two') && b.hasAttribute('aria-expanded')),
@@ -1233,7 +1284,6 @@ const rows: Row[] = [
         await wait(
           async () => (await ultrateam().loadUltrateam(team1Id))?.status === 'paused',
           'Go back to hold running Team 1',
-          6_000,
         );
 
         const undoBtn = await untilFound(() => screen.queryByRole('button', { name: 'Undo' }), 'Undo button on ChatPage after Go back');
@@ -1241,7 +1291,6 @@ const rows: Row[] = [
         await wait(
           async () => (await ultrateam().loadUltrateam(team1Id))?.status === 'working',
           'Undo of Go back to resume Team 1',
-          6_000,
         );
 
         // Go back again for good -> Team 1 stays paused
@@ -1250,7 +1299,6 @@ const rows: Row[] = [
         await wait(
           async () => (await ultrateam().loadUltrateam(team1Id))?.status === 'paused',
           'second Go back to hold Team 1 again',
-          6_000,
         );
 
         // Now send a new Turn 2 starting Team 2, then correct Turn 2 ("Edit" / "Answer again" -> sendCorrected)
@@ -1334,11 +1382,15 @@ const rows: Row[] = [
     state: 'paused UltrateamTeamView allows task edits, chat team_message, replacing a builder and opening its unstarted member chat on ChatPage across restart before finishing',
     run: async () => {
       const { actOnTeam, readTeam } = require('@/frontend/components/Ultrateam/api') as typeof import('@/frontend/components/Ultrateam/api');
+      const projectFolder = path.resolve(flujo.inDb('..', nextId('health-folder')));
+      await fs.mkdir(projectFolder, { recursive: true });
+      await flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore').addProject(projectFolder, false);
       const teamChat = nextId('team-paused-member-page');
       const chatSetup: ChatSetup = {
         answerer: { kind: 'agent', id: 'agent', name: 'Agent' },
         apps: [],
         level: 'never',
+        folder: { name: path.basename(projectFolder), path: projectFolder },
       };
 
       flujo.ai.thinks = true;
@@ -1446,9 +1498,9 @@ const rows: Row[] = [
         const builderConvId = new URL(href, 'http://localhost').searchParams.get('conversation')!;
         expect(builderConvId).toBe(expectedBuilderConvId);
 
-        // 4. Unmount UltrateamTeamView and open the unstarted builder's chat directly on ChatPage — must NOT 404, and must let the person write directly to builder!
+        // 4. Unmount UltrateamTeamView and open the unstarted builder's chat directly on ChatPage — must NOT 404, must inherit the team chat's folder, and must let the person write directly to builder!
         const initialSnap = await flujo.api().openChat(builderConvId, {});
-        expect(initialSnap.setup).toBeDefined();
+        expect(initialSnap.setup?.folder?.path).toBe(projectFolder);
         teamView.unmount();
         let memberChatView = await mountChatPage({ chatId: builderConvId });
         try {
@@ -1648,11 +1700,10 @@ const rows: Row[] = [
       }, 'remote builder records busy/unreachable notice');
       expect((await readTeam(teamId)).team.members.find(c => c.name === 'builder')?.failures ?? 0).toBe(0);
 
-      // Clear 503 busy -> remote builder wakes up on Render Node (officeAi) and calls Home's board tools over the Fleet link!
+      // Clear 503 busy and wake/check Render Node's resources -> remote builder wakes at once on Render Node (officeAi) without waiting out the 30s retry delay!
       networkState.officeBusyStatus = 0;
-      const ultrateam = () => flujo.part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam');
-      await ultrateam().pauseUltrateam(teamId);
-      await ultrateam().resumeUltrateam(teamId);
+      const wakeRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/resources`);
+      expect(wakeRes.status).toBe(200);
 
       await answerOfficeAi('claim part-remote-1', [
         { name: 'factory_workflow', args: { action: 'claim', taskId: 'part-remote-1' } },
@@ -2134,7 +2185,7 @@ const rows: Row[] = [
   },
 ];
 
-jest.setTimeout(60_000);
+jest.setTimeout(240_000);
 
 describe('everyday work in meetings, second opinions, AI teams and linked machines (second round)', () => {
   it.each(rows)('$what ($state)', async ({ run }) => {

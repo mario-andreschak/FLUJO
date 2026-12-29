@@ -10,6 +10,7 @@ import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
 import { createTask } from '@/backend/services/subflowTasks';
 import { modelService } from '@/backend/services/model';
 import { answeringModel } from '@/backend/services/model/catalogAdmission';
@@ -264,6 +265,7 @@ export async function ensureRestingHelperConversation(
       ...(parent.onApprovalRequired ? { onApprovalRequired: parent.onApprovalRequired } : {}),
     };
     const state: SharedState = { ...base, ...savedLevel(approvalLevelOf(parent), base) };
+    await copyFolderOfChat(parent.conversationId, childConversationId);
     await makeRoomFor(childConversationId);
     await retryTransientFileOperation(() => saveConversationFile(childConversationId, state), { label: 'helper-chat-save' });
     await persistConversationSummary(childConversationId, state);

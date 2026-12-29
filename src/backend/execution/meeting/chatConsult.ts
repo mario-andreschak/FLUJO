@@ -232,10 +232,21 @@ async function appendPassiveMessagesToChat(
     return { outcome: missing.length ? 'waiting' : 'saved', freshCount };
   };
 
+  const notifyNew = async (freshCount: number) => {
+    if (freshCount <= 0) return;
+    await warmConversationSequence(conversationId);
+    tellLogLine({ type: 'rewrite', conversationId, seq: allocateSeqWithoutLine(conversationId) });
+  };
+
   // The meeting does not wait for a chat that stays busy.
   const chat = await chatThatTakesChanges(conversationId, busyChatWaitMs);
   if (chat === 'busy') return 'waiting';
-  if (chat !== 'free') return isForSomebodyElse(isFor, chat) ? 'waiting' : handOver(missingFrom(chat)).outcome;
+  if (chat !== 'free') {
+    if (isForSomebodyElse(isFor, chat)) return 'waiting';
+    const { outcome, freshCount } = handOver(missingFrom(chat));
+    await notifyNew(freshCount);
+    return outcome;
+  }
 
   return withConversationExecutionLock(conversationId, async () => {
     const state = await loadConversationState(conversationId, { throwOnReadError: true });
@@ -243,10 +254,7 @@ async function appendPassiveMessagesToChat(
     const missing = missingFrom(state);
     if (isAnsweredByPersona(state) || state.executionExtensionOwned) {
       const { outcome, freshCount } = handOver(missing);
-      if (freshCount > 0) {
-        await warmConversationSequence(conversationId);
-        tellLogLine({ type: 'rewrite', conversationId, seq: allocateSeqWithoutLine(conversationId) });
-      }
+      await notifyNew(freshCount);
       return outcome;
     }
     if (missing.length === 0) return 'saved';
