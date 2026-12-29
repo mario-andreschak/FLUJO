@@ -49,9 +49,10 @@ export function WorkflowCard({ id, chatId, step, onShow }: {
   const run = runOf(step, useChatWork(chatId, 'workflows') ?? []);
   if (!run) return null;
   const act = (action: 'pause' | 'continue' | 'stop') => () => actOnWorkflow(chatId, run.runId, action);
+  const canGoOn = run.status === 'paused' || run.status === 'stopped' || run.status === 'failed';
   const actions: WorkAction[] = [
     ...(run.status === 'running' ? [{ name: 'chat.card.pause' as const, run: act('pause') }] : []),
-    ...(run.status === 'paused' ? [{ name: 'chat.card.goOn' as const, run: act('continue') }] : []),
+    ...(canGoOn ? [{ name: 'chat.card.goOn' as const, run: act('continue') }] : []),
     ...(run.status === 'running' || run.status === 'paused' ? [{ name: 'chat.card.stop' as const, run: act('stop') }] : []),
     { name: 'chat.card.showAll', run: () => onShow({ kind: 'workflow', runId: run.runId }) },
   ];
