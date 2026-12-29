@@ -315,19 +315,11 @@ async function mountPage(options: { chatId?: string | null; device?: StandInDevi
   let rendered!: ReturnType<typeof render>;
   await act(async () => {
     rendered = render(
-      React.createElement(
-        I18nProvider,
-        null,
-        React.createElement(
-          StorageContext.Provider,
-          { value: { settings: {}, globalEnvVars: {} } as never },
-          React.createElement(
-            ChatStoreProvider,
-            { create: () => store },
-            React.createElement(FrameWithChats, null, React.createElement(ChatPage)),
-          ),
-        ),
-      ),
+      <I18nProvider>
+        <StorageContext.Provider value={{ settings: {}, globalEnvVars: {} } as never}>
+          <ChatStoreProvider create={() => store}><FrameWithChats><ChatPage /></FrameWithChats></ChatStoreProvider>
+        </StorageContext.Provider>
+      </I18nProvider>,
     );
   });
 
