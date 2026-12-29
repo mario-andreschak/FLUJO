@@ -28,11 +28,12 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
   const [text, keep, forget] = useKept(boxIn(chatId, `edit:${message.id}`), () => said);
   const { isBusy, problem, run, cancel } = useDoing();
   const files = filesOf(message);
+  const skills = message.skills;
   const startsNewChat = useStartsNewChat(chatId);
   const send = () => {
     if (isBusy || (!text.trim() && !files.length)) return;
     void run(async waiting => {
-      const version = await sendCorrected(chatId, message.id, { text, mentions, files }, waiting);
+      const version = await sendCorrected(chatId, message.id, { text, mentions, files, skills }, waiting);
       forget();
       return version;
     }, onDone);

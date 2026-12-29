@@ -40,9 +40,10 @@ function createTurnKeeper() {
   };
 }
 
-function makeTurnOfOwn({ clientId, text, files, acceptedAt, to, writtenBy }: OwnMessage): TalkTurn {
+function makeTurnOfOwn({ clientId, text, files, skills, acceptedAt, to, writtenBy }: OwnMessage): TalkTurn {
   const request: FlujoChatMessage = {
     id: clientId, role: 'user', content: text, timestamp: acceptedAt, meetingTo: to, writtenBy,
+    ...(skills?.length ? { skills: [...skills] } : {}),
     media: files?.map(({ name, mimeType, href, uri }) => ({
       type: mimeType?.startsWith('image/') ? 'image' as const : 'file' as const, name, mimeType, url: href ?? uri,
     })),
