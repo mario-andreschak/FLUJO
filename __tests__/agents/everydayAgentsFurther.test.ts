@@ -467,6 +467,89 @@ const rows: EverydayRow[] = [
       await waitForAssistant(chatId, 'App works again.');
     },
   },
+  {
+    what: 'runs an automation made to start at a later step of a multi-step agent from that step instead of the first',
+    state: 'multi-step agent tried from step two and then run as an automation starting at step two',
+    run: async () => {
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const { addStep, changeStep, makeStep, renameStep, withValues } = require('@/frontend/components/Agents/steps/stepEdits') as typeof import('@/frontend/components/Agents/steps/stepEdits');
+      const { draftOf, inputOf } = require('@/frontend/components/automations/form/automationDraft') as typeof import('@/frontend/components/automations/form/automationDraft');
+      const { plannedExecutionsService } = require('@/frontend/services/plannedExecutions') as typeof import('@/frontend/services/plannedExecutions');
+
+      const base = newAgent('Two-Stage Digest', {
+        name: 'Triage',
+        model: PLAYED_MODEL,
+        instructions: 'TRIAGE_FIRST_STEP_MARKER: classify incoming mail.',
+      });
+      const digestStep = makeStep('process', {
+        label: 'Digest',
+        properties: {
+          boundModel: PLAYED_MODEL.id,
+          modelName: PLAYED_MODEL.name,
+          nameIsCustom: true,
+          promptTemplate: 'DIGEST_SECOND_STEP_MARKER: write the daily digest.',
+        },
+      });
+      const triageId = base.nodes.find(n => n.data.type === 'process')!.id;
+      const withTriageNamed = changeStep(base, triageId, data => withValues(renameStep(data, 'Triage'), {
+        promptTemplate: 'TRIAGE_FIRST_STEP_MARKER: classify incoming mail.',
+      }));
+      const agent = addStep(withTriageNamed, digestStep);
+      expect((await flowSvc().addFlow(agent)).success).toBe(true);
+
+      const page = await mountAgentsPage(`/flows?flow=${encodeURIComponent(agent.id)}&mode=edit`);
+      await wait(
+        () => screen.queryByRole('heading', { level: 1, name: 'Two-Stage Digest' }) !== null
+          && screen.queryByText('Digest') !== null,
+        'Two-Stage Digest agent page with Triage and Digest steps',
+      );
+      page.unmount();
+
+      // 1. Trying from Digest in a chat enters at Digest and skips Triage.
+      const tryChatId = nextId('start-at-try');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(tryChatId, {
+        clientId: 'sa-1',
+        text: 'Summarize Friday notes',
+        when: 'after',
+        setup: {
+          answerer: { kind: 'agent', id: agent.id, name: agent.name },
+          apps: [],
+          level: 'never',
+          options: { startAt: digestStep.id },
+        },
+      } satisfies SendMessage);
+      await wait(() => flujo.ai.isThinkingAbout('DIGEST_SECOND_STEP_MARKER'), 'try chat to enter at Digest step');
+      expect(flujo.ai.told.at(-1)).not.toContain('TRIAGE_FIRST_STEP_MARKER');
+      await flujo.ai.goOn('DIGEST_SECOND_STEP_MARKER', 'Friday digest ready.');
+      await waitForAssistant(tryChatId, 'Friday digest ready.');
+
+      // 2. Saving an automation with the same startAt choice and running it now must also enter at Digest on its new run conversation.
+      const created = await plannedExecutionsService.create(inputOf({
+        ...draftOf(),
+        flowId: agent.id,
+        given: { options: { startAt: digestStep.id } },
+        prompt: 'Automated Monday notes',
+      }, 'Monday Digest From Step Two'));
+      expect(created.success).toBe(true);
+      const executionId = created.execution!.id;
+
+      await restartFlujo();
+      flujo.ai.thinks = true;
+      const triggered = await (require('@/frontend/services/plannedExecutions') as typeof import('@/frontend/services/plannedExecutions')).plannedExecutionsService.runNow(executionId);
+      expect(triggered.success).toBe(true);
+
+      await wait(() => flujo.ai.thinkersAbout('Automated Monday notes') > 0, 'automation AI request');
+      expect(flujo.ai.told.at(-1)).toContain('DIGEST_SECOND_STEP_MARKER');
+      expect(flujo.ai.told.at(-1)).not.toContain('TRIAGE_FIRST_STEP_MARKER');
+      await flujo.ai.goOn('DIGEST_SECOND_STEP_MARKER', 'Monday digest ready.');
+
+      await wait(async () => {
+        const loaded = await (require('@/frontend/services/plannedExecutions') as typeof import('@/frontend/services/plannedExecutions')).plannedExecutionsService.loadRuns(executionId);
+        return loaded?.runs.some(run => run.status === 'completed') ?? false;
+      }, 'automation run to complete');
+    },
+  },
 ];
 describe('everyday work with agents, their steps, and agents with memory (second round)', () => {
   it.each(rows)('$what ($state)', async ({ run }) => {
