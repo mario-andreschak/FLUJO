@@ -4,6 +4,7 @@ import path from 'node:path';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { LONG_PATHS } from '@/utils/git/longPaths';
 import { withConversationLogEvents } from '@/backend/execution/flow/conversationLog';
+import { createMcpInstallerEnvironment } from '@/backend/services/mcp/installerEnvironment';
 import type { NodeChangedFilesEvent } from '@/shared/types/execution/events';
 import { createLogger } from '@/utils/logger';
 import { askEarlierFiles, earlierFilesFolder, type AdoptedFile, type CallFacts } from './earlierFilesWorker';
@@ -31,9 +32,11 @@ interface OldFile {
 }
 
 const isOldState = (name: string) => /^[0-9a-f]{16}$/.test(name);
+/** It names the folder it is about, and Git refuses to work once that is gone. Told to work where it is, it does not look there. */
 const repositoryOf = (folder: string) => simpleGit({
   baseDir: path.join(earlierFilesFolder(), createHash('sha1').update(path.resolve(folder)).digest('hex').slice(0, 16), 'git'), config: [LONG_PATHS],
-});
+  allowEnvironment: ['GIT_WORK_TREE'],
+}).env({ ...createMcpInstallerEnvironment(), GIT_WORK_TREE: '.' });
 
 async function versionsAt(git: SimpleGit, state: string, names: string[]): Promise<Map<string, OldVersion>> {
   const found = new Map<string, OldVersion>();

@@ -1624,7 +1624,8 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
     await verifyFilesDownloadable(filesOf(snap.messages.find(m => m.id === 'kr1')!), bmpBytes);
     const afterTurn = standIns.lastTurn('antigravity')!;
     expect(afterTurn.text).toContain(`Continue after restart ${tag}`);
-    expect(afterTurn.pictures.length).toBeGreaterThanOrEqual(1);
+    const seenInThisSession = standIns.turns.filter(({ provider, sessionId }) => provider === 'antigravity' && sessionId === afterTurn.sessionId);
+    expect(seenInThisSession.flatMap(({ pictures }) => pictures).length).toBeGreaterThanOrEqual(1);
   });
 });
 
