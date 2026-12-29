@@ -16,7 +16,7 @@ for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
     if (desc) Object.defineProperty(globalThis, key, desc);
   }
 }
-for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Blob', 'File'] as const) {
   Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
 }
 (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
@@ -26,6 +26,7 @@ import React from 'react';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { RealChatServer } from '../helpers/realChatServer';
@@ -44,7 +45,7 @@ jest.mock('react', () => {
       if (desc) Object.defineProperty(globalThis, key, desc);
     }
   }
-  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Blob', 'File'] as const) {
     Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
     if (typeof window !== 'undefined') {
       Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
@@ -177,6 +178,57 @@ function encodeTool(server: string, tool: string): string {
   return flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
     'backend/execution/flow/handlers/toolNamespace',
   ).encodeToolName(server, tool);
+}
+
+async function makeBundleFile(bundleName: string, version: string): Promise<File> {
+  const zip = new JSZip();
+  zip.file('manifest.json', JSON.stringify({
+    manifest_version: '0.3',
+    name: bundleName,
+    display_name: `Bundle ${bundleName}`,
+    version,
+    description: `Bundle ${bundleName} ${version}`,
+    author: { name: 'FLUJO tests' },
+    license: 'MIT',
+    server: {
+      type: 'node',
+      entry_point: 'server/index.js',
+      mcp_config: {
+        command: 'node',
+        args: ['${__dirname}/server/index.js'],
+        env: {
+          GREETING: '${user_config.greeting}',
+          SECRET_TOKEN: '${user_config.token}',
+        },
+      },
+    },
+    tools: [{ name: 'hello', description: 'Say hello' }],
+    user_config: {
+      greeting: { type: 'string', title: 'Greeting', description: 'Greeting word', default: 'Hello' },
+      token: { type: 'string', title: 'Token', description: 'Secret token', sensitive: true, required: true },
+    },
+    compatibility: { platforms: ['darwin', 'win32', 'linux'], runtimes: { node: '>=18' } },
+  }));
+  zip.file('server/index.js', `
+import { createInterface } from 'node:readline';
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize') {
+    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: ${JSON.stringify(bundleName)}, version: ${JSON.stringify(version)} } } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [{ name: 'hello', description: 'Say hello', inputSchema: { type: 'object', properties: { who: { type: 'string', title: 'Who' } } } }] } });
+  } else if (method === 'tools/call') {
+    const who = params?.arguments?.who || 'world';
+    send({ id, result: { content: [{ type: 'text', text: (process.env.GREETING || 'Hello') + ', ' + who + '! [v${version} secret:' + (process.env.SECRET_TOKEN || 'missing') + ']' }] } });
+  } else {
+    send({ id, result: {} });
+  }
+});
+`);
+  const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  return new File([bytes as BlobPart], `${bundleName}-${version}.mcpb`, { type: 'application/octet-stream' });
 }
 
 interface MountedView {
@@ -1256,6 +1308,170 @@ createInterface({ input: process.stdin }).on('line', line => {
         await waitUntil(() => appSwitch().checked === true, {
           waitingFor: 'AppsPage switch to re-enable Finance Desk',
         });
+      } finally {
+        page.unmount();
+      }
+    },
+  ],
+  [
+    'year-old and backup-restored apps plus second-window deletion on AppsPage: re-supply missing .mcpb bundle file without losing saved secret, open 365-day-old former name, clear deleted-elsewhere banner on Undo restore, and restore from RecentlyDeletedDialog across restart',
+    async () => {
+      const yearMs = 365 * 86_400_000;
+      const yearOldScript = path.join(rootDir, 'year-old-r6.mjs');
+      await fs.writeFile(yearOldScript, `
+import { createInterface } from 'node:readline';
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize') {
+    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'year-old-r6', version: '1.0.0' } } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [{ name: 'ping_archive', description: 'Ping year-old archive', inputSchema: { type: 'object', properties: {} } }] } });
+  } else if (method === 'tools/call') {
+    send({ id, result: { content: [{ type: 'text', text: 'archive:' + (process.env.PLAIN_MODE || '') + ':hasKey=' + Boolean(process.env.API_TOKEN) }] } });
+  } else {
+    send({ id, result: {} });
+  }
+});
+`, 'utf8');
+
+      // Seed a 365-day-old legacy server record directly into storage (plain-string secret env, '.', year-old formerNames)
+      const ancientName = 'ancient-archive-r6';
+      const yearOldName = 'year-old-archive-r6';
+      await flujo.withApps(async () => {
+        const { StorageKey } = flujo.part<typeof import('@/shared/types/storage')>('shared/types/storage');
+        const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        const stored = await loadItem<Record<string, unknown>>(StorageKey.MCP_SERVERS, {});
+        stored[yearOldName] = {
+          transport: 'stdio',
+          command: process.execPath,
+          args: [yearOldScript],
+          env: {
+            API_TOKEN: 'legacy-year-old-secret',
+            PLAIN_MODE: 'vintage',
+          },
+          rootPath: '.',
+          disabled: false,
+          nameSince: Date.now() - yearMs,
+          formerNames: [{ name: ancientName, until: Date.now() - yearMs }],
+        };
+        await saveItem(StorageKey.MCP_SERVERS, stored);
+      });
+      await restartFlujo();
+
+      let page = await mountAppsPage(`/mcp?server=${encodeURIComponent(ancientName)}`);
+      try {
+        // 1. Opening ?server=<365-day-old former name> resolves to year-old-archive-r6 and runs its tool with legacy env intact
+        expect(await screen.findByRole('heading', { level: 2, name: yearOldName })).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'What it can do, one by one' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Try: ping_archive' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Try' }));
+        expect(await screen.findByText('archive:vintage:hasKey=true')).toBeInTheDocument();
+
+        // 2. Install a .mcpb bundle app via AppsPage file picker -> BundlePage with a secret Token
+        const bundleName = 'vault-r6';
+        const pickerInput = () => document.querySelector('input[type="file"][accept*=".mcpb"]') as HTMLInputElement;
+        const bundleV1 = await makeBundleFile(bundleName, '1.0.0');
+        await act(async () => {
+          fireEvent.change(pickerInput(), { target: { files: [bundleV1] } });
+        });
+        const tokenInput = await screen.findByLabelText(/^Token/);
+        fireEvent.change(tokenInput, { target: { value: 'super-secret-vault-77' } });
+        const waitForBundleSettled = (name: string) => waitUntil(async () => {
+          const cfg = await flujo.withApps(apps => apps.getServerConfig(name));
+          if (!cfg || cfg.transport !== 'stdio' || !cfg.command) return false;
+          const st = (await pageMcp().loadStatuses())?.[name];
+          return Boolean(st && st.installation === undefined);
+        }, { waitingFor: `bundle ${name} installation job to finish` });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+        expect(await screen.findByRole('heading', { level: 2, name: bundleName })).toBeInTheDocument();
+        await waitForBundleSettled(bundleName);
+
+        // Simulate backup restore on a new machine: remove the unpacked bundle files on disk while keeping encrypted config
+        const unpackedPlace = await flujo.withApps(async apps => {
+          const root = (await apps.getServerConfig(bundleName))?.rootPath;
+          expect(root).toBeTruthy();
+          await apps.disconnectServer(bundleName);
+          return flujo.part<typeof import('@/backend/services/mcp/repositoryFolder')>('backend/services/mcp/repositoryFolder').placeOfFolder(root!);
+        });
+        await fs.rm(unpackedPlace, { recursive: true, force: true });
+
+        page = await page.restartAndReload(`/mcp?server=${encodeURIComponent(bundleName)}`);
+        expect(await screen.findByRole('heading', { level: 2, name: bundleName })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: 'Add from a file…' })).toBeInTheDocument();
+
+        // Re-upload the .mcpb bundle file WITHOUT re-entering Token -> saved secret must survive!
+        const bundleReupload = await makeBundleFile(bundleName, '1.0.0');
+        await act(async () => {
+          fireEvent.change(pickerInput(), { target: { files: [bundleReupload] } });
+        });
+        fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+        await waitUntil(() => screen.queryByRole('dialog') === null, {
+          waitingFor: 'BundlePage sheet to close after re-supplying missing bundle file',
+        });
+        await waitForBundleSettled(bundleName);
+
+        fireEvent.click(await screen.findByRole('button', { name: 'What it can do, one by one' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Try: hello' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Try' }));
+        expect(await screen.findByText(/secret:super-secret-vault-77/)).toBeInTheDocument();
+
+        // 3. Delete yearOldName on AppsPage, then restore it through RecentlyDeletedDialog UI!
+        page = await page.reload(`/mcp?server=${encodeURIComponent(yearOldName)}`);
+        expect(await screen.findByRole('heading', { level: 2, name: yearOldName })).toBeInTheDocument();
+        const { trashService } = require('@/frontend/services/trash') as typeof import('@/frontend/services/trash');
+        fireEvent.click(screen.getByRole('button', { name: `More for ${yearOldName}` }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+        await waitUntil(async () => (await trashService.list('mcp-server')).some(entry => entry.label === yearOldName), {
+          waitingFor: 'yearOldName deletion to finish writing to trash on server',
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'More for this list' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Recently deleted' }));
+        const trashDialog = await screen.findByRole('dialog', { name: 'Recently deleted' });
+        expect(await within(trashDialog).findByText(yearOldName)).toBeInTheDocument();
+        fireEvent.click(within(trashDialog).getByRole('button', { name: 'Restore' }));
+        expect(await screen.findByRole('link', { name: new RegExp(yearOldName) })).toBeInTheDocument();
+
+        // 4. Second-window deletion while a debounced change (Star) is pending on AppsPage:
+        // Window 2 deletes yearOldName before the debounced save flushes ->
+        // Window 1 shows "was deleted in another window." -> Window 2 Undoes deletion -> banner MUST clear automatically!
+        page = await page.reload(`/mcp?server=${encodeURIComponent(yearOldName)}`);
+        expect(await screen.findByRole('heading', { level: 2, name: yearOldName })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: `More for ${yearOldName}` }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Star' }));
+
+        const delRes = await fetch(`/api/mcp/servers/${encodeURIComponent(yearOldName)}`, { method: 'DELETE' });
+        expect(delRes.status).toBe(200);
+        const delBody = await delRes.json() as { deleted?: { trashId?: string } };
+        const trashId = delBody.deleted!.trashId!;
+        expect(await screen.findByText(new RegExp(`“${yearOldName}” was deleted somewhere else`))).toBeInTheDocument();
+
+        // Window 2 clicks Undo (restoring from trash) -> SSE reloads Window 1 -> stale warning banner MUST disappear!
+        await trashService.restore(trashId);
+        expect(await screen.findByRole('link', { name: new RegExp(yearOldName) })).toBeInTheDocument();
+        await waitUntil(
+          () => screen.queryByText(new RegExp(`“${yearOldName}” was deleted somewhere else`)) === null,
+          { timeoutMs: 5_000, waitingFor: 'deleted-somewhere-else banner to clear once the app is restored' },
+        );
+
+        // Also verify concurrent rename + DELETE under the former name succeeds with 200 (not 409) and restores cleanly!
+        const renameReq = fetch(`/api/mcp/servers/${encodeURIComponent(yearOldName)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Year Old Renamed' }),
+        });
+        const delFormerReq = fetch(`/api/mcp/servers/${encodeURIComponent(yearOldName)}`, { method: 'DELETE' });
+        const [renameRes, delFormerRes] = await Promise.all([renameReq, delFormerReq]);
+        expect(renameRes.status).toBe(200);
+        expect(delFormerRes.status).toBe(200);
+        const delFormerBody = await delFormerRes.json() as { deleted?: { trashId?: string } };
+        await trashService.restore(delFormerBody.deleted!.trashId!);
+
+        page = await page.restartAndReload(`/mcp?server=${encodeURIComponent(yearOldName)}`);
+        expect(await screen.findByRole('heading', { level: 2, name: 'Year Old Renamed' })).toBeInTheDocument();
       } finally {
         page.unmount();
       }

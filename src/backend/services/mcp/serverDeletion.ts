@@ -1,4 +1,5 @@
 import { mcpService } from '@/backend/services/mcp';
+import { appCalled } from '@/backend/services/mcp/appNames';
 import { forgetInstallation } from '@/backend/services/mcp/appInstallations';
 import { needsFolder, removeDownload } from '@/backend/services/mcp/downloadedFolder';
 import { removeMcpbServerFiles } from '@/backend/services/mcp/mcpb/files';
@@ -266,13 +267,13 @@ function notDeleted(reason: string): string {
   return `${reason} The app was not deleted. Places that were already switched stay switched.`;
 }
 
-async function removeServerConfig(serverName: string, beforeChange?: () => Promise<void>): Promise<{ success: boolean } & Partial<Refusal>> {
+async function removeServerConfig(serverName: string, beforeChange?: () => Promise<void>): Promise<{ success: boolean; data?: unknown } & Partial<Refusal>> {
   try {
     return await mcpService.deleteServerConfig(serverName, beforeChange);
   } catch (error) {
     // The config may have been removed before the follow-up cleanup failed.
     const configs = await readConfigs();
-    if (configs && !configs.some((config) => config.name === serverName)) return { success: true };
+    if (configs && !appCalled(configs, serverName)) return { success: true };
     return { success: false, ...refusalOf(error) };
   }
 }
@@ -314,16 +315,27 @@ async function moveServerToTrash(
   const serverName = config.name;
   const deleted = deletedSummary((flow) => boundSteps(flow, serverName) > 0, usage ? needingAnotherApp(usage) : []);
   const without = usage ? goingOnWithout(usage) : [];
-  const trash = await putInTrash({
+  let trash = await putInTrash({
     kind: 'mcp-server', itemId: serverName, label: await shownNameOf(serverName), payload: config, parentId: trashParentId,
   });
   const before = editor ? await loadSharedItem('mcp-server', serverName) : null;
   const result = await removeServerConfig(serverName, beforeChange);
   if (!result.success) {
     await discardTrashItem(trash.id);
+    if (result.errorCode === 'app-gone') return { status: 'not-found' };
     return { status: 'refused', ...refusalOf(result, 'Failed to delete the app.') };
   }
-  await recordChange(editor, { kind: 'mcp-server', itemId: serverName, action: 'deleted', before, after: null });
+  const removed = result.data && typeof result.data === 'object' && 'name' in result.data
+    ? (result.data as MCPServerConfig)
+    : config;
+  if (removed.name !== serverName) {
+    const updatedTrash = await putInTrash({
+      kind: 'mcp-server', itemId: removed.name, label: await shownNameOf(removed.name), payload: removed, parentId: trashParentId,
+    });
+    await discardTrashItem(trash.id);
+    trash = updatedTrash;
+  }
+  await recordChange(editor, { kind: 'mcp-server', itemId: removed.name, action: 'deleted', before, after: null });
   return { status: 'deleted', deleted: { ...deleted, trashId: trash.id, ...(without.length ? { goOnWithout: firstNames(without) } : {}) } };
 }
 
@@ -342,7 +354,7 @@ export async function deleteMcpServerAndMoveUses(
 ): Promise<McpServerDeleteOutcome> {
   const configs = await readConfigs();
   if (!configs) return { status: 'refused', ...refusal('apps-not-readable', 'The apps could not be read right now. Nothing was deleted. Try again in a moment.') };
-  const config = configs.find((candidate) => candidate.name === serverName);
+  const config = appCalled(configs, serverName);
   if (!config) return { status: 'not-found' };
   if (!plan) {
     const usage = await findMcpServerUsage(serverName)

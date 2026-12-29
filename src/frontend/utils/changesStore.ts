@@ -97,7 +97,7 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   }
 
   protected get isSaving(): boolean {
-    return this.underWay > 0;
+    return this.underWay > 0 || this.turns.size > 0 || this.waiting.size > 0;
   }
 
   load = async (): Promise<boolean> => {
@@ -111,7 +111,10 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
       this.show({ failure });
       return false;
     }
-    this.show({ isLoaded: true, failure: undefined });
+    const gone = this.view.gone && this.saved.some(item => this.idOf(item) === this.idOf(this.view.gone!))
+      ? undefined
+      : this.view.gone;
+    this.show({ isLoaded: true, failure: undefined, gone });
     return true;
   };
 
