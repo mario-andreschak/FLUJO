@@ -587,6 +587,7 @@ for (const [label, change, expected] of [
     journeyJob(files).steps = journeyJob(files).steps.filter(step => !step.run?.includes('playwright.features-first-use.config.mjs'));
   }, /128-tool app/],
   ['no browser checks', files => { delete files['verify.yml'].jobs['browser-checks']; }, /every browser check/],
+  ['half of the browser checks', files => { browserJob(files).strategy.matrix.part = [1]; }, /every browser check/],
   ['browser checks without the check itself', files => {
     browserJob(files).steps = browserJob(files).steps.filter(step => !step.run?.includes('playwright.features.config.mjs'));
   }, /every browser check/],

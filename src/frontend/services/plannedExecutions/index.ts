@@ -152,7 +152,7 @@ class PlannedExecutionsService {
   ): Promise<SaveAnswer> {
     try {
       return await withRequestDeadline(async (signal) => {
-        const response = await fetch(`/api/planned-executions/${id}`, {
+        const response = await fetch(`/api/planned-executions/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patch),
@@ -170,7 +170,7 @@ class PlannedExecutionsService {
   async clearStarts(id: string): Promise<{ cleared: number; undoId?: string } | { error: string }> {
     try {
       return await withRequestDeadline(async (signal) => {
-        const response = await fetch(`/api/planned-executions/${id}/starts`, { method: 'DELETE', signal });
+        const response = await fetch(`/api/planned-executions/${encodeURIComponent(id)}/starts`, { method: 'DELETE', signal });
         return await answerOf<{ cleared: number; undoId?: string }>(response);
       });
     } catch (error) {
@@ -205,7 +205,7 @@ class PlannedExecutionsService {
     lostContact?: boolean;
   }> {
     try {
-      const response = await fetch(`/api/planned-executions/${id}/run`, {
+      const response = await fetch(`/api/planned-executions/${encodeURIComponent(id)}/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ wait: false, interruptedRunId }),
@@ -221,7 +221,7 @@ class PlannedExecutionsService {
   /** Oldest first. `older` asks for the runs before these; null at the first run ever. */
   async loadRuns(id: string, before?: number): Promise<{ runs: ShownRun[]; older: number | null } | null> {
     try {
-      const response = await fetch(`/api/planned-executions/${id}/runs${before === undefined ? '' : `?before=${before}`}`);
+      const response = await fetch(`/api/planned-executions/${encodeURIComponent(id)}/runs${before === undefined ? '' : `?before=${before}`}`);
       const body = await answerOf<{ runs?: RunRecord[]; older?: number }>(response);
       return { runs: Array.isArray(body?.runs) ? body.runs : [], older: typeof body?.older === 'number' ? body.older : null };
     } catch (error) {
