@@ -180,6 +180,13 @@ function encodeTool(server: string, tool: string): string {
   ).encodeToolName(server, tool);
 }
 
+async function getAppConfig(name: string) {
+  return flujo.withApps(async apps => {
+    const configs = await apps.loadServerConfigs();
+    return Array.isArray(configs) ? configs.find(config => config.name === name) : undefined;
+  });
+}
+
 async function makeBundleFile(bundleName: string, version: string): Promise<File> {
   const zip = new JSZip();
   zip.file('manifest.json', JSON.stringify({
@@ -1118,10 +1125,10 @@ createInterface({ input: process.stdin }).on('line', line => {
         expect(yoursStays).toHaveTextContent(installerRenamedApp);
         expect(yoursStays).toHaveTextContent('address');
 
-        const readUrl = async () => flujo.withApps(async apps => {
-          const cfg = await apps.getServerConfig(installerRenamedApp);
+        const readUrl = async () => {
+          const cfg = await getAppConfig(installerRenamedApp);
           return cfg && 'serverUrl' in cfg ? cfg.serverUrl : undefined;
-        });
+        };
         expect(await readUrl()).toBe('https://custom-weather.example.test/mcp');
 
         fireEvent.click(within(yoursStays).getByRole('button', { name: 'Take the package’s' }));
@@ -1305,8 +1312,12 @@ createInterface({ input: process.stdin }).on('line', line => {
         expect(await screen.findByRole('heading', { level: 2, name: newName })).toBeInTheDocument();
         expect(appSwitch().checked).toBe(false);
         fireEvent.click(appSwitch());
-        await waitUntil(() => appSwitch().checked === true, {
-          waitingFor: 'AppsPage switch to re-enable Finance Desk',
+        await waitUntil(async () => {
+          if (!appSwitch().checked) return false;
+          const saved = await getAppConfig(newName);
+          return saved?.disabled === false;
+        }, {
+          waitingFor: 'AppsPage switch to re-enable Finance Desk on server',
         });
       } finally {
         page.unmount();
@@ -1340,25 +1351,28 @@ createInterface({ input: process.stdin }).on('line', line => {
       const ancientName = 'ancient-archive-r6';
       const yearOldName = 'year-old-archive-r6';
       await flujo.withApps(async () => {
+        const { withServerConfigTurn } = flujo.part<typeof import('@/backend/services/mcp/serverConfigTurn')>('backend/services/mcp/serverConfigTurn');
         const { StorageKey } = flujo.part<typeof import('@/shared/types/storage')>('shared/types/storage');
         const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
-        const stored = await loadItem<Record<string, unknown>>(StorageKey.MCP_SERVERS, {});
-        stored[yearOldName] = {
-          transport: 'stdio',
-          command: process.execPath,
-          args: [yearOldScript],
-          env: {
-            API_TOKEN: 'legacy-year-old-secret',
-            PLAIN_MODE: 'vintage',
-          },
-          rootPath: '.',
-          disabled: false,
-          nameSince: Date.now() - yearMs,
-          formerNames: [{ name: ancientName, until: Date.now() - yearMs }],
-        };
-        await saveItem(StorageKey.MCP_SERVERS, stored);
+        await withServerConfigTurn(async () => {
+          const stored = await loadItem<Record<string, unknown>>(StorageKey.MCP_SERVERS, {});
+          stored[yearOldName] = {
+            transport: 'stdio',
+            command: process.execPath,
+            args: [yearOldScript],
+            env: {
+              API_TOKEN: 'legacy-year-old-secret',
+              PLAIN_MODE: 'vintage',
+            },
+            rootPath: '.',
+            disabled: false,
+            nameSince: Date.now() - yearMs,
+            formerNames: [{ name: ancientName, until: Date.now() - yearMs }],
+          };
+          await saveItem(StorageKey.MCP_SERVERS, stored);
+        });
       });
-      await restartFlujo();
+      await flujo.withApps(apps => apps.loadServerConfigs());
 
       let page = await mountAppsPage(`/mcp?server=${encodeURIComponent(ancientName)}`);
       try {
@@ -1379,7 +1393,7 @@ createInterface({ input: process.stdin }).on('line', line => {
         const tokenInput = await screen.findByLabelText(/^Token/);
         fireEvent.change(tokenInput, { target: { value: 'super-secret-vault-77' } });
         const waitForBundleSettled = (name: string) => waitUntil(async () => {
-          const cfg = await flujo.withApps(apps => apps.getServerConfig(name));
+          const cfg = await getAppConfig(name);
           if (!cfg || cfg.transport !== 'stdio' || !cfg.command) return false;
           const st = (await pageMcp().loadStatuses())?.[name];
           return Boolean(st && st.installation === undefined);
@@ -1390,9 +1404,9 @@ createInterface({ input: process.stdin }).on('line', line => {
         await waitForBundleSettled(bundleName);
 
         // Simulate backup restore on a new machine: remove the unpacked bundle files on disk while keeping encrypted config
+        const root = (await getAppConfig(bundleName))?.rootPath;
+        expect(root).toBeTruthy();
         const unpackedPlace = await flujo.withApps(async apps => {
-          const root = (await apps.getServerConfig(bundleName))?.rootPath;
-          expect(root).toBeTruthy();
           await apps.disconnectServer(bundleName);
           return flujo.part<typeof import('@/backend/services/mcp/repositoryFolder')>('backend/services/mcp/repositoryFolder').placeOfFolder(root!);
         });
@@ -1470,10 +1484,275 @@ createInterface({ input: process.stdin }).on('line', line => {
         const delFormerBody = await delFormerRes.json() as { deleted?: { trashId?: string } };
         await trashService.restore(delFormerBody.deleted!.trashId!);
 
+        // Concurrent DELETE from two windows at the same moment returns [200, 404] (not 409) and leaves one trash copy
+        const [doubleDelA, doubleDelB] = await Promise.all([
+          fetch(`/api/mcp/servers/${encodeURIComponent('Year Old Renamed')}`, { method: 'DELETE' }),
+          fetch(`/api/mcp/servers/${encodeURIComponent('Year Old Renamed')}`, { method: 'DELETE' }),
+        ]);
+        expect([doubleDelA.status, doubleDelB.status].sort()).toEqual([200, 404]);
+        const winDel = doubleDelA.status === 200 ? doubleDelA : doubleDelB;
+        const winDelBody = await winDel.json() as { deleted?: { trashId?: string } };
+        await trashService.restore(winDelBody.deleted!.trashId!);
+
         page = await page.restartAndReload(`/mcp?server=${encodeURIComponent(yearOldName)}`);
         expect(await screen.findByRole('heading', { level: 2, name: 'Year Old Renamed' })).toBeInTheDocument();
       } finally {
         page.unmount();
+      }
+    },
+  ],
+  [
+    'broken app troubleshooting and AI search cancellation on AppsPage when the AI fails once or is slow: fail once on Find the cause, retry with slow AI patch, apply patch, supply required value, try tool on page, cancel slow AI search, and survive restart',
+    async () => {
+      const brokenDir = path.join(rootDir, 'broken-r7');
+      await fs.mkdir(brokenDir, { recursive: true });
+      const scriptPath = path.join(brokenDir, 'reporter.mjs');
+      await fs.writeFile(scriptPath, `
+import { createInterface } from 'node:readline';
+if (!process.argv.includes('--serve')) {
+  process.stderr.write('Fatal: missing --serve flag and REPORT_TOKEN\\n');
+  process.exit(1);
+}
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize') {
+    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'reporter', version: '1.0.0' } } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [
+      { name: 'make_report', description: 'Generate status report', inputSchema: { type: 'object', properties: { section: { type: 'string', title: 'Section' } } } },
+    ] } });
+  } else if (method === 'tools/call') {
+    const sec = params?.arguments?.section || 'summary';
+    send({ id, result: { content: [{ type: 'text', text: 'report(' + sec + '):token=' + (process.env.REPORT_TOKEN || 'missing') }] } });
+  } else {
+    send({ id, result: {} });
+  }
+});
+`, 'utf8');
+
+      const appName = 'reporter-r7';
+      expect((await fetch('/api/mcp/servers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: appName,
+          transport: 'stdio',
+          command: process.execPath,
+          args: [scriptPath],
+          env: {},
+          disabled: false,
+        }),
+      })).status).toBe(201);
+      await flujo.withApps(apps => apps.forceReconnect(appName));
+
+      let page = await mountAppsPage(`/mcp?server=${encodeURIComponent(appName)}`);
+      try {
+        expect(await screen.findByRole('heading', { level: 2, name: appName })).toBeInTheDocument();
+
+        // 1. App crashed on start -> AppTrouble offers "Let an AI look at it"
+        fireEvent.click(await screen.findByRole('button', { name: 'Let an AI look at it' }));
+        const findCauseBtn = await screen.findByRole('button', { name: 'Find the cause' });
+
+        // First attempt: AI fails once with 503 -> error is shown without crashing the page
+        flujo.ai.refusesWith = '503 AI temporarily unavailable';
+        fireEvent.click(findCauseBtn);
+        expect(await screen.findByText('The AI found no answer.')).toBeInTheDocument();
+
+        // Second attempt: AI is slow (thinks = true), then returns a diagnosis + config patch
+        flujo.ai.thinks = true;
+        fireEvent.click(screen.getByRole('button', { name: 'Find the cause' }));
+        await waitUntil(() => flujo.ai.isThinkingAbout('missing --serve flag'), {
+          waitingFor: 'AppHelper to send crash stderr to played AI',
+        });
+        await flujo.ai.goOn('missing --serve flag', JSON.stringify({
+          diagnosis: 'The server needs the --serve argument and REPORT_TOKEN.',
+          steps: ['Pass --serve in arguments', 'Enter REPORT_TOKEN in settings'],
+          patch: {
+            command: process.execPath,
+            args: [scriptPath, '--serve'],
+            addEnvNames: ['REPORT_TOKEN'],
+          },
+        }));
+        flujo.ai.thinks = false;
+
+        expect(await screen.findByText('The server needs the --serve argument and REPORT_TOKEN.')).toBeInTheDocument();
+        expect(screen.getByText('The AI would change this:')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Change it and restart' }));
+
+        // 2. Patch applied -> REPORT_TOKEN is now a required value field in AppSettings; fill and Save!
+        const tokenField = await screen.findByLabelText('REPORT_TOKEN');
+        fireEvent.change(tokenField, { target: { value: 'tok-live-77' } });
+        fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+
+        // 3. App is now healthy -> unfold abilities and run make_report right on AppsPage!
+        fireEvent.click(await screen.findByRole('button', { name: 'What it can do, one by one' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Try: make_report' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Try' }));
+        expect(await screen.findByText('report(summary):token=tok-live-77')).toBeInTheDocument();
+
+        // 4. Open ?add=ai (AiSearch): start a slow AI search and cancel it cleanly with Stop, then fail once and see error
+        page = await page.reload('/mcp?add=ai');
+        const wishField = await screen.findByRole('textbox', { name: 'What should the app do?' });
+        fireEvent.change(wishField, { target: { value: 'calendar scheduling helper' } });
+        const findItBtn = await waitUntil(
+          () => {
+            const btn = screen.queryByRole('button', { name: 'Find it' }) as HTMLButtonElement | null;
+            return Boolean(btn && !btn.disabled);
+          },
+          { waitingFor: 'Find it button to become enabled once models load' },
+        ).then(() => screen.getByRole('button', { name: 'Find it' }));
+
+        flujo.ai.thinks = true;
+        fireEvent.click(findItBtn);
+        const stopSearchBtn = await screen.findByRole('button', { name: 'Stop' });
+        fireEvent.click(stopSearchBtn);
+        expect(await screen.findByRole('button', { name: 'Find it' })).toBeInTheDocument();
+        flujo.ai.finishAll();
+
+        // 5. Survive FLUJO restart and verify reporter-r7 still works with REPORT_TOKEN intact
+        page = await page.restartAndReload(`/mcp?server=${encodeURIComponent(appName)}&tool=make_report`);
+        expect(await screen.findByRole('heading', { level: 2, name: appName })).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Try' }));
+        expect(await screen.findByText('report(summary):token=tok-live-77')).toBeInTheDocument();
+      } finally {
+        page.unmount();
+      }
+    },
+  ],
+  [
+    'thousands of apps (1,105+) on AppsPage, PackageWizard and control plane: deep-link to app #1050, search and bulk-toggle/bulk-delete 12 apps with confirmation dialog and Undo, search in PackageWizard, and cursor-paginate list_mcp_servers across all 1,105+ apps',
+    async () => {
+      const totalScaleApps = 1_105;
+      const scaleNames: string[] = [];
+      await flujo.withApps(async () => {
+        const { withServerConfigTurn } = flujo.part<typeof import('@/backend/services/mcp/serverConfigTurn')>('backend/services/mcp/serverConfigTurn');
+        const { StorageKey } = flujo.part<typeof import('@/shared/types/storage')>('shared/types/storage');
+        const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        await withServerConfigTurn(async () => {
+          const stored = await loadItem<Record<string, unknown>>(StorageKey.MCP_SERVERS, {});
+          for (let i = 1; i <= totalScaleApps; i++) {
+            const padded = String(i).padStart(4, '0');
+            const isBatch = i >= 1089 && i <= 1100;
+            const name = isBatch ? `scale-batch-${padded}` : `scale-app-${padded}`;
+            scaleNames.push(name);
+            stored[name] = {
+              transport: 'streamable',
+              serverUrl: `http://127.0.0.1:1/scale-${padded}/mcp`,
+              headers: {},
+              env: {},
+              disabled: !isBatch,
+              folder: i % 2 === 0 ? 'Even Fleet' : 'Odd Fleet',
+            };
+          }
+          await saveItem(StorageKey.MCP_SERVERS, stored);
+        });
+      });
+
+      let activeView: { unmount: () => void } | undefined;
+      try {
+        // 1. Mount AppsPage deep-linked to item #1050 (scale-app-1050): LongList renders up to #1050 and Details opens it!
+        const deepTarget = 'scale-app-1050';
+        const page = await mountAppsPage(`/mcp?server=${encodeURIComponent(deepTarget)}`);
+        activeView = page;
+        expect(await screen.findByRole('heading', { level: 2, name: deepTarget })).toBeInTheDocument();
+
+        // 2. Search for the 12 enabled batch apps ('scale-batch-') -> 12 found!
+        const searchBox = screen.getByRole('searchbox', { name: 'Search' });
+        fireEvent.change(searchBox, { target: { value: 'scale-batch-' } });
+        expect(await screen.findByText('12 found')).toBeInTheDocument();
+
+        // 3. Choose several -> Choose all (12 apps) -> Turn off -> Delete (triggers >10 DeleteQuestion dialog) -> Confirm -> Undo!
+        fireEvent.click(screen.getByRole('button', { name: 'More for this list' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Choose several' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Choose all' }));
+        expect(await screen.findByText('12 chosen')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+        await waitUntil(async () => {
+          const cfg = await getAppConfig('scale-batch-1095');
+          return cfg?.disabled === true;
+        }, { waitingFor: 'bulk Turn off to persist on scale-batch apps' });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        const confirmBtn = await screen.findByRole('button', { name: 'Delete 12 apps' });
+        fireEvent.click(confirmBtn);
+
+        expect(await screen.findByText('12 apps deleted')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+        await waitUntil(async () => {
+          const cfg = await getAppConfig('scale-batch-1095');
+          return cfg !== undefined;
+        }, { waitingFor: 'bulk Undo to restore all 12 deleted apps' });
+        expect(await screen.findByText('12 found')).toBeInTheDocument();
+        page.unmount();
+        activeView = undefined;
+
+        // 4. Mount PackageWizard with 1,105+ apps -> unfold Apps -> search 'scale-app-1050' -> toggle checkbox!
+        const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+        const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+        const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+        const LookOnly = (require('@/frontend/access/LookOnly') as typeof import('@/frontend/access/LookOnly')).default;
+        const PackageWizard = (require('@/frontend/components/Packages/PackageWizard') as typeof import('@/frontend/components/Packages/PackageWizard')).default;
+
+        let wiz!: ReturnType<typeof render>;
+        await act(async () => {
+          wiz = render(
+            h(I18nProvider, null, h(ThemeProvider, { theme: createAppTheme('light') }, h(LookOnly, null, h(PackageWizard, { flowIds: [], onClose: () => undefined })))),
+          );
+        });
+        activeView = wiz;
+        fireEvent.click(await screen.findByRole('button', { name: 'Apps' }));
+        const wizSearch = await screen.findByRole('searchbox', { name: 'Search' });
+        fireEvent.change(wizSearch, { target: { value: deepTarget } });
+        const targetCheckbox = await screen.findByRole('checkbox', { name: deepTarget });
+        fireEvent.click(targetCheckbox);
+        expect(targetCheckbox).toBeChecked();
+        wiz.unmount();
+        activeView = undefined;
+
+        // 5. Cursor-paginate list_mcp_servers across all 1,105+ apps with limit=200 and verify completeness & zero duplicates
+        const seen = new Set<string>();
+        let cursor: string | undefined;
+        let pages = 0;
+        do {
+          const res = await fetch('/api/mcp/flujo/servers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'list_mcp_servers', args: { limit: 200, ...(cursor ? { cursor } : {}) } }),
+          });
+          expect(res.status).toBe(200);
+          const body = await res.json() as {
+            isError?: boolean;
+            structuredContent?: { items: Array<{ name: string }>; nextCursor?: string };
+          };
+          expect(body.isError).not.toBe(true);
+          for (const item of body.structuredContent?.items ?? []) {
+            expect(seen.has(item.name)).toBe(false);
+            seen.add(item.name);
+          }
+          cursor = body.structuredContent?.nextCursor;
+          pages++;
+        } while (cursor);
+
+        expect(pages).toBeGreaterThanOrEqual(6);
+        expect(seen.has('scale-app-0001')).toBe(true);
+        expect(seen.has(deepTarget)).toBe(true);
+        expect(seen.has('scale-batch-1100')).toBe(true);
+        expect(seen.has('scale-app-1105')).toBe(true);
+      } finally {
+        activeView?.unmount();
+        await flujo.withApps(async () => {
+          const { withServerConfigTurn } = flujo.part<typeof import('@/backend/services/mcp/serverConfigTurn')>('backend/services/mcp/serverConfigTurn');
+          const { StorageKey } = flujo.part<typeof import('@/shared/types/storage')>('shared/types/storage');
+          const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+          await withServerConfigTurn(async () => {
+            const stored = await loadItem<Record<string, unknown>>(StorageKey.MCP_SERVERS, {});
+            for (const name of scaleNames) delete stored[name];
+            await saveItem(StorageKey.MCP_SERVERS, stored);
+          });
+        });
       }
     },
   ],
