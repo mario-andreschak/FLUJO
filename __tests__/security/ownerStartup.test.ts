@@ -6,6 +6,7 @@ import { assertWorkerStartup, isSignInSetUp } from '@/backend/services/security/
 import { issueOwnerCredential, type OwnerPolicy } from '@/backend/services/security/ownerCredentials';
 import { initializeNodeRuntime } from '@/instrumentation-node';
 import { proxy } from '@/proxy';
+import { refusalIn } from '../helpers/refusals';
 
 const mockLayout = jest.fn(async () => undefined);
 jest.mock('@/backend/services/workspace/migration', () => ({ migrateWorkspaceLayout: () => mockLayout() }));
@@ -52,7 +53,7 @@ test.each(['localhost', 'network', 'public'])('%s: whatever is missing, FLUJO st
   if (mode === 'localhost') expect(open.status).toBe(200);
   else {
     expect(open.status).toBe(503);
-    expect(await open.json()).toEqual({ code: 'SIGN_IN_NOT_SET_UP', installMode: 'git', error: expect.stringContaining('"npm run users -- init <name>"') });
+    expect(await refusalIn(open)).toEqual({ code: 'SIGN_IN_NOT_SET_UP', installMode: 'git', error: expect.stringContaining('"npm run users -- init <name>"') });
   }
 });
 
