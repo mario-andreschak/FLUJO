@@ -154,7 +154,7 @@ async function executeTurn(thread, turn, initialInput, clientUserMessageId, effo
       const action = await askControl('/turn', {
         provider: 'codex',
         sessionId: thread.id,
-        resumed: thread.resumed,
+        resumed: Boolean(thread.resumed || thread.turns.length > 1),
         forked: thread.forked,
         model: thread.model,
         effort,
@@ -172,10 +172,16 @@ async function executeTurn(thread, turn, initialInput, clientUserMessageId, effo
         await new Promise(resolve => abort.signal.addEventListener('abort', resolve, { once: true }));
         break;
       }
-      if (action.codexError) {
+      const effectiveCodexError = action.codexError ?? (action.httpError
+        ? {
+            kind: action.httpError.status === 429 ? 'usageLimitExceeded' : action.httpError.status === 401 ? 'unauthorized' : 'internalServerError',
+            message: action.httpError.message || `HTTP ${action.httpError.status}`,
+          }
+        : null);
+      if (effectiveCodexError) {
         const errObj = {
-          message: action.codexError.message || 'Codex error',
-          codexErrorInfo: action.codexError.kind || 'internalServerError',
+          message: effectiveCodexError.message || 'Codex error',
+          codexErrorInfo: effectiveCodexError.kind || 'internalServerError',
         };
         turnRecord.status = 'failed';
         turnRecord.error = errObj;

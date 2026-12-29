@@ -3,6 +3,7 @@ jest.mock('@/backend/services/model/encryption', () => ({ resolveAndDecryptApiKe
 jest.mock('@/utils/workspace', () => ({ ...jest.requireActual('@/utils/workspace'), workspaceCacheKey: (...parts: string[]) => `${workspace}:${parts.join(':')}` }));
 
 import { loadItem } from '@/utils/storage/backend';
+import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { FallbackAdapter, FallbackRoutingError, fallbackReason } from '@/backend/services/model/adapters/fallbackAdapter';
 import { antigravitySuspension, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
@@ -288,5 +289,27 @@ describe('policy validation and metadata', () => {
   it('uses the smallest context window without copying a member credential or generation settings', () => {
     expect(materializeFallbackPolicy(policy, [a, b])).toMatchObject({ contextWindow: 64000, ApiKey: '', provider: 'openai' });
     expect(materializeFallbackPolicy(policy, [a, b]).temperature).toBeUndefined();
+  });
+
+  it('dispatches empty-key Antigravity sign-in members when key decryption returns null and adapts GIF images on fallback from Claude CLI', async () => {
+    (resolveAndDecryptApiKey as jest.Mock).mockImplementationOnce(async (key: string) => (key ? key : null))
+      .mockImplementationOnce(async (key: string) => (key ? key : null));
+    const claudeMember: Model = { id: 'claude-si', name: 'sonnet', ApiKey: '', provider: 'claude-subscription', adapter: 'claude-cli' };
+    const agyMember: Model = { id: 'agy-si', name: 'gemini-3.1-pro', ApiKey: '', provider: 'antigravity-cli', adapter: 'antigravity-cli' };
+    const rawPolicy: Model = { id: 'p-si', name: 'policy/signin', ApiKey: '', fallbackPolicy: { modelIds: ['claude-si', 'agy-si'], cooldownSeconds: 0 } };
+    const members = [claudeMember, agyMember, rawPolicy];
+    (loadItem as jest.Mock).mockResolvedValue(members);
+    const materialized = materializeFallbackPolicy(rawPolicy, members);
+    const gifUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    const call = jest.fn()
+      .mockRejectedValueOnce(limited())
+      .mockResolvedValueOnce(result);
+    const routed = await new FallbackAdapter(() => ({ createCompletion: call })).createCompletion(input({
+      model: materialized,
+      messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: gifUrl } }] }],
+    }));
+    expect(routed.routing?.selectedModelId).toBe('agy-si');
+    const secondCallContent = call.mock.calls[1][0].messages[0].content as Array<{ type: string; image_url?: { url: string } }>;
+    expect(secondCallContent[0].image_url?.url).toMatch(/^data:image\/png;base64,/);
   });
 });

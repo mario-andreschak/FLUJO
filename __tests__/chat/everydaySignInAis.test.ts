@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { SignInAiStandIns, type AiKind } from '../helpers/signInAiStandIns';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
-import { answersToMessage, versionsOfMessage, type ChatSetup, type FileReference } from '@/shared/types/chatPage';
+import { answersToMessage, matterOfEnd, versionsOfMessage, type ChatSetup, type FileReference } from '@/shared/types/chatPage';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
@@ -155,11 +155,19 @@ beforeEach(() => {
   standIns.resetFlags();
 });
 
+async function restChat() {
+  await waitUntil(
+    () => (globalThis.__flujoChatDelivery?.starts.size ?? 0) === 0 && (globalThis.__flujoChatDelivery?.deliveries.size ?? 0) === 0,
+    { waitingFor: 'chat starts and deliveries to settle' },
+  );
+  await flujo.rest();
+}
+
 afterEach(async () => {
   jest.restoreAllMocks();
   standIns.resetFlags();
   flujo.ai.finishAll();
-  await flujo.rest();
+  await restChat();
   if (hasPersonaDispatches) {
     const dispatcher = flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
       'backend/services/enduringAgents/personaDispatcher',
@@ -625,3 +633,116 @@ describe('session continuity, app tool media, steering with files, and mid-chat 
     },
   );
 });
+
+describe('sign-in runtime states, plan limits, fallback policies, talk controls and multi-agent surfaces', () => {
+  it.each(SIGN_IN_AIS)(
+    '%s: expired sign-in fails clearly without losing files and recovers after re-sign-in; 429 plan limit routes fallback policy with PDF & GIF and recovers when limit passes',
+    async (ai) => {
+      const tag = `lim-${ai}-${chats}`;
+      const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+      const pdfBytes = await fs.readFile(path.join(fixturesDir, 'sample.pdf'));
+
+      // 1. Sign-in expired -> fails cleanly, preserves attached file, retry succeeds once signed back in
+      if (ai === 'claude-sign-in') standIns.flags.claudeSignedIn = false;
+      else if (ai === 'codex-sign-in') standIns.flags.codexSignedIn = false;
+      else standIns.flags.agySignedIn = false;
+
+      const pic = await upload(`auth-${tag}.bmp`, bmpBytes, 'image/bmp');
+      await flujo.api().sendMessage(chat, {
+        clientId: 'au1',
+        text: `With expired login ${tag}`,
+        when: 'now',
+        files: [pic],
+        setup: setupWith(ai),
+      });
+      await flujo.rest();
+      const failedSnap = await open(chat);
+      expect(failedSnap.row.status).toBe('error');
+      await verifyFilesDownloadable(filesOf(failedSnap.messages.find(m => m.id === 'au1')!), bmpBytes);
+      expect((await flujo.api().needsYou()).matters.some(m => m.id === matterOfEnd(chat))).toBe(true);
+
+      standIns.flags.claudeSignedIn = true;
+      standIns.flags.codexSignedIn = true;
+      standIns.flags.agySignedIn = true;
+      if (ai === 'antigravity-sign-in') {
+        await flujo.part<typeof import('@/backend/services/model/adapters/antigravityAcpPool')>(
+          'backend/services/model/adapters/antigravityAcpPool',
+        ).resetAntigravityProfile('account', 'signed-in');
+      }
+
+      await flujo.api().answerMatter(matterOfEnd(chat), { action: 'retry' });
+      await waitUntil(async () => (await open(chat)).row.status === 'completed', { waitingFor: 'retry after re-sign-in to complete' });
+      await restChat();
+      expect(standIns.lastTurn()!.pictures.length).toBeGreaterThanOrEqual(1);
+
+      // 2. Plan limit (429) -> fallback policy across sign-in AIs with PDF + GIF, then recovery once limit passes
+      const fbChat = `${chat}-fb`;
+      const pdf = await upload(`fb-${tag}.pdf`, pdfBytes, 'application/pdf');
+      const gif = await upload(`fb-${tag}.gif`, GIF_1X1, 'image/gif');
+
+      if (ai === 'claude-sign-in') {
+        // claude-sign-in hits 429 -> falls back to antigravity-sign-in (empty key + PDF & GIF adapted!)
+        standIns.thinks = true;
+        await flujo.api().sendMessage(fbChat, {
+          clientId: 'fb1',
+          text: `Fallback to agy ${tag}`,
+          when: 'now',
+          files: [pdf, gif],
+          setup: setupWith('signin-fallback'),
+        });
+        await standIns.goOn(`Fallback to agy ${tag}`, { httpError: { status: 429, message: 'Claude plan window exhausted' } });
+        await standIns.goOn(`Fallback to agy ${tag}`, `Answered on agy backup ${tag}`);
+        standIns.thinks = false;
+        await flujo.rest();
+        expect((await open(fbChat)).row.status).toBe('completed');
+        const agyTurn = standIns.lastTurn('antigravity')!;
+        expect(agyTurn.text).toContain('Tomatoes did well');
+        expect(agyTurn.pictures.length).toBeGreaterThanOrEqual(2);
+        expect(agyTurn.pictures.every(p => p.mimeType === 'image/png')).toBe(true);
+      } else if (ai === 'antigravity-sign-in') {
+        // Both claude-sign-in and antigravity-sign-in hit 429 -> falls back to codex-sign-in with adapted PDF & GIF!
+        standIns.thinks = true;
+        await flujo.api().sendMessage(fbChat, {
+          clientId: 'fb1',
+          text: `Fallback to codex ${tag}`,
+          when: 'now',
+          files: [pdf, gif],
+          setup: setupWith('signin-fallback'),
+        });
+        await standIns.goOn(`Fallback to codex ${tag}`, { httpError: { status: 429, message: 'Claude plan window exhausted' } });
+        await standIns.goOn(`Fallback to codex ${tag}`, { httpError: { status: 429, message: 'Google quota exhausted' } });
+        await standIns.goOn(`Fallback to codex ${tag}`, `Answered on codex backup ${tag}`);
+        standIns.thinks = false;
+        await flujo.rest();
+        expect((await open(fbChat)).row.status).toBe('completed');
+        const codexTurn = standIns.lastTurn('codex')!;
+        expect(codexTurn.text).toContain('Tomatoes did well');
+        expect(codexTurn.pictures.length).toBeGreaterThanOrEqual(2);
+      } else {
+        // Direct 429 plan limit on codex-sign-in parks durably and automatically resumes once the plan window passes!
+        standIns.nextAction = { codexError: { kind: 'usageLimitExceeded', message: 'Usage limit reached, resets in 0.1 seconds' } };
+        await flujo.api().sendMessage(fbChat, {
+          clientId: 'fb1',
+          text: `Direct limit ${tag}`,
+          when: 'now',
+          files: [pdf, gif],
+          setup: setupWith('codex-sign-in'),
+        });
+        await restChat();
+        expect((await open(fbChat)).row.status).toBe('running');
+        await waitUntil(
+          async () => {
+            await flujo.goOnWithLeftWork();
+            return (await open(fbChat)).row.status === 'completed';
+          },
+          { timeoutMs: 8_000, waitingFor: 'durable plan-limit wait to auto-resume once limit passes' },
+        );
+        await restChat();
+        const codexTurn = standIns.lastTurn('codex')!;
+        expect(codexTurn.text).toContain('Tomatoes did well');
+        expect(codexTurn.pictures.length).toBeGreaterThanOrEqual(2);
+      }
+    },
+  );
+});
+

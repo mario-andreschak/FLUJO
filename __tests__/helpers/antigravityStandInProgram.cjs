@@ -161,7 +161,6 @@ async function runPrompt(id, params) {
   }
   const authState = await askControl('/state', { provider: 'antigravity' }).catch(() => ({ signedIn: true }));
   if (!authenticated || authState.signedIn === false) {
-    authenticated = false;
     fail(id, -32000, 'Authentication required');
     return;
   }
@@ -213,6 +212,22 @@ async function runPrompt(id, params) {
       if (action.hang) {
         await new Promise(resolve => abort.signal.addEventListener('abort', resolve, { once: true }));
         break;
+      }
+      if (action.httpError) {
+        if (action.httpError.status === 429) {
+          update(session.id, {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text: `⚠ Error 429 RESOURCE_EXHAUSTED: ${action.httpError.message || 'Quota exhausted'}` },
+          });
+          reply(running.id, { stopReason: 'end_turn' });
+          return;
+        }
+        if (action.httpError.status === 401) {
+          fail(running.id, -32000, 'Authentication required');
+          return;
+        }
+        fail(running.id, -32603, `Error ${action.httpError.status}: ${action.httpError.message || 'Upstream error'}`);
+        return;
       }
       if (action.rpcError) {
         if (action.rpcError.code === -32000) authenticated = false;
@@ -346,7 +361,6 @@ async function handle(message) {
     case 'session/new': {
       const state = await askControl('/state', { provider: 'antigravity' }).catch(() => ({ signedIn: true }));
       if (!authenticated || state.signedIn === false) {
-        authenticated = false;
         fail(id, -32000, 'Authentication required');
         return;
       }

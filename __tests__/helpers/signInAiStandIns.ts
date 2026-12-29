@@ -22,6 +22,7 @@ export type AiKind =
   | 'codex-sign-in'
   | 'antigravity-sign-in'
   | 'antigravity-text-only'
+  | 'signin-fallback'
   | 'key-openai'
   | 'key-responses'
   | 'key-anthropic'
@@ -464,6 +465,19 @@ export class SignInAiStandIns {
         thinkingLevel: 'medium',
         supportsTools: true,
       },
+      {
+        id: 'signin-fallback',
+        name: 'policy/signin-fallback',
+        displayName: 'Sign-In Fallback Policy',
+        provider: 'openai',
+        ApiKey: '',
+        baseUrl: '',
+        promptTemplate: '',
+        fallbackPolicy: {
+          modelIds: ['claude-sign-in', 'antigravity-sign-in', 'codex-sign-in'],
+          cooldownSeconds: 0,
+        },
+      },
     ];
     await saveItem(StorageKey.MODELS, models);
 
@@ -477,6 +491,7 @@ export class SignInAiStandIns {
       'codex-sign-in': setupFor('codex-sign-in', 'Codex (Sign-In)'),
       'antigravity-sign-in': setupFor('antigravity-sign-in', 'Gemini 3.1 Pro (Google Sign-In)'),
       'antigravity-text-only': setupFor('antigravity-text-only', 'GPT-OSS 120B (Google Sign-In)'),
+      'signin-fallback': setupFor('signin-fallback', 'Sign-In Fallback Policy'),
       'key-openai': setupFor('key-openai', 'OpenAI Key AI'),
       'key-responses': setupFor('key-responses', 'OpenAI Responses Key AI'),
       'key-anthropic': setupFor('key-anthropic', 'Anthropic Key AI'),
