@@ -12,14 +12,17 @@
  * Pure/isomorphic like the rest of `src/shared/types/package/` — the wizard
  * imports this directly in the browser.
  */
+import { appCalled, type NamedMcpApp } from '../mcp/mcp';
 import type { FlujoPackage } from './package';
 import { readPackage, type PackageReadProblem } from './package.read';
+import { toProposalSecretName } from './secretProposal';
 
 /** The entity ids/names that currently exist on this host. */
 export interface AvailableEntities {
   flowIds: readonly string[];
   modelIds: readonly string[];
   mcpServerNames: readonly string[];
+  mcpServers?: readonly NamedMcpApp[];
   plannedExecutionIds: readonly string[];
 }
 
@@ -62,7 +65,10 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
   const liveFlows = new Set(available.flowIds);
   const liveModels = new Set(available.modelIds);
   const liveServers = new Set(available.mcpServerNames);
+  const namedServers: readonly NamedMcpApp[] = available.mcpServers
+    ?? available.mcpServerNames.map((name) => ({ name }));
   const livePlanned = new Set(available.plannedExecutionIds);
+  const renamedSecrets = new Map<string, string>();
 
   const missing: WizardDraft['missing'] = [];
   const selection: ImportedSelection = {
@@ -85,8 +91,19 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
   }
   for (const server of pkg.mcpServers ?? []) {
     if (!server?.name) continue;
-    if (liveServers.has(server.name)) selection.mcpServerNames.push(server.name);
-    else missing.push({ type: 'mcpServer', label: server.name });
+    const live = liveServers.has(server.name)
+      ? server.name
+      : appCalled(namedServers, server.name)?.name;
+    if (live && liveServers.has(live)) {
+      if (!selection.mcpServerNames.includes(live)) selection.mcpServerNames.push(live);
+      if (live !== server.name) {
+        for (const decl of [...(server.envDeclarations ?? []), ...(server.headerDeclarations ?? [])]) {
+          if (decl.secretRef) renamedSecrets.set(decl.secretRef, toProposalSecretName('MCP', `${live}_${decl.name}`));
+        }
+      }
+    } else {
+      missing.push({ type: 'mcpServer', label: server.name });
+    }
   }
   for (const pe of pkg.plannedExecutions ?? []) {
     const id = (pe as { id?: string })?.id;
@@ -103,7 +120,7 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
       description: pkg.description ?? '',
       tags: pkg.tags ? [...pkg.tags] : [],
     },
-    secretNames: (pkg.secrets ?? []).map((s) => s.name).filter(Boolean),
+    secretNames: (pkg.secrets ?? []).map((s) => renamedSecrets.get(s.name) ?? s.name).filter(Boolean),
     missing,
   };
 }

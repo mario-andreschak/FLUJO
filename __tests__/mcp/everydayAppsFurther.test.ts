@@ -26,7 +26,7 @@ import React from 'react';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { act, cleanup, configure, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
@@ -159,10 +159,12 @@ async function restartFlujo(): Promise<void> {
   await flujo.withApps(async () => {
     await flujo.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
       .pauseInstallations();
+    await flujo.part<typeof import('@/backend/init')>('backend/init').shutdownBackendServices('test-restart');
   });
   await flujo.restart();
   resetBrowserStores();
   await flujo.withApps(async apps => {
+    (global as Record<string, unknown>).__flujo_shutdown_hooks_registered = true;
     await apps.startEnabledServers({ onlyAlwaysOn: true });
     await flujo.part<typeof import('@/backend/services/mcp/serverRename')>('backend/services/mcp/serverRename')
       .followServerRenames();
@@ -239,10 +241,28 @@ beforeAll(async () => {
   } as unknown as typeof ResizeObserver;
   Element.prototype.scrollIntoView = () => undefined;
   window.scrollTo = () => undefined;
+  if (typeof Blob.prototype.text !== 'function') {
+    Blob.prototype.text = function readBlobAsText() {
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(reader.error ?? new Error('FileReader failed'));
+        reader.readAsText(this);
+      });
+    };
+  }
+  const origAnchorClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function anchorClick() {
+    if (this.hasAttribute('download')) return;
+    origAnchorClick.call(this);
+  };
   restoreMedia = stubMatchMedia(query => query.includes('min-width'));
 
   flujo = await RealChatServer.start();
-  await flujo.withApps(apps => apps.startEnabledServers({ onlyAlwaysOn: true }));
+  await flujo.withApps(async apps => {
+    (global as Record<string, unknown>).__flujo_shutdown_hooks_registered = true;
+    await apps.startEnabledServers({ onlyAlwaysOn: true });
+  });
   rootDir = await fs.mkdtemp(path.join(flujo.inDb('..', '..'), 'everyday-apps-further-'));
   process.env.HOME = path.join(rootDir, 'home');
   await fs.mkdir(process.env.HOME, { recursive: true });
@@ -264,6 +284,7 @@ afterAll(async () => {
   await flujo.withApps(async () => {
     await flujo.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
       .pauseInstallations();
+    await flujo.part<typeof import('@/backend/init')>('backend/init').shutdownBackendServices('test-end');
   });
   await flujo.close();
   process.env.HOME = savedHome;
@@ -801,6 +822,278 @@ createInterface({ input: process.stdin }).on('line', line => {
       } finally {
         page?.unmount();
         openSpy.mockRestore();
+      }
+    },
+  ],
+  [
+    'PackageWizard and PackageInstallWizard on real pages: AI secret scan fails once then succeeds, re-import earlier package file after renaming its app without losing selection or warning falsely, install, rename and customize locally, update to 2.1.0 with KeptChanges Take/Undo, and survive restart',
+    async () => {
+      const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+      const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+      const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+      const LookOnly = (require('@/frontend/access/LookOnly') as typeof import('@/frontend/access/LookOnly')).default;
+      const PackageWizard = (require('@/frontend/components/Packages/PackageWizard') as typeof import('@/frontend/components/Packages/PackageWizard')).default;
+      const PackageInstallWizard = (require('@/frontend/components/Packages/PackageInstallWizard') as typeof import('@/frontend/components/Packages/PackageInstallWizard')).default;
+
+      const mountNode = async (element: React.ReactElement) => {
+        let view!: ReturnType<typeof render>;
+        await act(async () => {
+          view = render(
+            h(I18nProvider, null, h(ThemeProvider, { theme: createAppTheme('light') }, h(LookOnly, null, element))),
+          );
+        });
+        return view;
+      };
+
+      const oldAppName = 'weather-r4';
+      const authorRenamedApp = 'Weather Desk';
+      const installerRenamedApp = 'Local Weather';
+      const privateCode = 'INTERNAL_CODENAME_ORION';
+
+      const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+      const { flowService } = require('@/frontend/services/flow') as typeof import('@/frontend/services/flow');
+      expect((await modelService.addModel({
+        id: 'weather-writer-r4',
+        name: 'gpt-4.1-mini',
+        displayName: 'Weather Writer',
+        provider: 'openai',
+        adapter: 'openai',
+        baseUrl: 'https://api.openai.com/v1',
+        ApiKey: 'sk-author-model-secret-9999',
+      } as never)).success).toBe(true);
+      expect((await flowService.addFlow({
+        id: 'weather-brief-r4',
+        name: 'Weather Brief',
+        nodes: [
+          { id: 'start', type: 'start', position: { x: 0, y: 0 }, data: { label: 'Start', type: 'start', properties: {} } },
+          { id: 'mcp-weather', type: 'mcp', position: { x: 0, y: 80 }, data: { label: 'Weather', type: 'mcp', properties: { boundServer: oldAppName, enabledTools: 'all' } } },
+          {
+            id: 'work',
+            type: 'process',
+            position: { x: 200, y: 0 },
+            data: {
+              label: 'Brief',
+              type: 'process',
+              properties: {
+                boundModel: 'weather-writer-r4',
+                promptTemplate: `Prepare weather brief for project ${privateCode}.`,
+              },
+            },
+          },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+          { id: 'e2', source: 'mcp-weather', target: 'work', data: { edgeType: 'mcp' } },
+        ],
+      } as never)).success).toBe(true);
+
+      const createAppRes = await fetch('/api/mcp/servers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: oldAppName,
+          transport: 'streamable',
+          serverUrl: 'https://weather.example.test/mcp',
+          source: { type: 'remote' },
+          headers: {
+            Authorization: 'Bearer top-secret-weather-bearer',
+            'X-Region': 'north',
+          },
+          disabled: false,
+        }),
+      });
+      expect(createAppRes.status).toBe(201);
+
+      const savedBlobs: Blob[] = [];
+      const origCreateObjectURL = URL.createObjectURL;
+      const origRevokeObjectURL = URL.revokeObjectURL;
+      URL.createObjectURL = (obj: Blob | MediaSource) => {
+        if (obj instanceof Blob) savedBlobs.push(obj);
+        return 'blob:package-r4';
+      };
+      URL.revokeObjectURL = () => undefined;
+
+      let activeView: { unmount: () => void } | undefined;
+      try {
+        // 1. Open PackageWizard with flowIds=['weather-brief-r4'], also check weather-r4 under Apps
+        let wiz = await mountNode(h(PackageWizard, { flowIds: ['weather-brief-r4'], onClose: () => undefined }));
+        activeView = wiz;
+        expect(await screen.findByRole('checkbox', { name: 'Weather Brief' })).toBeChecked();
+        fireEvent.click(screen.getByRole('button', { name: 'Apps' }));
+        const oldAppCheckbox = await screen.findByRole('checkbox', { name: oldAppName });
+        fireEvent.click(oldAppCheckbox);
+        expect(oldAppCheckbox).toBeChecked();
+
+        // Advance to Step 2 ("What stays here")
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        expect(await screen.findByRole('heading', { level: 2, name: 'What stays here' })).toBeInTheDocument();
+
+        // Unfold "Look more closely", pick the played AI, fail once with 503, then retry and find INTERNAL_CODENAME_ORION
+        fireEvent.click(await screen.findByRole('button', { name: 'Look more closely' }));
+        fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Let an AI look too' }));
+        fireEvent.click(await screen.findByRole('option', { name: /played/i }));
+
+        flujo.ai.refusesWith = '503 AI overloaded';
+        fireEvent.click(await screen.findByRole('button', { name: 'Look with this AI' }));
+        expect(await screen.findByText(/503 AI overloaded/)).toBeInTheDocument();
+
+        flujo.ai.thinks = true;
+        fireEvent.click(screen.getByRole('button', { name: 'Look with this AI' }));
+        await waitUntil(() => flujo.ai.isThinkingAbout(privateCode), {
+          waitingFor: 'PackageWizard AI secret scan to ask about privateCode',
+        });
+        const scanMsgs = JSON.parse(flujo.ai.told.at(-1)!) as Array<{ role: string; content: string }>;
+        const slices = JSON.parse(scanMsgs.find(m => m.role === 'user')!.content) as Array<{ location: string; text: string }>;
+        const targetLocation = slices.find(s => s.text.includes(privateCode))!.location;
+        await flujo.ai.goOn(privateCode, JSON.stringify([{
+          location: targetLocation,
+          excerpt: privateCode,
+          kind: 'other',
+          suggestedSecretName: 'PROJECT_CODENAME',
+          suggestedDescription: 'Internal project codename',
+          rationale: 'Private project identifier',
+        }]));
+        flujo.ai.thinks = false;
+
+        expect(await screen.findByRole('checkbox', { name: privateCode })).toBeChecked();
+        expect(screen.queryByText(/503 AI overloaded/)).toBeNull();
+
+        // Advance to Step 3 ("Name it and share it") and export 1.0.0
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        expect(await screen.findByRole('heading', { level: 2, name: 'Name it and share it' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Save as a file' }));
+        expect(await screen.findByText(/Saved as Weather-Brief-1\.0\.0\.flujo-package\.json/)).toBeInTheDocument();
+        const pkgV1Json = await savedBlobs.at(-1)!.text();
+        expect(pkgV1Json).toContain('{{secret.SECRET_PROJECT_CODENAME}}');
+        expect(pkgV1Json).not.toContain(privateCode);
+        expect(pkgV1Json).not.toContain('top-secret-weather-bearer');
+        wiz.unmount();
+        activeView = undefined;
+
+        // 2. Author renames weather-r4 -> Weather Desk and moves serverUrl to /v2/mcp
+        const { AppsStore } = require('@/frontend/components/mcp/page/appsStore') as typeof import('@/frontend/components/mcp/page/appsStore');
+        const appsStore = new AppsStore(pageMcp());
+        await appsStore.loadAll();
+        expect((await appsStore.saveTogether(oldAppName, {
+          name: authorRenamedApp,
+          serverUrl: 'https://weather.example.test/v2/mcp',
+          headers: { Authorization: 'Bearer top-secret-weather-bearer', 'X-Region': 'north' },
+        })).problem).toBeUndefined();
+
+        // 3. Author opens a fresh PackageWizard and clicks "Open an earlier package file" with 1.0.0!
+        wiz = await mountNode(h(PackageWizard, { flowIds: [], onClose: () => undefined }));
+        activeView = wiz;
+        await screen.findByRole('button', { name: 'Apps' });
+        const fileInput = document.querySelector('input[type="file"][accept*="json"]') as HTMLInputElement;
+        expect(fileInput).toBeTruthy();
+        const v1File = new File([pkgV1Json], 'Weather-Brief-1.0.0.flujo-package.json', { type: 'application/json' });
+        await act(async () => {
+          fireEvent.change(fileInput, { target: { files: [v1File] } });
+        });
+
+        expect(await screen.findByText('“Weather Brief” 1.0.0 is open')).toBeInTheDocument();
+        expect(screen.queryByText(/No longer here, so not chosen/)).toBeNull();
+        expect(await screen.findByRole('checkbox', { name: authorRenamedApp })).toBeChecked();
+
+        // Step 2 must NOT falsely report the old MCP secretRef as an unrecovered private text!
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        expect(await screen.findByRole('heading', { level: 2, name: 'What stays here' })).toBeInTheDocument();
+        await waitUntil(() => screen.queryByText('Looking for private texts…') === null, {
+          waitingFor: 'heuristic secret scan to settle on re-imported package',
+        });
+        expect(screen.queryByText(/Private texts of the earlier package/)).toBeNull();
+
+        // Export 2.0.0 (X-Region = arctic) and then 2.1.0 (X-Region = polar)
+        fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+        const versionField = await screen.findByRole('textbox', { name: /^Version/ });
+        fireEvent.change(versionField, { target: { value: '2.0.0' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save as a file' }));
+        expect(await screen.findByText(/Saved as Weather-Brief-2\.0\.0\.flujo-package\.json/)).toBeInTheDocument();
+        const pkgV20Json = await savedBlobs.at(-1)!.text();
+
+        expect((await appsStore.saveTogether(authorRenamedApp, {
+          serverUrl: 'https://weather.example.test/v3/mcp',
+          headers: { Authorization: 'Bearer top-secret-weather-bearer', 'X-Region': 'north' },
+        })).problem).toBeUndefined();
+        fireEvent.change(versionField, { target: { value: '2.1.0' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save as a file' }));
+        expect(await screen.findByText(/Saved as Weather-Brief-2\.1\.0\.flujo-package\.json/)).toBeInTheDocument();
+        const pkgV21Json = await savedBlobs.at(-1)!.text();
+        wiz.unmount();
+        activeView = undefined;
+
+        // 4. Clean authoring copies so we install as a recipient on this machine
+        await flujo.withApps(apps => apps.deleteServerConfig(authorRenamedApp));
+        expect((await fetch('/api/flow/weather-brief-r4', { method: 'DELETE' })).status).toBe(204);
+        await modelService.deleteModel('weather-writer-r4');
+
+        // Install 2.0.0 through real PackageInstallWizard UI
+        let installedCount = 0;
+        let installWiz = await mountNode(h(PackageInstallWizard, {
+          from: { manifest: JSON.parse(pkgV20Json) },
+          packageName: 'Weather Brief',
+          onClose: () => undefined,
+          onInstalled: () => { installedCount++; },
+          onShow: () => undefined,
+        }));
+        activeView = installWiz;
+        fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
+        expect(await screen.findByRole('button', { name: 'Show it' })).toBeInTheDocument();
+        expect(installedCount).toBe(1);
+        installWiz.unmount();
+        activeView = undefined;
+
+        // Recipient customizes serverUrl locally and renames Weather Desk -> Local Weather!
+        await appsStore.loadAll();
+        expect((await appsStore.saveTogether(authorRenamedApp, {
+          name: installerRenamedApp,
+          serverUrl: 'https://custom-weather.example.test/mcp',
+        })).problem).toBeUndefined();
+
+        // Update to 2.1.0 through real PackageInstallWizard UI -> KeptChanges ("Yours stays") -> Take the package's -> Undo!
+        installWiz = await mountNode(h(PackageInstallWizard, {
+          from: { manifest: JSON.parse(pkgV21Json) },
+          packageName: 'Weather Brief',
+          update: true,
+          onClose: () => undefined,
+          onInstalled: () => { installedCount++; },
+          onShow: () => undefined,
+        }));
+        activeView = installWiz;
+        fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+
+        const yoursStays = await screen.findByRole('region', { name: 'Yours stays' });
+        expect(yoursStays).toHaveTextContent(installerRenamedApp);
+        expect(yoursStays).toHaveTextContent('address');
+
+        const readUrl = async () => flujo.withApps(async apps => {
+          const cfg = await apps.getServerConfig(installerRenamedApp);
+          return cfg && 'serverUrl' in cfg ? cfg.serverUrl : undefined;
+        });
+        expect(await readUrl()).toBe('https://custom-weather.example.test/mcp');
+
+        fireEvent.click(within(yoursStays).getByRole('button', { name: 'Take the package’s' }));
+        expect(await within(yoursStays).findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+        expect(await readUrl()).toBe('https://weather.example.test/v3/mcp');
+
+        fireEvent.click(within(yoursStays).getByRole('button', { name: 'Undo' }));
+        expect(await within(yoursStays).findByRole('button', { name: 'Take the package’s' })).toBeInTheDocument();
+        expect(await readUrl()).toBe('https://custom-weather.example.test/mcp');
+        installWiz.unmount();
+        activeView = undefined;
+
+        // 5. Survive FLUJO restart and verify on AppsPage
+        await restartFlujo();
+        expect(await readUrl()).toBe('https://custom-weather.example.test/mcp');
+        const page = await mountAppsPage(`/mcp?server=${encodeURIComponent(installerRenamedApp)}`);
+        activeView = page;
+        expect(await screen.findByRole('heading', { level: 2, name: installerRenamedApp })).toBeInTheDocument();
+        page.unmount();
+        activeView = undefined;
+      } finally {
+        activeView?.unmount();
+        URL.createObjectURL = origCreateObjectURL;
+        URL.revokeObjectURL = origRevokeObjectURL;
       }
     },
   ],
