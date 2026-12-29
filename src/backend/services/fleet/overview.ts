@@ -418,6 +418,9 @@ export async function remoteResources(machineId: string, { background = false }:
   const value = await fleetJson<FleetLocalDescription>(machineId, `${DESCRIBE_PATH}?refresh=1`, { background, timeoutMs: DESCRIBE_TIMEOUT_MS * 3 });
   const at = Date.now();
   keepPeerDescription(machineId, { at, tick, value, valueAt: at });
+  if (!background) {
+    void import('@/backend/services/ultrateam').then(({ wakeWaitingUltrateamMembers }) => wakeWaitingUltrateamMembers()).catch(() => undefined);
+  }
   return value.resources;
 }
 

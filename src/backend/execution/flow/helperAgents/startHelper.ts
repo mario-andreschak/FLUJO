@@ -9,6 +9,8 @@ import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
 import { createTask } from '@/backend/services/subflowTasks';
 import { modelService } from '@/backend/services/model';
 import { answeringModel } from '@/backend/services/model/catalogAdmission';
@@ -18,10 +20,14 @@ import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { executionEventBus } from '../engine/ExecutionEventBus';
+import { withConversationExecutionLock } from '../conversationExecutionLock';
+import { saveConversationFile } from '../conversationFiles';
 import { getConversationStates, workStartedAt } from '../conversationStateRegistry';
+import { persistConversationSummary } from '../conversationSummaryStore';
+import { makeRoomFor } from '../conversationTrash';
 import { loadConversationState } from '../loadConversationState';
 import { chatAboveOf } from '../summarizeConversation';
-import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
+import { approvalLevelOf, savedLevel } from '@/backend/execution/flow/approvalSetting';
 import { agentCapacityNow } from '../agentCapacityNow';
 import { providerPlaceKey } from '../backgroundPlaces';
 import { waitForRetryWindow } from '../retryAfter';
@@ -217,6 +223,54 @@ function chatOf(parent: SharedState): { approvalConversationId?: string; owner: 
     approvalConversationId: parent.approvalConversationId ?? (parent.ephemeral ? undefined : own),
     owner: parent.rootConversationId ?? chatAboveOf(parent) ?? own,
   };
+}
+
+export async function ensureRestingHelperConversation(
+  request: Omit<HelperRequest, 'prompt'> & { childConversationId: string },
+): Promise<boolean> {
+  const { childConversationId } = request;
+  return withConversationExecutionLock(childConversationId, async () => {
+    const existing = getConversationStates().get(childConversationId)
+      ?? await loadConversationState(childConversationId).catch(() => undefined);
+    if (existing) return true;
+    const parent = getConversationStates().get(request.parentConversationId)
+      ?? await loadConversationState(request.parentConversationId).catch(() => undefined);
+    if (!parent?.conversationId) return false;
+    if (parent.executionExtensionContext || isExecutionProtectedState(parent) || parent.personaAttribution) return false;
+    let prepared: PreparedHelper | { error: string };
+    try {
+      prepared = await prepareHelper({ ...request, prompt: '' }, parent, childConversationId);
+    } catch {
+      return false;
+    }
+    if ('error' in prepared) return false;
+    const { approvalConversationId, owner } = chatOf(parent);
+    const now = Date.now();
+    const base: SharedState = {
+      conversationId: childConversationId,
+      title: prepared.label || request.label || 'Helper',
+      flowId: prepared.flowId,
+      ...(prepared.flowDefinition ? { flowSnapshot: prepared.flowDefinition } : {}),
+      ...(request.modelOverrides ? { modelOverrides: request.modelOverrides } : {}),
+      trackingInfo: { executionId: `exec-${childConversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
+      messages: [],
+      status: undefined,
+      createdAt: now,
+      updatedAt: now,
+      source: 'subflow',
+      parentConversationId: parent.conversationId,
+      parentRunId: parent.conversationId,
+      rootConversationId: owner,
+      ...(approvalConversationId ? { approvalConversationId } : {}),
+      ...(parent.onApprovalRequired ? { onApprovalRequired: parent.onApprovalRequired } : {}),
+    };
+    const state: SharedState = { ...base, ...savedLevel(approvalLevelOf(parent), base) };
+    await copyFolderOfChat(parent.conversationId, childConversationId);
+    await makeRoomFor(childConversationId);
+    await retryTransientFileOperation(() => saveConversationFile(childConversationId, state), { label: 'helper-chat-save' });
+    await persistConversationSummary(childConversationId, state);
+    return true;
+  });
 }
 
 /**

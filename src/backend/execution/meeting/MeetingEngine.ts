@@ -1349,10 +1349,10 @@ async function stillWorksElsewhere({ a2a, personaId, conversationId }: MeetingPa
  * anything, unless it goes on with an answer of the person. What a Persona did, FLUJO reads only with its next turn.
  */
 async function canGoOnByItself(seat: MeetingParticipant, round: MeetingRound): Promise<boolean> {
-  if (seat.personaId) return false;
-  if (await stillWorksElsewhere(seat)) return true;
   const saved = await loadConversationState(seat.conversationId);
   const hasAsked = await hasAskedThePerson(seat, round.participantTurnIds[seat.id]);
+  if (seat.personaId) return hasAsked && (isWaitingForPerson(saved) || Boolean(saved && hasAllAnswers(saved)));
+  if (await stillWorksElsewhere(seat)) return true;
   if (!saved || (hasAsked && isWaitingForPerson(saved))) return true;
   const messages = saved.messages.slice(saved.messages.findIndex(({ id }) => id === contextMessageId(round, seat)) + 1);
   const answered = new Set(messages.flatMap((message) => (

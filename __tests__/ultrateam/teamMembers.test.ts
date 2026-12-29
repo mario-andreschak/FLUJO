@@ -62,7 +62,8 @@ import {
 } from '@/backend/services/ultrateam/teamMembers';
 import { executeUltrateamTool } from '@/backend/services/ultrateam/teamTools';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
-import { ensureUltrateamRunning, stopUltrateam, ultrateamToolSetName } from '@/backend/services/ultrateam/teamRunner';
+import { ultrateamToolSetName } from '@/backend/services/ultrateam/chatTeams';
+import { ensureUltrateamRunning, stopUltrateam } from '@/backend/services/ultrateam/teamRunner';
 import { UltrateamActionError } from '@/backend/services/ultrateam/teamErrors';
 import { executeToolSetTool, isToolSetRegistered, toolSetToolsFor } from '@/backend/execution/flow/toolSets';
 import { waitUntil } from '../helpers/waitFor';
