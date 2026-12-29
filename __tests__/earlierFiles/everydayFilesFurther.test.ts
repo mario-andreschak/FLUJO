@@ -1165,6 +1165,7 @@ const ROWS: readonly Row[] = [
         await clickButton(within(detailsOf(win.container)).getByRole('tab', { name: 'Steps' }));
         await until(() => within(detailsOf(win.container)).queryByText('All of the work') !== null, 'Details -> Steps tab renders WorkTree');
 
+        await until(() => within(win.container).queryByRole('button', { name: /1,052 files changed$/ }) !== null, 'the file of the background program in the talk');
         const undoAllBtn = within(win.container).getByRole('button', { name: 'Undo all' });
         await clickButton(undoAllBtn);
         await until(() => within(win.container).queryByRole('button', { name: 'Redo all' }) !== null, 'Redo all shown after undoing 1,050+ files');

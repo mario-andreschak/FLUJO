@@ -1,5 +1,5 @@
 import { mcpService } from '@/backend/services/mcp';
-import { renamedSince } from '@/backend/services/mcp/appNames';
+import { nameNowOf } from '@/backend/services/mcp/appNames';
 import { forgetInstallation } from '@/backend/services/mcp/appInstallations';
 import { needsFolder, removeDownload } from '@/backend/services/mcp/downloadedFolder';
 import { removeMcpbServerFiles } from '@/backend/services/mcp/mcpb/files';
@@ -269,12 +269,12 @@ function notDeleted(reason: string): string {
 
 type Removal = { success: boolean; data?: unknown } & Partial<Refusal>;
 
-/** Another window may give the app a new name in this moment. One that had the name before `askedAt` is another app. */
+/** Another window may give the app a new name in this moment. */
 async function removeServerConfig(serverName: string, askedAt: number, beforeChange?: () => Promise<void>): Promise<Removal> {
   try {
     const result: Removal = await mcpService.deleteServerConfig(serverName, beforeChange);
-    const nameNow = result.code === 'app-gone' ? renamedSince(await readConfigs() ?? [], serverName, askedAt) : undefined;
-    return nameNow ? await removeServerConfig(nameNow, askedAt, beforeChange) : result;
+    const nameNow = result.code === 'app-gone' ? nameNowOf(await readConfigs() ?? [], serverName, askedAt) : undefined;
+    return nameNow && nameNow !== serverName ? await removeServerConfig(nameNow, askedAt, beforeChange) : result;
   } catch (error) {
     // The config may have been removed before the follow-up cleanup failed.
     const configs = await readConfigs();
@@ -345,9 +345,6 @@ async function moveServerToTrash(
   return { status: 'deleted', deleted: { ...deleted, trashId: trash.id, ...(without.length ? { goOnWithout: firstNames(without) } : {}) } };
 }
 
-/** A window shows a new name only some moments later. Until then the person deletes the app under the name they see. */
-const SHOWN_LATER_MS = 10_000;
-
 /**
  * Moves an app to the trash. Without a plan nothing else changes: steps
  * that use the app and automations that wait for it say that they need another
@@ -364,9 +361,8 @@ export async function deleteMcpServerAndMoveUses(
   const askedAt = Date.now();
   const configs = await readConfigs();
   if (!configs) return { status: 'refused', ...refusal('apps-not-readable', 'The apps could not be read right now. Nothing was deleted. Try again in a moment.') };
-  const called = (name: string | undefined) => configs.find((candidate) => candidate.name === name);
-  const config = called(renamedSince(configs, serverName, askedAt) ?? serverName)
-    ?? called(renamedSince(configs, serverName, askedAt - SHOWN_LATER_MS));
+  const nameNow = nameNowOf(configs, serverName, askedAt);
+  const config = configs.find((candidate) => candidate.name === nameNow);
   if (!config) return { status: 'not-found' };
   serverName = config.name;
   if (!plan) {

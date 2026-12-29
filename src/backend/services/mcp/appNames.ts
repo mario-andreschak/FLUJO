@@ -76,6 +76,13 @@ export function renamedSince(apps: readonly NamedApp[], name: string, at: number
     .sort((left, right) => left.until - right.until)[0]?.now;
 }
 
+/** A window shows a new name only some moments after the app got it. */
+const SHOWN_LATER_MS = 10_000;
+
+/** What the app is called now that a person still sees as `name`: it got another one since they asked, or just before. */
+export const nameNowOf = (apps: readonly NamedApp[], name: string, askedAt: number): string | undefined =>
+  renamedSince(apps, name, askedAt) ?? (apps.some((app) => app.name === name) ? name : renamedSince(apps, name, askedAt - SHOWN_LATER_MS));
+
 /** When an app got the name it has, as far as FLUJO knows. */
 export const namedAt = ({ formerNames, nameSince = 0 }: NamedApp): number => Math.max(nameSince, formerNames?.at(-1)?.until ?? 0);
 

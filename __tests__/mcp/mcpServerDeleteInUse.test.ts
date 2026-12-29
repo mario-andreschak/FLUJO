@@ -389,8 +389,8 @@ describe('deleting a Connected App that is still used', () => {
     expect(configs.map((config) => config.name)).not.toContain('notes');
   }));
 
-  it('deletes the app that gets another name in this moment, and keeps it under the new one', () => isolated(async () => {
-    const outcome = await deleteMcpServerAndMoveUses('notes', null, null, undefined, async () => giveNewName('notes', 'my-notes', Date.now()));
+  it.each([0, 50])('deletes the app that gets another name in this moment, and keeps it under the new one (asked for %i ms before)', earlierMs => isolated(async () => {
+    const outcome = await deleteMcpServerAndMoveUses('notes', null, null, undefined, async () => giveNewName('notes', 'my-notes', Date.now() - earlierMs));
 
     expect(outcome.status).toBe('deleted');
     expect(configs.map((config) => config.name)).not.toContain('my-notes');
