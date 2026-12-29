@@ -131,7 +131,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
 
   useUpToDate(
     TICKET_TOPICS,
-    () => { void read(none, Math.max(PART, shown.current.length)); },
+    load,
     { enabled: open, of: `${status}\0${search}\0${label}\0${locale}`, apartMs: 250 },
   );
 
@@ -155,7 +155,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
         if (!shownText.has(option) || ticket.event) shownText.set(option, ticketLabelText(ticket, option, t));
       }
     }
-    if (label && !shownText.has(label)) shownText.set(label, label);
+    if (label && !shownText.has(label)) shownText.set(label, ticketOptionLabelText(label, true, t));
     return [...shownText].sort(([, a], [, b]) => a.localeCompare(b, locale));
   }, [page.labels, items, label, locale, t]);
 

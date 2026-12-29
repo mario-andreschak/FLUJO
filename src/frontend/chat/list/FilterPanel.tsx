@@ -38,7 +38,7 @@ function namesOf(
   chosen?: string,
   nameOf: (value: string) => string = value => value,
 ): Choice[] {
-  const all = chosen !== undefined && !choices.some(choice => choice.value === chosen)
+  const all = chosen && !choices.some(choice => choice.value === chosen)
     ? [...choices, { value: chosen, name: nameOf(chosen) }]
     : choices;
   const names = distinctNames(all.map(choice => ({ ...choice, id: choice.value })), ({ name }) => name, [({ id }) => id]);

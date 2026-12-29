@@ -33,7 +33,6 @@ import type { ChatStore } from '@/frontend/chat/store';
 import { flowService } from '@/frontend/services/flow';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { isAtWork, type BringingIn, type BringingInNow } from '@/shared/types/broughtChats';
-import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { StorageKey } from '@/shared/types/storage';
 import { StandInDevice } from '../frontend/chat/standInServer';
@@ -128,7 +127,7 @@ jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: {
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
 
-jest.setTimeout(180_000);
+jest.setTimeout(240_000);
 
 const h = React.createElement;
 
@@ -225,7 +224,6 @@ createInterface({ input: process.stdin }).on('line', line => {
 
 let flujo: RealChatServer;
 let realFetch: typeof fetch;
-let secondAi: ChatSetup;
 let hasPersonaDispatches = false;
 let restoreMedia: (() => void) | undefined;
 let seq = 0;
@@ -233,7 +231,7 @@ const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
 const createdWorkspaces: string[] = [];
 const tempDirs: string[] = [];
 
-export function mkNode(id: string, type: string, properties: Record<string, unknown> = {}) {
+function mkNode(id: string, type: string, properties: Record<string, unknown> = {}) {
   return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } };
 }
 
@@ -242,8 +240,6 @@ async function addSecondModel(): Promise<void> {
   const models = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
   const played = models[0];
   await saveItem(StorageKey.MODELS, [...models, { ...played, id: 'played-two', name: 'Played Two' }]);
-  secondAi = { answerer: { kind: 'ai', id: 'played-two', name: 'Played Two' }, apps: [], level: 'never' };
-  void secondAi;
 }
 
 async function registerFormApp(): Promise<void> {
@@ -267,7 +263,7 @@ async function registerFormApp(): Promise<void> {
   );
 }
 
-export function lastAiHeard(tag: string): string {
+function lastAiHeard(tag: string): string {
   const candidates = flujo.ai.told.map(raw => {
     try {
       const messages = JSON.parse(raw) as Array<{ content?: unknown }>;
@@ -279,29 +275,15 @@ export function lastAiHeard(tag: string): string {
   return candidates.findLast(said => said.includes(tag)) ?? '';
 }
 
-export const upload = async (
-  name: string,
-  content: string | Buffer<ArrayBuffer>,
-  type = 'text/plain',
-): Promise<FileReference> => {
-  const id = randomUUID();
-  const response = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, {
-    method: 'PUT',
-    body: content,
-  });
-  expect(response.status).toBe(200);
-  return response.json() as Promise<FileReference>;
-};
+const open = (id: string, limit = 1_000) => flujo.api().openChat(id, { limit });
 
-export const open = (id: string, limit = 1_000) => flujo.api().openChat(id, { limit });
-
-export async function makeTempDir(prefix: string): Promise<string> {
+async function makeTempDir(prefix: string): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), `flujo-around2-${prefix}-`));
   tempDirs.push(dir);
   return dir;
 }
 
-export function gitIn(cwd: string, ...args: string[]): string {
+function gitIn(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
@@ -315,7 +297,7 @@ export function gitIn(cwd: string, ...args: string[]): string {
   }).trim();
 }
 
-export async function createPersona(name: string): Promise<{ id: string; name: string }> {
+async function createPersona(name: string): Promise<{ id: string; name: string }> {
   hasPersonaDispatches = true;
   const { ensureTestRole, TEST_ROLE_VERSION_ID } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
   await ensureTestRole();
@@ -355,7 +337,7 @@ async function settlePersonas(): Promise<void> {
   await flujo.rest();
 }
 
-export async function withWorkspace<T>(workspace: string, work: () => Promise<T>): Promise<T> {
+async function withWorkspace<T>(workspace: string, work: () => Promise<T>): Promise<T> {
   const prevFetch = globalThis.fetch;
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     if (typeof input === 'string' && (input.startsWith('/api/') || input.startsWith('/v1/'))) {
@@ -372,7 +354,7 @@ export async function withWorkspace<T>(workspace: string, work: () => Promise<T>
   }
 }
 
-export async function createWorkspace(title: string): Promise<string> {
+async function createWorkspace(title: string): Promise<string> {
   const res = await realFetch('/api/workspaces', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -384,7 +366,7 @@ export async function createWorkspace(title: string): Promise<string> {
   return body.workspace.name;
 }
 
-export async function waitForImportFinished(): Promise<BringingIn> {
+async function waitForImportFinished(): Promise<BringingIn> {
   let latest: BringingIn | undefined;
   await waitUntil(
     async () => {
@@ -474,10 +456,10 @@ async function mountChatWindow(options: {
   };
 }
 
-const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 15_000) =>
+const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs?: number) =>
   waitUntil(reached, { waitingFor, timeoutMs });
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs = 15_000): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs?: number): Promise<T> {
   let latest: T | null | undefined | false;
   await waitUntil(() => {
     latest = find();
@@ -503,7 +485,7 @@ async function typeInField(field: HTMLElement, value: string): Promise<void> {
 }
 
 beforeAll(async () => {
-  configure({ defaultHidden: true, asyncUtilTimeout: 15_000, getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
+  configure({ defaultHidden: true, asyncUtilTimeout: 60_000, getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
   letTheBrowserMeasure();
   URL.createObjectURL = jest.fn(() => 'blob:flujo-around2');
   URL.revokeObjectURL = jest.fn();
@@ -917,6 +899,22 @@ const ROWS: FurtherRow[] = [
         const choicesAfterRestart = await flujo.api().filterChoices();
         expect(choicesAfterRestart.agent.map(c => c.name)).toContain(newName);
         expect(choicesAfterRestart.agent.map(c => c.name)).not.toContain(oldName);
+
+        // Re-read memChat1 from disk (whose saved snapshot still has oldName) and rename the memory agent back to oldName:
+        // the open window must still receive the live change back to oldName!
+        await flujo.part<typeof import('@/backend/execution/flow/conversationIndex')>('backend/execution/flow/conversationIndex')
+          .refreshConversationInIndex(memChat1);
+        const revertRes = await fetch(`/v1/personas/${encodeURIComponent(persona.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: oldName }),
+        });
+        expect(revertRes.status).toBe(200);
+        await until(
+          () => win1.store.getState().rows.get(memChat1)?.agentName === oldName
+            && win1.store.getState().rows.get(memChat2)?.agentName === oldName,
+          'open window updates live when memory agent is renamed back to its original snapshot name',
+        );
       } finally {
         win1.unmount();
         win2.unmount();

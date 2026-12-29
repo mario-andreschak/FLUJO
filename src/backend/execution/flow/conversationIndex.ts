@@ -526,32 +526,32 @@ export function touchRunsInIndex(automation: string, everyRun: boolean): void {
   if (runs) touchConversationsInIndex(everyRun ? runs.all : [runs.newest]);
 }
 
-export function renameAgentInConversationIndex(flowId: string, agentName: string): void {
+function renameInConversationIndex(
+  matches: (summary: ConversationSummary) => boolean,
+  agentName: string,
+  wasNamed = false,
+): void {
   const index = host.__flujoConversationIndexes?.get(getWorkspaceDataDir());
-  if (!index) return;
+  if (!index) {
+    if (wasNamed) tellChange('chats');
+    return;
+  }
   const before = index.version;
   for (const [id, summary] of index.summaries.entries) {
-    if (summary.flowId !== flowId || summary.agentName === agentName) continue;
-    index.summaries.entries.set(id, { ...summary, agentName });
+    if (!matches(summary) || (!wasNamed && summary.agentName === agentName)) continue;
+    if (summary.agentName !== agentName) index.summaries.entries.set(id, { ...summary, agentName });
     changed(index, id);
   }
-  if (index.version === before) return;
-  index.summaries.saveSoon();
-  tellChange('chats');
+  if (index.version !== before) index.summaries.saveSoon();
+  if (index.version !== before || wasNamed) tellChange('chats');
 }
 
-export function renamePersonaInConversationIndex(personaId: string, agentName: string): void {
-  const index = host.__flujoConversationIndexes?.get(getWorkspaceDataDir());
-  if (!index) return;
-  const before = index.version;
-  for (const [id, summary] of index.summaries.entries) {
-    if (summary.personaId !== personaId || summary.personaArchived || summary.agentName === agentName) continue;
-    index.summaries.entries.set(id, { ...summary, agentName });
-    changed(index, id);
-  }
-  if (index.version === before) return;
-  index.summaries.saveSoon();
-  tellChange('chats');
+export function renameAgentInConversationIndex(flowId: string, agentName: string, wasNamed?: boolean): void {
+  renameInConversationIndex(summary => summary.flowId === flowId, agentName, wasNamed);
+}
+
+export function renamePersonaInConversationIndex(personaId: string, agentName: string, wasNamed?: boolean): void {
+  renameInConversationIndex(summary => summary.personaId === personaId && !summary.personaArchived, agentName, wasNamed);
 }
 
 export function conversationActivity(id: string): ChatActivity | undefined {

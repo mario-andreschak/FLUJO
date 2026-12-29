@@ -293,4 +293,13 @@ describe('AllTicketsDialog', () => {
 
     await waitFor(() => expect(screen.getByText('tickets.toast.loadFailed')).toBeInTheDocument());
   });
+
+  it('translates an event initialLabel even when no matching ticket remains', async () => {
+    listTickets.mockResolvedValue({ items: [], total: 0, hasMore: false, labels: [{ label: 'ops' }] });
+
+    render(<AllTicketsDialog onAsk={jest.fn()} open initialLabel="problem-report" onClose={jest.fn()} onChanged={jest.fn()} />);
+
+    await waitFor(() => expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ label: 'problem-report' })));
+    expect(screen.getByRole('combobox')).toHaveTextContent('tickets.label.problemReport');
+  });
 });

@@ -148,9 +148,13 @@ it('knows what the person changed in a package an older FLUJO installed', async 
   expect([textOf(await here(), 'read'), textOf(await here(), 'sort')]).toEqual(['Read the mail. Answer in English. Sign as Mina.', 'Sort by date.']);
 });
 
-it('takes a name typed for the update, also when the person had given the agent another one', async () => {
-  await publish('1.0.0');
-  await change(flow => { flow.name = 'My Mail'; });
-  await publish('1.1.0', {}, { flows: { helper: 'Office Mail' } });
+it('keeps a name chosen on install across updates, and takes a name typed for an update across later ones', async () => {
+  await publish('1.0.0', {}, { flows: { helper: 'Custom Mail' } });
+  await publish('1.1.0', { texts: { sort: 'Sort by date.' } });
+  expect([textOf(await here(), 'sort'), (await here()).name]).toEqual(['Sort by date.', 'Custom Mail']);
+
+  await publish('1.2.0', {}, { flows: { helper: 'Office Mail' } });
   expect((await here()).name).toBe('Office Mail');
+  await publish('1.3.0', { texts: { read: 'Read everything.' } });
+  expect([textOf(await here(), 'read'), (await here()).name]).toEqual(['Read everything.', 'Office Mail']);
 });

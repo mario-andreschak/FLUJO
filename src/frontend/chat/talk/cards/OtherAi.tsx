@@ -33,6 +33,7 @@ function OtherAi({ chatId, refused, onChanged, onClose }: OtherAiProps & { onClo
   const offered = useAnswerers();
   const [chosen, setChosen] = useState<Answerer>();
   const [hasAsked, setAsked] = useState(false);
+  const [isSaving, setSaving] = useState(false);
   return (
     <div className={styles.chooser}>
       <AnswererField
@@ -44,23 +45,29 @@ function OtherAi({ chatId, refused, onChanged, onClose }: OtherAiProps & { onClo
       />
       <ButtonRow className={styles.buttons}>
         <MainButton
-          disabled={!chosen}
+          disabled={!chosen || isSaving}
           onClick={async () => {
+            if (isSaving) return;
             setAsked(true);
-            let base = setup;
-            if (!base) {
-              try {
-                base = await setupOf(chatId);
-                setReadSetup(base);
-                setReadProblem(undefined);
-              } catch (error) {
-                setReadProblem(problemOf(error));
-                return;
+            setSaving(true);
+            try {
+              let base = setup;
+              if (!base) {
+                try {
+                  base = await setupOf(chatId);
+                  setReadSetup(base);
+                  setReadProblem(undefined);
+                } catch (error) {
+                  setReadProblem(problemOf(error));
+                  return;
+                }
               }
+              if (!await changeSetup(chatId, { ...base, answerer: chosen! }, refused)) return;
+              onClose();
+              onChanged?.();
+            } finally {
+              setSaving(false);
             }
-            if (!await changeSetup(chatId, { ...base, answerer: chosen! }, refused)) return;
-            onClose();
-            onChanged?.();
           }}
         >
           {t('chat.card.goOn')}

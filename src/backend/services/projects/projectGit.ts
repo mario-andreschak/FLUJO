@@ -16,7 +16,7 @@ import { isSafeBranchName } from '@/utils/git/validation';
 import { sameFilesystemPath } from '@/utils/workspace';
 import { canonicalRealpath, realpath } from '@/utils/realpath';
 import { runInWriteChain } from '@/utils/storage/backend';
-import { rememberBranches } from './projectBranches';
+import { forgetBranch, rememberBranches } from './projectBranches';
 import type { ProblemValues } from '@/shared/refusal';
 
 /**
@@ -345,6 +345,8 @@ export async function addProjectWorktree(
   } catch (error) {
     throw gitFailure(error);
   }
+  const checkedOut = createBranch ? name : (await git(target).raw(['branch', '--show-current']).catch(() => '')).trim() || null;
+  rememberBranches([{ path: target, branch: checkedOut }]);
   return path.resolve(target);
 }
 
@@ -367,6 +369,7 @@ export async function removeProjectWorktree(dir: string, worktreePath: string): 
   } catch (error) {
     throw gitFailure(error);
   }
+  forgetBranch(target.path);
 }
 
 /** Where git keeps everything of the repository a folder belongs to. */

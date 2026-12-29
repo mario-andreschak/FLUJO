@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { createLogger } from '@/utils/logger';
 import { StorageKey } from '@/shared/types/storage';
 import type { CreateTicketInput, Ticket, TicketEvent, TicketLabelOption, TicketPage, TicketPatch, TicketQuery } from '@/shared/types/ticket';
-import { normalizeTicketLabels } from '@/shared/types/ticket';
+import { normalizeTicketLabels, readTicketEvent } from '@/shared/types/ticket';
 import { assertSafeCollectionId, deleteCollectionItem, listCollectionItems, loadCollectionItem, readCollectionItems, saveCollectionItem } from '@/utils/storage/backend';
 import { collectionIndex } from '@/utils/storage/collectionIndex';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
@@ -76,7 +76,7 @@ const ticketMarks = collectionIndex(TICKETS_COLLECTION, (ticket: Ticket | null) 
         labels: ticket.labels,
         createdAt: ticket.createdAt,
         conversationId: ticket.conversationId,
-        ...(ticket.event ? { event: true as const } : {}),
+        ...(readTicketEvent(ticket.event) ? { event: true as const } : {}),
       }
     : undefined);
 
