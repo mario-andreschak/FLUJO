@@ -80,7 +80,7 @@ export function draftFileOf(reference: FileReference): DraftFile {
   return { id, name, size, type, reference };
 }
 
-function draftSkillOf(chatId: string, key: string): DraftSkill {
+export function draftSkillOf(chatId: string, key: string): DraftSkill {
   const known = getConversationMcpSkills(chatId).find(
     ({ identity, manifest }) => mcpSkillCacheKey(identity.serverName, identity.skillUri, manifest.digest) === key,
   );
