@@ -213,6 +213,23 @@ test('a Mac GitHub never provided does not hold a release up; a Mac that failed,
   assert.equal((await github({ verify, full: [fullCheck({ sha: HEAD, ...failure(lacked('Production build (windows-latest)')) })] }).prove()).state, 'waiting');
 });
 
+test('a check that is repeated only for a Mac GitHub did not provide does not hold a release up either', async () => {
+  const verify = [mainCheck({ sha: HEAD })];
+  const mac = 'Antigravity CLI (macos-latest)';
+  const waits = { name: mac, status: 'queued', conclusion: null, steps: [] };
+  const repeated = (fields = {}) => github({ verify, full: [fullCheck({ ...going, run_attempt: 3, jobs: [...green().slice(0, 1), waits], ...fields })] });
+  for (const continuing of [false, true]) {
+    const proof = await repeated().prove({ continuing });
+    assert.equal(proof.state, 'proven');
+    assert.match(proof.message, /GitHub had no Mac for Antigravity CLI \(macos-latest\), so those did not run/);
+  }
+  assert.equal((await repeated({ sha: HEAD }).prove()).state, 'proven');
+
+  assert.equal((await repeated({ run_attempt: 1 }).prove()).state, 'waiting', 'the first time it may still get its Mac');
+  assert.equal((await repeated({ earlier: red(mac).slice(0, 1) }).prove()).state, 'waiting', 'this Mac failed before');
+  assert.equal((await repeated({ jobs: [...running(), waits] }).prove()).state, 'waiting', 'something else still runs');
+});
+
 test('main\'s own check that failed for a real reason stops the release, unless a newer one is already checking the fix', async () => {
   const full = [fullCheck()];
   const proof = await github({ verify: [mainCheck({ sha: HEAD, ...failure(red('test part 1 of 4')) })], full }).prove();
