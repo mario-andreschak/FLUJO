@@ -736,6 +736,28 @@ describe('what is finished', () => {
     expect(back).toHaveBeenLastCalledWith('chat', undefined, [9]);
   });
 
+  it('takes a file back again as soon as the talk says that it is back, also before FLUJO is through with it', async () => {
+    const ends: (() => void)[] = [];
+    const back = jest.spyOn(chatService, 'bringFilesBack').mockImplementation(() => new Promise(resolve => {
+      ends.push(() => resolve({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }] }));
+    }));
+    back.mockClear();
+    const { server } = await openTalk([
+      asks('1'), calls('c', 'call', 'write_file'), results('r', 'call'),
+      answers('2', 'Done', { changedFiles: [{ path: 'a.ts', file: '/work/a.ts', status: 'A', call: 3 }, { path: 'old.ts', status: 'M' }] }),
+    ]);
+    await click('Undo: a.ts');
+    await click('Undo: a.ts');
+    server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [3], by: 9 });
+    await wait();
+    await click('Redo: a.ts');
+    expect(back.mock.calls).toEqual([['chat', ['/work/a.ts'], [3]]]);
+
+    ends[0]();
+    await wait();
+    expect(back.mock.calls).toEqual([['chat', ['/work/a.ts'], [3]], ['chat', ['/work/a.ts'], [9]]]);
+  });
+
   it('takes one file back from the talk, and that back again, with the keyboard always at the same button', async () => {
     const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValue({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }] });
     const { server } = await openTalk([

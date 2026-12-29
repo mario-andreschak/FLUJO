@@ -326,10 +326,10 @@ async function mountAutomationsPage(address?: string): Promise<MountedAutomation
   };
 }
 
-const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 20_000) =>
+const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs?: number) =>
   waitUntil(reached, { waitingFor, timeoutMs });
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs = 20_000): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs?: number): Promise<T> {
   let latest: T | null | undefined | false;
   await waitUntil(() => {
     latest = find();

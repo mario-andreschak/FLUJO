@@ -5,7 +5,8 @@
  * machine the guess is wrong and the test fails at random. These helpers wait
  * for the state itself. Jest's test timeout bounds every wait, so a state that
  * never comes still fails the test, with the test's own name. Once that test
- * has ended the wait stops, so it cannot run on into later tests.
+ * has ended the wait stops, so it cannot run on into later tests, and it writes
+ * down what never came: Jest itself only says that the time was up.
  *
  * Under jest fake timers that fake setImmediate too, advance them with
  * jest.advanceTimersByTimeAsync instead (these helpers refuse to run). A test
@@ -62,7 +63,11 @@ export async function waitUntil(
   let waitedMs = 0;
   for (let turn = 0, asked = now(); !(await reached()); turn++, waitedMs += Math.min(now() - asked, COUNTED_MS), asked = now()) {
     const checkMs = now() - asked;
-    if (finishedTests !== test) throw new Error(`Gave up waiting for ${waitingFor}: the test has ended`);
+    if (finishedTests !== test) {
+      const ended = `Gave up waiting for ${waitingFor}: the test has ended`;
+      process.stderr.write(`${ended}\n`);
+      throw new Error(ended);
+    }
     if (timeoutMs !== undefined && waitedMs > timeoutMs) {
       throw new Error(`Gave up waiting for ${waitingFor} after ${timeoutMs} ms`);
     }
