@@ -673,7 +673,7 @@ describe('agents that ask a question or wait for a yes when called by outside pr
           model: 'flow-PreambleQuestionFlow',
           messages: [{ role: 'user', content: 'Deploy with preamble stream' }],
           metadata: { conversationId: `outside-conv-${randomUUID()}` },
-        } as OpenAI.Chat.Completions.ChatCompletionStreamParams).finalChatCompletion();
+        }).finalChatCompletion();
         expect(streamedWithExplicitConv.choices[0]?.message.content).toMatch(/^PREAMBLE_BEFORE_WAIT\.\n\nThe flow is waiting for a person/);
       },
     },

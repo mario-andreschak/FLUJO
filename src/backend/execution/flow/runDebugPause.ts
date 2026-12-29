@@ -213,3 +213,14 @@ export const pauseForAttachAtSafePoint = async (sharedState: SharedState, emit: 
   }
   return true;
 };
+
+export const clearTerminalDebugState = (sharedState: SharedState, finalStatus: string): void => {
+  if (finalStatus !== 'completed' && finalStatus !== 'error' && finalStatus !== 'capped') return;
+  sharedState.debugMode = false;
+  sharedState.debugPauseRequested = false;
+  sharedState.debugPendingAction = undefined;
+  sharedState.debugPendingToolCalls = undefined;
+  sharedState.debugBoundary = undefined;
+  sharedState.breakpoints = [];
+  sharedState.lastBreakNodeId = undefined;
+};
