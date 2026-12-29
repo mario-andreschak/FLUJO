@@ -345,6 +345,9 @@ async function moveServerToTrash(
   return { status: 'deleted', deleted: { ...deleted, trashId: trash.id, ...(without.length ? { goOnWithout: firstNames(without) } : {}) } };
 }
 
+/** A window shows a new name only some moments later. Until then the person deletes the app under the name they see. */
+const SHOWN_LATER_MS = 10_000;
+
 /**
  * Moves an app to the trash. Without a plan nothing else changes: steps
  * that use the app and automations that wait for it say that they need another
@@ -361,8 +364,9 @@ export async function deleteMcpServerAndMoveUses(
   const askedAt = Date.now();
   const configs = await readConfigs();
   if (!configs) return { status: 'refused', ...refusal('apps-not-readable', 'The apps could not be read right now. Nothing was deleted. Try again in a moment.') };
-  const nameNow = renamedSince(configs, serverName, askedAt) ?? serverName;
-  const config = configs.find((candidate) => candidate.name === nameNow);
+  const called = (name: string | undefined) => configs.find((candidate) => candidate.name === name);
+  const config = called(renamedSince(configs, serverName, askedAt) ?? serverName)
+    ?? called(renamedSince(configs, serverName, askedAt - SHOWN_LATER_MS));
   if (!config) return { status: 'not-found' };
   serverName = config.name;
   if (!plan) {

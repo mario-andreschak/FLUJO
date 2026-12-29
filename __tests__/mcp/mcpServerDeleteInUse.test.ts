@@ -377,6 +377,18 @@ describe('deleting a Connected App that is still used', () => {
     await expect(listTrash({ kind: 'mcp-server' })).resolves.toEqual([]);
   }));
 
+  it('deletes the app that got another name some moments ago, unless another app has the old one by now', () => isolated(async () => {
+    giveNewName('github-old', 'my-github', Date.now() - 2_000);
+    await expect(deleteMcpServerAndMoveUses('github-old', null, null)).resolves.toMatchObject({ status: 'deleted' });
+    expect(configs.map((config) => config.name)).not.toContain('my-github');
+
+    giveNewName('notes', 'my-notes', Date.now() - 2_000);
+    configs.push(server('notes'));
+    await expect(deleteMcpServerAndMoveUses('notes', null, null)).resolves.toMatchObject({ status: 'deleted' });
+    expect(configs.map((config) => config.name)).toContain('my-notes');
+    expect(configs.map((config) => config.name)).not.toContain('notes');
+  }));
+
   it('deletes the app that gets another name in this moment, and keeps it under the new one', () => isolated(async () => {
     const outcome = await deleteMcpServerAndMoveUses('notes', null, null, undefined, async () => giveNewName('notes', 'my-notes', Date.now()));
 
