@@ -79,15 +79,20 @@ it('answers a form with the reason and changes nothing', async () => {
   expect(find(store)).toMatchObject({ command: 'npx' });
 });
 
-it('says which app was deleted somewhere else', async () => {
+it('says which app was deleted somewhere else, also after a reload, and forgets once it is back under a new name', async () => {
   const { fake, store } = await loaded();
-  fake.flujo.apps = [app('search')];
-  fake.updateServerConfig.mockResolvedValueOnce({ ...refusal, isGone: true } as never);
   store.change('mail', { favorite: true });
+  fake.flujo.apps = [app('search')];
+  await store.load();
+  fake.updateServerConfig.mockResolvedValueOnce({ ...refusal, isGone: true } as never);
   await store.flush();
   expect(store.getView().gone?.name).toBe('mail');
   expect(names(store)).toEqual(['search']);
   expect(store.getView().problems).toEqual({});
+
+  fake.flujo.apps = [{ ...app('Team Mail'), formerNames: [{ name: 'mail', until: 100 }] }, app('search')];
+  await store.load();
+  expect(store.getView().gone).toBeUndefined();
 });
 
 it('follows an app to the name FLUJO gave it, with its state, who uses it and what still waits', async () => {

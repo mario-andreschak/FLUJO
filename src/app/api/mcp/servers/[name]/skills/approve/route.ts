@@ -3,6 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import type { NextRequest } from 'next/server';
 import { mcpService } from '@/backend/services/mcp';
+import { currentServerName } from '@/backend/services/mcp/appNames';
 import { approveMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { json } from '../../../../_helpers';
@@ -32,7 +33,8 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
       );
     }
 
-    const current = await mcpService.getServerSkill(name, uri);
+    const serverName = await currentServerName(name);
+    const current = await mcpService.getServerSkill(serverName, uri);
     if (!current.success || !current.data) {
       return json(current, current.statusCode || 502);
     }
@@ -58,7 +60,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
 
     const approval = await approveMcpSkill({
       conversationId,
-      serverName: name,
+      serverName,
       skillUri: entry.uri,
       manifestDigest: manifest.digest,
     });

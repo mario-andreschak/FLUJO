@@ -1,4 +1,4 @@
-import type { MCPServerConfig } from '@/shared/types/mcp';
+import { appCalled, type MCPServerConfig } from '@/shared/types/mcp';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
@@ -66,9 +66,17 @@ export const machineOfApp = (app: AppConfig): string | null => 'serverUrl' in ap
 export const nameOfApp = (app: Pick<AppConfig, 'name' | 'shownName'>): string => app.shownName || app.name;
 
 /** The app with this name, or the one that had it before it got a new one. */
-export function appNamed(name: string | undefined, apps: readonly AppConfig[], newNames: Readonly<Record<string, string>>): AppConfig | undefined {
-  if (name === undefined) return undefined;
-  return apps.find(app => app.name === name) ?? appNamed(newNames[name], apps, newNames);
+export function appNamed(
+  name: string | undefined,
+  apps: readonly AppConfig[],
+  newNames: Readonly<Record<string, string>>,
+  seen: ReadonlySet<string> = new Set(),
+): AppConfig | undefined {
+  if (name === undefined || seen.has(name)) return undefined;
+  const next = newNames[name];
+  return apps.find(app => app.name === name)
+    ?? (next ? appNamed(next, apps, newNames, new Set([...seen, name])) : undefined)
+    ?? appCalled(apps, name);
 }
 
 export const folderOf = (app: AppConfig): string => app.folder?.trim() ?? '';
