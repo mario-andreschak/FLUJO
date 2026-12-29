@@ -1,0 +1,665 @@
+/**
+ * @jest-environment ./jest.environment.jsdom.cjs
+ * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
+ */
+/**
+ * Second-round everyday combinations in work that goes on for days:
+ * the real chat page, Details panel (Goal, Workflows, Helpers, ConnectedChats,
+ * Todos, Steps, AI Requests & Cost), WhatGoesOn, SinceLastVisit, NewAnswers,
+ * PausedCard, DecisionCard and ChatElsewhere in jsdom against the real FLUJO
+ * server, real routes, real runs, real stdio apps, two windows, reloads,
+ * slow or failing AI, year-old records, thousands of items, and restarts —
+ * only the AI is played.
+ */
+const nodeGlobal = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
+for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
+  if (!(key in globalThis)) {
+    const desc = Object.getOwnPropertyDescriptor(nodeGlobal, key);
+    if (desc) Object.defineProperty(globalThis, key, desc);
+  }
+}
+for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+  Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
+}
+(globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+
+import '../../jest.setup.jsdom';
+import React from 'react';
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { NEW_CHAT, type ChatStore } from '@/frontend/chat/store';
+import { textOf } from '@/frontend/chat/talk/messageContent';
+import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
+import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
+import { StorageKey } from '@/shared/types/storage';
+import { StandInDevice } from '../frontend/chat/standInServer';
+import { letTheBrowserMeasure } from '../helpers/browserParts';
+import { RealChatServer, realSetup } from '../helpers/realChatServer';
+import { stubMatchMedia } from '../helpers/scrollStub';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.mock('react', () => {
+  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
+  for (const key of Object.getOwnPropertyNames(ng)) {
+    if (!(key in globalThis)) {
+      const desc = Object.getOwnPropertyDescriptor(ng, key);
+      if (desc) Object.defineProperty(globalThis, key, desc);
+    }
+  }
+  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+    Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+    if (typeof window !== 'undefined') {
+      Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+    }
+  }
+  (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
+});
+jest.mock('react-dom', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??= jest.requireActual('react-dom')
+));
+jest.mock('react-dom/client', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDomClient ??= jest.requireActual('react-dom/client')
+));
+jest.mock('react/jsx-runtime', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).jsxRuntime ??= jest.requireActual('react/jsx-runtime')
+));
+jest.mock('undici', () => {
+  const actual = jest.requireActual('undici');
+  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
+  return {
+    ...actual,
+    fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
+      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
+      const { dispatcher: _dispatcher, ...rest } = init;
+      return ng.fetch(input, rest);
+    },
+  };
+});
+jest.mock('openai', () => {
+  const actual = jest.requireActual('openai');
+  class ServerOpenAIInJsdom extends actual.default {
+    constructor(opts: Record<string, unknown> = {}) {
+      super({ dangerouslyAllowBrowser: true, ...opts });
+    }
+  }
+  return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
+});
+jest.mock('next/navigation', () => {
+  const pinnedReact = (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react as typeof React
+    ?? jest.requireActual('react');
+  const listeners = new Set<() => void>();
+  const tell = () => { for (const listener of listeners) listener(); };
+  if (typeof window !== 'undefined' && !(window as unknown as { __flujoNavHooked?: boolean }).__flujoNavHooked) {
+    (window as unknown as { __flujoNavHooked?: boolean }).__flujoNavHooked = true;
+    window.addEventListener('popstate', tell);
+    for (const name of ['pushState', 'replaceState'] as const) {
+      const real = window.history[name].bind(window.history);
+      window.history[name] = (...args: Parameters<History['pushState']>) => {
+        real(...args);
+        tell();
+      };
+    }
+  }
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  };
+  const router = {
+    push: (href: string) => window.history.pushState(null, '', href),
+    replace: (href: string) => window.history.replaceState(null, '', href),
+    back: () => window.history.back(),
+    refresh: () => undefined,
+    prefetch: async () => undefined,
+  };
+  return {
+    useRouter: () => router,
+    usePathname: () => pinnedReact.useSyncExternalStore(subscribe, () => window.location.pathname),
+    useSearchParams: () => new URLSearchParams(pinnedReact.useSyncExternalStore(subscribe, () => window.location.search)),
+  };
+});
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+
+jest.setTimeout(180_000);
+
+const OPS_APP_SOURCE = `
+import { createInterface } from 'node:readline';
+import { appendFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+const dir = process.argv[2];
+const cancelled = new Set();
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+
+createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  const { id, method, params } = msg;
+  if (method === 'notifications/cancelled') {
+    cancelled.add(String(params?.requestId));
+    return;
+  }
+  if (method === 'initialize') {
+    send({
+      id,
+      result: {
+        protocolVersion: params.protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: 'opsapp', version: '1.0.0' },
+      },
+    });
+  } else if (method === 'tools/list') {
+    send({
+      id,
+      result: {
+        tools: [
+          {
+            name: 'run_hour_check',
+            description: 'Long local build check that writes progress and holds until finished or stopped',
+            inputSchema: { type: 'object', properties: { tag: { type: 'string' }, hold: { type: 'boolean' } } },
+          },
+          {
+            name: 'send_invoice',
+            description: 'Send an external customer invoice over the network',
+            inputSchema: { type: 'object', properties: { invoiceId: { type: 'string' }, hold: { type: 'boolean' } } },
+            annotations: { openWorldHint: true, destructiveHint: true, readOnlyHint: false },
+          },
+        ],
+      },
+    });
+  } else if (method === 'tools/call' && params.name === 'run_hour_check') {
+    const tag = String(params.arguments?.tag ?? 'default');
+    writeFileSync(path.join(dir, 'check-' + tag + '.log'), 'STARTED:' + tag + '\\n', 'utf8');
+    if (params.arguments?.hold) {
+      const timer = setInterval(() => {
+        if (cancelled.has(String(id))) {
+          clearInterval(timer);
+          send({ id, result: { content: [{ type: 'text', text: 'cancelled' }], isError: true } });
+        }
+      }, 20);
+    } else {
+      appendFileSync(path.join(dir, 'check-' + tag + '.log'), 'DONE:' + tag + '\\n', 'utf8');
+      send({ id, result: { content: [{ type: 'text', text: 'check-ok:' + tag }] } });
+    }
+  } else if (method === 'tools/call' && params.name === 'send_invoice') {
+    const invoiceId = String(params.arguments?.invoiceId ?? 'inv');
+    appendFileSync(path.join(dir, 'invoices.log'), 'ATTEMPT:' + invoiceId + '\\n', 'utf8');
+    if (params.arguments?.hold) {
+      const timer = setInterval(() => {
+        if (cancelled.has(String(id))) {
+          clearInterval(timer);
+          send({ id, result: { content: [{ type: 'text', text: 'cancelled' }], isError: true } });
+        }
+      }, 20);
+    } else {
+      appendFileSync(path.join(dir, 'invoices.log'), 'SENT:' + invoiceId + '\\n', 'utf8');
+      send({ id, result: { content: [{ type: 'text', text: 'invoice-sent:' + invoiceId }] } });
+    }
+  } else if (method === 'ping') {
+    send({ id, result: {} });
+  } else if (id !== undefined) {
+    send({ id, error: { code: -32601, message: 'Method not found' } });
+  }
+}).on('close', () => process.exit(0));
+`;
+
+class FetchXmlHttpRequest {
+  method = 'GET';
+  url = '';
+  headers: Record<string, string> = {};
+  status = 0;
+  responseText = '';
+  upload: { onprogress?: (event: { loaded: number }) => void } = {};
+  onload?: () => void;
+  onerror?: () => void;
+  onabort?: () => void;
+  onloadend?: () => void;
+  private controller = new AbortController();
+
+  open(method: string, url: string): void {
+    this.method = method;
+    this.url = url;
+  }
+
+  setRequestHeader(name: string, value: string): void {
+    this.headers[name] = value;
+  }
+
+  abort(): void {
+    this.controller.abort();
+  }
+
+  send(body?: Blob | null): void {
+    void (async () => {
+      try {
+        const bytes = body ? Buffer.from(await body.arrayBuffer()) : undefined;
+        const response = await globalThis.fetch(this.url, {
+          method: this.method,
+          headers: this.headers,
+          body: bytes,
+          signal: this.controller.signal,
+        });
+        this.upload.onprogress?.({ loaded: bytes?.length ?? 0 });
+        this.status = response.status;
+        this.responseText = await response.text();
+        this.onload?.();
+      } catch {
+        if (this.controller.signal.aborted) this.onabort?.();
+        else this.onerror?.();
+      } finally {
+        this.onloadend?.();
+      }
+    })();
+  }
+}
+
+let flujo: RealChatServer;
+let secondAi: ChatSetup;
+let opsDir: string;
+let chat: string;
+let chats = 0;
+let restoreMedia: (() => void) | undefined;
+
+function registerLongWorkTools() {
+  flujo.part<typeof import('@/backend/execution/flow/ultracode/ultracodeTools')>(
+    'backend/execution/flow/ultracode/ultracodeTools',
+  ).registerUltracodeToolSets();
+}
+
+async function addSecondModel() {
+  const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  const models = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
+  const played = models[0];
+  if (!models.some(m => m.id === 'played-two')) {
+    await saveItem(StorageKey.MODELS, [
+      ...models,
+      { ...played, id: 'played-two', name: 'Played Two' },
+    ]);
+  }
+  secondAi = { answerer: { kind: 'ai', id: 'played-two', name: 'Played Two' }, apps: [], level: 'never' };
+}
+
+async function registerOpsApp() {
+  opsDir = flujo.inDb('..', 'mcp-servers', 'opsapp');
+  await fs.mkdir(opsDir, { recursive: true });
+  const program = path.join(opsDir, 'server.mjs');
+  await fs.writeFile(program, OPS_APP_SOURCE, 'utf8');
+  await flujo.withApps(apps => apps.updateServerConfig('opsapp', {
+    name: 'opsapp',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [program, opsDir],
+    rootPath: opsDir,
+    disabled: false,
+  } as unknown as MCPServerConfig, { add: true }));
+}
+
+async function runStartupSweeps(full = true) {
+  registerLongWorkTools();
+  const { listKnownWorkspaceNames, runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+  const workspaces = await listKnownWorkspaceNames();
+  for (const ws of workspaces) {
+    await runWithWorkspace(ws, async () => {
+      await flujo.part<typeof import('@/backend/services/subflowTasks')>('backend/services/subflowTasks').reconcileOrphanedTasks();
+      await flujo.part<typeof import('@/backend/services/pendingInputs/goOnAfterRestart')>(
+        'backend/services/pendingInputs/goOnAfterRestart',
+      ).goOnAfterRestart({ full });
+      await flujo.part<typeof import('@/backend/services/humanTasks/humanTaskSweep')>(
+        'backend/services/humanTasks/humanTaskSweep',
+      ).sweepHumanTasks(new Date(), { full });
+      await flujo.part<typeof import('@/backend/services/chatGoals/chatGoalRuntime')>(
+        'backend/services/chatGoals/chatGoalRuntime',
+      ).sweepChatGoals();
+      await flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowEngine')>(
+        'backend/execution/flow/ultracode/workflowEngine',
+      ).resumeInterruptedWorkflowRuns();
+    });
+  }
+}
+
+async function restartFlujo(meanwhile?: () => Promise<void>) {
+  await flujo.restart(meanwhile);
+  await runStartupSweeps(true);
+}
+
+const upload = async (name: string, content: string | Buffer<ArrayBuffer>, type = 'text/plain'): Promise<FileReference> => {
+  const id = randomUUID();
+  const response = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, { method: 'PUT', body: content });
+  expect(response.status).toBe(200);
+  return response.json() as Promise<FileReference>;
+};
+
+const open = (id = chat) => flujo.api().openChat(id, { limit: 1_000 });
+const openedChatInUrl = () => new URLSearchParams(window.location.search).get('conversation');
+
+function lastAiHeard(matching?: string): string {
+  const candidates = flujo.ai.told.map(raw => {
+    try {
+      const messages = JSON.parse(raw) as Array<{ content?: unknown }>;
+      return messages.map(m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).join('\n');
+    } catch {
+      return raw;
+    }
+  });
+  if (matching) return candidates.findLast(text => text.includes(matching)) ?? '';
+  return candidates.at(-1) ?? '';
+}
+
+interface MountedPage {
+  store: ChatStore;
+  device: StandInDevice;
+  unmount: () => void;
+  reload: (atAddressOrChatId?: string | null) => Promise<MountedPage>;
+  restartAndReload: (atAddressOrChatId?: string | null) => Promise<MountedPage>;
+}
+
+async function mountPage(options: { chatId?: string | null; address?: string; device?: StandInDevice } = {}): Promise<MountedPage> {
+  const device = options.device ?? new StandInDevice();
+  if (options.address !== undefined) {
+    window.history.replaceState(null, '', options.address);
+  } else if (options.chatId !== undefined) {
+    window.history.replaceState(null, '', options.chatId ? `/chat?conversation=${encodeURIComponent(options.chatId)}` : '/chat');
+  }
+  const { createChatPageApi } = require('@/frontend/chat/api') as typeof import('@/frontend/chat/api');
+  const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
+  const { ChatStoreProvider } = require('@/frontend/chat/store/react') as typeof import('@/frontend/chat/store/react');
+  const { FrameWithChats } = require('@/frontend/chat/ChatFrame') as typeof import('@/frontend/chat/ChatFrame');
+  const { ChatPage } = require('@/frontend/chat/ChatPage') as typeof import('@/frontend/chat/ChatPage');
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const StorageContext = (require('@/frontend/contexts/StorageContext') as typeof import('@/frontend/contexts/StorageContext')).default;
+
+  const store = createChatStore(createChatPageApi(), device.storage());
+  let rendered!: ReturnType<typeof render>;
+  await act(async () => {
+    rendered = render(
+      React.createElement(
+        I18nProvider,
+        null,
+        React.createElement(
+          StorageContext.Provider,
+          { value: { settings: {}, globalEnvVars: {} } as never },
+          React.createElement(
+            ChatStoreProvider,
+            { create: () => store },
+            React.createElement(FrameWithChats, null, React.createElement(ChatPage)),
+          ),
+        ),
+      ),
+    );
+  });
+
+  const close = () => {
+    rendered.unmount();
+  };
+
+  const resolveNext = (atAddressOrChatId?: string | null) => {
+    if (atAddressOrChatId === undefined) return { address: `${window.location.pathname}${window.location.search}` };
+    if (atAddressOrChatId !== null && atAddressOrChatId.startsWith('/')) return { address: atAddressOrChatId };
+    return { chatId: atAddressOrChatId };
+  };
+
+  return {
+    store,
+    device,
+    unmount: close,
+    async reload(atAddressOrChatId) {
+      const next = resolveNext(atAddressOrChatId);
+      close();
+      return mountPage({ ...next, device });
+    },
+    async restartAndReload(atAddressOrChatId) {
+      const next = resolveNext(atAddressOrChatId);
+      close();
+      await restartFlujo();
+      return mountPage({ ...next, device });
+    },
+  };
+}
+
+const messageField = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+const detailsPanel = () => document.querySelector<HTMLElement>('#chat-details:not([hidden])');
+
+const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 10_000) =>
+  waitUntil(reached, { waitingFor, timeoutMs });
+
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs = 10_000): Promise<T> {
+  let latest: T | null | undefined | false;
+  await waitUntil(() => {
+    latest = find();
+    return Boolean(latest);
+  }, { waitingFor, timeoutMs });
+  return latest as T;
+}
+
+function talkMessage(match: string | RegExp): HTMLElement | undefined {
+  const nodes = [...document.querySelectorAll<HTMLElement>('[data-talk] [data-message]')];
+  return nodes.find(el => {
+    const content = el.textContent ?? '';
+    return typeof match === 'string' ? content.includes(match) : match.test(content);
+  });
+}
+
+async function typeInField(field: HTMLElement, value: string) {
+  await act(async () => {
+    field.focus();
+    fireEvent.change(field, { target: { value } });
+  });
+}
+
+async function clickButton(element: HTMLElement) {
+  await act(async () => {
+    fireEvent.pointerDown(element);
+    fireEvent.mouseDown(element);
+    element.focus();
+    fireEvent.click(element);
+  });
+}
+
+async function clickSend() {
+  await clickButton(screen.getByRole('button', { name: 'Send' }));
+}
+
+async function sendFromBox(text: string) {
+  await typeInField(messageField(), text);
+  await clickSend();
+}
+
+beforeAll(async () => {
+  configure({ getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
+  letTheBrowserMeasure();
+  URL.createObjectURL = jest.fn(() => 'blob:flujo-test');
+  URL.revokeObjectURL = jest.fn();
+  Object.assign(globalThis, { XMLHttpRequest: FetchXmlHttpRequest });
+  Object.assign(window, { XMLHttpRequest: FetchXmlHttpRequest });
+  flujo = await RealChatServer.start();
+  registerLongWorkTools();
+  await addSecondModel();
+  await registerOpsApp();
+});
+
+afterAll(async () => {
+  cleanup();
+  await flujo?.close();
+});
+
+beforeEach(() => {
+  chat = `long-further-${chats += 1}`;
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.history.replaceState(null, '', '/chat');
+  restoreMedia = stubMatchMedia(query => query.includes('min-width: 1000px'));
+});
+
+afterEach(async () => {
+  cleanup();
+  restoreMedia?.();
+  restoreMedia = undefined;
+  jest.restoreAllMocks();
+  if (!flujo) return;
+  flujo.part<typeof import('@/backend/execution/flow/agentCapacityNow')>(
+    'backend/execution/flow/agentCapacityNow',
+  ).setAgentCapacitySettings({});
+  await flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowEngine')>(
+    'backend/execution/flow/ultracode/workflowEngine',
+  ).stopWorkflowsOfChat(chat).catch(() => undefined);
+  flujo.ai.finishAll();
+  await flujo.rest();
+  const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  await saveItem(StorageKey.SPEECH_SETTINGS, {});
+});
+
+void secondAi;
+void upload;
+void open;
+void realSetup;
+void talkMessage;
+export type _FlowRef = Flow;
+
+interface EverydayRow {
+  what: string;
+  state: string;
+  run: () => Promise<void>;
+}
+
+const rows: EverydayRow[] = [
+  {
+    what: 'stops and lets a background workflow go on right from its card in the talk, steers it in Details -> Workflows across two windows, and runs its saved /command from the box after reload',
+    state: 'chat with /ultracode on from MessageBox, running multi-phase workflow stopped on WorkflowCard and resumed with Go on, second window watching, saved /command run from MessageBox across reload and restart',
+    run: async () => {
+      const tag = `wf-card-${chats}`;
+      await flujo.api().sendMessage(chat, { clientId: 'wc0', text: `seed ${tag}`, when: 'now', setup: realSetup });
+      await flujo.rest();
+
+      let page = await mountPage({ chatId: chat });
+      let win2Leave: (() => void) | undefined;
+      try {
+        await until(() => talkMessage(`seed ${tag}`) !== undefined, 'seed message visible');
+
+        // Enable /ultracode on from MessageBox
+        await sendFromBox('/ultracode on');
+        const { workflowService } = require('@/frontend/services/workflows') as typeof import('@/frontend/services/workflows');
+        await until(async () => (await workflowService.getChatUltracode(chat)) === 'on', '/ultracode on saved');
+
+        // Launch a 2-phase workflow and let the launching turn finish while Phase 1 runs in the background
+        flujo.ai.thinks = true;
+        await sendFromBox(`launch card workflow ${tag}`);
+        await until(() => flujo.ai.isThinkingAbout(`launch card workflow ${tag}`), 'launcher turn thinking');
+        await flujo.ai.goOn(`launch card workflow ${tag}`, [{
+          name: 'run_workflow',
+          args: {
+            args: { tag },
+            script: `export const meta = { name: 'Card Sweep ${tag}', phases: [{ title: 'Gather' }, { title: 'Verify' }] };
+phase('Gather');
+const first = await agent('card-gather-' + args.tag, { label: 'Gatherer', phase: 'Gather' });
+phase('Verify');
+const second = await agent('card-verify-' + args.tag, { label: 'Verifier', phase: 'Verify' });
+return { first, second };`,
+          },
+        }]);
+        await until(() => flujo.ai.isThinkingAbout(`card-gather-${tag}`), 'Gatherer helper thinking');
+        await flujo.ai.goOn(`launch card workflow ${tag}`, 'Card Sweep started in the background.');
+        await until(async () => (await open(chat)).row.status === 'completed', 'parent turn completed');
+
+        // Open a second window on the same chat to verify workflow state syncs across windows
+        const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
+        const win2 = createChatStore(flujo.api(), page.device.storage());
+        win2Leave = win2.start();
+        win2.openChat(chat);
+        const unfollowWin2 = win2.followWork(chat, 'workflows');
+        await until(() => (win2.getState().work.get(chat)?.workflows?.length ?? 0) === 1, 'second window sees workflow');
+
+        // Expand WorkflowCard right in the talk, click Pause -> Go on -> Stop -> and click Go on right on the stopped card!
+        const wfToggle = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[data-talk] button')].find(b => (b.textContent ?? '').includes(`Card Sweep ${tag}`)),
+          'WorkflowCard toggle button in talk',
+        );
+        await clickButton(wfToggle);
+        const wfCard = wfToggle.closest<HTMLElement>('[data-card]') ?? wfToggle.parentElement!;
+
+        const pauseOnCard = await untilFound(
+          () => within(wfCard).queryByRole('button', { name: 'Pause' }),
+          'Pause button on WorkflowCard',
+        );
+        await clickButton(pauseOnCard);
+        await until(
+          () => win2.getState().work.get(chat)?.workflows?.[0]?.status === 'paused',
+          'Window 2 observes paused workflow',
+        );
+        await until(
+          () => within(wfCard).queryByRole('button', { name: 'Go on' }) !== null,
+          'WorkflowCard shows Go on while paused',
+        );
+
+        const stopOnCard = await untilFound(
+          () => {
+            const btn = within(wfCard).queryByRole('button', { name: 'Stop' });
+            return btn && !btn.hasAttribute('disabled') ? btn : null;
+          },
+          'enabled Stop button on WorkflowCard',
+        );
+        await clickButton(stopOnCard);
+        await until(async () => (await workflowService.listRuns(chat))[0]?.status === 'stopped', 'workflow stopped from card');
+        await until(() => !flujo.ai.isThinkingAbout(`card-gather-${tag}`), 'stopped Gatherer aborted');
+
+        // Person clicks "Go on" right on the stopped WorkflowCard in the talk to let it continue!
+        const goOnCard = await untilFound(
+          () => within(wfCard).queryByRole('button', { name: 'Go on' }),
+          'Go on button on stopped WorkflowCard',
+          4_000,
+        );
+        await clickButton(goOnCard);
+        await until(() => flujo.ai.isThinkingAbout(`card-gather-${tag}`), 'Gatherer resumed from WorkflowCard Go on');
+        await flujo.ai.goOn(`card-gather-${tag}`, `gathered-${tag}`);
+        await until(() => flujo.ai.isThinkingAbout(`card-verify-${tag}`), 'Verifier started in Phase 2');
+        await flujo.ai.goOn(`card-verify-${tag}`, `verified-${tag}`);
+
+        await until(() => flujo.ai.isThinkingAbout(`gathered-${tag}`), 'workflow result delivered to chat');
+        await flujo.ai.goOn(`gathered-${tag}`, `Card Sweep finished for ${tag}.`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        // Click "Show everything" on WorkflowCard -> opens Details -> WorkflowDetails!
+        await clickButton(within(wfCard).getByRole('button', { name: 'Show everything' }));
+        const panel = await untilFound(() => detailsPanel(), 'Details panel opened on WorkflowDetails');
+        await clickButton(await untilFound(() => within(panel).queryByRole('button', { name: 'Show the plan' }), 'Show the plan button'));
+        await until(() => (detailsPanel()?.textContent ?? '').includes('card-gather-'), 'script shown in WorkflowDetails');
+
+        // Save workflow as a /command via the form in WorkflowDetails, reload the page, and run /<cmd> from MessageBox!
+        const cmdName = `cardsweep-${chats}`;
+        await clickButton(within(detailsPanel()!).getByRole('button', { name: 'Save as command' }));
+        const cmdField = await untilFound(
+          () => within(detailsPanel()!).queryByRole<HTMLInputElement>('textbox', { name: 'Command name' }),
+          'Command name input',
+        );
+        await typeInField(cmdField, cmdName);
+        await clickButton(within(detailsPanel()!).getByRole('button', { name: 'Save' }));
+        await until(() => (detailsPanel()?.textContent ?? '').includes(`/${cmdName}`), 'saved command confirmation');
+
+        unfollowWin2();
+        win2Leave();
+        win2Leave = undefined;
+
+        page = await page.restartAndReload(chat);
+        await until(() => talkMessage(`Card Sweep finished for ${tag}.`) !== undefined, 'finished talk after restart and reload');
+        await until(async () => (await workflowService.listCommands()).some(c => c.name === cmdName), 'saved command persisted across restart');
+
+        await sendFromBox(`/${cmdName} {"tag":"from-cmd-${tag}"}`);
+        await flujo.rest();
+        await until(async () => (await workflowService.listRuns(chat)).length === 2, 'second workflow run started via /command in MessageBox');
+        await until(async () => (await workflowService.listRuns(chat)).every(r => r.status === 'completed'), 'command workflow completed');
+      } finally {
+        win2Leave?.();
+        page.unmount();
+      }
+    },
+  },
+];
+
+describe('everyday work that goes on for days — second round on the page', () => {
+  it.each(rows)('$what ($state)', async ({ run }) => {
+    await run();
+  });
+});
