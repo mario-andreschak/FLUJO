@@ -384,10 +384,7 @@ export class ModelHandler {
       shouldEndAgenticTurn,
       runResourceMarkers, toolResults: input.toolResults,
       sessionResume,
-      antigravityMayResume,
-      claudeMayResume,
-      codexMayResume,
-      sessionHistorySource,
+      antigravityMayResume, claudeMayResume, codexMayResume, sessionHistorySource,
       ephemeralWireMessages,
       systemPromptPolicy: input.systemPromptPolicy, guidanceLevel: input.guidanceLevel,
       onSessionEvent,
@@ -989,8 +986,7 @@ export class ModelHandler {
                   }
                 : undefined,
               onNativeSdkFinished: opts?.nativeInvocationSessionHook ? markNativeSdkFinished : undefined,
-              messages: hydratedMessages,
-              ...(!preparedPromptCache.lateSystem ? { sessionHistoryMessages } : {}),
+              messages: hydratedMessages, ...(preparedPromptCache.lateSystem ? {} : { sessionHistoryMessages }),
               ...(ephemeralTailCount > 0 && !preparedPromptCache.lateSystem && hydratedMessages.length === apiMessages.length
                 ? { ephemeralTailCount }
                 : {}),

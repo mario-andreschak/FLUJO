@@ -11,6 +11,8 @@ export function shownAppOf(call: StepFacts, names: ReadonlyMap<string, string>):
   return shown === app ? undefined : shown;
 }
 
+const sanitizeCliName = (value: string): string => value.replace(/[^a-zA-Z0-9_-]/g, '_');
+
 function resolveCallTarget(name: string | undefined, toolNameMap: ModelCallInput['toolNameMap']) {
   if (!name) return null;
   const direct = decodeToolName(name, toolNameMap);
@@ -18,8 +20,12 @@ function resolveCallTarget(name: string | undefined, toolNameMap: ModelCallInput
   if (!toolNameMap) return null;
   const parsed = toolAndAppOf({ toolName: name });
   if (!parsed.app) return null;
-  return Object.values(toolNameMap).find(entry => entry.server === parsed.app && entry.tool === parsed.tool)
-    ?? Object.values(toolNameMap).find(entry => entry.server === parsed.app && `${entry.server}__${entry.tool}`.startsWith(name))
+  const entries = Object.values(toolNameMap);
+  const withoutCollisionSuffix = name.replace(/_\d+$/, '');
+  return entries.find(entry => entry.server === parsed.app && entry.tool === parsed.tool)
+    ?? entries.find(entry => sanitizeCliName(entry.server) === parsed.app && sanitizeCliName(entry.tool) === parsed.tool)
+    ?? entries.find(entry => sanitizeCliName(entry.server) === parsed.app
+      && `${sanitizeCliName(entry.server)}__${sanitizeCliName(entry.tool)}`.startsWith(withoutCollisionSuffix))
     ?? null;
 }
 

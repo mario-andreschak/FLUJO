@@ -52,9 +52,10 @@ async function keepUpload(chat: string, file: FileReference): Promise<FileRefere
   const uploaded = await uploadedFile(file.id);
   if (uploaded && file.size !== undefined && uploaded.size !== file.size) throw notHere(file);
   const { family, mimeType } = classifyAttachment(file.name, file.mimeType);
+  const effectiveMimeType = file.mimeType || mimeType;
   const isText = family === 'text' || (family === 'binary' && uploaded !== undefined && await isTextFile(uploaded.path));
-  const kept = await keep(chat, { ...file, mimeType: file.mimeType || mimeType }, { upload: file.id, id: file.id, isText });
-  return { ...file, size: kept.size, uri: kept.uri, href: contentUrl(kept) };
+  const kept = await keep(chat, { ...file, mimeType: effectiveMimeType }, { upload: file.id, id: file.id, isText });
+  return { ...file, ...(effectiveMimeType ? { mimeType: effectiveMimeType } : {}), size: kept.size, uri: kept.uri, href: contentUrl(kept) };
 }
 
 const keepFile = async (chat: string, file: FileReference): Promise<FileReference> =>

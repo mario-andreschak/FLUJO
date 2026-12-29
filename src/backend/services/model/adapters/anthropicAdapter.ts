@@ -10,6 +10,7 @@ import {
   toAnthropicImageMediaType,
   parseToolArgs,
 } from './messageUtils';
+import { capProviderToolName } from './providerToolNames';
 import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/config/timeouts';
 import { v4 as uuidv4 } from 'uuid';
 import type { ModelMediaPart } from '@/shared/types/model/media';
@@ -273,7 +274,7 @@ export function toAnthropicMessages(messages: OpenAI.ChatCompletionMessageParam[
         blocks.push({
           type: 'tool_use',
           id: tc.id,
-          name: tc.function.name,
+          name: capProviderToolName(tc.function.name),
           input: parseToolArgs(tc.function.arguments),
         });
       }

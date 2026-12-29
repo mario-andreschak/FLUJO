@@ -57,7 +57,6 @@ import {
   captureOversizedToolResultsForRefit,
   OVERFLOW_TOOL_RESULT_HEAD_CHARS,
 } from '@/backend/execution/flow/handlers/contextWindowFit';
-import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { persistModelMedia } from '@/backend/execution/flow/handlers/modelMedia';
 import { adaptMediaInputsForModel, modelSeesImages } from '@/backend/services/chatAttachments/modelInput';
 import { filterUnsupportedMediaInputs, hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
@@ -1025,7 +1024,8 @@ export class AntigravityCliAdapter implements CompletionAdapter {
           try {
             const transcriptHistory = input.sessionHistoryMessages
               ? toApiMessages(transcript)
-              : transcript as OpenAI.ChatCompletionMessageParam[];
+              : await hydrateRunResourceMedia(
+                await adaptMediaInputsForModel(toApiMessages(transcript), model), nodeId, { conversationId, commitDurableMutation });
             await session.save({
               profileId: profile.id, acpSessionId: lease.sessionId, prefixHash: sessionPrefix!,
               seenMessageCount: historyMessages.length + transcriptHistory.length, leadingSystemMessageCount,

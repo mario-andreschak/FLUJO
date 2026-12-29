@@ -145,7 +145,8 @@ export async function prepareProviderWire(
     routeAdapter === 'gemini', projectedSourceIndexes, routeAdapter !== 'a2a',
   );
   // An outside agent says on its card which files it takes; its adapter reads that.
-  let apiMessages: OpenAI.ChatCompletionMessageParam[] = routeAdapter === 'a2a'
+  // A fallback policy adapts attachments per member so a primary member's limits do not strip media a backup can read.
+  let apiMessages: OpenAI.ChatCompletionMessageParam[] = routeAdapter === 'a2a' || Boolean(model.fallbackPolicy)
     ? projectedMessages
     : await adaptMediaInputsForModel(projectedMessages, model, undefined, undefined, {
         conversationId: opts?.conversationId,
