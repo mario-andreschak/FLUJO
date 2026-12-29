@@ -120,4 +120,5 @@ export function reportLinkReached(link: FleetLinkRecord, kind = OPEN_LINE): void
     recoveredFrom: wasAway ? 'away' : 'slow',
     text: `${linkName(link)} ${wasAway ? 'can be reached again' : 'answers again'}.`,
   });
+  void import('@/backend/services/ultrateam').then(({ wakeWaitingUltrateamMembers }) => wakeWaitingUltrateamMembers()).catch(() => undefined);
 }

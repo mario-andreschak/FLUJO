@@ -93,7 +93,8 @@ interface Questions {
   steps: { ask: { selection: Selection; file: string }; answer: Step[] };
   texts: { ask: { selection: Selection; files: string[]; changedOnly?: boolean }; answer: Array<{ path: string; was: KeptText; now: KeptText }> };
   bringBack: {
-    ask: { selection: Selection; paths?: string[]; allowed?: string[]; call: CallFacts; again?: number };
+    /** isAll: nobody named the files, so what the person may have changed stays and is told. */
+    ask: { selection: Selection; paths?: string[]; allowed?: string[]; isAll: boolean; call: CallFacts; again?: number };
     answer: {
       call: number;
       results: Array<{ path: string; outcome: BroughtBack; beside?: string; calls: number[] }>;

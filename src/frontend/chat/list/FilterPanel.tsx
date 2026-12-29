@@ -30,9 +30,18 @@ const views: Record<NonNullable<ListFilter['view']>, TranslationKey> = {
   deleted: 'chat.list.menu.deleted',
 };
 
+const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder;
+
 /** Folders of the same name show where they are. */
-function namesOf(choices: ChatFilterChoices['folder'] = []): Choice[] {
-  const names = distinctNames(choices.map(choice => ({ ...choice, id: choice.value })), ({ name }) => name, [({ id }) => id]);
+function namesOf(
+  choices: ChatFilterChoices['folder'] = [],
+  chosen?: string,
+  nameOf: (value: string) => string = value => value,
+): Choice[] {
+  const all = chosen && !choices.some(choice => choice.value === chosen)
+    ? [...choices, { value: chosen, name: nameOf(chosen) }]
+    : choices;
+  const names = distinctNames(all.map(choice => ({ ...choice, id: choice.value })), ({ name }) => name, [({ id }) => id]);
   return [...names].sort(([, left], [, right]) => left.localeCompare(right));
 }
 
@@ -144,7 +153,7 @@ function FilterFields({ view }: { view: ListView }) {
           key={part}
           label={t(`chat.list.filter.${part}`)}
           value={filter[part]}
-          choices={namesOf(known?.[part])}
+          choices={namesOf(known?.[part], filter[part], part === 'folder' ? folderName : undefined)}
           any={any}
           onChoose={value => choose({ [part]: value })}
         />

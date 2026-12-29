@@ -1391,16 +1391,19 @@ function nameBeside(file, { changed }) {
   }
 }
 
+const isWayBackOf = ({ chat, versions = [] }, call) => call !== undefined
+  && sql('SELECT 1 FROM call WHERE id=? AND back=1 AND chat IN (SELECT value FROM json_each(?))').get(call, JSON.stringify([chat, ...versions])) !== undefined;
+
 /** Files come back first, then what was new goes, and at last the folders that are empty then. */
 const orderOf = ({ was, left }) => !was ? left?.kind === 'folder' ? 2 : 1 : 0;
 
 /**
  * Makes files what they were before the chosen calls. What somebody else made of a file since stays, and the earlier
- * state lies beside it. The way back is a change like every other, so it can be taken back too. again: files another
- * program held before belong to the same change.
+ * state lies beside it. The way back is a change like every other, so it can be taken back too. again: an earlier way
+ * back of the same chat these files belong to as well, because they stayed then.
  */
 async function bringBack(question) {
-  const { selection, paths, allowed, call } = question;
+  const { selection, paths, allowed, isAll, again, call } = question;
   await catchUp(selection);
   const all = withMoves(await filesOf(selection));
   let asked = paths;
@@ -1430,10 +1433,13 @@ async function bringBack(question) {
   const ownFolders = new Set(all.flatMap(entry => entry.from ? [entry, entry.from] : [entry])
     .filter(({ was, left }) => { const folder = left ?? was; return folder?.kind === 'folder' && (folder.mode & 0o700) !== 0o700; })
     .map(({ file }) => file));
-  const wanted = all.filter(entry => asked ? isWanted(entry) : !entry.isUnsure && !entry.from?.isUnsure)
+  const isSure = entry => !entry.isUnsure && !entry.from?.isUnsure;
+  const inReach = allowed && new Set(allowed);
+  const unsure = isAll ? all.filter(entry => !isSure(entry) && (!inReach || inReach.has(entry.file))) : [];
+  const wanted = all.filter(entry => asked ? isWanted(entry) : isSure(entry))
     .flatMap(entry => entry.from ? [entry, entry.from] : [entry]);
   wanted.sort((left, right) => orderOf(left) - orderOf(right) || (orderOf(left) === 2 ? right.file.length - left.file.length : left.file.length - right.file.length));
-  const id = question.again ??= beginCall({ ...call, isBack: true });
+  const id = question.id ??= isWayBackOf(selection, again) ? again : beginCall({ ...call, isBack: true });
   await inSlices(wanted, entry => {
     entry.standing = asItStands(entry);
     if (entry.was) isNeeded(entry.was.content);
@@ -1465,6 +1471,7 @@ async function bringBack(question) {
       await withWritableAbove(from, ownFolders, () => renamePath(from, folder)).catch(() => undefined);
     }
   }
+  results.push(...unsure.map(({ file, chain, was, left }) => ({ path: file, outcome: 'unsure', calls: chain.map(row => row.call), isFolder: (was ?? left).kind === 'folder' })));
   await compareNamed(id);
   dropUnchanged(id);
   await inSlices(wanted, ({ was, outcome }) => { if (was && (outcome === 'held' || outcome === 'noRoom')) isNeeded(was.content); });

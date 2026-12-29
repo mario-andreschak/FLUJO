@@ -795,7 +795,12 @@ function setState(machineId: string, state: FleetMachineState, cost?: FleetCostH
   entry.state = state;
   entry.stateAt = Date.now();
   if (cost) entry.cost = cost;
-  if (isNew) tellChangeEverywhere('fleet');
+  if (isNew) {
+    tellChangeEverywhere('fleet');
+    if (state === 'online') {
+      void import('@/backend/services/ultrateam').then(({ wakeWaitingUltrateamMembers }) => wakeWaitingUltrateamMembers()).catch(() => undefined);
+    }
+  }
 }
 
 /** States in which a call cannot reach the machine until it is woken. */

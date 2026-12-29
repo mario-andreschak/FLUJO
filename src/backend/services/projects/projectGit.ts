@@ -16,7 +16,7 @@ import { isSafeBranchName } from '@/utils/git/validation';
 import { sameFilesystemPath } from '@/utils/workspace';
 import { canonicalRealpath, realpath } from '@/utils/realpath';
 import { runInWriteChain } from '@/utils/storage/backend';
-import { rememberBranches } from './projectBranches';
+import { forgetBranch, rememberBranches } from './projectBranches';
 import type { ProblemValues } from '@/shared/refusal';
 
 /**
@@ -267,7 +267,7 @@ async function assertBranchName(repo: SimpleGit, branch: unknown): Promise<strin
  * Refuses a dirty tree so uncommitted work never silently follows the switch.
  */
 export async function switchProjectBranch(dir: string, branch: unknown): Promise<void> {
-  const { repo, mutate } = await requireRepo(dir);
+  const { repoRoot, repo, mutate } = await requireRepo(dir);
   const name = await assertBranchName(repo, branch);
   const status = await readWorkingTreeStatus(repo).catch(error => { throw gitFailure(error); });
   if (status.changes > 0) {
@@ -282,17 +282,19 @@ export async function switchProjectBranch(dir: string, branch: unknown): Promise
   } catch (error) {
     throw gitFailure(error);
   }
+  rememberBranches([{ path: repoRoot, branch: name }, { path: dir, branch: name }]);
 }
 
 /** Create a branch from the current HEAD and switch to it; changes carry over. */
 export async function createProjectBranch(dir: string, branch: unknown): Promise<void> {
-  const { repo, mutate } = await requireRepo(dir);
+  const { repoRoot, repo, mutate } = await requireRepo(dir);
   const name = await assertBranchName(repo, branch);
   try {
     await mutate.raw(['switch', '-c', name]);
   } catch (error) {
     throw gitFailure(error);
   }
+  rememberBranches([{ path: repoRoot, branch: name }, { path: dir, branch: name }]);
 }
 
 /** Folder-safe slug for a branch name (`feat/login` → `feat-login`). */
@@ -343,6 +345,8 @@ export async function addProjectWorktree(
   } catch (error) {
     throw gitFailure(error);
   }
+  const checkedOut = createBranch ? name : (await git(target).raw(['branch', '--show-current']).catch(() => '')).trim() || null;
+  rememberBranches([{ path: target, branch: checkedOut }]);
   return path.resolve(target);
 }
 
@@ -365,6 +369,7 @@ export async function removeProjectWorktree(dir: string, worktreePath: string): 
   } catch (error) {
     throw gitFailure(error);
   }
+  forgetBranch(target.path);
 }
 
 /** Where git keeps everything of the repository a folder belongs to. */

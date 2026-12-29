@@ -47,10 +47,16 @@ export interface TicketQuery {
   label?: string;
 }
 
+export interface TicketLabelOption {
+  label: string;
+  event?: true;
+}
+
 export interface TicketPage {
   items: Ticket[];
   total: number;
   hasMore: boolean;
+  labels?: TicketLabelOption[];
 }
 
 export type TicketPatch = Omit<Partial<Pick<Ticket, 'status' | 'labels' | 'message' | 'title'>>, 'labels'> & { labels?: string | string[] };

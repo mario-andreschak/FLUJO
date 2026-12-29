@@ -1,4 +1,6 @@
+import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { persistConversationAtRest, persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
@@ -87,6 +89,36 @@ export async function endStandingPersonaRun(conversationId: string, activityId: 
       return endStandingRun(chat, dropPendingInputs(chat));
     });
   });
+}
+
+export async function endStoppedMeetingGuest(
+  conversationId: string,
+  isSetAside: (state: Omit<SharedState, 'messages'> | undefined) => boolean,
+): Promise<void> {
+  const memory = getConversationStates().get(conversationId);
+  const disk = await loadConversationFileMetadata<SharedState>(conversationId);
+  if (!isSetAside(memory) && !isSetAside(disk)) return;
+  clearPendingQuestions(conversationId);
+  clearPendingElicitations(conversationId);
+  clearPendingApprovals(conversationId);
+  const settle = withConversationExecutionLock(conversationId, async () => {
+    const chat = await loadConversationState(conversationId);
+    const saved = await loadConversationFileMetadata<SharedState>(conversationId);
+    if (!chat || (!isSetAside(chat) && !isSetAside(saved))) return;
+    if (chat.executionAuthority?.signal.aborted) delete chat.executionAuthority;
+    if (isAnsweredByPersona(chat) || !isUnderWay(chat)) {
+      const wasUnderWay = isUnderWay(chat);
+      await changeAtRest(conversationId, chat, () => {
+        setRecoveryTransition(chat, 'cancelled', { ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now() });
+        if (wasUnderWay) return endStandingRun(chat, dropPendingInputs(chat));
+        if (chat.pendingInputs?.length) dropPendingInputs(chat);
+      });
+      if (wasUnderWay) executionEventBus.emit(conversationId, { type: 'run:done', status: 'error' });
+      return;
+    }
+    await stopConversationRun(conversationId, chat, conversationId);
+  });
+  await Promise.race([settle, new Promise<void>((resolve) => setTimeout(resolve, STOPPING_HOLDS_ANSWER_MS).unref())]);
 }
 
 /** Stop also holds the goal of the chat (#1225), so FLUJO starts no new turn for it. The person's next message lets it go on. */

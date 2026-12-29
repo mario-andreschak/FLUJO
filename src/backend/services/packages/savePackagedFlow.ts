@@ -51,9 +51,13 @@ export interface SavedPackagedFlow {
  * Saves an agent as this version of its package has it, and then with what the person changed since the package last
  * saved it. The first state stays as a version: the next update tells by it who changed what.
  */
-export async function savePackagedFlow(packaged: Flow, { isHere, lastSavedAt, newName }: { isHere: boolean; lastSavedAt?: number; newName?: string }): Promise<SavedPackagedFlow> {
+export async function savePackagedFlow(
+  packaged: Flow,
+  { isHere, lastSavedAt, newName, packagedName }: { isHere: boolean; lastSavedAt?: number; newName?: string; packagedName?: string },
+): Promise<SavedPackagedFlow> {
   const here = isHere ? await flowService.getFlow(packaged.id) : null;
-  const before = here && lastSavedAt ? await flowService.getFlowAsOf(packaged.id, lastSavedAt) : null;
+  const loaded = here && lastSavedAt ? await flowService.getFlowAsOf(packaged.id, lastSavedAt) : null;
+  const before = loaded && (packagedName !== undefined && loaded.name !== packagedName ? { ...loaded, name: packagedName } : loaded);
   const now: Flow = { ...packaged, ...(here ? arranged(here) : {}) };
   const result = await flowService.saveFlow(now);
   const { name, updatedAt: savedAt = Date.now() } = now;

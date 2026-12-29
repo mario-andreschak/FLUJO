@@ -42,9 +42,11 @@ async function readOpenTickets(): Promise<OpenTickets> {
   return { newest: items[0], total: Number.isFinite(all?.total) ? all.total : items.length, hasDeleted: deleted.length > 0 };
 }
 
+const TICKET_TOPICS = ['tickets'] as const;
+
 /** Read until there is an answer, and again whenever the person comes back to the page. */
 export function useOpenTickets(): Reading<OpenTickets> {
-  const reading = useReading('open tickets', readOpenTickets);
+  const reading = useReading('open tickets', readOpenTickets, TICKET_TOPICS);
   useOnReturn(reading.readAgain);
   return reading;
 }
