@@ -450,6 +450,73 @@ const ROWS: readonly Row[] = [
   })),
 
   {
+    what: 'writes on in old chats with app calls, helpers, folder, goal, split branch, and surviving child of deleted chat',
+    state: 'rich chats from 3.30.0 and 3.51.4',
+    run: async () => {
+      for (const ver of ['3.30.0', '3.51.4'] as const) {
+        const { tag, projectDir } = await loadRelease(ver);
+        const encodeTool = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        ).encodeToolName;
+
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(`chat-app-${tag}`, {
+          clientId: 'ap2',
+          text: `Ring echoapp again ${tag}`,
+          when: 'now',
+        });
+        await flujo.ai.goOn(`Ring echoapp again ${tag}`, [
+          { name: encodeTool('echoapp', 'echo_note'), args: { note: `second-bell-${tag}` } },
+        ]);
+        await flujo.ai.goOn(`Servus_${tag}: second-bell-${tag}`, `Echo confirmed ${tag}.`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        const appSnap = await open(`chat-app-${tag}`);
+        expect(appSnap.messages.some(m => textOf(m).includes(`Echo confirmed ${tag}.`))).toBe(true);
+
+        const existingHelperParent = ver === '3.30.0' ? `chat-helpers-${tag}` : 'caca509c-6c67-4d3d-94a4-643b9d593d3c';
+        const helpers = await flujo.api().helpers(existingHelperParent);
+        expect(helpers.length).toBeGreaterThanOrEqual(1);
+        await flujo.api().sendMessage(`chat-helpers-${tag}`, {
+          clientId: 'hp2',
+          text: `Thanks for the mooring check ${tag}`,
+          when: 'now',
+        });
+        await flujo.rest();
+
+        for (const childId of [`chat-split-${tag}`, `chat-kept-child-${tag}`]) {
+          await flujo.api().sendMessage(childId, {
+            clientId: 'ch2',
+            text: `Continuing child ${childId}`,
+            when: 'now',
+          });
+          await flujo.rest();
+          expect(lastAiHeard()).toContain(`Continuing child ${childId}`);
+        }
+
+        if (ver === '3.51.4') {
+          const folderSnap = await open(`chat-folder-${tag}`);
+          expect(folderSnap.setup.folder?.path).toBe(projectDir);
+
+          const goalBefore = await flujo.api().goal(`chat-goal-${tag}`);
+          expect(goalBefore?.text).toBe(`Complete harbour checklist ${tag}`);
+          await flujo.api().sendMessage(`chat-goal-${tag}`, {
+            clientId: 'gl2',
+            text: `Checklist item two ${tag}`,
+            when: 'now',
+          });
+          await flujo.rest();
+          expect((await flujo.api().goal(`chat-goal-${tag}`))?.text).toBe(`Complete harbour checklist ${tag}`);
+        }
+
+        await restartFlujo();
+        expect((await open(`chat-split-${tag}`)).messages.some(m => m.id === 'ch2')).toBe(true);
+        expect((await open(`chat-kept-child-${tag}`)).messages.some(m => m.id === 'ch2')).toBe(true);
+      }
+    },
+  },
+
+  {
     what: 'corrects an old message with a picture without losing the picture or its name',
     state: 'picture message from 3.30.0 and 3.51.4',
     run: async () => {
