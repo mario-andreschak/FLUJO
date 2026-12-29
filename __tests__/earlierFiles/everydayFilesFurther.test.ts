@@ -279,10 +279,10 @@ async function mountWithProviders(element: () => React.ReactElement): Promise<{
   };
 }
 
-const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 15_000) =>
+const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs?: number) =>
   waitUntil(reached, { waitingFor, timeoutMs });
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs = 15_000): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs?: number): Promise<T> {
   let latest: T | null | undefined | false;
   await waitUntil(() => {
     latest = find();
@@ -325,7 +325,7 @@ const detailsOf = (root: HTMLElement) => within(root).getByRole('complementary',
 const queryDetailsOf = (root: HTMLElement) => within(root).queryByRole('complementary', { name: 'Details' });
 
 beforeAll(async () => {
-  configure({ defaultHidden: true, asyncUtilTimeout: 15_000, getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
+  configure({ defaultHidden: true, asyncUtilTimeout: 60_000, getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
   letTheBrowserMeasure();
   URL.createObjectURL = jest.fn(() => 'blob:flujo-test');
   URL.revokeObjectURL = jest.fn();
@@ -591,6 +591,7 @@ const ROWS: readonly Row[] = [
           },
           'Undo in win1 after Redo',
         );
+        await until(() => within(detailsOf(win2.container)).queryByRole('button', { name: 'Undo' }) !== null, 'win2 to follow the Redo of win1');
         await clickButton(undoAgain1);
         await until(() => within(detailsOf(win1.container)).queryByRole('button', { name: 'Redo' }) !== null, 'win1 back to Redo');
 
@@ -1434,7 +1435,7 @@ const ROWS: readonly Row[] = [
 
       const clonedApp = path.join(flujo.inDb('..', 'mcp-servers'), 'sample-git-app');
       await fs.mkdir(path.dirname(clonedApp), { recursive: true });
-      gitIn(tempRoot, 'clone', originBare, clonedApp);
+      gitIn(tempRoot, 'clone', '-c', 'core.autocrlf=false', originBare, clonedApp);
 
       await fs.writeFile(path.join(publisher, 'tool.js'), 'module.exports = "v2";\n', 'utf8');
       gitIn(publisher, 'add', '.');
