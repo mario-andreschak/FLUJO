@@ -1388,9 +1388,9 @@ test('a dispatch GitHub took whose answer was lost starts one run, even when the
 
 test('a release run whose finalize carries the tag marker reads as refused; other failures do not (#1683)', () => {
   const answers = {
-    [`repos/${REPOSITORY}/actions/runs/7/attempts/2/jobs?per_page=100`]: { jobs: [{ id: 70, name: 'publish', conclusion: 'success' }, { id: 71, name: 'finalize', conclusion: 'failure' }] },
+    [`repos/${REPOSITORY}/actions/runs/7/attempts/2/jobs?per_page=30&page=1`]: { jobs: [{ id: 70, name: 'publish', conclusion: 'success' }, { id: 71, name: 'finalize', conclusion: 'failure' }] },
     [`repos/${REPOSITORY}/check-runs/71/annotations?per_page=100`]: [{ message: `${TAG_REFUSED} v3.49.5 at ${SHA}. …` }],
-    [`repos/${REPOSITORY}/actions/runs/8/attempts/1/jobs?per_page=100`]: { jobs: [{ id: 81, name: 'finalize', conclusion: 'failure' }] },
+    [`repos/${REPOSITORY}/actions/runs/8/attempts/1/jobs?per_page=30&page=1`]: { jobs: [{ id: 81, name: 'finalize', conclusion: 'failure' }] },
     [`repos/${REPOSITORY}/check-runs/81/annotations?per_page=100`]: [{ message: 'Process completed with exit code 1.' }],
   };
   const run = (command, args) => JSON.stringify(answers[args[1]]);

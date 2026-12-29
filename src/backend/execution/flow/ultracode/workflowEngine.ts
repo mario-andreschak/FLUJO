@@ -4,6 +4,7 @@ import { OWN_TEXTS } from '@/shared/ownTexts';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
 import type { WorkflowRunStatus, WorkflowRunView, WorkflowUsage } from '@/shared/types/workflow';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { createTask, getTask, patchTask } from '@/backend/services/subflowTasks';
 import { mcpService } from '@/backend/services/mcp';
@@ -93,11 +94,17 @@ interface LiveRun {
   persist: { dirty: boolean; writing?: Promise<void> };
   /** The script ended and its result waits for the storage. */
   unsavedEnd: boolean;
+  /** A helper may stop later than its run. By then somebody may have continued the run, so nothing of this one is saved or told any more. */
+  over: boolean;
   done: Promise<void>;
 }
 
-const host = globalThis as typeof globalThis & { __flujoWorkflowRuns?: Map<string, LiveRun> };
+const host = globalThis as typeof globalThis & {
+  __flujoWorkflowRuns?: Map<string, LiveRun>;
+  __flujoWorkflowResumes?: Map<string, Promise<unknown>>;
+};
 const runs = host.__flujoWorkflowRuns ??= new Map<string, LiveRun>();
+const resumes = host.__flujoWorkflowResumes ??= new Map<string, Promise<unknown>>();
 const runKey = (runId: string) => workspaceCacheKey('workflow-run', runId);
 
 /** The process that owns live runs; a record with another owner was interrupted. */
@@ -107,6 +114,7 @@ async function currentOwner(): Promise<string> {
 }
 
 function emit(run: LiveRun, event: Omit<Extract<RawExecutionEvent, { type: 'workflow:update' }>, 'type' | 'runId'>): void {
+  if (run.over) return;
   try {
     executionEventBus.emit(run.record.conversationId, { type: 'workflow:update', runId: run.record.runId, ...event });
   } catch (error) {
@@ -118,6 +126,7 @@ const view = (run: LiveRun): WorkflowRunView => workflowRunView(run.record, run.
 
 /** Save the record; saves are coalesced, and the latest state always lands. */
 function persist(run: LiveRun): Promise<void> {
+  if (run.over) return Promise.resolve();
   run.persist.dirty = true;
   if (run.persist.writing) return run.persist.writing;
   run.persist.writing = (async () => {
@@ -509,6 +518,7 @@ function launch(record: WorkflowRunRecord, extras: Pick<LiveRun, 'stepTools' | '
     stopRequested: false,
     persist: { dirty: false },
     unsavedEnd: false,
+    over: false,
     done: Promise.resolve(),
   };
   const key = runKey(record.runId);
@@ -523,6 +533,8 @@ function launch(record: WorkflowRunRecord, extras: Pick<LiveRun, 'stepTools' | '
       record.finishedAt = Date.now();
       await sayFinished(run);
     } finally {
+      run.over = true;
+      await run.persist.writing;
       if (runs.get(key) === run) runs.delete(key);
     }
   });
@@ -667,25 +679,36 @@ export async function pauseWorkflowRun(runId: string, conversationId?: string): 
   return { ok: true, run: view(run) };
 }
 
-/** Continue a paused, stopped, failed or interrupted run, replaying finished work from the log. */
-export async function continueWorkflowRun(
+/** The run that goes on here. One that was stopped or failed a moment ago is waited for: it can go on again only after its end. */
+async function runGoingOn(runId: string): Promise<LiveRun | undefined> {
+  let run = runs.get(runKey(runId));
+  while (run && (run.stopRequested || run.record.status === 'failed')) {
+    await run.done;
+    run = runs.get(runKey(runId));
+  }
+  return run;
+}
+
+/** Continue a paused, stopped, failed or interrupted run, replaying finished work from the log. Asked twice, it goes on once. */
+export function continueWorkflowRun(
   runId: string,
   options: { conversationId?: string; stepTools?: StepToolsSnapshot; approve?: ApproveFn } = {},
 ): Promise<WorkflowControlResult> {
-  const live = runs.get(runKey(runId));
-  if (live) {
-    if (!belongs(live.record, options.conversationId)) return { ok: false, error: 'There is no such workflow in this chat.' };
-    await letChatGoOnForWorkflow(live.record.conversationId);
-    await letChatGoOnForWorkflow(live.record.helpersChat);
-    if (live.record.status === 'paused') setStatus(live, 'running');
-    if (options.stepTools && !live.stepTools) live.stepTools = options.stepTools;
-    return { ok: true, run: view(live) };
-  }
-  const stored = await loadWorkflowRun(runId);
-  if (!belongs(stored, options.conversationId)) return { ok: false, error: 'There is no such workflow in this chat.' };
-  if (stored.status === 'completed') return { ok: false, error: 'That workflow already finished.' };
-  const resumed = await resumeRecord(stored, options);
-  return { ok: true, run: view(resumed) };
+  return oneAfterTheOther(resumes, runKey(runId), async () => {
+    const live = await runGoingOn(runId);
+    if (live) {
+      if (!belongs(live.record, options.conversationId)) return { ok: false, error: 'There is no such workflow in this chat.' };
+      await letChatGoOnForWorkflow(live.record.conversationId);
+      await letChatGoOnForWorkflow(live.record.helpersChat);
+      if (live.record.status === 'paused') setStatus(live, 'running');
+      if (options.stepTools && !live.stepTools) live.stepTools = options.stepTools;
+      return { ok: true, run: view(live) };
+    }
+    const stored = await loadWorkflowRun(runId);
+    if (!belongs(stored, options.conversationId)) return { ok: false, error: 'There is no such workflow in this chat.' };
+    if (stored.status === 'completed') return { ok: false, error: 'That workflow already finished.' };
+    return { ok: true, run: view(await resumeRecord(stored, options)) };
+  });
 }
 
 async function resumeRecord(stored: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapshot; approve?: ApproveFn }): Promise<LiveRun> {
@@ -774,14 +797,17 @@ export async function resumeInterruptedWorkflowRuns(): Promise<{ resumed: number
   const owner = await currentOwner();
   const interrupted = (run: WorkflowRunIndexEntry) => ACTIVE_STATUSES.has(run.status) && run.ownerId !== owner;
   let resumed = 0;
-  for (const record of await listWorkflowRuns(interrupted)) {
-    if (runs.has(runKey(record.runId)) || !interrupted(record)) continue;
+  for (const { runId } of await listWorkflowRuns(interrupted)) {
     try {
-      await resumeRecord(record, {});
-      resumed++;
-      log.info('Continued a workflow that FLUJO was running when it stopped', { runId: record.runId });
+      await oneAfterTheOther(resumes, runKey(runId), async () => {
+        const record = runs.has(runKey(runId)) ? undefined : await loadWorkflowRun(runId);
+        if (!record || !interrupted(record)) return;
+        await resumeRecord(record, {});
+        resumed++;
+        log.info('Continued a workflow that FLUJO was running when it stopped', { runId });
+      });
     } catch (error) {
-      log.warn('Could not continue an interrupted workflow; the next sweep tries again', { runId: record.runId, error });
+      log.warn('Could not continue an interrupted workflow; the next sweep tries again', { runId, error });
     }
   }
   return { resumed };

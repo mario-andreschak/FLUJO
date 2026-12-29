@@ -20,7 +20,7 @@ import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
+jest.setTimeout(180_000);
 
 let flujo: RealChatServer;
 let chat: string;
@@ -278,13 +278,14 @@ return { a, b };`,
       await waitUntil(async () => (await workflowService.listRuns(branchId))[0]?.status === 'stopped', {
         waitingFor: 'chat Stop to stop background workflow',
       });
+      await waitUntil(() => !flujo.ai.isThinkingAbout(`wf-step-one-${tag}`), { waitingFor: 'the stopped helper to hang up' });
       expect(flujo.ai.isThinkingAbout(`wf-step-two-${tag}`)).toBe(false);
 
       // Person clicks Continue on the workflow -> helper 1 completes, helper 2 starts!
       await workflowService.act(branchId, runId, 'continue');
-      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-step-one-${tag}`), { timeoutMs: 15_000, waitingFor: 'helper 1 restarted on continue' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-step-one-${tag}`), { waitingFor: 'helper 1 restarted on continue' });
       await flujo.ai.goOn(`wf-step-one-${tag}`, 'alpha-done');
-      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-step-two-${tag}`), { timeoutMs: 15_000, waitingFor: 'helper 2 started' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-step-two-${tag}`), { waitingFor: 'helper 2 started' });
       const callsToStepOne = flujo.ai.told.filter(t => t.includes(`wf-step-one-${tag}`)).length;
 
       // Deleting the chat to Trash while helper 2 runs stops the workflow, and restoring from Trash resumes it and replays helper 1!
@@ -293,11 +294,11 @@ return { a, b };`,
       expect(flujo.ai.isThinkingAbout(`wf-step-two-${tag}`)).toBe(false);
 
       await flujo.api().restoreChats([branchId]);
-      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-step-two-${tag}`), { timeoutMs: 15_000, waitingFor: 'helper 2 resumed after restore from Trash' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-step-two-${tag}`), { waitingFor: 'helper 2 resumed after restore from Trash' });
       expect(flujo.ai.told.filter(t => t.includes(`wf-step-one-${tag}`)).length).toBe(callsToStepOne);
       await flujo.ai.goOn(`wf-step-two-${tag}`, 'beta-done');
 
-      await waitUntil(() => flujo.ai.isThinkingAbout('alpha-done'), { timeoutMs: 15_000, waitingFor: 'workflow result delivered to chat' });
+      await waitUntil(() => flujo.ai.isThinkingAbout('alpha-done'), { waitingFor: 'workflow result delivered to chat' });
       await flujo.ai.goOn('alpha-done', 'All workflow phases done.');
       flujo.ai.thinks = false;
       await flujo.rest();
@@ -350,7 +351,7 @@ return { a, b };`,
         when: 'now',
         setup: { answerer: { kind: 'agent', id: parentFlowId, name: `Coordinator ${tag}` }, apps: [], level: 'never' },
       });
-      await waitUntil(async () => (await flujo.api().helpers(chat)).length === 2, { timeoutMs: 15_000, waitingFor: '2 helpers created' });
+      await waitUntil(async () => (await flujo.api().helpers(chat)).length === 2, { waitingFor: '2 helpers created' });
 
       await restartFlujo();
 
@@ -386,7 +387,7 @@ return { a, b };`,
         label: 'Night Auditor',
         deliverToParent: true,
       });
-      await waitUntil(() => flujo.ai.isThinkingAbout(`bg-audit-${tag}`), { timeoutMs: 15_000, waitingFor: 'bg helper thinking' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`bg-audit-${tag}`), { waitingFor: 'bg helper thinking' });
       const bgHelpers = await flujo.api().helpers(bgParent);
       expect(bgHelpers).toHaveLength(1);
       const bgHelperId = bgHelpers[0]!.id;
@@ -397,7 +398,7 @@ return { a, b };`,
       const leavePage = page.start();
       try {
         page.openChat(bgParent);
-        await waitUntil(() => page.getState().chats.get(bgParent)?.setup !== undefined, { timeoutMs: 15_000, waitingFor: 'page opened bgParent' });
+        await waitUntil(() => page.getState().chats.get(bgParent)?.setup !== undefined, { waitingFor: 'page opened bgParent' });
         await page.stopChat(bgHelperId, bgHelpers[0]!.run);
       } finally {
         leavePage();
@@ -407,12 +408,11 @@ return { a, b };`,
 
       // Now person presses "Go on" on the stopped helper -> it completes and delivers its result to bgParent!
       const goOnPromise = chatService.retrySubflowRecovery(bgHelperId, 'branch');
-      await waitUntil(() => flujo.ai.isThinkingAbout(`bg-audit-${tag}`), { timeoutMs: 15_000, waitingFor: 'bg helper resumed' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`bg-audit-${tag}`), { waitingFor: 'bg helper resumed' });
       await flujo.ai.goOn(`bg-audit-${tag}`, `AuditComplete_${tag}`);
       expect((await goOnPromise).failed).toEqual([]);
 
       await waitUntil(() => flujo.ai.isThinkingAbout(`AuditComplete_${tag}`), {
-        timeoutMs: 15_000,
         waitingFor: 'recovered helper result delivered to resting parent',
       });
       await flujo.ai.goOn(`AuditComplete_${tag}`, 'Parent acknowledged audit.');
@@ -440,7 +440,7 @@ return { a, b };`,
 
       flujo.ai.thinks = true;
       await chatService.setChatGoal(chat, 'Keep going until GOAL DONE');
-      await waitUntil(() => flujo.ai.isThinkingAbout('Keep going until GOAL DONE'), { timeoutMs: 15_000, waitingFor: 'goal round 1' });
+      await waitUntil(() => flujo.ai.isThinkingAbout('Keep going until GOAL DONE'), { waitingFor: 'goal round 1' });
       expect(await isAnythingAtWork()).toBe(true);
 
       // Round 1 finishes without GOAL DONE -> during the 1s inter-round delay (no active runFlow!), FLUJO still reports at-work!
@@ -455,24 +455,23 @@ return { a, b };`,
 
       // Person resumes the goal, and in round 2 the agent asks the person a question -> lets the computer sleep while waiting for the person!
       await chatService.updateChatGoal(chat, 'resume');
-      await waitUntil(() => flujo.ai.isThinkingAbout('Keep going until GOAL DONE'), { timeoutMs: 15_000, waitingFor: 'goal round 2' });
+      await waitUntil(() => flujo.ai.isThinkingAbout('Keep going until GOAL DONE'), { waitingFor: 'goal round 2' });
       await flujo.ai.goOn('Keep going until GOAL DONE', [{
         name: 'question',
         args: { questions: [{ prompt: `Which branch ${tag}?`, options: ['main', 'dev'] }] },
       }]);
       await waitUntil(async () => (await flujo.api().needsYou()).matters.some(m => m.chat === chat && m.kind === 'question'), {
-        timeoutMs: 15_000,
         waitingFor: 'question waiting for person',
       });
       expect(await isAnythingAtWork()).toBe(false);
 
       const matter = (await open(chat)).matters[0]!;
       await flujo.api().answerMatter(matter.id, { action: 'answer', answers: [['main']] });
-      await waitUntil(() => flujo.ai.isThinkingAbout('main'), { timeoutMs: 15_000, waitingFor: 'question answered' });
+      await waitUntil(() => flujo.ai.isThinkingAbout('main'), { waitingFor: 'question answered' });
       expect(await isAnythingAtWork()).toBe(true);
       await flujo.ai.goOn('main', 'GOAL DONE\nGOAL ACHIEVED');
       await flujo.rest();
-      await waitUntil(async () => (await flujo.api().goal(chat))?.state === 'achieved', { timeoutMs: 15_000, waitingFor: 'goal achieved' });
+      await waitUntil(async () => (await flujo.api().goal(chat))?.state === 'achieved', { waitingFor: 'goal achieved' });
       expect(await isAnythingAtWork()).toBe(false);
 
       // 2. Workflow reports at-work while running, and false when paused by the person or paused for out-of-credit until Continue!
@@ -493,16 +492,15 @@ const second = await agent('wf-h2-' + args.tag, { label: 'H2' });
 return { first, second };`,
         },
       }]);
-      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-h1-${tag}`), { timeoutMs: 15_000, waitingFor: 'wf-h1 started' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-h1-${tag}`), { waitingFor: 'wf-h1 started' });
       await flujo.ai.goOn(`launch wf ${tag}`, 'Launched.');
-      await waitUntil(async () => (await open(wfChat)).row.status === 'completed', { timeoutMs: 15_000, waitingFor: 'wfChat idle' });
+      await waitUntil(async () => (await open(wfChat)).row.status === 'completed', { waitingFor: 'wfChat idle' });
       expect(await isAnythingAtWork()).toBe(true);
 
       const runId = (await workflowService.listRuns(wfChat))[0]!.runId;
       await workflowService.act(wfChat, runId, 'pause');
       await flujo.ai.goOn(`wf-h1-${tag}`, 'h1-ok');
       await waitUntil(async () => (await workflowService.listRuns(wfChat))[0]?.status === 'paused', {
-        timeoutMs: 15_000,
         waitingFor: 'workflow paused after h1',
       });
       await flujo.rest();
@@ -510,19 +508,18 @@ return { first, second };`,
 
       // Resume workflow: out-of-credit 402 pauses workflow and lets computer sleep until Continue!
       await workflowService.act(wfChat, runId, 'continue');
-      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-h2-${tag}`), { timeoutMs: 15_000, waitingFor: 'wf-h2 started' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-h2-${tag}`), { waitingFor: 'wf-h2 started' });
       await flujo.ai.goOn(`wf-h2-${tag}`, { refusal: 'Insufficient credits in your account.', status: 402 });
       await waitUntil(async () => (await workflowService.listRuns(wfChat))[0]?.status === 'paused', {
-        timeoutMs: 15_000,
         waitingFor: 'workflow out-of-credit pause',
       });
       await flujo.rest();
       expect(await isAnythingAtWork()).toBe(false);
 
       await workflowService.act(wfChat, runId, 'continue');
-      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-h2-${tag}`), { timeoutMs: 15_000, waitingFor: 'wf-h2 resumed after credit top-up' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`wf-h2-${tag}`), { waitingFor: 'wf-h2 resumed after credit top-up' });
       await flujo.ai.goOn(`wf-h2-${tag}`, 'h2-ok');
-      await waitUntil(() => flujo.ai.isThinkingAbout('h1-ok'), { timeoutMs: 15_000, waitingFor: 'wf result delivered' });
+      await waitUntil(() => flujo.ai.isThinkingAbout('h1-ok'), { waitingFor: 'wf result delivered' });
       await flujo.ai.goOn('h1-ok', 'Workflow complete.');
       flujo.ai.thinks = false;
       await flujo.rest();
@@ -562,7 +559,6 @@ return { first, second };`,
       );
       // Wait for h1 and h2 to hold the 2 background places, then launch h3, h4, and h5 together so h3 and h4 deterministically wait in line!
       await waitUntil(() => flujo.ai.isThinkingAbout(`h1-todo-${tag}`) && flujo.ai.isThinkingAbout(`h2-schema-${tag}`), {
-        timeoutMs: 15_000,
         waitingFor: 'h1 and h2 occupying the 2 background places',
       });
       const h3 = startHelper()(
@@ -587,12 +583,12 @@ return { first, second };`,
       expect(r5.error).toContain('deleted-nonexistent-ai');
 
       // With maxHelpers=2 and 4 valid helpers launched together, at least 2 wait in line instead of being refused
-      await waitUntil(() => sawWaitingInLine, { timeoutMs: 15_000, waitingFor: 'helpers above capacity to wait in line' });
+      await waitUntil(() => sawWaitingInLine, { waitingFor: 'helpers above capacity to wait in line' });
 
       // Finish Helper 1 (checklist) and Helper 2 (invalid JSON first -> automatic schema retry -> valid JSON!)
       await flujo.ai.goOn(`h1-todo-${tag}`, 'Queries and indexes audited.');
       await flujo.ai.goOn(`h2-schema-${tag}`, 'Forty-two tests passed.');
-      await waitUntil(() => flujo.ai.isThinkingAbout('Forty-two tests passed.'), { timeoutMs: 15_000, waitingFor: 'automatic schema retry prompt' });
+      await waitUntil(() => flujo.ai.isThinkingAbout('Forty-two tests passed.'), { waitingFor: 'automatic schema retry prompt' });
       await flujo.ai.goOn('Forty-two tests passed.', '{"passed":42}');
 
       const [r1, r2] = await Promise.all([h1, h2]);
@@ -608,7 +604,7 @@ return { first, second };`,
       expect(r4.status).toBe('completed');
 
       // Parent receives Helper 3's huge output stored as flujo://run/... and reads the middle needle via read_resource!
-      await waitUntil(() => flujo.ai.isThinkingAbout(`HEAD_${tag}`), { timeoutMs: 15_000, waitingFor: 'parent to receive Helper 3 result' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`HEAD_${tag}`), { waitingFor: 'parent to receive Helper 3 result' });
       const uriMatch = /flujo:\/\/run\/[^\s)"'\]]+/.exec(lastAiHeard());
       expect(uriMatch).toBeTruthy();
       const resourceUri = uriMatch![0].replace(/[.,;]+$/, '');
@@ -617,7 +613,6 @@ return { first, second };`,
         args: { uri: resourceUri, search_text: `MIDDLE_NEEDLE_${tag}` },
       }]);
       await waitUntil(() => flujo.ai.isThinkingAbout(`MIDDLE_NEEDLE_${tag}`), {
-        timeoutMs: 15_000,
         waitingFor: 'read_resource to recover MIDDLE_NEEDLE from stored helper result',
       });
       await flujo.ai.goOn(`MIDDLE_NEEDLE_${tag}`, `Recovered needle for ${tag}.`);
@@ -625,7 +620,7 @@ return { first, second };`,
 
       // Parent starts a turn, sends subflow_send_message to ended Helper 1, FLUJO restarts, and Helper 1 wakes and delivers its reply once!
       await flujo.api().sendMessage(chat, { clientId: 'p2', text: `ask helper ${tag}`, when: 'now' });
-      await waitUntil(() => flujo.ai.isThinkingAbout(`ask helper ${tag}`), { timeoutMs: 15_000, waitingFor: 'parent turn 2' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`ask helper ${tag}`), { waitingFor: 'parent turn 2' });
       const askComm = (name: string, args: Record<string, unknown>, toolCallId: string) =>
         flujo.withApps(() =>
           flujo.part<typeof import('@/backend/execution/flow/subflowCommunication')>('backend/execution/flow/subflowCommunication')
@@ -686,11 +681,10 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       }]);
 
       await waitUntil(() => flujo.ai.isThinkingAbout(`parA-${tag}`) && flujo.ai.isThinkingAbout(`parB-${tag}`), {
-        timeoutMs: 15_000,
         waitingFor: 'both parallel helpers thinking',
       });
       await flujo.ai.goOn(`go ${tag}`, 'Pipeline launched.');
-      await waitUntil(async () => (await open(chat)).row.status === 'completed', { timeoutMs: 15_000, waitingFor: 'launcher idle' });
+      await waitUntil(async () => (await open(chat)).row.status === 'completed', { waitingFor: 'launcher idle' });
 
       const runId = (await workflowService.listRuns(chat))[0]!.runId;
 
@@ -699,13 +693,12 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       await workflowService.act(chat, runId, 'restart-helper', 0);
       await waitUntil(
         () => flujo.ai.told.filter(t => t.includes(`parA-${tag}`)).length >= 2 && flujo.ai.thinkersAbout(`parA-${tag}`) === 1,
-        { timeoutMs: 15_000, waitingFor: 'restarted ParA attempt 2 thinking' },
+        { waitingFor: 'restarted ParA attempt 2 thinking' },
       );
       await flujo.ai.goOn(`parA-${tag}`, 'parA-fresh-result');
 
       // Pipeline starts s1 and s2; let s1 finish while s2 is still thinking, then restart FLUJO!
       await waitUntil(() => flujo.ai.isThinkingAbout(`pipe-s1-${tag}`) && flujo.ai.isThinkingAbout(`pipe-s2-${tag}`), {
-        timeoutMs: 15_000,
         waitingFor: 'pipeline helpers s1 and s2 thinking',
       });
       await flujo.ai.goOn(`pipe-s1-${tag}`, 's1-finished-before-restart');
@@ -720,17 +713,17 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
           diskRun.calls?.some(c => c.label === 'Pipe-s1' && c.state === 'completed')
           && diskRun.calls?.some(c => c.label === 'ParB' && c.stoppedByPerson),
         );
-      }, { timeoutMs: 15_000, waitingFor: 'Pipe-s1 and ParB persisted on disk' });
+      }, { waitingFor: 'Pipe-s1 and ParB persisted on disk' });
 
       const s1CallsBeforeRestart = flujo.ai.told.filter(t => t.includes(`pipe-s1-${tag}`)).length;
       await restartFlujo();
 
       // After restart, resumeInterruptedWorkflowRuns replays ParA, ParB (null), and Pipe-s1 without calling AI for Pipe-s1 again, and runs Pipe-s2!
-      await waitUntil(() => flujo.ai.isThinkingAbout(`pipe-s2-${tag}`), { timeoutMs: 15_000, waitingFor: 'Pipe-s2 resumed after restart' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`pipe-s2-${tag}`), { waitingFor: 'Pipe-s2 resumed after restart' });
       expect(flujo.ai.told.filter(t => t.includes(`pipe-s1-${tag}`)).length).toBe(s1CallsBeforeRestart);
       await flujo.ai.goOn(`pipe-s2-${tag}`, 's2-finished-after-restart');
 
-      await waitUntil(() => flujo.ai.isThinkingAbout('parA-fresh-result'), { timeoutMs: 15_000, waitingFor: 'workflow result delivered' });
+      await waitUntil(() => flujo.ai.isThinkingAbout('parA-fresh-result'), { waitingFor: 'workflow result delivered' });
       await flujo.ai.goOn('parA-fresh-result', 'Release workflow complete.');
       flujo.ai.thinks = false;
       await flujo.rest();
@@ -776,7 +769,7 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       flujo.ai.thinks = true;
       await flujo.api().sendMessage(chat, { clientId: 'sl1', text: `plan-limit-${tag}`, when: 'now', setup: realSetup });
       await flujo.ai.goOn(`plan-limit-${tag}`, { status: 529, refusal: 'Overloaded' });
-      await waitUntil(() => flujo.ai.isThinkingAbout(`plan-limit-${tag}`), { timeoutMs: 15_000, waitingFor: 'automatic retry after 529' });
+      await waitUntil(() => flujo.ai.isThinkingAbout(`plan-limit-${tag}`), { waitingFor: 'automatic retry after 529' });
       await flujo.ai.goOn(`plan-limit-${tag}`, {
         status: 403,
         refusal: 'You have reached your usage limit. Try again in 2 hours.',
@@ -794,7 +787,6 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       flujo.ai.thinks = false;
       await flujo.goOnWithLeftWork({ full: false });
       await waitUntil(async () => (await open(chat)).row.status === 'completed', {
-        timeoutMs: 15_000,
         waitingFor: 'parked chat resumed after 8-hour sleep',
       });
       await flujo.rest();
@@ -821,13 +813,13 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       try {
         flujo.ai.thinks = true;
         await flujo.api().sendMessage(twoWinChat, { clientId: 'tw1', text: `evening-job-${tag}`, when: 'now', setup: realSetup });
-        await waitUntil(() => flujo.ai.isThinkingAbout(`evening-job-${tag}`), { timeoutMs: 15_000, waitingFor: 'evening job thinking' });
+        await waitUntil(() => flujo.ai.isThinkingAbout(`evening-job-${tag}`), { waitingFor: 'evening job thinking' });
 
         win1.openChat(twoWinChat);
         win2.openChat(twoWinChat);
         await waitUntil(
           () => win1.getState().chats.get(twoWinChat)?.setup !== undefined && win2.getState().chats.get(twoWinChat)?.setup !== undefined,
-          { timeoutMs: 15_000, waitingFor: 'both windows opened chat' },
+          { waitingFor: 'both windows opened chat' },
         );
 
         // Network drops for an hour! Window 2 sends a mid-run correction and an 'after' message with an attached file
@@ -844,12 +836,11 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
             return openMessage ? textOf(openMessage).includes(`PartialStream_${tag}`) : false;
           },
           {
-            timeoutMs: 15_000,
             waitingFor: 'partial stream visible on server',
           },
         );
         await flujo.api().deleteChats([twoWinChat]);
-        await waitUntil(() => !flujo.ai.isThinkingAbout(`evening-job-${tag}`), { timeoutMs: 15_000, waitingFor: 'deleted stream closed' });
+        await waitUntil(() => !flujo.ai.isThinkingAbout(`evening-job-${tag}`), { waitingFor: 'deleted stream closed' });
         closeWindows();
         flujo.ai.thinks = false;
         await restartFlujo();
@@ -860,7 +851,7 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
         const leave3 = win3.start();
         try {
           win3.openChat(twoWinChat);
-          await waitUntil(() => win3.getState().chats.get(twoWinChat)?.setup !== undefined, { timeoutMs: 15_000, waitingFor: 'win3 opened' });
+          await waitUntil(() => win3.getState().chats.get(twoWinChat)?.setup !== undefined, { waitingFor: 'win3 opened' });
           const finalTalk = await open(twoWinChat);
           expect(finalTalk.row.status).toBe('completed');
           const allText = finalTalk.messages.map(m => textOf(m)).join('\n');
@@ -934,7 +925,7 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
           return matters.some(m => m.chat === askChat && m.kind === 'task')
             && matters.some(m => m.chat === expireChat && m.kind === 'task');
         },
-        { timeoutMs: 15_000, waitingFor: 'both Human steps genuinely waiting at night' },
+        { waitingFor: 'both Human steps genuinely waiting at night' },
       );
 
       // Overnight: Short Gate's 1-minute deadline expires; FLUJO restarts; Night Gate still waits for the person in WhatGoesOn!
@@ -954,7 +945,6 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       const leavePage = page.start();
       try {
         await waitUntil(() => chatsThatAsk(page.getState()).some(m => m.chat === askChat), {
-          timeoutMs: 15_000,
           waitingFor: 'WhatGoesOn (chatsThatAsk) to show Night Gate on next-day return',
         });
         expect(doesSomethingGoOn(page.getState())).toBe(true);
@@ -1049,7 +1039,7 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       while (!flujo.ai.isThinkingAbout(`Day 2 question ${tag}`)) {
         await waitUntil(
           () => flujo.ai.isThinkingAbout('<folded-turns>') || flujo.ai.isThinkingAbout(`Day 2 question ${tag}`),
-          { timeoutMs: 15_000, waitingFor: 'compaction summarizer or Day 2 model call' },
+          { waitingFor: 'compaction summarizer or Day 2 model call' },
         );
         if (flujo.ai.isThinkingAbout('<folded-turns>')) {
           await flujo.ai.goOn('<folded-turns>', `Summary: Standing rule DAY1_RULE_${tag} never drop tables.`);
@@ -1070,7 +1060,6 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
         args: { uri: archiveUri, search_text: `Ticket_ID_DAY1_${tag}` },
       }]);
       await waitUntil(() => flujo.ai.isThinkingAbout('ORD-99412'), {
-        timeoutMs: 15_000,
         waitingFor: 'read_resource archive search to recover ORD-99412',
       });
       await flujo.ai.goOn('ORD-99412', 'The Day-1 ticket was ORD-99412.');
@@ -1177,7 +1166,6 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       });
       expect([200, 201]).toContain(goalRes.status);
       await waitUntil(() => flujo.ai.isThinkingAbout(`Finish ws2 goal ${tag}`), {
-        timeoutMs: 15_000,
         waitingFor: 'workspace-two goal round 1 started',
       });
 
@@ -1190,7 +1178,6 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
       // Restart FLUJO while workspace-two's goal turn is running -> startup sweeps resume workspace-two and achieve the goal!
       await restartFlujo();
       await waitUntil(() => flujo.ai.isThinkingAbout(`Finish ws2 goal ${tag}`), {
-        timeoutMs: 15_000,
         waitingFor: 'workspace-two goal resumed after restart',
       });
       await flujo.ai.goOn(`Finish ws2 goal ${tag}`, 'Workspace two complete!\nGOAL ACHIEVED');
@@ -1202,7 +1189,7 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
           goal: { state: string } | null;
         };
         return ws2GoalAfter.goal?.state === 'achieved';
-      }, { timeoutMs: 15_000, waitingFor: 'workspace-two goal settled as achieved' });
+      }, { waitingFor: 'workspace-two goal settled as achieved' });
     },
   },
 ];

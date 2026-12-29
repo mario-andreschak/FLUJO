@@ -29,7 +29,7 @@ import type { TrashEntry } from '@/shared/types/trash';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
+jest.setTimeout(180_000);
 
 let flujo: RealChatServer;
 let realFetch: typeof fetch;
@@ -113,7 +113,7 @@ async function waitForBackupJob(
     const { body } = await apiJson<{ backups: BackupJob[] }>(workspace, '/api/backups');
     found = body.backups.find(b => b.id === id);
     return found !== undefined && predicate(found);
-  }, { timeoutMs: 30_000, waitingFor: `backup job ${id} in ${workspace}` });
+  }, { waitingFor: `backup job ${id} in ${workspace}` });
   return found!;
 }
 

@@ -61,6 +61,20 @@ export async function readGitHub(read, { what, wait = sleep, now = Date.now, bud
   }
 }
 
+/** GitHub gives up on an answer after ten seconds ("502"). It has listed sixty jobs with their steps in more than that, and thirty in half of it. */
+const JOBS_AT_ONCE = 30;
+
+/** The jobs behind such a path, asked for in small groups: `…/runs/7/jobs`, `…/runs/7/jobs?filter=all` or `…/runs/7/attempts/2/jobs`. */
+export function jobsOf(run, list) {
+  const jobs = [];
+  for (let page = 1; ; page++) {
+    const answer = JSON.parse(run('gh', ['api', `${list}${list.includes('?') ? '&' : '?'}per_page=${JOBS_AT_ONCE}&page=${page}`]));
+    if (!Array.isArray(answer.jobs)) throw new Error(`GitHub listed no jobs for ${list}.`);
+    jobs.push(...answer.jobs);
+    if (answer.jobs.length === 0 || jobs.length >= (answer.total_count ?? 0)) return jobs;
+  }
+}
+
 const ASKS_FOR_ESCAPES_OPTION = /--allow-escape-sequences/;
 
 /**
@@ -99,7 +113,7 @@ export const cancelledByPerson = ({ run, repository, jobs }) => jobs.filter((job
  * annotation saying so. A person's cancel leaves "The run was canceled by @…" on the jobs it stopped, and wins even when
  * another job hit its time limit or got no machine first.
  */
-export function stoppedByGitHub({ run, repository, runId, attempt, jobs = JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])).jobs }) {
+export function stoppedByGitHub({ run, repository, runId, attempt, jobs = jobsOf(run, `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs`) }) {
   let byGitHub = jobs.some((job) => job.conclusion === 'timed_out');
   for (const job of jobs.filter((entry) => entry.conclusion === 'cancelled')) {
     const messages = notesOf({ run, repository, job });
@@ -134,9 +148,8 @@ export const onlyReports = (job) => CHECK_SUMMARIES.some(({ name, step }) => job
 export const failedJobNames = (jobs) => jobs.filter((job) => FAILED_JOB.includes(job.conclusion)).map((job) => job.name);
 
 /** Every job of one attempt of a run, also those it took over from the attempt before. */
-export const attemptJobs = async ({ run, repository, runId, attempt, wait, now }) => (await readGitHub(
-  () => JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])),
-  { what: `reading the jobs of run ${runId}`, wait, now })).jobs ?? [];
+export const attemptJobs = ({ run, repository, runId, attempt, wait, now }) => readGitHub(
+  () => jobsOf(run, `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs`), { what: `reading the jobs of run ${runId}`, wait, now });
 
 /**
  * What failed in one attempt: the jobs that ran and failed, and apart from them the jobs that never got a machine
@@ -188,17 +201,15 @@ export function failedJobsText({ failed = [], neverStarted: unexplained = [] }) 
     ...(unexplained.length > 0 ? [`Never started, so no FLUJO code ran there: ${unexplained.map(({ name, why }) => `${name} (${why})`).join('; ')}.`] : [])].join(' ');
 }
 
-const FAILED_JOBS_OF_ALL_ATTEMPTS = `.jobs[] | select(${FAILED_JOB.map((conclusion) => `.conclusion == "${conclusion}"`).join(' or ')}) | {id, name, run_attempt, conclusion, runner_name, started_at, completed_at, steps}`;
 /**
  * In which attempts before `attempt` each of these jobs ran and failed, so that a job that now waits for a machine never
- * hides that it is red. GitHub lists the jobs of all attempts together, which costs one call per hundred jobs.
+ * hides that it is red.
  */
 export async function failedBefore({ run, repository, runId, attempt, names, wait }) {
   if (attempt <= 1 || names.length === 0) return [];
-  const lines = await readGitHub(() => run('gh', ['api', `repos/${repository}/actions/runs/${runId}/jobs?filter=all&per_page=100`, '--paginate', '--jq', FAILED_JOBS_OF_ALL_ATTEMPTS]),
-    { what: `reading every attempt of run ${runId}`, wait });
+  const jobs = await readGitHub(() => jobsOf(run, `repos/${repository}/actions/runs/${runId}/jobs?filter=all`), { what: `reading every attempt of run ${runId}`, wait });
   const attempts = new Map(names.map((name) => [name, new Set()]));
-  for (const job of lines.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line))) {
+  for (const job of jobs.filter(({ conclusion }) => FAILED_JOB.includes(conclusion))) {
     if (!attempts.has(job.name) || job.run_attempt >= attempt || neverStarted(job)) continue;
     const itself = job.conclusion !== 'cancelled' || job.steps?.some((step) => step.conclusion === 'failure')
       || (job.steps?.length > 0 && ranOutOfTime(job, await readGitHub(() => notesOf({ run, repository, job }), { what: `reading why job ${job.id} was cancelled`, wait })));

@@ -687,7 +687,7 @@ test('many runs the queue cancelled never hide an older run of the version that 
     if (endpoint.startsWith('git/ref/tags/')) throw Object.assign(new Error('gh: Not Found (HTTP 404)'), { stderr: 'gh: Not Found (HTTP 404)' });
     if (endpoint === 'actions/workflows/publish-npm.yml') return JSON.stringify({ id: 7, path: '.github/workflows/publish-npm.yml', state: 'active' });
     if (endpoint.startsWith('actions/workflows/7/runs')) return JSON.stringify({ workflow_runs: listed });
-    if (endpoint === 'actions/runs/900/jobs?filter=all&per_page=100') return JSON.stringify({ jobs: [{ name: 'prepare', status: 'in_progress', started_at: '2026-12-09T01:00:00Z' }] });
+    if (endpoint.startsWith('actions/runs/900/jobs?filter=all')) return JSON.stringify({ jobs: [{ name: 'prepare', status: 'in_progress', started_at: '2026-12-09T01:00:00Z' }] });
     if (/^actions\/runs\/91\d\/jobs/.test(endpoint)) return JSON.stringify({ jobs: [] });
     if (endpoint.startsWith('compare/')) return '0';
     throw new Error(`Unexpected endpoint ${endpoint}`);
