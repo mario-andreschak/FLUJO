@@ -4,6 +4,7 @@
  * real client libraries against the real FLUJO server, routes, runs, files and restarts, with a played AI.
  */
 import { randomUUID } from 'node:crypto';
+import { promises as fs, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -15,16 +16,39 @@ import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Flow } from '@/shared/types/flow';
+import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
 
+const ONE_PIXEL_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const SAMPLE_PDF_B64 = readFileSync(path.join(__dirname, '..', 'fixtures', 'chat-attachments', 'sample.pdf')).toString('base64');
+
+const ECHO_APP_SOURCE = `
+import { createInterface } from 'node:readline';
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') {
+    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'echoapp', version: '1.0.0' } } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [{ name: 'ping_echo', description: 'Echo a word back', inputSchema: { type: 'object', properties: { word: { type: 'string' } }, required: ['word'] } }] } });
+  } else if (method === 'tools/call' && params.name === 'ping_echo') {
+    send({ id, result: { content: [{ type: 'text', text: 'echo:' + String(params.arguments?.word ?? '') }] } });
+  } else if (method === 'ping') {
+    send({ id, result: {} });
+  } else if (id !== undefined) {
+    send({ id, error: { code: -32601, message: 'Method not found' } });
+  }
+}).on('close', () => process.exit(0));
+`;
+
 let flujo: RealChatServer;
 let wireProvider: Server;
 const wireRequests: Array<Record<string, unknown>> = [];
-let nextWireReply: { status?: number; body?: unknown } | undefined;
+let nextWireReply: { status?: number; body?: unknown; times?: number } | undefined;
 
 async function registerWatchedModel() {
   const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
@@ -51,7 +75,7 @@ async function registerWatchedModel() {
       id: 'policy-fast',
       name: 'policy/fast',
       displayName: 'policy/fast',
-      fallbackPolicy: { modelIds: ['played', 'watched'] },
+      fallbackPolicy: { modelIds: ['watched', 'played'] },
     },
   ]);
 }
@@ -88,6 +112,51 @@ async function registerAgents() {
       } as unknown as Flow);
     }
   }
+  if (!(await flowService.getFlow('multi-step-flow'))) {
+    await flowService.saveFlow({
+      id: 'multi-step-flow',
+      name: 'MultiStepFlow',
+      nodes: [
+        mkNode('start', 'start'),
+        mkNode('step1', 'process', { boundModel: 'played', promptTemplate: 'StepOneMarker: gather inputs.' }),
+        mkNode('step2', 'process', { boundModel: 'played', promptTemplate: 'StepTwoMarker: synthesize final answer.' }),
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'step1', data: { edgeType: 'standard' } },
+        { id: 'e2', source: 'step1', target: 'step2', data: { edgeType: 'standard' } },
+      ],
+    } as unknown as Flow);
+  }
+  const appFolder = flujo.inDb('..', 'mcp-servers', 'echoapp');
+  await fs.mkdir(appFolder, { recursive: true });
+  const appScript = path.join(appFolder, 'server.mjs');
+  await fs.writeFile(appScript, ECHO_APP_SOURCE, 'utf8');
+  await flujo.withApps(async apps => {
+    const existing = await apps.loadServerConfigs();
+    const names = new Set(Array.isArray(existing) ? existing.map(s => s.name) : []);
+    if (!names.has('echoapp')) {
+      await apps.updateServerConfig('echoapp', {
+        name: 'echoapp',
+        transport: 'stdio',
+        command: process.execPath,
+        args: [appScript],
+        rootPath: appFolder,
+        disabled: false,
+        exposeAsMcpServer: true,
+      } as unknown as MCPServerConfig, { add: true });
+    }
+    if (!names.has('privateapp')) {
+      await apps.updateServerConfig('privateapp', {
+        name: 'privateapp',
+        transport: 'stdio',
+        command: process.execPath,
+        args: [appScript],
+        rootPath: appFolder,
+        disabled: false,
+        exposeAsMcpServer: false,
+      } as unknown as MCPServerConfig, { add: true });
+    }
+  });
 }
 
 const openAiClient = (headers?: Record<string, string>) =>
@@ -113,7 +182,8 @@ beforeAll(async () => {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
     wireRequests.push(body);
     const custom = nextWireReply;
-    nextWireReply = undefined;
+    if (custom?.times && custom.times > 1) custom.times -= 1;
+    else nextWireReply = undefined;
     if (custom?.status && custom.status >= 400) {
       res.writeHead(custom.status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(custom.body ?? { error: { message: 'Upstream failure', type: 'server_error', code: 'upstream_down' } }));
@@ -145,11 +215,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  flujo.ai.finishAll();
-  const matters = (await flujo.api().needsYou().catch(() => ({ matters: [] }))).matters;
-  for (const m of matters) {
-    if (m.chat) await flujo.api().stopChat(m.chat).catch(() => undefined);
-  }
   await flujo.close();
   wireProvider.closeAllConnections();
   await new Promise<void>(resolve => wireProvider.close(() => resolve()));
@@ -661,6 +726,879 @@ describe('outside-program conversations are marked as outside programs in FLUJO 
     expect(endedMatters).toEqual([]);
   });
 });
+
+describe('model and agent discovery, flow readiness, A2A cards and workspace direct-model switch', () => {
+  it.each([
+    {
+      name: 'OpenAI and Anthropic SDKs list flows, models and policies without leaking provider secrets',
+      run: async () => {
+        const oaPage = await openAiClient().models.list();
+        const oaIds = oaPage.data.map(m => m.id);
+        expect(oaIds).toEqual(expect.arrayContaining([
+          'flow-Agent', 'flow-MultiStepFlow', 'model-played', 'model-Watched', 'model-openai/gpt-4o-mini', 'policy/fast',
+        ]));
+        for (const item of oaPage.data) {
+          expect(Object.keys(item).sort()).toEqual(['id', 'object']);
+        }
+
+        const anthIds: string[] = [];
+        for await (const item of anthropicClient().models.list()) {
+          anthIds.push(item.id);
+        }
+        expect(anthIds).toEqual(expect.arrayContaining(['flow-Agent', 'model-played', 'policy/fast']));
+      },
+    },
+    {
+      name: 'Flow readiness endpoint and A2A agent cards report runnable agents and missing flows accurately',
+      run: async () => {
+        const ready = await fetch(`${flujo.address}/v1/flows/agent/readiness`);
+        expect(ready.status).toBe(200);
+        expect(await ready.json()).toEqual({ state: 'ready', issues: [] });
+
+        const missing = await fetch(`${flujo.address}/v1/flows/no-such-flow/readiness`);
+        expect(missing.status).toBe(200);
+        expect(await missing.json()).toMatchObject({ state: 'missing' });
+
+        for (const cardPath of ['/.well-known/agent-card.json', '/v1/a2a/card']) {
+          const cardRes = await fetch(`${flujo.address}${cardPath}`);
+          expect(cardRes.status).toBe(200);
+          const card = await cardRes.json() as { skills?: Array<{ id: string }> };
+          expect(card.skills?.map(s => s.id)).toContain('agent');
+        }
+      },
+    },
+    {
+      name: 'Switching off direct model calls hides models from /v1/models and returns 403 while agents keep working',
+      run: async () => {
+        const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        const prev = await loadItem<Record<string, unknown> | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
+        await saveItem(StorageKey.SPEECH_SETTINGS, { ...(prev ?? {}), modelAccess: { directModelCalls: false, quickChat: true } });
+        try {
+          const listed = await openAiClient().models.list();
+          expect(listed.data.some(m => m.id.startsWith('model-') || m.id.startsWith('policy/'))).toBe(false);
+          expect(listed.data.some(m => m.id === 'flow-Agent')).toBe(true);
+
+          await expect(openAiClient().chat.completions.create({
+            model: 'model-played',
+            messages: [{ role: 'user', content: 'blocked' }],
+          })).rejects.toMatchObject({ status: 403, code: 'direct_model_calls_disabled' });
+
+          await expect(openAiClient().responses.create({
+            model: 'model-played',
+            input: 'blocked',
+          })).rejects.toMatchObject({ status: 403, code: 'direct_model_calls_disabled' });
+
+          await expect(anthropicClient().messages.create({
+            model: 'model-played',
+            max_tokens: 32,
+            messages: [{ role: 'user', content: 'blocked' }],
+          })).rejects.toMatchObject({ status: 403 });
+
+          const flowOk = await openAiClient().responses.create({ model: 'flow-Agent', input: 'agent still allowed' });
+          expect(flowOk.output_text).toBe('Done.');
+        } finally {
+          await saveItem(StorageKey.SPEECH_SETTINGS, prev ?? {});
+        }
+      },
+    },
+  ])('$name', async ({ run }) => {
+    await run();
+  });
+});
+
+describe('asking once and in a stream, system text, fallback policies, token limits, count_tokens and unusual allowed fields', () => {
+  it.each([
+    {
+      name: 'once and stream across Chat Completions, Responses, Messages and A2A with system and developer instructions',
+      run: async () => {
+        const chatOnce = await openAiClient().chat.completions.create({
+          model: 'model-played',
+          messages: [
+            { role: 'developer', content: 'DEV_RULE_771' },
+            { role: 'user', content: 'USER_PROMPT_771' },
+          ],
+        });
+        expect(chatOnce.choices[0]?.message.content).toBe('Done.');
+        expect(chatOnce.usage).toBeUndefined();
+        expect(flujo.ai.told.some(t => t.includes('DEV_RULE_771') && t.includes('USER_PROMPT_771'))).toBe(true);
+
+        const watchedOnce = await openAiClient().chat.completions.create({
+          model: 'model-Watched',
+          stop: ['<<STOP>>'],
+          messages: [{ role: 'user', content: 'Usage check' }],
+        });
+        expect(watchedOnce.usage).toMatchObject({ prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 });
+
+        const respStream = await openAiClient().responses.stream({
+          model: 'model-Watched',
+          instructions: 'SYS_RESP_882',
+          input: 'USER_RESP_882',
+        }).finalResponse();
+        expect(respStream.output_text).toContain('Vienna');
+        expect(respStream.usage?.total_tokens).toBe(18);
+        expect(JSON.stringify(wireRequests.at(-1)?.messages)).toContain('SYS_RESP_882');
+
+        const msgStream = await anthropicClient().messages.stream({
+          model: 'model-Watched',
+          max_tokens: 128,
+          stop_sequences: ['<<STOP>>'],
+          system: [{ type: 'text', text: 'SYS_MSG_993' }],
+          messages: [{ role: 'user', content: 'USER_MSG_993' }],
+        }).finalMessage();
+        expect(msgStream.content[0]).toMatchObject({ type: 'text', text: '{"city":"Vienna","ok":true}' });
+        expect(msgStream.usage.input_tokens).toBe(11);
+        expect(JSON.stringify(wireRequests.at(-1)?.messages)).toContain('SYS_MSG_993');
+
+        const a2aCli = await new a2aClient.ClientFactory().createFromUrl(flujo.address);
+        const a2aEvents: unknown[] = [];
+        for await (const ev of a2aCli.sendMessageStream(a2a.SendMessageRequest.fromJSON({
+          message: { messageId: randomUUID(), role: 'ROLE_USER', parts: [{ text: 'USER_A2A_STREAM_44' }] },
+          metadata: { skillId: 'agent' },
+        }))) {
+          a2aEvents.push(ev);
+        }
+        expect(JSON.stringify(a2aEvents)).toContain('Done.');
+        expect(flujo.ai.told.some(t => t.includes('USER_A2A_STREAM_44'))).toBe(true);
+      },
+    },
+    {
+      name: 'fallback policy model succeeds via backup member when primary AI fails',
+      run: async () => {
+        nextWireReply = { status: 503, times: 99, body: { error: { message: 'Primary watched down', type: 'server_error', code: 'unavailable' } } };
+        try {
+          const res = await openAiClient().responses.create({
+            model: 'policy/fast',
+            input: 'Use policy fallback 503',
+          });
+          expect(res.output_text).toBe('Done.');
+          expect(flujo.ai.told.some(t => t.includes('Use policy fallback 503'))).toBe(true);
+        } finally {
+          nextWireReply = undefined;
+        }
+      },
+    },
+    {
+      name: 'unusual allowed fields and hosted tools succeed and report x-flujo-ignored-settings and x-flujo-ignored-tools',
+      run: async () => {
+        const respRaw = await openAiClient().responses.create({
+          model: 'model-played',
+          input: 'Codex style request',
+          reasoning: { effort: 'high' },
+          store: true,
+          service_tier: 'auto',
+          top_p: 0.9,
+          parallel_tool_calls: true,
+          tools: [{ type: 'web_search_preview' }],
+        } as unknown as OpenAI.Responses.ResponseCreateParamsNonStreaming).withResponse();
+        expect(respRaw.data.output_text).toBe('Done.');
+        expect(respRaw.response.headers.get('x-flujo-ignored-settings')).toContain('reasoning');
+        expect(respRaw.response.headers.get('x-flujo-ignored-tools')).toContain('web_search_preview');
+
+        const msgRaw = await anthropicClient().messages.create({
+          model: 'model-played',
+          max_tokens: 2048,
+          thinking: { type: 'enabled', budget_tokens: 1024 },
+          top_p: 0.9,
+          top_k: 20,
+          service_tier: 'auto',
+          tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+          messages: [{ role: 'user', content: 'Claude Code style request' }],
+        } as unknown as Anthropic.MessageCreateParamsNonStreaming).withResponse();
+        expect(msgRaw.data.content[0]).toMatchObject({ type: 'text', text: 'Done.' });
+        expect(msgRaw.response.headers.get('x-flujo-ignored-settings')).toContain('thinking');
+        expect(msgRaw.response.headers.get('x-flujo-ignored-tools')).toContain('web_search_20250305');
+      },
+    },
+    {
+      name: 'JSON schema formats, stop_sequences, length truncation reasons and count_tokens work across Responses and Messages',
+      run: async () => {
+        const respJson = await openAiClient().responses.create({
+          model: 'model-Watched',
+          input: 'Return Vienna JSON via Responses',
+          text: {
+            format: {
+              type: 'json_schema',
+              name: 'city_schema',
+              schema: { type: 'object', properties: { city: { type: 'string' }, ok: { type: 'boolean' } }, required: ['city', 'ok'] },
+            },
+          },
+        });
+        expect(respJson.output_text).toContain('"Vienna"');
+        expect(JSON.stringify(wireRequests.at(-1)?.messages)).toContain('JSON Schema');
+
+        const msgStopped = await anthropicClient().messages.create({
+          model: 'model-Watched',
+          max_tokens: 64,
+          stop_sequences: ['<<STOP>>'],
+          output_config: {
+            format: {
+              type: 'json_schema',
+              schema: { type: 'object', properties: { city: { type: 'string' }, ok: { type: 'boolean' } }, required: ['city', 'ok'] },
+            },
+          },
+          messages: [{ role: 'user', content: 'Return Vienna JSON via Messages' }],
+        } as unknown as Anthropic.MessageCreateParamsNonStreaming);
+        expect(msgStopped.stop_reason).toBe('stop_sequence');
+        expect(msgStopped.content[0]).toMatchObject({ type: 'text', text: '{"city":"Vienna","ok":true}' });
+        expect(JSON.stringify(wireRequests.at(-1)?.messages)).toContain('JSON Schema');
+
+        nextWireReply = {
+          body: {
+            id: 'chatcmpl-len', object: 'chat.completion', created: 1, model: 'watched',
+            choices: [{ index: 0, finish_reason: 'length', message: { role: 'assistant', content: 'Cut short' } }],
+            usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 },
+          },
+        };
+        const respLen = await openAiClient().responses.create({ model: 'model-Watched', input: 'Hit token cap', max_output_tokens: 10 });
+        expect(respLen.status).toBe('incomplete');
+        expect(respLen.incomplete_details?.reason).toBe('max_output_tokens');
+
+        nextWireReply = {
+          body: {
+            id: 'chatcmpl-len2', object: 'chat.completion', created: 1, model: 'watched',
+            choices: [{ index: 0, finish_reason: 'length', message: { role: 'assistant', content: 'Cut short 2' } }],
+            usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 },
+          },
+        };
+        const msgLen = await anthropicClient().messages.create({
+          model: 'model-Watched', max_tokens: 10, messages: [{ role: 'user', content: 'Hit token cap' }],
+        });
+        expect(msgLen.stop_reason).toBe('max_tokens');
+
+        const counted = await anthropicClient().messages.countTokens({
+          model: 'model-played',
+          system: 'Count system prompt tokens too',
+          messages: [{ role: 'user', content: 'Count these everyday input tokens accurately.' }],
+        });
+        expect(counted.input_tokens).toBeGreaterThan(5);
+      },
+    },
+  ])('$name', async ({ run }) => {
+    await run();
+  });
+});
+
+describe('sending pictures and files across outside client libraries and preserving them across restart', () => {
+  it.each([
+    {
+      name: 'Chat Completions sends image_url + PDF file to an agent and keeps the talk across restart',
+      run: async () => {
+        const res = await openAiClient().chat.completions.create({
+          model: 'flow-Agent',
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'text', text: 'CHAT_FILE_WORDS_101' },
+              { type: 'image_url', image_url: { url: `data:image/png;base64,${ONE_PIXEL_PNG_B64}` } },
+              { type: 'file', file: { filename: 'report.pdf', file_data: `data:application/pdf;base64,${SAMPLE_PDF_B64}` } },
+            ],
+          }],
+        }).withResponse();
+        expect(res.data.choices[0]?.message.content).toBe('Done.');
+        expect(flujo.ai.told.some(t => t.includes('CHAT_FILE_WORDS_101') && t.includes('image_url'))).toBe(true);
+        const convId = res.response.headers.get('x-flujo-conversation-id');
+        expect(convId).toBeTruthy();
+        await flujo.rest();
+        await flujo.restart();
+        await registerWatchedModel();
+        await registerAgents();
+        const opened = await flujo.api().openChat(convId!, {});
+        expect(JSON.stringify(opened.messages)).toContain('CHAT_FILE_WORDS_101');
+      },
+    },
+    {
+      name: 'Responses API sends input_image + PDF input_file and refuses unsupported file_id clearly',
+      run: async () => {
+        const res = await openAiClient().responses.create({
+          model: 'flow-Agent',
+          input: [{
+            role: 'user',
+            content: [
+              { type: 'input_text', text: 'RESP_FILE_WORDS_202' },
+              { type: 'input_image', image_url: `data:image/png;base64,${ONE_PIXEL_PNG_B64}`, detail: 'auto' },
+              { type: 'input_file', filename: 'spec.pdf', file_data: `data:application/pdf;base64,${SAMPLE_PDF_B64}` },
+            ],
+          }],
+        });
+        expect(res.output_text).toBe('Done.');
+        expect(flujo.ai.told.some(t => t.includes('RESP_FILE_WORDS_202') && t.includes('image_url'))).toBe(true);
+
+        await expect(openAiClient().responses.create({
+          model: 'model-played',
+          input: [{ role: 'user', content: [{ type: 'input_file', file_id: 'file-abc123' }] }],
+        })).rejects.toMatchObject({ status: 400 });
+      },
+    },
+    {
+      name: 'Anthropic Messages sends base64 image + PDF document + plain-text document',
+      run: async () => {
+        const res = await anthropicClient().messages.create({
+          model: 'flow-Agent',
+          max_tokens: 128,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'text', text: 'MSG_FILE_WORDS_303' },
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: ONE_PIXEL_PNG_B64 } },
+              { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: SAMPLE_PDF_B64 } },
+              { type: 'document', source: { type: 'text', media_type: 'text/plain', data: 'PLAIN_DOC_CONTENT_303' } },
+            ],
+          }],
+        });
+        expect(res.content[0]).toMatchObject({ type: 'text', text: 'Done.' });
+        expect(flujo.ai.told.some(t => t.includes('MSG_FILE_WORDS_303') && t.includes('PLAIN_DOC_CONTENT_303'))).toBe(true);
+      },
+    },
+    {
+      name: 'A2A sends inline image/PDF bytes and refuses unsupported archive MIME types with -32005',
+      run: async () => {
+        const cli = await new a2aClient.ClientFactory().createFromUrl(flujo.address);
+        const raw = await cli.sendMessage(a2a.SendMessageRequest.fromJSON({
+          message: {
+            messageId: randomUUID(),
+            role: 'ROLE_USER',
+            parts: [
+              { text: 'A2A_FILE_WORDS_404' },
+              { raw: ONE_PIXEL_PNG_B64, mediaType: 'image/png', filename: 'dot.png' },
+            ],
+          },
+          metadata: { skillId: 'agent' },
+        }));
+        const task = a2a.Task.toJSON(raw as a2a.Task) as { id: string; contextId: string; status?: { state?: string } };
+        expect(task.status?.state).toBe('TASK_STATE_COMPLETED');
+        expect(flujo.ai.told.some(t => t.includes('A2A_FILE_WORDS_404'))).toBe(true);
+
+        const badRes = await fetch(`${flujo.address}/v1/a2a`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 'bad-mime',
+            method: 'SendMessage',
+            params: {
+              message: {
+                messageId: randomUUID(),
+                role: 'ROLE_USER',
+                parts: [{ raw: Buffer.from('tar').toString('base64'), mediaType: 'application/x-tar', filename: 'x.tar' }],
+              },
+            },
+          }),
+        });
+        const badBody = await badRes.json() as { error?: { code?: number } };
+        expect(badBody.error?.code).toBe(-32005);
+      },
+    },
+  ])('$name', async ({ run }) => {
+    await run();
+  });
+});
+
+describe('multi-turn continuity and parallel client tools (one failed) across direct models, multi-step agents and restarts', () => {
+  it.each([
+    {
+      name: 'Responses previous_response_id runs parallel client tools (one failed) across a FLUJO restart, cancels waiting responses, and rejects finished ids',
+      run: async () => {
+        const tools: OpenAI.Responses.Tool[] = [
+          { type: 'function', name: 'read_alpha', description: 'Read alpha', parameters: { type: 'object', properties: { k: { type: 'string' } }, required: ['k'] }, strict: false },
+          { type: 'function', name: 'read_beta', description: 'Read beta', parameters: { type: 'object', properties: { k: { type: 'string' } }, required: ['k'] }, strict: false },
+        ];
+        flujo.ai.thinks = true;
+        let first!: OpenAI.Responses.Response;
+        try {
+          [first] = await Promise.all([
+            openAiClient().responses.create({ model: 'model-played', input: 'resp-prev-parallel-1', tools }),
+            flujo.ai.goOn('resp-prev-parallel-1', [
+              { name: 'read_alpha', args: { k: 'one' } },
+              { name: 'read_beta', args: { k: 'two' } },
+            ]),
+          ]);
+        } finally {
+          flujo.ai.thinks = false;
+        }
+        const calls = first.output.filter((item): item is OpenAI.Responses.ResponseFunctionToolCall => item.type === 'function_call');
+        expect(calls.map(c => c.name)).toEqual(['read_alpha', 'read_beta']);
+
+        const waitingDir = path.join(flujo.inDb('..'), 'waiting-responses');
+        await waitUntil(async () => {
+          const files = await fs.readdir(waitingDir).catch(() => []);
+          return files.some(f => f.endsWith('.jsonl.gz'));
+        }, { waitingFor: 'waiting response to flush to disk before restart' });
+
+        await flujo.restart();
+        await registerWatchedModel();
+        await registerAgents();
+
+        const second = await openAiClient().responses.create({
+          model: 'model-played',
+          tools,
+          previous_response_id: first.id,
+          input: [
+            { type: 'function_call_output', call_id: calls[0]!.call_id, output: 'ALPHA_OK_42' },
+            { type: 'function_call_output', call_id: calls[1]!.call_id, output: 'ERROR_BETA_TIMEOUT' },
+          ],
+        });
+        expect(second.output_text).toBe('Done.');
+        expect(flujo.ai.told.some(t => t.includes('ALPHA_OK_42') && t.includes('ERROR_BETA_TIMEOUT'))).toBe(true);
+
+        await expect(openAiClient().responses.create({
+          model: 'model-played',
+          previous_response_id: second.id,
+          input: 'Try finished id',
+        })).rejects.toMatchObject({ status: 400, code: 'previous_response_not_found' });
+
+        flujo.ai.thinks = true;
+        let toCancel!: OpenAI.Responses.Response;
+        try {
+          [toCancel] = await Promise.all([
+            openAiClient().responses.create({ model: 'flow-Agent', input: 'resp-to-cancel-9', tools }),
+            flujo.ai.goOn('resp-to-cancel-9', [{ name: 'read_alpha', args: { k: 'cancel' } }]),
+          ]);
+        } finally {
+          flujo.ai.thinks = false;
+        }
+        const cancelled = await openAiClient().responses.cancel(toCancel.id);
+        expect(cancelled.status).toBe('cancelled');
+      },
+    },
+    {
+      name: 'Multi-step flow runs parallel client tools (one failed) + internal handoff across Chat Completions and Anthropic Messages without leaking internal steps',
+      run: async () => {
+        const chatTools: OpenAI.ChatCompletionFunctionTool[] = [
+          { type: 'function', function: { name: 'fetch_left', parameters: { type: 'object', properties: { id: { type: 'string' } } } } },
+          { type: 'function', function: { name: 'fetch_right', parameters: { type: 'object', properties: { id: { type: 'string' } } } } },
+        ];
+        flujo.ai.thinks = true;
+        try {
+          const [turn1] = await Promise.all([
+            openAiClient().chat.completions.create({
+              model: 'flow-MultiStepFlow',
+              tools: chatTools,
+              messages: [{ role: 'user', content: 'multistep-chat-tools-1' }],
+            }),
+            flujo.ai.goOn('multistep-chat-tools-1', [
+              { name: 'fetch_left', args: { id: 'L1' } },
+              { name: 'fetch_right', args: { id: 'R1' } },
+            ]),
+          ]);
+          expect(turn1.choices[0]?.finish_reason).toBe('tool_calls');
+          const tcs = turn1.choices[0]!.message.tool_calls!;
+          expect(tcs).toHaveLength(2);
+
+          const turn2Promise = openAiClient().chat.completions.create({
+            model: 'flow-MultiStepFlow',
+            tools: chatTools,
+            messages: [
+              { role: 'user', content: 'multistep-chat-tools-1' },
+              turn1.choices[0]!.message,
+              { role: 'tool', tool_call_id: tcs[0]!.id, content: 'LEFT_VALUE_OK' },
+              { role: 'tool', tool_call_id: tcs[1]!.id, content: 'Error: RIGHT_FAILED' },
+            ],
+          });
+          await flujo.ai.goOn('LEFT_VALUE_OK', [{ name: 'handoff_to_step2', args: {} }]);
+          await flujo.ai.goOn('StepTwoMarker', 'SYNTHESIZED_CHAT_ANSWER');
+          const turn2 = await turn2Promise;
+          expect(turn2.choices[0]?.finish_reason).toBe('stop');
+          expect(turn2.choices[0]?.message.tool_calls).toBeUndefined();
+          expect(turn2.choices[0]?.message.content).toBe('SYNTHESIZED_CHAT_ANSWER');
+
+          const anthTools: Anthropic.Tool[] = [
+            { name: 'check_one', input_schema: { type: 'object', properties: { q: { type: 'string' } } } },
+            { name: 'check_two', input_schema: { type: 'object', properties: { q: { type: 'string' } } } },
+          ];
+          const [mTurn1] = await Promise.all([
+            anthropicClient().messages.create({
+              model: 'flow-MultiStepFlow',
+              max_tokens: 256,
+              tools: anthTools,
+              messages: [{ role: 'user', content: 'multistep-anth-tools-1' }],
+            }),
+            flujo.ai.goOn('multistep-anth-tools-1', [
+              { name: 'check_one', args: { q: '1' } },
+              { name: 'check_two', args: { q: '2' } },
+            ]),
+          ]);
+          expect(mTurn1.stop_reason).toBe('tool_use');
+          const uses = mTurn1.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+          expect(uses).toHaveLength(2);
+
+          const mTurn2Promise = anthropicClient().messages.create({
+            model: 'flow-MultiStepFlow',
+            max_tokens: 256,
+            tools: anthTools,
+            messages: [
+              { role: 'user', content: 'multistep-anth-tools-1' },
+              { role: 'assistant', content: mTurn1.content },
+              {
+                role: 'user',
+                content: [
+                  { type: 'tool_result', tool_use_id: uses[0]!.id, content: 'ONE_SUCCEEDED' },
+                  { type: 'tool_result', tool_use_id: uses[1]!.id, is_error: true, content: 'TWO_CRASHED' },
+                ],
+              },
+            ],
+          });
+          await flujo.ai.goOn('ONE_SUCCEEDED', [{ name: 'handoff_to_step2', args: {} }]);
+          await flujo.ai.goOn('StepTwoMarker', 'SYNTHESIZED_ANTH_ANSWER');
+          const mTurn2 = await mTurn2Promise;
+          expect(mTurn2.stop_reason).toBe('end_turn');
+          expect(mTurn2.content).toEqual([{ type: 'text', text: 'SYNTHESIZED_ANTH_ANSWER' }]);
+        } finally {
+          flujo.ai.thinks = false;
+        }
+      },
+    },
+    {
+      name: 'Built-in client tools (Responses shell & Anthropic bash_20250124) round-trip cleanly',
+      run: async () => {
+        flujo.ai.thinks = true;
+        try {
+          const [r1] = await Promise.all([
+            openAiClient().responses.create({
+              model: 'model-played',
+              input: 'builtin-shell-resp',
+              tools: [{ type: 'local_shell' }] as unknown as OpenAI.Responses.Tool[],
+            }),
+            flujo.ai.goOn('builtin-shell-resp', [{ name: 'local_shell', args: { command: ['echo', 'hi'] } }]),
+          ]);
+          expect(JSON.stringify(r1.output)).toContain('local_shell_call');
+
+          const [m1] = await Promise.all([
+            anthropicClient().messages.create({
+              model: 'model-played',
+              max_tokens: 128,
+              tools: [{ type: 'bash_20250124', name: 'bash' }] as unknown as Anthropic.Tool[],
+              messages: [{ role: 'user', content: 'builtin-bash-anth' }],
+            }),
+            flujo.ai.goOn('builtin-bash-anth', [{ name: 'bash', args: { command: 'pwd' } }]),
+          ]);
+          expect(m1.stop_reason).toBe('tool_use');
+          expect(m1.content.find(b => b.type === 'tool_use')).toMatchObject({ name: 'bash', input: { command: 'pwd' } });
+        } finally {
+          flujo.ai.thinks = false;
+        }
+      },
+    },
+    {
+      name: 'Resending full talk history and A2A contextId continue the same conversation in FLUJO',
+      run: async () => {
+        const first = await openAiClient().chat.completions.create({
+          model: 'flow-Agent',
+          messages: [{ role: 'user', content: 'CONTINUITY_TURN_ONE_555' }],
+        }).withResponse();
+        const convId = first.response.headers.get('x-flujo-conversation-id');
+        expect(convId).toBeTruthy();
+
+        const second = await openAiClient().chat.completions.create({
+          model: 'flow-Agent',
+          messages: [
+            { role: 'user', content: 'CONTINUITY_TURN_ONE_555' },
+            { role: 'assistant', content: first.data.choices[0]!.message.content },
+            { role: 'user', content: 'CONTINUITY_TURN_TWO_555' },
+          ],
+        }).withResponse();
+        expect(second.response.headers.get('x-flujo-conversation-id')).toBe(convId);
+
+        const cli = await new a2aClient.ClientFactory().createFromUrl(flujo.address);
+        const ctxId = randomUUID();
+        const a1 = a2a.Task.toJSON(await cli.sendMessage(a2a.SendMessageRequest.fromJSON({
+          message: { messageId: randomUUID(), contextId: ctxId, role: 'ROLE_USER', parts: [{ text: 'A2A_CTX_ONE' }] },
+          metadata: { skillId: 'agent' },
+        })) as a2a.Task) as { contextId: string };
+        const a2 = a2a.Task.toJSON(await cli.sendMessage(a2a.SendMessageRequest.fromJSON({
+          message: { messageId: randomUUID(), contextId: ctxId, role: 'ROLE_USER', parts: [{ text: 'A2A_CTX_TWO' }] },
+          metadata: { skillId: 'agent' },
+        })) as a2a.Task) as { contextId: string };
+        expect(a1.contextId).toBe(ctxId);
+        expect(a2.contextId).toBe(ctxId);
+        expect(flujo.ai.told.some(t => t.includes('A2A_CTX_ONE') && t.includes('A2A_CTX_TWO'))).toBe(true);
+      },
+    },
+  ])('$name', async ({ run }) => {
+    await run();
+  });
+});
+
+describe('long-running non-blocking work, twenty concurrent requests at once, upstream failures and wrong-field errors', () => {
+  it.each([
+    {
+      name: 'Non-blocking A2A returnImmediately inspects working task and cancels it cleanly',
+      run: async () => {
+        flujo.ai.thinks = true;
+        try {
+          const cli = await new a2aClient.ClientFactory().createFromUrl(flujo.address);
+          const startedRaw = await cli.sendMessage(a2a.SendMessageRequest.fromJSON({
+            message: { messageId: randomUUID(), role: 'ROLE_USER', parts: [{ text: 'LONG_NONBLOCKING_A2A' }] },
+            configuration: { returnImmediately: true },
+            metadata: { skillId: 'agent' },
+          }));
+          const started = a2a.Task.toJSON(startedRaw as a2a.Task) as { id: string; status?: { state?: string } };
+          expect(['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING']).toContain(started.status?.state);
+          await waitUntil(() => flujo.ai.isThinkingAbout('LONG_NONBLOCKING_A2A'), { waitingFor: 'non-blocking A2A run to start' });
+
+          const inspected = a2a.Task.toJSON(await cli.getTask(a2a.GetTaskRequest.fromJSON({ id: started.id })) as a2a.Task) as { status?: { state?: string } };
+          expect(['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING']).toContain(inspected.status?.state);
+
+          const cancelled = a2a.Task.toJSON(await cli.cancelTask(a2a.CancelTaskRequest.fromJSON({ id: started.id })) as a2a.Task) as { status?: { state?: string } };
+          expect(cancelled.status?.state).toBe('TASK_STATE_CANCELED');
+          await waitUntil(() => flujo.ai.thinkersAbout('LONG_NONBLOCKING_A2A') === 0, { waitingFor: 'cancelled A2A run to stop' });
+        } finally {
+          flujo.ai.finishAll();
+        }
+      },
+    },
+    {
+      name: 'Twenty concurrent requests across Chat Completions, Responses, Messages and A2A all finish cleanly',
+      run: async () => {
+        const cli = await new a2aClient.ClientFactory().createFromUrl(flujo.address);
+        const jobs = Array.from({ length: 20 }, (_, i) => {
+          const tag = `BURST20_ITEM_${i}`;
+          if (i % 4 === 0) {
+            return openAiClient().chat.completions.create({
+              model: i % 8 === 0 ? 'model-played' : 'flow-Agent',
+              messages: [{ role: 'user', content: tag }],
+            }).then(r => r.choices[0]?.message.content);
+          }
+          if (i % 4 === 1) {
+            return openAiClient().responses.create({
+              model: i % 8 === 1 ? 'model-played' : 'flow-Agent',
+              input: tag,
+            }).then(r => r.output_text);
+          }
+          if (i % 4 === 2) {
+            return anthropicClient().messages.create({
+              model: i % 8 === 2 ? 'model-played' : 'flow-Agent',
+              max_tokens: 64,
+              messages: [{ role: 'user', content: tag }],
+            }).then(r => (r.content[0] as { text?: string })?.text);
+          }
+          return cli.sendMessage(a2a.SendMessageRequest.fromJSON({
+            message: { messageId: randomUUID(), role: 'ROLE_USER', parts: [{ text: tag }] },
+            metadata: { skillId: 'agent' },
+          })).then(r => JSON.stringify(a2a.Task.toJSON(r as a2a.Task)));
+        });
+        const settled = await Promise.all(jobs);
+        expect(settled).toHaveLength(20);
+        for (const out of settled) {
+          expect(out).toContain('Done.');
+        }
+        await flujo.rest();
+      },
+    },
+    {
+      name: 'Wrong fields and upstream provider 429/502 errors surface clear protocol errors',
+      run: async () => {
+        await expect(openAiClient().responses.create({
+          model: 'model-played',
+          input: 'no background',
+          background: true,
+        } as unknown as OpenAI.Responses.ResponseCreateParamsNonStreaming)).rejects.toMatchObject({ status: 400 });
+
+        await expect(openAiClient().chat.completions.create({
+          model: 'model-played',
+          messages: [{ role: 'user', content: 'invalid stop type' }],
+          stop: [123 as unknown as string],
+        })).rejects.toMatchObject({ status: 400, param: 'stop' });
+
+        nextWireReply = { status: 429, times: 99, body: { error: { message: 'Quota exceeded upstream', type: 'rate_limit_error', code: 'rate_limit_exceeded' } } };
+        try {
+          await expect(openAiClient().chat.completions.create({
+            model: 'model-Watched',
+            messages: [{ role: 'user', content: 'trigger 429' }],
+          })).rejects.toMatchObject({ status: 429 });
+        } finally {
+          nextWireReply = undefined;
+        }
+
+        nextWireReply = { status: 503, times: 99, body: { error: { message: 'Upstream overloaded', type: 'server_error', code: 'overloaded' } } };
+        try {
+          await expect(anthropicClient().messages.create({
+            model: 'model-Watched',
+            max_tokens: 32,
+            messages: [{ role: 'user', content: 'trigger 503' }],
+          })).rejects.toBeInstanceOf(Anthropic.APIError);
+        } finally {
+          nextWireReply = undefined;
+        }
+      },
+    },
+  ])('$name', async ({ run }) => {
+    await run();
+  });
+});
+
+describe('starting, looking at, stopping and listing work through FLUJO MCP servers, meetings and tasks', () => {
+  it.each([
+    {
+      name: 'Standalone mcp-servers/flujo over StdioClientTransport lists, discovers, runs flows, calls apps, manages KV & automations, and reads chats',
+      run: async () => {
+        const client = new McpClient({ name: 'outside-flujo-stdio', version: '1.0.0' });
+        const transport = new StdioClientTransport({
+          command: process.execPath,
+          args: [path.resolve(__dirname, '../../mcp-servers/flujo/dist/index.js')],
+          env: { ...(process.env as Record<string, string>), FLUJO_BASE_URL: flujo.address },
+          stderr: 'pipe',
+        });
+        await client.connect(transport);
+        try {
+          const tools = await client.listTools();
+          expect(tools.tools.map(t => t.name)).toEqual(expect.arrayContaining([
+            'discover_capabilities', 'list_flows', 'read_flow', 'explain_flow', 'execute_flow',
+            'list_models', 'list_mcp_servers', 'call_mcp_tool', 'list_conversations', 'read_conversation',
+            'kv_set', 'kv_get', 'create_planned_execution', 'list_planned_executions', 'delete_planned_execution',
+          ]));
+
+          const discoveredFlow = await client.callTool({ name: 'discover_capabilities', arguments: { query: 'MultiStepFlow' } });
+          expect(JSON.stringify(discoveredFlow.content)).toContain('MultiStepFlow');
+
+          const discoveredTool = await client.callTool({ name: 'discover_capabilities', arguments: { query: 'ping_echo', server: 'echoapp' } });
+          expect(JSON.stringify(discoveredTool)).toContain('ping_echo');
+
+          const echoed = await client.callTool({
+            name: 'call_mcp_tool',
+            arguments: { server: 'echoapp', tool: 'ping_echo', args: { word: 'from-flujo-mcp' } },
+          });
+          expect(JSON.stringify(echoed.content)).toContain('echo:from-flujo-mcp');
+
+          const explained = await client.callTool({ name: 'explain_flow', arguments: { flow: 'MultiStepFlow' } });
+          expect(JSON.stringify(explained.content)).toContain('step1');
+
+          const createdAuto = await client.callTool({
+            name: 'create_planned_execution',
+            arguments: {
+              name: 'Daily Outside Digest',
+              flow: 'Agent',
+              input: 'Summarize today',
+              enabled: false,
+              trigger: { type: 'webhook' },
+            },
+          });
+          expect(createdAuto.isError).toBeFalsy();
+          const autoId = (JSON.parse(((createdAuto.content as Array<{ text: string }>)[0]!).text) as { id?: string; execution?: { id?: string } });
+          const execId = autoId.id ?? autoId.execution?.id;
+          expect(execId).toBeTruthy();
+          const listedAuto = await client.callTool({ name: 'list_planned_executions', arguments: { query: 'Daily Outside Digest' } });
+          expect(JSON.stringify(listedAuto.content)).toContain('Daily Outside Digest');
+          const ranAuto = await client.callTool({ name: 'run_planned_execution', arguments: { execution: execId } });
+          expect(ranAuto.isError).toBeFalsy();
+          await flujo.rest();
+          const deletedAuto = await client.callTool({ name: 'delete_planned_execution', arguments: { execution: execId } });
+          expect(deletedAuto.isError).toBeFalsy();
+
+          const ranFlow = await client.callTool({
+            name: 'execute_flow',
+            arguments: { flow: 'Agent', input: 'MCP_EXECUTE_FLOW_CHECK' },
+          });
+          expect(JSON.stringify(ranFlow.content)).toContain('Done.');
+
+          const ranWaiting = await client.callTool({
+            name: 'execute_flow',
+            arguments: { flow: 'HumanFlow', input: 'MCP_EXECUTE_HUMAN_CHECK' },
+          });
+          expect(JSON.stringify(ranWaiting.content)).toContain('waiting for a person');
+
+          await client.callTool({ name: 'kv_set', arguments: { scope: 'outside-suite', name: 'cursor_page', value: 'page-3' } });
+          const kvGot = await client.callTool({ name: 'kv_get', arguments: { scope: 'outside-suite', name: 'cursor_page' } });
+          expect(JSON.stringify(kvGot.content)).toContain('page-3');
+
+          const convs = await client.callTool({ name: 'list_conversations', arguments: { limit: 5 } });
+          const parsedConvs = JSON.parse(((convs.content as Array<{ text: string }>)[0]!).text) as Array<{ id: string }>;
+          expect(parsedConvs.length).toBeGreaterThan(0);
+          const readConv = await client.callTool({ name: 'read_conversation', arguments: { conversation: parsedConvs[0]!.id } });
+          expect(readConv.isError).toBeFalsy();
+        } finally {
+          await client.close().catch(() => undefined);
+        }
+      },
+    },
+    {
+      name: '/mcp-flows and /mcp-proxy over StreamableHTTPClientTransport expose agents and opted-in MCP servers while hiding private ones',
+      run: async () => {
+        const flowsClient = new McpClient({ name: 'outside-flows-http', version: '1.0.0' });
+        await flowsClient.connect(new StreamableHTTPClientTransport(new URL(`${flujo.address}/mcp-flows`)));
+        try {
+          const listed = await flowsClient.listTools();
+          expect(listed.tools.map(t => t.name)).toEqual(expect.arrayContaining(['agent', 'humanflow', 'create_flow']));
+          const out = await flowsClient.callTool({ name: 'agent', arguments: { input: 'HTTP_MCP_FLOW_CALL' } });
+          expect(JSON.stringify(out.content)).toContain('Done.');
+          const waitingOut = await flowsClient.callTool({ name: 'humanflow', arguments: { input: 'HTTP_MCP_HUMAN_CALL' } });
+          expect(JSON.stringify(waitingOut.content)).toContain('waiting for a person');
+        } finally {
+          await flowsClient.close().catch(() => undefined);
+        }
+
+        const proxyClient = new McpClient({ name: 'outside-proxy-http', version: '1.0.0' });
+        await proxyClient.connect(new StreamableHTTPClientTransport(new URL(`${flujo.address}/mcp-proxy/echoapp`)));
+        try {
+          const proxyTools = await proxyClient.listTools();
+          expect(proxyTools.tools.map(t => t.name)).toEqual(['ping_echo']);
+          const res = await proxyClient.callTool({ name: 'ping_echo', arguments: { word: 'proxied' } });
+          expect(JSON.stringify(res.content)).toContain('echo:proxied');
+        } finally {
+          await proxyClient.close().catch(() => undefined);
+        }
+
+        const hiddenRes = await fetch(`${flujo.address}/mcp-proxy/privateapp`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'x', version: '1' } } }),
+        });
+        expect(hiddenRes.status).toBe(404);
+      },
+    },
+    {
+      name: '/v1/meetings and /v1/tasks create, list, start, inspect and cancel background work',
+      run: async () => {
+        const createdRes = await fetch(`${flujo.address}/v1/meetings`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            title: 'Outside API Review',
+            openingPrompt: 'MEETING_OUTSIDE_PROMPT_77',
+            participants: [
+              { name: 'Architect', flowId: 'agent' },
+              { name: 'Reviewer', modelId: 'played' },
+            ],
+            policy: { maxRounds: 1 },
+          }),
+        });
+        expect(createdRes.status).toBe(201);
+        const created = await createdRes.json() as { id: string };
+        expect(created.id).toBeTruthy();
+
+        const listRes = await fetch(`${flujo.address}/v1/meetings`);
+        expect(listRes.status).toBe(200);
+        const meetings = await listRes.json() as Array<{ id: string }>;
+        expect(meetings.some(m => m.id === created.id)).toBe(true);
+
+        flujo.ai.thinks = true;
+        try {
+          const startPromise = fetch(`${flujo.address}/v1/meetings/${encodeURIComponent(created.id)}/start`, { method: 'POST' });
+          await waitUntil(() => flujo.ai.isThinkingAbout('MEETING_OUTSIDE_PROMPT_77'), { waitingFor: 'meeting participant to start thinking' });
+          const cancelRes = await fetch(`${flujo.address}/v1/meetings/${encodeURIComponent(created.id)}/cancel`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ reason: 'Stopped by outside caller' }),
+          });
+          expect(cancelRes.status).toBe(200);
+          const cancelBody = await cancelRes.json() as { meeting?: { status?: string } };
+          expect(cancelBody.meeting?.status).toBe('cancelled');
+          await startPromise.catch(() => undefined);
+          await waitUntil(() => flujo.ai.thinkersAbout('MEETING_OUTSIDE_PROMPT_77') === 0, { waitingFor: 'cancelled meeting run to stop' });
+        } finally {
+          flujo.ai.finishAll();
+        }
+
+        const getMissingTask = await fetch(`${flujo.address}/v1/tasks/nonexistent-task-id`);
+        expect(getMissingTask.status).toBe(404);
+        const delMissingTask = await fetch(`${flujo.address}/v1/tasks/nonexistent-task-id`, { method: 'DELETE' });
+        expect(delMissingTask.status).toBe(404);
+      },
+    },
+  ])('$name', async ({ run }) => {
+    await run();
+  });
+});
+
 
 
 
