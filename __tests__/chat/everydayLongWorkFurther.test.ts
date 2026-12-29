@@ -1629,9 +1629,10 @@ return { good, bad, built, shipped };`,
         logs: [],
       });
 
+      const { createChatPageApi } = require('@/frontend/chat/api') as typeof import('@/frontend/chat/api');
       const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
       let page = await mountPage({ chatId: oldChat });
-      const win2 = createChatStore(flujo.api(), new StandInDevice().storage());
+      const win2 = createChatStore(createChatPageApi(), new StandInDevice().storage());
       win2.openChat(oldChat);
       const win2Leave = win2.start();
       try {
