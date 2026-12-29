@@ -4,10 +4,17 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { GET, POST } from '@/app/api/deletions/route';
 import { POST as UNDO } from '@/app/api/deletions/[id]/undo/route';
+import { PATCH as changeAgent } from '@/app/api/flow/[id]/route';
+import { PUT as changeApp } from '@/app/api/mcp/servers/[name]/route';
+import { POST as addApp } from '@/app/api/mcp/servers/route';
+import { PATCH as changeAi } from '@/app/api/model/[id]/route';
+import { PATCH as changeAutomation } from '@/app/api/planned-executions/[id]/route';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
-import { deletionSoon } from '@/backend/services/trash/deletions';
+import { onceItIsBack } from '@/backend/services/trash/comingBack';
+import { deletionSoon, undoDeletion } from '@/backend/services/trash/deletions';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { deleteTrashItemForGood } from '@/backend/services/trash';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import type { ThingToDelete } from '@/shared/types/deletion';
@@ -18,6 +25,10 @@ jest.mock('@/backend/services/enduringAgents/runtimeLock', () => {
   const actual = jest.requireActual('@/backend/services/enduringAgents/runtimeLock');
   return { ...actual, withWorkspaceRuntimeLock: jest.fn(actual.withWorkspaceRuntimeLock) };
 });
+
+jest.mock('@/backend/services/trash/comingBack', () => ({
+  onceItIsBack: jest.fn(jest.requireActual('@/backend/services/trash/comingBack').onceItIsBack),
+}));
 
 const request = (method: string, body?: unknown) => new NextRequest('http://localhost/api/deletions', {
   method, headers: { host: 'localhost', 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -86,4 +97,41 @@ it('deletes many agents in few turns of their lock, and each comes back once und
   for (;;) if ((await deletionSoon('many')).undo!.isDone) break;
   const after = await known();
   expect([after.size, new Set(after.values()).size]).toEqual([101, 101]);
+});
+
+const AI = { id: 'ai-one', name: 'one', displayName: 'one', ApiKey: '', baseUrl: 'http://127.0.0.1:1/v1', provider: 'openai' };
+const of = (id: string) => ({ params: Promise.resolve({ id }) });
+
+it.each<[ThingToDelete['kind'], () => Promise<string>, (id: string) => Promise<Response>]>([
+  ['ai', async () => { await modelService.addModel(AI as never); return AI.id; }, id => changeAi(request('PATCH', { displayName: 'Mine' }), of(id))],
+  ['agent', async () => { await flowService.saveFlow({ id: 'helper', name: 'Helper', nodes: [], edges: [] }); return 'helper'; },
+    id => changeAgent(request('PATCH', { favorite: true }), of(id))],
+  ['automation', async () => (await getSchedulerService().create({
+    name: 'Morning', enabled: false, flowId: 'flow-1', prompt: 'Go', trigger: { type: 'webhook', token: 'token-of-the-morning' },
+  })).execution!.id, id => changeAutomation(request('PATCH', { name: 'Evening' }), of(id))],
+  ['app', async () => {
+    await addApp(request('POST', { name: 'Mail', transport: 'stdio', command: 'no-such-program', args: [], env: {}, disabled: true }));
+    return 'Mail';
+  }, name => changeApp(request('PUT', { name: 'Mail at home' }), { params: Promise.resolve({ name }) })],
+])('saves a change to this %s while Undo still brings it back', async (kind, add, change) => {
+  const id = await add();
+  expect((await remove({ id: 'slow', things: [{ kind, id, name: id }] })).json.deleted).toHaveLength(1);
+  const { onceItIsBack: wait } = jest.requireActual<{ onceItIsBack: typeof onceItIsBack }>('@/backend/services/trash/comingBack');
+  const isAskedFor = new Promise<void>((resolve) => {
+    jest.mocked(onceItIsBack).mockImplementationOnce((...thing) => {
+      resolve();
+      return wait(...thing);
+    });
+  });
+  await undoDeletion('slow', {
+    remove: async () => ({}),
+    restore: async (trashId) => {
+      await isAskedFor;
+      await restoreDeletedEntity(trashId);
+      return undefined;
+    },
+    agentsTogether: work => work(),
+  });
+  await wait(kind, 'another one');
+  expect((await change(id)).status).toBe(200);
 });

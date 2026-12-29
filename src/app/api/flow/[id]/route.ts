@@ -1,4 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { onceItIsBack } from '@/backend/services/trash/comingBack';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
@@ -61,6 +62,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     const { id } = await params;
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
+    await onceItIsBack('agent', id);
     const body = jsonBody.value as Flow;
 
     if (!body || typeof body !== 'object') {
@@ -126,6 +128,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   try {
     const { id } = await params;
     const change = parseFlowLabelsChange(await readJsonBodyOr(request, null));
+    await onceItIsBack('agent', id);
     if (!change) {
       return json({ error: 'Send favorite (true or false) and/or folder (a name, or null for no folder).' }, 400);
     }

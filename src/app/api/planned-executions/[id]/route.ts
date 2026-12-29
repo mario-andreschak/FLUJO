@@ -1,5 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { brokeOff } from '@/app/api/_brokeOff';
+import { onceItIsBack } from '@/backend/services/trash/comingBack';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
@@ -56,6 +57,7 @@ async function PATCH_handler(
     const { id } = await params;
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
+    await onceItIsBack('automation', id);
     const patch = jsonBody.value;
     // JSON has no representation for undefined. Accept an explicit null from
     // the editor as "remove this Persona route" and hand the scheduler the
