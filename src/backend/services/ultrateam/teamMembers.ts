@@ -19,7 +19,7 @@ import { enableUltrateamChat, teamRules, withOutsideFolder, withOutsideFolders }
 import { createTeamChat, resolveTeamModel } from './teamChat';
 import { boardRefused, UltrateamActionError } from './teamErrors';
 import {
-  ensureUltrateamRunning, giveSeatFreshAgent, letTeamWorkForWhoeverAsks, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, stopUltrateam, withUltrateamBoard,
+  ensureUltrateamRunning, giveSeatFreshAgent, letTeamWorkForWhoeverAsks, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, stopUltrateam, wakeUltrateamMembers, withUltrateamBoard,
 } from './teamRunner';
 import { loadUltrateam, mutateUltrateam, ULTRATEAM_GOAL_TASK, type UltrateamMemberRecord, type UltrateamRecord } from './teamStore';
 
@@ -203,6 +203,7 @@ export async function setUltrateamMember(teamId: string, input: { name?: unknown
       };
     }),
   }));
+  if ('machineId' in changes && updated?.status === 'working') wakeUltrateamMembers(teamId);
   return updated ?? record;
 }
 

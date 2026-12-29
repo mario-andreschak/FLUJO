@@ -455,7 +455,7 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
         members: current.members.map((candidate) => candidate.name === name && candidate.childConversationId === seat.childConversationId ? { ...candidate, ...lastError(waiting, result.unreachable) } : candidate),
       }));
       log.info('An Ultrateam member\'s machine could not be reached; its turn waits for it', { teamId: live.teamId, member: name, pauseMs: pause });
-      await thenGoesOn(sleep(pause, signal));
+      await thenGoesOn(Promise.race([live.resume.promise, sleep(pause, signal)]));
       again = await stillWaiting();
       continue;
     }
@@ -937,6 +937,14 @@ export async function resumeTeamOfContinuedMeeting(teamId: string, meetingId: st
   });
 }
 
+export function wakeUltrateamMembers(teamId: string): void {
+  const live = liveTeam(teamId);
+  if (!live) return;
+  const gate = live.resume;
+  live.resume = openGate();
+  gate.open();
+}
+
 async function letTeamGoOn(record: UltrateamRecord): Promise<void> {
   // Stop in the chat leaves its idle state marked stopped until its next run; the person resuming the team lifts
   // that mark, or every member would be stopped again at once.
@@ -949,9 +957,7 @@ async function letTeamGoOn(record: UltrateamRecord): Promise<void> {
     await mutateUltrateam(record.teamId, (current) => current.status === 'working' && current.resumePending
       ? { ...current, resumePending: undefined }
       : undefined);
-    const gate = live.resume;
-    live.resume = openGate();
-    gate.open();
+    wakeUltrateamMembers(record.teamId);
   }
 }
 

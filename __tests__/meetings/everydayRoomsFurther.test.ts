@@ -16,35 +16,36 @@ for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
     if (desc) Object.defineProperty(globalThis, key, desc);
   }
 }
-for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Headers', 'Request', 'Response'] as const) {
   Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
 }
 (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
 
 import '../../jest.setup.jsdom';
 import React from 'react';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs, readdirSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { ChatStore } from '@/frontend/chat/store';
 import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
 import type { MeetingPlan } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
+import type { StorageKey } from '@/shared/types/storage';
+import { currentDataDir, makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from '../fleet/fleetMachines';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { letTheBrowserMeasure } from '../helpers/browserParts';
-import { RealChatServer } from '../helpers/realChatServer';
+import { PlayedAi, RealChatServer, removeLocks } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 
-const fleetDataDirAls = new AsyncLocalStorage<string>();
-(globalThis as Record<string, unknown>).__roomsFurtherDataDir = () =>
-  fleetDataDirAls.getStore() ?? process.env.FLUJO_DATA_DIR!;
-
 jest.mock('@/utils/paths', () => ({
   ...jest.requireActual('@/utils/paths'),
-  getDataDir: () => ((globalThis as Record<string, unknown>).__roomsFurtherDataDir as () => string)(),
+  getDataDir: () => jest.requireActual('../fleet/fleetMachines').currentDataDir(),
 }));
 jest.mock('@/backend/services/fleet/patientFetch', () => ({
   ...jest.requireActual('@/backend/services/fleet/patientFetch'),
@@ -58,7 +59,7 @@ jest.mock('react', () => {
       if (desc) Object.defineProperty(globalThis, key, desc);
     }
   }
-  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Headers', 'Request', 'Response'] as const) {
     Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
     if (typeof window !== 'undefined') {
       Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
@@ -78,13 +79,12 @@ jest.mock('react/jsx-runtime', () => (
 ));
 jest.mock('undici', () => {
   const actual = jest.requireActual('undici');
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
   return {
     ...actual,
     fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
-      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
+      if (!init || !('dispatcher' in init)) return globalThis.fetch(input, init);
       const { dispatcher: _dispatcher, ...rest } = init;
-      return ng.fetch(input, rest);
+      return globalThis.fetch(input, rest);
     },
   };
 });
@@ -208,10 +208,275 @@ interface Row {
   run: () => Promise<void>;
 }
 
+const HOME_ORIGIN = 'https://home.fleet.test';
+const OFFICE_ORIGIN = 'https://office.fleet.test';
+const OFFICE_WORKSPACE = 'default-workspace';
+const appRoot = path.resolve(__dirname, '../../src/app');
+
 let flujo: RealChatServer;
+let office: TestMachine;
+let officeAi: PlayedAi;
+let officeProviderServer: Server;
+let officeProviderPort = 0;
+let baseFetch: typeof fetch;
 let restoreMedia: (() => void) | undefined;
 let seq = 0;
 const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
+
+const networkState = {
+  officeDown: false,
+  officeAsleep: false,
+  officeBusyStatus: 0 as 0 | 429 | 503,
+  openOfficeStreams: new Set<AbortController>(),
+  breakOpenOfficeStreams() {
+    for (const ctrl of [...this.openOfficeStreams]) ctrl.abort();
+    this.openOfficeStreams.clear();
+  },
+};
+
+function routeOf(pathname: string): { file: string; params: Record<string, string | string[]> } | undefined {
+  let folder = appRoot;
+  const parts = pathname.split('/').filter(Boolean);
+  const params: Record<string, string | string[]> = {};
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]!;
+    if (existsSync(path.join(folder, part))) {
+      folder = path.join(folder, part);
+      continue;
+    }
+    const entries = existsSync(folder) ? readdirSync(folder) : [];
+    const single = entries.find(name => /^\[\w+\]$/.test(name));
+    if (single) {
+      params[single.slice(1, -1)] = decodeURIComponent(part);
+      folder = path.join(folder, single);
+      continue;
+    }
+    const catchAll = entries.find(name => /^\[\.\.\.\w+\]$/.test(name));
+    if (catchAll) {
+      params[catchAll.slice(4, -1)] = parts.slice(i).map(decodeURIComponent);
+      folder = path.join(folder, catchAll);
+      break;
+    }
+    return undefined;
+  }
+  return existsSync(path.join(folder, 'route.ts')) ? { file: path.join(folder, 'route.ts'), params } : undefined;
+}
+
+type RouteHandler = (request: Request, context: { params: Promise<Record<string, string | string[]>> }) => Promise<Response>;
+
+async function dispatchToOffice(incoming: Request): Promise<Response> {
+  return office.run(async () => {
+    const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+    return runWithWorkspace(OFFICE_WORKSPACE, async () => {
+      const { NextRequest } = require('next/server') as typeof import('next/server');
+      const url = new URL(incoming.url);
+      const route = routeOf(url.pathname);
+      const handler = route && (require(route.file) as Record<string, RouteHandler | undefined>)[incoming.method];
+      if (!handler) return new Response('Not found', { status: 404 });
+      const headers = new Headers(incoming.headers);
+      if (!headers.has('x-flujo-workspace')) headers.set('x-flujo-workspace', OFFICE_WORKSPACE);
+      if (!headers.has('host')) headers.set('host', url.host);
+      const hasBody = incoming.method !== 'GET' && incoming.method !== 'HEAD' && incoming.body !== null;
+      return handler(
+        new NextRequest(url, {
+          method: incoming.method,
+          headers,
+          signal: incoming.signal,
+          ...(hasBody ? { body: incoming.body as ReadableStream, duplex: 'half' as const } : {}),
+        }),
+        { params: Promise.resolve(route.params) },
+      );
+    });
+  });
+}
+
+function connectionRefused(origin: string): never {
+  throw Object.assign(new TypeError('fetch failed'), {
+    cause: Object.assign(new Error(`connect ECONNREFUSED ${origin}`), { code: 'ECONNREFUSED' }),
+  });
+}
+
+function runOnHome<T>(work: () => T): T {
+  const holder = globalThis as typeof globalThis & {
+    __flujoFleetTestMachines?: { store: import('node:async_hooks').AsyncLocalStorage<string> };
+  };
+  const homeDir = process.env.FLUJO_DATA_DIR!;
+  return holder.__flujoFleetTestMachines ? holder.__flujoFleetTestMachines.store.run(homeDir, work) : work();
+}
+
+function installTwoMachineFetch(): void {
+  baseFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const resolved = rawUrl.startsWith('/') ? new URL(rawUrl, flujo.address) : new URL(rawUrl);
+    const activeDir = currentDataDir();
+
+    if (resolved.origin === HOME_ORIGIN) {
+      return runOnHome(() => baseFetch(new URL(resolved.pathname + resolved.search, flujo.address).href, init));
+    }
+    if (resolved.origin === flujo.address && activeDir === office.dir) {
+      return dispatchToOffice(requestOf(resolved.href, init));
+    }
+    if (resolved.origin === OFFICE_ORIGIN) {
+      if (networkState.officeDown || networkState.officeAsleep) connectionRefused(OFFICE_ORIGIN);
+      if (networkState.officeBusyStatus && (resolved.pathname.endsWith('/rpc') || resolved.pathname.includes('turn'))) {
+        return new Response(JSON.stringify({ error: 'Machine is busy', problem: { code: 'PEER_BUSY', message: 'Machine is busy' } }), {
+          status: networkState.officeBusyStatus,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      const lineStop = new AbortController();
+      networkState.openOfficeStreams.add(lineStop);
+      const combinedSignal = init?.signal ? AbortSignal.any([init.signal, lineStop.signal]) : lineStop.signal;
+      const res = await dispatchToOffice(requestOf(resolved.href, { ...init, signal: combinedSignal }));
+      if (!res.body) {
+        networkState.openOfficeStreams.delete(lineStop);
+        return res;
+      }
+      const reader = res.body.getReader();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          lineStop.signal.addEventListener(
+            'abort',
+            () => {
+              networkState.openOfficeStreams.delete(lineStop);
+              void reader.cancel().catch(() => undefined);
+              try {
+                controller.error(new Error('Simulated line break'));
+              } catch {
+                /* already closed */
+              }
+            },
+            { once: true },
+          );
+        },
+        async pull(controller) {
+          const next = await reader.read();
+          if (next.done) {
+            networkState.openOfficeStreams.delete(lineStop);
+            controller.close();
+          } else {
+            controller.enqueue(next.value);
+          }
+        },
+        cancel(reason) {
+          networkState.openOfficeStreams.delete(lineStop);
+          return reader.cancel(reason);
+        },
+      });
+      return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    }
+    return baseFetch(input, init);
+  }) as typeof fetch;
+}
+
+async function seedOfficeWorkspace(): Promise<void> {
+  await office.run(async () => {
+    const { ensureWorkspaceDirs, runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+    await ensureWorkspaceDirs(OFFICE_WORKSPACE);
+    await runWithWorkspace(OFFICE_WORKSPACE, async () => {
+      const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const { migrateShippedMcpServers } = flujo.part<typeof import('@/backend/services/mcp/shippedServerMigration')>(
+        'backend/services/mcp/shippedServerMigration',
+      );
+      await saveItem('models' as StorageKey, [
+        {
+          id: 'office-played',
+          name: 'office-played',
+          provider: 'openai',
+          adapter: 'openai',
+          ApiKey: 'played',
+          baseUrl: `http://127.0.0.1:${officeProviderPort}/v1`,
+        },
+      ]);
+      const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) => ({
+        id,
+        type,
+        position: { x: 0, y: 0 },
+        data: { label: id, type, properties },
+      });
+      await flowService.saveFlow({
+        id: 'office-agent',
+        name: 'Office Specialist',
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('work', 'process', { boundModel: 'office-played', promptTemplate: 'You are the Office Specialist.', allowQuestion: true }),
+        ],
+        edges: [{ id: 'start-work', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+      await migrateShippedMcpServers();
+    });
+  });
+}
+
+async function stopAllFleetRuntimes(): Promise<void> {
+  const stopRuntime = () =>
+    flujo.part<typeof import('@/backend/services/fleet/runtime')>('backend/services/fleet/runtime').stopFleetRuntime();
+  if (office) {
+    await office.run(async () => {
+      stopRuntime();
+    });
+  }
+  stopRuntime();
+}
+
+async function officeFetch(pathname: string, init?: RequestInit): Promise<Response> {
+  return dispatchToOffice(
+    requestOf(`${flujo.address}${pathname}`, {
+      ...init,
+      headers: { ...OWNER_ACTION_HEADERS, ...(init?.headers as Record<string, string> | undefined) },
+    }),
+  );
+}
+
+async function homeOwnerFetch(pathname: string, init?: RequestInit): Promise<Response> {
+  return fetch(pathname, {
+    ...init,
+    headers: { ...OWNER_ACTION_HEADERS, ...(init?.headers as Record<string, string> | undefined) },
+  });
+}
+
+async function linkHomeToOffice(localName = 'Office Box'): Promise<string> {
+  const inviteRes = await officeFetch('/api/fleet/invites', {
+    method: 'POST',
+    body: JSON.stringify({ address: OFFICE_ORIGIN, scopes: ['read', 'chat', 'models', 'tools', 'manage', 'operate', 'logins', 'impersonate'] }),
+  });
+  expect(inviteRes.status).toBe(201);
+  const { inviteLink } = (await inviteRes.json()) as { inviteLink: string };
+  const previewRes = await homeOwnerFetch('/api/fleet/links/preview', {
+    method: 'POST',
+    body: JSON.stringify({ invite: inviteLink }),
+  });
+  expect(previewRes.status).toBe(200);
+  process.env.FLUJO_FLEET_PUBLIC_URL = HOME_ORIGIN;
+  let linkRes: Response;
+  try {
+    linkRes = await homeOwnerFetch('/api/fleet/links', {
+      method: 'POST',
+      body: JSON.stringify({
+        invite: inviteLink,
+        name: localName,
+        scopesGranted: ['read', 'chat', 'models', 'tools', 'manage', 'operate', 'logins', 'impersonate'],
+      }),
+    });
+  } finally {
+    delete process.env.FLUJO_FLEET_PUBLIC_URL;
+  }
+  expect(linkRes.status).toBe(201);
+  const linked = (await linkRes.json()) as { link: { machineId: string } };
+  return linked.link.machineId;
+}
+
+async function answerOfficeAi(needle: string, said: Parameters<PlayedAi['goOn']>[1] = 'Done.'): Promise<void> {
+  try {
+    await wait(() => officeAi.isThinkingAbout(needle), `Office AI prompt "${needle}"`);
+  } catch (error) {
+    const recent = officeAi.told.slice(-3).map(s => s.slice(-220)).join(' || ');
+    throw new Error(`${error instanceof Error ? error.message : String(error)} [officeOpen=${officeAi.thinkersAbout('')}, recent=${recent}]`);
+  }
+  await officeAi.goOn(needle, said);
+}
 
 const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 15_000) =>
   waitUntil(reached, { waitingFor, timeoutMs });
@@ -326,17 +591,32 @@ async function answerAi(needle: string, said: Parameters<RealChatServer['ai']['g
   await flujo.ai.goOn(needle, said);
 }
 
-const roomEnds = (chatId: string) =>
-  wait(
-    async () => {
-      const snap = await flujo.api().openChat(chatId, {});
-      if (snap.run !== undefined || snap.outbox.some(entry => entry.state === 'waiting')) return false;
-      if (snap.setup?.answerer.kind !== 'meeting') return snap.messages.length > 0;
-      const meeting = await flujo.api().meeting(chatId).catch(() => undefined);
-      return meeting !== undefined && meeting.status !== 'draft' && meeting.status !== 'running';
-    },
-    `${chatId} to finish running`,
-  );
+async function roomEnds(chatId: string): Promise<void> {
+  let diag = '';
+  try {
+    await wait(
+      async () => {
+        const snap = await flujo.api().openChat(chatId, {});
+        const meeting = snap.setup?.answerer.kind === 'meeting' ? await flujo.api().meeting(chatId).catch(() => undefined) : undefined;
+        diag = JSON.stringify({
+          run: snap.run,
+          outbox: snap.outbox,
+          kind: snap.setup?.answerer.kind,
+          meetingStatus: meeting?.status,
+          meetingError: meeting?.error,
+          round: meeting?.roundNumber,
+        });
+        if (snap.run !== undefined || snap.outbox.some(entry => entry.state === 'waiting')) return false;
+        if (snap.setup?.answerer.kind !== 'meeting') return snap.messages.length > 0;
+        return meeting !== undefined && meeting.status !== 'draft' && meeting.status !== 'running';
+      },
+      `${chatId} to finish running`,
+      10_000,
+    );
+  } catch (err) {
+    throw new Error(`${String(err)} [diag=${diag}]`);
+  }
+}
 
 async function restAtMost(label = 'flujo.rest'): Promise<void> {
   const { deliveries } = (globalThis as { __flujoChatDelivery?: { deliveries: Map<string, unknown> } }).__flujoChatDelivery!;
@@ -457,7 +737,14 @@ async function killInMemoryTeamsForRestart(): Promise<void> {
 async function restartFlujo(): Promise<void> {
   cleanup();
   await killInMemoryTeamsForRestart();
-  await flujo.restart();
+  await stopAllFleetRuntimes();
+  globalThis.fetch = baseFetch;
+  await flujo.restart(async () => {
+    if (office) await removeLocks(office.dir);
+  });
+  process.env.__NEXT_PRIVATE_ORIGIN = flujo.address;
+  if (office) await seedOfficeWorkspace();
+  installTwoMachineFetch();
   await bootUltrateam();
 }
 
@@ -552,13 +839,54 @@ async function mountTeamView(teamId: string): Promise<{ unmount: () => void; res
   };
 }
 
+async function mountMachinesPage(urlPath = '/machines'): Promise<{ unmount: () => void }> {
+  window.history.replaceState(null, '', urlPath);
+  const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+  const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+  const { createChatPageApi } = require('@/frontend/chat/api') as typeof import('@/frontend/chat/api');
+  const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
+  const { ChatStoreProvider } = require('@/frontend/chat/store/react') as typeof import('@/frontend/chat/store/react');
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const StorageContext = (require('@/frontend/contexts/StorageContext') as typeof import('@/frontend/contexts/StorageContext')).default;
+  const MachinesPage = (require('@/frontend/components/Fleet/page/MachinesPage') as typeof import('@/frontend/components/Fleet/page/MachinesPage')).default;
+  const device = new StandInDevice();
+  let rendered!: ReturnType<typeof render>;
+  await act(async () => {
+    rendered = render(
+      h(
+        I18nProvider,
+        null,
+        h(
+          ThemeProvider,
+          { theme: createAppTheme('light') },
+          h(
+            StorageContext.Provider,
+            { value: { settings: {}, globalEnvVars: {} } as never },
+            h(ChatStoreProvider, { create: () => createChatStore(createChatPageApi(), device.storage()) }, h(MachinesPage)),
+          ),
+        ),
+      ),
+    );
+  });
+  return { unmount: () => rendered.unmount() };
+}
+
 beforeAll(async () => {
+  process.env.FLUJO_FLEET_SEAL_SECRET = SEAL_SECRET;
   letTheBrowserMeasure();
   URL.createObjectURL = jest.fn(() => 'blob:flujo-test');
   URL.revokeObjectURL = jest.fn();
   Object.assign(globalThis, { XMLHttpRequest: FetchXmlHttpRequest });
   Object.assign(window, { XMLHttpRequest: FetchXmlHttpRequest });
+  officeAi = new PlayedAi();
+  officeProviderServer = createServer((req, res) => void officeAi.hear(req, res).catch(() => res.destroy()));
+  await new Promise<void>(resolve => officeProviderServer.listen(0, '127.0.0.1', resolve));
+  officeProviderPort = (officeProviderServer.address() as AddressInfo).port;
   flujo = await RealChatServer.start();
+  process.env.__NEXT_PRIVATE_ORIGIN = flujo.address;
+  office = await makeMachine('office');
+  await seedOfficeWorkspace();
+  installTwoMachineFetch();
   await ensureSecondAi();
   await connectEchoApp('echoapp', 'echo-ok-42');
   await bootUltrateam();
@@ -566,8 +894,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   cleanup();
+  globalThis.fetch = baseFetch;
   await killInMemoryTeamsForRestart();
+  await stopAllFleetRuntimes();
   await flujo?.close();
+  officeProviderServer?.closeAllConnections();
+  await new Promise<void>(resolve => officeProviderServer ? officeProviderServer.close(() => resolve()) : resolve());
+  await removeMachines();
 });
 
 beforeEach(() => {
@@ -581,13 +914,27 @@ afterEach(async () => {
   cleanup();
   restoreMedia?.();
   restoreMedia = undefined;
+  networkState.officeDown = false;
+  networkState.officeAsleep = false;
+  networkState.officeBusyStatus = 0;
+  networkState.openOfficeStreams.clear();
   flujo.ai.thinks = false;
   flujo.ai.refusesWith = undefined;
   flujo.ai.finishAll();
+  officeAi.thinks = false;
+  officeAi.refusesWith = undefined;
+  officeAi.finishAll();
   const ultrateam = flujo.part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam');
   for (const team of await ultrateam.listUltrateams().catch(() => [])) {
     if (!ultrateam.hasUltrateamEnded(team)) await ultrateam.stopUltrateam(team.teamId).catch(() => null);
   }
+  const meetingStore = flujo.part<typeof import('@/backend/services/meetings/store')>('backend/services/meetings/store');
+  const { meetingEngine } = flujo.part<typeof import('@/backend/execution/meeting')>('backend/execution/meeting');
+  for (const m of await meetingStore.listMeetings().catch(() => [])) {
+    if (m.status === 'running') await meetingEngine.cancel(m.id).catch(() => null);
+  }
+  flujo.ai.finishAll();
+  officeAi.finishAll();
   await personasAtRest();
 });
 
@@ -1228,9 +1575,212 @@ const rows: Row[] = [
       }
     },
   },
+  {
+    what: 'renames a linked machine on MachinesPage and runs a hybrid AI team whose remote builder survives a busy machine, submits over the Fleet link, and is moved back to Home when the remote machine sleeps',
+    state: 'MachinesPage renames paired peer in jsdom, remote builder on peer calls Home board tools over reverse Fleet link, 503 busy does not burn failures, and sleeping peer builder is moved to Home on UltrateamTeamView across restart',
+    run: async () => {
+      const { actOnTeam, readTeam } = require('@/frontend/components/Ultrateam/api') as typeof import('@/frontend/components/Ultrateam/api');
+      const officeId = await linkHomeToOffice('Office Render');
+      // Start Fleet runtime on Home so Office can call back to Home's board tools over the reverse inbox!
+      flujo.part<typeof import('@/backend/services/fleet/runtime')>('backend/services/fleet/runtime').startFleetRuntime();
+
+      // 1. Mount MachinesPage in jsdom, open Office Render, and rename it to "Render Node" via the page UI!
+      let machinesView = await mountMachinesPage(`/machines?machine=${encodeURIComponent(officeId)}`);
+      try {
+        await untilFound(() => (document.body.textContent ?? '').includes('Office Render'), 'Office Render visible on MachinesPage');
+        const officeEntry = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('button, a, [role="button"]')].find(el => (el.textContent ?? '').includes('Office Render')),
+          'Office Render clickable entry on MachinesPage',
+        );
+        await clickButton(officeEntry);
+
+        const detailsSection = await untilFound(
+          () => document.querySelector<HTMLElement>(`[data-machine="${officeId}"]`),
+          'MachineDetails section for Office Render on MachinesPage',
+        );
+        const moreBtn = await untilFound(
+          () => detailsSection.querySelector<HTMLElement>('button[aria-haspopup="menu"]'),
+          'More options button in MachineDetails',
+        );
+        await clickButton(moreBtn);
+        const renameMenuItem = await untilFound(
+          () => screen.queryByRole('menuitem', { name: /Rename/i }),
+          'Rename menu item in MachineDetails MoreMenu',
+        );
+        await clickButton(renameMenuItem);
+
+        const nameInput = await untilFound(
+          () => within(detailsSection).queryByRole<HTMLInputElement>('textbox'),
+          'NameField textbox in MachineDetails',
+        );
+        await typeInField(nameInput, 'Render Node');
+        const saveNameBtn = await untilFound(
+          () => within(detailsSection).queryByRole('button', { name: /^Save$/i }) ?? detailsSection.querySelector<HTMLElement>('button[type="submit"]'),
+          'Save button in NameField',
+        );
+        await clickButton(saveNameBtn);
+        await untilFound(() => !within(detailsSection).queryByRole('textbox') && (detailsSection.textContent ?? '').includes('Render Node'), 'Render Node renamed on MachinesPage');
+      } finally {
+        machinesView.unmount();
+      }
+
+      // 2. Start a hybrid AI team on Home where builder runs on Render Node (officeId)!
+      flujo.ai.thinks = true;
+      officeAi.thinks = true;
+      const startRes = await fetch('/api/ultrateam', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          goal: 'Render distributed shader pack and validate checksums',
+          members: [
+            { name: 'planner', role: 'lead' },
+            { name: 'builder', role: 'builder', machineId: officeId, model: 'office-played' },
+            { name: 'reviewer', role: 'reviewer' },
+          ],
+        }),
+      });
+      expect(startRes.status).toBe(201);
+      const { teamId } = (await startRes.json()) as { teamId: string };
+
+      // Simulate Render Node briefly busy (503) when planner assigns part-remote-1: failures must stay 0!
+      networkState.officeBusyStatus = 503;
+      await answerAi('You lead this team.', [
+        { name: 'factory_workflow', args: { action: 'claim', taskId: 'goal' } },
+        {
+          name: 'factory_assign',
+          args: {
+            taskId: 'part-remote-1',
+            assignee: 'builder',
+            parentTask: 'goal',
+            problem: 'Compile shader pack on remote GPU',
+            acceptance: 'Shader pack compiled.',
+            verificationPolicy: { mode: 'review-only', reason: 'Reviewer checks it.' },
+          },
+        },
+        {
+          name: 'factory_assign',
+          args: {
+            taskId: 'part-remote-2',
+            assignee: 'builder',
+            parentTask: 'goal',
+            problem: 'Generate checksum manifest',
+            acceptance: 'Manifest written.',
+            verificationPolicy: { mode: 'review-only', reason: 'Reviewer checks it.' },
+          },
+        },
+      ]);
+      await answerAi('part-remote-2', 'Assigned both shader tasks to remote builder.');
+
+      // Wait until Home recorded the transient unreachable/busy notice on builder WITHOUT counting an agent failure!
+      await wait(async () => {
+        const m = (await readTeam(teamId)).team.members.find(c => c.name === 'builder');
+        return Boolean(m?.lastError);
+      }, 'remote builder records busy/unreachable notice');
+      expect((await readTeam(teamId)).team.members.find(c => c.name === 'builder')?.failures ?? 0).toBe(0);
+
+      // Clear 503 busy -> remote builder wakes up on Render Node (officeAi) and calls Home's board tools over the Fleet link!
+      networkState.officeBusyStatus = 0;
+      const ultrateam = () => flujo.part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam');
+      await ultrateam().pauseUltrateam(teamId);
+      await ultrateam().resumeUltrateam(teamId);
+
+      await answerOfficeAi('claim part-remote-1', [
+        { name: 'factory_workflow', args: { action: 'claim', taskId: 'part-remote-1' } },
+        {
+          name: 'factory_submit_workspace',
+          args: {
+            taskId: 'part-remote-1',
+            submissionId: 'sub-remote-1',
+            summary: 'Compiled shaders on Render Node',
+            files: [{ path: 'shaders.bin.txt', content: 'SHADER_REMOTE_OK' }],
+          },
+        },
+      ]);
+      await answerOfficeAi('sub-remote-1', 'Submitted part-remote-1 from Render Node.');
+
+      // Put Render Node to sleep BEFORE reviewer finishes so builder hits unreachable sleep on part-remote-2!
+      networkState.officeAsleep = true;
+
+      await answerAi('You are reviewer', [
+        { name: 'factory_review', args: { candidateId: 'sub-remote-1', accepted: true, rationale: 'Remote shader binary valid.' } },
+      ]);
+      await answerAi('accepted', 'Accepted part-remote-1.');
+
+      // Wait until builder is parked in its unreachable backoff sleep, then move builder back to Home (set-member machineId: null),
+      // which must wake builder immediately onto Home without waiting out the remote backoff!
+      await wait(async () => {
+        const m = (await readTeam(teamId)).team.members.find(c => c.name === 'builder');
+        return Boolean(m?.lastError);
+      }, 'remote builder hits asleep outage on part-remote-2');
+      await actOnTeam(teamId, {
+        action: 'set-member',
+        name: 'builder',
+        machineId: null,
+        model: 'played',
+      });
+      await wait(() => flujo.ai.isThinkingAbout('claim part-remote-2'), 'set-member to Home immediately wakes builder from unreachable sleep');
+
+      // Pause, restart FLUJO, remount UltrateamTeamView, click Go on, and finish locally!
+      await actOnTeam(teamId, { action: 'pause' });
+      let teamView = await mountTeamView(teamId);
+      try {
+        teamView = await teamView.restartAndReload();
+        flujo.ai.thinks = true;
+        const goOnBtn = await untilFound(() => screen.queryByRole('button', { name: 'Go on' }), 'Go on button on hybrid team after restart');
+        await clickButton(goOnBtn);
+
+        await answerAi('claim part-remote-2', [
+          { name: 'factory_workflow', args: { action: 'claim', taskId: 'part-remote-2' } },
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: 'part-remote-2',
+              submissionId: 'sub-local-2',
+              summary: 'Generated manifest locally on Home after Render Node slept',
+              files: [{ path: 'manifest.txt', content: 'MANIFEST_HOME_OK' }],
+            },
+          },
+        ]);
+        await answerAi('sub-local-2', 'Submitted part-remote-2 locally.');
+
+        await answerAi('review part-remote-2', [
+          { name: 'factory_review', args: { candidateId: 'sub-local-2', accepted: true, rationale: 'Manifest matches.' } },
+        ]);
+        await answerAi('accepted', 'Accepted part-remote-2.');
+
+        await answerAi('integrate', [
+          { name: 'factory_workflow', args: { action: 'claim', taskId: 'goal' } },
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: 'goal',
+              submissionId: 'sub-hybrid-goal',
+              summary: 'Hybrid shader pack and manifest complete.',
+              files: [
+                { path: 'shaders.bin.txt', content: 'SHADER_REMOTE_OK' },
+                { path: 'manifest.txt', content: 'MANIFEST_HOME_OK' },
+              ],
+            },
+          },
+        ]);
+        await answerAi('sub-hybrid-goal', 'Submitted hybrid goal.');
+
+        await answerAi('review goal', [
+          { name: 'factory_review', args: { candidateId: 'sub-hybrid-goal', accepted: true, rationale: 'Hybrid job done.' } },
+        ]);
+        await answerAi('Hybrid job done.', 'Accepted hybrid goal.');
+
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await untilFound(() => screen.queryByText('Finished'), 'Hybrid UltrateamTeamView shows Finished');
+      } finally {
+        teamView.unmount();
+      }
+    },
+  },
 ];
 
-jest.setTimeout(45_000);
+jest.setTimeout(60_000);
 
 describe('everyday work in meetings, second opinions, AI teams and linked machines (second round)', () => {
   it.each(rows)('$what ($state)', async ({ run }) => {
