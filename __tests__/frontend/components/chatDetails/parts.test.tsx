@@ -487,7 +487,7 @@ describe('Files', () => {
     expect(await screen.findByText('This file is as it was before.')).toBeVisible();
     await press('Redo');
     expect(await screen.findByRole('button', { name: 'Undo' })).toBeVisible();
-    expect(asked).toEqual([{ paths: [price.path] }, { calls: [9] }]);
+    expect(asked).toEqual([{ paths: [price.path] }, { calls: [9], paths: [price.path] }]);
   });
 
   it('names a file outside the project, and says why somebody without the right cannot look at it', async () => {

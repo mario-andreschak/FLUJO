@@ -83,6 +83,19 @@ describe('PackageInstallWizard', () => {
     expect(ai).toHaveTextContent('This is now as the package has it. It needs a key for this address.');
   });
 
+  it('says in which agents the person and the package changed the same, with the way to the version that does not count now', async () => {
+    install.mockResolvedValueOnce(looked({ installedVersion: '1.4.1' })).mockResolvedValueOnce(installed({ agents: [
+      { id: 'writer', name: 'Writer', isBoth: true, goneSteps: ['Check', 'Sign'] },
+      { id: 'reader', name: 'Reader', isRebuilt: true },
+    ] }));
+    show();
+    expect(await screen.findByText(/What you changed in its agents, automations, apps and AIs stays\.$/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(await screen.findByText('You and the package changed the same here. Yours stays; the package’s is under “Versions”. The package took out what you had changed here: Check and Sign. You find it under “Versions”.')).toBeInTheDocument();
+    expect(screen.getByText(/^You and the package both connected the steps in a new way\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Versions: Reader' })).toHaveAttribute('href', '/flows?flow=reader&mode=edit&tab=versions');
+  });
+
   it('says why a file cannot be opened, and what it brings that this FLUJO does not know', async () => {
     install.mockResolvedValueOnce({ ...NOTHING, ok: false, dryRun: true, problem: 'newer' });
     const { onClose } = show();

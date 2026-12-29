@@ -460,6 +460,27 @@ test('the desktop apps of every system are collected for the release, with one M
   assert.deepEqual(sums.map(line => line.replace(/^[a-f0-9]{64} [ *]/, '')).sort(), apps);
 });
 
+test('a Mac app is packed again when the system still held its disk image, and a real failure stays one', t => {
+  const root = mkdtempSync(path.join(realpathSync.native(os.tmpdir()), 'flujo-desktop-pack-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true });
+  const bash = process.platform === 'win32' ? path.resolve(git.stdout.trim(), '..', '..', '..', 'bin', 'bash.exe') : 'bash';
+  const step = readWorkflows()['desktop-app.yml'].jobs.app.steps.find(({ name }) => name === 'Package');
+  assert.equal(step.env.TRIES, "${{ runner.os == 'macOS' && 3 || 1 }}");
+  const packed = (tries, worksAt) => {
+    rmSync(path.join(root, 'tried'), { force: true });
+    const played = 'npm() { echo "$*" >> tried; [ "$(grep -c . tried)" -ge "$WORKS_AT" ]; }; sleep() { :; }';
+    const { status } = spawnSync(bash, ['-e', '-c', `${played}\n${step.run}`], {
+      cwd: root, encoding: 'utf8', windowsHide: true, timeout: 30_000, env: { ...process.env, TRIES: String(tries), WORKS_AT: String(worksAt) },
+    });
+    return [status, readFileSync(path.join(root, 'tried'), 'utf8').trim().split('\n')];
+  };
+  assert.deepEqual(packed(3, 1), [0, ['run package']]);
+  assert.deepEqual(packed(3, 3), [0, ['run package', 'run package', 'run package']]);
+  assert.deepEqual(packed(3, 4), [1, ['run package', 'run package', 'run package']]);
+  assert.deepEqual(packed(1, 2), [1, ['run package']]);
+});
+
 test('a release reports a missing desktop app only when one of its own jobs did not succeed, and else closes that report', () => {
   const conditionOf = job => readWorkflows()['desktop-app.yml'].jobs[job].if.replace(/^\$\{\{|\}\}$/g, '')
     .replaceAll('needs.*.result', 'Object.values(needs).map(need => need.result)').replace(/needs\.([\w-]+)\.result/g, "needs['$1'].result");

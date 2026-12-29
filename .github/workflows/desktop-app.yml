@@ -87,8 +87,17 @@ jobs:
       - name: Put in the released FLUJO
         if: ${{ needs.candidate.result == 'skipped' }}
         run: node scripts/prepare.mjs --version "${GITHUB_REF_NAME#v}"
+      # A Mac still looks through a new disk image when the packager wants to close it ("Resource busy"), and the packager
+      # gives up after five seconds.
       - name: Package
-        run: npm run package
+        env:
+          TRIES: ${{ runner.os == 'macOS' && 3 || 1 }}
+        run: |
+          for try in $(seq "$TRIES"); do
+            npm run package && exit 0
+            [ "$try" = "$TRIES" ] || { rm -rf dist; sleep $((try * 15)); }
+          done
+          exit 1
 
       - name: Install and use the Windows app
         if: runner.os == 'Windows'

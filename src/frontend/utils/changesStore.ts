@@ -54,6 +54,8 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   private readonly touched = new Map<string, Item>();
   private readonly turns = new Map<string, Turns>();
   private saves = 0;
+  private reads = 0;
+  private shownRead = 0;
   private underWay = 0;
   private isTryingAgain = false;
   private readonly asking = createAsking();
@@ -104,17 +106,24 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
     return this.underWay > 0 || this.turns.size > 0 || (this.waiting.size > 0 && this.unanswered.size === 0);
   }
 
+  /** Several may run at once. What was read before the list on the screen is old by the time it arrives. */
   load = async (): Promise<boolean> => {
     let savesBefore: number;
-    try {
-      do {
-        savesBefore = this.saves;
-        this.saved = await this.read();
-      } while (savesBefore !== this.saves);
-    } catch (failure) {
-      this.show({ failure });
-      return false;
-    }
+    let read: number;
+    let saved: Item[];
+    do {
+      savesBefore = this.saves;
+      read = this.reads += 1;
+      try {
+        saved = await this.read();
+      } catch (failure) {
+        if (read > this.shownRead) this.show({ failure });
+        return false;
+      }
+    } while (savesBefore !== this.saves);
+    if (read < this.shownRead) return true;
+    this.shownRead = read;
+    this.saved = saved;
     const gone = this.view.gone && this.saved.some(item => this.isSameItem(item, this.view.gone!))
       ? undefined
       : this.view.gone;

@@ -50,6 +50,7 @@ jest.mock('@/backend/services/flow', () => ({
   flowService: {
     loadFlows: (...a: unknown[]) => loadFlowsMock(...a),
     saveFlow: (...a: unknown[]) => saveFlowMock(...a),
+    getFlow: async () => null,
   },
 }));
 

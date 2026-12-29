@@ -115,7 +115,11 @@ export function placeMessage(pages: Pages, message: FlujoChatMessage): Pages | u
   if (known) {
     const messages = known.messages.map(item => {
       if (item.id !== message.id) return item;
-      return item.changedFiles && !message.changedFiles ? { ...message, changedFiles: item.changedFiles } : message;
+      const kept = {
+        ...(item.changedFiles && !message.changedFiles ? { changedFiles: item.changedFiles } : {}),
+        ...(item.answerAgainFiles && !message.answerAgainFiles ? { answerAgainFiles: item.answerAgainFiles } : {}),
+      };
+      return Object.keys(kept).length > 0 ? { ...message, ...kept } : message;
     });
     return pages.map(page => page === known ? { ...page, messages } : page);
   }
