@@ -133,14 +133,16 @@ export async function bringBackFiles(selection: Selection, { paths: asked, chat,
   const versions = chat ? versionsOf(selection) : [];
   await Promise.all(versions.map(takeOverChat));
   const { paths, left, allowed } = await inAndOutOfReach(selection, chat ?? chatOf(selection), asked);
-  const { call: id, results } = await askEarlierFiles('bringBack', { selection, paths, allowed, again, call: { ...call, ...(chat ? { chat, conversation: chat } : {}) } });
+  const { call: id, results, alsoBack } = await askEarlierFiles('bringBack', { selection, paths, allowed, again, call: { ...call, ...(chat ? { chat, conversation: chat } : {}) } });
   results.push(...left.map(path => ({ path, outcome: 'outOfReach' as const, calls: [] })));
   const isTold = new Set(results.map(({ path }) => path));
   results.push(...asked?.filter(path => !isTold.has(path)).map(path => ({ path, outcome: 'notKept' as const, calls: [] })) ?? []);
   const back = results.filter(({ outcome }) => outcome === 'back');
-  for (const version of back.length > 0 ? versions : []) {
+  const backFiles = [...back.map(({ path }) => path), ...alsoBack.files];
+  const backCalls = [...new Set([...back.flatMap(({ calls }) => calls), ...alsoBack.calls])];
+  for (const version of backFiles.length > 0 ? versions : []) {
     const state = await loadConversationState(version);
-    if (state) await appendRawForState(state, [{ type: 'files:back', files: back.map(({ path }) => path), calls: [...new Set(back.flatMap(({ calls }) => calls))], by: id }]);
+    if (state) await appendRawForState(state, [{ type: 'files:back', files: backFiles, calls: backCalls, by: id }]);
   }
   const shown = await shownPaths(chat);
   return { id, files: results.map(({ path, outcome, beside }) => ({ path, shown: shown(path), outcome, ...(beside ? { beside: shown(beside) } : {}) })) };

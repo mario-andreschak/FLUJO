@@ -1292,7 +1292,7 @@ async function bringBack(question) {
       return { outcome: error.code === 'ENOSPC' ? 'noRoom' : 'held' };
     }));
     if (entry.outcome === 'notKept' && was?.inode) lost.add(was.inode);
-    results.push({ path: file, outcome: entry.outcome, ...(entry.beside ? { beside: entry.beside } : {}), calls: chain.map(row => row.call), isFolder: (was ?? left).kind === 'folder' });
+    results.push({ path: file, outcome: entry.outcome, ...(entry.beside ? { beside: entry.beside } : {}), calls: chain.map(row => row.call), isFolder: (was ?? left).kind === 'folder', was });
     await nextTurn();
   }
   await compareNamed(id);
@@ -1300,7 +1300,14 @@ async function bringBack(question) {
   await inSlices(wanted, ({ was, outcome }) => { if (was && (outcome === 'held' || outcome === 'noRoom')) isNeeded(was.content); });
   together(() => forgetOldest(tooMuchWith(0)));
   sql('UPDATE call SET answered=?, ended=? WHERE id=?').run(Date.now(), Date.now(), id);
-  return { call: id, results: withoutFolders(results.filter(entry => !isInHistory(entry.path)), entry => entry.path, entry => entry.isFolder).map(({ isFolder: _isFolder, ...entry }) => entry) };
+  const visible = results.filter(entry => !isInHistory(entry.path));
+  const kept = new Set(withoutFolders(visible, entry => entry.path, entry => entry.isFolder));
+  const alsoBack = visible.filter(entry => !kept.has(entry) && entry.outcome === 'back' && holdsStill(entry.was, entry.path, safely(() => standsAt(entry.path))));
+  return {
+    call: id,
+    results: [...kept].map(({ isFolder: _isFolder, was: _was, ...entry }) => entry),
+    alsoBack: { files: alsoBack.map(({ path: file }) => file), calls: [...new Set(alsoBack.flatMap(({ calls }) => calls))] },
+  };
 }
 
 /** Nothing goes and nothing is replaced before it is kept: this fails instead. */

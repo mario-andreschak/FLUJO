@@ -595,6 +595,94 @@ const ROWS: readonly Row[] = [
       }
     },
   ],
+  [
+    'creating a folder in one turn and writing inside it in the next: undoing all files marks the folder creation undone in FilesCard and avoids false isForgotten after cleanup',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('folder-across-turns');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+
+      const chatId = nextId('folder-turns-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'ft1',
+        text: 'turn 1 make folder only',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('turn 1 make folder only', [
+        { name: encodeTool('filesystem', 'create_directory'), args: { path: 'staged-reports' } },
+      ]);
+      await goOn('turn 1 make folder only', 'Folder ready.');
+
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'ft2',
+        text: 'turn 2 write file inside folder',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('turn 2 write file inside folder', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'staged-reports/q4.txt', content: 'Q4 revenue\n' } },
+      ]);
+      await goOn('turn 2 write file inside folder', 'Report written.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      const stagedDir = path.join(dir, 'staged-reports');
+      const q4File = path.join(stagedDir, 'q4.txt');
+
+      let win = await mountChatWindow({ chatId, details: 'files' });
+      try {
+        await untilFound(() => within(win.container).queryByRole('button', { name: 'Undo: staged-reports' }), 'Turn 1 FilesCard Undo for staged-reports');
+        await untilFound(() => within(win.container).queryByRole('button', { name: 'Undo: staged-reports/q4.txt' }), 'Turn 2 FilesCard Undo for q4.txt');
+
+        const fileRow = await untilFound(() => {
+          const pane = queryDetailsOf(win.container);
+          return pane && within(pane).queryByText('q4.txt');
+        }, 'q4.txt in Details');
+        await clickButton(fileRow);
+        const undoInPane = await untilFound(() => {
+          const pane = queryDetailsOf(win.container);
+          return pane && within(pane).queryByRole('button', { name: 'Undo' });
+        }, 'Undo in FileChanges');
+        await clickButton(undoInPane);
+
+        await until(async () => fs.stat(stagedDir).then(() => false, () => true), 'staged-reports directory removed on undo');
+        await expect(fs.stat(q4File)).rejects.toThrow();
+
+        await until(() => within(win.container).queryByRole('button', { name: 'Redo: staged-reports/q4.txt' }) !== null, 'Turn 2 FilesCard shows Redo');
+        await until(() => within(win.container).queryByRole('button', { name: 'Redo: staged-reports' }) !== null, 'Turn 1 FilesCard shows Redo for staged-reports');
+
+        await clickButton(within(detailsOf(win.container)).getByRole('button', { name: 'Back' }));
+        const cleanupRes = await fetch('/api/snapshots/cleanup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'delete-all', confirmation: 'DELETE SNAPSHOTS' }),
+        });
+        expect(cleanupRes.status).toBe(200);
+
+        const { earlierFilesFolder } = flujo.part<typeof import('@/backend/services/earlierFiles/earlierFilesWorker')>(
+          'backend/services/earlierFiles/earlierFilesWorker',
+        );
+        const snapDir = earlierFilesFolder();
+        const savedDevice = win.device;
+        win.unmount();
+        await restartFlujo(async () => {
+          await fs.rm(snapDir, { recursive: true, force: true });
+        });
+        win = await mountChatWindow({ chatId, details: 'files', device: savedDevice });
+        await until(() => {
+          const pane = queryDetailsOf(win.container);
+          return pane !== null && within(pane).queryByText('No file was changed in this chat.') !== null;
+        }, 'Details -> Files shows none, not forgotten');
+        expect((await chatService.getChangedFiles(chatId)).isForgotten).toBe(false);
+      } finally {
+        win.unmount();
+      }
+    },
+  ],
+
 
 ];
 
