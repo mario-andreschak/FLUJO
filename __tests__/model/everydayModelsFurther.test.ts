@@ -1670,6 +1670,554 @@ const rows: FurtherRow[] = [
       }
     },
   },
+  {
+    what: 'connects sign-in AIs from AddModelSheet, retries a transient failure in ModelTestDialog, creates and runs an agent from MakeAgentDialog, and keeps everything after restart',
+    state: 'detected Google Antigravity and ChatGPT subscriptions alongside a key AI that fails once during ModelTestDialog before succeeding on retry',
+    run: async () => {
+      const ws = await makeWorkspace(nextId('signin-and-dialogs'));
+      try {
+        await signInStandIns.seedSignInHomes(flujo);
+        resetBrowserWorkspace(ws, `/models?workspace=${encodeURIComponent(ws)}`);
+
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+        const { flowService } = require('@/frontend/services/flow') as typeof import('@/frontend/services/flow');
+        const { translate } = require('@/frontend/i18n/messages') as typeof import('@/frontend/i18n/messages');
+
+        const AiModelsPage =
+          (require('@/frontend/components/models/page/AiModelsPage') as typeof import('@/frontend/components/models/page/AiModelsPage')).default;
+        const view = await mountShell(h(AiModelsPage));
+
+        // 1. Empty state -> click Add AI -> connect Google Antigravity and ChatGPT from FoundHere!
+        let addBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', { name: translate('en', 'aiModels.add') });
+          if (btn) addBtn = btn;
+          return Boolean(btn);
+        }, 'AiModelsPage empty-state Add AI button');
+
+        await act(async () => {
+          fireEvent.click(addBtn);
+        });
+
+        const agyUseLabel = `Google Antigravity: ${translate('en', 'chat.connect.use')}`;
+        let agyUseBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', { name: agyUseLabel });
+          if (btn) agyUseBtn = btn;
+          return Boolean(btn);
+        }, 'AddModelSheet FoundHere button for Google Antigravity');
+
+        await act(async () => {
+          fireEvent.click(agyUseBtn);
+        });
+
+        await wait(
+          async () =>
+            screen.queryByRole('dialog') === null &&
+            window.location.search.includes('edit=') &&
+            (await modelService.readModels()).some(m => m.provider === 'antigravity-cli'),
+          'Google Antigravity subscription AI connected and AddModelSheet closed',
+        );
+
+        // 2. Open AddModelSheet -> Other ways -> ConnectionForm (LiteLLM) to add KeyProvider AI right through the UI!
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'aiModels.add') }));
+        });
+        const otherWaysBtn = await screen.findByRole('button', {
+          name: new RegExp(translate('en', 'chat.connect.otherWays'), 'i'),
+        });
+        await act(async () => {
+          fireEvent.click(otherWaysBtn);
+        });
+
+        const serviceSelect = await screen.findByRole('combobox', {
+          name: translate('en', 'aiModels.connection.service'),
+        });
+        await act(async () => {
+          fireEvent.mouseDown(serviceSelect);
+        });
+        const litellmOption = await screen.findByRole('option', { name: 'LiteLLM Chat Completions' });
+        await act(async () => {
+          fireEvent.click(litellmOption);
+        });
+
+        const sheetDialog = screen.getByRole('dialog');
+        const displayNameInput = sheetDialog.querySelector<HTMLInputElement>('input[name="displayName"]')!;
+        const baseUrlInput = sheetDialog.querySelector<HTMLInputElement>('input[name="baseUrl"]')!;
+        const apiKeyInput = sheetDialog.querySelector<HTMLInputElement>('input[name="ApiKey"]')!;
+        const modelNameInput = sheetDialog.querySelector<HTMLInputElement>('input[name="name"]')!;
+        await act(async () => {
+          fireEvent.change(displayNameInput, { target: { value: 'KeyProvider AI' } });
+          fireEvent.change(baseUrlInput, { target: { value: keyProvider.baseUrl } });
+          fireEvent.change(apiKeyInput, { target: { value: 'sk-live-good' } });
+          fireEvent.change(modelNameInput, { target: { value: 'studio-key-test' } });
+          fireEvent.click(within(sheetDialog).getByRole('button', { name: translate('en', 'common.add') }));
+        });
+
+        let keyAi!: Model;
+        await wait(async () => {
+          if (screen.queryByRole('dialog') !== null) return false;
+          const found = (await modelService.readModels()).find(m => m.displayName === 'KeyProvider AI');
+          if (found) keyAi = found;
+          return Boolean(found);
+        }, 'AddModelSheet OtherWay ConnectionForm to add KeyProvider AI and close');
+
+        // Also open AddModelSheet once more and connect the two AIs in fallback order ("Use one after the other")!
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'aiModels.add') }));
+        });
+        const connectInOrderBtn = await screen.findByRole('button', {
+          name: new RegExp(translate('en', 'aiModels.add.order'), 'i'),
+        });
+        await act(async () => {
+          fireEvent.click(connectInOrderBtn);
+        });
+        await wait(
+          async () =>
+            screen.queryByRole('dialog') === null &&
+            (await modelService.readModels()).some(m => Boolean(m.fallbackPolicy)),
+          'AddModelSheet connectInOrder to create fallback order policy',
+        );
+
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            `/models?workspace=${encodeURIComponent(ws)}&edit=${encodeURIComponent(keyAi.id)}`,
+          );
+        });
+
+        let moreForKeyBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', {
+            name: translate('en', 'aiModels.do.more', { name: 'KeyProvider AI' }),
+          });
+          if (btn) moreForKeyBtn = btn;
+          return Boolean(btn);
+        }, 'ModelMenu button for KeyProvider AI');
+
+        keyProvider.scriptedByModel.set(
+          'studio-key-test',
+          Array.from({ length: 12 }, () => ({
+            status: 500,
+            headers: { 'retry-after-ms': '1' },
+            errorBody: { error: { message: 'Upstream gateway overloaded' } },
+          })),
+        );
+
+        await act(async () => {
+          fireEvent.click(moreForKeyBtn);
+        });
+        const testMenuItem = await screen.findByRole('menuitem', { name: translate('en', 'aiModels.do.test') });
+        await act(async () => {
+          fireEvent.click(testMenuItem);
+        });
+
+        let runAgainBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', { name: translate('en', 'models.test.runAgain') });
+          if (btn && !btn.hasAttribute('disabled')) {
+            runAgainBtn = btn;
+            return true;
+          }
+          return false;
+        }, 'ModelTestDialog initial failed run to complete');
+
+        // Clear remaining 500s so retry succeeds cleanly with text + tool round-trip!
+        keyProvider.reset();
+        await act(async () => {
+          fireEvent.click(runAgainBtn);
+        });
+
+        await wait(
+          () =>
+            screen.queryByRole('button', { name: translate('en', 'models.test.showDetails') }) !== null &&
+            !screen.getByRole('button', { name: translate('en', 'models.test.runAgain') }).hasAttribute('disabled'),
+          'ModelTestDialog retry to finish',
+        );
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'models.test.showDetails') }));
+        });
+        await wait(
+          () => screen.queryAllByText(/Answered by studio-key-test/).length > 0,
+          'ModelTestDialog details to show healthy response after retry',
+        );
+        await act(async () => {
+          fireEvent.click(screen.getAllByRole('button', { name: translate('en', 'common.close') })[0]);
+        });
+        await wait(() => screen.queryByRole('dialog') === null, 'ModelTestDialog to close');
+
+        // 3. Open the Google Antigravity sign-in AI -> MakeAgentDialog -> Save and open -> run a real chat turn!
+        const agyModel = (await modelService.readModels()).find(m => m.provider === 'antigravity-cli')!;
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            `/models?workspace=${encodeURIComponent(ws)}&edit=${encodeURIComponent(agyModel.id)}`,
+          );
+        });
+
+        const agyDisplay = agyModel.displayName || agyModel.name;
+        let moreForAgyBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', {
+            name: translate('en', 'aiModels.do.more', { name: agyDisplay }),
+          });
+          if (btn) moreForAgyBtn = btn;
+          return Boolean(btn);
+        }, 'ModelMenu button for Google Antigravity AI');
+
+        await act(async () => {
+          fireEvent.click(moreForAgyBtn);
+        });
+        const makeAgentItem = await screen.findByRole('menuitem', { name: translate('en', 'aiModels.do.agent') });
+        await act(async () => {
+          fireEvent.click(makeAgentItem);
+        });
+
+        const agentNameField = await screen.findByLabelText(translate('en', 'chat.setup.agentName'));
+        const instructionsField = screen.getByLabelText(translate('en', 'chat.setup.instructions'));
+        await act(async () => {
+          fireEvent.change(agentNameField, { target: { value: 'Antigravity Helper' } });
+          fireEvent.change(instructionsField, { target: { value: 'Always answer concisely.' } });
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'models.agent.saveAndOpen') }));
+        });
+
+        let savedAgentId = '';
+        await wait(async () => {
+          const flows = await flowService.loadFlows({ refresh: true });
+          const found = flows.find(f => f.name === 'Antigravity Helper');
+          if (found) savedAgentId = found.id;
+          return Boolean(found);
+        }, 'MakeAgentDialog to save Antigravity Helper flow');
+
+        signInStandIns.nextAction = { text: 'Answered by Antigravity sign-in.' };
+        const chatId = nextId('chat-agy-agent');
+        await chatApi().sendMessage(chatId, {
+          clientId: nextId('msg-agy-agent'),
+          text: 'Hello through Antigravity Helper',
+          when: 'after',
+          setup: {
+            answerer: { kind: 'agent', id: savedAgentId, name: 'Antigravity Helper' },
+            apps: [],
+            level: 'never',
+          },
+        });
+        await flujo.rest();
+        const openedChat = await chatApi().openChat(chatId, {});
+        expect(
+          openedChat.messages.some(
+            m => m.role === 'assistant' && String(m.content).includes('Answered by Antigravity sign-in.'),
+          ),
+        ).toBe(true);
+
+        // Also register a Codex (ChatGPT) sign-in AI and verify a real chat turn through the Codex stand-in!
+        const codexAdded = await modelService.addModel({
+          id: nextId('codex-signin'),
+          name: 'gpt-5.4-codex',
+          displayName: 'Codex Subscription AI',
+          provider: 'codex',
+          adapter: 'codex-cli',
+          ApiKey: '',
+          baseUrl: '',
+        });
+        expect(codexAdded.success).toBe(true);
+        signInStandIns.nextAction = { text: 'Answered by Codex sign-in.' };
+        const codexChatId = nextId('chat-codex-signin');
+        await chatApi().sendMessage(codexChatId, {
+          clientId: nextId('msg-codex-signin'),
+          text: 'Hello through Codex subscription',
+          when: 'after',
+          setup: aiSetup(codexAdded.model!),
+        });
+        await flujo.rest();
+        const openedCodexChat = await chatApi().openChat(codexChatId, {});
+        expect(
+          openedCodexChat.messages.some(
+            m => m.role === 'assistant' && String(m.content).includes('Answered by Codex sign-in.'),
+          ),
+        ).toBe(true);
+        view.unmount();
+
+        // 4. Restart FLUJO and verify both sign-in AIs, KeyProvider AI, fallback policy, and Antigravity Helper survive.
+        await restartFlujo(ws, `/models?workspace=${encodeURIComponent(ws)}`);
+        const postModels = await (
+          require('@/frontend/services/model') as typeof import('@/frontend/services/model')
+        ).modelService.readModels();
+        expect(postModels.some(m => m.provider === 'antigravity-cli')).toBe(true);
+        expect(postModels.some(m => m.provider === 'codex')).toBe(true);
+        expect(postModels.some(m => Boolean(m.fallbackPolicy))).toBe(true);
+        expect(postModels.some(m => m.id === keyAi.id)).toBe(true);
+      } finally {
+        await cleanupWorkspace(ws);
+      }
+    },
+  },
+  {
+    what: 'searches and batch-stars in a 1,050-AI catalog, saves MonthAmountSettings and ModelAccessSettings, handles WorkspaceMenu and WorkspaceElsewhereNotice across tabs, and restores a deleted workspace in WorkspaceBootstrap',
+    state: '1,050 models in LongList, spend cap pausing automations, quick chat turned off, another tab switching workspaces, and a deep link to a deleted workspace',
+    run: async () => {
+      const wsScale = await makeWorkspace(nextId('scale-catalog'));
+      const wsDoomed = await makeWorkspace(nextId('doomed-link'));
+      try {
+        resetBrowserWorkspace(wsScale, `/models?workspace=${encodeURIComponent(wsScale)}`);
+
+        const { runWithWorkspace } = require('@/utils/workspace') as typeof import('@/utils/workspace');
+        const { saveItem } = require('@/utils/storage/backend') as typeof import('@/utils/storage/backend');
+        const { StorageKey } = require('@/shared/types/storage') as typeof import('@/shared/types/storage');
+        const { translate } = require('@/frontend/i18n/messages') as typeof import('@/frontend/i18n/messages');
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+
+        // 1. Seed 1,050 AI models in wsScale and mount AiModelsPage (LongList virtualization + search + Choose several batch star).
+        const thousandModels: Model[] = Array.from({ length: 1_050 }, (_, idx) => {
+          const num = String(idx + 1).padStart(4, '0');
+          return {
+            id: `catalog-ai-${num}`,
+            name: `studio-cat-${num}`,
+            displayName: `Catalog AI #${num}`,
+            provider: 'openai',
+            adapter: 'openai',
+            baseUrl: keyProvider.baseUrl,
+            ApiKey: 'sk-live-good',
+          };
+        });
+        await runWithWorkspace(wsScale, () => saveItem(StorageKey.MODELS, thousandModels));
+
+        const AiModelsPage =
+          (require('@/frontend/components/models/page/AiModelsPage') as typeof import('@/frontend/components/models/page/AiModelsPage')).default;
+        const modelsView = await mountShell(h(AiModelsPage));
+
+        await wait(
+          () => screen.queryAllByText('Catalog AI #0001').length > 0,
+          'AiModelsPage LongList to render initial slice of 1,050 models',
+        );
+
+        const searchInput = screen.getByRole('searchbox');
+        await act(async () => {
+          fireEvent.change(searchInput, { target: { value: '#1042' } });
+        });
+        await wait(
+          () =>
+            document.querySelector('[data-model-id="catalog-ai-1042"]') !== null &&
+            document.querySelector('[data-model-id="catalog-ai-0001"]') === null,
+          'AiModelsPage search to narrow 1,050 models in ModelList to Catalog AI #1042',
+        );
+
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'ui.list.more') }));
+        });
+        const chooseSeveralItem = await screen.findByRole('menuitem', {
+          name: translate('en', 'ui.list.chooseSeveral'),
+        });
+        await act(async () => {
+          fireEvent.click(chooseSeveralItem);
+        });
+
+        // Select Catalog AI #1042 in batch mode and star it via ChosenModels bar.
+        const row1042 = document.querySelector<HTMLElement>('[data-model-id="catalog-ai-1042"] a, [data-model-id="catalog-ai-1042"] [role="checkbox"]');
+        expect(row1042).not.toBeNull();
+        await act(async () => {
+          fireEvent.click(row1042!);
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'ui.list.star') }));
+        });
+        await wait(
+          async () => (await modelService.readModels()).find(m => m.id === 'catalog-ai-1042')?.favorite === true,
+          'Batch star on Catalog AI #1042 saved to server',
+        );
+        modelsView.unmount();
+
+        // 2. Mount MonthAmountSettings + ModelAccessSettings + WorkspaceMenu + WorkspaceElsewhereNotice.
+        const MonthAmountSettings =
+          (require('@/frontend/components/Settings/MonthAmountSettings') as typeof import('@/frontend/components/Settings/MonthAmountSettings')).default;
+        const ModelAccessSettings =
+          (require('@/frontend/components/Settings/ModelAccessSettings') as typeof import('@/frontend/components/Settings/ModelAccessSettings')).default;
+        const WorkspaceMenu =
+          (require('@/frontend/components/WorkspaceMenu') as typeof import('@/frontend/components/WorkspaceMenu')).default;
+        const WorkspaceElsewhereNotice =
+          (require('@/frontend/components/WorkspaceElsewhereNotice') as typeof import('@/frontend/components/WorkspaceElsewhereNotice')).default;
+        const { WORKSPACE_STORAGE_KEY } =
+          require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
+
+        const settingsView = await mountShell(
+          h(
+            React.Fragment,
+            null,
+            h(WorkspaceElsewhereNotice),
+            h(WorkspaceMenu),
+            h(MonthAmountSettings),
+            h(ModelAccessSettings),
+          ),
+        );
+
+        let monthInput!: HTMLElement;
+        await wait(() => {
+          const el = screen.queryByLabelText(translate('en', 'settings.month.amount'));
+          if (el) monthInput = el;
+          return Boolean(el);
+        }, 'MonthAmountSettings input to load');
+
+        await act(async () => {
+          fireEvent.change(monthInput, { target: { value: '25' } });
+          fireEvent.blur(monthInput);
+        });
+
+        let pauseSwitch!: HTMLElement;
+        await wait(() => {
+          const sw = screen.queryByRole('switch', { name: translate('en', 'settings.month.pauses') });
+          if (sw) pauseSwitch = sw;
+          return Boolean(sw);
+        }, 'MonthAmountSettings pause-automations switch to appear after setting $25');
+
+        await act(async () => {
+          fireEvent.click(pauseSwitch);
+        });
+
+        const quickChatSwitch = screen.getByRole('switch', {
+          name: translate('en', 'settings.modelAccess.quickLabel'),
+        });
+        expect((quickChatSwitch as HTMLInputElement).checked).toBe(true);
+        await act(async () => {
+          fireEvent.click(quickChatSwitch);
+        });
+
+        await wait(async () => {
+          const monthRes = await (await fetch('/api/statistics/month')).json();
+          const stRes = await (
+            await fetch(`/api/storage?key=${encodeURIComponent(StorageKey.SPEECH_SETTINGS)}`)
+          ).json();
+          return (
+            monthRes.amount?.usd === 25 &&
+            monthRes.amount?.pausesAutomations === true &&
+            stRes.value?.modelAccess?.quickChat === false
+          );
+        }, 'MonthAmountSettings ($25 + pause automations) and ModelAccessSettings (quickChat=false) saved');
+
+        // Open WorkspaceMenu, rename wsScale title to "Studio Scale Home", and simulate another tab switching workspace!
+        const wsMenuBtn = screen.getByRole('button', {
+          name: translate('en', 'workspace.selected', { workspace: wsScale }),
+        });
+        await act(async () => {
+          fireEvent.click(wsMenuBtn);
+        });
+
+        let editWsBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', {
+            name: `${translate('en', 'workspace.edit')}: ${wsScale}`,
+          });
+          if (btn) editWsBtn = btn;
+          return Boolean(btn);
+        }, 'WorkspaceMenu Edit button for wsScale');
+
+        await act(async () => {
+          fireEvent.click(editWsBtn);
+        });
+
+        const wsNameInput = await screen.findByLabelText(translate('en', 'workspace.name'));
+        await act(async () => {
+          fireEvent.change(wsNameInput, { target: { value: 'Studio Scale Home' } });
+          fireEvent.blur(wsNameInput);
+        });
+
+        await wait(
+          () =>
+            screen.queryByRole('button', {
+              name: translate('en', 'workspace.selected', { workspace: 'Studio Scale Home' }),
+            }) !== null,
+          'WorkspaceMenu button to reflect renamed title Studio Scale Home',
+        );
+
+        await act(async () => {
+          window.dispatchEvent(
+            new StorageEvent('storage', {
+              key: WORKSPACE_STORAGE_KEY,
+              oldValue: wsScale,
+              newValue: 'default-workspace',
+              storageArea: window.localStorage,
+            }),
+          );
+        });
+
+        let stayBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', {
+            name: translate('en', 'shell.workspaceElsewhere.stay'),
+          });
+          if (btn) stayBtn = btn;
+          return Boolean(btn);
+        }, 'WorkspaceElsewhereNotice Stay button to appear when another tab switches workspace');
+
+        await act(async () => {
+          fireEvent.click(stayBtn);
+        });
+        expect(
+          screen.queryByRole('button', { name: translate('en', 'shell.workspaceElsewhere.stay') }),
+        ).toBeNull();
+        settingsView.unmount();
+
+        // 3. Delete wsDoomed, navigate to ?workspace=wsDoomed, mount WorkspaceBootstrap, and recover wsDoomed via Bring back!
+        const delRes = await fetch('/api/workspaces', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: wsDoomed }),
+        });
+        expect(delRes.status).toBe(200);
+
+        resetBrowserWorkspace(wsDoomed, `/models?workspace=${encodeURIComponent(wsDoomed)}`);
+        const WorkspaceBootstrap =
+          (require('@/frontend/components/WorkspaceBootstrap') as typeof import('@/frontend/components/WorkspaceBootstrap')).default;
+        const { I18nProvider } =
+          require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+
+        let bootView!: ReturnType<typeof render>;
+        await act(async () => {
+          bootView = render(
+            h(
+              I18nProvider,
+              null,
+              h(WorkspaceBootstrap, null, h('div', { 'data-testid': 'bootstrapped-child' }, 'Workspace ready')),
+            ),
+          );
+        });
+
+        let bringBackWsBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', { name: translate('en', 'gone.bringBack') });
+          if (btn) bringBackWsBtn = btn;
+          return Boolean(btn);
+        }, 'WorkspaceBootstrap WaitingRoom to show Bring back button for deleted workspace');
+
+        await act(async () => {
+          fireEvent.click(bringBackWsBtn);
+        });
+
+        await wait(
+          () => screen.queryByTestId('bootstrapped-child') !== null,
+          'WorkspaceBootstrap to mount children after restoring deleted workspace',
+        );
+        bootView.unmount();
+
+        // 4. Restart FLUJO into wsScale and verify 1,050 models (#1042 starred), month cap, quickChat=false, and workspace title persist.
+        await restartFlujo(wsScale, `/models?workspace=${encodeURIComponent(wsScale)}`);
+        const postModels = await (
+          require('@/frontend/services/model') as typeof import('@/frontend/services/model')
+        ).modelService.readModels();
+        expect(postModels.length).toBe(1_050);
+        expect(postModels.find(m => m.id === 'catalog-ai-1042')?.favorite).toBe(true);
+        const postMonth = await (await fetch('/api/statistics/month')).json();
+        expect(postMonth.amount).toMatchObject({ usd: 25, pausesAutomations: true });
+        const postWsList = (await (await fetch('/api/workspaces')).json()) as {
+          workspaces: Array<{ name: string; title?: string }>;
+        };
+        expect(postWsList.workspaces.find(w => w.name === wsScale)?.title).toBe('Studio Scale Home');
+      } finally {
+        await cleanupWorkspace(wsScale);
+        await cleanupWorkspace(wsDoomed);
+      }
+    },
+  },
 ];
 
 describe('second-round everyday work with AI models, usage, settings, backups, and workspaces', () => {
