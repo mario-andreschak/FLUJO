@@ -4,6 +4,7 @@ import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
 import { StorageKey } from '@/shared/types/storage';
 import type { TrashEntry } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
+import { tellChange } from '@/utils/workspaceChanges';
 import {
   deleteCollectionItem,
   listCollectionItems,
@@ -57,6 +58,7 @@ async function disposeWithMembers(item: StoredTrashItem): Promise<void> {
   for (const member of await withTrashMembers(item)) {
     await discardExpiredTrashPayload(member);
     await deleteCollectionItem(StorageKey.TRASH, member.id);
+    if (member.kind === 'ticket') tellChange('tickets');
   }
 }
 

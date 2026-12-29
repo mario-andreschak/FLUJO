@@ -1,4 +1,4 @@
-import { readTicketEvent, type CreateTicketInput, type Ticket, type TicketPage, type TicketPatch, type TicketQuery } from '@/shared/types/ticket';
+import { readTicketEvent, type CreateTicketInput, type Ticket, type TicketLabelOption, type TicketPage, type TicketPatch, type TicketQuery } from '@/shared/types/ticket';
 import { answerOf } from '@/frontend/utils/request';
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
@@ -43,10 +43,19 @@ export function normalizeTicketPage(value: unknown): TicketPage {
   const items = Array.isArray(raw.items)
     ? raw.items.map(normalizeTicket).filter((ticket): ticket is Ticket => ticket !== null)
     : [];
+  const labels = Array.isArray(raw.labels)
+    ? raw.labels.flatMap((entry): TicketLabelOption[] => {
+        if (!entry || typeof entry !== 'object') return [];
+        const option = entry as { label?: unknown; event?: unknown };
+        if (!str(option.label)) return [];
+        return [option.event === true ? { label: option.label as string, event: true } : { label: option.label as string }];
+      })
+    : undefined;
   return {
     items,
     total: typeof raw.total === 'number' && Number.isFinite(raw.total) ? raw.total : items.length,
     hasMore: raw.hasMore === true,
+    ...(labels !== undefined ? { labels } : {}),
   };
 }
 

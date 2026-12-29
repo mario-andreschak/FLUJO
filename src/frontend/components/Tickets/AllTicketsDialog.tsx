@@ -10,14 +10,14 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { ChosenBar, Field, Found, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ticketService } from '@/frontend/services/ticket';
 import { createLogger } from '@/utils/logger';
-import { deletedTicketsName, ticketLabelText } from '@/frontend/utils/ticketText';
-import type { Ticket, TicketQuery, TicketStatus } from '@/shared/types/ticket';
+import { deletedTicketsName, ticketLabelText, ticketOptionLabelText } from '@/frontend/utils/ticketText';
+import type { Ticket, TicketLabelOption, TicketQuery, TicketStatus } from '@/shared/types/ticket';
 
 import { TicketCard, type TicketCardProps } from './TicketCard';
 import { TrashUndoToast } from '@/frontend/components/trash/TrashActions';
@@ -25,31 +25,36 @@ import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { ForOneself } from '@/frontend/access/LookOnly';
 
 const log = createLogger('frontend/components/Tickets/AllTicketsDialog');
 
 /** As many as the server gives at once. */
 const PART = 100;
+const TICKET_TOPICS = ['tickets'] as const;
 
 type StatusFilter = 'all' | TicketStatus;
 
 interface ShownTickets {
   items: Ticket[];
   total: number;
+  labels?: TicketLabelOption[];
 }
 
 /** Reads on after `known` until there are `upTo` tickets or no more. When others came or went meanwhile, all are read again. */
 async function readOnAfter(known: ShownTickets, upTo: number, query: TicketQuery): Promise<ShownTickets> {
   const found = new Map(known.items.map((ticket) => [ticket.id, ticket]));
+  let labels = known.labels;
   for (let offset = known.items.length; ; offset += PART) {
     const page = await ticketService.listTickets({ ...query, limit: PART, offset });
     if (known.items.length && page && page.total !== known.total) return readOnAfter(none, upTo, query);
+    if (page?.labels) labels = page.labels;
     // Defensive: a degraded/stubbed API may answer without a usable `items`
     // array; the dialog must render empty rather than throw (#379).
     for (const ticket of Array.isArray(page?.items) ? page.items : []) found.set(ticket.id, ticket);
-    if (!page?.hasMore) return { items: [...found.values()], total: found.size };
-    if (offset + PART >= upTo) return { items: [...found.values()], total: page.total };
+    if (!page?.hasMore) return { items: [...found.values()], total: found.size, ...(labels ? { labels } : {}) };
+    if (offset + PART >= upTo) return { items: [...found.values()], total: page.total, ...(labels ? { labels } : {}) };
   }
 }
 
@@ -124,10 +129,11 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
     if (all) setSelected(all.map((ticket) => ticket.id));
   };
 
-  useEffect(() => {
-    if (!open) return;
-    void read(none, PART);
-  }, [open, read, status, search, label, locale]);
+  useUpToDate(
+    TICKET_TOPICS,
+    load,
+    { enabled: open, of: `${status}\0${search}\0${label}\0${locale}`, apartMs: 250 },
+  );
 
   useResetOnChange(open, (isOpen) => {
     if (isOpen) {
@@ -141,13 +147,17 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
 
   const labelOptions = useMemo(() => {
     const shownText = new Map<string, string>();
+    for (const entry of page.labels ?? []) {
+      shownText.set(entry.label, ticketOptionLabelText(entry.label, Boolean(entry.event), t));
+    }
     for (const ticket of items) {
       for (const option of Array.isArray(ticket?.labels) ? ticket.labels : []) {
         if (!shownText.has(option) || ticket.event) shownText.set(option, ticketLabelText(ticket, option, t));
       }
     }
+    if (label && !shownText.has(label)) shownText.set(label, ticketOptionLabelText(label, true, t));
     return [...shownText].sort(([, a], [, b]) => a.localeCompare(b, locale));
-  }, [items, locale, t]);
+  }, [page.labels, items, label, locale, t]);
 
   const removeTickets = async (requested: string[]) => {
     const shown = new Set(items.map((ticket) => ticket.id));
@@ -214,7 +224,7 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
               <FormControl size="small" sx={{ minWidth: 150 }}>
                 <Select
                   displayEmpty
-                  value={labelOptions.some(([option]) => option === label) ? label : ''}
+                  value={label}
                   onChange={(event) => setLabel(event.target.value)}
                   inputProps={{ 'aria-label': t('tickets.filter.label') }}
                 >

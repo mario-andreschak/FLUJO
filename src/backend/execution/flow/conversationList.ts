@@ -9,7 +9,7 @@ import sortBy from 'lodash/sortBy';
 import { choosesConversationsInList, exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
-import { listedAgentName, openListedAgents } from '@/backend/services/flow/listedAgents';
+import { currentAgentNameOf, openListedAgents } from '@/backend/services/flow/listedAgents';
 import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
 import { openWaitingNotes, suggestedAt, waitingNotesByChat } from '@/backend/services/pendingInputs/waitingNotes';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -373,7 +373,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const branchOf = branchedFrom(chat);
     const team = teamOfChat(id);
     const automation = runOf(id);
-    const agentName = (chat.flowId && listedAgentName(chat.flowId)) ?? chat.agentName;
+    const agentName = currentAgentNameOf(chat);
     return {
       id,
       title: chat.title,
@@ -432,7 +432,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     if (!isAtRest(id, summary)) return rowOf(id);
     const mark = markOf(marks, id);
     const from = beganIn(summary);
-    const agentName = (summary.flowId && listedAgentName(summary.flowId)) ?? summary.agentName;
+    const agentName = currentAgentNameOf(summary);
     const run = runOf(id);
     let known = restingRows.get(summary);
     if (!known || known.person !== marks.person || known.mark !== mark || known.since !== marks.since
@@ -538,9 +538,10 @@ export async function readChatFilterChoices(personas: boolean): Promise<ChatFilt
   const found = { agent: new Map<string, string>(), ai: new Map<string, string>(), folder: new Map<string, string>(), machine: new Map<string, string>() };
   for (const chats of [live, deleted]) {
     for (const id of chats.ids()) {
-      const { flowId, agentName: savedName, ai, folder, machine, isMemoryUpkeep, isTry } = chats.get(id)!;
+      const summary = chats.get(id)!;
+      const { ai, folder, machine, isMemoryUpkeep, isTry } = summary;
       if (rootOf(chats, id) !== id || isMemoryUpkeep || isTry) continue;
-      const agentName = (flowId && listedAgentName(flowId)) ?? savedName;
+      const agentName = currentAgentNameOf(summary);
       if (agentName) found.agent.set(agentName, agentName);
       if (ai) found.ai.set(ai, ai);
       if (folder) found.folder.set(folder.path, folder.name);
