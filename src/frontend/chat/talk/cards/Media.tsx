@@ -4,13 +4,19 @@ import DownloadRounded from '@mui/icons-material/DownloadRounded';
 import { IconButton, Tooltip } from '@mui/material';
 import { Picture } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import styles from './Media.module.css';
+
+function addressOf(part: ModelMediaPart): string | undefined {
+  const url = mediaDataUrl(part);
+  return url?.startsWith('/') ? withWorkspaceUrl(url) : url;
+}
 
 /** A picture, a sound, a video or a file of a message. */
 export function Media({ part }: { part: ModelMediaPart }) {
   const { t } = useI18n();
-  const url = mediaDataUrl(part);
+  const url = addressOf(part);
   if (!url) return part.name ? <span className={styles.file}>{part.name}</span> : null;
   const name = part.name ?? t('chat.talk.picture');
   if (part.type === 'audio') return <audio className={styles.sound} controls src={url} aria-label={part.name} />;
@@ -41,10 +47,10 @@ export function Media({ part }: { part: ModelMediaPart }) {
 export function SentMedia({ parts }: { parts: readonly ModelMediaPart[] }) {
   const { t } = useI18n();
   const pictures = parts.flatMap((part) => {
-    const url = part.type === 'image' && mediaDataUrl(part);
+    const url = part.type === 'image' && addressOf(part);
     return url ? [{ url, name: part.name ?? t('chat.talk.picture') }] : [];
   });
-  const files = parts.filter(part => part.type !== 'image' || !mediaDataUrl(part));
+  const files = parts.filter(part => part.type !== 'image' || !addressOf(part));
   return (
     <>
       {pictures.length > 0 && (

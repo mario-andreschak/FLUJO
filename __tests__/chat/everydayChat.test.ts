@@ -1693,7 +1693,7 @@ describe('approvals, questions, forms, goals, shortening, setup changes, multi-s
       expect((await open(fromAuto)).row.versions).toBeUndefined();
       expect(lastAiHeard()).toContain(`Automation secret ${tag}`);
     }
-  }, 40_000);
+  });
 });
 
 describe('copied chats and their stored resources', () => {

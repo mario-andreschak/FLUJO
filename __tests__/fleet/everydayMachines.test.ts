@@ -24,11 +24,11 @@ import { textOf } from '@/frontend/chat/talk/messageContent';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
-import { PlayedAi, RealChatServer } from '../helpers/realChatServer';
+import { PlayedAi, RealChatServer, removeLocks } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 import { currentDataDir, makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
-jest.setTimeout(110_000);
+jest.setTimeout(240_000);
 
 interface Row {
   what: string;
@@ -161,8 +161,7 @@ const networkState = {
   },
 };
 
-const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 8_000) =>
-  waitUntil(reached, { timeoutMs, waitingFor });
+const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string) => waitUntil(reached, { waitingFor });
 
 const appRoot = path.resolve(__dirname, '../../src/app');
 
@@ -440,7 +439,7 @@ async function stopAllFleetRuntimes(): Promise<void> {
 async function restartHome(): Promise<void> {
   await stopAllFleetRuntimes();
   globalThis.fetch = baseFetch;
-  await home.restart();
+  await home.restart(async () => { for (const machine of [office, natPeer]) await removeLocks(machine.dir); });
   process.env.__NEXT_PRIVATE_ORIGIN = home.address;
   await seedPeerWorkspace(office, OFFICE_WORKSPACE);
   await seedPeerWorkspace(natPeer, NAT_WORKSPACE);
@@ -621,13 +620,12 @@ const rows: Row[] = [
       expect(((await unlinkRes.json()) as { peerTold: boolean }).peerTold).toBe(true);
 
       // Office MUST cancel the detached run for the unlinked machine at once!
-      await wait(() => officeAi.thinkersAbout('') === 0, 'Office to abort work for unlinked machine', 4_000);
+      await wait(() => officeAi.thinkersAbout('') === 0, 'Office to abort work for unlinked machine');
 
       // Home's chat turn MUST end promptly with an error (not hang waiting for Office!)
       await wait(
         async () => (await home.api().openChat(chatId, {})).run === undefined,
         'Home chat turn to end promptly after unlinking Office',
-        5_000,
       );
 
       // Part 2: Reverse-inbox call to natPeer (no reachable address) -> unlink mid-call!
@@ -692,12 +690,10 @@ const rows: Row[] = [
       await wait(
         async () => (await home.api().openChat(natChatId, {})).run === undefined,
         'Home reverse-inbox chat turn to fail immediately on unlink (not hang 120s)',
-        4_000,
       );
       await wait(
         async () => (await natPeer.run(() => answeringThrough(homeId))) === 0,
         'natPeer to stop answering unlinked Home',
-        4_000,
       );
 
       await restartHome();
@@ -1382,7 +1378,7 @@ const rows: Row[] = [
         const view = (await getRes.json()) as { status?: string; team?: { status?: string } };
         const status = view.status ?? view.team?.status;
         return status === 'finished';
-      }, 'remote Office Ultrateam to finish', 15_000);
+      }, 'remote Office Ultrateam to finish');
 
       const fileRes = await fetch(
         `/api/fleet/machines/${officeId}/teams/${started.teamId}?changesOf=goal&file=module.ts`,

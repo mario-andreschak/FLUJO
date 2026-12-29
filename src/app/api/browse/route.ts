@@ -1,6 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { getWorkspaceDataDir } from '@/utils/workspace';
 import { NextRequest } from 'next/server';
 import { promises as fs } from 'fs';
 import os from 'os';
@@ -77,8 +78,8 @@ async function GET_handler(request: NextRequest) {
   if (notLocal) return notLocal;
 
   try {
-    const requested = new URL(request.url).searchParams.get('path') ?? '';
-    const target = path.resolve(requested || os.homedir());
+    const requested = (new URL(request.url).searchParams.get('path') ?? '').trim();
+    const target = requested ? path.resolve(getWorkspaceDataDir(), requested) : os.homedir();
 
     let dirents;
     try {

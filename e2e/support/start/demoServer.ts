@@ -5,6 +5,7 @@ import {
   chatGroupOf, compareChats, type ChatSetup, type ConversationListItem, type Matter, type OutboxEntry, type Positions,
 } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
+import { PING_EVERY_MS } from '../pingEvery';
 
 interface DemoTalk {
   row: ConversationListItem;
@@ -79,11 +80,15 @@ export function createDemoServer({ rows, matters, setup }: DemoStart): ChatPageA
       const { chat } = request();
       const own = { chat, handlers };
       open = own;
+      const from = () => at(chat === undefined ? 0 : talks.get(chat)?.seq);
       void Promise.resolve().then(() => handlers.onWord({
-        type: 'hello',
-        data: { life: 'demo', pingEvery: 0, now: Date.now(), from: at(chat === undefined ? 0 : talks.get(chat)?.seq) },
+        type: 'hello', data: { life: 'demo', pingEvery: PING_EVERY_MS, now: Date.now(), from: from() },
       }));
-      return () => { if (open === own) open = undefined; };
+      const pings = setInterval(() => handlers.onWord({ type: 'ping', data: { now: Date.now(), from: from() } }), PING_EVERY_MS);
+      return () => {
+        clearInterval(pings);
+        if (open === own) open = undefined;
+      };
     },
   };
   return api as ChatPageApi;

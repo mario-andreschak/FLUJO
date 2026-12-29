@@ -75,7 +75,7 @@ function commands(changes = {}) {
       return JSON.stringify([entries]);
     }
     if (endpoint.includes('/code-scanning/alerts')) return JSON.stringify([(signerCalled && changes.alertsAfterSigner) || changes.alerts || []]);
-    if (endpoint.includes('/attempts/')) return JSON.stringify([{ jobs: changes.jobs ?? REQUIRED_CHECK_NAMES.map(name => ({ name, status: 'completed', conclusion: 'success' })) }]);
+    if (endpoint.includes('/attempts/')) return JSON.stringify({ jobs: changes.jobs ?? REQUIRED_CHECK_NAMES.map(name => ({ name, status: 'completed', conclusion: 'success' })) });
     if (endpoint.endsWith('/actions/runs/7')) return JSON.stringify({ id: 7, workflow_id: 9, head_sha: source,
       head_branch: 'main', event: 'push', status: 'completed', conclusion: 'success', run_attempt: 1, path: '.github/workflows/verify.yml', ...changes.attempt });
     throw new Error(`Unexpected fixture command ${endpoint}`);

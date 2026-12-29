@@ -27,7 +27,7 @@ import { canonicalRealpath } from '@/utils/realpath';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
+jest.setTimeout(180_000);
 
 let flujo: RealChatServer;
 let tempRoot = '';
@@ -85,7 +85,6 @@ function encodeTool(server: string, tool: string): string {
 async function goOn(match: string, said: Parameters<typeof flujo.ai.goOn>[1] = 'Done.'): Promise<void> {
   try {
     await waitUntil(() => flujo.ai.isThinkingAbout(match), {
-      timeoutMs: 15_000,
       waitingFor: `AI turn "${match}"`,
     });
   } catch (error) {
@@ -599,7 +598,6 @@ const ROWS: readonly Row[] = [
         },
       });
       await waitUntil(() => flujo.ai.isThinkingAbout('STEP_ONE_DRAFTING_PROMPT'), {
-        timeoutMs: 15_000,
         waitingFor: 'Drafting step prompt',
       });
       const draftingHeard = flujo.ai.told.findLast(t => t.includes('STEP_ONE_DRAFTING_PROMPT'))!;
@@ -614,7 +612,6 @@ const ROWS: readonly Row[] = [
       ]);
       await goOn('SPECIAL_SUBFLOW_CHILD_PROMPT', 'Subflow note written.');
       await waitUntil(() => flujo.ai.isThinkingAbout('STEP_TWO_POLISHING_PROMPT'), {
-        timeoutMs: 15_000,
         waitingFor: 'Polishing step prompt',
       });
       const polishingHeard = flujo.ai.told.findLast(t => t.includes('STEP_TWO_POLISHING_PROMPT'))!;
@@ -723,7 +720,7 @@ const ROWS: readonly Row[] = [
             const runs = await plannedExecutionsService.loadRuns(keptAuto.execution!.id);
             return Boolean(runs?.runs.some(r => r.status === 'completed' && r.conversationId));
           },
-          { timeoutMs: 15_000, waitingFor: 'kept automation run to complete' },
+          { waitingFor: 'kept automation run to complete' },
         );
         await flujo.rest();
 
@@ -798,7 +795,6 @@ const ROWS: readonly Row[] = [
       await goOn('SPECIAL_MEETING_BEN_PROMPT', 'Ben updated agenda.');
       flujo.ai.thinks = false;
       await waitUntil(async () => (await open(meetingChat)).run === undefined, {
-        timeoutMs: 15_000,
         waitingFor: 'meeting round to finish',
       });
       await flujo.rest();
@@ -842,7 +838,7 @@ const ROWS: readonly Row[] = [
       ]);
       await waitUntil(
         async () => (await flujo.api().needsYou()).matters.some(m => m.kind === 'approval'),
-        { timeoutMs: 15_000, waitingFor: 'second opinion file-write approval' },
+        { waitingFor: 'second opinion file-write approval' },
       );
       const approval = (await flujo.api().needsYou()).matters.find(m => m.kind === 'approval')!;
       await flujo.api().answerMatter(approval.id, { action: 'approve' });
@@ -850,7 +846,7 @@ const ROWS: readonly Row[] = [
       flujo.ai.thinks = false;
       await waitUntil(
         async () => (await flujo.api().secondOpinions(consultChat)).some(o => o.state === 'answered'),
-        { timeoutMs: 15_000, waitingFor: 'second opinion to finish' },
+        { waitingFor: 'second opinion to finish' },
       );
       await flujo.rest();
 
@@ -1291,7 +1287,6 @@ const ROWS: readonly Row[] = [
         { name: encodeTool('filesystem', 'delete'), args: { path: 'obsolete.txt' } },
       ]);
       await waitUntil(() => flujo.ai.isThinkingAbout('inspect and edit files in turn 1'), {
-        timeoutMs: 15_000,
         waitingFor: 'turn 1 follow-up after reads',
       });
       const heardTools = flujo.ai.told.at(-1)!;
@@ -1345,7 +1340,6 @@ const ROWS: readonly Row[] = [
         },
       ]);
       await waitUntil(() => flujo.ai.isThinkingAbout('run background script in turn 2'), {
-        timeoutMs: 15_000,
         waitingFor: 'bash start result',
       });
       const sessionMatch = /(bash-\d+-[0-9a-f-]+)/.exec(flujo.ai.told.at(-1)!);

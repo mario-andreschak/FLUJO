@@ -135,9 +135,12 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
   const [scanner, setScanner] = useState<SourceScannerState | null>(null);
   const askScanner = useCallback((method: 'GET' | 'POST' = 'GET') =>
     fetch('/api/mcp/security-review/scanner', { method, cache: 'no-store' })
-      .then(async response => { if (response.ok) setScanner(await response.json() as SourceScannerState); })
-      .catch(() => undefined), []);
-  useEffect(() => { if (active) void askScanner(); }, [active, askScanner]);
+      .then(async response => {
+        if (response.ok) setScanner(await response.json() as SourceScannerState);
+        else setScanner(previous => previous ?? { state: 'ready' });
+      })
+      .catch(() => setScanner(previous => previous ?? { state: 'ready' })), []);
+  useEffect(() => { if (active && target) void askScanner(); }, [active, target, askScanner]);
   useInterval(() => void askScanner(), scanner?.state === 'preparing' ? 2000 : null);
 
   useResetOnChange(repositoryUrl, () => setState(null));
@@ -172,7 +175,7 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
   const review = visible ? visible.review : (target ? savedReview : undefined);
 
   async function startReview() {
-    if (!activeRef.current || !target || request.current) return;
+    if (!activeRef.current || !target || scanner?.state !== 'ready' || request.current) return;
     const url = repositoryUrl;
     const workspace = getSelectedWorkspace();
     const controller = new AbortController();
@@ -214,12 +217,12 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
   const severityLabel = (severity: string) => severity.toUpperCase() === 'SAFE' ? t('mcp.securityReview.lowestRisk') : severity;
 
   return (
-    <Box hidden={!active} inert={!active} component="section" aria-labelledby={headingId} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2, mb: 2 }}>
+    <Box hidden={!active} inert={!active} aria-busy={active && Boolean(target) && !scanner} component="section" aria-labelledby={headingId} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2, mb: 2 }}>
       <Stack spacing={1}>
         <Typography id={headingId} variant="subtitle2">{t('mcp.securityReview.title')}</Typography>
         <Typography variant="body2" color="text.secondary">{t('mcp.securityReview.description')}</Typography>
         {!target && <Typography variant="body2">{t('mcp.securityReview.unsupported')}</Typography>}
-        {scanner && scanner.state !== 'ready' && SCANNER_TEXT[scanner.state] ? <SourceScannerSetup scanner={scanner} onAsk={askScanner} /> : (
+        {target && !scanner ? null : scanner && scanner.state !== 'ready' && SCANNER_TEXT[scanner.state] ? <SourceScannerSetup scanner={scanner} onAsk={askScanner} /> : (
           <Box sx={{ display: 'flex', gap: 1 }}>
             <Button size="small" variant="outlined" disabled={!active || !target || pending} onClick={startReview}>
               {t(pending ? 'mcp.securityReview.reviewing' : 'mcp.securityReview.button')}
