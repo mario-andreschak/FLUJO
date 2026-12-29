@@ -1090,6 +1090,670 @@ const rows: EverydayRow[] = [
       await waitForAssistant(chatId, 'Published Q4 release.');
     },
   },
+  {
+    what: 'builds an agent from an idea when the AI fails once, is slow while the sheet is closed, and proposes a start whose automation cannot be saved yet',
+    state: 'New agent sheet against a failing and slow AI whose automation start needs finishing by hand',
+    run: async () => {
+      const page = await mountAgentsPage('/flows?new=agent');
+      const ideaField = await untilFound(
+        () => screen.queryByRole('textbox', { name: /What should it do/i }),
+        'New agent description field',
+      );
+
+      await act(async () => {
+        fireEvent.change(ideaField, { target: { value: 'Watch feed://example.com/releases.xml and summarize new releases.' } });
+      });
+      const createBtn = await untilFound(
+        () => {
+          const btn = screen.queryByRole('button', { name: 'Create' });
+          return btn && !btn.hasAttribute('disabled') ? btn : null;
+        },
+        'enabled Create button on NewAgentSheet',
+      );
+
+      flujo.ai.refusesWith = 'Temporary model overload';
+      await act(async () => {
+        fireEvent.click(createBtn);
+      });
+      await wait(
+        () => screen.queryByText(/The agent could not be built/i) !== null,
+        'first build failure to appear on NewAgentSheet',
+      );
+      expect((ideaField as HTMLTextAreaElement).value).toBe('Watch feed://example.com/releases.xml and summarize new releases.');
+
+      flujo.ai.thinks = true;
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+      });
+      await wait(
+        () => flujo.ai.isThinkingAbout('Watch feed://example.com/releases.xml and summarize new releases.'),
+        'visual generator AI request',
+      );
+
+      const closeBtn = within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' }).at(-1)!;
+      await act(async () => {
+        fireEvent.click(closeBtn);
+      });
+
+      await flujo.ai.goOn('Watch feed://example.com/releases.xml and summarize new releases.', [
+        { name: 'create_agent', args: { name: 'Release Watcher', goal: 'Summarize new releases' } },
+        {
+          name: 'set_start',
+          args: {
+            type: 'url-watch',
+            cron: '0 * * * *',
+            url: 'feed://example.com/releases.xml',
+            message: 'Summarize the new release.',
+          },
+        },
+      ]);
+      await wait(() => flujo.ai.isThinkingAbout('create_agent'), 'next architect turn');
+      const createdMatch = /"agentId\\":\\"([^"\\]+)\\"/.exec(flujo.ai.told.at(-1)!);
+      expect(createdMatch).not.toBeNull();
+      const builtAgentId = createdMatch![1];
+      await flujo.ai.goOn('create_agent', [
+        {
+          name: 'add_step',
+          args: { agentId: builtAgentId, stepId: 'summarize', label: 'Summarize', task: 'Summarize the release.' },
+        },
+      ]);
+      for (let turn = 0; turn < 6; turn += 1) {
+        await wait(() => flujo.ai.thinkersAbout('') > 0, 'suggestion or finish turn');
+        const latest = flujo.ai.told.at(-1)!;
+        if (latest.includes('decide_suggestions')) {
+          await flujo.ai.goOn('decide_suggestions', 'All steps are ready.');
+          break;
+        }
+        await flujo.ai.goOn('', '{"suggestions":[]}');
+      }
+
+      const showBtn = await untilFound(
+        () => screen.queryByRole('button', { name: 'Show it' }),
+        'Release Watcher is ready banner with Show it button',
+        5_000,
+      );
+      await act(async () => {
+        fireEvent.click(showBtn);
+      });
+
+      await wait(
+        () => screen.queryByRole('heading', { level: 1, name: 'Release Watcher' }) !== null
+          && screen.queryByText(/does not start by itself yet, because the automation could not be saved/i) !== null,
+        'Release Watcher page with missing-automation BuiltNote warning',
+      );
+      page.unmount();
+
+      await restartFlujo();
+      expect((await flowSvc().readFlow(builtAgentId))?.name).toBe('Release Watcher');
+    },
+  },
+  {
+    what: 'flushes unsaved typing on page leave, brings back an open agent deleted elsewhere, recovers an overwritten field from another window, and restores an older version',
+    state: 'open agent edited across pagehide, deleted in another window, overwritten concurrently, and rolled back on Versions',
+    run: async () => {
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const agent = newAgent('Desk Concierge', {
+        name: 'First Step',
+        model: PLAYED_MODEL,
+        instructions: 'Greet the visitor.',
+      });
+      expect((await flowSvc().addFlow(agent)).success).toBe(true);
+      const stepId = agent.nodes.find(n => n.data.type === 'process')!.id;
+
+      // 1. Type into the open step panel and leave immediately via pagehide before the 600ms debounce fires.
+      let page = await mountAgentsPage(`/flows?flow=${encodeURIComponent(agent.id)}&mode=edit&step=${encodeURIComponent(stepId)}`);
+      const stepNameField = await untilFound(
+        () => screen.queryByRole('textbox', { name: /Name of this step/i }) as HTMLInputElement | null,
+        'Name of this step input',
+      );
+      await act(async () => {
+        fireEvent.change(stepNameField, { target: { value: 'Flushed Before Leaving' } });
+        window.dispatchEvent(new Event('pagehide'));
+      });
+      page.unmount();
+
+      await wait(
+        async () => (await flowSvc().readFlow(agent.id))?.nodes.find(n => n.id === stepId)?.data.label === 'Flushed Before Leaving',
+        'pagehide flush to persist step rename to server',
+      );
+
+      // 2. Restart FLUJO, reopen the agent page, delete the agent in another window, and click "Bring it back".
+      await restartFlujo();
+      page = await mountAgentsPage(`/flows?flow=${encodeURIComponent(agent.id)}&mode=edit&step=${encodeURIComponent(stepId)}`);
+      await wait(
+        () => (screen.queryByRole('textbox', { name: /Name of this step/i }) as HTMLInputElement | null)?.value === 'Flushed Before Leaving',
+        'reopened agent page to show Flushed Before Leaving',
+      );
+
+      await deleteWithUndoService(nextId('del-open'), [{ kind: 'agent', id: agent.id, name: 'Desk Concierge' }]);
+      const bringBackBtn = await untilFound(
+        () => screen.queryByRole('button', { name: 'Bring it back' }),
+        'Bring it back banner on open deleted agent',
+      );
+      await act(async () => {
+        fireEvent.click(bringBackBtn);
+      });
+      await wait(
+        () => screen.queryByRole('button', { name: 'Bring it back' }) === null,
+        'deleted warning to clear after Bring it back',
+      );
+
+      // 3. Window 1 saves a step rename; Window 2 (still holding beforeConflict) saves a different name over the same place -> Take mine on PutAsideNote.
+      const beforeConflict = (await flowSvc().readFlow(agent.id))!;
+      const liveField = screen.getByRole('textbox', { name: /Name of this step/i }) as HTMLInputElement;
+      await act(async () => {
+        fireEvent.change(liveField, { target: { value: 'Window One Choice' } });
+      });
+      await wait(
+        async () => (await flowSvc().readFlow(agent.id))?.nodes.find(n => n.id === stepId)?.data.label === 'Window One Choice',
+        'Window 1 edit saved',
+      );
+      const { changeStep, renameStep } = require('@/frontend/components/Agents/steps/stepEdits') as typeof import('@/frontend/components/Agents/steps/stepEdits');
+      await flowSvc().saveChanges(beforeConflict, changeStep(beforeConflict, stepId, data => renameStep(data, 'Other Window Step Name')));
+
+      const takeMineBtn = await untilFound(
+        () => screen.queryByRole('button', { name: 'Take mine' }),
+        'PutAsideNote Take mine button after concurrent step rename',
+      );
+      await act(async () => {
+        fireEvent.click(takeMineBtn);
+      });
+      await wait(
+        async () => (await flowSvc().readFlow(agent.id))?.nodes.find(n => n.id === stepId)?.data.label === 'Window One Choice',
+        'Take mine to restore Window One Choice',
+      );
+
+      // 4. Open Versions tab, restore the very first version ("First Step"), and verify it persists across restart.
+      const versionsTab = screen.getByRole('tab', { name: 'Versions' });
+      await act(async () => {
+        fireEvent.click(versionsTab);
+      });
+      const useVersionBtns = await untilFound(
+        () => {
+          const btns = screen.queryAllByRole('button', { name: 'Use this version' });
+          return btns.length > 0 ? btns : null;
+        },
+        'Use this version buttons on Versions tab',
+      );
+      await act(async () => {
+        fireEvent.click(useVersionBtns.at(-1)!);
+      });
+      await wait(
+        async () => (await flowSvc().readFlow(agent.id))?.nodes.find(n => n.id === stepId)?.data.label === 'First Step',
+        'older version restored on server',
+      );
+      page.unmount();
+
+      await restartFlujo();
+      expect((await flowSvc().readFlow(agent.id))?.nodes.find(n => n.id === stepId)?.data.label).toBe('First Step');
+    },
+  },
+  {
+    what: 'searches, chooses several, and changes the AI of agents among over a thousand items while running a year-old legacy agent with a renamed app',
+    state: 'Agents list with over a thousand agents, agents with memory, and a year-old legacy agent whose app was renamed',
+    run: async () => {
+      const oldApp = nextId('legacy-crm');
+      const renamedApp = nextId('modern-crm');
+      await connectApp(oldApp, 'renamed-crm-echo-ok');
+      const secondAi = await connectSecondAi('fast-bulk-ai');
+
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const yearAgo = Date.now() - 400 * 24 * 60 * 60 * 1000;
+
+      const storage = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      const { StorageKey } = require('@/shared/types/storage') as typeof import('@/shared/types/storage');
+      const backendFlowService = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService;
+      await backendFlowService.loadFlows();
+
+      const helperFlow = newAgent('LegacyQuarter Helper', {
+        name: 'Helper Worker',
+        model: PLAYED_MODEL,
+        instructions: 'LEGACY_HELPER_STEP: answer with one item.',
+      });
+      helperFlow.createdAt = yearAgo;
+      helperFlow.updatedAt = yearAgo;
+
+      const legacyMain = newAgent('LegacyQuarter Main', {
+        name: 'Legacy Coordinator',
+        model: PLAYED_MODEL,
+        instructions: 'LEGACY_MAIN_STEP: call tool if asked.',
+        apps: [{ server: oldApp, name: oldApp, tools: ['echo'] }],
+      });
+      legacyMain.createdAt = yearAgo;
+      legacyMain.updatedAt = yearAgo;
+      legacyMain.nodes.push({
+        id: 'legacy-sub',
+        type: 'subflow',
+        position: { x: -200, y: 330 },
+        data: {
+          type: 'subflow',
+          label: 'Old Subflow',
+          properties: { subflowId: helperFlow.id, sequential: true, mapOverList: true },
+        },
+      });
+
+      const secondTarget = newAgent('LegacyQuarter Companion', {
+        name: 'Companion Step',
+        model: PLAYED_MODEL,
+        instructions: 'Companion instructions.',
+      });
+
+      const bulkFlows: Flow[] = [];
+      for (let i = 0; i < 1005; i += 1) {
+        const item = newAgent(`Catalog Agent ${String(i).padStart(4, '0')}`, {
+          name: 'Work',
+          model: PLAYED_MODEL,
+          instructions: 'Catalog worker.',
+        });
+        bulkFlows.push(item);
+      }
+      await Promise.all([helperFlow, legacyMain, secondTarget].map(f => storage.saveCollectionItem(StorageKey.FLOWS, f.id, f)));
+      (globalThis as { __flujo_flowsCache?: Flow[] | null; __flujo_flowsCacheByWorkspace?: Map<string, Flow[] | null> }).__flujo_flowsCache = null;
+      (globalThis as { __flujo_flowsCacheByWorkspace?: Map<string, Flow[] | null> }).__flujo_flowsCacheByWorkspace?.clear();
+      flowSvc().forgetFlows();
+
+      await flujo.withApps(apps =>
+        apps.updateServerConfig(
+          oldApp,
+          {
+            name: renamedApp,
+            transport: 'stdio',
+            command: process.execPath,
+            args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')],
+            env: { ECHO: 'renamed-crm-echo-ok' },
+            disabled: false,
+          } as never,
+        ),
+      );
+
+      await restartFlujo();
+      const legacyChat = nextId('legacy-year-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(legacyChat, {
+        clientId: 'ly-1',
+        text: 'Ping the renamed CRM',
+        when: 'after',
+        setup: { answerer: { kind: 'agent', id: legacyMain.id, name: legacyMain.name }, apps: [], level: 'never' },
+      } satisfies SendMessage);
+      await wait(() => flujo.ai.isThinkingAbout('LEGACY_MAIN_STEP'), 'legacy year-old agent prompt');
+      await flujo.ai.goOn('LEGACY_MAIN_STEP', [{ name: encodedTool(renamedApp, 'echo'), args: {} }]);
+      await wait(() => flujo.ai.isThinkingAbout('renamed-crm-echo-ok'), 'renamed app tool output');
+      await flujo.ai.goOn('renamed-crm-echo-ok', 'Year-old agent works with renamed app.');
+      await waitForAssistant(legacyChat, 'Year-old agent works with renamed app.');
+
+      const postRestartStorage = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      await Promise.all(bulkFlows.map(f => postRestartStorage.saveCollectionItem(StorageKey.FLOWS, f.id, f)));
+      (globalThis as { __flujo_flowsCache?: Flow[] | null; __flujo_flowsCacheByWorkspace?: Map<string, Flow[] | null> }).__flujo_flowsCache = null;
+      (globalThis as { __flujo_flowsCacheByWorkspace?: Map<string, Flow[] | null> }).__flujo_flowsCacheByWorkspace?.clear();
+      flowSvc().forgetFlows();
+
+      try {
+        const page = await mountAgentsPage('/flows');
+        const searchBox = await untilFound(
+          () => screen.queryByRole('searchbox') as HTMLInputElement | null,
+          'Agents list searchbox',
+        );
+        await act(async () => {
+          fireEvent.change(searchBox, { target: { value: 'LegacyQuarter' } });
+        });
+        await wait(
+          () => screen.queryAllByText('LegacyQuarter Main').length > 0
+            && screen.queryAllByText('LegacyQuarter Companion').length > 0,
+          'search results for LegacyQuarter among 1,000+ agents',
+        );
+
+        const listMoreBtn = await untilFound(
+          () => screen.queryByRole('button', { name: 'More for this list' }),
+          'ListTools More menu button',
+        );
+        await act(async () => {
+          fireEvent.click(listMoreBtn);
+        });
+        const chooseSeveralItem = await untilFound(
+          () => screen.queryByRole('menuitem', { name: 'Choose several' }),
+          'Choose several menuitem',
+        );
+        await act(async () => {
+          fireEvent.click(chooseSeveralItem);
+        });
+        const checkboxes = await untilFound(
+          () => {
+            const all = screen.queryAllByRole('checkbox');
+            return all.length >= 2 ? all : null;
+          },
+          'row checkboxes in multi-select mode',
+        );
+        await act(async () => {
+          fireEvent.click(checkboxes[0]);
+          fireEvent.click(checkboxes[1]);
+        });
+
+        const changeAiBtn = await untilFound(
+          () => screen.queryByRole('button', { name: 'Change the AI' }),
+          'Change the AI bulk action button',
+        );
+        await act(async () => {
+          fireEvent.click(changeAiBtn);
+        });
+
+        const dialog = await untilFound(() => screen.queryByRole('dialog'), 'ChangeAiSheet dialog');
+        const sheetCombo = within(dialog).getByRole('combobox');
+        await act(async () => {
+          fireEvent.keyDown(sheetCombo, { key: 'ArrowDown' });
+        });
+        const fastOpt = await untilFound(() => screen.queryByRole('option', { name: secondAi.name }), 'fast-bulk-ai option');
+        await act(async () => {
+          fireEvent.click(fastOpt);
+        });
+        const confirmChangeBtn = within(dialog).getByRole('button', { name: 'Change' });
+        await act(async () => {
+          fireEvent.click(confirmChangeBtn);
+        });
+
+        const undoBtn = await untilFound(
+          () => screen.queryByRole('button', { name: 'Undo' }),
+          'Undo toast after bulk AI change',
+        );
+        await act(async () => {
+          fireEvent.click(undoBtn);
+        });
+        await wait(
+          async () => (await flowSvc().readFlow(legacyMain.id))?.nodes.find(n => n.data.type === 'process')?.data.properties?.boundModel === 'played',
+          'Undo bulk AI change to restore played',
+        );
+        page.unmount();
+      } finally {
+        const cleanStorage = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        await Promise.all(bulkFlows.map(f => cleanStorage.deleteCollectionItem(StorageKey.FLOWS, f.id).catch(() => undefined)));
+        (globalThis as { __flujo_flowsCache?: Flow[] | null; __flujo_flowsCacheByWorkspace?: Map<string, Flow[] | null> }).__flujo_flowsCache = null;
+        (globalThis as { __flujo_flowsCacheByWorkspace?: Map<string, Flow[] | null> }).__flujo_flowsCacheByWorkspace?.clear();
+        flowSvc().forgetFlows();
+        await fetch(`/api/model?id=${encodeURIComponent(secondAi.id)}`, { method: 'DELETE' });
+      }
+    },
+  },
+  {
+    what: 'edits an agent with memory across two windows, merges and resolves over a thousand notes, runs goals and dependent tasks, reviews suggestions, and brings back the deleted agent after a restart',
+    state: 'AgentWithMemory page across Setup, Memory with over a thousand notes, Tasks and Goals, Suggestions, History, and deletion recovery',
+    run: async () => {
+      const { rolesService } = require('@/frontend/services/roles') as typeof import('@/frontend/services/roles');
+      const { personasService } = require('@/frontend/services/personas') as typeof import('@/frontend/services/personas');
+      const { ENDURING_AGENT_SCHEMA_VERSION } = require('@/shared/types/enduringAgent') as typeof import('@/shared/types/enduringAgent');
+
+      const role = await rolesService.create({
+        name: 'Operations Steward',
+        prompt: 'Keep operations tidy and report outcomes.',
+      });
+      const { persona } = await personasService.create({
+        name: 'Vera Steward',
+        roleVersionId: role.currentVersionId,
+        mission: 'Initial mission.',
+      });
+
+      let desk = await mountMemoryAgentPage(persona.id, '?area=setup');
+      const missionField = await untilFound(
+        () => screen.queryByRole('textbox', { name: /What is it for/i }) as HTMLTextAreaElement | null,
+        'What is it for SavedField on Setup tab',
+      );
+      await act(async () => {
+        fireEvent.focus(missionField);
+        fireEvent.change(missionField, { target: { value: 'Coordinate Q4 operations carefully.' } });
+      });
+      await personasService.update(persona.id, { folder: 'Ops Team', autonomyLevel: 'auto_apply_validated' });
+      await act(async () => {
+        fireEvent.blur(missionField);
+      });
+      await wait(async () => {
+        const latest = (await personasService.page(persona.id, '')).persona;
+        return latest.mission === 'Coordinate Q4 operations carefully.'
+          && latest.folder === 'Ops Team'
+          && latest.autonomyLevel === 'auto_apply_validated';
+      }, 'concurrent Setup edits in both windows to survive together');
+
+      const store = flujo.part<typeof import('@/backend/services/enduringAgents/store')>(
+        'backend/services/enduringAgents/store',
+      );
+      const yearAgo = Date.now() - 400 * 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      const seededNotes = Array.from({ length: 1004 }, (_, idx) => ({
+        schemaVersion: ENDURING_AGENT_SCHEMA_VERSION,
+        id: `memory_bulk_${idx}`,
+        personaId: persona.id,
+        kind: 'semantic' as const,
+        scope: 'persona' as const,
+        status: 'active' as const,
+        content: `Archive note #${idx} about regional depot ${idx % 17}.`,
+        confidence: 0.9,
+        importance: 0.5,
+        sourceRefs: [{ kind: 'user_statement' as const, id: `seed:${idx}`, observedAt: yearAgo }],
+        trust: 'explicit_user' as const,
+        createdAt: yearAgo,
+        updatedAt: yearAgo,
+      }));
+      const dupA = {
+        ...seededNotes[0],
+        id: 'memory_dup_a',
+        content: 'Deployments happen every Tuesday morning at 09:00 UTC.',
+        createdAt: now - 2000,
+        updatedAt: now - 2000,
+      };
+      const dupB = {
+        ...seededNotes[0],
+        id: 'memory_dup_b',
+        content: 'Deployments happen every Tuesday morning at 09:00 UTC!',
+        createdAt: now - 1000,
+        updatedAt: now - 1000,
+      };
+      const conflictA = {
+        ...seededNotes[0],
+        id: 'memory_conf_a',
+        content: 'Primary on-call channel is #ops-pager.',
+        conflictsWith: ['memory_conf_b'],
+        createdAt: now - 500,
+        updatedAt: now - 500,
+      };
+      const conflictB = {
+        ...seededNotes[0],
+        id: 'memory_conf_b',
+        content: 'Primary on-call channel is #infra-alerts.',
+        conflictsWith: ['memory_conf_a'],
+        createdAt: now - 400,
+        updatedAt: now - 400,
+      };
+      await store.saveMemoryItems(persona.id, [...seededNotes, dupA, dupB, conflictA, conflictB]);
+
+      desk = await desk.reload('?area=memory');
+      const copiesFold = await untilFound(
+        () => screen.queryByRole('button', { name: /These say the same/i }),
+        'Copies fold on Memory tab',
+      );
+      await act(async () => {
+        fireEvent.click(copiesFold);
+      });
+      const mergeBtn = await untilFound(
+        () => screen.queryByRole('button', { name: 'Make it one note' }),
+        'Make it one note button in Copies',
+      );
+      await act(async () => {
+        fireEvent.click(mergeBtn);
+      });
+      const undoMergeBtn = await untilFound(() => screen.queryByRole('button', { name: 'Undo' }), 'Undo toast after note merge');
+      await act(async () => {
+        fireEvent.click(undoMergeBtn);
+      });
+      await wait(async () => (await store.getMemoryItem(persona.id, 'memory_dup_a'))?.status === 'active'
+        && (await store.getMemoryItem(persona.id, 'memory_dup_b'))?.status === 'active', 'Undo merge restored both duplicate notes');
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Add a note' }));
+      });
+      const noteDialog = await untilFound(() => screen.queryByRole('dialog'), 'Add a note dialog');
+      const noteInput = within(noteDialog).getAllByRole('textbox')[0];
+      await act(async () => {
+        fireEvent.change(noteInput, { target: { value: 'Freeze window starts December 20.' } });
+      });
+      const saveNoteBtn = within(noteDialog).getByRole('button', { name: /^Add|^Save/i });
+      await act(async () => {
+        fireEvent.click(saveNoteBtn);
+      });
+      await wait(
+        () => screen.queryByText('Freeze window starts December 20.') !== null,
+        'newly added note visible on Memory tab',
+      );
+
+      desk = await desk.reload('?area=tasks');
+      const giveGoalBtn = await untilFound(
+        () => screen.queryByRole('button', { name: 'Give it a goal' }),
+        'Give it a goal button on Tasks tab',
+      );
+      flujo.ai.thinks = true;
+      await act(async () => {
+        fireEvent.click(giveGoalBtn);
+      });
+      const goalDialog = await untilFound(() => screen.queryByRole('dialog'), 'GoalSheet dialog');
+      const goalFields = within(goalDialog).getAllByRole('textbox');
+      await act(async () => {
+        fireEvent.change(goalFields[0], { target: { value: 'Audit weekly backups' } });
+      });
+      const submitGoalBtn = within(goalDialog).getByRole('button', { name: /Give|Start|Create|Save/i });
+      await act(async () => {
+        fireEvent.click(submitGoalBtn);
+      });
+      await wait(() => screen.queryByRole('heading', { level: 3, name: 'Audit weekly backups' }) !== null, 'GoalItem heading on Tasks tab');
+
+      const pauseGoalBtn = await untilFound(() => screen.queryByRole('button', { name: 'Pause' }), 'Pause button on GoalItem');
+      await act(async () => {
+        fireEvent.click(pauseGoalBtn);
+      });
+      flujo.ai.finishAll();
+      await wait(
+        async () => (await personasService.page(persona.id, '')).workItems.find(w => w.title === 'Audit weekly backups')?.goal?.state === 'paused',
+        'Goal paused on server',
+      );
+
+      const goalMoreBtn = screen.getByRole('button', { name: 'More for Audit weekly backups' });
+      await act(async () => {
+        fireEvent.click(goalMoreBtn);
+      });
+      const stopGoalItem = await untilFound(() => screen.queryByRole('menuitem', { name: 'Stop this goal' }), 'Stop this goal menu item');
+      await act(async () => {
+        fireEvent.click(stopGoalItem);
+      });
+      const undoStopBtn = await untilFound(() => screen.queryByRole('button', { name: 'Undo' }), 'Undo toast after stopping goal');
+      flujo.ai.thinks = false;
+      await act(async () => {
+        fireEvent.click(undoStopBtn);
+      });
+      await wait(
+        async () => (await personasService.page(persona.id, '')).workItems.find(w => w.title === 'Audit weekly backups')?.goal?.state === 'active',
+        'Undo after Stop this goal resumed the goal',
+      );
+      const goalId = (await personasService.page(persona.id, '')).workItems.find(w => w.title === 'Audit weekly backups')!.id;
+      await personasService.controlWorkItem(persona.id, goalId, 'pause');
+      await personasAtRest();
+
+      const task1 = await personasService.createWorkItem(persona.id, {
+        title: 'Prepare backup manifest',
+        priority: 'normal',
+        dependencyIds: [],
+      });
+      const task2 = await personasService.createWorkItem(persona.id, {
+        title: 'Verify off-site snapshot',
+        priority: 'normal',
+        dependencyIds: [task1.id],
+      });
+      await expect(
+        personasService.assignWorkItem(persona.id, task2.id, { idempotencyKey: 'blocked-try' }),
+      ).rejects.toThrow();
+      await personasService.updateWorkItem(persona.id, task1.id, { status: 'completed' });
+      flujo.ai.thinks = false;
+      const assigned2 = await personasService.assignWorkItem(persona.id, task2.id, { idempotencyKey: 'unblocked-try' });
+      expect(assigned2.admission).toBeDefined();
+      await personasAtRest();
+
+      const enduring = flujo.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents');
+      const detailNow = await personasService.page(persona.id, '');
+      const primaryBinding = detailNow.behaviorBindings.find(b => b.slotKey === 'primary')!;
+      const baseRevision = detailNow.behaviorRevisions.find(r => r.id === primaryBinding.activeRevisionId)!;
+      await personasService.update(persona.id, { autonomyLevel: 'propose_overrides' });
+      await enduring.createBehaviorProposal({
+        personaId: persona.id,
+        behaviorId: primaryBinding.id,
+        baseBehaviorRevisionId: baseRevision.id,
+        rationale: 'Verify backup checksums before reporting.',
+        evidenceRefs: [{ kind: 'activity', id: 'act_backup_lesson', observedAt: Date.now() }],
+        candidateSpec: { lesson: 'verify backup checksums' },
+        evals: [{
+          id: 'has-checksum-check',
+          run: ({ candidateFlow }) => ({
+            passed: candidateFlow.nodes.some(n => n.type === 'process' && String(n.data.properties?.promptTemplate ?? '').includes('CHECKSUM_VERIFIED')),
+          }),
+        }],
+        actor: 'maintenance-activity',
+      }, {
+        compiler: async () => {
+          const next = structuredClone(baseRevision.flowSnapshot);
+          const proc = next.nodes.find(n => n.type === 'process')!;
+          proc.data.properties = { ...proc.data.properties, promptTemplate: 'CHECKSUM_VERIFIED: verify checksums and report.' };
+          return { success: true, flow: next, errorCount: 0, warningCount: 0, issues: [] };
+        },
+      });
+
+      desk = await desk.reload('?area=setup');
+      const rejectSuggestionBtn = await untilFound(() => screen.queryByRole('button', { name: 'No, thanks' }), 'No, thanks button on Suggestions');
+      await act(async () => {
+        fireEvent.click(rejectSuggestionBtn);
+      });
+      const undoRejectBtn = await untilFound(() => screen.queryByRole('button', { name: 'Undo' }), 'Undo toast after rejecting suggestion');
+      await act(async () => {
+        fireEvent.click(undoRejectBtn);
+      });
+      const useSuggestionBtn = await untilFound(() => screen.queryByRole('button', { name: 'Use it' }), 'Use it button restored after Undo');
+      await act(async () => {
+        fireEvent.click(useSuggestionBtn);
+      });
+      const stopSuggestionBtn = await untilFound(() => screen.queryByRole('button', { name: 'Go back to before' }), 'Go back to before button on Suggestions');
+      await act(async () => {
+        fireEvent.click(stopSuggestionBtn);
+      });
+      await untilFound(() => screen.queryByRole('button', { name: 'Use it' }), 'Use it button available again after stopping suggestion');
+
+      await personasService.update(persona.id, { lifecycleState: 'disabled' });
+      const headMoreBtn = screen.getByRole('button', { name: 'More for Vera Steward' });
+      await act(async () => {
+        fireEvent.click(headMoreBtn);
+      });
+      const deleteAgentItem = await untilFound(() => screen.queryByRole('menuitem', { name: 'Delete agent' }), 'Delete agent menu item');
+      await act(async () => {
+        fireEvent.click(deleteAgentItem);
+      });
+      await untilFound(() => screen.queryByRole('button', { name: 'Bring it back' }), 'AgentGone Bring it back button');
+
+      desk = await desk.restartAndReload('?area=overview');
+      const bringBackAfterRestart = await untilFound(
+        () => screen.queryByRole('button', { name: 'Bring it back' }),
+        'AgentGone Bring it back button after FLUJO restart',
+      );
+      await act(async () => {
+        fireEvent.click(bringBackAfterRestart);
+      });
+
+      const turnOnBtn = await untilFound(
+        () => screen.queryByRole('button', { name: 'Turn on' }),
+        'Turn on button after bringing back disabled deleted agent with memory',
+      );
+      await act(async () => {
+        fireEvent.click(turnOnBtn);
+      });
+      await wait(
+        () => screen.queryByRole('button', { name: 'Chat' }) !== null,
+        'Chat button active once Vera Steward is turned back on',
+      );
+      desk = await desk.reload('?area=history');
+      await wait(() => screen.queryByRole('heading', { level: 1, name: 'Vera Steward' }) !== null, 'History tab loaded');
+      desk.unmount();
+    },
+  },
 ];
 describe('everyday work with agents, their steps, and agents with memory (second round)', () => {
   it.each(rows)('$what ($state)', async ({ run }) => {
