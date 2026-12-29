@@ -90,6 +90,7 @@ import type { SharedEditor } from '@/backend/services/sharedItems/guard';
 import type { PackageUninstallPlan, PackageUsage } from '@/shared/types/package/uninstall';
 import { changeInstallRecords, shiftPackageAppNames, withAppNamesHere } from './installRecords';
 import { PackageChanges, partKey, takeOver, type KeptChange, type Settings, type Together } from './keepChanges';
+import { savePackagedFlow } from './savePackagedFlow';
 import { at, buildDependencyIndex, serverSecretRefs } from './valueUses';
 import {
   checkPackagePlan,
@@ -196,6 +197,8 @@ export interface PackageInstallRecord {
   packaged?: Record<string, Settings>;
   /** What the last update left as the person had it, so that the package's can still be taken, and given back. */
   kept?: Record<string, KeptChange>;
+  /** When each agent was last saved as the package has it: its version from then tells the next update what the person changed. */
+  agentsSavedAt?: Record<string, number>;
 }
 export type PackageInstallsFile = Record<string, PackageInstallRecord>;
 /** What the trash keeps of a package itself; its flows, apps and models are entries under it. */
@@ -777,7 +780,7 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
     plannedExecutions: [...previous?.created?.plannedExecutions ?? []],
   };
 
-  const changes = new PackageChanges(previous?.packaged);
+  const changes = new PackageChanges(previous?.packaged, previous?.agentsSavedAt);
 
   // Snapshot MCP server names + configs that pre-exist BEFORE we install any,
   // so remote (upsert) servers can be classified created-vs-adopted for uninstall,
@@ -859,7 +862,7 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
   }
 
   // 6. Flows — fresh deterministic ids + internal reference remapping.
-  const flowIdMap = await installFlows(manifest.name, resolvedFlows, publicFlows, flowIdentity, modelIdMap, modelIds, summary, ledgerEntities, ledgerCreated, flowRenames);
+  const flowIdMap = await installFlows(manifest.name, resolvedFlows, publicFlows, flowIdentity, modelIdMap, modelIds, summary, ledgerEntities, ledgerCreated, changes, previous, flowRenames);
 
   // 7. Planned executions — remapped flowId, created DISABLED.
   for (const pe of manifest.plannedExecutions ?? []) {
@@ -867,6 +870,7 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
   }
   await rememberNewServers(manifest, summary, changes);
   if (changes.told.length > 0) summary.kept = changes.told;
+  if (changes.agents.length > 0) summary.agents = changes.agents;
 
   const turnedOff = await turnOffDroppedAutomations(manifest, previous, summary);
 
@@ -901,6 +905,7 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
         created: ledgerCreated,
         packaged: changes.packaged,
         kept: changes.kept,
+        agentsSavedAt: changes.agentsSavedAt,
       };
     });
   } catch (err) {
@@ -2345,6 +2350,8 @@ async function installFlows(
   summary: InstallSummary,
   ledgerEntities: PackageInstallRecord['entities'],
   ledgerCreated: LedgerCreated,
+  changes: PackageChanges,
+  previous: PackageInstallRecord | undefined,
   /** Manifest-local flow id -> requested display name (issue #407). */
   flowRenames: Record<string, string> = {},
 ): Promise<Record<string, string>> {
@@ -2358,13 +2365,18 @@ async function installFlows(
     flow.folder = packageName;
     // Display-name-only rename: the deterministic id above is derived from the
     // manifest-local id, so renaming never breaks reinstall / uninstall.
-    const displayName = effectiveName(flowRenames, localId, publicFlow.name);
-    flow.name = displayName;
+    flow.name = effectiveName(flowRenames, localId, publicFlow.name);
     const wasPresent = existingIds.has(newId);
-    const res = await flowService.saveFlow(flow);
+    const { result: res, name, savedAt, met } = await savePackagedFlow(flow, {
+      isHere: wasPresent,
+      lastSavedAt: changes.agentsSavedAt[newId] ?? (previous ? Date.parse(previous.installedAt) : undefined),
+      newName: Object.hasOwn(flowRenames, localId) ? flow.name : undefined,
+    });
     if (res.success) {
       ledgerEntities.flows[localId] = newId;
-      const ref: InstallEntityRef = { type: 'flow', name: displayName, id: newId };
+      if (savedAt) changes.agentsSavedAt[newId] = savedAt;
+      if (met && Object.keys(met).length > 0) changes.agents.push({ id: newId, name, ...met });
+      const ref: InstallEntityRef = { type: 'flow', name, id: newId };
       if (wasPresent) {
         if (ownedCreatedIds.has(newId) && !ledgerCreated.flows.includes(newId)) ledgerCreated.flows.push(newId);
         summary.updated.push(ref);
@@ -2374,7 +2386,7 @@ async function installFlows(
         summary.created.push(ref);
       }
     } else {
-      summary.skipped.push({ type: 'flow', name: displayName, note: res.error });
+      summary.skipped.push({ type: 'flow', name, note: res.error });
     }
   }
   return idMap;

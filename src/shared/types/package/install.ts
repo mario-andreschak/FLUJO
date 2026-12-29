@@ -38,6 +38,18 @@ export interface KeptSettings {
   canTake: boolean;
 }
 
+/** An agent in which the person and the new version of its package changed the same. */
+export interface KeptAgent {
+  id: string;
+  name: string;
+  /** What the person has there stays. */
+  isBoth?: boolean;
+  /** Both connected the steps in a new way, so it is the agent of the package now. */
+  isRebuilt?: boolean;
+  /** The names of steps the person had changed and the package no longer has. */
+  goneSteps?: string[];
+}
+
 export interface InstallServerResult {
   localName: string;
   source: string;
@@ -296,6 +308,7 @@ export interface InstallSummary {
   problem?: PackageReadProblem;
   /** What stayed as the person had it. */
   kept?: KeptSettings[];
+  agents?: KeptAgent[];
   /** `requiredGlobals` names that are still unset on this host after install. */
   missingGlobals: string[];
   /**

@@ -72,7 +72,7 @@ export default function PackageInstallWizard({ from, packageName, version, updat
           {automations.length > 0 && <Fold title={tp('agents.package.plannedExecutions', automations.length)}><InsideAutomations automations={automations} nameOf={key => names.automations.names[key]} /></Fold>}
           {agents.length + automations.length > 0 && <Fold title={t('packages.install.renameTitle')}><ChangeNames names={names} /></Fold>}
         </Box>
-        {isUpdate && <Typography>{t('packages.install.updateReplaces')}</Typography>}
+        {isUpdate && <Typography>{t('packages.install.updateKeeps')}</Typography>}
         {!isUpdate && automations.length > 0 && <Typography>{t('packages.install.triggersDisabledNote')}</Typography>}
         <Failed reason={install.failed}>{t('packages.install.failed')}</Failed>
         {names.errors.length > 0 && <Typography color="error">{t('packages.install.renameInvalid')}</Typography>}
