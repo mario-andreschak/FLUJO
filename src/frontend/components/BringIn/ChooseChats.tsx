@@ -19,9 +19,10 @@ import styles from './BringIn.module.css';
 
 const LOOK_EVERY_MS = 500;
 const LATELY_MS = 30 * 24 * 60 * 60 * 1000;
+const CHATS_TOPICS = ['chats'] as const;
 
 export const useOtherChats = () => {
-  const reading = useReading<OtherChats>(useMay('host') ? '/api/chat-imports/here' : null);
+  const reading = useReading<OtherChats>(useMay('host') ? '/api/chat-imports/here' : null, undefined, CHATS_TOPICS);
   useInterval(() => void reading.readAgain(), reading.value?.isReading ? LOOK_EVERY_MS : null);
   return reading;
 };

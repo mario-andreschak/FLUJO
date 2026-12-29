@@ -16,7 +16,7 @@ for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
     if (desc) Object.defineProperty(globalThis, key, desc);
   }
 }
-for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Blob', 'File'] as const) {
   Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
 }
 (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
@@ -50,7 +50,7 @@ jest.mock('react', () => {
       if (desc) Object.defineProperty(globalThis, key, desc);
     }
   }
-  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Blob', 'File'] as const) {
     Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
     if (typeof window !== 'undefined') {
       Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
@@ -99,6 +99,29 @@ jest.mock('next/navigation', () => {
       back: () => window.history.back(),
       refresh: () => undefined,
     }),
+  };
+});
+jest.mock('next/link', () => {
+  const ReactActual = jest.requireActual('react') as typeof import('react');
+  return {
+    __esModule: true,
+    default: ReactActual.forwardRef<HTMLAnchorElement, React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }>(
+      function MockNextLink({ href, onClick, target, ...props }, ref) {
+        return ReactActual.createElement('a', {
+          ...props,
+          ref,
+          href,
+          target,
+          onClick: (event: React.MouseEvent<HTMLAnchorElement>) => {
+            onClick?.(event);
+            if (!event.defaultPrevented && !target && typeof href === 'string' && href.startsWith('/')) {
+              event.preventDefault();
+              window.history.pushState(null, '', href);
+            }
+          },
+        });
+      },
+    ),
   };
 });
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
@@ -1575,6 +1598,301 @@ const ROWS: FurtherRow[] = [
         }
         flujo.ai.finishAll();
         win.unmount();
+      }
+    },
+  },
+  {
+    what: 'brings in a year-old Codex session with a helper and a rolled-back turn via BringInLine and BringInSheet, updates live when a brought-in chat is deleted while the sheet is open, undoes with Take back, uploads valid and damaged exports, and continues an imported chat across a restart',
+    run: async () => {
+      const tag = nextId('bringin');
+      const codexDir = process.env.CODEX_HOME!;
+      expect(codexDir).toBeTruthy();
+      const dirCodexProj = await makeTempDir(`codex-proj-${tag}`);
+      const sessionsOldDir = path.join(codexDir, 'sessions', '2025', '11', '01');
+      const sessionsNewDir = path.join(codexDir, 'sessions', '2026', '12', '28');
+      await fs.mkdir(sessionsOldDir, { recursive: true });
+      await fs.mkdir(sessionsNewDir, { recursive: true });
+
+      const parentSessionId = randomUUID();
+      const helperSessionId = randomUUID();
+      const badSessionId = randomUUID();
+      const yearAgoMs = Date.now() - 400 * 24 * 60 * 60 * 1000;
+      const yearAgoIso = new Date(yearAgoMs).toISOString();
+      const yearAgoDate = new Date(yearAgoMs);
+
+      await fs.writeFile(
+        path.join(codexDir, 'session_index.jsonl'),
+        `${JSON.stringify({ id: parentSessionId, thread_name: `Legacy Billing Migration ${tag}` })}\n`,
+        'utf8',
+      );
+
+      const parentFile = path.join(sessionsOldDir, `rollout-2025-11-01T10-00-00-${parentSessionId}.jsonl`);
+      await fs.writeFile(
+        parentFile,
+        [
+          JSON.stringify({
+            type: 'session_meta',
+            payload: { id: parentSessionId, cwd: dirCodexProj, cli_version: '0.42.0', timestamp: yearAgoIso },
+          }),
+          JSON.stringify({
+            type: 'response_item',
+            timestamp: yearAgoIso,
+            payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `Audit legacy invoices ${tag}` }] },
+          }),
+          JSON.stringify({
+            type: 'response_item',
+            timestamp: yearAgoIso,
+            payload: { type: 'function_call', call_id: 'call_audit_1', name: 'check_invoices', arguments: '{"year":2025}' },
+          }),
+          JSON.stringify({
+            type: 'response_item',
+            timestamp: yearAgoIso,
+            payload: { type: 'function_call_output', call_id: 'call_audit_1', output: '3 legacy invoices found' },
+          }),
+          JSON.stringify({
+            type: 'response_item',
+            timestamp: yearAgoIso,
+            payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Found 3 legacy invoices ${tag}.` }] },
+          }),
+          // Rolled-back turn that MUST NOT appear in the imported chat:
+          JSON.stringify({
+            type: 'response_item',
+            timestamp: yearAgoIso,
+            payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `DROP TABLE invoices_rolled_back_${tag}` }] },
+          }),
+          JSON.stringify({
+            type: 'response_item',
+            timestamp: yearAgoIso,
+            payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Dropping table ${tag}...` }] },
+          }),
+          JSON.stringify({
+            type: 'event_msg',
+            timestamp: yearAgoIso,
+            payload: { type: 'thread_rolled_back', num_turns: 1 },
+          }),
+          // Kept turn after rollback:
+          JSON.stringify({
+            type: 'response_item',
+            timestamp: yearAgoIso,
+            payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `Migrate 3 invoices safely ${tag}` }] },
+          }),
+          JSON.stringify({
+            type: 'response_item',
+            timestamp: yearAgoIso,
+            payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Migrated all 3 safely ${tag}.` }] },
+          }),
+        ].join('\n') + '\n',
+        'utf8',
+      );
+      await fs.utimes(parentFile, yearAgoDate, yearAgoDate);
+
+      const helperFile = path.join(sessionsOldDir, `rollout-2025-11-01T10-01-00-${helperSessionId}.jsonl`);
+      await fs.writeFile(
+        helperFile,
+        [
+          JSON.stringify({
+            type: 'session_meta',
+            payload: {
+              id: helperSessionId,
+              cwd: dirCodexProj,
+              cli_version: '0.42.0',
+              timestamp: yearAgoIso,
+              source: { subagent: { thread_spawn: { parent_thread_id: parentSessionId, agent_nickname: `SchemaHelper ${tag}` } } },
+            },
+          }),
+          JSON.stringify({
+            type: 'response_item',
+            timestamp: yearAgoIso,
+            payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `Verify invoice columns ${tag}` }] },
+          }),
+          JSON.stringify({
+            type: 'response_item',
+            timestamp: yearAgoIso,
+            payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `Columns verified ${tag}.` }] },
+          }),
+        ].join('\n') + '\n',
+        'utf8',
+      );
+      await fs.utimes(helperFile, yearAgoDate, yearAgoDate);
+
+      const badFile = path.join(sessionsNewDir, `rollout-2026-12-28T10-00-00-${badSessionId}.jsonl`);
+      await fs.writeFile(
+        badFile,
+        [
+          JSON.stringify({ type: 'future_header_v99', unsupported: true }),
+          JSON.stringify({ type: 'message', role: 'user', content: [{ type: 'input_text', text: `Private future words ${tag}` }] }),
+        ].join('\n') + '\n',
+        'utf8',
+      );
+
+      let win = await mountChatWindow({ url: '/chat', separateContainer: true });
+      try {
+        // 1. Click BringInLine on the Start page -> opens BringInSheet and dismisses BringInLine permanently
+        const bringLineBtn = await untilFound(
+          () => within(win.container).queryByRole('button', { name: /Bring in your chats from.*Codex/i }),
+          'BringInLine on Start page',
+        );
+        await clickButton(bringLineBtn);
+
+        const sheet = await untilFound(
+          () => within(document.body).queryByRole('dialog', { name: 'Bring in chats' }),
+          'BringInSheet dialog',
+        );
+
+        // Unreadable session notice appears, and Report it link leaks NO chat content
+        await until(
+          () => (sheet.textContent ?? '').includes('writes its chats in a way FLUJO cannot read yet'),
+          'CannotRead notice in BringInSheet',
+        );
+        const reportLink = within(sheet).getByRole('link', { name: 'Report it' });
+        expect(decodeURIComponent(reportLink.getAttribute('href') ?? '')).not.toContain(`Private future words ${tag}`);
+
+        // Helper sub-chat is NOT listed separately, and 400-day-old parent chat is NOT pre-ticked
+        const parentCheckbox1 = await untilFound(
+          () => within(sheet).queryByRole<HTMLInputElement>('checkbox', { name: `Legacy Billing Migration ${tag}` }),
+          'year-old Codex session checkbox',
+        );
+        expect(parentCheckbox1.checked).toBe(false);
+        expect(within(sheet).queryByText(`SchemaHelper ${tag}`)).toBeNull();
+
+        // Search for Legacy Billing, tick All, and bring in 1 chat!
+        const sheetSearch = within(sheet).getByRole('searchbox');
+        await typeInField(sheetSearch, `Legacy Billing Migration ${tag}`);
+        await clickButton(within(sheet).getByRole('checkbox', { name: 'All' }));
+        await clickButton(within(sheet).getByRole('button', { name: 'Bring in 1 chat' }));
+
+        const firstJob = await waitForImportFinished();
+        expect(firstJob.state).toBe('finished');
+        expect(firstJob.came).toHaveLength(1);
+        const broughtCodexId = firstJob.came[0].chat;
+
+        // Verify rolled-back turn was omitted and helper sub-chat was attached!
+        const codexSnap = await open(broughtCodexId);
+        const codexAllText = JSON.stringify(codexSnap.messages);
+        expect(codexAllText).toContain(`Audit legacy invoices ${tag}`);
+        expect(codexAllText).toContain('3 legacy invoices found');
+        expect(codexAllText).toContain(`Migrate 3 invoices safely ${tag}`);
+        expect(codexAllText).not.toContain(`DROP TABLE invoices_rolled_back_${tag}`);
+        const codexHelpers = await flujo.api().helpers(broughtCodexId);
+        expect(codexHelpers).toHaveLength(1);
+        expect(codexHelpers[0].title).toBe(`SchemaHelper ${tag}`);
+
+        // Dismiss the finished job ("Done") -> ChooseChats shows "Already here" link (no checkbox)
+        const doneJobBtn = await untilFound(
+          () => within(sheet).queryByRole('button', { name: 'Done' }),
+          'Done button on Coming card',
+        );
+        await clickButton(doneJobBtn);
+        await until(
+          () => within(sheet).queryByRole('link', { name: new RegExp(`Legacy Billing Migration ${tag}.*Already here`) }) !== null,
+          'ChooseChats shows Already here link',
+        );
+
+        // Delete broughtCodexId in another window / background WHILE BringInSheet stays open -> ChooseChats updates live back to a checkbox!
+        await flujo.api().deleteChats([broughtCodexId]);
+        const parentCheckboxAgain = await untilFound(
+          () => within(sheet).queryByRole<HTMLInputElement>('checkbox', { name: `Legacy Billing Migration ${tag}` }),
+          'ChooseChats live-refreshed back to tickable checkbox after background deletion',
+        );
+        await clickButton(parentCheckboxAgain);
+        await clickButton(within(sheet).getByRole('button', { name: 'Bring in 1 chat' }));
+        const secondJob = await waitForImportFinished();
+        const secondBroughtId = secondJob.came[0].chat;
+
+        // Click "Undo" (Take back) on Coming -> puts the brought-in chat + helper into trash and removes the job!
+        const takeBackBtn = await untilFound(
+          () => within(sheet).queryByRole('button', { name: 'Undo' }),
+          'Undo (Take back) button on Coming card',
+        );
+        await clickButton(takeBackBtn);
+        await until(
+          async () => (await flujo.api().list({ view: 'deleted' })).rows.some(r => r.id === secondBroughtId),
+          'taken-back Codex chat moved to trash',
+        );
+
+        // 2. Upload a corrupt .zip via "From a file" -> shows truthful error, then dismiss ("Done")
+        const fileInput1 = await untilFound(
+          () => sheet.querySelector<HTMLInputElement>('input[type="file"]'),
+          'From a file input for corrupt zip',
+        );
+        const corruptZip = new File([Buffer.from('not-a-valid-zip-archive')], `damaged-${tag}.zip`, { type: 'application/zip' });
+        await act(async () => {
+          fireEvent.change(fileInput1, { target: { files: [corruptZip] } });
+        });
+        await until(
+          () => (sheet.textContent ?? '').includes('could not find chats') || (sheet.textContent ?? '').includes('did not work'),
+          'truthful error shown for damaged zip export',
+        );
+        await clickButton(await untilFound(() => within(sheet).queryByRole('button', { name: 'Done' }), 'Done on failed import'));
+
+        // 3. Upload a valid Claude .json export via "From a file", click the imported chat link to open it, and continue chatting with local AI!
+        const claudeExport = JSON.stringify([
+          {
+            uuid: randomUUID(),
+            name: `Claude Architecture Review ${tag}`,
+            created_at: '2026-10-12T09:00:00.000Z',
+            updated_at: '2026-10-12T09:05:00.000Z',
+            chat_messages: [
+              {
+                uuid: randomUUID(),
+                sender: 'human',
+                text: `Original Claude question about Bluewhales_${tag}`,
+                created_at: '2026-10-12T09:00:00.000Z',
+              },
+              {
+                uuid: randomUUID(),
+                sender: 'assistant',
+                text: `Original Claude answer on Bluewhales_${tag}.`,
+                created_at: '2026-10-12T09:01:00.000Z',
+              },
+            ],
+          },
+        ]);
+        const fileInput2 = await untilFound(
+          () => sheet.querySelector<HTMLInputElement>('input[type="file"]'),
+          'From a file input for Claude json',
+        );
+        const claudeFile = new File([claudeExport], `claude-${tag}.json`, { type: 'application/json' });
+        await act(async () => {
+          fireEvent.change(fileInput2, { target: { files: [claudeFile] } });
+        });
+        const claudeLink = await untilFound(
+          () => within(sheet).queryByRole('link', { name: `Claude Architecture Review ${tag}` }),
+          'imported Claude chat link in Coming',
+        );
+        await clickButton(claudeLink);
+        await until(() => openedChatInUrl() !== null, 'navigated into imported Claude chat');
+        const claudeChatId = openedChatInUrl()!;
+
+        // Send a follow-up message in the imported Claude chat via ChatPage composer -> local AI hears imported Claude history!
+        const composer = await untilFound(
+          () => win.container.querySelector<HTMLTextAreaElement>('textarea'),
+          'composer in imported Claude chat',
+        );
+        await typeInField(composer, `Continue our discussion ${tag}`);
+        const sendBtn = await untilFound(
+          () => within(win.container).queryByRole('button', { name: /^Send/i }),
+          'Send button in imported Claude chat',
+        );
+        await clickButton(sendBtn);
+        await until(
+          () => lastAiHeard(`Continue our discussion ${tag}`).includes(`Bluewhales_${tag}`),
+          'local AI heard both imported Claude history and new message',
+        );
+        await flujo.rest();
+
+        // Restart FLUJO and reload the imported chat -> both imported history and follow-up turn survive!
+        win = await win.restartAndReload(`/chat?conversation=${encodeURIComponent(claudeChatId)}`);
+        await until(
+          () => (win.container.textContent ?? '').includes(`Original Claude answer on Bluewhales_${tag}`)
+            && (win.container.textContent ?? '').includes(`Continue our discussion ${tag}`),
+          'imported Claude chat and follow-up message survive restart on page',
+        );
+      } finally {
+        win.unmount();
+        await fs.rm(parentFile, { force: true }).catch(() => undefined);
+        await fs.rm(helperFile, { force: true }).catch(() => undefined);
+        await fs.rm(badFile, { force: true }).catch(() => undefined);
       }
     },
   },
