@@ -110,6 +110,8 @@ export interface ChatCompletionRequest {
   stream?: boolean;
   temperature?: number;
   max_tokens?: number;
+  max_completion_tokens?: number;
+  stop?: string | string[] | null;
   top_p?: number;
   frequency_penalty?: number;
   presence_penalty?: number;
@@ -119,6 +121,8 @@ export interface ChatCompletionRequest {
   // any tool_calls are returned to the CLIENT for execution. The flow path
   // manages its own MCP tools and ignores this field.
   tools?: Array<OpenAI.ChatCompletionFunctionTool>;
+  tool_choice?: OpenAI.ChatCompletionToolChoiceOption;
+  response_format?: OpenAI.ResponseFormatText | OpenAI.ResponseFormatJSONObject | OpenAI.ResponseFormatJSONSchema;
   // Custom extension for conversation state management (DEPRECATED - use metadata)
   conversation_id?: string;
   // Use the strict metadata type
@@ -177,7 +181,7 @@ async function parseAdmittedRequest(request: NextRequest, permit: ChatIngressPer
     const temperature = parseFloat(url.searchParams.get('temperature') || '0');
     // parseInt(... || '0') yields 0 when the param is absent; a 0/negative cap
     // must normalize to undefined so it doesn't shadow the per-model default.
-    const parsedMaxTokens = parseInt(url.searchParams.get('max_tokens') || '0', 10);
+    const parsedMaxTokens = parseInt(url.searchParams.get('max_completion_tokens') || url.searchParams.get('max_tokens') || '0', 10);
     const max_tokens = Number.isFinite(parsedMaxTokens) && parsedMaxTokens > 0 ? parsedMaxTokens : undefined;
     
     log.debug('Extracted parameters from query string', {

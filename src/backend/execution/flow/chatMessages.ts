@@ -100,10 +100,11 @@ async function livingChat(chat: string): Promise<SharedState | undefined> {
 const textOf = ({ content, written }: FlujoChatMessage): string => written ?? (isText(content) ? content : '');
 
 function deliveredEntry(sent: SendMessage, message: FlujoChatMessage): OutboxEntry {
-  const { clientId, text, files, skills, when } = sent;
+  const { clientId, text, files, when } = sent;
+  const skills = sent.skills ?? message.skills;
   const { writtenBy } = message;
   return {
-    clientId, text: text || textOf(message), ...(files ? { files } : {}), ...(skills?.length ? { skills } : {}), when, state: 'delivered', acceptedAt: message.timestamp ?? 0,
+    clientId, text: text || textOf(message), ...(files ? { files } : {}), ...(skills?.length ? { skills: [...skills] } : {}), when, state: 'delivered', acceptedAt: message.timestamp ?? 0,
     ...(writtenBy ? { writtenBy } : {}),
   };
 }

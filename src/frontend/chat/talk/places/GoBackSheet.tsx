@@ -128,7 +128,7 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
   const known = isWorking || preview === 'nothing-behind' ? undefined : preview;
   const mode = chosen ?? (known?.files.length ? 'chat-and-files' : 'chat-only');
   const start = () => {
-    const words = isMine && mode !== 'files-only' ? { text: textOf(message), files: filesOf(message) } : undefined;
+    const words = isMine && mode !== 'files-only' ? { text: textOf(message), files: filesOf(message), skills: message.skills } : undefined;
     void run(async waiting => {
       try {
         await goBack(chatId, known!, mode, words, waiting);

@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { estimateWireInputTokens } from '@/backend/execution/flow/handlers/wireTokenEstimate';
+import { flowService } from '@/backend/services/flow';
+import { runsOneModel } from '@/shared/requestSettings';
 import { createLogger } from '@/utils/logger';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
 import { finishChatInputParsing, isChatIngressError, readChatJson, type ChatIngressPermit } from '@/utils/http/chatIngress';
@@ -123,6 +125,13 @@ export async function handleMessagesRequest(request: NextRequest, ingress: ChatI
 
     const parsed = parsedChatRequest(translated);
     externalTurn = isExternalChatRequest(request.method, parsed) ? await beginExternalChatTurn(parsed) : undefined;
+    if (translated.chat.stream && !runsOneModel(translated.chat.model) && !externalTurn?.conversationId) {
+      const flowName = translated.chat.model.replace(/^flow-/, '');
+      if (!(await flowService.getFlowByName(flowName))) {
+        await externalTurn?.release();
+        return messagesErrorResponse(400, `Flow not found: ${flowName}`);
+      }
+    }
     const chat = await runChat(parsed, ingress, externalTurn);
     if (chat.status >= 400) await externalTurn?.release();
     return await toMessagesReply(chat, translated);

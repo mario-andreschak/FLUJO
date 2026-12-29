@@ -46,6 +46,7 @@ function currentRuns(): Map<string, CancellableRun> {
 
 export interface CancellableRunRegistration {
   signal: AbortSignal;
+  bindConversation?: (conversationId: string) => void;
   release: () => void;
 }
 
@@ -80,15 +81,19 @@ export async function registerCancellableRun(input: {
         Math.random(),
       ].join(':');
       const controller = new AbortController();
-      runs.set(identity, {
+      const entry: CancellableRun = {
         identity,
         workspace: getCurrentWorkspace(),
         runId: input.runId,
         conversationId: input.conversationId,
         controller,
-      });
+      };
+      runs.set(identity, entry);
       return {
         signal: controller.signal,
+        bindConversation: (conversationId: string) => {
+          if (!entry.conversationId) entry.conversationId = conversationId;
+        },
         release: () => {
           const active = runRegistries.get(key);
           active?.delete(identity);

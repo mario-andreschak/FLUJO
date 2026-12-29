@@ -163,6 +163,7 @@ export interface NewWords {
   text: string;
   mentions?: Mentions;
   files?: readonly FileReference[];
+  skills?: readonly string[];
 }
 
 /** Something this person did a moment ago and can still take back. */

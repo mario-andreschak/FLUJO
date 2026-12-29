@@ -145,6 +145,23 @@ export async function holdMessages(chat: string): Promise<void> {
   }
 }
 
+export async function letMessagesGo(chat: string): Promise<void> {
+  const known = outboxOf(chat);
+  const wasHeld = known?.held === true;
+  if (known && !known.isElsewhere) known.held = undefined;
+  try {
+    await inOutboxLane(chat, async () => {
+      if (!wasHeld && !(await readOutbox(chat)).held) return;
+      const outbox = await openOutbox(chat);
+      if (outbox.isElsewhere) return;
+      outbox.held = undefined;
+      await save(chat, outbox);
+    });
+  } catch (error) {
+    log.warn(`Could not save that the messages of chat ${chat} may go on.`, error);
+  }
+}
+
 /** Says that the agent did not take the message, unless it does not wait any more or was changed meanwhile. */
 export function failMessage(chat: string, message: WaitingMessage, why?: unknown): Promise<void> {
   return inOutboxLane(chat, async () => {

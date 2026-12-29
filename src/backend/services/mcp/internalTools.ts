@@ -700,7 +700,7 @@ async function assertMayUse(work: Partial<PlannedExecution>, isOwner: boolean): 
   throw new NotOneMeantError('Only the person this FLUJO belongs to can use an agent with memory in an automation, on the page Automations. Do not take another flow instead, it would work without the memory.');
 }
 
-async function executeFlow(args: Record<string, unknown>, ownerScope?: string): Promise<CallToolResult> {
+async function executeFlow(args: Record<string, unknown>, ownerScope?: string, signal?: AbortSignal): Promise<CallToolResult> {
   const ref = String(args?.flow ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
@@ -725,6 +725,7 @@ async function executeFlow(args: Record<string, unknown>, ownerScope?: string): 
       ...(isSaved ? { userTurn: true } : {}),
       flujo: true,
       requireApproval: false,
+      ...(signal ? { abortSignal: signal } : {}),
     }));
     if (result.flowNotFound) {
       return textResult({ error: result.error?.message ?? `Flow not found: ${result.flowNotFound.name}` }, true);
@@ -2056,7 +2057,7 @@ export async function internalCallTool(
       case 'discover_capabilities':
         return await discoverCapabilities(service, args, source);
       case 'execute_flow':
-        return await executeFlow(args, ownerScope);
+        return await executeFlow(args, ownerScope, signal);
       case 'explain_flow':
         return await explainFlow(args);
       case 'read_flow':

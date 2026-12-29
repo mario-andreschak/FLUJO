@@ -1,5 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { GET as getModel } from '../models/[modelId]/route';
 import { anthropicApiError, compatibilityErrorResponse, openAiApiError } from '../_errors';
 
 type Context = { params: Promise<{ path?: string[] }> };
@@ -19,12 +20,18 @@ function withCompatibility<A extends [Request, ...unknown[]]>(
   return async (...args: A) => compatibilityErrorResponse(args[0], await handler(...args));
 }
 
-const GET_handler = notFound_handler;
+async function GET_handler(request: Request, context: Context): Promise<Response> {
+  const { path } = await context.params;
+  if (path?.[0] === 'models' && path.length > 1) {
+    return getModel(request, { params: Promise.resolve({ modelId: path.slice(1).join('/') }) });
+  }
+  return notFound_handler(request, context);
+}
 const POST_handler = notFound_handler;
 const PUT_handler = notFound_handler;
 const PATCH_handler = notFound_handler;
 const DELETE_handler = notFound_handler;
-const HEAD_handler = notFound_handler;
+const HEAD_handler = GET_handler;
 const OPTIONS_handler = notFound_handler;
 
 export const GET = withCompatibility(withWorkspaceRoute(GET_handler));

@@ -19,6 +19,7 @@ import { hasAllAnswers, isWaitingForPerson } from '@/backend/execution/flow/pend
 import { describeToolEffects } from '@/backend/execution/flow/recoveryCheckpoint';
 import { userContentWithMedia } from '@/backend/execution/flow/buildNodeContext';
 import { talkMessageOf } from '@/backend/execution/flow/chatFiles';
+import { letMessagesGo } from '@/backend/execution/flow/chatOutbox';
 import { tellSetup } from '@/backend/execution/flow/chatSetup/tellSetup';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { abortConversationRuns } from '@/backend/execution/flow/cancellationCoordinator';
@@ -2271,6 +2272,7 @@ export class MeetingEngine {
       await this.waitForEndingRun(key, ending);
       return this.resume(meetingId, direction, options);
     }
+    await letMessagesGo(meetingId);
     const started = await this.start(meetingId);
     await resumeMeetingTeams(meetingId).catch((error) =>
       log.warn('A team of a continued meeting stays paused; it can be resumed on its card', { meetingId, error }));
