@@ -1096,6 +1096,206 @@ const ROWS: FurtherRow[] = [
       }
     },
   },
+  {
+    what: 'filters across 1,020 and year-old chats, keeps a vanished folder or agent filter truthful and clearable in FilterPanel, searches and jumps into the year-old chat, and bulk-archives with Undo across a restart',
+    run: async () => {
+      const tag = nextId('filter1k');
+      const dirAlpha = await makeTempDir(`alpha-${tag}`);
+      const dirBeta = await makeTempDir(`beta-${tag}`);
+      for (const dir of [dirAlpha, dirBeta]) {
+        const res = await fetch('/api/projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'add', path: dir }),
+        });
+        expect(res.status).toBe(200);
+      }
+      const nameAlpha = path.basename(dirAlpha);
+      const nameBeta = path.basename(dirBeta);
+
+      // Seed 1,020 chats directly in conversations/ + summaries so the list holds >1,000 items including a year-old chat
+      const convDir = flujo.inDb('conversations');
+      await fs.mkdir(convDir, { recursive: true });
+      const yearAgo = Date.now() - 400 * 24 * 60 * 60 * 1000;
+      const yearOldChatId = `yearold-${tag}`;
+      const needleWord = `archaeopteryx${tag.replace(/[^a-z0-9]/gi, '')}`;
+
+      // Create the year-old chat via real API first so its messages are indexed by conversationSearchWorker, then backdate its timestamp
+      await flujo.api().sendMessage(yearOldChatId, {
+        clientId: `yo-msg-${tag}`,
+        text: `Ancient field notes mentioning ${needleWord} from last year`,
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [],
+          folder: { path: dirBeta, name: nameBeta },
+          level: 'never',
+        },
+      });
+      await flujo.rest();
+      const yoPath = path.join(convDir, `${yearOldChatId}.json`);
+      const yoState = JSON.parse(await fs.readFile(yoPath, 'utf8')) as Record<string, unknown>;
+      yoState.createdAt = yearAgo;
+      yoState.updatedAt = yearAgo;
+      yoState.lastUserMessageAt = yearAgo;
+      await fs.writeFile(yoPath, JSON.stringify(yoState), 'utf8');
+      await flujo.part<typeof import('@/backend/execution/flow/conversationIndex')>('backend/execution/flow/conversationIndex')
+        .refreshConversationInIndex(yearOldChatId);
+
+      // Create 1 chat in dirAlpha via real API
+      const alphaChatId = randomUUID();
+      await flujo.api().sendMessage(alphaChatId, {
+        clientId: `alpha-msg-${tag}`,
+        text: `Only chat in alpha ${tag}`,
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [],
+          folder: { path: dirAlpha, name: nameAlpha },
+          level: 'never',
+        },
+      });
+      await flujo.rest();
+
+      // Seed 1,018 lightweight completed chats in parallel and load whole conversation index
+      const bulkIds: string[] = [];
+      await Promise.all(
+        Array.from({ length: 1_018 }, async (_, idx) => {
+          const id = `bulk-${tag}-${String(idx).padStart(4, '0')}`;
+          bulkIds.push(id);
+          const at = Date.now() - (2_000 + idx) * 1_000;
+          await fs.writeFile(
+            path.join(convDir, `${id}.json`),
+            JSON.stringify({
+              conversationId: id,
+              title: `Bulk talk ${idx} ${tag}`,
+              flowId: '__quickchat__',
+              status: 'completed',
+              source: 'chat',
+              createdAt: at,
+              updatedAt: at,
+              lastUserMessageAt: at,
+              messages: [],
+            }),
+            'utf8',
+          );
+        }),
+      );
+      await flujo.part<typeof import('@/backend/execution/flow/conversationIndex')>('backend/execution/flow/conversationIndex')
+        .openWholeConversationIndex();
+
+      let win = await mountChatWindow({ url: '/chat', separateContainer: true });
+      try {
+        await until(() => win.store.getState().list.total >= 1_020, 'chat list loaded 1,020+ chats');
+
+        // Search for the unique word inside the year-old chat and click the hit to jump into it!
+        await clickButton(within(win.container).getByRole('button', { name: 'Search chats' }));
+        const searchInput = within(win.container).getByRole<HTMLInputElement>('searchbox', { name: 'Search chats' });
+        await typeInField(searchInput, needleWord);
+        const chatsRegion = within(win.container).getByRole('region', { name: 'Chats' });
+        const hitRow = await untilFound(
+          () => chatsRegion.querySelector<HTMLElement>(`[data-chat="${yearOldChatId}"] a`),
+          'search hit for year-old chat',
+        );
+        await clickButton(hitRow);
+        await until(() => openedChatInUrl() === yearOldChatId, 'jumped into year-old chat from search');
+        await clickButton(within(win.container).getByRole('button', { name: 'End the search' }));
+
+        // Open FilterPanel -> filter by State: Done ("done") AND Folder: dirAlpha
+        await clickButton(within(win.container).getByRole('button', { name: 'More for the chat list' }));
+        await clickButton(await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('Filter and group')),
+          'Filter and group menu item',
+        ));
+        let filterDialog = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => el.getAttribute('aria-label') === 'Filter and group'),
+          'FilterPanel dialog',
+        );
+        await act(async () => {
+          fireEvent.change(within(filterDialog).getByLabelText<HTMLSelectElement>('State'), { target: { value: 'done' } });
+        });
+        const folderSelect1 = await untilFound(
+          () => within(filterDialog).queryByLabelText<HTMLSelectElement>('Folder'),
+          'Folder filter select',
+        );
+        await act(async () => {
+          fireEvent.change(folderSelect1, { target: { value: dirAlpha } });
+        });
+        await until(() => win.store.getState().list.total === 1, 'filtered to the 1 chat in dirAlpha');
+
+        // Close FilterPanel, move alphaChatId to dirBeta meanwhile so 0 chats remain in dirAlpha!
+        await act(async () => { fireEvent.keyDown(filterDialog, { key: 'Escape' }); });
+        await flujo.api().changeSetup(alphaChatId, {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [],
+          folder: { path: dirBeta, name: nameBeta },
+          level: 'never',
+        });
+        await until(
+          () => (chatsRegion.textContent ?? '').includes('No chat fits.'),
+          'list shows No chat fits after alphaChatId moved to dirBeta',
+        );
+
+        // Reopen FilterPanel -> Folder select MUST still display dirAlpha (NOT lie "All" / "") and allow selecting "All" ("")
+        // without wiping the State: Done filter!
+        await clickButton(within(win.container).getByRole('button', { name: 'More for the chat list' }));
+        await clickButton(await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('Filter and group')),
+          'Filter and group menu item reopen',
+        ));
+        filterDialog = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => el.getAttribute('aria-label') === 'Filter and group'),
+          'FilterPanel dialog reopened',
+        );
+        const folderSelect2 = await untilFound(
+          () => within(filterDialog).queryByLabelText<HTMLSelectElement>('Folder'),
+          'Folder filter select when active folder has 0 chats left',
+        );
+        expect(folderSelect2.value).toBe(dirAlpha);
+
+        // Selecting "All" ("") clears ONLY the Folder filter while keeping State: Done!
+        await act(async () => {
+          fireEvent.change(folderSelect2, { target: { value: '' } });
+        });
+        await until(() => win.store.getState().list.total >= 1_020, 'clearing Folder filter reveals all 1,020+ Done chats');
+        expect(within(filterDialog).getByLabelText<HTMLSelectElement>('State').value).toBe('done');
+        await act(async () => { fireEvent.keyDown(filterDialog, { key: 'Escape' }); });
+
+        // Choose several chats -> pick alphaChatId -> Archive -> Undo via Undos toast -> survives restart!
+        await clickButton(within(win.container).getByRole('button', { name: 'More for the chat list' }));
+        await clickButton(await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('Choose several chats')),
+          'Choose several chats menu item',
+        ));
+        const alphaCheck = await untilFound(
+          () => chatsRegion.querySelector<HTMLElement>(`[data-chat="${alphaChatId}"] [data-part="check"]`),
+          'checkbox on alphaChatId row',
+        );
+        await clickButton(alphaCheck);
+        const archiveBtn = await untilFound(
+          () => within(win.container).queryByRole('button', { name: /^Archive$/i }),
+          'Archive button on ChoosingBar',
+        );
+        await clickButton(archiveBtn);
+        await until(() => win.store.getState().rows.get(alphaChatId)?.archivedAt !== undefined, 'alphaChatId archived');
+
+        const undoBtn = await untilFound(
+          () => within(win.container).queryByRole('button', { name: /^Undo$/i }),
+          'Undo button on archive toast',
+        );
+        await clickButton(undoBtn);
+        await until(() => win.store.getState().rows.get(alphaChatId)?.archivedAt === undefined, 'alphaChatId unarchived by Undo');
+
+        win = await win.restartAndReload(`/chat?conversation=${encodeURIComponent(alphaChatId)}`);
+        await until(() => win.store.getState().rows.get(alphaChatId)?.archivedAt === undefined, 'alphaChatId still active after restart');
+      } finally {
+        win.unmount();
+        await Promise.all(
+          bulkIds.map(id => fs.rm(path.join(convDir, `${id}.json`), { force: true }).catch(() => undefined)),
+        );
+      }
+    },
+  },
 ];
 
 describe('everyday work around the chats — second round on the real pages', () => {
