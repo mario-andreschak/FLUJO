@@ -278,6 +278,7 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
     emit(run, { change: 'helper', helper: helperView(logged) });
     return { value: logged.state === 'completed' ? logged.value ?? null : null, ...(logged.usage ? { usage: logged.usage } : {}) };
   }
+  if (!logged) run.diverged = true;
   if (!await mayStart(run)) return { value: null };
   run.record.helpersStarted += 1;
 
@@ -352,7 +353,7 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
     entry.value = null;
     break;
   }
-  run.diverged = true;
+  if (!logged || ((logged.state === 'failed' || logged.state === 'cancelled') && entry.state === 'completed')) run.diverged = true;
   entry.endedAt = Date.now();
   void persist(run);
   emit(run, { change: 'helper', helper: helperView(entry), usage: { ...run.record.usage } });
@@ -369,7 +370,7 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
     logged.replayed = true;
     return { ok: true, value: logged.value };
   }
-  run.diverged = true;
+  if (!logged) run.diverged = true;
   if (!run.stepTools) {
     return { ok: false, error: 'This workflow went on after FLUJO restarted, so the script cannot call apps itself any more. Ask a helper to use the app with agent() instead.' };
   }
@@ -392,6 +393,7 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
     signal: run.controller.signal,
   }, name, args).finally(() => { run.appCallsAtWork -= 1; });
   entry.state = outcome.ok ? 'completed' : 'failed';
+  if (!logged || ((logged.state === 'failed' || logged.state === 'cancelled') && outcome.ok)) run.diverged = true;
   entry.value = outcome.ok ? outcome.value : null;
   entry.error = outcome.ok ? undefined : outcome.error;
   entry.endedAt = Date.now();

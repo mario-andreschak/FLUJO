@@ -65,7 +65,7 @@ export default function PersonaRecoverySettings() {
   const lookInside = () => attempt(async () => {
     if (!source) return;
     if (source instanceof File) void restoreFile(source, AGENTS, destination);
-    else await restoreKept(source, AGENTS, destination);
+    else setToReview(await restoreKept(source, AGENTS, destination));
     setSource(null);
   });
 

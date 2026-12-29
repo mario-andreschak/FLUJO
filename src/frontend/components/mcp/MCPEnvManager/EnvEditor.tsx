@@ -39,7 +39,7 @@ export default function EnvEditor({ serverName, initialEnv, draft, place = 'env'
     lastSaved.current = saved;
     onDraft?.(undefined);
   }, [saved, onDraft]);
-  const canSave = rows.every(row => !problemOf(rows, row, place));
+  const canSave = rows.every(row => !row.isLost && !problemOf(rows, row, place));
 
   const save = async () => {
     if (!canSave) return;

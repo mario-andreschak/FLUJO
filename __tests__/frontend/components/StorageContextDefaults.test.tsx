@@ -2,14 +2,15 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { SwitchRow } from '@/frontend/components/Settings/SavedRow';
 import { StorageProvider, useStorage } from '@/frontend/contexts/StorageContext';
+import { __resetWorkspaceSelectionForTests, getSelectedWorkspace, setSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { mergeChanges } from '@/shared/utils/mergeChanges';
 import { StorageKey } from '@/utils/storage';
 
 function SettingsProbe() {
-  const { settings, settingsHydrated } = useStorage();
+  const { settings, settingsHydrated, globalEnvVars } = useStorage();
   return (
     <pre data-testid="settings">
-      {JSON.stringify({ settings, settingsHydrated })}
+      {JSON.stringify({ settings, settingsHydrated, globalEnvVars })}
     </pre>
   );
 }
@@ -32,6 +33,7 @@ describe('StorageProvider fresh-install defaults', () => {
   const originalFetch = global.fetch;
 
   afterEach(() => {
+    __resetWorkspaceSelectionForTests();
     global.fetch = originalFetch;
   });
 
@@ -232,5 +234,68 @@ describe('StorageProvider fresh-install defaults', () => {
       '/api/storage',
       expect.objectContaining({ method: 'POST' }),
     );
+  });
+
+  it('clears settings and ignores late reads from the previous workspace when switching to a locked workspace', async () => {
+    let finishLateEnv!: (value: Response) => void;
+    let finishLateSettings!: (value: Response) => void;
+    let holdOpenReads = false;
+    global.fetch = jest.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      const ws = getSelectedWorkspace();
+      if (url === '/api/init') return response({ success: true });
+      if (ws === 'locked-ws') return { ok: false, status: 423, json: async () => ({ error: 'Locked' }) } as Response;
+      if (url === '/api/env?includeSecrets=false') {
+        if (holdOpenReads) return new Promise<Response>(resolve => { finishLateEnv = resolve; });
+        return response({ variables: { OPEN_KEY: { value: 'abc', metadata: { isSecret: false }, revision: 'r1' } } });
+      }
+      if (url.startsWith('/api/storage?')) {
+        if (holdOpenReads) return new Promise<Response>(resolve => { finishLateSettings = resolve; });
+        return response({ value: { speech: { enabled: false } } });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    setSelectedWorkspace('open-ws');
+    render(
+      <StorageProvider>
+        <SettingsProbe />
+      </StorageProvider>,
+    );
+
+    const readProbe = () => JSON.parse(screen.getByTestId('settings').textContent ?? '{}');
+    await waitFor(() => {
+      expect(readProbe()).toMatchObject({
+        settingsHydrated: true,
+        settings: { speech: { enabled: false } },
+        globalEnvVars: { OPEN_KEY: expect.objectContaining({ value: 'abc' }) },
+      });
+    });
+
+    holdOpenReads = true;
+    await act(async () => {
+      window.dispatchEvent(new Event('flujo:encryption-unlocked'));
+    });
+    await act(async () => {
+      setSelectedWorkspace('locked-ws');
+    });
+
+    await waitFor(() => {
+      expect(readProbe()).toEqual({
+        settingsHydrated: false,
+        settings: { speech: { enabled: true } },
+        globalEnvVars: {},
+      });
+    });
+
+    await act(async () => {
+      finishLateEnv(response({ variables: { STALE_KEY: { value: 'stale', metadata: { isSecret: false }, revision: 'r2' } } }));
+      finishLateSettings(response({ value: { speech: { enabled: false } } }));
+    });
+    expect(readProbe()).toEqual({
+      settingsHydrated: false,
+      settings: { speech: { enabled: true } },
+      globalEnvVars: {},
+    });
   });
 });
