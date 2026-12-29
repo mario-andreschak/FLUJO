@@ -127,7 +127,7 @@ jest.setTimeout(180_000);
 
 const OPS_APP_SOURCE = `
 import { createInterface } from 'node:readline';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const dir = process.argv[2];
@@ -171,8 +171,8 @@ createInterface({ input: process.stdin }).on('line', line => {
     });
   } else if (method === 'tools/call' && params.name === 'run_hour_check') {
     const tag = String(params.arguments?.tag ?? 'default');
-    writeFileSync(path.join(dir, 'check-' + tag + '.log'), 'STARTED:' + tag + '\\n', 'utf8');
-    if (params.arguments?.hold) {
+    appendFileSync(path.join(dir, 'check-' + tag + '.log'), 'STARTED:' + tag + '\\n', 'utf8');
+    if (params.arguments?.hold || existsSync(path.join(dir, 'hold-check-' + tag))) {
       const timer = setInterval(() => {
         if (cancelled.has(String(id))) {
           clearInterval(timer);
@@ -186,7 +186,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   } else if (method === 'tools/call' && params.name === 'send_invoice') {
     const invoiceId = String(params.arguments?.invoiceId ?? 'inv');
     appendFileSync(path.join(dir, 'invoices.log'), 'ATTEMPT:' + invoiceId + '\\n', 'utf8');
-    if (params.arguments?.hold) {
+    if (params.arguments?.hold || existsSync(path.join(dir, 'hold-' + invoiceId))) {
       const timer = setInterval(() => {
         if (cancelled.has(String(id))) {
           clearInterval(timer);
@@ -352,7 +352,7 @@ interface MountedPage {
   device: StandInDevice;
   unmount: () => void;
   reload: (atAddressOrChatId?: string | null) => Promise<MountedPage>;
-  restartAndReload: (atAddressOrChatId?: string | null) => Promise<MountedPage>;
+  restartAndReload: (atAddressOrChatId?: string | null, meanwhile?: () => Promise<void>) => Promise<MountedPage>;
 }
 
 async function mountPage(options: { chatId?: string | null; address?: string; device?: StandInDevice } = {}): Promise<MountedPage> {
@@ -409,10 +409,10 @@ async function mountPage(options: { chatId?: string | null; address?: string; de
       close();
       return mountPage({ ...next, device });
     },
-    async restartAndReload(atAddressOrChatId) {
+    async restartAndReload(atAddressOrChatId, meanwhile) {
       const next = resolveNext(atAddressOrChatId);
       close();
-      await restartFlujo();
+      await restartFlujo(meanwhile);
       return mountPage({ ...next, device });
     },
   };
@@ -620,8 +620,12 @@ return { first, second };`,
 
         // Person clicks "Go on" right on the stopped WorkflowCard in the talk to let it continue!
         const goOnCard = await untilFound(
-          () => within(wfCard).queryByRole('button', { name: 'Go on' }),
-          'Go on button on stopped WorkflowCard',
+          () => {
+            if (within(wfCard).queryByRole('button', { name: 'Stop' })) return null;
+            const btn = within(wfCard).queryByRole('button', { name: 'Go on' });
+            return btn && !btn.hasAttribute('disabled') ? btn : null;
+          },
+          'enabled Go on button on stopped WorkflowCard',
           4_000,
         );
         await clickButton(goOnCard);
@@ -902,6 +906,137 @@ return { good, bad, built, shipped };`,
         await clickButton(askedByBtn);
         await until(() => openedChatInUrl() === chat, 'Asked by button navigated back to parent chat');
         await until(() => talkMessage(`Parent logged night audit ${tag}.`) !== undefined, 'parent talk visible after returning from helper');
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'finishes shortening the chat after FLUJO restarts right in the middle of /compact summarization, retries a 529 AI overload, and shows usage, retried requests, and steps in Details',
+    state: 'multi-turn chat with Day-1 rule, file, and BMP picture shortened with /compact from MessageBox, FLUJO restarted while <folded-turns> runs, 529 overload retried, archive read via read_resource, and Details -> AI & Steps inspected across reload',
+    run: async () => {
+      const tag = `compact-mid-${chats}`;
+      const bmp1x1 = Buffer.from(
+        'Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA////AA==',
+        'base64',
+      );
+      const day1File = await upload(`ledger-${tag}.sql`, `CREATE TABLE ledger_${tag} (id INT PRIMARY KEY);`, 'text/plain');
+      const day1Pic = await upload(`chart-${tag}.bmp`, bmp1x1, 'image/bmp');
+
+      await flujo.api().sendMessage(chat, {
+        clientId: 'cm-0',
+        text: `Standing rule DAY1_RULE_${tag}: keep every audit row; Ticket_${tag}=INV-7781.`,
+        when: 'now',
+        files: [day1File, day1Pic],
+        setup: realSetup,
+      });
+      await flujo.rest();
+
+      for (let round = 1; round <= 4; round++) {
+        await flujo.api().sendMessage(chat, {
+          clientId: `cm-${round}`,
+          text: `Round ${round} migration output for ${tag}: ${'Verified table checksum ok. '.repeat(80)}`,
+          when: 'now',
+        });
+        await flujo.rest();
+      }
+
+      let page = await mountPage({ chatId: chat });
+      try {
+        await until(() => talkMessage(`Round 4 migration output for ${tag}`) !== undefined, 'Round 4 visible on page');
+
+        // Person types /compact in MessageBox; notice confirms shortening is queued for the next turn
+        await sendFromBox('/compact');
+        await until(async () => {
+          const disk = JSON.parse(await fs.readFile(flujo.inDb('conversations', `${chat}.json`), 'utf8')) as {
+            compactionRequest?: { requestedAt?: number; attemptedAt?: number };
+          };
+          return typeof disk.compactionRequest?.requestedAt === 'number' && disk.compactionRequest.attemptedAt === undefined;
+        }, '/compact request saved on conversation');
+
+        // Person attaches a Day-2 file and sends a follow-up; wait until FLUJO is right in the middle of <folded-turns> shortening!
+        flujo.ai.thinks = true;
+        await act(async () => {
+          page.store.addDraftFiles(chat, [new File([`DAY2_FILE_BODY_${tag}`], `day2-${tag}.txt`, { type: 'text/plain' })]);
+          page.store.changeDraft(chat, { text: `Day 2 check ${tag}: confirm Ticket_${tag}` });
+        });
+        await until(() => page.store.getState().uploads.size === 0, 'Day-2 attachment uploaded');
+        await clickSend();
+
+        await until(() => flujo.ai.isThinkingAbout('<folded-turns>'), 'summarizer <folded-turns> running');
+        // Second window renames the chat while <folded-turns> is taking its time, then FLUJO restarts mid-shortening!
+        await flujo.api().renameChat(chat, `Ledger Audit ${tag}`);
+
+        page = await page.restartAndReload(chat);
+
+        // After restart, /compact must NOT be lost: <folded-turns> runs and produces the conversation checkpoint & archive!
+        await until(
+          () => flujo.ai.isThinkingAbout('<folded-turns>'),
+          'interrupted /compact <folded-turns> resumed after restart instead of being lost',
+          6_000,
+        );
+        await flujo.ai.goOn('<folded-turns>', `Summary: Standing rule DAY1_RULE_${tag} keep every audit row.`);
+
+        // Main model call hits one transient 529 Overloaded error, automatically retries (attempt 2), hears summary + Day-2 file, and searches archive!
+        await until(() => flujo.ai.isThinkingAbout(`Day 2 check ${tag}`), 'main Day 2 call reached AI after compaction');
+        await flujo.ai.goOn(`Day 2 check ${tag}`, { refusal: 'Overloaded, please retry shortly', status: 529 });
+        await until(() => flujo.ai.isThinkingAbout(`Day 2 check ${tag}`), 'main Day 2 call retried after 529 overload');
+
+        const heardOnRetry = lastAiHeard(`Day 2 check ${tag}`);
+        expect(heardOnRetry).toContain(`Summary: Standing rule DAY1_RULE_${tag}`);
+        expect(heardOnRetry).toContain(`DAY2_FILE_BODY_${tag}`);
+
+        const diskAfterFold = JSON.parse(await fs.readFile(flujo.inDb('conversations', `${chat}.json`), 'utf8')) as {
+          contextCheckpoints?: Record<string, { archiveUri?: string }>;
+        };
+        const checkpoints = Object.values(diskAfterFold.contextCheckpoints ?? {});
+        expect(checkpoints.length).toBeGreaterThan(0);
+        const archiveUri = (checkpoints.find(c => c.archiveUri)?.archiveUri ?? /flujo:\/\/run\/[^\s)"'\]]+/.exec(heardOnRetry)?.[0] ?? '').replace(/[.,;]+$/, '');
+        expect(archiveUri).toMatch(/^flujo:\/\/run\//);
+
+        await flujo.ai.goOn(`Day 2 check ${tag}`, [{
+          name: 'read_resource',
+          args: { uri: archiveUri, search_text: `Ticket_${tag}` },
+        }]);
+        await until(() => flujo.ai.isThinkingAbout('INV-7781'), 'read_resource recovered INV-7781 from folded archive');
+        await flujo.ai.goOn('INV-7781', `Day 2 complete ${tag}: ticket is INV-7781.`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        await until(() => talkMessage(`Day 2 complete ${tag}: ticket is INV-7781.`) !== undefined, 'Day 2 final answer visible');
+
+        // Inspect Details -> AI (Requests.tsx, Cost.tsx / useUsage.ts, RequestDetails.tsx) and Details -> Steps (Steps.tsx)
+        const aiPanel = await openDetailsTab('AI');
+        await until(
+          () => (aiPanel.textContent ?? '').includes('played') && aiPanel.querySelectorAll('li button').length >= 2,
+          'Details -> AI shows answerer, usage, and request cards',
+        );
+        const newestCardBtn = await untilFound(
+          () => aiPanel.querySelector<HTMLButtonElement>('li button'),
+          'newest request card button in Details -> AI',
+        );
+        await clickButton(newestCardBtn);
+        await until(
+          () => {
+            const text = detailsPanel()?.textContent ?? '';
+            return text.includes('INV-7781') && text.includes(`Day 2 complete ${tag}: ticket is INV-7781.`);
+          },
+          'RequestDetails shows folded/tool messages and What the AI answered',
+        );
+        await clickButton(within(detailsPanel()!).getByRole('button', { name: 'Back' }));
+
+        const stepsPanel = await openDetailsTab('Steps');
+        await until(
+          () => (stepsPanel.textContent ?? '').includes(`Day 2 check ${tag}`),
+          'Details -> Steps WorkTree shows turns',
+        );
+
+        // Reload directly at ?details=ai and confirm Details opens straight on the AI tab
+        page = await page.reload(`/chat?conversation=${encodeURIComponent(chat)}&details=ai`);
+        await until(
+          () => (detailsPanel()?.querySelectorAll('li button').length ?? 0) >= 2,
+          'Details -> AI tab restored directly from URL after reload',
+        );
       } finally {
         page.unmount();
       }

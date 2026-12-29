@@ -357,12 +357,19 @@ export async function buildWireContext(
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   const request = state?.compactionRequest;
   const forced = isManualCompactionPending(request);
-  if (forced && state) state.compactionRequest = markManualCompactionAttempted(request, Date.now());
+  const consumeRequest = () => {
+    if (forced && state && state.compactionRequest === request) {
+      state.compactionRequest = markManualCompactionAttempted(request, Date.now());
+    }
+  };
 
   const scope = checkpointScope(nodeId, view);
   const previous = history ? history.checkpoint : currentCheckpoint(state, scope, source);
   const settings = await foldSettings(step, source, previous, false);
-  if (!settings) return null;
+  if (!settings) {
+    consumeRequest();
+    return null;
+  }
   const { told, input } = settings;
   const { budget } = input;
   const preparation = conversationId ? foldsInPreparation.get(preparationKey(conversationId, scope)) : undefined;
@@ -422,11 +429,12 @@ export async function buildWireContext(
   try {
     const result = await buildTurnContext({ messages: source, previous, whole: history?.whole, force: forced, ...input }, foldDeps);
     await shortTurn();
+    if (!cancelled()) consumeRequest();
     if (result.adopted) addCost(cost, result.adopted.cost);
     if (result.rolled && result.checkpoint) result.checkpoint = { ...result.checkpoint, runtimeWindow: told };
 
     const isStillTrue = state?.contextCheckpoints?.[scope]?.boundaryId === previous?.boundaryId;
-    if (result.checkpointChanged && state && result.checkpoint && isStillTrue) {
+    if (result.checkpointChanged && state && result.checkpoint && isStillTrue && !cancelled()) {
       state.contextCheckpoints = { ...state.contextCheckpoints, [scope]: result.checkpoint };
       if (result.rolled) state.preparedFolds = withoutScope(state.preparedFolds, scope);
       try {
