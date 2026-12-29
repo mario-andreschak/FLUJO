@@ -73,7 +73,7 @@ export async function handOverWaitingRun(
   return { text: `${text} Its result comes to this chat by itself then, as a message: do not wait for it and do not ask again.`, structured };
 }
 
-function waitingHandoff(conversationId: string, state: SharedState | undefined): WaitingHandoff {
+export function waitingHandoff(conversationId: string, state: SharedState | undefined): WaitingHandoff {
   const resumesAt = state && pausedUntil(state);
   if (resumesAt !== undefined) {
     const at = new Date(resumesAt).toISOString();

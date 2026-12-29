@@ -1,7 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { GET as listModels } from '../route';
-import { openAiApiError } from '../../_errors';
+import { compatibilityErrorResponse, openAiApiError } from '../../_errors';
 
 type Context = { params: Promise<{ modelId: string }> };
 
@@ -17,4 +17,7 @@ async function GET_handler(request: Request, { params }: Context): Promise<Respo
     : openAiApiError(404, `The model '${modelId}' does not exist.`, 'model_not_found', 'model');
 }
 
-export const GET = withWorkspaceRoute(GET_handler);
+const GET_workspaceRoute = withWorkspaceRoute(GET_handler);
+export async function GET(request: Request, context: Context): Promise<Response> {
+  return compatibilityErrorResponse(request, await GET_workspaceRoute(request, context));
+}

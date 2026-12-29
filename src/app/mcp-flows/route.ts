@@ -48,7 +48,7 @@ function jsonError(status: number, message: string): Response {
 
 // This server keeps legacy framing for older clients. Modern requests use the
 // split-SDK handler, independently of optional Tasks, with mandatory routing headers.
-function buildFlowsServer(): Server {
+function buildFlowsServer(requestSignal?: AbortSignal): Server {
   const server = new Server(
     { name: 'flujo-flows', version: SERVER_VERSION },
     // The retained legacy protocol is synchronous. Only the separate modern,
@@ -70,12 +70,16 @@ function buildFlowsServer(): Server {
     });
     return { tools: [...authoring, ...flowTools] };
   });
-  server.setRequestHandler(CallToolRequestSchema, (req) => {
+  server.setRequestHandler(CallToolRequestSchema, (req, extra) => {
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     if (isAuthoringTool(req.params.name)) {
       return authoringCallTool(req.params.name, args);
     }
-    return runWithPassOf(req.params._meta, () => flowToolsCallTool(req.params.name, args, { ownerScope: ownerScopeOf(req.params._meta) }));
+    const abortSignal = requestSignal ? AbortSignal.any([extra.signal, requestSignal]) : extra.signal;
+    return runWithPassOf(req.params._meta, () => flowToolsCallTool(req.params.name, args, {
+      abortSignal,
+      ownerScope: ownerScopeOf(req.params._meta),
+    }));
   });
   return server;
 }
@@ -91,7 +95,7 @@ async function handle(request: Request): Promise<Response> {
   if (era === 'too-large') return jsonError(413, 'MCP request body exceeds the limit.');
   if (era === 'modern') return handleModernFlowsMcpRequest(request);
 
-  const server = buildFlowsServer();
+  const server = buildFlowsServer(request.signal);
 
   try {
     return await handleStatelessMcpRequest(server, request);
