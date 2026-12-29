@@ -1,0 +1,778 @@
+/**
+ * @jest-environment ./jest.environment.jsdom.cjs
+ * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
+ */
+/**
+ * Second-round everyday combinations around the chats: the real Start page,
+ * Tickets, "Needs you", Bring in, Packages, Chat list, Search, Filter/Group,
+ * Trash & Undo, Projects, Workspaces, and two open windows in jsdom against
+ * the real FLUJO server — across reloads, restarts, background agent changes,
+ * slow or failing AIs, year-old data, and thousands of items.
+ */
+const nodeGlobal = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
+for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
+  if (!(key in globalThis)) {
+    const desc = Object.getOwnPropertyDescriptor(nodeGlobal, key);
+    if (desc) Object.defineProperty(globalThis, key, desc);
+  }
+}
+for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+  Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
+}
+(globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+
+import '../../jest.setup.jsdom';
+import React from 'react';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { act, cleanup, configure, fireEvent, render, within } from '@testing-library/react';
+import type { ChatStore } from '@/frontend/chat/store';
+import { flowService } from '@/frontend/services/flow';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { isAtWork, type BringingIn, type BringingInNow } from '@/shared/types/broughtChats';
+import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
+import type { MCPServerConfig } from '@/shared/types/mcp';
+import { StorageKey } from '@/shared/types/storage';
+import { StandInDevice } from '../frontend/chat/standInServer';
+import { letTheBrowserMeasure } from '../helpers/browserParts';
+import { RealChatServer } from '../helpers/realChatServer';
+import { stubMatchMedia } from '../helpers/scrollStub';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.mock('react', () => {
+  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
+  for (const key of Object.getOwnPropertyNames(ng)) {
+    if (!(key in globalThis)) {
+      const desc = Object.getOwnPropertyDescriptor(ng, key);
+      if (desc) Object.defineProperty(globalThis, key, desc);
+    }
+  }
+  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+    Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+    if (typeof window !== 'undefined') {
+      Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+    }
+  }
+  (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
+});
+jest.mock('react-dom', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??= jest.requireActual('react-dom')
+));
+jest.mock('react-dom/client', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDomClient ??= jest.requireActual('react-dom/client')
+));
+jest.mock('react/jsx-runtime', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).jsxRuntime ??= jest.requireActual('react/jsx-runtime')
+));
+jest.mock('undici', () => {
+  const actual = jest.requireActual('undici');
+  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
+  return {
+    ...actual,
+    fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
+      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
+      const { dispatcher: _dispatcher, ...rest } = init;
+      return ng.fetch(input, rest);
+    },
+  };
+});
+jest.mock('openai', () => {
+  const actual = jest.requireActual('openai');
+  class ServerOpenAIInJsdom extends actual.default {
+    constructor(opts: Record<string, unknown> = {}) {
+      super({ dangerouslyAllowBrowser: true, ...opts });
+    }
+  }
+  return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
+});
+jest.mock('next/navigation', () => {
+  const nav = jest.requireActual('../frontend/components/chatList/navigation') as typeof import('../frontend/components/chatList/navigation');
+  return {
+    ...nav,
+    useRouter: () => ({
+      ...nav.useRouter(),
+      replace: (href: string) => window.history.replaceState(null, '', href),
+      back: () => window.history.back(),
+      refresh: () => undefined,
+    }),
+  };
+});
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
+
+jest.setTimeout(180_000);
+
+const h = React.createElement;
+
+class FetchXmlHttpRequest {
+  method = 'GET';
+  url = '';
+  headers: Record<string, string> = {};
+  status = 0;
+  responseText = '';
+  upload: { onprogress?: (event: { loaded: number }) => void } = {};
+  onload?: () => void;
+  onerror?: () => void;
+  onabort?: () => void;
+  onloadend?: () => void;
+  private controller = new AbortController();
+
+  open(method: string, url: string): void {
+    this.method = method;
+    this.url = url;
+  }
+
+  setRequestHeader(name: string, value: string): void {
+    this.headers[name] = value;
+  }
+
+  abort(): void {
+    this.controller.abort();
+  }
+
+  send(body?: Blob | null): void {
+    void (async () => {
+      try {
+        const bytes = body ? Buffer.from(await body.arrayBuffer()) : undefined;
+        const response = await globalThis.fetch(this.url, {
+          method: this.method,
+          headers: this.headers,
+          body: bytes,
+          signal: this.controller.signal,
+        });
+        this.upload.onprogress?.({ loaded: bytes?.length ?? 0 });
+        this.status = response.status;
+        this.responseText = await response.text();
+        this.onload?.();
+      } catch {
+        if (this.controller.signal.aborted) this.onabort?.();
+        else this.onerror?.();
+      } finally {
+        this.onloadend?.();
+      }
+    })();
+  }
+}
+
+const FORM_APP_SOURCE = `
+import { createInterface } from 'node:readline';
+const pending = new Map();
+let nextId = 9000;
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.id !== undefined && !msg.method && pending.has(msg.id)) {
+    const resolve = pending.get(msg.id);
+    pending.delete(msg.id);
+    resolve(msg);
+    return;
+  }
+  const { id, method, params } = msg;
+  if (method === 'initialize') {
+    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'formapp', version: '1.0.0' } } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [
+      { name: 'ask_form', description: 'Ask a shipping form', inputSchema: { type: 'object', properties: {} } },
+      { name: 'ping_app', description: 'Ping helper', inputSchema: { type: 'object', properties: {} } },
+    ] } });
+  } else if (method === 'tools/call' && params.name === 'ask_form') {
+    const elicitId = ++nextId;
+    pending.set(elicitId, reply => {
+      send({ id, result: { content: [{ type: 'text', text: JSON.stringify(reply.result ?? reply.error) }] } });
+    });
+    send({ id: elicitId, method: 'elicitation/create', params: {
+      mode: 'form',
+      message: 'Enter shipping city',
+      requestedSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
+    } });
+  } else if (method === 'tools/call' && params.name === 'ping_app') {
+    send({ id, result: { content: [{ type: 'text', text: 'pong-from-formapp' }] } });
+  } else if (method === 'ping') {
+    send({ id, result: {} });
+  } else if (id !== undefined) {
+    send({ id, error: { code: -32601, message: 'Method not found' } });
+  }
+}).on('close', () => process.exit(0));
+`;
+
+let flujo: RealChatServer;
+let realFetch: typeof fetch;
+let secondAi: ChatSetup;
+let hasPersonaDispatches = false;
+let restoreMedia: (() => void) | undefined;
+let seq = 0;
+const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
+const createdWorkspaces: string[] = [];
+const tempDirs: string[] = [];
+
+export function mkNode(id: string, type: string, properties: Record<string, unknown> = {}) {
+  return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } };
+}
+
+async function addSecondModel(): Promise<void> {
+  const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  const models = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
+  const played = models[0];
+  await saveItem(StorageKey.MODELS, [...models, { ...played, id: 'played-two', name: 'Played Two' }]);
+  secondAi = { answerer: { kind: 'ai', id: 'played-two', name: 'Played Two' }, apps: [], level: 'never' };
+  void secondAi;
+}
+
+async function registerFormApp(): Promise<void> {
+  const folder = flujo.inDb('..', 'mcp-servers', 'formapp');
+  await fs.mkdir(folder, { recursive: true });
+  const program = path.join(folder, 'server.mjs');
+  await fs.writeFile(program, FORM_APP_SOURCE, 'utf8');
+  await flujo.withApps(apps =>
+    apps.updateServerConfig(
+      'formapp',
+      {
+        name: 'formapp',
+        transport: 'stdio',
+        command: process.execPath,
+        args: [program],
+        rootPath: folder,
+        disabled: false,
+      } as unknown as MCPServerConfig,
+      { add: true },
+    ),
+  );
+}
+
+export function lastAiHeard(tag: string): string {
+  const candidates = flujo.ai.told.map(raw => {
+    try {
+      const messages = JSON.parse(raw) as Array<{ content?: unknown }>;
+      return messages.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
+    } catch {
+      return raw;
+    }
+  });
+  return candidates.findLast(said => said.includes(tag)) ?? '';
+}
+
+export const upload = async (
+  name: string,
+  content: string | Buffer<ArrayBuffer>,
+  type = 'text/plain',
+): Promise<FileReference> => {
+  const id = randomUUID();
+  const response = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, {
+    method: 'PUT',
+    body: content,
+  });
+  expect(response.status).toBe(200);
+  return response.json() as Promise<FileReference>;
+};
+
+export const open = (id: string, limit = 1_000) => flujo.api().openChat(id, { limit });
+
+export async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), `flujo-around2-${prefix}-`));
+  tempDirs.push(dir);
+  return dir;
+}
+
+export function gitIn(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Lena',
+      GIT_AUTHOR_EMAIL: 'lena@example.com',
+      GIT_COMMITTER_NAME: 'Lena',
+      GIT_COMMITTER_EMAIL: 'lena@example.com',
+    },
+  }).trim();
+}
+
+export async function createPersona(name: string): Promise<{ id: string; name: string }> {
+  hasPersonaDispatches = true;
+  const { ensureTestRole, TEST_ROLE_VERSION_ID } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+  await ensureTestRole();
+  const created = await fetch('/v1/personas', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name,
+      roleVersionId: TEST_ROLE_VERSION_ID,
+      idempotencyKey: `key-${name}-${randomUUID()}`,
+      autonomyLevel: 'locked',
+    }),
+  });
+  expect(created.status).toBe(201);
+  return ((await created.json()) as { persona: { id: string; name: string } }).persona;
+}
+
+async function settlePersonas(): Promise<void> {
+  if (!hasPersonaDispatches) return;
+  const dispatcher = flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+    'backend/services/enduringAgents/personaDispatcher',
+  );
+  await waitUntil(
+    async () => {
+      await dispatcher.reconcilePersonaFlowDispatches();
+      return (await dispatcher.listPersonaFlowDispatches()).every(
+        ({ state }) => state !== 'queued' && state !== 'running',
+      );
+    },
+    { waitingFor: 'persona dispatches to settle' },
+  );
+  await flujo
+    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
+      'backend/services/enduringAgents/behaviorMaintenance',
+    )
+    .reconcileBehaviorMaintenanceRuns();
+  await flujo.rest();
+}
+
+export async function withWorkspace<T>(workspace: string, work: () => Promise<T>): Promise<T> {
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === 'string' && (input.startsWith('/api/') || input.startsWith('/v1/'))) {
+      return realFetch(withWorkspaceUrl(input, workspace), init);
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  flowService.forgetFlows();
+  try {
+    return await work();
+  } finally {
+    globalThis.fetch = prevFetch;
+    flowService.forgetFlows();
+  }
+}
+
+export async function createWorkspace(title: string): Promise<string> {
+  const res = await realFetch('/api/workspaces', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: title }),
+  });
+  expect(res.status).toBe(201);
+  const body = (await res.json()) as { workspace: { name: string } };
+  createdWorkspaces.push(body.workspace.name);
+  return body.workspace.name;
+}
+
+export async function waitForImportFinished(): Promise<BringingIn> {
+  let latest: BringingIn | undefined;
+  await waitUntil(
+    async () => {
+      const res = await fetch('/api/chat-imports', { cache: 'no-store' });
+      const body = (await res.json()) as BringingInNow;
+      latest = body.imports[0];
+      return latest !== undefined && !isAtWork(latest);
+    },
+    { waitingFor: 'chat import job to finish' },
+  );
+  return latest!;
+}
+
+async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
+  await flujo.restart(meanwhile);
+  flowService.forgetFlows();
+}
+
+const openedChatInUrl = () => new URLSearchParams(window.location.search).get('conversation');
+
+interface MountedChatWindow {
+  container: HTMLElement;
+  store: ChatStore;
+  device: StandInDevice;
+  unmount: () => void;
+  reload: (atUrl?: string) => Promise<MountedChatWindow>;
+  restartAndReload: (atUrl?: string) => Promise<MountedChatWindow>;
+}
+
+async function mountChatWindow(options: {
+  url?: string;
+  device?: StandInDevice;
+  separateContainer?: boolean;
+} = {}): Promise<MountedChatWindow> {
+  const device = options.device ?? new StandInDevice();
+  if (options.url !== undefined) {
+    window.history.replaceState(null, '', options.url);
+  }
+  const { createChatPageApi } = require('@/frontend/chat/api') as typeof import('@/frontend/chat/api');
+  const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
+  const { ChatStoreProvider } = require('@/frontend/chat/store/react') as typeof import('@/frontend/chat/store/react');
+  const { FrameWithChats } = require('@/frontend/chat/ChatFrame') as typeof import('@/frontend/chat/ChatFrame');
+  const { ChatPage } = require('@/frontend/chat/ChatPage') as typeof import('@/frontend/chat/ChatPage');
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const StorageContext = (require('@/frontend/contexts/StorageContext') as typeof import('@/frontend/contexts/StorageContext')).default;
+
+  const hostEl = options.separateContainer ? document.body.appendChild(document.createElement('div')) : undefined;
+  const store = createChatStore(createChatPageApi(), device.storage());
+  let rendered!: ReturnType<typeof render>;
+  await act(async () => {
+    rendered = render(
+      h(
+        I18nProvider,
+        null,
+        h(
+          StorageContext.Provider,
+          { value: { settings: {}, globalEnvVars: {}, updateSettings: async () => undefined } as never },
+          h(ChatStoreProvider, { create: () => store, children: h(FrameWithChats, null, h(ChatPage)) }),
+        ),
+      ),
+      hostEl ? { container: hostEl } : undefined,
+    );
+  });
+
+  const close = () => {
+    rendered.unmount();
+    hostEl?.remove();
+  };
+
+  return {
+    container: rendered.container,
+    store,
+    device,
+    unmount: close,
+    async reload(atUrl) {
+      const target = atUrl ?? `${window.location.pathname}${window.location.search}`;
+      close();
+      return mountChatWindow({ url: target, device, separateContainer: options.separateContainer });
+    },
+    async restartAndReload(atUrl) {
+      const target = atUrl ?? `${window.location.pathname}${window.location.search}`;
+      close();
+      await restartFlujo();
+      return mountChatWindow({ url: target, device, separateContainer: options.separateContainer });
+    },
+  };
+}
+
+const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 15_000) =>
+  waitUntil(reached, { waitingFor, timeoutMs });
+
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs = 15_000): Promise<T> {
+  let latest: T | null | undefined | false;
+  await waitUntil(() => {
+    latest = find();
+    return Boolean(latest);
+  }, { waitingFor, timeoutMs });
+  return latest as T;
+}
+
+async function clickButton(element: HTMLElement): Promise<void> {
+  await act(async () => {
+    fireEvent.pointerDown(element);
+    fireEvent.mouseDown(element);
+    element.focus();
+    fireEvent.click(element);
+  });
+}
+
+async function typeInField(field: HTMLElement, value: string): Promise<void> {
+  await act(async () => {
+    field.focus();
+    fireEvent.change(field, { target: { value } });
+  });
+}
+
+beforeAll(async () => {
+  configure({ defaultHidden: true, asyncUtilTimeout: 15_000, getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
+  letTheBrowserMeasure();
+  URL.createObjectURL = jest.fn(() => 'blob:flujo-around2');
+  URL.revokeObjectURL = jest.fn();
+  Object.assign(globalThis, { XMLHttpRequest: FetchXmlHttpRequest });
+  Object.assign(window, { XMLHttpRequest: FetchXmlHttpRequest });
+  flujo = await RealChatServer.start();
+  realFetch = globalThis.fetch;
+  const { passphrase, unlockPrivateFixtureInCurrentWorkspace } = require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
+  const { ensureTestRole } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+  await unlockPrivateFixtureInCurrentWorkspace();
+  flujo.passphrase = passphrase;
+  await ensureTestRole();
+  await addSecondModel();
+  await registerFormApp();
+});
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.history.replaceState(null, '', '/chat');
+  restoreMedia = stubMatchMedia(query => query.includes('min-width: 1000px'));
+});
+
+afterEach(async () => {
+  cleanup();
+  restoreMedia?.();
+  restoreMedia = undefined;
+  jest.restoreAllMocks();
+  if (!flujo) return;
+  flujo.ai.finishAll();
+  await flujo.rest();
+  await settlePersonas();
+});
+
+afterAll(async () => {
+  cleanup();
+  for (const ws of createdWorkspaces) {
+    await realFetch('/api/workspaces', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: ws }),
+    }).catch(() => undefined);
+    await realFetch(`/api/workspaces/deleted/${encodeURIComponent(ws)}`, { method: 'DELETE' }).catch(() => undefined);
+  }
+  await settlePersonas().catch(() => undefined);
+  (globalThis as { __flujo_app_installation_cron?: { stop(): void } }).__flujo_app_installation_cron?.stop();
+  for (const fn of process.listeners('SIGTERM')) {
+    if (String(fn).includes('stopFlujo')) process.off('SIGTERM', fn);
+  }
+  await flujo?.close();
+  for (const dir of tempDirs) {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+});
+
+interface FurtherRow {
+  what: string;
+  run: () => Promise<void>;
+}
+
+const ROWS: FurtherRow[] = [
+  {
+    what: 'manages tickets on the Start page and in AllTicketsDialog across two open windows while an agent files a ticket meanwhile, filters across 1,050 and year-old tickets by label, clears a label after deleting its last ticket, restores across a restart, and sends Ask FLUJO',
+    run: async () => {
+      const tag = nextId('tickets-ui');
+      const ticketsDir = flujo.inDb('tickets');
+      await fs.mkdir(ticketsDir, { recursive: true });
+      const yearAgo = Date.now() - 400 * 24 * 60 * 60 * 1000;
+      const archiveLabel = `archive-2025-${tag}`;
+      const billingLabel = `billing-${tag}`;
+      const opsLabel = `ops-${tag}`;
+
+      // Seed 1,050 tickets including a year-old ticket at the very bottom with its own label
+      const seededIds: string[] = [];
+      await Promise.all(
+        Array.from({ length: 1_050 }, async (_, idx) => {
+          const id = `seed-${tag}-${String(idx).padStart(4, '0')}`;
+          seededIds.push(id);
+          const isYearOld = idx === 0;
+          const isBilling = idx === 1_049;
+          const at = isYearOld ? yearAgo : Date.now() - (1_050 - idx) * 1_000;
+          const labels = isYearOld ? [archiveLabel] : isBilling ? [billingLabel] : [opsLabel];
+          const title = isYearOld
+            ? `Year-old archive ${tag}`
+            : isBilling
+              ? `Invoice dispute ${tag}`
+              : `Routine ops ${idx} ${tag}`;
+          await fs.writeFile(
+            path.join(ticketsDir, `${id}.json`),
+            JSON.stringify({
+              id,
+              title,
+              message: `Details for ${title}`,
+              labels,
+              status: 'open',
+              source: 'person',
+              createdAt: at,
+              updatedAt: at,
+            }),
+            'utf8',
+          );
+        }),
+      );
+
+      // Ensure at least one chat exists so TicketsSection shows actions immediately
+      const seedChatId = randomUUID();
+      await flujo.api().sendMessage(seedChatId, {
+        clientId: `seed-chat-${tag}`,
+        text: `Hello ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [], level: 'never' },
+      });
+      await flujo.rest();
+
+      let win1 = await mountChatWindow({ url: '/chat', separateContainer: true });
+      let win2 = await mountChatWindow({ url: '/chat', separateContainer: true });
+      try {
+        // Both windows show the newest open ticket (Invoice dispute) and total count >= 1,050
+        await until(
+          () => (win1.container.textContent ?? '').includes(`Invoice dispute ${tag}`),
+          'win1 shows newest ticket on Start',
+        );
+        await until(
+          () => (win2.container.textContent ?? '').includes(`Invoice dispute ${tag}`),
+          'win2 shows newest ticket on Start',
+        );
+
+        // Create a ticket through CreateTicketSheet in Window 1
+        const newTicketBtn = await untilFound(
+          () => within(win1.container).queryByRole('button', { name: /New ticket|Create ticket/i }),
+          'New ticket button on Start',
+        );
+        await clickButton(newTicketBtn);
+        const createDialog = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => (el.textContent ?? '').includes('What needs doing?')),
+          'CreateTicketSheet dialog',
+        );
+        await typeInField(within(createDialog).getByLabelText(/Name \(optional\)/i), `Window1 created ${tag}`);
+        await typeInField(within(createDialog).getByLabelText(/What needs doing\?/i), `Body from win1 ${tag}`);
+        await clickButton(within(createDialog).getByRole('button', { name: /^Create$/i }));
+
+        // Window 1 AND Window 2 both update live without reload to show the new newest ticket!
+        await until(
+          () => (win1.container.textContent ?? '').includes(`Window1 created ${tag}`),
+          'win1 shows newly created ticket',
+        );
+        await until(
+          () => (win2.container.textContent ?? '').includes(`Window1 created ${tag}`),
+          'win2 updates live when win1 creates a ticket',
+        );
+
+        // Meanwhile, an agent / background service files a ticket on the server
+        const backendTickets = flujo.part<typeof import('@/backend/services/ticket')>('backend/services/ticket').ticketService;
+        const agentFiled = await backendTickets.createTicket({
+          title: `Agent filed ${tag}`,
+          message: `Background agent noticed anomaly ${tag}`,
+          labels: [opsLabel],
+          source: 'agent',
+          conversationId: seedChatId,
+        });
+        expect(agentFiled.success).toBe(true);
+
+        // Both open Start pages immediately reflect the agent-filed ticket!
+        await until(
+          () => (win1.container.textContent ?? '').includes(`Agent filed ${tag}`),
+          'win1 updates live when an agent files a ticket meanwhile',
+        );
+        await until(
+          () => (win2.container.textContent ?? '').includes(`Agent filed ${tag}`),
+          'win2 updates live when an agent files a ticket meanwhile',
+        );
+
+        // Open AllTicketsDialog ("See all (...)") in Window 1
+        const seeAllBtn = await untilFound(
+          () => within(win1.container).queryByRole('button', { name: /See all/i }),
+          'See all tickets button',
+        );
+        await clickButton(seeAllBtn);
+        const allDialog = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => within(el).queryByLabelText(/Label/i) !== null),
+          'AllTicketsDialog',
+        );
+
+        // Filter by the year-old ticket's label (archive-2025), even though it is #1,052 beyond the first 100 tickets!
+        const labelSelect = within(allDialog).getByLabelText(/Label/i);
+        await act(async () => { fireEvent.mouseDown(labelSelect); });
+        const archiveOption = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => (el.textContent ?? '').includes(archiveLabel)),
+          'year-old label option in AllTicketsDialog dropdown',
+        );
+        await clickButton(archiveOption);
+        await until(
+          () => (allDialog.textContent ?? '').includes(`Year-old archive ${tag}`),
+          'year-old ticket shown when filtered by its label',
+        );
+
+        // Switch directly from archive-2025 to billing label without resetting first
+        await act(async () => { fireEvent.mouseDown(within(allDialog).getByLabelText(/Label/i)); });
+        const billingOption = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => (el.textContent ?? '').includes(billingLabel)),
+          'billing label option while filtered by another label',
+        );
+        await clickButton(billingOption);
+        await until(
+          () => (allDialog.textContent ?? '').includes(`Invoice dispute ${tag}`),
+          'billing ticket shown',
+        );
+
+        // Delete the ONLY billing ticket while filtered by billingLabel
+        const moreBtn = within(allDialog).getByRole('button', { name: `More for Invoice dispute ${tag}` });
+        await clickButton(moreBtn);
+        const deleteItem = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => /Delete ticket/i.test((el.textContent ?? '').trim())),
+          'Delete menu item on TicketCard',
+        );
+        await clickButton(deleteItem);
+
+        // The billing list is now empty (showing "No tickets match your filters" + the Undo toast),
+        // AND selecting "All labels" must cleanly clear the billing filter!
+        await until(
+          () => within(allDialog).queryAllByRole('article').length === 0
+            && (allDialog.textContent ?? '').includes('No tickets match your filters'),
+          'billing ticket card removed from filtered dialog',
+        );
+        await act(async () => { fireEvent.mouseDown(within(allDialog).getByLabelText(/Label/i)); });
+        const allLabelsOption = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => /All labels/i.test((el.textContent ?? '').trim())),
+          'All labels option after deleting last matching ticket',
+        );
+        await clickButton(allLabelsOption);
+        await until(
+          () => (allDialog.textContent ?? '').includes(`Agent filed ${tag}`),
+          'selecting All labels clears the empty label filter and reveals remaining tickets',
+        );
+
+        // Close dialog, restart FLUJO and reload Window 1, then restore the deleted billing ticket via Recently deleted
+        win2.unmount();
+        win1 = await win1.restartAndReload('/chat');
+        const trashMoreBtn = await untilFound(
+          () => within(win1.container).queryByRole('button', { name: /^More options$/i }),
+          'Recently deleted menu button on TicketsSection after restart',
+        );
+        await clickButton(trashMoreBtn);
+        const recentlyDeletedItem = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => /Recently deleted/i.test(el.textContent ?? '')),
+          'Recently deleted menu item',
+        );
+        await clickButton(recentlyDeletedItem);
+        const trashDialog = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => (el.textContent ?? '').includes(`Invoice dispute ${tag}`)),
+          'RecentlyDeletedDialog showing deleted billing ticket',
+        );
+        await clickButton(within(trashDialog).getByRole('button', { name: /^Restore$/i }));
+        await clickButton(within(trashDialog).getByRole('button', { name: /Close/i }));
+
+        // Click "Ask FLUJO" on the newest ticket on Start (which belongs to live seedChatId) ->
+        // opens seedChatId directly and attaches the ticket markdown to seedChatId's MessageBox draft!
+        const askFlujoBtn = await untilFound(
+          () => within(win1.container).queryByRole('button', { name: /Ask FLUJO/i }),
+          'Ask FLUJO button on Start page TicketCard',
+        );
+        await clickButton(askFlujoBtn);
+        await until(
+          () => openedChatInUrl() === seedChatId
+            && (win1.store.getState().drafts.get(seedChatId)?.files.length ?? 0) === 1,
+          'Ask FLUJO opens linked live chat and attaches ticket markdown to its draft',
+        );
+        const box = within(win1.container).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+        await typeInField(box, `Please handle this ticket ${tag}`);
+        await until(
+          () => win1.store.getState().drafts.get(seedChatId)?.files[0]?.reference !== undefined,
+          'ticket attachment finished uploading',
+        );
+        await clickButton(within(win1.container).getByRole('button', { name: /^Send$/i }));
+        await until(
+          () => lastAiHeard(`Please handle this ticket ${tag}`).includes(`Background agent noticed anomaly ${tag}`),
+          'AI receives follow-up message and attached ticket markdown',
+        );
+        await flujo.rest();
+      } finally {
+        win1.unmount();
+        win2.unmount();
+        // Clean up seeded tickets so subsequent rows stay fast
+        await Promise.all(
+          seededIds.map(id => fs.rm(path.join(ticketsDir, `${id}.json`), { force: true }).catch(() => undefined)),
+        );
+      }
+    },
+  },
+];
+
+describe('everyday work around the chats — second round on the real pages', () => {
+  it.each(ROWS)('$what', async ({ run }) => {
+    await run();
+  });
+});

@@ -23,7 +23,7 @@ export const CHANGE_TOPICS = [
   'personas',
   // The phones that get messages from here.
   'phones',
-  'projects', 'saving', 'servers', 'teams',
+  'projects', 'saving', 'servers', 'teams', 'tickets',
   // Something was counted for the usage page.
   'usage',
   // A shared value waits for a yes, or got its answer.
