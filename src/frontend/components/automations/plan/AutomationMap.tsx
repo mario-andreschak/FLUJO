@@ -82,7 +82,9 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
 
   /** Everything, or only the beginning when everything would be too small to read. */
   const fit = useDebouncedCallback(() => {
-    const { clientWidth, clientHeight } = frame.current!;
+    if (!frame.current) return;
+    const { clientWidth, clientHeight } = frame.current;
+    if (!clientWidth || !clientHeight) return;
     const ids = [...followed?.flows ?? graph.flowNodeIds.keys()].map(id => graph.flowNodeIds.get(id)).filter(id => id !== undefined);
     if (!ids.length) return;
     const viewOf = (shown: Rect) => getViewportForBounds(shown, clientWidth, clientHeight, 0, 1, 0.1);

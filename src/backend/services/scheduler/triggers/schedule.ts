@@ -70,7 +70,9 @@ export async function startsBetween(config: ScheduleTriggerConfig, after: number
   const next = nextStart(config);
   const first = next(new Date(after));
   if (!first || first.getTime() > through) return undefined;
-  const period = periodOf(config.cron);
+  const period = !config.everyWeeks && (config.timezone === 'UTC' || !config.cron.trim().startsWith('0 '))
+    ? periodOf(config.cron)
+    : undefined;
   let [count, last] = [1, first];
   if (period) {
     count += Math.floor((through - first.getTime()) / period);

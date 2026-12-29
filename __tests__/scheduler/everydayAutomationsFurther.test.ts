@@ -327,7 +327,7 @@ async function untilFound<T>(find: () => T | null | undefined | false, waitingFo
 }
 
 const rowOf = (name: string) =>
-  [...document.querySelectorAll<HTMLElement>('[data-automation-id]')].find(item => item.textContent?.includes(name));
+  [...document.querySelectorAll<HTMLElement>('[data-automation-id]')].find(item => item.textContent?.startsWith(name));
 
 async function clickEl(element: HTMLElement): Promise<void> {
   await act(async () => {
@@ -351,6 +351,8 @@ beforeAll(async () => {
     getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]),
   });
   letTheBrowserMeasure();
+  (SVGElement.prototype as unknown as { getBBox?: () => DOMRect }).getBBox ??= () =>
+    ({ x: 0, y: 0, width: 80, height: 20, top: 0, left: 0, right: 80, bottom: 20, toJSON: () => ({}) }) as DOMRect;
   global.IntersectionObserver = class {
     observe() {}
     disconnect() {}
@@ -814,6 +816,250 @@ const rows: EverydayAutomationFurtherRow[] = [
           flujo.part<typeof import('@/backend/services/statistics/monthAmount')>('backend/services/statistics/monthAmount');
         await setMonthAmount(undefined).catch(() => undefined);
         await new Promise<void>(resolve => site.close(() => resolve()));
+        await cleanupAutomations(createdIds);
+      }
+    },
+  },
+  {
+    what: 'handles a computer sleeping over scheduled starts with and without catch-up, lets the person run a missed start from the page and day plan, and follows chains on the live ReactFlow map',
+    state: 'computer asleep over multiple starts, catch-up on versus off, and chained automations on the Day and Map tabs',
+    run: async () => {
+      const createdIds: string[] = [];
+      let page: MountedAutomationsPage | undefined;
+      const realDateNow = Date.now.bind(Date);
+      let dateNowSpy: jest.SpiedFunction<typeof Date.now> | undefined;
+
+      try {
+        const stageOneAgent = newAgent('Sleep Stage One', {
+          name: 'Collect',
+          model: PLAYED_MODEL,
+          instructions: 'Collect overnight items.',
+        });
+        const stageTwoAgent = newAgent('Sleep Stage Two', {
+          name: 'Publish',
+          model: PLAYED_MODEL,
+          instructions: 'Publish overnight items.',
+        });
+        expect((await pageFlowService().addFlow(stageOneAgent)).success).toBe(true);
+        expect((await pageFlowService().addFlow(stageTwoAgent)).success).toBe(true);
+
+        // 1. Arm two schedules (catchUp: true vs catchUp: false), then simulate the computer waking 3 minutes late!
+        const catchUpAuto = (
+          await pagePlannedExecutions().create({
+            name: 'Wake CatchUp Digest',
+            enabled: true,
+            flowId: stageOneAgent.id,
+            prompt: 'Catch up after sleep epsilon-wake',
+            tell: 'always',
+            trigger: { type: 'schedule', cron: '*/2 * * * * *', timezone: 'UTC', catchUp: true },
+          })
+        ).execution!;
+        createdIds.push(catchUpAuto.id);
+
+        const noCatchUpAuto = (
+          await pagePlannedExecutions().create({
+            name: 'Strict Clock Check',
+            enabled: true,
+            flowId: '',
+            modelId: PLAYED_MODEL.id,
+            prompt: 'Do not run stale after sleep zeta-wake',
+            tell: 'always',
+            trigger: { type: 'schedule', cron: '*/2 * * * * *', timezone: 'UTC', catchUp: false },
+          })
+        ).execution!;
+        createdIds.push(noCatchUpAuto.id);
+
+        dateNowSpy = jest.spyOn(Date, 'now').mockImplementation(() => realDateNow() + 180_000);
+
+        const catchUpRuns = await waitForRuns(
+          catchUpAuto.id,
+          r =>
+            r.some(x => x.status === 'completed' && x.cause?.kind === 'schedule-catchup') &&
+            r.some(x => x.status === 'skipped' && x.reason?.kind === 'computer-slept'),
+          'catchUp:true schedule-catchup + computer-slept records',
+        );
+        const strictRuns = await waitForRuns(
+          noCatchUpAuto.id,
+          r => r.some(x => x.status === 'skipped' && x.reason?.kind === 'computer-slept'),
+          'catchUp:false computer-slept record',
+        );
+
+        dateNowSpy.mockRestore();
+        dateNowSpy = undefined;
+
+        const futureHour = (new Date().getHours() + 1) % 24;
+        await pagePlannedExecutions().update(catchUpAuto.id, {
+          trigger: { type: 'schedule', cron: `30 ${futureHour} * * *`, catchUp: true },
+        });
+        await pagePlannedExecutions().update(noCatchUpAuto.id, {
+          trigger: { type: 'schedule', cron: `45 ${futureHour} * * *`, catchUp: false },
+        });
+        await allAtRest();
+
+        // catchUp:false MUST NOT have fired any late run when the computer woke up!
+        expect(strictRuns.filter(x => x.status === 'completed')).toHaveLength(0);
+        expect(flujo.ai.told.some(t => t.includes('zeta-wake'))).toBe(false);
+        expect(catchUpRuns.some(x => x.cause?.kind === 'schedule-catchup')).toBe(true);
+
+        // Multi-hour pattern across Europe/Berlin spring-forward DST keeps exact local-clock fire times (08:00 CEST = 06:00Z, not 07:00Z)
+        const { startsBetween } = flujo.part<typeof import('@/backend/services/scheduler/triggers/schedule')>(
+          'backend/services/scheduler/triggers/schedule',
+        );
+        const dstMissed = await startsBetween(
+          { type: 'schedule', cron: '0 */4 * * *', timezone: 'Europe/Berlin' },
+          Date.parse('2026-03-28T22:30:00.000Z'),
+          Date.parse('2026-03-29T07:30:00.000Z'),
+        );
+        expect(dstMissed).toEqual({
+          count: 3,
+          from: '2026-03-28T23:00:00.000Z',
+          to: '2026-03-29T06:00:00.000Z',
+        });
+
+        // Chain Stage Two after Wake CatchUp Digest so both Day Plan ("then ...") and Map show the chain!
+        const chainedAuto = (
+          await pagePlannedExecutions().create({
+            name: 'Followup Publisher',
+            enabled: true,
+            flowId: stageTwoAgent.id,
+            prompt: 'Publish chained digest eta-wake',
+            tell: 'always',
+            trigger: {
+              type: 'flow-event',
+              source: { executionId: catchUpAuto.id },
+              on: ['completed'],
+            },
+          })
+        ).execution!;
+        createdIds.push(chainedAuto.id);
+
+        // 2. Mount AutomationsPage on Strict Clock Check: see "The computer was asleep", open RunSheet, and click "Run it now"!
+        page = await mountAutomationsPage(`/automation/triggers?automation=${encodeURIComponent(noCatchUpAuto.id)}`);
+        await until(
+          () => (document.body.textContent ?? '').includes('The computer was asleep'),
+          'AutomationDetails shows The computer was asleep',
+        );
+        const missedRowText = await untilFound(
+          () => screen.queryAllByText(/The computer was asleep/i)[0],
+          'missed run row text',
+        );
+        await clickEl(missedRowText);
+        const runSheet = await untilFound(() => screen.queryByRole('dialog'), 'RunSheet dialog for missed run');
+        const runItBtn = await untilFound(
+          () => within(runSheet).queryByRole('button', { name: 'Run it now' }),
+          'Run it now button in RunSheet',
+        );
+        await clickEl(runItBtn);
+
+        await waitForRuns(noCatchUpAuto.id, r => r.some(x => x.status === 'completed'), 'Strict Clock Check run via Run it now');
+        expect(flujo.ai.told.some(t => t.includes('zeta-wake'))).toBe(true);
+
+        // 3. Switch to the Day tab: verify today's runs, navigate Next day / Today + MonthGrid
+        const dayTab = screen.getByRole('tab', { name: 'Day' });
+        await clickEl(dayTab);
+        await until(
+          () =>
+            window.location.search.includes('view=day') &&
+            (document.body.textContent ?? '').includes('Wake CatchUp Digest') &&
+            (document.body.textContent ?? '').includes('Followup Publisher'),
+          'DayPlan shows today runs and waiting chained automation',
+        );
+
+        const nextCatchUpStart = (await entryOf(catchUpAuto.id)).status.nextRun!;
+        const nextIsTomorrow = new Date(nextCatchUpStart).getDate() !== new Date().getDate();
+        if (nextIsTomorrow) {
+          await clickEl(screen.getByRole('button', { name: 'Next day' }));
+          await until(() => window.location.search.includes('day='), 'Next day updates ?day= in URL');
+        }
+        const skipMenuBtn = await untilFound(
+          () => screen.queryByRole('button', { name: /Skip or pause.*Wake CatchUp Digest/i }),
+          'Skip or pause menu on DayPlan',
+        );
+        await clickEl(skipMenuBtn);
+        await clickEl(
+          await untilFound(
+            () => screen.queryByRole('menuitem', { name: /Skip the next start/i }),
+            'Skip the next start menuitem',
+          ),
+        );
+        await until(
+          () => (document.body.textContent ?? '').includes('Left out'),
+          'DayPlan immediately marks skipped start as Left out',
+          2_500,
+        );
+        const undoSkipBtn = await untilFound(
+          () => screen.queryByRole('button', { name: 'Undo' }),
+          'Undo button for skipped start',
+        );
+        await clickEl(undoSkipBtn);
+        await until(
+          () => !(document.body.textContent ?? '').includes('Left out'),
+          'Undo immediately restores skipped start on DayPlan',
+          2_500,
+        );
+        if (!nextIsTomorrow) {
+          await clickEl(screen.getByRole('button', { name: 'Next day' }));
+          await until(() => window.location.search.includes('day='), 'Next day updates ?day= in URL');
+        }
+        await clickEl(screen.getByRole('button', { name: 'Today' }));
+        await until(() => !window.location.search.includes('day='), 'Today clears ?day= in URL');
+
+        // 4. Open Wake CatchUp Digest and click "Show on map" from its MoreMenu -> live ReactFlow canvas in Simple and Steps views!
+        await clickEl(screen.getByRole('tab', { name: 'List' }));
+        const stageOneRow = await untilFound(() => rowOf('Wake CatchUp Digest'), 'Wake CatchUp Digest row');
+        await clickEl(within(stageOneRow).getByRole('link'));
+        const moreBtn = await untilFound(
+          () => screen.queryByRole('button', { name: /More.*Wake CatchUp Digest/i }),
+          'More menu for Wake CatchUp Digest',
+        );
+        await clickEl(moreBtn);
+        const showOnMapItem = await untilFound(
+          () => screen.queryByRole('menuitem', { name: /Show on the map/i }),
+          'Show on the map menuitem',
+        );
+        await clickEl(showOnMapItem);
+
+        const mapCanvas = await untilFound(
+          () => screen.queryByTestId('automation-map'),
+          'live ReactFlow automation-map mounted',
+        );
+        await until(
+          () =>
+            (document.body.textContent ?? '').includes('Sleep Stage One') &&
+            (document.body.textContent ?? '').includes('Sleep Stage Two') &&
+            screen.queryAllByRole('button', { name: /Show everything/i }).length > 0,
+          'ReactFlow map renders chained agent nodes and Following banner',
+        );
+        expect(mapCanvas.querySelectorAll('.react-flow__node').length).toBeGreaterThanOrEqual(2);
+        const showAllBannerBtn = screen
+          .getAllByRole('button', { name: /Show everything/i })
+          .find(btn => btn.closest('[role="status"]'));
+        expect(showAllBannerBtn).toBeDefined();
+        await clickEl(showAllBannerBtn!);
+        await until(() => !window.location.search.includes('automation='), 'Show everything clears followed automation');
+
+        // Switch map detail mode to "With every step" via the UI select and verify step nodes render on the live ReactFlow canvas
+        const detailSelect = screen.getByRole('combobox', { name: /How much to show/i });
+        await act(async () => { fireEvent.mouseDown(detailSelect); });
+        await clickEl(await untilFound(() => screen.queryByRole('option', { name: /With every step/i }), 'With every step option'));
+        await until(
+          () =>
+            (mapCanvas.textContent ?? '').includes('Collect') &&
+            (mapCanvas.textContent ?? '').includes('Publish'),
+          'ReactFlow Steps view renders inner step nodes Collect and Publish',
+        );
+
+        page = await page.reload('/automation/triggers?view=map');
+        const stepsCanvas = await untilFound(() => screen.queryByTestId('automation-map'), 'ReactFlow map after reload in Steps mode');
+        await until(
+          () =>
+            (stepsCanvas.textContent ?? '').includes('Collect') &&
+            (stepsCanvas.textContent ?? '').includes('Publish'),
+          'ReactFlow Steps view persists after reload',
+        );
+      } finally {
+        dateNowSpy?.mockRestore();
+        page?.unmount();
         await cleanupAutomations(createdIds);
       }
     },

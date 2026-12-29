@@ -927,8 +927,13 @@ export class SchedulerService {
                 && Date.parse(current.lastScheduledFireAt) >= occurrence.getTime()) return;
               const at = occurrence.toISOString();
               const isLate = payload.kind === 'schedule-catchup';
-              ({ completion } = await this.startOccurrence(execution, payload, at, isLate ? new Date(calledAt).toISOString() : at));
-              if (isLate) await this.noteMissed(execution, { kind: 'computer-slept' }, occurrence.getTime(), calledAt);
+              if (isLate && !catchesUp(trigger)) {
+                await this.noteMissed(execution, { kind: 'computer-slept' }, occurrence.getTime() - 1, calledAt);
+                await advanceLastScheduledFireAt(execution.id, new Date(calledAt).toISOString(), () => this.assertCurrentSchedule(execution));
+              } else {
+                ({ completion } = await this.startOccurrence(execution, payload, at, isLate ? new Date(calledAt).toISOString() : at));
+                if (isLate) await this.noteMissed(execution, { kind: 'computer-slept' }, occurrence.getTime(), calledAt);
+              }
               this.startProblems.delete(execution.id);
             });
             // Cursor/admission serialization does not serialize Flow lifetimes:
