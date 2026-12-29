@@ -128,7 +128,7 @@ jest.mock('next/navigation', () => {
 });
 
 configure({ defaultHidden: true, asyncUtilTimeout: 15_000 });
-jest.setTimeout(30_000);
+jest.setTimeout(180_000);
 
 const h = React.createElement;
 
@@ -655,6 +655,159 @@ const rows: EverydayRow[] = [
 
       await fetch('/api/model?id=aa-later-ai', { method: 'DELETE' });
       await fetch('/api/model?id=zz-backup-ai', { method: 'DELETE' });
+    },
+  },
+  {
+    what: 'copies steps across agents through the browser clipboard, runs a two-way review loop, and merges a slow AI change with a manual edit',
+    state: 'two agents edited across Map view, clipboard paste, bidirectional step connection, and concurrent Change with AI',
+    run: async () => {
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const { addStep, changeStep, makeStep, renameStep, withValues } = require('@/frontend/components/Agents/steps/stepEdits') as typeof import('@/frontend/components/Agents/steps/stepEdits');
+      const { copySteps, hasCopiedSteps, pasteSteps } = require('@/frontend/components/Agents/map/mapClipboard') as typeof import('@/frontend/components/Agents/map/mapClipboard');
+      const { setBothWays } = require('@/frontend/components/Agents/map/mapEdits') as typeof import('@/frontend/components/Agents/map/mapEdits');
+
+      const draftBase = newAgent('Review Loop Agent', {
+        name: 'Writer',
+        model: PLAYED_MODEL,
+        instructions: 'WRITER_PROMPT: write or revise the paragraph, then hand off to Reviewer.',
+      });
+      const writerId = draftBase.nodes.find(n => n.data.type === 'process')!.id;
+      const namedWriter = changeStep(draftBase, writerId, data => withValues(renameStep(data, 'Writer'), {
+        promptTemplate: 'WRITER_PROMPT: write or revise the paragraph, then hand off to Reviewer.',
+      }));
+      const reviewerStep = makeStep('process', {
+        label: 'Reviewer',
+        properties: {
+          boundModel: PLAYED_MODEL.id,
+          modelName: PLAYED_MODEL.name,
+          nameIsCustom: true,
+          promptTemplate: 'REVIEWER_PROMPT: send back to Writer once if unpolished, otherwise finish.',
+        },
+      });
+      const withReviewer = addStep(namedWriter, reviewerStep);
+      const edgeBetween = withReviewer.edges.find(e => e.source === writerId && e.target === reviewerStep.id)!;
+      const loopAgent = setBothWays(withReviewer, edgeBetween.id, true);
+      expect((await flowSvc().addFlow(loopAgent)).success).toBe(true);
+
+      // 1. Open Map view on AgentPage, copy Writer + Reviewer into browser clipboard, and paste into a second agent.
+      const page = await mountAgentsPage(`/flows?flow=${encodeURIComponent(loopAgent.id)}&mode=edit&view=map`);
+      await wait(
+        () => screen.queryByRole('heading', { level: 1, name: 'Review Loop Agent' }) !== null,
+        'Map view of Review Loop Agent',
+      );
+      expect(copySteps(loopAgent, [writerId, reviewerStep.id])).toBe(true);
+      expect(hasCopiedSteps()).toBe(true);
+
+      const destination = newAgent('Second Pipeline', {
+        name: 'Entry',
+        model: PLAYED_MODEL,
+        instructions: 'Start here.',
+      });
+      const pasted = pasteSteps(destination);
+      expect(pasted.ids).toHaveLength(2);
+      expect(pasted.agent.nodes.map(n => n.data.label)).toEqual(expect.arrayContaining(['Writer', 'Reviewer']));
+      expect((await flowSvc().addFlow(pasted.agent)).success).toBe(true);
+      page.unmount();
+
+      // 2. Run the two-way Writer <-> Reviewer loop in a real chat: Writer -> Reviewer -> back to Writer -> Reviewer -> final answer.
+      const loopChat = nextId('two-way-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(loopChat, {
+        clientId: 'tw-1',
+        text: 'Draft the release blurb',
+        when: 'after',
+        setup: { answerer: { kind: 'agent', id: loopAgent.id, name: loopAgent.name }, apps: [], level: 'never' },
+      } satisfies SendMessage);
+
+      await wait(() => flujo.ai.isThinkingAbout('WRITER_PROMPT'), 'Writer turn 1');
+      await flujo.ai.goOn('WRITER_PROMPT', [{ name: 'handoff_to_reviewer', args: {} }]);
+      await wait(() => flujo.ai.isThinkingAbout('REVIEWER_PROMPT'), 'Reviewer turn 1');
+      await flujo.ai.goOn('REVIEWER_PROMPT', [{ name: 'handoff_to_writer', args: {} }]);
+      await wait(() => flujo.ai.isThinkingAbout('WRITER_PROMPT'), 'Writer turn 2 after loop back');
+      await flujo.ai.goOn('WRITER_PROMPT', [{ name: 'handoff_to_reviewer', args: {} }]);
+      await wait(() => flujo.ai.isThinkingAbout('REVIEWER_PROMPT'), 'Reviewer turn 2');
+      await flujo.ai.goOn('REVIEWER_PROMPT', 'Approved release blurb.');
+      await waitForAssistant(loopChat, 'Approved release blurb.');
+
+      // 3. Run Change it with AI slowly while another edit renames Reviewer to "Final Editor", verifying merge preserves both!
+      const page2 = await mountAgentsPage(`/flows?flow=${encodeURIComponent(loopAgent.id)}&mode=edit&step=${encodeURIComponent(reviewerStep.id)}`);
+      const moreBtn = await untilFound(
+        () => screen.queryByRole('button', { name: 'More for Review Loop Agent' }),
+        'AgentHead More menu button',
+      );
+      await act(async () => {
+        fireEvent.click(moreBtn);
+      });
+      const changeWithAiItem = await untilFound(
+        () => screen.queryByRole('menuitem', { name: 'Change it with AI' }),
+        'Change with AI menu item',
+      );
+      await act(async () => {
+        fireEvent.click(changeWithAiItem);
+      });
+      const diffField = await untilFound(
+        () => screen.queryByRole('textbox', { name: /What should be different/i }),
+        'ChangeWithAi prompt field',
+      );
+      await act(async () => {
+        fireEvent.change(diffField, { target: { value: 'Add bullet formatting to Writer instructions.' } });
+      });
+      const applyAiBtn = within(screen.getByRole('dialog')).getByRole('button', { name: /Change/i });
+      await act(async () => {
+        fireEvent.click(applyAiBtn);
+      });
+      await wait(
+        () => flujo.ai.isThinkingAbout('Add bullet formatting to Writer instructions.'),
+        'ChangeWithAi request in flight',
+      );
+
+      // Close dialog while AI thinks and rename Reviewer step manually!
+      const closeDialogBtn = within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' }).at(-1)!;
+      await act(async () => {
+        fireEvent.click(closeDialogBtn);
+      });
+      const reviewerNameInput = await untilFound(
+        () => screen.queryByRole('textbox', { name: /Name of this step/i }) as HTMLInputElement | null,
+        'Reviewer step name input',
+      );
+      await act(async () => {
+        fireEvent.change(reviewerNameInput, { target: { value: 'Final Editor' } });
+      });
+      await wait(
+        async () => (await flowSvc().readFlow(loopAgent.id))?.nodes.find(n => n.id === reviewerStep.id)?.data.label === 'Final Editor',
+        'manual rename to Final Editor saved while AI thinks',
+      );
+
+      // AI finishes revising Writer's promptTemplate based on the snapshot from before the manual rename.
+      const { flowToSpec } = require('@/utils/shared/flowSpecCompiler') as typeof import('@/utils/shared/flowSpecCompiler');
+      const aiRevised: Flow = {
+        ...loopAgent,
+        nodes: loopAgent.nodes.map(n => n.id === writerId ? {
+          ...n,
+          data: {
+            ...n.data,
+            properties: {
+              ...n.data.properties,
+              promptTemplate: 'WRITER_PROMPT_BULLETS: write bullet points, then hand off to Reviewer.',
+            },
+          },
+        } : n),
+      };
+      await flujo.ai.goOn('Add bullet formatting to Writer instructions.', JSON.stringify(flowToSpec(aiRevised)));
+
+      await wait(async () => {
+        const merged = await flowSvc().readFlow(loopAgent.id);
+        const w = merged?.nodes.find(n => n.id === writerId);
+        const r = merged?.nodes.find(n => n.id === reviewerStep.id);
+        return String(w?.data.properties?.promptTemplate ?? '').includes('WRITER_PROMPT_BULLETS')
+          && r?.data.label === 'Final Editor';
+      }, 'AI prompt update and manual step rename to merge cleanly');
+      page2.unmount();
+
+      await restartFlujo();
+      const persisted = (await flowSvc().readFlow(loopAgent.id))!;
+      expect(persisted.nodes.find(n => n.id === reviewerStep.id)?.data.label).toBe('Final Editor');
+      expect(String(persisted.nodes.find(n => n.id === writerId)?.data.properties?.promptTemplate)).toContain('WRITER_PROMPT_BULLETS');
     },
   },
 ];
