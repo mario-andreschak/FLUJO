@@ -14,7 +14,7 @@ import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from '@/utils/inParalle
 import { FolderIndex, idsIn, markOf, type ChangedFile } from '@/utils/storage/folderIndex';
 import type { FileMark } from '@/utils/storage/storedChanges';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir } from '@/utils/workspace';
+import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir, sameFilesystemPath } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import { getChatProject } from '@/backend/services/projects/projectStore';
 import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
@@ -578,6 +578,21 @@ export function watchEveryConversationIndex(listener: (workspace: string, id: st
 }
 
 function take(index: ConversationIndex, news: ConversationNews): void {
+  if (news.type === 'branch:changed') {
+    const before = index.version;
+    for (const [chatId, summary] of index.summaries.entries) {
+      if (!summary.folder || !sameFilesystemPath(summary.folder.path, news.folder)) continue;
+      if ((summary.folder.branch ?? null) === news.branch) continue;
+      const folder = news.branch ? { ...summary.folder, branch: news.branch } : omit(summary.folder, 'branch');
+      index.summaries.entries.set(chatId, { ...summary, folder });
+      changed(index, chatId);
+    }
+    if (index.version !== before) {
+      index.summaries.saveSoon();
+      tellChange('chats', index.workspace);
+    }
+    return;
+  }
   const id = news.conversationId;
   const patch = (fields: Partial<ConversationSummary>) => {
     const summary = index.summaries.entries.get(id);

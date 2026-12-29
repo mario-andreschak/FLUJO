@@ -267,7 +267,7 @@ async function assertBranchName(repo: SimpleGit, branch: unknown): Promise<strin
  * Refuses a dirty tree so uncommitted work never silently follows the switch.
  */
 export async function switchProjectBranch(dir: string, branch: unknown): Promise<void> {
-  const { repo, mutate } = await requireRepo(dir);
+  const { repoRoot, repo, mutate } = await requireRepo(dir);
   const name = await assertBranchName(repo, branch);
   const status = await readWorkingTreeStatus(repo).catch(error => { throw gitFailure(error); });
   if (status.changes > 0) {
@@ -282,17 +282,19 @@ export async function switchProjectBranch(dir: string, branch: unknown): Promise
   } catch (error) {
     throw gitFailure(error);
   }
+  rememberBranches([{ path: repoRoot, branch: name }, { path: dir, branch: name }]);
 }
 
 /** Create a branch from the current HEAD and switch to it; changes carry over. */
 export async function createProjectBranch(dir: string, branch: unknown): Promise<void> {
-  const { repo, mutate } = await requireRepo(dir);
+  const { repoRoot, repo, mutate } = await requireRepo(dir);
   const name = await assertBranchName(repo, branch);
   try {
     await mutate.raw(['switch', '-c', name]);
   } catch (error) {
     throw gitFailure(error);
   }
+  rememberBranches([{ path: repoRoot, branch: name }, { path: dir, branch: name }]);
 }
 
 /** Folder-safe slug for a branch name (`feat/login` → `feat-login`). */

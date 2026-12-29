@@ -893,6 +893,209 @@ const ROWS: FurtherRow[] = [
       }
     },
   },
+  {
+    what: 'creates and switches Git branches and separate worktree copies in SetupSheet across two open windows sharing a project while work goes on, and keeps each chat on its branch after a restart',
+    run: async () => {
+      const tag = nextId('proj-ui');
+      const repoDir = await makeTempDir(`repo-${tag}`);
+      gitIn(repoDir, 'init', '-b', 'main');
+      await fs.writeFile(path.join(repoDir, 'app.ts'), `export const tag = "${tag}";\n`, 'utf8');
+      gitIn(repoDir, 'add', '.');
+      gitIn(repoDir, 'commit', '-m', 'Initial commit');
+      gitIn(repoDir, 'branch', 'release');
+
+      const addRes = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'add', path: repoDir }),
+      });
+      expect(addRes.status).toBe(200);
+      const repoName = path.basename(repoDir);
+
+      const chatA = randomUUID();
+      const chatB = randomUUID();
+      for (const [id, label] of [[chatA, 'A'], [chatB, 'B']] as const) {
+        await flujo.api().sendMessage(id, {
+          clientId: `init-${label}-${tag}`,
+          text: `Start ${label} ${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'ai', id: 'played', name: 'played' },
+            apps: [],
+            folder: { path: repoDir, name: repoName },
+            level: 'never',
+          },
+        });
+      }
+      await flujo.rest();
+
+      const device1 = new StandInDevice();
+      const { createChatPageApi } = require('@/frontend/chat/api') as typeof import('@/frontend/chat/api');
+      const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
+      const { ChatStoreProvider } = require('@/frontend/chat/store/react') as typeof import('@/frontend/chat/store/react');
+      const { ChatHead } = require('@/frontend/chat/ChatHead') as typeof import('@/frontend/chat/ChatHead');
+      const { DetailsProvider } = require('@/frontend/chat/details/place') as typeof import('@/frontend/chat/details/place');
+      const { SetupSheetOfChat } = require('@/frontend/chat/setup/SetupSheet') as typeof import('@/frontend/chat/setup/SetupSheet');
+      const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+      const StorageContext = (require('@/frontend/contexts/StorageContext') as typeof import('@/frontend/contexts/StorageContext')).default;
+
+      const store1 = createChatStore(createChatPageApi(), device1.storage());
+      const stopStore1 = store1.start();
+      store1.openChat(chatA);
+      const host1 = document.body.appendChild(document.createElement('div'));
+      function ChatAWindow() {
+        const [at, setAt] = React.useState<import('@/frontend/chat/setup/SetupSheet').SetupPlace | undefined>();
+        return h(
+          DetailsProvider,
+          { chatId: chatA },
+          h(ChatHead, {
+            chatId: chatA,
+            onOpen: () => undefined,
+            onFind: () => undefined,
+            onToBeginning: () => undefined,
+            onOpenSetup: setAt,
+            onNotExported: () => undefined,
+          }),
+          h(SetupSheetOfChat, { chatId: chatA, at, onClose: () => setAt(undefined) }),
+        );
+      }
+      let rendered1!: ReturnType<typeof render>;
+      await act(async () => {
+        rendered1 = render(
+          h(
+            I18nProvider,
+            null,
+            h(
+              StorageContext.Provider,
+              { value: { settings: {}, globalEnvVars: {}, updateSettings: async () => undefined } as never },
+              h(ChatStoreProvider, { create: () => store1, children: h(ChatAWindow) }),
+            ),
+          ),
+          { container: host1 },
+        );
+      });
+
+      let win2 = await mountChatWindow({ url: `/chat?conversation=${encodeURIComponent(chatB)}`, separateContainer: true });
+      try {
+        // Both windows show repoName and branch "main" in ChatHead
+        await until(
+          () => within(host1).queryByRole('banner')?.textContent?.includes('main') === true,
+          'win1 (chatA) ChatHead shows main branch',
+        );
+        await until(
+          () => within(win2.container).queryByRole('banner')?.textContent?.includes('main') === true,
+          'win2 (chatB) ChatHead shows main branch',
+        );
+
+        // Open Setup -> Folder in Window 1 (chatA)
+        const actionsBtn = await untilFound(
+          () => [...within(host1).getByRole('banner').querySelectorAll('button')].at(-1),
+          'ChatHead actions button in win1',
+        );
+        await clickButton(actionsBtn);
+        const setupItem = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => /^Setup$/i.test((el.textContent ?? '').trim())),
+          'Setup menu item in ChatHead',
+        );
+        await clickButton(setupItem);
+        const setupDialog = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => (el.textContent ?? '').includes(repoName)),
+          'SetupSheet dialog',
+        );
+        const folderRow = await untilFound(
+          () => [...setupDialog.querySelectorAll<HTMLElement>('button, [role="button"]')].find(el => (el.textContent ?? '').includes(repoName)),
+          'Folder row in SetupSheet',
+        );
+        await clickButton(folderRow);
+
+        // In BranchChooser: create a new branch "feat-shared" in the shared folder
+        const newBranchInput = await untilFound(
+          () => within(setupDialog).queryByLabelText<HTMLInputElement>('New branch'),
+          'New branch input in BranchChooser',
+        );
+        await typeInField(newBranchInput, 'feat-shared');
+        const makeBranchBtn = await untilFound(
+          () => {
+            const btn = within(setupDialog).queryByRole<HTMLButtonElement>('button', { name: 'Start it in this folder' });
+            return btn && !btn.disabled ? btn : null;
+          },
+          'enabled Start it in this folder button',
+        );
+        await clickButton(makeBranchBtn);
+
+        // Window 1 (chatA) AND Window 2 (chatB in the same shared folder!) must both update live to "feat-shared"
+        await until(
+          () => within(host1).queryByRole('banner')?.textContent?.includes('feat-shared') === true,
+          'win1 ChatHead shows feat-shared',
+        );
+        await until(
+          () => within(win2.container).queryByRole('banner')?.textContent?.includes('feat-shared') === true
+            && win2.store.getState().rows.get(chatB)?.folder?.branch === 'feat-shared',
+          'win2 ChatHead and chat list row update live to feat-shared when shared folder switches branch',
+        );
+
+        // Switch branch to existing "release" branch in BranchChooser
+        const branchField = within(setupDialog).getByRole('combobox', { name: 'Branch' });
+        await act(async () => { fireEvent.mouseDown(branchField); });
+        const releaseOpt = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => (el.textContent ?? '').trim() === 'release'),
+          'release branch option',
+        );
+        await clickButton(releaseOpt);
+
+        await until(
+          () => within(win2.container).queryByRole('banner')?.textContent?.includes('release') === true
+            && win2.store.getState().rows.get(chatB)?.folder?.branch === 'release',
+          'win2 ChatHead and chat list row update live to release',
+        );
+
+        // Make a separate worktree copy "wt-isolated" for chatA -> chatA moves to wt-isolated while chatB stays on release!
+        await typeInField(within(setupDialog).getByLabelText<HTMLInputElement>('New branch'), 'wt-isolated');
+        await clickButton(await untilFound(
+          () => {
+            const btn = within(setupDialog).queryByRole<HTMLButtonElement>('button', { name: 'Make a separate copy' });
+            return btn && !btn.disabled ? btn : null;
+          },
+          'enabled Make a separate copy button',
+        ));
+        await until(
+          () => within(host1).queryByRole('banner')?.textContent?.includes('wt-isolated') === true,
+          'win1 ChatHead shows wt-isolated worktree branch',
+        );
+        expect(within(win2.container).queryByRole('banner')?.textContent).toContain('release');
+
+        // Close SetupSheet, send a message in chatB (win2) while AI thinks slowly, then finish
+        await clickButton(within(setupDialog).getByRole('button', { name: /^Close$/i }));
+        flujo.ai.thinks = true;
+        const box = within(win2.container).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+        await typeInField(box, `Work in shared release ${tag}`);
+        await clickButton(within(win2.container).getByRole('button', { name: /^Send$/i }));
+        await flujo.ai.goOn(`Work in shared release ${tag}`, `Completed on release ${tag}`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        // Restart FLUJO and reload -> chatA stays on wt-isolated and chatB stays on release
+        stopStore1();
+        rendered1.unmount();
+        host1.remove();
+        win2 = await win2.restartAndReload(`/chat?conversation=${encodeURIComponent(chatA)}`);
+        await until(
+          () => within(win2.container).queryByRole('banner')?.textContent?.includes('wt-isolated') === true,
+          'chatA still on wt-isolated after restart',
+        );
+        await until(
+          async () => (await open(chatB)).setup.folder?.branch === 'release',
+          'chatB still on release after restart',
+        );
+      } finally {
+        flujo.ai.thinks = false;
+        stopStore1();
+        rendered1.unmount();
+        host1.remove();
+        win2.unmount();
+      }
+    },
+  },
 ];
 
 describe('everyday work around the chats — second round on the real pages', () => {

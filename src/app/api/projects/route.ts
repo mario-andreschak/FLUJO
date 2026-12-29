@@ -32,6 +32,7 @@ import { forgetNextFolder } from '@/backend/execution/flow/chatSetup/changeSetup
 import { tellSetup } from '@/backend/execution/flow/chatSetup/tellSetup';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { SharedFreshChecks } from '@/utils/sharedFreshCheck';
+import { tellChange } from '@/utils/workspaceChanges';
 import { refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/projects/route');
@@ -212,10 +213,12 @@ async function POST_handler(request: NextRequest) {
           await tellSetup(conversationId);
         }
         rootsChanged = true;
+        tellChange('projects');
         break;
       }
       case 'removeWorktree': {
         await removeProjectWorktree(await projectOwning(folder), stringField(body, 'worktree') ?? '');
+        tellChange('projects');
         break;
       }
       default:

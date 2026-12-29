@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { tellConversationIndex } from '@/backend/execution/flow/conversationNews';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 
 declare global {
   var __flujoProjectBranches: Map<string, string | null> | undefined;
@@ -15,5 +17,13 @@ export function knownBranch(folder: string): string | null | undefined {
 }
 
 export function rememberBranches(found: Array<{ path: string; branch: string | null }>): void {
-  for (const { path: folder, branch } of found) branches.set(path.resolve(folder), branch);
+  let changed = false;
+  for (const { path: folder, branch } of found) {
+    const resolved = path.resolve(folder);
+    if (branches.has(resolved) && branches.get(resolved) === branch) continue;
+    branches.set(resolved, branch);
+    changed = true;
+    tellConversationIndex({ type: 'branch:changed', folder: resolved, branch });
+  }
+  if (changed) tellChangeEverywhere('projects');
 }
