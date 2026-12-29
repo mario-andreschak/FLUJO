@@ -34,19 +34,16 @@ function followAgents(): Map<string, Listed> {
       const raw = (value as { name?: unknown } | undefined)?.name;
       const name = typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
       const listedHere = known.get(getWorkspaceDataDir());
-      let wasNamed: string | undefined;
       if (listedHere) {
         const changed = which === 'flows' ? listedHere.changedFlows : listedHere.changedPersonas;
         const names = listedHere[which];
-        wasNamed = names.get(id);
         changed?.set(id, name);
         if (name) names.set(id, name);
         else names.delete(id);
-        if (!changed && wasNamed === name) return;
       }
       if (name) {
-        if (which === 'flows') renameAgentInConversationIndex(id, name, wasNamed !== undefined);
-        else renamePersonaInConversationIndex(id, name, wasNamed !== undefined);
+        if (which === 'flows') renameAgentInConversationIndex(id, name);
+        else renamePersonaInConversationIndex(id, name);
       }
     });
   });

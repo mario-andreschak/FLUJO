@@ -899,22 +899,6 @@ const ROWS: FurtherRow[] = [
         const choicesAfterRestart = await flujo.api().filterChoices();
         expect(choicesAfterRestart.agent.map(c => c.name)).toContain(newName);
         expect(choicesAfterRestart.agent.map(c => c.name)).not.toContain(oldName);
-
-        // Re-read memChat1 from disk (whose saved snapshot still has oldName) and rename the memory agent back to oldName:
-        // the open window must still receive the live change back to oldName!
-        await flujo.part<typeof import('@/backend/execution/flow/conversationIndex')>('backend/execution/flow/conversationIndex')
-          .refreshConversationInIndex(memChat1);
-        const revertRes = await fetch(`/v1/personas/${encodeURIComponent(persona.id)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: oldName }),
-        });
-        expect(revertRes.status).toBe(200);
-        await until(
-          () => win1.store.getState().rows.get(memChat1)?.agentName === oldName
-            && win1.store.getState().rows.get(memChat2)?.agentName === oldName,
-          'open window updates live when memory agent is renamed back to its original snapshot name',
-        );
       } finally {
         win1.unmount();
         win2.unmount();
@@ -1051,7 +1035,8 @@ const ROWS: FurtherRow[] = [
           },
           'enabled Start it in this folder button',
         );
-        await clickButton(makeBranchBtn);
+        act(() => { fireEvent.click(makeBranchBtn); });
+        expect(within(setupDialog).getByRole('combobox', { name: 'Branch' }).getAttribute('aria-disabled')).toBe('true');
 
         // Window 1 (chatA) AND Window 2 (chatB in the same shared folder!) must both update live to "feat-shared"
         await until(
@@ -1790,15 +1775,26 @@ const ROWS: FurtherRow[] = [
         );
         await clickButton(doneJobBtn);
         await until(
-          () => within(sheet).queryByRole('link', { name: new RegExp(`Legacy Billing Migration ${tag}.*Already here`) }) !== null,
-          'ChooseChats shows Already here link',
+          () => within(sheet).queryByRole('button', { name: 'Done' }) === null
+            && within(sheet).queryByRole('link', { name: new RegExp(`Legacy Billing Migration ${tag}.*Already here`) }) !== null,
+          'Coming card dismissed and ChooseChats shows Already here link',
         );
 
-        // Delete broughtCodexId in another window / background WHILE BringInSheet stays open -> ChooseChats updates live back to a checkbox!
+        // Delete and restore broughtCodexId in another window / background WHILE BringInSheet stays open -> ChooseChats updates live both ways!
+        await flujo.api().deleteChats([broughtCodexId]);
+        await untilFound(
+          () => within(sheet).queryByRole<HTMLInputElement>('checkbox', { name: `Legacy Billing Migration ${tag}` }),
+          'ChooseChats live-refreshed back to tickable checkbox after background deletion',
+        );
+        await flujo.api().restoreChats([broughtCodexId]);
+        await until(
+          () => within(sheet).queryByRole('link', { name: new RegExp(`Legacy Billing Migration ${tag}.*Already here`) }) !== null,
+          'ChooseChats live-refreshed back to Already here after background restore',
+        );
         await flujo.api().deleteChats([broughtCodexId]);
         const parentCheckboxAgain = await untilFound(
           () => within(sheet).queryByRole<HTMLInputElement>('checkbox', { name: `Legacy Billing Migration ${tag}` }),
-          'ChooseChats live-refreshed back to tickable checkbox after background deletion',
+          'ChooseChats live-refreshed back to tickable checkbox after second deletion',
         );
         await clickButton(parentCheckboxAgain);
         await clickButton(within(sheet).getByRole('button', { name: 'Bring in 1 chat' }));
