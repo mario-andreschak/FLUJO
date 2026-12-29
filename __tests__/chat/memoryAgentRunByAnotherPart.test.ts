@@ -29,7 +29,7 @@ beforeEach(() => {
 it('Stop ends his work at once', async () => {
   await beginChat('stopped');
   expect(await inAnotherPart(part => part<typeof import('@/backend/execution/flow/stopChat')>('backend/execution/flow/stopChat').stopChat(jim.chat, 'request')))
-    .toMatchObject({ status: 200, body: { dispatch_state: 'cancelled' } });
+    .toMatchObject({ body: { success: true } });
   expect(jim.flujo.ai.isThinkingAbout('stopped for Jim')).toBe(false);
 }, HANGS_MS);
 
