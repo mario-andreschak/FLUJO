@@ -468,6 +468,134 @@ const ROWS: readonly Row[] = [
       }
     },
   ],
+  [
+    'FileChanges details pane across page reload, two open windows, and follow-up edits: Redo survives reload and clears when redone or edited elsewhere, and 450-line FileLines unfolds',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('file-changes-pane');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+
+      const longFile = path.join(dir, 'ledger.txt');
+      const originalText = Array.from({ length: 455 }, (_unused, i) => `Old row ${i + 1}`).join('\n') + '\n';
+      const updatedText = Array.from({ length: 455 }, (_unused, i) => `New row ${i + 1}`).join('\n') + '\n';
+      await fs.writeFile(longFile, originalText, 'utf8');
+
+      const chatId = nextId('pane-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'pc1',
+        text: 'rewrite ledger rows',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('rewrite ledger rows', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'ledger.txt', content: updatedText } },
+      ]);
+      await goOn('rewrite ledger rows', 'Rewrote ledger.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      let win1 = await mountChatWindow({ chatId, details: 'files', separateContainer: true });
+      const win2 = await mountChatWindow({ chatId, details: 'files', separateContainer: true });
+      try {
+        const row1 = await untilFound(() => {
+          const pane = queryDetailsOf(win1.container);
+          return pane && within(pane).queryByText('ledger.txt');
+        }, 'ledger.txt in win1 Details');
+        await clickButton(row1);
+        const row2 = await untilFound(() => {
+          const pane = queryDetailsOf(win2.container);
+          return pane && within(pane).queryByText('ledger.txt');
+        }, 'ledger.txt in win2 Details');
+        await clickButton(row2);
+
+        const showMore1 = await untilFound(
+          () => within(detailsOf(win1.container)).queryByRole('button', { name: /^Show more \(/ }),
+          'first Show more lines button in FileChanges',
+        );
+        expect(within(detailsOf(win1.container)).queryByText('New row 450')).toBeNull();
+        await clickButton(showMore1);
+        const showMore2 = await untilFound(
+          () => within(detailsOf(win1.container)).queryByRole('button', { name: /^Show more \(/ }),
+          'second Show more lines button in FileChanges',
+        );
+        await clickButton(showMore2);
+        await until(() => within(detailsOf(win1.container)).queryByText('New row 450') !== null, 'unfolded row 450 visible');
+        const openLink = within(detailsOf(win1.container)).getByRole('link', { name: 'Open' });
+        expect((await fetch(openLink.getAttribute('href')!)).status).toBe(200);
+
+        const undoBtn1 = within(detailsOf(win1.container)).getByRole('button', { name: 'Undo' });
+        await clickButton(undoBtn1);
+        await until(async () => (await fs.readFile(longFile, 'utf8')) === originalText, 'ledger.txt reverted on disk');
+        await until(() => within(detailsOf(win1.container)).queryByRole('button', { name: 'Redo' }) !== null, 'win1 FileChanges shows Redo');
+        await until(() => within(detailsOf(win2.container)).queryByRole('button', { name: 'Redo' }) !== null, 'win2 FileChanges shows Redo');
+
+        win1 = await win1.reload(chatId, 'files');
+        const redoAfterReload = await untilFound(
+          () => {
+            const pane = queryDetailsOf(win1.container);
+            return pane && within(pane).queryByRole('button', { name: 'Redo' });
+          },
+          'Redo button in FileChanges after page reload',
+        );
+        expect(within(detailsOf(win1.container)).getByText('This file is as it was before.')).toBeInTheDocument();
+        await clickButton(redoAfterReload);
+        await until(async () => (await fs.readFile(longFile, 'utf8')) === updatedText, 'ledger.txt redone after reload');
+
+        const undoAgain1 = await untilFound(
+          () => {
+            const btn = within(detailsOf(win1.container)).queryByRole<HTMLButtonElement>('button', { name: 'Undo' });
+            return btn && !btn.disabled ? btn : null;
+          },
+          'Undo in win1 after Redo',
+        );
+        await clickButton(undoAgain1);
+        await until(() => within(detailsOf(win1.container)).queryByRole('button', { name: 'Redo' }) !== null, 'win1 back to Redo');
+
+        const redoInWin2 = await untilFound(() => within(detailsOf(win2.container)).queryByRole('button', { name: 'Redo' }), 'Redo in win2');
+        await clickButton(redoInWin2);
+        const undoBeforeTurn2 = await untilFound(
+          () => {
+            const btn = within(detailsOf(win1.container)).queryByRole<HTMLButtonElement>('button', { name: 'Undo' });
+            return btn && !btn.disabled ? btn : null;
+          },
+          'win1 switches back to Undo when win2 redoes file',
+        );
+        expect(within(detailsOf(win1.container)).queryByRole('button', { name: 'Redo' })).toBeNull();
+
+        await clickButton(undoBeforeTurn2);
+        await until(() => within(detailsOf(win1.container)).queryByRole('button', { name: 'Redo' }) !== null, 'win1 at Redo before Turn 2');
+
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'pc2',
+          text: 'turn two fresh ledger edit',
+          when: 'now',
+          setup: filesSetup(folder),
+        });
+        await goOn('turn two fresh ledger edit', [
+          { name: encodeTool('filesystem', 'write_file'), args: { path: 'ledger.txt', content: 'Turn 2 fresh ledger\n' } },
+        ]);
+        await goOn('turn two fresh ledger edit', 'Turn 2 done.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        await until(() => within(detailsOf(win1.container)).queryByRole('button', { name: 'Undo' }) !== null, 'win1 FileChanges shows Undo after Turn 2 agent edit');
+        expect(within(detailsOf(win1.container)).queryByRole('button', { name: 'Redo' })).toBeNull();
+        const showTurn2More = await untilFound(
+          () => within(detailsOf(win1.container)).queryAllByRole('button', { name: /^Show more \(/ })[0] ?? null,
+          'Turn 2 Show more button in FileChanges',
+        );
+        await clickButton(showTurn2More);
+        await until(() => within(detailsOf(win1.container)).queryByText('Turn 2 fresh ledger') !== null, 'Turn 2 diff shown in win1 FileChanges');
+      } finally {
+        win2.unmount();
+        win1.unmount();
+      }
+    },
+  ],
+
 ];
 
 describe('everyday files and bringing them back (second round)', () => {
