@@ -17,8 +17,10 @@ export interface ChangedFileInTalk {
   call?: number;
   /** The person took it back, with this change. */
   back?: number;
-  /** So many files the same call changed are not named. `back`: they were taken back too, with this change. */
-  others?: { count: number; back?: number };
+  /** It stayed as it is when the person took back everything with this change. */
+  leftBy?: number;
+  /** So many files the same call changed are not named. `back`: they were taken back too, with this change, but for so many as are `left`. */
+  others?: { count: number; back?: number; left?: number };
 }
 
 /** What the steps of one turn made of a file together. */
@@ -96,8 +98,9 @@ export interface FileStep {
  * `beside`: the person had changed the file since, so the earlier one lies next to it. `stays`: the person's version
  * is what is there. `notKept`: FLUJO does not keep the earlier one any more. `held`: another program has it open.
  * `noRoom`: the disk has no room for it, or for keeping what is there now. `outOfReach`: the person may not use the whole computer.
+ * `unsure`: the person may have changed it themselves and did not name it, so it is what it was.
  */
-export type BroughtBack = 'back' | 'beside' | 'stays' | 'notKept' | 'held' | 'noRoom' | 'outOfReach';
+export type BroughtBack = 'back' | 'beside' | 'stays' | 'notKept' | 'held' | 'noRoom' | 'outOfReach' | 'unsure';
 
 export interface BroughtBackFile {
   path: string;

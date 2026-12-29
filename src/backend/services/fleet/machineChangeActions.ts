@@ -271,7 +271,8 @@ async function undoSetting(change: MachineChange, stillSeen: StillSeen): Promise
 }
 
 async function undoFiles(change: MachineChange): Promise<string[]> {
-  const { files } = await bringBackFiles(await filesOfMachines(change), { paths: change.left, call: { machine: change.by.at(-1)?.machineId } });
+  const done = await bringBackFiles(await filesOfMachines(change), { paths: change.left, call: { machine: change.by.at(-1)?.machineId } });
+  const files = done.files.filter(({ outcome }) => outcome !== 'unsure');
   if (files.every(({ outcome }) => outcome === 'notKept')) {
     throw refused(`The files in "${change.name}"`, refusal('machine-change-files-gone', 'Their state before the change is no longer stored.'));
   }
