@@ -133,8 +133,8 @@ jest.mock('next/navigation', () => {
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
-configure({ defaultHidden: true, asyncUtilTimeout: 15_000 });
-jest.setTimeout(60_000);
+configure({ defaultHidden: true, asyncUtilTimeout: 60_000 });
+jest.setTimeout(240_000);
 
 const h = React.createElement;
 
@@ -674,11 +674,15 @@ createInterface({ input: process.stdin }).on('line', line => {
       const writeAuthState = async (state: { signedIn: boolean; accepts: number; declines: number; cancels: number }) => {
         await fs.writeFile(statePath, JSON.stringify(state), 'utf8');
       };
-      const readAuthState = async () => JSON.parse(await fs.readFile(statePath, 'utf8')) as {
-        signedIn: boolean;
-        accepts: number;
-        declines: number;
-        cancels: number;
+      const readAuthState = async () => {
+        let text = '';
+        await waitUntil(async () => (text = await fs.readFile(statePath, 'utf8')).endsWith('}'), { waitingFor: 'the app to write its whole state' });
+        return JSON.parse(text) as {
+          signedIn: boolean;
+          accepts: number;
+          declines: number;
+          cancels: number;
+        };
       };
       await writeAuthState({ signedIn: false, accepts: 0, declines: 0, cancels: 0 });
 

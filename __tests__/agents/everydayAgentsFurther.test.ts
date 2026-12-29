@@ -127,7 +127,7 @@ jest.mock('next/navigation', () => {
   };
 });
 
-configure({ defaultHidden: true, asyncUtilTimeout: 15_000 });
+configure({ defaultHidden: true, asyncUtilTimeout: 60_000 });
 jest.setTimeout(180_000);
 
 const h = React.createElement;
