@@ -1319,13 +1319,14 @@ jobs:
 
   # Every browser check in e2e/features on that build, each screen beside the other: they are the most clicks of the whole run.
   browser-checks:
-    name: Browser checks (${{ matrix.screen }})
+    name: Browser checks (${{ matrix.screen }}, part ${{ matrix.part }} of 2)
     needs: production-build
     if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         screen: [desktop, 360px]
+        part: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 105
     steps:
@@ -1357,16 +1358,17 @@ jobs:
       # Its message box: a message goes out once, whatever happens to keys, files,
       # windows and connection.
       # Every page, sheet and menu with each text in its longest language: none is cut.
+      # Every button, field and switch of every page is used once.
       - name: Test every page on this screen
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           FEATURE_BROWSER_APP_DIR: ${{ github.workspace }}
-        run: npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }}
+        run: npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }} --shard=${{ matrix.part }}/2
       - name: Keep the screenshots and reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: browser-checks-${{ matrix.screen }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: browser-checks-${{ matrix.screen }}-${{ matrix.part }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             test-results/features/
             feature-browser-artifacts/
