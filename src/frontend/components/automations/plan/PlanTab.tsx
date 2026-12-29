@@ -52,18 +52,18 @@ export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, on
     return {
       ...loadedMap,
       ...(paused !== undefined ? { paused } : {}),
-      executions: loadedMap.executions.flatMap(item => {
+      executions: loadedMap.executions.map(item => {
         const live = byId.get(item.executionId);
-        if (!live) return [];
+        if (!live) return item;
         const { execution, status } = live;
-        return [{
+        return {
           ...item,
           name: execution.name,
           enabled: execution.enabled,
           pausedUntil: execution.pausedUntil,
           folder: execution.folder,
-          status,
-        }];
+          status: status.running || !item.status.running ? status : item.status,
+        };
       }),
     };
   }, [loadedMap, entries, paused]);
