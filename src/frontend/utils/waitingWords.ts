@@ -58,7 +58,7 @@ function lastLineOf(message: string): string | undefined {
 /** What helps with these is no new try. */
 const HELPED_OTHERWISE = new Set(['authorization', 'context_limit']);
 /** Only a change of the agent helps with these. */
-const HELPED_IN_AGENT: ReadonlySet<ProblemCode> = new Set(['step-without-agent', 'step-leads-nowhere', 'agents-in-a-circle', 'human-step-incomplete', 'human_step_too_long']);
+const HELPED_IN_AGENT: ReadonlySet<ProblemCode> = new Set(['flow_invalid', 'step-without-agent', 'step-leads-nowhere', 'agents-in-a-circle', 'human-step-incomplete', 'human_step_too_long']);
 
 interface EndedWords {
   /** Why the work of the chat ended. */
