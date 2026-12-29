@@ -1,4 +1,8 @@
-import { cancelPersonaFlowDispatch, PersonaFlowDispatchTimeoutError } from '@/backend/services/enduringAgents/personaDispatcher';
+import {
+  cancelPersonaFlowDispatch,
+  cancelPersonaFlowDispatchById,
+  PersonaFlowDispatchTimeoutError,
+} from '@/backend/services/enduringAgents/personaDispatcher';
 import { clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { createLogger } from '@/utils/logger';
@@ -7,6 +11,7 @@ import { holdMessages } from './chatOutbox';
 import { isConversationExecutionLocked } from './conversationExecutionLock';
 import { FlowExecutor } from './FlowExecutor';
 import { loadConversationState } from './loadConversationState';
+import { openPersonaWork } from './openPersonaWork';
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import { clearSteeringInbox } from './steeringInbox';
 import { endStandingPersonaRun, holdGoalOnStop, isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
@@ -32,6 +37,20 @@ export interface StopOutcome {
 
 const processed: StopOutcome = { status: 200, body: { success: true, message: 'Cancellation request processed.' } };
 
+async function cancelOpenPersonaWorkOfChat(conversationId: string, personaId?: string): Promise<boolean> {
+  const waiting = (await openPersonaWork(personaId).catch(() => [])).filter(item => item.conversationId === conversationId);
+  if (!waiting.length) return false;
+  await Promise.all(waiting.map(({ personaId: owner, dispatchId }) =>
+    cancelPersonaFlowDispatchById(
+      { personaId: owner, dispatchId, reason: 'Execution was cancelled by the user.' },
+      { waitForCompletion: true, timeoutMs: STOPPING_HOLDS_ANSWER_MS },
+    ).catch(error => {
+      if (!(error instanceof PersonaFlowDispatchTimeoutError)) throw error;
+    }),
+  ));
+  return true;
+}
+
 /** Stop as the person means it: the work of this chat ends, whoever answers in it, and what waits to be sent waits on. */
 export async function stopChat(conversationId: string, requestId: string): Promise<StopOutcome> {
   // 1. Load state (prefer memory, fallback to storage)
@@ -45,7 +64,11 @@ export async function stopChat(conversationId: string, requestId: string): Promi
 
   // 2. Check if state exists
   if (!sharedState) {
-    await cancelDetachedTasksForChild(conversationId);
+    const [, stoppedQueued] = await Promise.all([
+      cancelDetachedTasksForChild(conversationId),
+      cancelOpenPersonaWorkOfChat(conversationId),
+    ]);
+    if (stoppedQueued) return processed;
     log.warn(`Conversation state not found for cancellation`, { requestId, conversationId });
     // If the conversation doesn't exist, cancellation is technically successful (it's not running)
     return { status: 200, body: { success: true, message: 'Conversation not found, assumed cancelled.' } };
@@ -72,7 +95,10 @@ export async function stopChat(conversationId: string, requestId: string): Promi
     await Promise.all([...held, notBegun]);
     const now = FlowExecutor.conversationStates.get(conversationId) ?? sharedState;
     const work = isUnderWay(now) ? attributedWork(now) : undefined;
-    if (!work) return processed;
+    if (!work) {
+      await cancelOpenPersonaWorkOfChat(conversationId, now.personaAttribution?.personaId ?? now.personaTargetId);
+      return processed;
+    }
     const cancelled = cancelPersonaFlowDispatch({
       ...work,
       conversationId,

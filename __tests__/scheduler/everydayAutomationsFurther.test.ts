@@ -1064,6 +1064,285 @@ const rows: EverydayAutomationFurtherRow[] = [
       }
     },
   },
+  {
+    what: 'pauses all automations and stops slow and queued runs (including an agent with memory), retries a failed run, undoes bulk changes, restores from Trash, and preserves chats in EarlierRuns when deleted',
+    state: 'slow saved-agent and queued memory-agent runs under Pause all + Stop, one-off failure retried on page, mixed prior states under Choose several + Undo, and live deletion while EarlierRuns is open',
+    run: async () => {
+      const createdIds: string[] = [];
+      let page: MountedAutomationsPage | undefined;
+
+      try {
+        const plainAgent = newAgent('Ops Runner', {
+          name: 'Ops',
+          model: PLAYED_MODEL,
+          instructions: 'Handle ops tasks.',
+        });
+        expect((await pageFlowService().addFlow(plainAgent)).success).toBe(true);
+
+        const { rolesService } = require('@/frontend/services/roles') as typeof import('@/frontend/services/roles');
+        const { personasService } = require('@/frontend/services/personas') as typeof import('@/frontend/services/personas');
+        const memRole = await rolesService.create({
+          name: 'Memory Ops Role',
+          prompt: 'Work carefully and remember ops state.',
+        });
+        const { persona: memPersona } = await personasService.create({
+          name: 'Memory Ops Agent',
+          roleVersionId: memRole.currentVersionId,
+          appRefs: [],
+          behaviorFlowRefs: [],
+          idempotencyKey: randomUUID(),
+          mission: 'Handle ops runs one at a time.',
+        });
+
+        const savedAuto = (
+          await pagePlannedExecutions().create({
+            name: 'Slow Saved Ops',
+            enabled: true,
+            favorite: true,
+            folder: 'Ops',
+            flowId: plainAgent.id,
+            prompt: 'Run saved ops xi-saved-slow',
+            tell: 'always',
+            trigger: { type: 'schedule', cron: `10 ${quietHour} * * *` },
+          })
+        ).execution!;
+        createdIds.push(savedAuto.id);
+
+        const memAuto1 = (
+          await pagePlannedExecutions().create({
+            name: 'Slow Memory Primary',
+            enabled: true,
+            favorite: false,
+            personaId: memPersona.id,
+            flowId: memPersona.composition?.coreFlowRef ?? '',
+            prompt: 'Run active memory work omicron-mem-active',
+            tell: 'always',
+            trigger: { type: 'schedule', cron: `20 ${quietHour} * * *` },
+          })
+        ).execution!;
+        createdIds.push(memAuto1.id);
+
+        const memAuto2 = (
+          await pagePlannedExecutions().create({
+            name: 'Queued Memory Secondary',
+            enabled: true,
+            favorite: false,
+            personaId: memPersona.id,
+            flowId: memPersona.composition?.coreFlowRef ?? '',
+            prompt: 'Run queued memory work pi-mem-queued',
+            tell: 'always',
+            trigger: { type: 'schedule', cron: `25 ${quietHour} * * *` },
+          })
+        ).execution!;
+        createdIds.push(memAuto2.id);
+
+        // 1. Start slow runs: savedAuto (running), memAuto1 (running), and memAuto2 (queued behind memAuto1 on the same memory agent!)
+        flujo.ai.thinks = true;
+        void pagePlannedExecutions().runNow(savedAuto.id);
+        void pagePlannedExecutions().runNow(memAuto1.id);
+        await until(
+          () =>
+            flujo.ai.isThinkingAbout('xi-saved-slow') &&
+            flujo.ai.isThinkingAbout('omicron-mem-active'),
+          'both savedAuto and memAuto1 reach the AI',
+        );
+
+        void pagePlannedExecutions().runNow(memAuto2.id);
+        await until(
+          async () => ((await entryOf(memAuto2.id)).now?.length ?? 0) > 0,
+          'memAuto2 is open and queued behind busy memory agent',
+        );
+
+        // Mount AutomationsPage, click "Pause all", and click "Stop them" in the StillWorks banner!
+        page = await mountAutomationsPage('/automation/triggers');
+        const pauseAllBtn = await untilFound(
+          () => screen.queryByRole('button', { name: 'Pause all' }),
+          'Pause all button',
+        );
+        await clickEl(pauseAllBtn);
+
+        const stopThemBtn = await untilFound(
+          () => screen.queryByRole('button', { name: /Stop (them|it)/i }),
+          'StillWorks Stop them button',
+        );
+        await clickEl(stopThemBtn);
+
+        // All three runs — including the queued memory-agent run that never even created a conversation file yet — must stop and mark reason: stopped!
+        const [savedStopped, mem1Stopped, mem2Stopped] = await Promise.all([
+          waitForRuns(savedAuto.id, r => r.length >= 1, 'savedAuto stopped record'),
+          waitForRuns(memAuto1.id, r => r.length >= 1, 'memAuto1 stopped record'),
+          waitForRuns(memAuto2.id, r => r.length >= 1, 'memAuto2 queued stopped record'),
+        ]);
+        flujo.ai.thinks = false;
+        await allAtRest();
+
+        expect(savedStopped.at(-1)?.reason?.kind).toBe('stopped');
+        expect(mem1Stopped.at(-1)?.reason?.kind).toBe('stopped');
+        expect(mem2Stopped.at(-1)?.reason?.kind).toBe('stopped');
+        // The queued memory-agent run was stopped before running, so the AI never heard pi-mem-queued!
+        expect(flujo.ai.told.some(t => t.includes('pi-mem-queued'))).toBe(false);
+
+        // Click "Go on" to resume automations
+        const goOnBtn = await untilFound(() => screen.queryByRole('button', { name: 'Go on' }), 'Go on button');
+        await clickEl(goOnBtn);
+        await until(() => screen.queryByRole('button', { name: 'Go on' }) === null, 'Paused banner cleared');
+
+        // 2. Fail once on Slow Saved Ops -> AutomationDetails shows Failed + "Try again" -> click "Try again" -> succeeds!
+        const savedRow = await untilFound(() => rowOf('Slow Saved Ops'), 'Slow Saved Ops row');
+        await clickEl(within(savedRow).getByRole('link'));
+        flujo.ai.refusesWith = 'Transient 502 upstream gateway error';
+        await clickEl(await untilFound(() => screen.queryByRole('button', { name: 'Run now' }), 'Run now button'));
+        await waitForRuns(
+          savedAuto.id,
+          r => r.some(x => x.status === 'error' && x.reason?.kind !== 'stopped'),
+          'failed run recorded',
+        );
+
+        const tryAgainBtn = await untilFound(
+          () => screen.queryByRole('button', { name: 'Try again' }),
+          'Try again button on AutomationDetails after failure',
+        );
+        await clickEl(tryAgainBtn);
+        await waitForRuns(savedAuto.id, r => r.some(x => x.status === 'completed'), 'retry completed');
+
+        // 3. "Choose several": bulk Star & Undo preserves mixed prior favorite states, bulk Switch off & Undo preserves prior enabled states!
+        await clickEl(screen.getByRole('button', { name: 'More for this list' }));
+        await clickEl(await untilFound(() => screen.queryByRole('menuitem', { name: 'Choose several' }), 'Choose several menuitem'));
+        await clickEl(await untilFound(() => screen.queryByRole('button', { name: 'Choose all' }), 'Choose all button'));
+
+        await clickEl(screen.getByRole('button', { name: 'Star' }));
+        await until(
+          async () =>
+            (await entryOf(savedAuto.id)).execution.favorite === true &&
+            (await entryOf(memAuto1.id)).execution.favorite === true &&
+            (await entryOf(memAuto2.id)).execution.favorite === true,
+          'all chosen automations starred',
+        );
+        await clickEl(await untilFound(() => screen.queryByRole('button', { name: 'Undo' }), 'Undo bulk Star'));
+        await until(
+          async () =>
+            (await entryOf(savedAuto.id)).execution.favorite === true &&
+            (await entryOf(memAuto1.id)).execution.favorite === false &&
+            (await entryOf(memAuto2.id)).execution.favorite === false,
+          'Undo restores each automation to its own prior favorite state',
+        );
+
+        await clickEl(screen.getByRole('button', { name: 'Switch off' }));
+        await until(
+          async () =>
+            !(await entryOf(savedAuto.id)).execution.enabled &&
+            !(await entryOf(memAuto1.id)).execution.enabled,
+          'chosen automations switched off',
+        );
+        await clickEl(await untilFound(() => screen.queryByRole('button', { name: 'Undo' }), 'Undo bulk Switch off'));
+        await until(
+          async () =>
+            (await entryOf(savedAuto.id)).execution.enabled &&
+            (await entryOf(memAuto1.id)).execution.enabled &&
+            (await entryOf(memAuto2.id)).execution.enabled,
+          'Undo switches automations back on',
+        );
+        await clickEl(screen.getByRole('button', { name: 'Done' }));
+
+        // Delete Queued Memory Secondary from its More menu, then restore it from "Recently deleted" dialog on AutomationsPage!
+        const mem2Row = await untilFound(() => rowOf('Queued Memory Secondary'), 'Queued Memory Secondary row');
+        await clickEl(within(mem2Row).getByRole('link'));
+        await clickEl(
+          await untilFound(
+            () => screen.queryByRole('button', { name: /More.*Queued Memory Secondary/i }),
+            'More menu for Queued Memory Secondary',
+          ),
+        );
+        await clickEl(await untilFound(() => screen.queryByRole('menuitem', { name: 'Delete' }), 'Delete menuitem'));
+        await until(() => !rowOf('Queued Memory Secondary'), 'Queued Memory Secondary removed from list');
+
+        await clickEl(screen.getByRole('button', { name: 'More for this list' }));
+        await clickEl(await untilFound(() => screen.queryByRole('menuitem', { name: 'Recently deleted' }), 'Recently deleted menuitem'));
+        const trashDialog = await untilFound(() => screen.queryByRole('dialog'), 'RecentlyDeletedDialog');
+        const restoreBtn = await untilFound(
+          () => within(trashDialog).queryAllByRole('button', { name: 'Restore' })[0],
+          'Restore button in RecentlyDeletedDialog',
+        );
+        await clickEl(restoreBtn);
+        await until(() => Boolean(rowOf('Queued Memory Secondary')), 'Queued Memory Secondary restored from Recently deleted');
+        page.unmount();
+        page = undefined;
+
+        // 4. Mount EarlierRuns on Slow Saved Ops (with a second completed run + follow-up chat message), then delete the automation live -> ChatsOfDeleted!
+        await pagePlannedExecutions().runNow(savedAuto.id);
+        const completedRuns = await waitForRuns(
+          savedAuto.id,
+          r => r.filter(x => x.status === 'completed').length >= 2,
+          'two completed runs on savedAuto',
+        );
+        const latestChatId = completedRuns.filter(x => x.status === 'completed').at(-1)!.conversationId!;
+        await flujo.api().sendMessage(latestChatId, {
+          clientId: randomUUID(),
+          when: 'now',
+          text: 'Follow-up question inside automation run chat rho-followup',
+        });
+        await allAtRest();
+        expect(flujo.ai.told.some(t => t.includes('rho-followup'))).toBe(true);
+
+        const EarlierRuns = (require('@/frontend/chat/EarlierRuns') as typeof import('@/frontend/chat/EarlierRuns')).default;
+        const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
+        const { ChatStoreProvider } = require('@/frontend/chat/store/react') as typeof import('@/frontend/chat/store/react');
+        const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+        const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+        const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+
+        const openedChats: string[] = [];
+        const store = createChatStore();
+        let earlierView!: ReturnType<typeof render>;
+        await act(async () => {
+          earlierView = render(
+            h(
+              I18nProvider,
+              null,
+              h(
+                ThemeProvider,
+                { theme: createAppTheme('light') },
+                h(
+                  ChatStoreProvider,
+                  { create: () => store },
+                  h(EarlierRuns, {
+                    automation: savedAuto.id,
+                    onAsked: () => undefined,
+                    onOpen: id => openedChats.push(id),
+                  }),
+                ),
+              ),
+            ),
+          );
+        });
+
+        await until(
+          () => (document.body.textContent ?? '').includes('Try again') || document.querySelectorAll('li').length >= 2,
+          'EarlierRuns lists live run history before deletion',
+        );
+
+        // Delete savedAuto while EarlierRuns is open -> live transition to ChatsOfDeleted!
+        await deleteWithUndo(randomUUID(), [{ kind: 'automation', id: savedAuto.id, name: savedAuto.name }]);
+        await until(
+          () => (document.body.textContent ?? '').includes('This automation was deleted. The chats it made are still here.'),
+          'EarlierRuns transitions live to ChatsOfDeleted',
+        );
+        const preservedChatBtn = await untilFound(
+          () => within(earlierView.container).queryAllByRole('button')[0],
+          'preserved run chat row in ChatsOfDeleted',
+        );
+        await clickEl(preservedChatBtn);
+        expect(openedChats).toContain(latestChatId);
+        earlierView.unmount();
+      } finally {
+        cleanup();
+        flujo.ai.thinks = false;
+        flujo.ai.refusesWith = undefined;
+        page?.unmount();
+        await cleanupAutomations(createdIds);
+      }
+    },
+  },
 ];
 
 describe('everyday automations further', () => {

@@ -4259,6 +4259,7 @@ export class SchedulerService {
           : capped
             ? 'capped'
             : 'error',
+      ...(dispatch.state === 'cancelled' ? { reason: { kind: 'stopped' as const } } : {}),
       ...(pausedDebug ? { pausedInDebugger: true as const } : {}),
       ...whatStarted(meta.payload),
       outputText: outcome?.outputText || undefined,
