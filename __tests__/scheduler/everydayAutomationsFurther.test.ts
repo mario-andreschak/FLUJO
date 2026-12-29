@@ -1,0 +1,643 @@
+/**
+ * @jest-environment ./jest.environment.jsdom.cjs
+ * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
+ */
+/**
+ * Second-round everyday combinations for automations: the real Automations page,
+ * its form, day plan, map, agent/template builders and EarlierRuns sheet in jsdom
+ * against the real FLUJO server, real routes, real runs, real files, two windows,
+ * reloads and restarts — only the AI is played.
+ */
+const nodeGlobal = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
+for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
+  if (!(key in globalThis)) {
+    const desc = Object.getOwnPropertyDescriptor(nodeGlobal, key);
+    if (desc) Object.defineProperty(globalThis, key, desc);
+  }
+}
+for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+  Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
+}
+(globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+
+import '../../jest.setup.jsdom';
+import React from 'react';
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { newAgent } from '@/frontend/components/Agents/create/newAgent';
+import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
+import type { Model } from '@/shared/types/model';
+import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
+import type { RunRecord } from '@/shared/types/plannedExecution';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { letTheBrowserMeasure } from '../helpers/browserParts';
+import { RealChatServer } from '../helpers/realChatServer';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.mock('react', () => {
+  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
+  for (const key of Object.getOwnPropertyNames(ng)) {
+    if (!(key in globalThis)) {
+      const desc = Object.getOwnPropertyDescriptor(ng, key);
+      if (desc) Object.defineProperty(globalThis, key, desc);
+    }
+  }
+  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
+    Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+    if (typeof window !== 'undefined') {
+      Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+    }
+  }
+  (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
+});
+jest.mock('react-dom', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??= jest.requireActual('react-dom')
+));
+jest.mock('react-dom/client', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDomClient ??= jest.requireActual('react-dom/client')
+));
+jest.mock('react/jsx-runtime', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).jsxRuntime ??= jest.requireActual('react/jsx-runtime')
+));
+jest.mock('undici', () => {
+  const actual = jest.requireActual('undici');
+  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
+  return {
+    ...actual,
+    fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
+      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
+      const { dispatcher: _dispatcher, ...rest } = init;
+      return ng.fetch(input, rest);
+    },
+  };
+});
+jest.mock('openai', () => {
+  const actual = jest.requireActual('openai');
+  class ServerOpenAIInJsdom extends actual.default {
+    constructor(opts: Record<string, unknown> = {}) {
+      super({ dangerouslyAllowBrowser: true, ...opts });
+    }
+  }
+  return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
+});
+jest.mock('next/navigation', () => {
+  const pinnedReact = (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react as typeof React
+    ?? jest.requireActual('react');
+  const listeners = new Set<() => void>();
+  const tell = () => { for (const listener of listeners) listener(); };
+  if (typeof window !== 'undefined' && !(window as unknown as { __flujoNavHooked?: boolean }).__flujoNavHooked) {
+    (window as unknown as { __flujoNavHooked?: boolean }).__flujoNavHooked = true;
+    window.addEventListener('popstate', tell);
+    for (const name of ['pushState', 'replaceState'] as const) {
+      const real = window.history[name].bind(window.history);
+      window.history[name] = (...args: Parameters<History['pushState']>) => {
+        real(...args);
+        tell();
+      };
+    }
+  }
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  };
+  const router = {
+    push: (href: string) => window.history.pushState(null, '', href),
+    replace: (href: string) => window.history.replaceState(null, '', href),
+    back: () => window.history.back(),
+    prefetch: () => undefined,
+  };
+  return {
+    useRouter: () => router,
+    usePathname: () => pinnedReact.useSyncExternalStore(subscribe, () => window.location.pathname),
+    useSearchParams: () => {
+      const search = pinnedReact.useSyncExternalStore(subscribe, () => window.location.search);
+      return pinnedReact.useMemo(() => new URLSearchParams(search), [search]);
+    },
+  };
+});
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+
+jest.setTimeout(180_000);
+
+const h = React.createElement;
+const PLAYED_MODEL: Model = {
+  id: 'played',
+  name: 'played',
+  provider: 'openai',
+  adapter: 'openai',
+  ApiKey: 'played',
+};
+const quietHour = (new Date().getHours() + 12) % 24;
+
+let flujo: RealChatServer;
+let seq = 0;
+const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
+
+function scheduler() {
+  return flujo
+    .part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler')
+    .getSchedulerService();
+}
+
+function pagePlannedExecutions() {
+  return (require('@/frontend/services/plannedExecutions') as typeof import('@/frontend/services/plannedExecutions'))
+    .plannedExecutionsService;
+}
+
+function pageFlowService() {
+  return (require('@/frontend/services/flow') as typeof import('@/frontend/services/flow')).flowService;
+}
+
+function pageMcpService() {
+  return (require('@/frontend/services/mcp') as typeof import('@/frontend/services/mcp')).mcpService;
+}
+
+function pageDeletionsService() {
+  return (require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions')).deletionsService;
+}
+
+async function ensureSchedulerStarted(workspace?: string): Promise<void> {
+  (globalThis as { __flujo_shutdown_hooks_registered?: boolean }).__flujo_shutdown_hooks_registered = true;
+  const res = await fetch(withWorkspaceUrl('/api/planned-executions/reconcile', workspace), {
+    method: 'POST',
+  });
+  expect(res.status).toBe(200);
+}
+
+async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
+  await flujo.restart(meanwhile);
+  pageFlowService().forgetFlows();
+  pageMcpService().clearToolsCache();
+  pageMcpService().clearCapabilitiesCache();
+  await ensureSchedulerStarted();
+}
+
+async function allAtRest(): Promise<void> {
+  await flujo.rest();
+  const dispatcher = () =>
+    flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+      'backend/services/enduringAgents/personaDispatcher',
+    );
+  await waitUntil(
+    async () => {
+      await dispatcher().reconcilePersonaFlowDispatches();
+      return (await dispatcher().listPersonaFlowDispatches()).every(
+        ({ state }) => state !== 'queued' && state !== 'running',
+      );
+    },
+    { waitingFor: 'agents with memory to finish' },
+  );
+  await flujo
+    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
+      'backend/services/enduringAgents/behaviorMaintenance',
+    )
+    .reconcileBehaviorMaintenanceRuns();
+  await flujo.rest();
+}
+
+async function deleteWithUndo(id: string, things: readonly ThingToDelete[]): Promise<Deletion> {
+  let last: Deletion | undefined;
+  for await (const now of pageDeletionsService().delete(id, things)) {
+    if (now) last = now;
+  }
+  return last!;
+}
+
+async function entryOf(id: string): Promise<PlannedExecutionListEntry> {
+  const { executions } = await pagePlannedExecutions().list({ throwOnError: true });
+  const found = executions.find(({ execution }) => execution.id === id);
+  if (!found) throw new Error(`Automation ${id} not in list`);
+  return found;
+}
+
+async function waitForRuns(
+  id: string,
+  predicate: (runs: RunRecord[]) => boolean,
+  waitingFor = `runs of ${id}`,
+): Promise<RunRecord[]> {
+  let latest: RunRecord[] = [];
+  await waitUntil(
+    async () => {
+      const page = await pagePlannedExecutions().loadRuns(id);
+      latest = page?.runs ?? [];
+      return predicate(latest);
+    },
+    { waitingFor },
+  );
+  return latest;
+}
+
+async function connectStdioApp(name: string, echoText = 'ok', shownName?: string): Promise<void> {
+  const saved = await flujo.withApps(apps =>
+    apps.updateServerConfig(
+      name,
+      {
+        name,
+        ...(shownName ? { shownName } : {}),
+        transport: 'stdio',
+        command: process.execPath,
+        args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')],
+        env: { ECHO: echoText },
+        disabled: false,
+      } as never,
+      { add: true },
+    ),
+  );
+  expect(saved).toMatchObject({ name });
+}
+
+async function newWorkFolder(name: string): Promise<string> {
+  const folder = path.join(await fs.realpath(process.env.FLUJO_DATA_DIR!), name);
+  await fs.mkdir(folder, { recursive: true });
+  await flujo
+    .part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore')
+    .addProject(folder, false);
+  return folder;
+}
+
+async function cleanupAutomations(ids: readonly string[]): Promise<void> {
+  for (const id of ids) {
+    await scheduler().delete(id).catch(() => undefined);
+  }
+}
+
+interface MountedAutomationsPage {
+  container: HTMLElement;
+  unmount: () => void;
+  reload: (address?: string) => Promise<MountedAutomationsPage>;
+  restartAndReload: (address?: string) => Promise<MountedAutomationsPage>;
+}
+
+async function mountAutomationsPage(address?: string): Promise<MountedAutomationsPage> {
+  if (address !== undefined) {
+    window.history.replaceState(null, '', address);
+  } else if (window.location.pathname !== '/automation/triggers') {
+    window.history.replaceState(null, '', '/automation/triggers');
+  }
+  window.localStorage.setItem('flujo.locale', 'en');
+  const AutomationsPage = (require('@/frontend/components/automations/AutomationsPage') as typeof import('@/frontend/components/automations/AutomationsPage')).default;
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+  const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+
+  let rendered!: ReturnType<typeof render>;
+  await act(async () => {
+    rendered = render(
+      h(I18nProvider, null, h(ThemeProvider, { theme: createAppTheme('light') }, h(AutomationsPage))),
+    );
+  });
+
+  const close = () => {
+    rendered.unmount();
+  };
+
+  return {
+    container: rendered.container,
+    unmount: close,
+    async reload(nextAddress) {
+      const target = nextAddress ?? `${window.location.pathname}${window.location.search}`;
+      close();
+      return mountAutomationsPage(target);
+    },
+    async restartAndReload(nextAddress) {
+      const target = nextAddress ?? `${window.location.pathname}${window.location.search}`;
+      close();
+      await restartFlujo();
+      return mountAutomationsPage(target);
+    },
+  };
+}
+
+const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 20_000) =>
+  waitUntil(reached, { waitingFor, timeoutMs });
+
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs = 20_000): Promise<T> {
+  let latest: T | null | undefined | false;
+  await waitUntil(() => {
+    latest = find();
+    return Boolean(latest);
+  }, { waitingFor, timeoutMs });
+  return latest as T;
+}
+
+const rowOf = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>('[data-automation-id]')].find(item => item.textContent?.includes(name));
+
+async function clickEl(element: HTMLElement): Promise<void> {
+  await act(async () => {
+    fireEvent.pointerDown(element);
+    fireEvent.mouseDown(element);
+    element.focus();
+    fireEvent.click(element);
+  });
+}
+
+async function typeValue(field: HTMLElement, value: string): Promise<void> {
+  await act(async () => {
+    field.focus();
+    fireEvent.change(field, { target: { value } });
+  });
+}
+
+beforeAll(async () => {
+  configure({
+    defaultHidden: true,
+    getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]),
+  });
+  letTheBrowserMeasure();
+  global.IntersectionObserver = class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  } as unknown as typeof IntersectionObserver;
+  flujo = await RealChatServer.start();
+  const { passphrase, unlockPrivateFixtureInCurrentWorkspace } =
+    require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
+  await unlockPrivateFixtureInCurrentWorkspace();
+  flujo.passphrase = passphrase;
+  await ensureSchedulerStarted();
+});
+
+afterEach(async () => {
+  cleanup();
+  flujo.ai.thinks = false;
+  flujo.ai.refusesWith = undefined;
+  flujo.ai.finishAll();
+  await pagePlannedExecutions().setPaused(false);
+  await allAtRest();
+});
+
+afterAll(async () => {
+  cleanup();
+  await (globalThis as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
+  for (const [key, val] of Object.entries(globalThis as Record<string, unknown>)) {
+    if (key.startsWith('__flujo_') && key.endsWith('_cron') && val && typeof (val as { stop?: () => void }).stop === 'function') {
+      (val as { stop: () => void }).stop();
+    }
+  }
+  await flujo.close();
+});
+
+interface EverydayAutomationFurtherRow {
+  what: string;
+  state: string;
+  run: () => Promise<void>;
+}
+
+const rows: EverydayAutomationFurtherRow[] = [
+  {
+    what: 'creates an automation on the page, leaves and resumes unsaved edits, keeps another window’s changes when saving, and updates live when agents or apps are added, renamed or brought back from Trash',
+    state: 'two windows open on the same automation, an agent or second window changing it and renaming workers meanwhile, and a deleted agent brought back from the page',
+    run: async () => {
+      const createdIds: string[] = [];
+      const appName = nextId('desk-app');
+      try {
+        await connectStdioApp(appName, 'ticket-ok');
+        const workDir = await newWorkFolder(nextId('desk-folder'));
+        const agentA = newAgent('Morning Briefing', {
+          name: 'Brief',
+          model: PLAYED_MODEL,
+          instructions: 'Write the morning briefing.',
+        });
+        expect((await pageFlowService().addFlow(agentA)).success).toBe(true);
+
+        // 1. Mount Window 1 on AutomationsPage
+        let page = await mountAutomationsPage('/automation/triggers');
+        const addBtn = await untilFound(
+          () => screen.queryAllByRole('button', { name: 'New automation' })[0],
+          'New automation button',
+        );
+        await clickEl(addBtn);
+
+        const dialog = await untilFound(() => screen.queryByRole('dialog'), 'Add automation dialog');
+        const whoInput = await untilFound(
+          () => within(dialog).queryByRole('combobox', { name: /Who/i }),
+          'Who combobox',
+        );
+        await act(async () => { fireEvent.mouseDown(whoInput); });
+        const agentOption = await untilFound(
+          () => screen.queryByRole('option', { name: /Morning Briefing/i }),
+          'Morning Briefing option',
+        );
+        await clickEl(agentOption);
+
+        const msgBox = within(dialog).getByRole('textbox', { name: /Message/i });
+        await typeValue(msgBox, 'Draft morning notes alpha-ui');
+
+        // Close sheet without saving -> "Unsaved changes" toast appears -> click Undo to resume!
+        const closeBtn = within(dialog).getAllByRole('button', { name: 'Close' })[0];
+        await clickEl(closeBtn);
+        await until(() => screen.queryByRole('dialog') === null, 'dialog closed with unsaved changes');
+
+        const undoBtn = await untilFound(() => screen.queryByRole('button', { name: 'Undo' }), 'Unsaved changes Undo');
+        await clickEl(undoBtn);
+
+        const resumedDialog = await untilFound(() => screen.queryByRole('dialog'), 'resumed Add automation dialog');
+        expect((within(resumedDialog).getByRole('textbox', { name: /Message/i }) as HTMLTextAreaElement).value).toBe(
+          'Draft morning notes alpha-ui',
+        );
+
+        // Choose work folder and custom name, then Create
+        const folderFold = within(resumedDialog).getByText(/Folder:/i);
+        await clickEl(folderFold);
+        const folderOption = await untilFound(
+          () => within(resumedDialog).queryByText(path.basename(workDir)),
+          'work folder option',
+        );
+        await clickEl(folderOption);
+
+        // Attach app inside GivenPart
+        const appsFold = within(resumedDialog).getByText(/Apps and tools:/i);
+        await clickEl(appsFold);
+        const appCheckbox = await untilFound(
+          () => within(resumedDialog).queryByText(appName),
+          'attached app choice',
+        );
+        await clickEl(appCheckbox);
+
+        const timeInput = within(resumedDialog).getByLabelText('Time');
+        await typeValue(timeInput, `${String(quietHour).padStart(2, '0')}:15`);
+
+        const nameField = within(resumedDialog).getByRole('textbox', { name: /^Name$/i });
+        await typeValue(nameField, 'Daily Desk Digest');
+
+        await clickEl(within(resumedDialog).getByRole('button', { name: 'Create' }));
+        await until(() => screen.queryByRole('dialog') === null, 'automation created and dialog closed');
+
+        const madeId = new URLSearchParams(window.location.search).get('automation')!;
+        expect(madeId).toBeTruthy();
+        createdIds.push(madeId);
+
+        await untilFound(() => rowOf('Daily Desk Digest'), 'created automation row on page');
+        expect(document.body.textContent).toContain(path.basename(workDir));
+        expect(document.body.textContent).toContain(appName);
+
+        // Reload Window 1 and verify the page still shows the automation, its agent, folder and app
+        page = await page.reload();
+        await untilFound(() => rowOf('Daily Desk Digest'), 'automation row after reload');
+        await until(
+          () => (document.body.textContent ?? '').includes('Morning Briefing'),
+          'agent name loaded after reload',
+        );
+
+        // 2. Open Edit in Window 1; MEANWHILE a second window / agent updates prompt & folder on the server,
+        //    renames Morning Briefing -> Morning Briefing v2, adds a brand-new agent "Afternoon Triage",
+        //    adds an agent with memory " Nora ", and renames the app!
+        await clickEl(await untilFound(() => screen.queryByRole('button', { name: 'Edit' }), 'Edit button'));
+        const editDialog = await untilFound(() => screen.queryByRole('dialog'), 'Edit dialog');
+
+        // Second window / outside caller mutates the server directly over HTTP (bypassing Window 1's memory caches!)
+        const patchFromWindow2 = await fetch(`/api/planned-executions/${encodeURIComponent(madeId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: 'Updated by teammate beta-ui', folder: 'Ops Team' }),
+        });
+        expect(patchFromWindow2.status).toBe(200);
+
+        const renameRes = await fetch(`/api/flow/${encodeURIComponent(agentA.id)}/changes`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ base: agentA, mine: { ...agentA, name: 'Morning Briefing v2' } }),
+        });
+        expect(renameRes.ok).toBe(true);
+
+        const secondWindowAgent = newAgent('Afternoon Triage', {
+          name: 'Triage',
+          model: PLAYED_MODEL,
+        });
+        const addSecondRes = await fetch('/api/flow', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(secondWindowAgent),
+        });
+        expect(addSecondRes.ok).toBe(true);
+
+        const { rolesService } = require('@/frontend/services/roles') as typeof import('@/frontend/services/roles');
+        const { personasService } = require('@/frontend/services/personas') as typeof import('@/frontend/services/personas');
+        const role = await rolesService.create({ name: nextId('Ops Role'), prompt: 'Watch ops.' });
+        await personasService.create({
+          name: 'Nora Ops',
+          mission: 'Track ops follow-ups.',
+          roleVersionId: role.currentVersionId,
+          idempotencyKey: nextId('nora-key'),
+        });
+
+        const renamedAppName = nextId('desk-suite-renamed');
+        const secondWindowApp = nextId('fresh-ops-app');
+        await flujo.withApps(async apps => {
+          const configs = await apps.loadServerConfigs();
+          const current = (configs as Array<{ name: string }>).find(c => c.name === appName)!;
+          await apps.updateServerConfig(appName, { ...current, name: renamedAppName } as never);
+        });
+        await connectStdioApp(secondWindowApp, 'fresh-ok');
+
+        // Window 1 changes ONLY the time in the open Edit dialog and saves
+        const editTime = within(editDialog).getByLabelText('Time');
+        await typeValue(editTime, `${String(quietHour).padStart(2, '0')}:45`);
+        await clickEl(within(editDialog).getByRole('button', { name: 'Save' }));
+        await until(() => screen.queryByRole('dialog') === null, 'Edit dialog closed after Save');
+
+        // Teammate's prompt and folder must be preserved alongside Window 1's new schedule!
+        const merged = await entryOf(madeId);
+        expect(merged.execution.prompt).toBe('Updated by teammate beta-ui');
+        expect(merged.execution.folder).toBe('Ops Team');
+        expect(merged.execution.trigger).toMatchObject({
+          type: 'schedule',
+          cron: `45 ${quietHour} * * *`,
+        });
+
+        // AND Window 1's live page must reflect the renamed agent ("Morning Briefing v2"), renamed app ("Desk Suite Renamed"),
+        // and updated prompt ("Updated by teammate beta-ui") WITHOUT needing a reload!
+        await until(
+          () => (document.body.textContent ?? '').includes('Updated by teammate beta-ui'),
+          'Window 1 shows teammate prompt',
+        );
+        await until(
+          () => (document.body.textContent ?? '').includes('Morning Briefing v2'),
+          'Window 1 updates renamed agent name live',
+        );
+        await until(
+          () => (document.body.textContent ?? '').includes(renamedAppName),
+          'Window 1 updates renamed app name live',
+        );
+
+        // Opening "New automation" in Window 1 now also offers "Afternoon Triage", "Nora Ops" and secondWindowApp created in Window 2!
+        await clickEl(screen.getAllByRole('button', { name: 'New automation' })[0]);
+        const addAgain = await untilFound(() => screen.queryByRole('dialog'), 'second Add dialog');
+        const whoAgain = within(addAgain).getByRole('combobox', { name: /Who/i });
+        await act(async () => { fireEvent.mouseDown(whoAgain); });
+        await untilFound(() => screen.queryByRole('option', { name: /Afternoon Triage/i }), 'new agent from Window 2 in Who choices');
+        await untilFound(() => screen.queryByRole('option', { name: /Nora Ops/i }), 'new memory agent from Window 2 in Who choices');
+        await clickEl(within(addAgain).getByRole('radio', { name: /When something is new in an app/i }));
+        const appCombo = await untilFound(() => within(addAgain).queryByRole('combobox', { name: /^App$/i }), 'App combobox');
+        await act(async () => { fireEvent.mouseDown(appCombo); });
+        await untilFound(() => screen.queryByRole('option', { name: new RegExp(secondWindowApp) }), 'new app from Window 2 in AppField');
+        await clickEl(within(addAgain).getAllByRole('button', { name: 'Close' })[0]);
+        await until(() => screen.queryByRole('dialog') === null, 'second Add dialog closed');
+
+        // 3. Delete the saved agent to Trash -> Window 1 shows "Bring it back" right on AutomationDetails -> click "Bring it back"!
+        await deleteWithUndo(nextId('del-agent'), [{ kind: 'agent', id: agentA.id, name: 'Morning Briefing v2' }]);
+        const bringBackBtn = await untilFound(
+          () => screen.queryByRole('button', { name: 'Bring it back' }),
+          'Bring it back button on AutomationDetails',
+        );
+        await clickEl(bringBackBtn);
+        await until(() => screen.queryByRole('button', { name: 'Bring it back' }) === null, 'missing banner cleared after Bring it back');
+
+        // Immediately after "Bring it back", AutomationDetails must show "Morning Briefing v2" under "What happens" again!
+        await until(
+          () => (document.body.textContent ?? '').includes('Morning Briefing v2'),
+          'restored agent name shown on AutomationDetails immediately after Bring it back',
+        );
+
+        // Switching the attached app off in another window immediately surfaces the app-off warning on Window 1, and switching it back on clears it!
+        await flujo.withApps(async apps => {
+          const configs = await apps.loadServerConfigs();
+          const current = (configs as Array<{ name: string; disabled?: boolean }>).find(c => c.name === renamedAppName)!;
+          await apps.updateServerConfig(renamedAppName, { ...current, disabled: true } as never);
+        });
+        await until(
+          () => (document.body.textContent ?? '').includes(`${renamedAppName} is switched off`),
+          'Window 1 shows app-off state live when another window disables the app',
+        );
+        await flujo.withApps(async apps => {
+          const configs = await apps.loadServerConfigs();
+          const current = (configs as Array<{ name: string; disabled?: boolean }>).find(c => c.name === renamedAppName)!;
+          await apps.updateServerConfig(renamedAppName, { ...current, disabled: false } as never);
+        });
+        await until(
+          () => !(document.body.textContent ?? '').includes(`${renamedAppName} is switched off`),
+          'Window 1 clears app-off state live when another window re-enables the app',
+        );
+
+        // Click "Run now" on the page -> AI hears teammate's updated prompt and finishes; survives FLUJO restart + reload!
+        await clickEl(screen.getByRole('button', { name: 'Run now' }));
+        const runs = await waitForRuns(madeId, r => r.some(x => x.status === 'completed'));
+        expect(runs.at(-1)?.status).toBe('completed');
+        expect(flujo.ai.told.some(t => t.includes('Updated by teammate beta-ui'))).toBe(true);
+
+        page = await page.restartAndReload();
+        await untilFound(() => rowOf('Daily Desk Digest'), 'row after FLUJO restart and reload');
+        await until(
+          () =>
+            (document.body.textContent ?? '').includes('Morning Briefing v2') &&
+            (document.body.textContent ?? '').includes('Updated by teammate beta-ui'),
+          'agent name and prompt loaded after FLUJO restart',
+        );
+        page.unmount();
+      } finally {
+        await cleanupAutomations(createdIds);
+      }
+    },
+  },
+];
+
+describe('everyday automations further', () => {
+  it.each(rows)('$what ($state)', async ({ run }) => {
+    await run();
+  });
+});

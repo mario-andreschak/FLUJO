@@ -33,6 +33,6 @@ export interface MemoryAgentSkills {
 
 /** What an agent with memory can be asked to do. */
 export function useMemoryAgent(id: string | undefined): MemoryAgentSkills {
-  const { value: skills, failure, readAgain } = useReading(id ?? null, async (agent) => skillsOf(await personasService.getComposition(agent)));
+  const { value: skills, failure, readAgain } = useReading(id ?? null, async (agent) => skillsOf(await personasService.getComposition(agent)), ['personas']);
   return { skills, isFailed: Boolean(failure) && !skills, readAgain };
 }

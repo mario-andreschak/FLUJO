@@ -23,10 +23,10 @@ const shownNameOf = ({ name, shownName }: App) => shownName || name;
 export default function AppField({ app, onPick, offer }: AppFieldProps) {
   const { t } = useI18n();
   const [isListOpen, setIsListOpen] = useState(false);
-  const { value: apps, failure, readAgain } = useReading('apps', readApps);
+  const { value: apps, failure, readAgain } = useReading('apps', readApps, ['servers']);
   const chosen = app ? apps?.find(({ name }) => name === app) ?? { name: app } : null;
-  const listed = useReading(isListOpen ? 'list' : null, readStatuses);
-  const own = useReading(chosen && offer.failure ? app : null, readStatuses);
+  const listed = useReading(isListOpen ? 'list' : null, readStatuses, ['servers', 'connections']);
+  const own = useReading(chosen && offer.failure ? app : null, readStatuses, ['servers', 'connections']);
   const problem = chosen && problemOf(chosen, own.value);
   const reason = problem && appReason(problem, app, shownNameOf(chosen), t);
 

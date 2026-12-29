@@ -33,6 +33,6 @@ export function useAutomationMap() {
     reading.current?.abort();
     reading.current = undefined;
   }, []);
-  useUpToDate(['agents', 'automations', 'personas'], read, { apartMs: APART_MS, enabled: problem !== 'localOnly' });
+  useUpToDate(['agents', 'automations', 'models', 'personas'], read, { apartMs: APART_MS, enabled: problem !== 'localOnly' });
   return { map, problem, read };
 }

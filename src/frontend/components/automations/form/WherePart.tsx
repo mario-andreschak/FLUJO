@@ -27,7 +27,7 @@ export default function WherePart({ draft: { workFolder, approvalPolicy, modelId
 }) {
   const { t } = useI18n();
   const { projects } = useSetupServices();
-  const { value: known } = useReading('folders', projects);
+  const { value: known } = useReading('folders', projects, ['projects']);
   const folder = workFolder ? { path: workFolder, name: nameOfFolder(workFolder, known) } : undefined;
   const level = LEVELS[approvalPolicy];
   return (
