@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { mcpService } from '@/frontend/services/mcp';
 import {
-  getActiveMcpSkillConversation, getConversationMcpSkills, reconcileConversationMcpSkills, recordConversationMcpSkill, renameAppInMcpSkillSessions, subscribeMcpSkillSession,
+  getActiveMcpSkillConversation, getConversationMcpSkills, reconcileConversationMcpSkills, recordConversationMcpSkill, subscribeMcpSkillSession,
 } from '@/frontend/services/mcp/skillSessionStore';
-import { mcpSkillCacheKey, type McpSkillEntry, type NamedMcpApp } from '@/shared/types/mcp';
+import { appCalled, mcpSkillCacheKey, type McpSkillEntry, type NamedMcpApp } from '@/shared/types/mcp';
 
 const digestOf = ({ resources, uri }: McpSkillEntry) =>
   resources === 'dynamic' ? undefined : resources.find(resource => resource.uri === uri)?.digest;
@@ -37,16 +37,11 @@ export function useAppSkills(target: NamedMcpApp | string | null) {
   const name = app?.name ?? null;
   const [chat, ...used] = JSON.parse(useSyncExternalStore(subscribeMcpSkillSession, skillsInUse, () => '[]')) as string[];
   const [listed, setListed] = useState<Listed>();
-  const value = listed && (listed.name === name || app?.formerNames?.some(former => former.name === listed.name)) ? listed : undefined;
+  const value = listed && app && appCalled([app], listed.name) ? listed : undefined;
   const keyOf = useCallback((entry: McpSkillEntry) => {
     const digest = digestOf(entry);
     return digest && name ? mcpSkillCacheKey(name, entry.uri, digest) : undefined;
   }, [name]);
-
-  useEffect(() => {
-    if (!app?.formerNames?.length) return;
-    for (const { name: former } of app.formerNames) renameAppInMcpSkillSessions(former, app.name);
-  }, [app]);
 
   useEffect(() => {
     if (!name) return undefined;

@@ -407,7 +407,6 @@ createInterface({ input: process.stdin }).on('line', line => {
       page = await page.reload(`/mcp?server=${encodeURIComponent(oldName)}&tool=find_notes#${prefilled1}`);
       expect(await screen.findByText('harbour')).toBeInTheDocument();
       expect(screen.getByDisplayValue('5')).toBeInTheDocument();
-      expect(screen.getByDisplayValue('5')).toBeInTheDocument();
 
       // 3. Meanwhile, a second window renames the app (with spaces!) and sets REGION=atlantic
       const { AppsStore } = require('@/frontend/components/mcp/page/appsStore') as typeof import('@/frontend/components/mcp/page/appsStore');
@@ -617,18 +616,53 @@ createInterface({ input: process.stdin }).on('line', line => {
       await flujo.rest();
       expect((await flujo.api().openChat(branchedChatId, {})).messages.at(-1)?.content).toBe('Updated announcement with rule 77.');
 
-      // 5. Reload AppsPage after restart and verify Writing Coach still shows its skills
+      // 4b. Agent load_mcp_skill tool called under the former app name succeeds without re-prompting
+      const { executeMcpSkillTool } = flujo.part<typeof import('@/backend/execution/flow/handlers/mcpSkillTools')>(
+        'backend/execution/flow/handlers/mcpSkillTools',
+      );
+      const agentSkillOutcome = await flujo.withApps(() => executeMcpSkillTool(
+        { server: oldName, uri: skillUri },
+        {
+          conversationId: chatId,
+          unattended: true,
+          mcpNodes: [{ id: 'mcp-coach', properties: { boundServer: oldName } }] as never,
+        },
+      ));
+      expect(agentSkillOutcome.success).toBe(true);
+      expect(String(agentSkillOutcome.data ?? '')).toContain('SECRET_STYLE_RULE_77');
+
+      // 5. Reload AppsPage after restart and verify Writing Coach still shows its skills,
+      //    and adding a brand-new app with the former name does NOT lose its own loaded skill when viewing Writing Coach!
       act(() => {
         skillStore().setActiveMcpSkillConversation(staleWindowChat);
         skillStore().recordConversationMcpSkill(staleWindowChat, staleLoad.data!);
+      });
+      const freshSkillUri = 'skill://fresh/own-guide/SKILL.md';
+      const freshLoaded = {
+        ...staleLoad.data!,
+        identity: { serverName: oldName, skillUri: freshSkillUri },
+        entry: { ...staleLoad.data!.entry, uri: freshSkillUri, frontmatter: { name: 'own-guide', description: 'Fresh app skill' } },
+      };
+      expect(await pageMcp().createServerConfig({
+        name: oldName,
+        transport: 'stdio',
+        command: process.execPath,
+        args: [scriptPath],
+        enableMcpSkills: true,
+        disabled: true,
+      } as never)).toMatchObject({ success: true });
+      act(() => {
+        skillStore().recordConversationMcpSkill(staleWindowChat, freshLoaded);
       });
       page = await mountAppsPage(`/mcp?server=${encodeURIComponent(newName)}`);
       expect(await screen.findByRole('heading', { level: 2, name: newName })).toBeInTheDocument();
       fireEvent.click(await screen.findByRole('button', { name: 'What it can do, one by one' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Look: style-guide' }));
       expect(await screen.findByText('The open chat has it.')).toBeInTheDocument();
+      expect(skillStore().getConversationMcpSkills(staleWindowChat).map(s => s.identity.serverName).sort()).toEqual([newName, oldName].sort());
       act(() => skillStore().setActiveMcpSkillConversation(null));
       page.unmount();
+      await flujo.withApps(apps => apps.deleteServerConfig(oldName));
     },
   ],
   [
@@ -993,7 +1027,14 @@ createInterface({ input: process.stdin }).on('line', line => {
         fireEvent.click(await screen.findByRole('option', { name: /played/i }));
 
         flujo.ai.refusesWith = '503 AI overloaded';
-        fireEvent.click(await screen.findByRole('button', { name: 'Look with this AI' }));
+        const lookWithAiBtn = await waitUntil(
+          () => {
+            const btn = screen.queryByRole('button', { name: 'Look with this AI' }) as HTMLButtonElement | null;
+            return Boolean(btn && !btn.disabled);
+          },
+          { waitingFor: 'Look with this AI button to be ready after initial heuristic scan' },
+        ).then(() => screen.getByRole('button', { name: 'Look with this AI' }));
+        fireEvent.click(lookWithAiBtn);
         expect(await screen.findByText(/503 AI overloaded/)).toBeInTheDocument();
 
         flujo.ai.thinks = true;
@@ -1253,6 +1294,18 @@ createInterface({ input: process.stdin }).on('line', line => {
         const listedServers = (listedByOldName.structuredContent?.items ?? []) as Array<{ name: string }>;
         expect(listedServers).toEqual([expect.objectContaining({ name: newName })]);
 
+        // Once a brand-new app takes `oldName`, querying `oldName` finds only the new owner, not Finance Desk
+        expect((await fetch('/api/mcp/servers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: oldName, transport: 'stdio', command: process.execPath, args: [scriptPath], env: {}, disabled: true }),
+        })).status).toBe(201);
+        const listedWithReplacement = await controlCall('servers', 'list_mcp_servers', { query: oldName });
+        expect((listedWithReplacement.structuredContent?.items ?? []) as Array<{ name: string }>).toEqual([
+          expect.objectContaining({ name: oldName }),
+        ]);
+        await flujo.withApps(apps => apps.deleteServerConfig(oldName));
+
         const listedTools = await controlCall('servers', 'list_mcp_server_tools', { server: oldName });
         expect(listedTools.isError).not.toBe(true);
         expect(JSON.stringify(listedTools.structuredContent)).toContain('check_balance');
@@ -1471,23 +1524,30 @@ createInterface({ input: process.stdin }).on('line', line => {
           { timeoutMs: 5_000, waitingFor: 'deleted-somewhere-else banner to clear once the app is restored' },
         );
 
-        // Also verify concurrent rename + DELETE under the former name succeeds with 200 (not 409) and restores cleanly!
+        // Also verify concurrent rename (with '/' so givenName !== name) + env update + DELETE under the former name
+        // succeeds with 200, keeps the givenName label and updated env in trash, and restores cleanly!
         const renameReq = fetch(`/api/mcp/servers/${encodeURIComponent(yearOldName)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: 'Year Old Renamed' }),
+          body: JSON.stringify({
+            name: 'Year Old / Renamed',
+            env: { API_TOKEN: 'legacy-year-old-secret', PLAIN_MODE: 'fresh' },
+          }),
         });
         const delFormerReq = fetch(`/api/mcp/servers/${encodeURIComponent(yearOldName)}`, { method: 'DELETE' });
         const [renameRes, delFormerRes] = await Promise.all([renameReq, delFormerReq]);
         expect(renameRes.status).toBe(200);
         expect(delFormerRes.status).toBe(200);
         const delFormerBody = await delFormerRes.json() as { deleted?: { trashId?: string } };
+        const trashedRenamed = (await trashService.list('mcp-server')).find(entry => entry.id === delFormerBody.deleted!.trashId!);
+        expect(trashedRenamed?.label).toBe('Year Old / Renamed');
         await trashService.restore(delFormerBody.deleted!.trashId!);
+        expect((await getAppConfig('Year Old - Renamed'))?.env).toMatchObject({ PLAIN_MODE: 'fresh' });
 
         // Concurrent DELETE from two windows at the same moment returns [200, 404] (not 409) and leaves one trash copy
         const [doubleDelA, doubleDelB] = await Promise.all([
-          fetch(`/api/mcp/servers/${encodeURIComponent('Year Old Renamed')}`, { method: 'DELETE' }),
-          fetch(`/api/mcp/servers/${encodeURIComponent('Year Old Renamed')}`, { method: 'DELETE' }),
+          fetch(`/api/mcp/servers/${encodeURIComponent('Year Old - Renamed')}`, { method: 'DELETE' }),
+          fetch(`/api/mcp/servers/${encodeURIComponent('Year Old - Renamed')}`, { method: 'DELETE' }),
         ]);
         expect([doubleDelA.status, doubleDelB.status].sort()).toEqual([200, 404]);
         const winDel = doubleDelA.status === 200 ? doubleDelA : doubleDelB;
@@ -1495,7 +1555,7 @@ createInterface({ input: process.stdin }).on('line', line => {
         await trashService.restore(winDelBody.deleted!.trashId!);
 
         page = await page.restartAndReload(`/mcp?server=${encodeURIComponent(yearOldName)}`);
-        expect(await screen.findByRole('heading', { level: 2, name: 'Year Old Renamed' })).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { level: 2, name: 'Year Old / Renamed' })).toBeInTheDocument();
       } finally {
         page.unmount();
       }

@@ -360,4 +360,20 @@ describe('deleting a Connected App that is still used', () => {
       { name: 'notes', problem: 'disabled' },
     ]);
   }));
+
+  it('finds and moves uses under the current name when deletion is asked by a former name', () => isolated(async () => {
+    const idx = configs.findIndex((config) => config.name === 'github-old');
+    configs[idx] = { ...configs[idx], name: 'github-current', formerNames: [{ name: 'github-old', until: 100 }] };
+    await saveFlowUsing('triage', 'Triage', 'github-current');
+
+    const usage = (await findMcpServerUsage('github-old'))!;
+    expect(usage.serverName).toBe('github-current');
+    expect(usage.uses.map((use) => use.key)).toEqual(['flow:triage']);
+
+    const outcome = await deleteMcpServerAndMoveUses('github-old', {
+      choices: { 'flow:triage': { replaceWith: 'github-new' } },
+    }, null);
+    expect(outcome).toMatchObject({ status: 'deleted', summary: { flows: ['Triage'] } });
+    expect((await appStep('triage')).properties.boundServer).toBe('github-new');
+  }));
 });

@@ -1,7 +1,7 @@
 import type { InstallationRefusal, mcpService } from '@/frontend/services/mcp';
 import { renameAppInMcpSkillSessions } from '@/frontend/services/mcp/skillSessionStore';
 import { ChangesStore, type SaveAnswer, type SaveProblem } from '@/frontend/utils/changesStore';
-import type { MCPServerConfig } from '@/shared/types/mcp';
+import { appCalled, type MCPServerConfig } from '@/shared/types/mcp';
 import { appNamed } from './appFacts';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppForPeopleAnswer } from '@/shared/types/mcp/appUse';
@@ -40,9 +40,18 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
     return name;
   }
 
+  protected override isSameItem(saved: MCPServerConfig, other: MCPServerConfig): boolean {
+    return Boolean(appCalled([saved], other.name));
+  }
+
   protected async read(): Promise<MCPServerConfig[]> {
     const loaded = await this.service.loadServerConfigs();
     if (!Array.isArray(loaded)) throw loaded.failure;
+    for (const app of loaded) {
+      for (const { name: former } of app.formerNames ?? []) {
+        if (appCalled(loaded, former) === app) renameAppInMcpSkillSessions(former, app.name);
+      }
+    }
     return loaded;
   }
 
@@ -131,7 +140,7 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
 
   /** Who may use an app that reaches the whole computer. Resolves to whether FLUJO took the answer. */
   async answerForPeople(name: string, answer: AppForPeopleAnswer): Promise<boolean> {
-    const isTaken = await this.service.answerForPeople(name, answer);
+    const isTaken = await this.service.answerForPeople(await this.nameOnceSaved(name), answer);
     await this.look();
     return isTaken;
   }

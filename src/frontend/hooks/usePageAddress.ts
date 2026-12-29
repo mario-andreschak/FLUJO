@@ -13,14 +13,13 @@ export function usePageAddress(path: string) {
   const params = useSearchOf(path);
   const changed = (from: URLSearchParams | string, changes: AddressChanges) => {
     const next = new URLSearchParams(from);
-    const hash = typeof window !== 'undefined' && from === window.location.search && window.location.hash.length > 1
+    const hash = typeof window !== 'undefined' && from === window.location.search && window.location.hash.includes('=')
       ? new URLSearchParams(window.location.hash.slice(1))
       : undefined;
     for (const [name, value] of Object.entries(changes)) {
-      if (value === null) {
-        next.delete(name);
-        hash?.delete(name);
-      } else next.set(name, value);
+      hash?.delete(name);
+      if (value === null) next.delete(name);
+      else next.set(name, value);
     }
     const query = next.toString();
     const rest = hash?.toString();

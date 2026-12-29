@@ -951,8 +951,12 @@ async function updateFlow(args: Record<string, unknown>): Promise<CallToolResult
   return textResult(summary, !result.saved);
 }
 
-const knownNamesOf = (config: MCPServerConfig): string =>
-  [config.name, config.givenName, ...(config.formerNames?.map((f) => f.name) ?? [])].filter(Boolean).join(' ');
+const knownNamesOf = (config: MCPServerConfig, all: readonly MCPServerConfig[]): string =>
+  [
+    config.name,
+    config.givenName,
+    ...(config.formerNames?.filter((f) => appCalled(all, f.name) === config).map((f) => f.name) ?? []),
+  ].filter(Boolean).join(' ');
 
 async function listMcpServers(
   service: InternalDispatchService,
@@ -977,7 +981,7 @@ async function listMcpServers(
     (!transports || transports.includes(config.transport)) &&
     (folder === undefined || (config.folder ?? '') === folder) &&
     (favorite === undefined || Boolean(config.favorite) === favorite));
-  const aliasesByName = new Map(candidates.map((config) => [config.name, knownNamesOf(config)]));
+  const aliasesByName = new Map(candidates.map((config) => [config.name, knownNamesOf(config, configs)]));
   let servers = await Promise.all(
     candidates.map(async (config) => {
       let status = 'unknown';
@@ -1163,7 +1167,7 @@ async function discoverCapabilities(
             if (status === 'disconnected') {
               // Avoid waking unrelated idle/broken servers during broad discovery;
               // only wake an idle server when its own name/folder matches the query.
-              const serverMatch = score(config.name, `${knownNamesOf(config)} ${config.folder ?? ''}`);
+              const serverMatch = score(config.name, `${knownNamesOf(config, configs)} ${config.folder ?? ''}`);
               if (serverMatch < 0) {
                 return { tools: [], skippedStatus: status };
               }
@@ -1196,7 +1200,7 @@ async function discoverCapabilities(
         skippedServers.push({ server: config.name, status: 'error' });
         continue;
       }
-      const names = knownNamesOf(config);
+      const names = knownNamesOf(config, configs);
       for (const tool of listed.tools) {
         const relevance = score(tool.name, `${names} ${tool.name} ${tool.description ?? ''}`);
         if (relevance < 0) continue;
