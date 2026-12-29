@@ -1,4 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { onceItIsBack } from '@/backend/services/trash/comingBack';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest } from 'next/server';
@@ -66,6 +67,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     const { name } = await params;
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
+    await onceItIsBack('app', name);
     const updates = jsonBody.value as Partial<MCPServerConfig>;
 
     if (!updates || typeof updates !== 'object') {

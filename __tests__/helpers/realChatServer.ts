@@ -15,6 +15,7 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
+import { removeWithRetry } from '@/utils/transientFileRetry';
 import { goneProcess } from './goneProcess';
 import { nextTurn, waitUntil } from './waitFor';
 
@@ -531,7 +532,7 @@ export class RealChatServer {
     this.forget();
     setEnvironment(this.environmentBefore);
     for (const stop of this.stopWatching) stop();
-    for (const folder of [this.folder, this.personFolder]) await fs.rm(folder, { recursive: true, force: true, maxRetries: 10 });
+    for (const folder of [this.folder, this.personFolder]) await removeWithRetry(folder);
   }
 
   /** Stands for the home folder, so that a walk never reads the talks and sign-ins of whoever runs the tests. */
@@ -541,10 +542,13 @@ export class RealChatServer {
 
   /** Its threads end with it: Windows deletes no folder in which one of them has a file open. */
   private async end(): Promise<void> {
-    type Kept = Map<string, { close(): Promise<void> }> | undefined;
-    const { __flujoEarlierFiles: files, __flujoConversationSearches: searches } = globalThis as { __flujoEarlierFiles?: Kept; __flujoConversationSearches?: Kept };
+    interface Thread { close(): Promise<void> }
+    const { __flujoEarlierFiles: files, __flujoConversationSearches: searches, __flujoUltrateams: teams } = globalThis as {
+      __flujoEarlierFiles?: Map<string, Thread>; __flujoConversationSearches?: Map<string, Thread>; __flujoUltrateams?: Map<string, { team: Thread }>;
+    };
     await this.life.end();
-    await Promise.all([files, searches].flatMap(kept => [...kept?.values() ?? []]).map(thread => thread.close()));
+    const boards = [...teams?.values() ?? []].map(({ team }) => team);
+    await Promise.all([...files?.values() ?? [], ...searches?.values() ?? [], ...boards].map(thread => thread.close()));
   }
 
   private forget(): void {

@@ -25,6 +25,8 @@ export interface AntigravityProblemDetail {
   browserMayHaveOpened?: boolean;
   /** Google's own sentence, from `googleAnswer`. */
   answer?: string;
+  /** When Google said the allowance starts anew, for `quota_exhausted`. */
+  resetsAt?: number;
 }
 
 const RUNTIME_STATUS = 503;
@@ -38,6 +40,12 @@ const STATUS: Partial<Record<AntigravityProblemCode, number>> = {
 const TRANSIENT: ReadonlySet<AntigravityProblemCode> = new Set<AntigravityProblemCode>([
   'agy_start_failed', 'agy_stopped', 'rate_limited', 'google_unavailable', 'network', 'protocol', 'memory_wait_expired', 'sign_in_in_progress',
 ]);
+
+const MINUTE_MS = 60_000;
+
+/** The first full minute from `at` on, as `usageLimitResetAt` reads it. */
+const fullMinuteInUtc = (at: number): string =>
+  `${new Date(Math.ceil(at / MINUTE_MS) * MINUTE_MS).toISOString().slice(0, 16).replace('T', ' at ')} UTC`;
 
 const UPDATE_RANGE = `${ANTIGRAVITY_MINIMUM_VERSION} or newer in the 1.x series`;
 
@@ -65,12 +73,13 @@ function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDet
     case 'effort_unavailable': return detail.levels?.length
       ? `This Antigravity model has no "${detail.effort ?? 'selected'}" effort level. It offers ${detail.levels.join(', ')}. Choose one of them in the model settings.`
       : 'This Antigravity model has no effort levels. Clear the effort setting in the model settings.';
-    case 'quota_exhausted': return 'Google reports the Antigravity quota for this account or key is used up for now.';
+    case 'quota_exhausted': return `Google reports the Antigravity quota for this account or key is used up for now.${detail.resetsAt === undefined
+      ? '' : ` It starts anew on ${fullMinuteInUtc(detail.resetsAt)}.`}`;
     case 'rate_limited': return 'Google kept refusing for too many requests; try again later.';
     case 'google_unavailable': return 'Google\'s Antigravity service had a problem. Try again.';
     case 'request_rejected': return 'Google refused this request as invalid. Retry; if Google refuses it again, choose another model.';
     case 'access_denied': return 'Google refused access for this account or key. Check it with Google, then retry.';
-    case 'google_refused': return 'Google\'s Antigravity service refused this request, for example because it is not offered in this country or for this account. Trying again may not help; check the account or key with Google.';
+    case 'google_refused': return detail.answer ? 'Google\'s Antigravity service refused this request.' : 'Google\'s Antigravity service refused this request, for example because it is not offered in this country or for this account. Trying again may not help; check the account or key with Google.';
     case 'network': return 'Antigravity could not reach Google. Check the internet connection.';
     case 'protocol': return 'The Antigravity CLI sent something FLUJO could not read; it was restarted.';
     case 'agent_not_applied': return `Antigravity ${detail.version ?? 'on this computer'} does not keep to the limits FLUJO sets for it, so FLUJO sent it nothing. Update FLUJO. Until then, choose another AI model.`;
@@ -129,7 +138,8 @@ const MAX_ANSWER_CHARS = 300;
 export function googleAnswer(text: string): string | undefined {
   const sentence = /\bMessage: ([\s\S]*?)(?:, (?:Status|Details): |$)/.exec(text)?.[1]
     ?? /\(code \d{3}\): ([\s\S]+)$/.exec(text)?.[1]
-    ?? /executor error: ([\s\S]+)$/.exec(text)?.[1];
+    ?? /executor error: ([\s\S]+)$/.exec(text)?.[1]
+    ?? /^\s*⚠ ([\s\S]+)$/.exec(text)?.[1];
   const clean = sentence
     ?.replace(/[^\s"'<>]+@[^\s"'<>]+/g, '…')
     .replace(/\bhttps?:\/\/[^\s"'<>]+/gi, '…')
@@ -139,6 +149,18 @@ export function googleAnswer(text: string): string | undefined {
     .trim();
   if (!clean) return undefined;
   return clean.length > MAX_ANSWER_CHARS ? `${clean.slice(0, MAX_ANSWER_CHARS)}…` : clean;
+}
+
+/** The CLI says the same thing in several ways: "Individual quota reached", "You have exhausted your quota on this model". */
+const USED_UP = /\bQUOTA_EXHAUSTED\b|exceeded your current quota|\bquota reached\b|exhausted your quota/i;
+const DURATION_UNIT_MS: Readonly<Record<string, number>> = { d: 86_400_000, h: 3_600_000, m: MINUTE_MS, s: 1_000 };
+
+/** "Resets in 50m9s.": when the allowance starts anew. */
+function quotaResetsAt(text: string): number | undefined {
+  const duration = /\bresets in ((?:\d+(?:\.\d+)?[dhms] ?)+)/i.exec(text)?.[1];
+  if (!duration) return undefined;
+  return Date.now() + [...duration.matchAll(/([\d.]+)([dhms])/gi)]
+    .reduce((sum, [, count, unit]) => sum + Number(count) * DURATION_UNIT_MS[unit.toLowerCase()], 0);
 }
 
 const VERIFICATION = /\bverify\b|verification|eligib|\bphone\b|device.?qr/i;
@@ -174,7 +196,7 @@ export function antigravityTextProblem(text: string, account: boolean, fallback:
   if (suspended) return suspended;
   if (/\bAPI_KEY_INVALID\b|API key not valid/i.test(text)) return antigravityProblem('api_key_rejected');
   if (/\bSUBSCRIPTION_REQUIRED\b/.test(text)) return antigravityProblem('subscription_required');
-  if (/\bQUOTA_EXHAUSTED\b|exceeded your current quota/i.test(text)) return antigravityProblem('quota_exhausted');
+  if (USED_UP.test(text)) return antigravityProblem('quota_exhausted', { resetsAt: quotaResetsAt(text) });
   if (/\bRATE_LIMIT_EXCEEDED\b|\bError 429\b|RESOURCE_EXHAUSTED/.test(text)) return antigravityProblem('rate_limited');
   if (/\bError 404\b|\bNOT_FOUND\b/.test(text)) return antigravityProblem('model_unavailable');
   if (/\bAuthentication required\b|No browser is available here/i.test(text)) return notAuthenticated(account, 'api_key_missing');

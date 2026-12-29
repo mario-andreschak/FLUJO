@@ -34,7 +34,7 @@ export interface Agents {
 
 /** What this window knows already, or a fresh answer: `loadFlows` alone cannot tell "none" from "no answer". */
 async function readFlows(): Promise<readonly Flow[]> {
-  const known = await flowService.loadFlows();
+  const known = await flowService.loadFlows({ refresh: true });
   return known.length ? known : flowService.readFlows();
 }
 
@@ -42,11 +42,11 @@ const nameIn = (items: readonly { id: string; name: string }[] | undefined, id: 
 
 /** Who can work, and what everything is called. A name is missing until it is known, so nothing wrong is said meanwhile. */
 export function useAutomationNames(entries: readonly PlannedExecutionListEntry[] | undefined, timezone: string | undefined) {
-  const flowList = useReading('flows', readFlows);
-  const memoryList = useReading('withMemory', () => personasService.list());
-  const { value: apps } = useReading('apps', readApps);
+  const flowList = useReading('flows', readFlows, ['agents']);
+  const memoryList = useReading('withMemory', () => personasService.list(), ['personas']);
+  const { value: apps } = useReading('apps', readApps, ['servers']);
   const needsAgent = useNeedsAgent();
-  const aiList = useReading(needsAgent ? null : 'ais', useSetupServices().ais);
+  const aiList = useReading(needsAgent ? null : 'ais', useSetupServices().ais, ['models']);
   useWhenAisChange(aiList.readAgain);
   const { value: flows } = flowList;
   const { value: ais } = aiList;

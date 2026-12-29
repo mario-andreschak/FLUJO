@@ -1,4 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { onceItIsBack } from '@/backend/services/trash/comingBack';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
@@ -67,6 +68,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     const { id } = await params;
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
+    await onceItIsBack('ai', id);
     const body = jsonBody.value as Model;
 
     if (!body || typeof body !== 'object') {
@@ -153,6 +155,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
     const { id } = await params;
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
+    await onceItIsBack('ai', id);
     if (!isRecord(jsonBody.value) || Object.keys(jsonBody.value).length === 0) {
       return Response.json({ error: 'Send the fields to change' }, { status: 400 });
     }

@@ -101,14 +101,18 @@ try {
   // Qualify browser-style disconnect against the actual built route after its
   // scanner reaches Running; a staging-only abort is weaker evidence.
   const controller = new AbortController();
+  let ended;
   const cancellable = fetch(`${base}/api/mcp/security-review`, {
     method: 'POST', headers: { authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ repositoryUrl: 'https://github.com/mario-andreschak/mcp-voice' }), signal: controller.signal,
-  }).then(() => ({ aborted: false }), () => ({ aborted: true }));
+  }).then(async response => {
+    ended = `${response.status} ${(await response.text()).slice(0, 300)}`;
+    return { aborted: false };
+  }).catch(() => ({ aborted: true }));
   let activeId;
   try {
-    const deadline = Date.now() + 30_000;
-    while (!activeId && Date.now() < deadline) {
+    // GitHub decides how long the download before the scan takes.
+    while (!activeId && ended === undefined) {
       await delay(100);
       const list = spawnSync('docker', ['ps', '--filter', 'name=^/flujo-security-review-', '--format', '{{.ID}}'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
       assert.equal(list.status, 0);
@@ -123,7 +127,7 @@ try {
         activeId = record.Id;
       }
     }
-    assert.ok(activeId, 'Observe actual route scanner before disconnect');
+    assert.ok(activeId, `The check ended before its scan was seen: ${ended}`);
     await assert.rejects((async () => (await post(body, undefined, undefined, 3_000)).json())(), 'A second check waits for the first one');
   } finally {
     controller.abort();

@@ -107,4 +107,17 @@ describe('armSchedule', () => {
     expect(onFire).toHaveBeenCalledWith(new Date('2026-10-01T13:00:00.000Z'));
     trigger.dispose();
   });
+
+  it('reports a missed multi-week occurrence when the computer sleeps across an off week and an on week', () => {
+    jest.setSystemTime(new Date('2026-10-04T08:00:00.000Z'));
+    const onFire = jest.fn();
+    const trigger = armSchedule(
+      { type: 'schedule', cron: '0 9 * * 1', timezone: 'UTC', everyWeeks: { count: 2, from: '2026-10-12' } },
+      onFire,
+    );
+    jest.setSystemTime(new Date('2026-10-13T10:00:00.000Z'));
+    jest.advanceTimersByTime(26 * 3_600_000);
+    expect(onFire).toHaveBeenCalledWith(new Date('2026-10-12T09:00:00.000Z'));
+    trigger.dispose();
+  });
 });

@@ -26,10 +26,22 @@ function findCutTexts(): CutText[] {
     return false;
   };
 
-  const howItIsCut = (text: Text, element: HTMLElement): string | undefined => {
+  /** Without the blank at the end of a line: where blanks are kept, it hangs out of its box and nobody sees it. */
+  const placesOf = (text: Text, element: HTMLElement): DOMRect[] => {
     const range = document.createRange();
-    range.selectNodeContents(text);
-    const lines = [...range.getClientRects()].filter(({ width, height }) => width > 0.5 && height > 0.5);
+    if (styleOf(element).whiteSpace !== 'pre-wrap') {
+      range.selectNodeContents(text);
+      return [...range.getClientRects()];
+    }
+    return [...text.data.matchAll(/\S+/g)].flatMap(({ 0: word, index }) => {
+      range.setStart(text, index);
+      range.setEnd(text, index + word.length);
+      return [...range.getClientRects()];
+    });
+  };
+
+  const howItIsCut = (text: Text, element: HTMLElement): string | undefined => {
+    const lines = placesOf(text, element).filter(({ width, height }) => width > 0.5 && height > 0.5);
     if (lines.length === 0) return undefined;
     const onTop = document.elementFromPoint(lines[0].left + 3, lines[0].top + lines[0].height / 2);
     if (onTop && !onTop.contains(element) && !element.contains(onTop)) return undefined;

@@ -37,3 +37,14 @@ describe('plannedExecutionsService.runNow (#1553)', () => {
     });
   });
 });
+
+it('asks for the runs of an automation at its own address, also when the id in a link names another one', async () => {
+  const realFetch = global.fetch;
+  global.fetch = jest.fn(async () => answer(200, { runs: [], older: null })) as unknown as typeof fetch;
+  try {
+    await plannedExecutionsService.loadRuns('../flow/other', 7);
+    expect(jest.mocked(global.fetch).mock.calls.map(([address]) => address)).toEqual(['/api/planned-executions/..%2Fflow%2Fother/runs?before=7']);
+  } finally {
+    global.fetch = realFetch;
+  }
+});

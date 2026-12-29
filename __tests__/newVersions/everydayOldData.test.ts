@@ -43,6 +43,7 @@ import { canonicalRealpath } from '@/utils/realpath';
 import { LeaseRecord, WorkRecord } from '../fixtures/release-3.51.4/agentRecords';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer } from '../helpers/realChatServer';
+import { removeWithRetry } from '@/utils/transientFileRetry';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(180_000);
@@ -139,7 +140,9 @@ async function unpackReleaseFiles(
       }
       await fs.writeFile(destPath, text, 'utf8');
     } else if (entry.base64 !== undefined) {
-      await fs.writeFile(destPath, Buffer.from(entry.base64, 'base64'));
+      const bytes = Buffer.from(entry.base64, 'base64');
+      const isAboutMovedFolder = outRel.endsWith('/git/config');
+      await fs.writeFile(destPath, isAboutMovedFolder ? bytes.toString('utf8').replace('worktree = /tmp/', 'worktree = /moved-away/') : bytes);
     }
   }
 }
@@ -312,7 +315,7 @@ async function loadRelease(ver: OldRelease, options: { fresh?: boolean } = {}): 
   await stopCrons();
   await flujo.restart(async () => {
     for (const entry of await fs.readdir(dataRoot)) {
-      await fs.rm(path.join(dataRoot, entry), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+      await removeWithRetry(path.join(dataRoot, entry));
     }
     await unpackReleaseFiles(packed, dataRoot, jsonReplacements, rawReplacements, projHash);
   });
@@ -404,7 +407,7 @@ afterEach(async () => {
 afterAll(async () => {
   await stopCrons();
   await flujo.close();
-  if (tempRoot) await fs.rm(tempRoot, { recursive: true, force: true });
+  if (tempRoot) await removeWithRetry(tempRoot);
 });
 
 interface Row {
@@ -1002,7 +1005,7 @@ const ROWS: readonly Row[] = [
 
   {
     what: 'looks at what an old answer changed in a folder and brings files back',
-    state: 'folder snapshots from 3.40.0 and 3.51.4',
+    state: 'folder snapshots from 3.40.0 and 3.51.4 of a folder that was moved since',
     run: async () => {
       for (const ver of ['3.40.0', '3.51.4'] as const) {
         const { tag, projectDir } = await loadRelease(ver, { fresh: true });

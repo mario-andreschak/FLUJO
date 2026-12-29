@@ -1,5 +1,5 @@
 import { ScheduleTriggerConfig, type RunRecord, type TriggerConfig, type TriggerFirePayload } from '@/shared/types/plannedExecution';
-import { intervalMsToCron, periodOf } from '@/utils/shared/cron';
+import { intervalMsToCron, periodOf, rhythmOf } from '@/utils/shared/cron';
 import { clockOf, isInItsWeek, nextStart, nextStarts, type Timetable } from '@/utils/shared/timetable';
 import { shortTurn } from '@/utils/shortTurn';
 import { ArmedTrigger } from './types';
@@ -70,17 +70,21 @@ export async function startsBetween(config: ScheduleTriggerConfig, after: number
   const next = nextStart(config);
   const first = next(new Date(after));
   if (!first || first.getTime() > through) return undefined;
-  const period = periodOf(config.cron);
-  let [count, last] = [1, first];
+  const period = !config.everyWeeks && (config.timezone === 'UTC' || rhythmOf(config.cron)?.every !== 'hours')
+    ? periodOf(config.cron)
+    : undefined;
   if (period) {
-    count += Math.floor((through - first.getTime()) / period);
-    last = new Date(first.getTime() + (count - 1) * period);
-  } else {
-    for (let at = next(last); at && at.getTime() <= through; at = next(at)) {
-      await shortTurn();
-      count += 1;
-      last = at;
+    const steps = Math.floor((through - first.getTime()) / period);
+    const candidate = new Date(first.getTime() + steps * period);
+    if (next(new Date(candidate.getTime() - 1))?.getTime() === candidate.getTime()) {
+      return { count: 1 + steps, from: first.toISOString(), to: candidate.toISOString() };
     }
+  }
+  let [count, last] = [1, first];
+  for (let at = next(last); at && at.getTime() <= through; at = next(at)) {
+    await shortTurn();
+    count += 1;
+    last = at;
   }
   return { count, from: first.toISOString(), to: last.toISOString() };
 }
@@ -106,6 +110,7 @@ export function armSchedule(
   onFire: (occurrence: Date) => void | Promise<void>
 ): ArmedTrigger {
   let due: Date | null = null;
+  const next = nextStart(config);
   const job = clockOf(
     config,
     {
@@ -117,7 +122,9 @@ export function armSchedule(
       // the intended occurrence for the persisted cursor and audit metadata.
       const occurrence = due ?? job.currentRun() ?? new Date();
       due = job.nextRun();
-      return isInItsWeek(config, occurrence) ? onFire(occurrence) : undefined;
+      if (isInItsWeek(config, occurrence)) return onFire(occurrence);
+      const missed = next(occurrence);
+      return missed && missed.getTime() <= Date.now() ? onFire(missed) : undefined;
     }
   );
   due = job.nextRun();

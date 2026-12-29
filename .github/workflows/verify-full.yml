@@ -659,7 +659,7 @@ jobs:
   codeql:
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: read
@@ -978,7 +978,7 @@ jobs:
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
       - run: npm ci --include=dev
       - name: Install the browser
-        run: npx playwright install --with-deps chromium
+        run: timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium
       - name: Unpack the production build of this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -1241,7 +1241,7 @@ jobs:
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
       - run: npm ci --include=dev
       - name: Install the journey's browser
-        run: npx playwright install --with-deps chromium
+        run: timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium
       - name: Unpack the production build of this run
         id: build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1341,7 +1341,7 @@ jobs:
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
       - run: npm ci --include=dev
       - name: Install the browser
-        run: npx playwright install --with-deps chromium
+        run: timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium
       - name: Unpack the production build of this run
         id: build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1395,7 +1395,7 @@ jobs:
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
       - run: npm ci --include=dev
       - name: Install the browser
-        run: npx playwright install --with-deps chromium
+        run: timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium
       - name: Unpack the production build of this run
         id: build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

@@ -33,7 +33,8 @@ async function GET_handler(request: NextRequest) {
     const chats = await openConversationIndex();
     const automations = await Promise.all(all
       .filter(({ execution }) => isLocal || !isPersonaControlledPlannedExecution(execution))
-      .map(async ({ execution: { id } }): Promise<RunsOfAutomation> => {
+      .map(async ({ execution: { id }, lastRun }): Promise<RunsOfAutomation> => {
+        if (!lastRun) return { id, count: 0, runs: [] };
         const runs = (await loadRunsBetween(id, from, to))
           .filter(run => isLocal || !(isPersonaControlledPlannedExecution(run) || run.activityId || run.behaviorRevisionId));
         return { id, count: runs.length, runs: runs.slice(0, each).map(run => (chats.get(run.conversationId) ? { ...run, hasChat: true } : run)) };

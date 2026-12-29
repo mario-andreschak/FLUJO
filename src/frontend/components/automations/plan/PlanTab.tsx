@@ -30,6 +30,8 @@ export interface PlanTabProps {
   onOpen: (id: string) => void;
   onFollow: (id: string | null) => void;
   onList: () => void;
+  entries?: readonly PlannedExecutionListEntry[];
+  paused?: boolean;
   entryOf: (id: string) => PlannedExecutionListEntry | undefined;
   names: PageNames;
   onPause: Pause;
@@ -40,9 +42,32 @@ export interface PlanTabProps {
 }
 
 /** The day and the map show the same automations, so they are read once and share the choice of packages. */
-export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, onList, entryOf, names, onPause, whenOf, whoOf }: PlanTabProps) {
+export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, onList, entries, paused, entryOf, names, onPause, whenOf, whoOf }: PlanTabProps) {
   const { t } = useI18n();
-  const { map, problem, read } = useAutomationMap();
+  const { map: loadedMap, problem, read } = useAutomationMap();
+  const map = useMemo(() => {
+    if (!loadedMap) return undefined;
+    if (!entries) return paused === undefined ? loadedMap : { ...loadedMap, paused };
+    const byId = new Map(entries.map(entry => [entry.execution.id, entry]));
+    return {
+      ...loadedMap,
+      ...(paused !== undefined ? { paused } : {}),
+      executions: loadedMap.executions.map(item => {
+        const live = byId.get(item.executionId);
+        if (!live) return item;
+        const { execution, status, lastRun } = live;
+        const hasEnded = Boolean(lastRun && (!item.status.runningSince || lastRun.firedAt >= item.status.runningSince));
+        return {
+          ...item,
+          name: execution.name,
+          enabled: execution.enabled,
+          pausedUntil: execution.pausedUntil,
+          folder: execution.folder,
+          status: status.running || !item.status.running || hasEnded ? status : item.status,
+        };
+      }),
+    };
+  }, [loadedMap, entries, paused]);
   const [choice, setChoice] = useState(ALL);
   const packages = useMemo(() => [...new Set([
     ...map?.flows.flatMap(({ packageNames }) => packageNames) ?? [],

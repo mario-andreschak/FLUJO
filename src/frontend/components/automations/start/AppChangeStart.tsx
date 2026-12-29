@@ -53,6 +53,7 @@ function TryNow({ config }: { config: McpPollTriggerConfig }) {
 }
 
 async function toolsOf(app: string): Promise<Tool[]> {
+  mcpService.clearToolsCache(app);
   const { tools, error } = await mcpService.listServerTools(app) as { tools: Tool[]; error?: string };
   if (error) throw new Error(error);
   return tools;
@@ -63,7 +64,7 @@ export default function AppChangeStart({ config, onChange }: AppChangeStartProps
   const { t } = useI18n();
   const isLookOnly = useIsLookOnly();
   const { serverName, toolName } = config;
-  const offer = useReading(serverName ? `tools of ${serverName}` : null, () => toolsOf(serverName));
+  const offer = useReading(serverName ? `tools of ${serverName}` : null, () => toolsOf(serverName), ['servers']);
   const tools = offer.value;
   const tool = tools?.find(({ name }) => name === toolName);
 

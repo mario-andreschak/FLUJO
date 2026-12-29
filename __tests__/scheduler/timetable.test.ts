@@ -37,9 +37,26 @@ it('counts a week from Monday to Sunday in the zone of the timetable, also over 
 
 it.each([
   ['at even distances', '*/5 * * * *', 288, {}],
+  ['at every minute with seconds', '0 * * * * *', 1440, {}],
   ['at a time of the day', '0 9 * * *', 1, {}],
   ['every other week', '0 9 * * *', 0, { everyWeeks: { count: 2, from: '2027-01-08' } }],
 ] as Array<[string, string, number, Partial<ScheduleTriggerConfig>]>)('counts the starts of a day %s', async (_name, cron, count, more) => {
   const missed = await startsBetween({ type: 'schedule', cron, timezone: 'UTC', ...more }, NEW_YEAR.getTime(), Date.parse('2027-01-02T00:00:00Z'));
   expect(missed?.count ?? 0).toBe(count);
+});
+
+it('keeps exact local times when clocks jump forward by an hour or half an hour', async () => {
+  const berlin = await startsBetween(
+    { type: 'schedule', cron: '0  */4 * * *', timezone: 'Europe/Berlin' },
+    Date.parse('2026-03-28T22:30:00.000Z'),
+    Date.parse('2026-03-29T07:30:00.000Z'),
+  );
+  expect(berlin).toEqual({ count: 3, from: '2026-03-28T23:00:00.000Z', to: '2026-03-29T06:00:00.000Z' });
+
+  const lordHowe = await startsBetween(
+    { type: 'schedule', cron: '*/20 * * * *', timezone: 'Australia/Lord_Howe' },
+    Date.parse('2026-10-03T15:05:00.000Z'),
+    Date.parse('2026-10-03T16:05:00.000Z'),
+  );
+  expect(lordHowe).toEqual({ count: 3, from: '2026-10-03T15:10:00.000Z', to: '2026-10-03T16:00:00.000Z' });
 });
