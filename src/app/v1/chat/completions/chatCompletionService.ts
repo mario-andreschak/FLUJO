@@ -58,6 +58,7 @@ import type { HeldToolCall } from '@/shared/types/approval';
 import { openAiApiError } from '@/app/v1/_errors';
 import { StopSequences } from '@/shared/anthropicMessages/stopSequences';
 import { mustAnswerInJson, mustCallTool, withWordsForModel } from '@/shared/requestSettings';
+import { waitingHandoff } from '@/backend/services/mcp/flowToolContinuations';
 
 const log = createLogger('app/v1/chat/completions/chatCompletionService');
 
@@ -330,13 +331,17 @@ async function processChatCompletionInternal(
 
   // --- Success (Final, Tool Call, Stay, or Awaiting Approval) ---
   // An app whose tools the run offers gets only its own calls (callerToolRuns.ts), never FLUJO's (#1975).
+  const waitingOutside = result.sharedState.status === 'awaiting_tool_approval' && !flujo && !fleet;
+  const rawOutputText = waitingOutside && (!result.outputText || result.outputText === 'Processing complete.')
+    ? waitingHandoff(result.conversationId, result.sharedState).text
+    : result.outputText;
   const stopFilter = options.stopSequences?.length ? new StopSequences(options.stopSequences) : undefined;
-  const outputText = stopFilter ? stopFilter.push(result.outputText) + stopFilter.rest() : result.outputText;
+  const outputText = stopFilter ? stopFilter.push(rawOutputText) + stopFilter.rest() : rawOutputText;
   const stoppedAtSequence = Boolean(stopFilter?.reached);
   const responseMessage: OpenAI.ChatCompletionAssistantMessageParam & { media?: ModelMediaPart[] } = {
     role: 'assistant',
     content: outputText,
-    tool_calls: options.callerTools || stoppedAtSequence ? undefined : result.toolCalls,
+    tool_calls: options.callerTools || stoppedAtSequence || waitingOutside ? undefined : result.toolCalls,
   };
   const latestModelUsage = latestCallOf(result.messages)?.usage;
   const reachedOutputLimit = !stoppedAtSequence && Boolean(result.outputLimitReached);
@@ -723,6 +728,7 @@ export interface ChatRunOptions {
   /** Happens when it is the turn of this chat, so nothing else begins in it before the run. An answer of it takes the place of the run. */
   first?: () => Promise<Response | undefined>;
   stopSequences?: readonly string[];
+  outsideCaller?: boolean;
 }
 
 // Main entry point for chat completion processing
@@ -824,6 +830,7 @@ async function processAdmittedChatCompletion(
   if (flowSettings.stopSequences.length > 0) {
     options = { ...options, stopSequences: flowSettings.stopSequences };
   }
+  const streamOptions = !flujo && !fleet ? { ...options, outsideCaller: true } : options;
 
   // A burst of requests waits for a free run and stream instead of being
   // refused at once; the wait ends with the usual retryable refusal.
@@ -842,7 +849,7 @@ async function processAdmittedChatCompletion(
     } else {
       return streamAdmission
         ? createStreamingResponse(data.model, waiting.conversationId, undefined, fromSeq, streamAdmission, undefined, externalTurn, fleet,
-          () => { void stopWaitingRun(waiting.conversationId); }, { ...options, callerTools: true })
+          () => { void stopWaitingRun(waiting.conversationId); }, { ...streamOptions, callerTools: true })
         : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet, onAnswerEnd: options.onAnswerEnd, callerSignal });
     }
   }
@@ -944,7 +951,7 @@ async function processAdmittedChatCompletion(
 
       // Return streaming response immediately
       return createStreamingResponse(data.model, effectiveConvId, snapshotReplayFrom, streamFromSeq, admission, submissionFailure.signal, externalTurn, fleet,
-        stopOnDisconnect, options);
+        stopOnDisconnect, streamOptions);
     } catch (error) {
       // Response construction may fail after execution starts. The submitted
       // scope owns the reservation until that execution actually settles.
@@ -1177,7 +1184,7 @@ export function createStreamingResponse(
   options: ChatRunOptions = {},
 ) {
   // A run offering its app's tools shows that app only the calls meant for it, never FLUJO's own steps (#1975).
-  const hidesOwnToolCalls = Boolean(fleet) || options.callerTools === true;
+  const hidesOwnToolCalls = Boolean(fleet) || options.callerTools === true || options.outsideCaller === true;
   const admission = ownedAdmission ?? reserveCompletionStream(conversationId);
   if (!admission) return completionStreamCapacityResponse();
   let closed = false;
@@ -1406,9 +1413,17 @@ export function createStreamingResponse(
           };
 
           const askApproval = (calls: readonly HeldToolCall[]) => {
+            const currentState = FlowExecutor.conversationStates.get(conversationId);
             if (fleet) {
               send({ ...baseChunk({}, null), flujo_approval: { calls: fleetApprovalCalls(calls,
-                FlowExecutor.conversationStates.get(conversationId)?.toolNameMap) } });
+                currentState?.toolNameMap) } });
+            } else if (options.outsideCaller) {
+              const note = waitingHandoff(conversationId, currentState).text;
+              const text = cutStreamText(streamedText ? `\n\n${note}` : note);
+              if (text.length > 0) {
+                if (externalTurn) streamedText += text;
+                send(baseChunk({ content: text }, null));
+              }
             }
             finish('stop', 'awaiting_tool_approval');
           };

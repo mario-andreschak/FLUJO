@@ -58,7 +58,8 @@ export function parkWhenOnlyWaits(conversationId: string | undefined): boolean {
  */
 export function parkUnwatchedRun(conversationId: string | undefined): void {
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
-  if (state && topOf(state).unattended) parkWhenOnlyWaits(conversationId);
+  const top = state && topOf(state);
+  if (top && (top.unattended || (top.modelCaller === 'outside-app' && !top.linkedMachine))) parkWhenOnlyWaits(conversationId);
 }
 
 /** The chat was stopped or deleted: its run and its helpers stop waiting for a person, or for an app that is updated. */

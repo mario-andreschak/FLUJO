@@ -149,7 +149,7 @@ async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionP
     const execute = async () => {
       traceMark('runFlow.locked');
       recheckFlowRunAdmission(admission, registeredInput);
-      return afterAnswer(await runFlowUnlocked(registeredInput));
+      return afterAnswer(await runFlowUnlocked(registeredInput, registration.bindConversation));
     };
     if (!registeredInput.conversationId) return await execute();
     const run = () => withConversationExecutionLock(registeredInput.conversationId!, execute);
@@ -166,7 +166,7 @@ async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionP
   }
 }
 
-async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
+async function runFlowUnlocked(input: FlowRunInput, bindConversation?: (conversationId: string) => void): Promise<FlowRunResult> {
   const { personaInstructionContext, personaCoreAppRefs } = validateFlowRunInput(input);
 
   const startTime = Date.now();
@@ -200,6 +200,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   // --- 1. Initialize or Retrieve State ---
   const effectiveConvId = input.conversationId || crypto.randomUUID();
+  if (!ephemeral) bindConversation?.(effectiveConvId);
   await traceSpan('runFlow.warmSequence', () => warmConversationSequence(effectiveConvId));
   prepareConversationSequence(effectiveConvId);
   const storageKey = `conversations/${effectiveConvId}` as StorageKey;
@@ -1587,6 +1588,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     // An agent with memory that sorts its notes after its work has not done new work.
     const isUpkeep = input.lastWord !== undefined;
     if (!isUpkeep && isAnnounced(sharedState)) void publishRunFlowEvent(sharedState, finalStatus);
+  } else if (finalStatus === 'awaiting_tool_approval' && endAbort === 'parked') {
+    try { await publishTerminalEvent({ type: 'run:awaiting_approval', pendingToolCalls: sharedState.pendingToolCalls ?? [] }); }
+    catch (error) { recordTerminalSequenceFailure(error); }
   }
 
   // Debugging is run-scoped. Once this run is terminal, do not leave a hidden

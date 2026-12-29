@@ -3,10 +3,14 @@
  * Everyday combinations for outside programs that use FLUJO as their AI, their agent or their app:
  * real client libraries against the real FLUJO server, routes, runs, files and restarts, with a played AI.
  */
+import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
+import * as a2a from '@a2a-js/sdk';
+import * as a2aClient from '@a2a-js/sdk/client';
+import type { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -33,6 +37,27 @@ async function registerWatchedModel() {
       baseUrl: `http://127.0.0.1:${port}/v1`,
     },
   ]);
+}
+
+async function registerAgents() {
+  const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+  const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+    ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+  if (!(await flowService.getFlow('human-flow'))) {
+    await flowService.saveFlow({
+      id: 'human-flow',
+      name: 'HumanFlow',
+      nodes: [
+        mkNode('start', 'start'),
+        mkNode('human', 'human', { title: 'Approve deploy', prompt: 'Proceed with deploy?' }),
+        mkNode('proc', 'process', { boundModel: 'played', promptTemplate: 'Deploy approved.' }),
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'human', data: { edgeType: 'standard' } },
+        { id: 'e2', source: 'human', target: 'proc', data: { edgeType: 'standard' } },
+      ],
+    } as unknown as Flow);
+  }
 }
 
 const openAiClient = (headers?: Record<string, string>) =>
@@ -86,9 +111,15 @@ beforeAll(async () => {
   await new Promise<void>(resolve => wireProvider.listen(0, '127.0.0.1', resolve));
   flujo = await RealChatServer.start();
   await registerWatchedModel();
+  await registerAgents();
 });
 
 afterAll(async () => {
+  flujo.ai.finishAll();
+  const matters = (await flujo.api().needsYou().catch(() => ({ matters: [] }))).matters;
+  for (const m of matters) {
+    if (m.chat) await flujo.api().stopChat(m.chat).catch(() => undefined);
+  }
   await flujo.close();
   wireProvider.closeAllConnections();
   await new Promise<void>(resolve => wireProvider.close(() => resolve()));
@@ -383,5 +414,108 @@ describe('breaking off in the middle stops the background run', () => {
     }
   });
 });
+
+describe('agents that ask a question or wait for a yes when called by outside programs', () => {
+  it.each([
+    {
+      name: 'Human step via /v1/chat/completions (once & stream) reports waiting text without internal tool_calls',
+      run: async () => {
+        const once = await openAiClient().chat.completions.create({
+          model: 'flow-HumanFlow',
+          messages: [{ role: 'user', content: 'Deploy release 1' }],
+        });
+        expect(once.choices[0]?.finish_reason).toBe('stop');
+        expect(once.choices[0]?.message.tool_calls).toBeUndefined();
+        expect(once.choices[0]?.message.content).toContain('waiting for a person');
+
+        const streamed = await openAiClient().chat.completions.stream({
+          model: 'flow-HumanFlow',
+          messages: [{ role: 'user', content: 'Deploy release 2' }],
+        }).finalChatCompletion();
+        expect(streamed.choices[0]?.finish_reason).toBe('stop');
+        expect(streamed.choices[0]?.message.tool_calls).toBeUndefined();
+        expect(streamed.choices[0]?.message.content).toContain('waiting for a person');
+      },
+    },
+    {
+      name: 'Human step via /v1/responses and /v1/messages (once & stream) reports waiting text instead of empty answer',
+      run: async () => {
+        const rOnce = await openAiClient().responses.create({ model: 'flow-HumanFlow', input: 'Deploy via responses' });
+        expect(rOnce.status).toBe('completed');
+        expect(rOnce.output_text).toContain('waiting for a person');
+
+        const rStream = await openAiClient().responses.stream({ model: 'flow-HumanFlow', input: 'Deploy via responses stream' }).finalResponse();
+        expect(rStream.output_text).toContain('waiting for a person');
+
+        const mOnce = await anthropicClient().messages.create({
+          model: 'flow-HumanFlow',
+          max_tokens: 200,
+          messages: [{ role: 'user', content: 'Deploy via messages' }],
+        });
+        expect(mOnce.stop_reason).toBe('end_turn');
+        expect(JSON.stringify(mOnce.content)).toContain('waiting for a person');
+
+        const mStream = await anthropicClient().messages.stream({
+          model: 'flow-HumanFlow',
+          max_tokens: 200,
+          messages: [{ role: 'user', content: 'Deploy via messages stream' }],
+        }).finalMessage();
+        expect(JSON.stringify(mStream.content)).toContain('waiting for a person');
+      },
+    },
+    {
+      name: 'Agent asking a question via /v1/responses and /v1/a2a parks at once, survives restart, and finishes when answered in FLUJO',
+      run: async () => {
+        flujo.ai.thinks = true;
+        let respText = '';
+        try {
+          const [resp] = await Promise.all([
+            openAiClient().responses.create({ model: 'flow-Agent', input: 'outside-question-resp' }),
+            flujo.ai.goOn('outside-question-resp', [
+              { name: 'question', args: { questions: [{ prompt: 'Target cluster?', options: ['eu-west', 'us-east'] }] } },
+            ]),
+          ]);
+          respText = resp.output_text;
+
+          const client = await new a2aClient.ClientFactory().createFromUrl(flujo.address);
+          const req = a2a.SendMessageRequest.fromJSON({
+            message: { messageId: randomUUID(), role: 'ROLE_USER', parts: [{ text: 'outside-question-a2a' }] },
+            metadata: { skillId: 'agent' },
+          });
+          const [a2aRaw] = await Promise.all([
+            client.sendMessage(req),
+            flujo.ai.goOn('outside-question-a2a', [
+              { name: 'question', args: { questions: [{ prompt: 'Approve rollout?', options: ['Yes', 'No'] }] } },
+            ]),
+          ]);
+          const a2aTask = a2a.Task.toJSON(a2aRaw as a2a.Task) as { status?: { state?: string; message?: unknown } };
+          expect(a2aTask.status?.state).toBe('TASK_STATE_FAILED');
+          expect(JSON.stringify(a2aTask.status)).toContain('needs a person in FLUJO');
+        } finally {
+          flujo.ai.thinks = false;
+        }
+        expect(respText).toContain('waiting for a person');
+        const convMatch = /conversation ([A-Za-z0-9_-]+)/.exec(respText);
+        expect(convMatch?.[1]).toBeTruthy();
+        const convId = convMatch![1]!;
+
+        await flujo.restart();
+        await registerWatchedModel();
+        await registerAgents();
+
+        const matter = (await flujo.api().needsYou()).matters.find(m => m.chat === convId && m.kind === 'question');
+        expect(matter).toBeDefined();
+        await flujo.api().answerMatter(matter!.id, { action: 'answer', answers: [['eu-west']] });
+        await flujo.rest();
+
+        const opened = await flujo.api().openChat(convId, {});
+        expect(JSON.stringify(opened.messages)).toContain('Done.');
+      },
+    },
+  ])('$name', async ({ run }) => {
+    await run();
+  });
+});
+
 
 
