@@ -149,14 +149,14 @@ async function uploadFile(file: FileToUpload, bytes: Blob, { signal, onProgress 
   while (received < size) {
     const offset = received;
     const part = bytes.slice(offset, offset + PART_BYTES);
-    const response = await put(withQuery(`/api/uploads/${id}`, { offset, size }), part, {
+    const response = await put(withQuery(`/api/uploads/${encodeURIComponent(id)}`, { offset, size }), part, {
       signal, onProgress: sent => onProgress((offset + sent) / size),
     });
     const serverHasLess = response.status === 409;
     const answer: { received: number } = await (serverHasLess ? response.json() : answerOf(response));
     received = answer.received;
   }
-  const named = withQuery(`/api/chat/attachments/${id}`, { name: file.name, type: file.type });
+  const named = withQuery(`/api/chat/attachments/${encodeURIComponent(id)}`, { name: file.name, type: file.type });
   return answerOf<FileReference>(await put(named, null, { signal, onProgress: () => undefined }));
 }
 
