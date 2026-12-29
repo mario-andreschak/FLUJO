@@ -362,6 +362,16 @@ describe('the Ultrateam runner (#1706)', () => {
     await stopUltrateam('team-hold');
   });
 
+  it('works on when only a later part of its chat goes away', async () => {
+    records.set('team-before', { ...record('team-before'), createdAt: 1_000 });
+    records.set('team-after', { ...record('team-after'), createdAt: 3_000 });
+    expect(await holdTeamsOfChat('chat-1', 2_000)).toEqual(['team-after']);
+    expect(records.get('team-before')).toMatchObject({ status: 'working' });
+    expect(records.get('team-after')).toMatchObject({ status: 'paused', pausedBy: 'chat-stopped' });
+    await stopUltrateam('team-before');
+    await stopUltrateam('team-after');
+  });
+
   it('pauses a deleted chat team until the chat is restored, then lets it go on', async () => {
     records.set('team-deleted', record('team-deleted'));
     await holdTeamsOfDeletedChat('chat-1');

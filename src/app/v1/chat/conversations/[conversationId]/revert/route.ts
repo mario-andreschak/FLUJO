@@ -357,7 +357,7 @@ async function restore(conversationId: string, state: SharedState, body: Restore
   if (restoresChat(mode)) {
     versionBefore = state.versionOf ? structuredClone(state.versionOf) : undefined;
     goalBefore = await holdChatGoalOnRevert(conversationId, head);
-    teamsBefore = await holdTeamsOfChat(conversationId);
+    teamsBefore = await holdTeamsOfChat(conversationId, tail[0].timestamp);
     const before = await savedUpTo(conversationId, state, head);
     await rememberTakenOut(conversationId, tail);
     await appendAsOne(state, removeFromChat(state, head, tail));

@@ -1277,6 +1277,14 @@ const rows: Row[] = [
         const team1Id = teams1[0]!.teamId;
         expect((await ultrateam().loadUltrateam(team1Id))?.status).toBe('working');
 
+        await flujo.api().sendMessage(teamChat, { clientId: 'tgf-weather', text: 'How is the weather at the harbour?', when: 'now', setup: chatSetup });
+        await answerAi('How is the weather at the harbour?', 'Sunny.');
+        await wait(async () => (await flujo.api().openChat(teamChat, {})).run === undefined, 'a question beside Team 1 to be answered');
+        const { previewId } = await flujo.api().previewGoBack(teamChat, 'tgf-weather');
+        await flujo.api().goBack(teamChat, 'tgf-weather', previewId, 'chat-only', crypto.randomUUID());
+        expect((await flujo.api().openChat(teamChat, {})).messages.some(({ id }) => id === 'tgf-weather')).toBe(false);
+        expect((await ultrateam().loadUltrateam(team1Id))?.status).toBe('working');
+
         // Go back to Turn 2 while Team 1 is actively working: Team 1 must be held (paused), not left burning turns!
         const preview = await flujo.api().previewGoBack(teamChat, 'tgf-2');
         await view.store.goBack(teamChat, preview, 'chat-only', { text: '/ultrateam Build the release checklist' });

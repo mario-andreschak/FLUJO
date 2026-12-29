@@ -1040,9 +1040,12 @@ async function ordinaryTeamsOfChat(conversationId: string): Promise<UltrateamRec
   return (await listUltrateams((team) => team.open && team.conversationId === conversationId)).filter(({ sink }) => sink?.kind !== 'meeting');
 }
 
-/** Stop in a chat also stops what its teams do. They go on when the person says so. */
-export async function holdTeamsOfChat(conversationId: string): Promise<string[]> {
-  const teams = await ordinaryTeamsOfChat(conversationId);
+/**
+ * Stop in a chat also stops what its teams do. They go on when the person says so. When only a part of the chat goes
+ * away, that ends the teams started in it (`startedSince`), and one from before works on.
+ */
+export async function holdTeamsOfChat(conversationId: string, startedSince = 0): Promise<string[]> {
+  const teams = (await ordinaryTeamsOfChat(conversationId)).filter(({ createdAt }) => createdAt >= startedSince);
   const working = teams.filter(({ status }) => status === 'working').map(({ teamId }) => teamId);
   await Promise.all(teams.map(({ teamId }) => holdUltrateam(teamId)));
   return working;

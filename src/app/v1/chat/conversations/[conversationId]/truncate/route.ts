@@ -50,7 +50,7 @@ async function POST_handler(
     const index = messages.findIndex(message => message.id === messageId);
     if (index < 0) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
 
-    await holdTeamsOfChat(conversationId);
+    await holdTeamsOfChat(conversationId, messages[index].timestamp);
     await rememberTakenOut(conversationId, messages.slice(index));
     await appendAsOne(state, removeFromChat(state, messages.slice(0, index), messages.slice(index)));
     state.updatedAt = Date.now();
