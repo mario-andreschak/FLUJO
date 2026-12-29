@@ -313,7 +313,12 @@ const saidIn = async (chatId: string) =>
 
 async function answerAi(needle: string, said: Parameters<RealChatServer['ai']['goOn']>[1] = 'Done.'): Promise<void> {
   try {
-    await wait(() => flujo.ai.isThinkingAbout(needle), `AI prompt "${needle}"`);
+    await wait(async () => {
+      if (needle !== 'If nothing is durable enough to retain' && flujo.ai.isThinkingAbout('If nothing is durable enough to retain')) {
+        await flujo.ai.goOn('If nothing is durable enough to retain', 'Done.');
+      }
+      return flujo.ai.isThinkingAbout(needle);
+    }, `AI prompt "${needle}"`);
   } catch (error) {
     const recent = flujo.ai.told.slice(-3).map(s => s.slice(-220)).join(' || ');
     throw new Error(`${error instanceof Error ? error.message : String(error)} [open=${flujo.ai.thinkersAbout('')}, recent=${recent}]`);
@@ -333,28 +338,66 @@ const roomEnds = (chatId: string) =>
     `${chatId} to finish running`,
   );
 
-async function personasAtRest(): Promise<void> {
+async function restAtMost(label = 'flujo.rest'): Promise<void> {
+  const { deliveries } = (globalThis as { __flujoChatDelivery?: { deliveries: Map<string, unknown> } }).__flujoChatDelivery!;
+  const { getConversationPublicationDiagnostics } = flujo.part<typeof import('@/backend/execution/flow/conversationPublication')>(
+    'backend/execution/flow/conversationPublication',
+  );
+  const { getFlowRunAdmissionDiagnostics } = flujo.part<typeof import('@/backend/execution/flow/runAdmission')>(
+    'backend/execution/flow/runAdmission',
+  );
+  const beingNamed = () => (globalThis as { __flujoChatsBeingNamed?: Map<string, unknown> }).__flujoChatsBeingNamed;
+  try {
+    await wait(
+      () =>
+        deliveries.size === 0 &&
+        !beingNamed()?.size &&
+        getFlowRunAdmissionDiagnostics().activeRuns === 0 &&
+        getConversationPublicationDiagnostics().owners === 0,
+      label,
+    );
+  } catch (err) {
+    throw new Error(
+      `${String(err)} [deliveries=${deliveries.size}, named=${beingNamed()?.size ?? 0}, runs=${JSON.stringify(getFlowRunAdmissionDiagnostics())}, pub=${JSON.stringify(getConversationPublicationDiagnostics())}]`,
+    );
+  }
+}
+
+async function personasAtRest(label = 'personasAtRest'): Promise<void> {
   flujo.ai.thinks = false;
   flujo.ai.finishAll();
-  await flujo.rest();
-  const dispatcher = () =>
-    flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
-      'backend/services/enduringAgents/personaDispatcher',
-    );
-  await wait(
-    async () =>
-      (await dispatcher().listPersonaFlowDispatches()).every(
-        ({ state }) => state !== 'queued' && state !== 'running',
-      ),
-    'agents with memory to finish',
-  );
+  await restAtMost(`${label}:rest1`);
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
       'backend/services/enduringAgents/behaviorMaintenance',
     )
     .reconcileBehaviorMaintenanceRuns();
   flujo.ai.finishAll();
-  await flujo.rest();
+  const dispatcher = () =>
+    flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+      'backend/services/enduringAgents/personaDispatcher',
+    );
+  try {
+    await wait(
+      async () => {
+        flujo.ai.finishAll();
+        return (await dispatcher().listPersonaFlowDispatches()).every(
+          ({ state }) => state !== 'queued' && state !== 'running',
+        );
+      },
+      `${label}:dispatches`,
+    );
+  } catch (err) {
+    const dispatches = await dispatcher().listPersonaFlowDispatches();
+    throw new Error(`${String(err)} [dispatches=${JSON.stringify(dispatches)}]`);
+  }
+  await flujo
+    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
+      'backend/services/enduringAgents/behaviorMaintenance',
+    )
+    .reconcileBehaviorMaintenanceRuns();
+  flujo.ai.finishAll();
+  await restAtMost(`${label}:rest2`);
 }
 
 async function createMemoryAgent(
@@ -676,6 +719,112 @@ const rows: Row[] = [
           async () => !(await flujo.api().needsYou()).matters.some(m => m.chat === meetingChat && m.kind === 'question'),
           'stopped meeting clears Maya question from needsYou',
         );
+      } finally {
+        view.unmount();
+      }
+    },
+  },
+  {
+    what: 'asks for a second opinion in a chat with an agent with memory when the other AI fails once, reads the opinion on the page across reload and restart, and goes on chatting',
+    state: 'chat with Persona and attached file shows failed opinion Ask again button, then shows the second opinion text on the page immediately, across reload and after restart before Maya hears it once',
+    run: async () => {
+      const { personasService } = require('@/frontend/services/personas') as typeof import('@/frontend/services/personas');
+      const maya = await createMemoryAgent('Maya', 'Staging freeze starts Thursday.');
+      const mayaChat = nextId('maya-opinion-page');
+      await personasService.startConversation({
+        id: mayaChat,
+        title: 'Thursday ship check',
+        flowId: null,
+        personaTargetId: maya.id,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+
+      const specFile = await uploadBytes('rollout.txt', 'Rollout step 1: migrate schema.', 'text/plain');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(mayaChat, {
+        clientId: 'mop-1',
+        text: 'Can we roll out Thursday noon?',
+        files: [specFile],
+        when: 'after',
+        setup: {
+          answerer: { kind: 'memory', id: maya.id, name: maya.name },
+          apps: [],
+          level: 'never',
+        },
+      });
+      await answerAi('Rollout step 1: migrate schema.', 'Thursday noon looks tight because staging freeze starts Thursday.');
+      await personasAtRest();
+      await roomEnds(mayaChat);
+
+      let view = await mountChatPage({ chatId: mayaChat });
+      try {
+        await untilFound(() => talkText().includes('Thursday noon looks tight'), 'Maya answer on page');
+
+        flujo.ai.thinks = true;
+        await view.store.askAnotherAi(mayaChat, 'mop-1', {
+          answerers: [{ kind: 'ai', id: 'played-two', name: 'Played Two' }],
+          question: 'What could break during schema migration?',
+        });
+        await answerAi('What could break during schema migration?', { refusal: 'Invalid model request', status: 400 });
+        flujo.ai.thinks = false;
+
+        await wait(
+          () => view.store.getState().work.get(mayaChat)?.opinions?.[0]?.state === 'failed',
+          'second opinion state to reach failed in store',
+          8_000,
+        );
+        const failedCardBtn = await untilFound(
+          () => [...document.querySelectorAll('button')].find(b => (b.textContent ?? '').includes('Played Two') && b.hasAttribute('aria-expanded')),
+          'failed SecondOpinions LineCard button for Played Two',
+        );
+        if (failedCardBtn.getAttribute('aria-expanded') === 'false') {
+          await clickButton(failedCardBtn);
+        }
+        const askAgainBtn = await untilFound(() => screen.queryByRole('button', { name: 'Ask again' }), 'Ask again button on failed second opinion card');
+
+        flujo.ai.thinks = true;
+        await clickButton(askAgainBtn);
+        await answerAi('What could break during schema migration?', 'Lock contention on large tables can stall reads.');
+        flujo.ai.thinks = false;
+
+        await untilFound(
+          () => screen.queryByRole('button', { name: /Played Two/i }) && screen.queryByRole('button', { name: 'Open as meeting' }),
+          'Open as meeting button once second opinion answers',
+        );
+
+        await untilFound(
+          () => talkText().includes('Lock contention on large tables can stall reads.'),
+          'Second opinion answer text visible on the Persona chat page',
+        );
+
+        view = await view.reload(mayaChat);
+        await untilFound(
+          () => talkText().includes('Lock contention on large tables can stall reads.'),
+          'Second opinion answer text still visible on the Persona chat page after reload',
+        );
+
+        view = await view.restartAndReload(mayaChat);
+        await untilFound(
+          () => talkText().includes('Lock contention on large tables can stall reads.'),
+          'Second opinion answer text still visible on the Persona chat page after FLUJO restart',
+        );
+
+        flujo.ai.thinks = true;
+        const box = await untilFound(() => screen.queryByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }), 'Message input');
+        await typeInField(box, 'How do we avoid that lock contention?');
+        await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+
+        await answerAi('Lock contention on large tables can stall reads.', 'Use expand-and-contract migrations with concurrent indexes.');
+        await personasAtRest();
+        await untilFound(
+          () => talkText().includes('Use expand-and-contract migrations with concurrent indexes.'),
+          'Maya follow-up answer on page',
+        );
+
+        const snap = await flujo.api().openChat(mayaChat, { limit: 100 });
+        const opinions = snap.messages.filter(m => String(m.content).includes('Lock contention on large tables can stall reads.'));
+        expect(opinions).toHaveLength(1);
       } finally {
         view.unmount();
       }

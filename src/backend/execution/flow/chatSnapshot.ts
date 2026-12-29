@@ -44,12 +44,31 @@ export function messagePageOf({ messages, hasMoreBefore, begin, hasMoreAfter, en
 
 /** One page of a talk. The place somebody asks for may be gone meanwhile; they get the newest messages then. */
 export async function readTalkPage(chat: string, query: ConversationMessagePageQuery): Promise<ConversationPage | undefined> {
+  let page: ConversationPage | undefined;
   try {
-    return await readConversationPage(chat, query);
+    page = await readConversationPage(chat, query);
   } catch (error) {
     if (!(error instanceof ConversationMessageNotFoundError)) throw error;
-    return readConversationPage(chat, { limit: query.limit });
+    page = await readConversationPage(chat, { limit: query.limit });
   }
+  if (!page || page.hasMoreAfter) return page;
+  const { dueConsultMessages } = await import('@/backend/execution/meeting/chatConsult');
+  const due = await dueConsultMessages(chat, page.state);
+  if (!due.length) return page;
+  const savedMessages = (page.state as Partial<SharedState>).messages ?? page.messages;
+  const known = new Set(savedMessages.map(message => message.id));
+  const beforeDue = query.before === undefined ? -1 : due.findIndex(message => message.id === query.before);
+  const visible = (beforeDue >= 0 ? due.slice(0, beforeDue) : due)
+    .map(displayedMessage)
+    .filter(message => !known.has(message.id));
+  if (!visible.length && beforeDue < 0) return page;
+  return {
+    ...page,
+    messages: [...page.messages, ...visible],
+    totalCount: page.totalCount + due.filter(message => !known.has(message.id)).length,
+    endIndex: page.endIndex + visible.length,
+    hasMoreAfter: beforeDue >= 0,
+  };
 }
 
 /** The chat for this caller, or why there is none. */

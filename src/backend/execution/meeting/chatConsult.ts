@@ -3,24 +3,26 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { SECOND_OPINION_TITLE, type CreateMeetingParticipantInput, type MeetingEvent, type MeetingRecord } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { tellLogLine } from '@/backend/execution/flow/chatNews';
 import { asNextAnswerFinds, memoryAgentOf } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { allocateSeqWithoutLine, appendRawForState, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { withoutDisabledMessages } from '@/backend/execution/flow/disabledMessages';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { chatThatTakesChanges } from '@/backend/execution/flow/restingChat';
-import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
+import { enqueueSteeringMessage, peekSteeringMessages, watchSteeringDelivery } from '@/backend/execution/flow/steeringInbox';
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { loadChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { isForSomebodyElse, whoseSavedWork, type WhoseWork } from '@/backend/services/accounts/whoseWork';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
-import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
+import { getMeeting, meetingsOfChat, saveMeeting } from '@/backend/services/meetings/store';
 import { getQuickChatModelId, isQuickChatFlowId } from '@/utils/shared/quickChat';
+import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { anotherAIFor } from './anotherAI';
 import { MeetingActionError } from './meetingAccess';
 import { textFromMessage } from './remoteAndModelParticipants';
@@ -170,12 +172,31 @@ const DEFAULT_ASK = 'Provide a concise, independent second opinion on the conver
 
 interface PassiveChatAgentEntry {
   id: string;
+  timestamp?: number;
   senderConversationId: string;
   senderName?: string;
   content: string;
   kind: 'asked' | 'opinion' | 'completion';
   asked?: string[];
   fleetRun?: FleetRunInfo;
+}
+
+function toPassiveChatMessage(conversationId: string, entry: PassiveChatAgentEntry): FlujoChatMessage {
+  return {
+    id: entry.id,
+    role: 'user',
+    timestamp: entry.timestamp ?? Date.now(),
+    injected: true,
+    content: entry.content,
+    ...(entry.fleetRun ? { fleetRun: entry.fleetRun } : {}),
+    agentMessage: {
+      senderConversationId: entry.senderConversationId,
+      ...(entry.senderName ? { senderName: entry.senderName } : {}),
+      recipientConversationId: conversationId,
+      kind: entry.kind,
+      ...(entry.asked ? { asked: entry.asked } : {}),
+    },
+  };
 }
 
 /** How long answers wait for a chat that is busy with something else than a turn, such as shortening its history. */
@@ -188,42 +209,46 @@ const BUSY_CHAT_WAIT_MS = 5_000;
 async function appendPassiveMessagesToChat(
   conversationId: string,
   entries: readonly PassiveChatAgentEntry[],
-  { busyChatWaitMs, isFor }: { busyChatWaitMs: number; isFor: WhoseWork },
+  { meetingId, busyChatWaitMs, isFor }: { meetingId: string; busyChatWaitMs: number; isFor: WhoseWork },
 ): Promise<'saved' | 'waiting' | 'gone'> {
-  const toChatMsg = (entry: PassiveChatAgentEntry): FlujoChatMessage => ({
-    id: entry.id,
-    role: 'user',
-    timestamp: Date.now(),
-    injected: true,
-    content: entry.content,
-    ...(entry.fleetRun ? { fleetRun: entry.fleetRun } : {}),
-    agentMessage: {
-      senderConversationId: entry.senderConversationId,
-      ...(entry.senderName ? { senderName: entry.senderName } : {}),
-      recipientConversationId: conversationId,
-      kind: entry.kind,
-      ...(entry.asked ? { asked: entry.asked } : {}),
-    },
-  });
+  const toChatMsg = (entry: PassiveChatAgentEntry): FlujoChatMessage => toPassiveChatMessage(conversationId, entry);
   const missingFrom = (state: Pick<SharedState, 'messages'>) => {
     const known = new Set(state.messages.map((message) => message.id));
     return entries.filter((entry) => !known.has(entry.id));
   };
-  const handOver = (missing: readonly PassiveChatAgentEntry[]): 'saved' | 'waiting' => {
-    for (const entry of missing) enqueueSteeringMessage(conversationId, toChatMsg(entry));
-    return missing.length ? 'waiting' : 'saved';
+  const handOver = (missing: readonly PassiveChatAgentEntry[]): { outcome: 'saved' | 'waiting'; freshCount: number } => {
+    const alreadyQueued = new Set(peekSteeringMessages(conversationId).map((message) => message.id));
+    let freshCount = 0;
+    for (const entry of missing) {
+      if (!alreadyQueued.has(entry.id)) {
+        freshCount += 1;
+        const watch = watchSteeringDelivery(conversationId, entry.id);
+        void watch.delivered.then(bindToCurrentWorkspace(async () => {
+          await mirrorAnswersToOriginChat(meetingId).catch(() => undefined);
+        }));
+      }
+      enqueueSteeringMessage(conversationId, toChatMsg(entry));
+    }
+    return { outcome: missing.length ? 'waiting' : 'saved', freshCount };
   };
 
   // The meeting does not wait for a chat that stays busy.
   const chat = await chatThatTakesChanges(conversationId, busyChatWaitMs);
   if (chat === 'busy') return 'waiting';
-  if (chat !== 'free') return isForSomebodyElse(isFor, chat) ? 'waiting' : handOver(missingFrom(chat));
+  if (chat !== 'free') return isForSomebodyElse(isFor, chat) ? 'waiting' : handOver(missingFrom(chat)).outcome;
 
   return withConversationExecutionLock(conversationId, async () => {
     const state = await loadConversationState(conversationId, { throwOnReadError: true });
     if (!state) return (await deletedConversations()).has(conversationId) ? 'waiting' : 'gone';
     const missing = missingFrom(state);
-    if (isAnsweredByPersona(state) || state.executionExtensionOwned) return handOver(missing);
+    if (isAnsweredByPersona(state) || state.executionExtensionOwned) {
+      const { outcome, freshCount } = handOver(missing);
+      if (freshCount > 0) {
+        await warmConversationSequence(conversationId);
+        tellLogLine({ type: 'rewrite', conversationId, seq: allocateSeqWithoutLine(conversationId) });
+      }
+      return outcome;
+    }
     if (missing.length === 0) return 'saved';
 
     const added = missing.map(toChatMsg);
@@ -253,6 +278,7 @@ function questionOf({ id, mode, origin, participants }: MeetingRecord, event: Me
   const asked = participants.filter(({ status }) => status !== 'left').map(({ name }) => name);
   return {
     id: `${answerIdsOf(id)}${asksAgain ? event.eventId : 'question'}`,
+    timestamp: event.timestamp,
     senderConversationId: origin!.conversationId,
     content: `[The person asked ${asked.join(', ')} for a second opinion]\n${asksAgain || origin!.ask || ''}`,
     kind: 'asked',
@@ -265,6 +291,7 @@ function chatEntryOf(meeting: MeetingRecord, event: MeetingEvent): PassiveChatAg
     const participant = meeting.participants.find((candidate) => candidate.id === event.participantId);
     return {
       id: `${answerIdsOf(meeting.id)}${event.turnId}`,
+      timestamp: event.timestamp,
       senderConversationId: participant?.conversationId ?? event.participantId,
       senderName: event.participantName,
       content: `[Second opinion from ${event.participantName}]\n${event.content.trim()}`,
@@ -275,6 +302,7 @@ function chatEntryOf(meeting: MeetingRecord, event: MeetingEvent): PassiveChatAg
   if (event.type === 'breakout:completed' && event.childKind === 'ultrateam') {
     return {
       id: `consult-${event.eventId}`,
+      timestamp: event.timestamp,
       senderConversationId: event.leadConversationId ?? `meeting-${meeting.id}`,
       senderName: 'AI team',
       content: `[AI team result]\n${event.summary}`,
@@ -282,6 +310,33 @@ function chatEntryOf(meeting: MeetingRecord, event: MeetingEvent): PassiveChatAg
     };
   }
   return questionOf(meeting, event);
+}
+
+async function unmirroredEntriesOf(meeting: MeetingRecord): Promise<{ events: MeetingEvent[]; entries: PassiveChatAgentEntry[] }> {
+  const events = await readMeetingEvents(meeting.id, { fromSeq: (meeting.mirroredSeq ?? -1) + 1 });
+  // It starts anew after every restart, and the person asked only once.
+  const firstStart = events.some(isStart) ? (await readMeetingEvents(meeting.id)).find(isStart) : undefined;
+  const entries = events
+    .filter((event) => !isStart(event) || event.seq === firstStart?.seq)
+    .map((event) => chatEntryOf(meeting, event))
+    .filter((entry): entry is PassiveChatAgentEntry => entry !== undefined);
+  return { events, entries };
+}
+
+export async function dueConsultMessages(
+  conversationId: string,
+  state: Omit<SharedState, 'messages'>,
+): Promise<FlujoChatMessage[]> {
+  const due = (await meetingsOfChat(conversationId))
+    .filter((meeting) => (meeting.mirroredSeq ?? -1) < meeting.lastEventSeq && !isForSomebodyElse(whoseSavedWork(meeting), state))
+    .sort((a, b) => a.createdAt - b.createdAt);
+  if (due.length === 0) return [];
+  const out: FlujoChatMessage[] = [];
+  for (const meeting of due) {
+    const { entries } = await unmirroredEntriesOf(meeting);
+    for (const entry of entries) out.push(toPassiveChatMessage(conversationId, entry));
+  }
+  return out;
 }
 
 /**
@@ -295,15 +350,9 @@ export async function mirrorAnswersToOriginChat(
 ): Promise<void> {
   const meeting = await getMeeting(meetingId);
   if (!meeting?.origin?.conversationId || (meeting.mirroredSeq ?? -1) >= meeting.lastEventSeq) return;
-  const events = await readMeetingEvents(meetingId, { fromSeq: (meeting.mirroredSeq ?? -1) + 1 });
-  // It starts anew after every restart, and the person asked only once.
-  const firstStart = events.some(isStart) ? (await readMeetingEvents(meetingId)).find(isStart) : undefined;
-  const entries = events
-    .filter((event) => !isStart(event) || event.seq === firstStart?.seq)
-    .map((event) => chatEntryOf(meeting, event))
-    .filter((entry): entry is PassiveChatAgentEntry => entry !== undefined);
+  const { events, entries } = await unmirroredEntriesOf(meeting);
   if (events.length === 0) return;
-  if (entries.length > 0 && await appendPassiveMessagesToChat(meeting.origin.conversationId, entries, { busyChatWaitMs, isFor: whoseSavedWork(meeting) }) === 'waiting') return;
+  if (entries.length > 0 && await appendPassiveMessagesToChat(meeting.origin.conversationId, entries, { meetingId, busyChatWaitMs, isFor: whoseSavedWork(meeting) }) === 'waiting') return;
   const savedUpTo = events[events.length - 1].seq;
   await withMeetingControlLock(meetingId, async () => {
     const latest = await getMeeting(meetingId);
