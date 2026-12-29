@@ -82,6 +82,32 @@ export function reconcileConversationMcpSkills(
   emitChange();
 }
 
+export function renameAppInMcpSkillSessions(from: string, to: string): void {
+  if (!from || !to || from === to) return;
+  let changed = false;
+  for (const [conversationId, current] of skillsByConversation) {
+    const next = new Map<string, McpLoadedSkill>();
+    let rowChanged = false;
+    for (const [key, skill] of current) {
+      if (skill.identity.serverName !== from) {
+        next.set(key, skill);
+        continue;
+      }
+      rowChanged = true;
+      const updated: McpLoadedSkill = {
+        ...skill,
+        identity: { ...skill.identity, serverName: to },
+      };
+      next.set(mcpSkillCacheKey(to, updated.identity.skillUri, updated.manifest.digest), updated);
+    }
+    if (rowChanged) {
+      skillsByConversation.set(conversationId, next);
+      changed = true;
+    }
+  }
+  if (changed) emitChange();
+}
+
 export function subscribeMcpSkillSession(listener: Listener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

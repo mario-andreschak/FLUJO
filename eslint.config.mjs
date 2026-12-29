@@ -455,7 +455,7 @@ export default defineConfig([
   },
   {
     // TypeScript finds a name nobody defined or imported in src and the tests; nothing else does in plain scripts.
-    files: ['{scripts,bin}/**/*.{js,cjs,mjs}'],
+    files: ['{scripts,bin,githubpages,desktop,e2e}/**/*.{js,cjs,mjs}'],
     languageOptions: { globals: nextVitals.find((config) => config.languageOptions?.globals).languageOptions.globals },
     rules: {
       'no-undef': 'error',

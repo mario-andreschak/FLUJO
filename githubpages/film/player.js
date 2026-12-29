@@ -260,7 +260,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 player.addEventListener('keydown',event=>{
   if(event.target.matches('input, button, a, select, textarea'))return;
   const key=event.key.toLowerCase();
-  if(key===' '||key==='k'){event.preventDefault();playing?pause():play()}
+  if(key===' '||key==='k'){event.preventDefault();if(playing)pause();else play()}
   else if(key==='arrowleft'||key==='arrowright'){event.preventDefault();setTime(currentTime+(key==='arrowleft'?-5:5)).catch(reportError)}
   else if(key==='home'||key==='end'){event.preventDefault();setTime(key==='home'?0:DURATION).catch(reportError)}
   else if(key==='f'){event.preventDefault();fullscreen()}

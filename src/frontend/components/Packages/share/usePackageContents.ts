@@ -43,7 +43,14 @@ export function usePackageContents(flowIds: readonly string[]) {
       }
       const all = parts.value;
       const draft = packageToWizardDraft(read.package, {
-        flowIds: idsOf(all?.flowIds), modelIds: idsOf(all?.modelIds), mcpServerNames: idsOf(all?.mcpServerNames), plannedExecutionIds: idsOf(all?.plannedExecutionIds),
+        flowIds: idsOf(all?.flowIds),
+        modelIds: idsOf(all?.modelIds),
+        mcpServerNames: idsOf(all?.mcpServerNames),
+        mcpServers: (all?.mcpServerNames ?? []).map(({ id, formerNames }) => ({
+          name: id,
+          ...(formerNames ? { formerNames } : {}),
+        })),
+        plannedExecutionIds: idsOf(all?.plannedExecutionIds),
       });
       setChosen(draft.selection);
       setImported(draft);

@@ -215,9 +215,10 @@
       option.textContent = voiceLabel(voice);
       voiceSelect.appendChild(option);
     });
+    const selected = VOICE_VARIANTS[selectedVoice];
     voiceSelect.value = selectedVoice;
-    voiceStatus.textContent = `${voiceLabel(VOICE_VARIANTS[selectedVoice])} selected`;
-    $(".voice-picker").title = `Narrator: ${selected.name}`;
+    voiceStatus.textContent = `${voiceLabel(selected)} selected`;
+    $(".voice-picker").title = `Narrator: ${voiceLabel(selected)}`;
     if (voiceover.getAttribute("src") !== selected.source) {
       voiceover.src = selected.source;
       voiceover.load();
@@ -1234,7 +1235,8 @@
   document.addEventListener("keydown", event => {
     if (event.code === "Space" && !/INPUT|TEXTAREA|BUTTON/.test(document.activeElement?.tagName || "")) {
       event.preventDefault();
-      playing ? pause() : play();
+      if (playing) pause();
+      else play();
     } else if (event.key === "ArrowRight") {
       seek(movieNow() + 5);
     } else if (event.key === "ArrowLeft") {

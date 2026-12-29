@@ -14,8 +14,7 @@ const log = createLogger('app/api/waves/route');
  * GET /api/waves
  * Read-only, deterministic resolution of Planned Executions into Wave chains
  * for the /waves visualization. Never arms, fires or persists anything.
- * Accepts direct loopback requests and the owner's sign-in gate (`ownerGate`,
- * see `hasOwnerGateProof`) for the Persona boundary.
+ * Personas appear for the person this FLUJO belongs to.
  * Response: WavesResponse { paused, generatedAt, waves, orphans }.
  */
 async function GET_handler(request: Request) {
@@ -25,7 +24,7 @@ async function GET_handler(request: Request) {
   try {
     const scheduler = getSchedulerService();
     const entries = await scheduler.list();
-    const personaControlAllowed = assertLocalRequest(request, { strictLoopback: true, ownerGate: true }) === null;
+    const personaControlAllowed = assertLocalRequest(request, { strictLoopback: true }) === null;
     const listEntries = personaControlAllowed ? entries : entries.filter((entry) => !entry.execution.personaId);
     // The start arms triggers, so a public-mode read must not use it to wake Persona work.
     if (listEntries.length === entries.length) startBackendInBackground();

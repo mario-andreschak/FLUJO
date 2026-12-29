@@ -448,13 +448,13 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     const configsResult = await host.loadServerConfigs();
     if (!Array.isArray(configsResult)) {
       log.warn(`deleteServerConfig: Failed to load configs:`, configsResult.error);
-      return { saveResult: configsResult, close: undefined };
+      return { saveResult: configsResult, close: undefined, removed: undefined };
     }
     const configs = configsResult;
-    const index = configs.findIndex((c) => c.name === serverName);
+    const index = configs.findIndex((config) => config.name === serverName);
     if (index === -1) {
       log.warn(`deleteServerConfig: Server ${serverName} not found in configs`);
-      return { saveResult: { success: false, ...appGone(serverName) }, close: undefined };
+      return { saveResult: { success: false, ...appGone(serverName) }, close: undefined, removed: undefined };
     }
     const [removed] = configs.splice(index, 1);
     log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);
@@ -468,15 +468,16 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
       await placesChosen({ apps: [removed] }, {});
       await noteItemSave('app', { itemId: serverName, name: serverName, before: removed, after: null });
     }
-    return { saveResult, close };
+    return { saveResult, close, removed };
   });
-  const { saveResult, close } = removal;
-  if (!close) return saveResult;
+  const { saveResult, close, removed } = removal;
+  if (!close || !removed) return saveResult;
 
   if (saveResult.success) {
     log.info(`deleteServerConfig: Successfully deleted server ${serverName}`);
     unpinServer(serverName, ALWAYS_ON_PIN);
     await close();
+    return { ...saveResult, data: removed };
   } else {
     forgetRetiringServer(serverName);
     log.warn(

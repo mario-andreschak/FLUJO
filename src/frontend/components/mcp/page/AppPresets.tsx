@@ -14,7 +14,7 @@ export default function AppPresets({ app, state, onChange }: { app: AppConfig; s
   const { t, tp } = useI18n();
   const [open, setOpen] = useState<string>();
   const canAsk = state?.kind === 'works' || state?.kind === 'sleeps';
-  const { value } = useAbilities(canAsk ? app.name : null, '');
+  const { value } = useAbilities(canAsk ? app : null, '');
   if (!canAsk) return <Typography color="textSecondary">{t('apps.presets.notNow')}</Typography>;
   if (!value) return <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>;
   const tools = value.tools.filter(tool => Object.keys(propertiesOf(tool)).length);

@@ -1563,16 +1563,16 @@ export class MCPService {
     );
   }
 
-  confirmExternalAuthorization(serverName: string, sessionId: string) {
-    return confirmExternalAuthorization(serverName, sessionId);
+  async confirmExternalAuthorization(serverName: string, sessionId: string) {
+    return confirmExternalAuthorization(await this.currentName(serverName), sessionId);
   }
 
-  declineExternalAuthorization(serverName: string, sessionId: string): boolean {
-    return declineExternalAuthorization(serverName, sessionId);
+  async declineExternalAuthorization(serverName: string, sessionId: string): Promise<boolean> {
+    return declineExternalAuthorization(await this.currentName(serverName), sessionId);
   }
 
-  cancelExternalAuthorization(serverName: string, sessionId?: string): boolean {
-    return cancelExternalAuthorization(serverName, sessionId);
+  async cancelExternalAuthorization(serverName: string, sessionId?: string): Promise<boolean> {
+    return cancelExternalAuthorization(await this.currentName(serverName), sessionId);
   }
 
   /**
@@ -2025,7 +2025,7 @@ export class MCPService {
    * Get the connection status of an MCP server
    */
   async getServerStatus(serverName: string): ReturnType<typeof readServerStatus> {
-    return readServerStatus(this.statusHost(), serverName);
+    return readServerStatus(this.statusHost(), await this.currentName(serverName));
   }
 
   /** The status of every app by name, for the page that lists them all. It never waits for an app. */

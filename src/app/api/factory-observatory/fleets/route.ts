@@ -37,7 +37,7 @@ async function bodyOf(request: Request): Promise<{ ok: true; value: unknown } | 
  * page of this FLUJO, on the machine or through the gate).
  */
 async function GET_handler(request: Request): Promise<Response> {
-  const notLocal = assertLocalRequest(request, { strictLoopback: true, ownerGate: true });
+  const notLocal = assertLocalRequest(request, { strictLoopback: true });
   if (notLocal) return notLocal;
   const locked = await assertUnlocked();
   if (locked) return locked;

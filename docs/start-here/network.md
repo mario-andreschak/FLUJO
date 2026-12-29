@@ -65,11 +65,13 @@ devices or a reverse proxy need to reach them.
 
 **Localhost behind your own signed-in front door.** Some setups keep FLUJO in
 Localhost mode on a server and put their own sign-in gateway on the same
-machine in front of it. App views then need the gateway's addresses. Set these
-three together where FLUJO is started (environment or `.env` file):
+machine in front of it. App views then need the gateway's addresses, and FLUJO
+a key by which it knows that the gateway has checked somebody. Set these four
+together where FLUJO is started (environment or `.env` file):
 
 ```
 FLUJO_EXPOSURE_MODE=localhost
+FLUJO_OWNER_GATE_TOKEN=<at least 32 random characters>
 FLUJO_MCP_APP_SANDBOX_PUBLIC_URL=https://sandbox.example.com/sandbox.html
 FLUJO_MCP_APP_HOST_ORIGINS=https://flujo.example.com
 ```
@@ -81,9 +83,12 @@ What the gateway does with each request:
   `http://127.0.0.1:4200`). Localhost mode refuses changes from any other
   origin.
 - It sends `X-Forwarded-Host` and `X-Forwarded-Proto` (the address the browser
-  used) only with the dashboard's request to `/api/mcp/app-sandbox`. Other
-  requests carry no forwarding headers, because FLUJO's local-only controls
-  refuse requests that came through a proxy.
+  used), and the key as `X-Flujo-Owner-Gate`, in place of any such header the
+  browser sent. Whoever is signed in at the gateway then counts as the person at
+  FLUJO's computer: agents with memory, meetings and machines work, too.
+- Without the key it sends the two forwarding headers only with the request to
+  `/api/mcp/app-sandbox`, because FLUJO's local-only controls refuse other
+  requests that came through a proxy.
 - It forwards the sandbox address to port `4201` with the browser's `Referer`.
 - It keeps its own sign-in cookie to itself, and marks it `HttpOnly`: when the
   sandbox uses another port of the dashboard's host name, the browser sends

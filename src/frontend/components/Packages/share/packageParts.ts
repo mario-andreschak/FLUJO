@@ -4,6 +4,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { PackageSelection } from '@/frontend/services/packages';
+import type { MCPServerConfig, NamedMcpApp } from '@/shared/types/mcp';
 import { isBoundToAgentWithMemory } from '@/shared/types/plannedExecution/plannedExecution';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
@@ -41,6 +42,7 @@ export const PART_NAMES: Record<PartType, TranslationKey> = {
 export interface Part {
   id: string;
   label: string;
+  formerNames?: NamedMcpApp['formerNames'];
 }
 
 const named = (names: Map<string, string>): Part[] => [...names].map(([id, name]) => ({ id, label: name || id }));
@@ -63,7 +65,13 @@ export async function readParts(): Promise<AllParts> {
   return {
     flowIds: named(distinctFlowNames(agentsToChoose(flows))),
     modelIds: named(distinctModelNames(models)),
-    mcpServerNames: Array.isArray(servers) ? servers.map(({ name }: { name: string }) => ({ id: name, label: name })) : [],
+    mcpServerNames: Array.isArray(servers)
+      ? servers.map(({ name, formerNames }: MCPServerConfig) => ({
+          id: name,
+          label: name,
+          ...(formerNames?.length ? { formerNames } : {}),
+        }))
+      : [],
     plannedExecutionIds: planned.executions.filter(({ execution }) => !isBoundToAgentWithMemory(execution)).map(({ execution }) => ({ id: execution.id, label: execution.name || execution.id })),
   };
 }
