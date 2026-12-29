@@ -112,4 +112,23 @@ describe('global variables (#1509)', () => {
     expect(screen.getByText('values.nameNeeded')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'values.save' })).toBeDisabled();
   });
+
+  it('keeps a stored secret ready to save when shown openly and then renamed to a secret name', async () => {
+    const onSave = jest.fn().mockResolvedValue(undefined);
+    const secret = { PLAIN_NAME: { value: 'encrypted:x', metadata: { isSecret: true } } };
+    render(<EnvEditor canRename serverName="Global" initialEnv={secret} onSave={onSave} />);
+    choose('PLAIN_NAME', 'values.showOpenly');
+    expect(screen.getByText('values.typeAgain')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'values.save' })).toBeDisabled();
+
+    choose('PLAIN_NAME', 'values.rename');
+    fireEvent.change(screen.getByDisplayValue('PLAIN_NAME'), { target: { value: 'NEW_SECRET' } });
+    expect(screen.queryByText('values.typeAgain')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'values.save' })).not.toBeDisabled();
+    save();
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(
+      { NEW_SECRET: { value: MASKED_STRING, metadata: { isSecret: true } } },
+      { removed: [], renames: { NEW_SECRET: 'PLAIN_NAME' } },
+    ));
+  });
 });

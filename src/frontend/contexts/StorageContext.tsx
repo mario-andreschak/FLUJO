@@ -12,7 +12,7 @@ import {
   ENCRYPTION_UNLOCKED_EVENT,
   encryptionSessionStorageKey,
 } from '@/frontend/utils/encryptionLock';
-import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
+import { getSelectedWorkspace, onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/contexts/StorageContext');
@@ -202,6 +202,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // is locked) we keep the defaults and leave settingsHydrated false so the
   // guided tour won't auto-start on fallback data.
   const loadSettings = useCallback(async (): Promise<Settings | undefined> => {
+    const workspace = getSelectedWorkspace();
     const defaultSettings = createDefaultSettings();
     try {
       const response = await fetch(
@@ -212,9 +213,11 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return undefined;
       }
       const data = await response.json();
+      if (getSelectedWorkspace() !== workspace) return undefined;
       // Persist fresh-install defaults so backend-only feature checks see the
       // same values as the settings UI. Settings saved by now stay as they are.
       const loadedSettings = data.value ?? (mayNow('edit') ? await saveSettingsChange(defaultSettings, defaultSettings) : defaultSettings);
+      if (getSelectedWorkspace() !== workspace) return undefined;
       log.debug('Loaded settings from storage', { settings: loadedSettings });
       setSettings(loadedSettings);
       setSettingsHydrated(true);
@@ -226,10 +229,12 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   const loadGlobalEnvVars = useCallback(async () => {
+    const workspace = getSelectedWorkspace();
     try {
       const response = await fetch('/api/env?includeSecrets=false');
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const { variables = {} } = await response.json();
+      if (getSelectedWorkspace() !== workspace) return;
       setGlobalEnvVarsState(variables);
     } catch (error) {
       log.error('Failed to load environment variables:', error);
@@ -251,6 +256,8 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
     const unsubscribeWorkspace = onWorkspaceChanged(() => {
       setGlobalEnvVarsState({});
+      setSettings(createDefaultSettings());
+      setSettingsHydrated(false);
       void loadGlobalEnvVars();
       void loadSettings();
     });
@@ -294,11 +301,16 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const earlierSaves = useRef<Promise<unknown>>(Promise.resolve());
   const updateSettings = useCallback((change: (current: Settings) => Settings) => {
+    const workspace = getSelectedWorkspace();
     const save = earlierSaves.current.then(async () => {
+      if (getSelectedWorkspace() !== workspace) throw new Error('The saved settings could not be read');
       const saved = await loadSettings();
-      if (!saved) throw new Error('The saved settings could not be read');
+      if (!saved || getSelectedWorkspace() !== workspace) throw new Error('The saved settings could not be read');
       const changed = change(saved);
-      if (changed !== saved) setSettings(await saveSettingsChange(saved, changed));
+      if (changed !== saved) {
+        const written = await saveSettingsChange(saved, changed);
+        if (getSelectedWorkspace() === workspace) setSettings(written);
+      }
     });
     earlierSaves.current = save.catch(() => undefined);
     return save;

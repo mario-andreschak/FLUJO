@@ -54,7 +54,7 @@ export function rowsOf(values: Values, place: ValuePlace): ValueRow[] {
 }
 
 export function named(row: ValueRow, name: string, place: ValuePlace): ValueRow {
-  return { ...row, name, isSecret: row.isSecret || LOOKS_SECRET[place](name) };
+  return withSecrecy({ ...row, name }, row.isSecret || LOOKS_SECRET[place](name));
 }
 
 export function withSecrecy(row: ValueRow, isSecret: boolean): ValueRow {

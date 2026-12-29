@@ -58,7 +58,6 @@ import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import { withModelCatalogEdit, type DeletedModel } from './catalogAdmission';
 import { modelApiName, withModelApiName } from '@/shared/types/model/apiName';
-import { answersNewChats } from '@/shared/types/model/newChats';
 import { AisNotReadableError, loadStoredModels, withKeysWhereNoneIsNeeded, withPicturesThroughAntigravity } from './storedModels';
 import { v4 as uuidv4 } from 'uuid';
 import { noteItemSave, sameContent } from '@/backend/services/fleet/machineChanges';
@@ -566,16 +565,9 @@ class ModelService {
       return restored.id;
     });
     if (!isWorkerMode()) {
-      try {
-        const models = await this.loadModels();
-        const first = answersNewChats(models);
-        if (first) {
-          const { adoptFirstModelForDefaultAgent } = await import('@/backend/services/flow/defaultAgent');
-          await adoptFirstModelForDefaultAgent(first, current => !models.some(({ id }) => id === current));
-        }
-      } catch (error) {
-        log.warn('The FLUJO agent could not adopt the restored AI; the user can choose it in the agent', error);
-      }
+      const { adoptSavedModelForDefaultAgent } = await import('@/backend/services/flow/defaultAgent');
+      await adoptSavedModelForDefaultAgent().catch(error =>
+        log.warn('The FLUJO agent could not adopt the restored AI; the user can choose it in the agent', error));
     }
     return restoredId;
   }
