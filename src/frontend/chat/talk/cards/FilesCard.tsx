@@ -2,7 +2,7 @@
 
 import DownloadRounded from '@mui/icons-material/DownloadRounded';
 import { IconButton } from '@mui/material';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { classifyAttachment } from '@/shared/chatAttachments/formats';
 import { backWords } from '@/frontend/components/ChangedFiles/backWords';
 import { LongList, QuietButton, Said } from '@/frontend/components/ui';
@@ -26,20 +26,27 @@ const words: Record<string, TranslationKey | undefined> = {
 
 /**
  * Takes changes back, and that back in turn. The button for it only gets other words then, and nothing switches it
- * off: whoever works with the keyboard stays where they are.
+ * off: whoever works with the keyboard stays where they are. The other words are there before FLUJO is through with all
+ * of the files, so a click on them waits its turn. The same click again changes nothing.
  */
 function useWayBack(chatId: string) {
   const { t } = useI18n();
-  const { isBusy, problem, run } = useDoing();
+  const { problem, run } = useDoing();
   const [notes, setNotes] = useState<string[]>([]);
+  const last = useRef<{ wish: string; done: Promise<void> }>(undefined);
   return {
     bringBack: (calls: readonly number[], paths?: string[], onBack?: () => void) => {
-      if (isBusy) return;
-      void run(() => chatService.bringFilesBack(chatId, paths, calls), ({ files }) => {
+      const wish = JSON.stringify([calls, paths]);
+      const before = last.current;
+      if (before?.wish === wish) return;
+      const bring = () => run(() => chatService.bringFilesBack(chatId, paths, calls), ({ files }) => {
         const left = backWords(files, t);
         setNotes(left);
         if (left.length === 0) onBack?.();
       });
+      const mine = { wish, done: before ? before.done.then(bring) : bring() };
+      last.current = mine;
+      void mine.done.then(() => { if (last.current === mine) last.current = undefined; });
     },
     said: (
       <>

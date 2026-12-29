@@ -232,7 +232,11 @@ class Way {
     for (const socket of [page, server]) {
       this.sockets.add(socket);
       socket.on('error', end);
-      socket.on('close', () => { this.sockets.delete(socket); end(); });
+      socket.on('close', () => {
+        this.sockets.delete(socket);
+        // Once FLUJO has sent its whole answer it hangs up, and the page still gets the rest.
+        if (socket === page || !page.writableEnded) end();
+      });
     }
   }
 }

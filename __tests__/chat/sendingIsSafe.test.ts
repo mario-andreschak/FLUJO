@@ -64,6 +64,14 @@ const sendAsOtherPrograms = (clientId: string, content: unknown = `${clientId} o
 });
 
 describe('the connection', () => {
+  it('brings a large answer whole', async () => {
+    const { href } = await upload('film.bin', Buffer.alloc(16 * 1024 * 1024, 7), 'application/octet-stream');
+    for (let time = 0; time < 5; time += 1) {
+      const answer = await fetch(href!);
+      expect((await answer.arrayBuffer()).byteLength).toBe(16 * 1024 * 1024);
+    }
+  });
+
   const everyStep: Cut[] = [
     { way: 'there', share: 0 }, { way: 'there', share: 0.2 }, { way: 'there', share: 0.99 }, { way: 'there', share: 1 },
     { way: 'back', share: 0 }, { way: 'back', share: 0.5 }, { way: 'back', share: 0.99 },

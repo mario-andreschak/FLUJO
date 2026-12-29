@@ -75,8 +75,11 @@ export async function prepareMcpSkillsClient(
     };
   }
 
-  const connect = await host.connectServer(serverName);
-  if (!connect.success) {
+  let connect = await host.connectServer(serverName);
+  // Somebody else may replace the connection just after it was made.
+  if (connect.success && !host.getClient(serverName)) connect = await host.connectServer(serverName);
+  const client = host.getClient(serverName);
+  if (!connect.success || !client) {
     return {
       success: false,
       error: connect.error || `Failed to connect to MCP server '${serverName}'.`,
@@ -84,9 +87,8 @@ export async function prepareMcpSkillsClient(
     };
   }
 
-  const client = host.getClient(serverName);
   const capability = getMcpSkillsCapability(client, true);
-  if (!client || !capability) {
+  if (!capability) {
     return {
       success: false,
       error: `Server '${serverName}' does not advertise ${MCP_SKILLS_EXTENSION_ID}.`,
