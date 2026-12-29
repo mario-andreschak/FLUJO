@@ -97,6 +97,9 @@ async function answerAi(needle: string, said: Parameters<RealChatServer['ai']['g
   await flujo.ai.goOn(needle, said);
 }
 
+/** Only who looked into the stored file reads this. In a meeting several are asked at the same time, and all of them have the question. */
+const SEARCHED = 'Literal, case-sensitive matches in this stored result';
+
 const roomEnds = (chatId: string) =>
   wait(
     async () => {
@@ -255,16 +258,16 @@ const rows: Row[] = [
       await answerAi('You are Ada', [
         { name: 'read_resource', args: { uri: meetingFileUri, search_text: 'Roadmap line 150' } },
       ]);
-      await wait(() => flujo.ai.isThinkingAbout('Roadmap line 150'), 'Ada turn after read_resource');
+      await wait(() => flujo.ai.isThinkingAbout(SEARCHED), 'Ada turn after read_resource');
       expect([...flujo.ai.told].at(-1)).not.toContain('is not part of this run');
-      await answerAi('Roadmap line 150', 'Ada read Roadmap line 150.');
+      await answerAi(SEARCHED, 'Ada read Roadmap line 150.');
 
       await answerAi('You are Ben', [
         { name: 'read_resource', args: { uri: meetingFileUri, search_text: 'Roadmap line 150' } },
       ]);
-      await wait(() => flujo.ai.isThinkingAbout('Roadmap line 150'), 'Ben turn after read_resource');
+      await wait(() => flujo.ai.isThinkingAbout(SEARCHED), 'Ben turn after read_resource');
       expect([...flujo.ai.told].at(-1)).not.toContain('is not part of this run');
-      await answerAi('Roadmap line 150', 'Ben verified Roadmap line 150.');
+      await answerAi(SEARCHED, 'Ben verified Roadmap line 150.');
       await roomEnds(meetingChat);
       expect(await saidIn(meetingChat)).toEqual([
         'Ada: Ada read Roadmap line 150.',
@@ -303,9 +306,9 @@ const rows: Row[] = [
         await answerAi('Verify Architecture line 175 in spec.txt.', [
           { name: 'read_resource', args: { uri: originFileUri, search_text: 'Architecture line 175' } },
         ]);
-        await wait(() => flujo.ai.isThinkingAbout('Architecture line 175'), 'Guest turn after read_resource');
+        await wait(() => flujo.ai.isThinkingAbout(SEARCHED), 'Guest turn after read_resource');
         expect([...flujo.ai.told].at(-1)).not.toContain('is not part of this run');
-        await answerAi('Architecture line 175', 'Guest confirmed Architecture line 175.');
+        await answerAi(SEARCHED, 'Guest confirmed Architecture line 175.');
 
         await wait(
           () => page.getState().work.get(originChat)?.opinions?.[0]?.state === 'answered',
@@ -322,9 +325,9 @@ const rows: Row[] = [
         await answerAi(`You are ${hostName}`, [
           { name: 'read_resource', args: { uri: originFileUri, search_text: 'Architecture line 175' } },
         ]);
-        await wait(() => flujo.ai.isThinkingAbout('Architecture line 175'), 'promoted host turn after read_resource');
+        await wait(() => flujo.ai.isThinkingAbout(SEARCHED), 'promoted host turn after read_resource');
         expect([...flujo.ai.told].at(-1)).not.toContain('is not part of this run');
-        await answerAi('Architecture line 175', 'Host also read Architecture line 175.');
+        await answerAi(SEARCHED, 'Host also read Architecture line 175.');
         await roomEnds(opinionId);
 
         stopFollowingOpinions();

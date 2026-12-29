@@ -63,7 +63,10 @@ larger than 256 KB beside it in `contents/`.
 The thread notes changes per call, so a chat, a helper, a machine and a step each know their own. A change belongs to the
 last call that had begun when it was made. Three cases are not sure: a program went on after its call had answered, the
 work of the chat was over, or FLUJO itself was closed meanwhile. The person may have changed the file then. Such a file is
-listed, but "Go back to here" and "Undo all" leave it as it is and say why.
+listed, but "Go back to here" and "Undo all" leave it as it is and say why. After "Undo all" the sentence comes with "Undo
+anyway", which takes back these files too. "Undo all" becomes "Redo all" even when files were left: another click on it would
+do nothing about them. It stays "Undo all" only for a file another program holds or the disk has no room for, because
+another try can bring that one back.
 
 A copy of a chat only tells what was done. The files and the way back stay with the chat that did it.
 

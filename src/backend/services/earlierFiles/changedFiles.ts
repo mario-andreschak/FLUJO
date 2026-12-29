@@ -8,7 +8,7 @@ import { onlyFoldersFor } from '@/backend/services/mcp/appUse';
 import { isInside } from '@/backend/services/mcp/internal/confinement';
 import { whichAreInFolders } from '@/backend/services/projects/ownFolders';
 import { RefusedError } from '@/shared/refusal';
-import type { BroughtBackFiles, FileChange, FileChanges, FileStep } from '@/shared/types/earlierFiles';
+import type { BroughtBack, BroughtBackFiles, FileChange, FileChanges, FileStep } from '@/shared/types/earlierFiles';
 import { askEarlierFiles, type CallFacts, type Selection } from './earlierFilesWorker';
 import { lineDifferences, type LineDifferences } from './lineDifferences';
 import { takeOverChat } from './oldFileStates';
@@ -112,7 +112,7 @@ interface WayBack {
   paths?: string[];
   chat?: string;
   call?: CallFacts;
-  /** The way back these files were held at before. */
+  /** The way back these files stayed at before. They belong to it then, so that taking it back in turn has them too. */
   again?: number;
 }
 
@@ -128,21 +128,26 @@ async function inAndOutOfReach(selection: Selection, chat: string | undefined, p
   return { paths: within, left, allowed: files.map(({ path }) => path).filter(path => !outOfReach.has(path)) };
 }
 
+/** Another try can bring these back; with everything else that stays it would do the same again. */
+const isWorthAnotherTry = (outcome: BroughtBack) => outcome === 'held' || outcome === 'noRoom';
+
 /** Brings files back, all of the choice or some. A chat shows in its talk that they are back, in each version the choice is about. */
 export async function bringBackFiles(selection: Selection, { paths: asked, chat, call = {}, again }: WayBack): Promise<BroughtBackFiles> {
   const versions = chat ? versionsOf(selection) : [];
   await Promise.all(versions.map(takeOverChat));
   const { paths, left, allowed } = await inAndOutOfReach(selection, chat ?? chatOf(selection), asked);
-  const { call: id, results, alsoBack } = await askEarlierFiles('bringBack', { selection, paths, allowed, again, call: { ...call, ...(chat ? { chat, conversation: chat } : {}) } });
+  const { call: id, results, alsoBack } = await askEarlierFiles('bringBack', { selection, paths, allowed, again, isAll: asked === undefined, call: { ...call, ...(chat ? { chat, conversation: chat } : {}) } });
   results.push(...left.map(path => ({ path, outcome: 'outOfReach' as const, calls: [] })));
   const isTold = new Set([...results.map(({ path }) => path), ...alsoBack.files]);
   results.push(...asked?.filter(path => !isTold.has(path) && !results.some(found => isInside(path, found.path))).map(path => ({ path, outcome: 'notKept' as const, calls: [] })) ?? []);
   const back = results.filter(({ outcome }) => outcome === 'back');
   const backFiles = [...back.map(({ path }) => path), ...alsoBack.files];
   const backCalls = [...new Set([...back.flatMap(({ calls }) => calls), ...alsoBack.calls])];
+  const stayed = results.filter(({ outcome }) => outcome !== 'back' && !isWorthAnotherTry(outcome));
+  const leftThere = { files: stayed.map(({ path }) => path), calls: 'calls' in selection ? selection.calls : [...new Set(stayed.flatMap(({ calls }) => calls))] };
   for (const version of backFiles.length > 0 ? versions : []) {
     const state = await loadConversationState(version);
-    if (state) await appendRawForState(state, [{ type: 'files:back', files: backFiles, calls: backCalls, by: id }]);
+    if (state) await appendRawForState(state, [{ type: 'files:back', files: backFiles, calls: backCalls, by: id, ...(stayed.length > 0 ? { left: leftThere } : {}) }]);
   }
   const shown = await shownPaths(chat);
   return { id, files: results.map(({ path, outcome, beside }) => ({ path, shown: shown(path), outcome, ...(beside ? { beside: shown(beside) } : {}) })) };

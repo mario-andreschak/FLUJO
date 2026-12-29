@@ -6,15 +6,27 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } fr
  */
 export function usePointerIsHere() {
   const [isHere, setIsHere] = useState(false);
+  const place = useRef<HTMLElement | null>(null);
   const letGo = useCallback(() => setIsHere(false), []);
-  const ref = useCallback(() => letGo, [letGo]);
+  const ref = useCallback((node: HTMLElement | null) => {
+    place.current = node;
+    return () => {
+      place.current = null;
+      letGo();
+    };
+  }, [letGo]);
 
   useEffect(() => {
     if (!isHere) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (place.current && event.target instanceof Node && !place.current.contains(event.target)) letGo();
+    };
     document.addEventListener('input', letGo);
+    document.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('blur', letGo);
     return () => {
       document.removeEventListener('input', letGo);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('blur', letGo);
     };
   }, [isHere, letGo]);

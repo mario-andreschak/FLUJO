@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import pauses from 'node:timers/promises';
+import workerThreads, { type Worker } from 'node:worker_threads';
 import { EventSource } from 'eventsource';
 import { createChatPageApi } from '@/frontend/chat/api';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -266,6 +267,7 @@ class Life {
   private readonly files = new Set<fs.FileHandle>();
   private readonly timers = new Set<NodeJS.Timeout>();
   private readonly programs = new Set<ChildProcess>();
+  private readonly threads = new Set<Worker>();
   private readonly lines = new Set<Socket>();
   private readonly contexts = new Set<AsyncLocalStorage<unknown>>();
 
@@ -288,6 +290,11 @@ class Life {
     for (let turn = 0; turn < 20; turn += 1) await nextTurn();
     // Node 22 copies each of them with every promise, for as long as it is switched on.
     for (const context of this.contexts) context.disable();
+  }
+
+  /** A process takes its threads with it. Windows deletes no folder in which one of them has a file open. */
+  async endThreads(): Promise<void> {
+    await Promise.all([...this.threads].map(thread => thread.removeAllListeners().on('error', () => undefined).terminate()));
   }
 
   /** An answer from outside, for as long as somebody is there to hear it. */
@@ -372,6 +379,23 @@ class Life {
     return () => { childProcess.spawn = spawn; net.connect = call; };
   }
 
+  /** A thread that the test itself had started belongs to the FLUJO that runs at that moment. */
+  static watchThreads(running: () => Life): () => void {
+    const { Worker: RealWorker } = workerThreads;
+    Object.assign(workerThreads, {
+      Worker: class extends RealWorker {
+        constructor(...what: ConstructorParameters<typeof RealWorker>) {
+          super(...what);
+          const life = Life.ofThisWork() ?? running();
+          life.threads.add(this);
+          this.once('exit', () => life.threads.delete(this));
+          if (life.isOver) void this.terminate();
+        }
+      },
+    });
+    return () => { Object.assign(workerThreads, { Worker: RealWorker }); };
+  }
+
   private useDisk(act: () => Promise<unknown>): Promise<unknown> {
     return this.hear(async () => {
       this.diskWork += 1;
@@ -446,7 +470,9 @@ export class RealChatServer {
   private port = 0;
   private readonly killed: Server[] = [];
   private life = new Life();
-  private readonly stopWatching = [Life.watchDisk(), Life.watchTimers(), Life.watchProgramsAndLines(), Life.watchContexts(), Life.watchUptime()];
+  private readonly stopWatching = [
+    Life.watchDisk(), Life.watchTimers(), Life.watchProgramsAndLines(), Life.watchThreads(() => this.life), Life.watchContexts(), Life.watchUptime(),
+  ];
   readonly way = new Way(() => this.port);
   address = '';
   private folder = '';
@@ -544,7 +570,6 @@ export class RealChatServer {
     return `${this.folder}-person`;
   }
 
-  /** Its threads end with it: Windows deletes no folder in which one of them has a file open. */
   private async end(): Promise<void> {
     interface Thread { close(): Promise<void> }
     const { __flujoEarlierFiles: files, __flujoConversationSearches: searches, __flujoUltrateams: teams } = globalThis as {
@@ -553,6 +578,7 @@ export class RealChatServer {
     await this.life.end();
     const boards = [...teams?.values() ?? []].map(({ team }) => team);
     await Promise.all([...files?.values() ?? [], ...searches?.values() ?? [], ...boards].map(thread => thread.close()));
+    await this.life.endThreads();
   }
 
   private forget(): void {

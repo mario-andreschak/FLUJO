@@ -18,7 +18,10 @@ async function GET_handler(request: NextRequest, context: FilesOfChatParams) {
 
 const isList = (value: unknown, type: 'string' | 'number') => Array.isArray(value) && value.length > 0 && value.every(one => typeof one === type);
 
-/** Brings `paths` back to how they were before the chat, or before `calls`, the changes the talk names. Without `paths`: all these calls changed. */
+/**
+ * Brings `paths` back to how they were before the chat, or before `calls`, the changes the talk names. Without `paths`: all
+ * these calls changed, but for what the person may have changed. `again`: the way back these files stayed at before.
+ */
 async function POST_handler(request: NextRequest, context: FilesOfChatParams) {
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
@@ -27,12 +30,12 @@ async function POST_handler(request: NextRequest, context: FilesOfChatParams) {
   const asked = await chatOfFiles(request, context);
   if ('refused' in asked) return asked.refused;
   const { chat, versions } = asked;
-  const { paths, calls } = await readJsonBodyOr(request, {}) as { paths?: string[]; calls?: number[] };
-  const isGiven = [paths === undefined || isList(paths, 'string'), calls === undefined || isList(calls, 'number'), Boolean(paths ?? calls)];
+  const { paths, calls, again } = await readJsonBodyOr(request, {}) as { paths?: string[]; calls?: number[]; again?: number };
+  const isGiven = [paths === undefined || isList(paths, 'string'), calls === undefined || isList(calls, 'number'), again === undefined || typeof again === 'number', Boolean(paths ?? calls)];
   if (isGiven.includes(false)) {
     return NextResponse.json({ error: 'paths, calls or both name what is brought back' }, { status: 400 });
   }
-  return NextResponse.json(await bringBackFiles({ chat, versions, ...(calls ? { calls } : {}) }, { chat, paths }));
+  return NextResponse.json(await bringBackFiles({ chat, versions, ...(calls ? { calls } : {}) }, { chat, paths, again }));
 }
 
 export const GET = withWorkspaceRoute(GET_handler);

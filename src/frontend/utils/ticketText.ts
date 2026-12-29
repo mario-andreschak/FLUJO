@@ -68,7 +68,11 @@ export function deletedTicketsName(tickets: readonly Ticket[], ids: readonly str
   return ids.length > 1 ? t('trash.labelAndMore', { name, count: ids.length - 1 }) : name;
 }
 
-export function ticketLabelText(ticket: Ticket, label: string, t: Translator): string {
-  const key = readTicketEvent(ticket.event) && EVENT_LABELS.get(label);
+export function ticketOptionLabelText(label: string, isEvent: boolean, t: Translator): string {
+  const key = isEvent && EVENT_LABELS.get(label);
   return key ? t(key) : label;
+}
+
+export function ticketLabelText(ticket: Ticket, label: string, t: Translator): string {
+  return ticketOptionLabelText(label, Boolean(readTicketEvent(ticket.event)), t);
 }

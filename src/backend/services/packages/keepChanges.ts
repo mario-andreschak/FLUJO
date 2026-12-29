@@ -118,6 +118,7 @@ export function withSettings(settings: Settings, values: ReadonlyArray<{ path: S
 }
 
 type Part = Pick<KeptSettings, 'type' | 'id' | 'name'>;
+type StoredPart = { type: Part['type'] | 'flow'; id: string };
 
 export interface KeptChange {
   name: string;
@@ -131,7 +132,7 @@ export interface KeptChange {
   before?: { version: string; packaged?: Settings };
 }
 
-export const partKey = ({ type, id }: Pick<Part, 'type' | 'id'>): string => `${type}:${id}`;
+export const partKey = ({ type, id }: StoredPart): string => `${type}:${id}`;
 
 /** The address the settings of the package lead to, when taking them changes it. */
 function newAddress(type: Part['type'], changed: readonly string[], { serverUrl, websocketUrl, ...ai }: Settings): string | undefined {
@@ -154,18 +155,20 @@ export class PackageChanges {
     this.agentsSavedAt = { ...agentsSavedAt };
   }
 
-  before(part: Pick<Part, 'type' | 'id'>): Settings | undefined {
+  before(part: StoredPart): Settings | undefined {
     return this.packaged[partKey(part)];
   }
 
   /** What the package sets now. A setting it no longer has goes too. */
-  now(part: Pick<Part, 'type' | 'id'>, settings: Settings): Settings {
+  now(part: StoredPart, settings: Settings): Settings {
     return { ...Object.fromEntries(Object.keys(this.before(part) ?? {}).map((name) => [name, undefined])), ...settings };
   }
 
-  remember(part: Part, now: Settings, { kept, stays }: Pick<TakenOver, 'kept' | 'stays'> = { kept: [], stays: [] }, values = now, oldApp = false): void {
+  remember(part: StoredPart & { name: string }, now: Settings): void;
+  remember(part: Part, now: Settings, taken?: Pick<TakenOver, 'kept' | 'stays'>, values?: Settings, oldApp?: boolean): void;
+  remember(part: StoredPart & { name: string }, now: Settings, { kept, stays }: Pick<TakenOver, 'kept' | 'stays'> = { kept: [], stays: [] }, values = now, oldApp = false): void {
     this.packaged[partKey(part)] = { ...this.before(part), ...now };
-    if (kept.length === 0) return;
+    if (kept.length === 0 || part.type === 'flow') return;
     const { type, id, name } = part;
     const paths: SettingPath[] = [...kept.map(({ path }) => path).filter(([first]) => !stays.includes(first)), ...stays.map((first): SettingPath => [first])];
     const fields = paths.map((path) => ({ path, package: settingAt(values, path) }));

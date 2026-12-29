@@ -521,12 +521,15 @@ class ChatService {
     return (await parse<{ steps: FileStep[] }>(response)).steps;
   }
 
-  /** Brings files back to how they were before the chat, or before `calls`. Without `paths`: all these calls changed. */
-  async bringFilesBack(id: string, paths: readonly string[] | undefined, calls?: readonly number[]): Promise<BroughtBackFiles> {
+  /**
+   * Brings files back to how they were before the chat, or before `calls`. Without `paths`: all these calls changed, but
+   * for what the person may have changed. `again`: the way back these files stayed at before.
+   */
+  async bringFilesBack(id: string, paths: readonly string[] | undefined, calls?: readonly number[], again?: number): Promise<BroughtBackFiles> {
     return parse<BroughtBackFiles>(await fetch(`${BASE}/${encodeURIComponent(id)}/files`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths, calls }),
+      body: JSON.stringify({ paths, calls, again }),
     }));
   }
 
