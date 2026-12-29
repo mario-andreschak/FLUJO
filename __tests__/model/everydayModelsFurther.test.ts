@@ -1479,6 +1479,197 @@ const rows: FurtherRow[] = [
       }
     },
   },
+  {
+    what: 'creates a workspace backup, restores over a renamed AI, undoes the restore, and inspects and restores an agent archive into a new workspace from PersonaRecoverySettings',
+    state: 'workspace with an agent with memory and a renamed AI going through CreateBackupSettings, RestoreQuestion, BackupJobs Undo, PersonaRecoverySettings Inspect, and restart',
+    run: async () => {
+      const wsSource = await makeWorkspace(nextId('backup-source'));
+      const wsRecovered = nextId('recovered-home');
+      try {
+        resetBrowserWorkspace(wsSource, `/settings?workspace=${encodeURIComponent(wsSource)}&section=backup`);
+
+        const { runWithWorkspace } = require('@/utils/workspace') as typeof import('@/utils/workspace');
+        const { createPersonaFromRole } =
+          require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+        await runWithWorkspace(wsSource, async () => {
+          await createPersonaFromRole({ name: 'Ada Memory Agent' });
+        });
+
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+        const { translate } = require('@/frontend/i18n/messages') as typeof import('@/frontend/i18n/messages');
+
+        const addedAi = await modelService.addModel({
+          id: nextId('recovery-studio-ai'),
+          name: 'studio-recovery',
+          displayName: 'Recovery Studio AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl: keyProvider.baseUrl,
+          ApiKey: 'sk-live-good',
+        });
+        expect(addedAi.success).toBe(true);
+        const recoveryAi = addedAi.model!;
+
+        const CreateBackupSettings =
+          (require('@/frontend/components/Settings/CreateBackupSettings') as typeof import('@/frontend/components/Settings/CreateBackupSettings')).default;
+        const RestoreBackupSettings =
+          (require('@/frontend/components/Settings/RestoreBackupSettings') as typeof import('@/frontend/components/Settings/RestoreBackupSettings')).default;
+        const PersonaRecoverySettings =
+          (require('@/frontend/components/Settings/PersonaRecoverySettings') as typeof import('@/frontend/components/Settings/PersonaRecoverySettings')).default;
+
+        const backupView = await mountShell(
+          h(
+            React.Fragment,
+            null,
+            h(CreateBackupSettings, { open: false }),
+            h(RestoreBackupSettings, { open: false }),
+          ),
+        );
+
+        // 1. Create a workspace backup on CreateBackupSettings.
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'settings.backup.create') }));
+        });
+
+        await wait(async () => {
+          const listFold = screen.queryByRole('button', { name: translate('en', 'settings.backup.list') });
+          if (listFold && listFold.getAttribute('aria-expanded') === 'false') {
+            fireEvent.click(listFold);
+          }
+          return screen.queryByText(translate('en', 'settings.backup.created')) !== null;
+        }, 'CreateBackupSettings kept backup row to finish');
+
+        // 2. Rename the AI after the backup, then restore the kept backup through RestoreQuestion.
+        expect(
+          (await modelService.updateModel({ ...recoveryAi, displayName: 'Renamed After Backup' })).success,
+        ).toBe(true);
+
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'settings.backup.restoreAction') }));
+        });
+
+        let confirmDialog!: HTMLElement;
+        await wait(() => {
+          const dlg = screen.queryByRole('dialog', { name: translate('en', 'settings.backup.confirmTitle') });
+          if (dlg) confirmDialog = dlg;
+          return Boolean(dlg);
+        }, 'RestoreQuestion confirmation dialog to open');
+
+        await act(async () => {
+          fireEvent.click(
+            within(confirmDialog).getByRole('button', { name: translate('en', 'settings.backup.restoreAction') }),
+          );
+        });
+
+        await wait(async () => {
+          const restoresFold = screen.queryByRole('button', { name: translate('en', 'settings.backup.restores') });
+          if (restoresFold && restoresFold.getAttribute('aria-expanded') === 'false') {
+            fireEvent.click(restoresFold);
+          }
+          const models = await modelService.readModels();
+          return (
+            models.find(m => m.id === recoveryAi.id)?.displayName === 'Recovery Studio AI' &&
+            screen.queryByRole('button', { name: translate('en', 'ui.undo') }) !== null
+          );
+        }, 'Restore to revert AI name to Recovery Studio AI and expose Undo button');
+
+        // 3. Undo the restore from BackupJobs and verify the post-backup rename returns.
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'ui.undo') }));
+        });
+        let undoDialog!: HTMLElement;
+        await wait(() => {
+          const dlg = screen.queryByRole('dialog', { name: translate('en', 'settings.backup.undoTitle') });
+          if (dlg) undoDialog = dlg;
+          return Boolean(dlg);
+        }, 'BackupJobs Undo confirmation dialog');
+
+        await act(async () => {
+          fireEvent.click(within(undoDialog).getByRole('button', { name: translate('en', 'ui.undo') }));
+        });
+
+        await wait(async () => {
+          const models = await modelService.readModels();
+          return models.find(m => m.id === recoveryAi.id)?.displayName === 'Renamed After Backup';
+        }, 'Undo restore to put AI name back to Renamed After Backup');
+        backupView.unmount();
+
+        // 4. Mount PersonaRecoverySettings, prepare an agent archive, click Bring back -> type destination -> click Look inside!
+        const personaView = await mountShell(h(PersonaRecoverySettings));
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'settings.personaRecovery.prepare') }));
+        });
+
+        let rowBringBackBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', { name: translate('en', 'settings.backup.restoreAction') });
+          if (btn) rowBringBackBtn = btn;
+          return Boolean(btn);
+        }, 'PersonaRecoverySettings kept archive row to finish with Bring back button');
+
+        await act(async () => {
+          fireEvent.click(rowBringBackBtn);
+        });
+
+        const destField = screen.getByRole('textbox', {
+          name: translate('en', 'settings.personaRecovery.destination'),
+        });
+        await act(async () => {
+          fireEvent.change(destField, { target: { value: wsRecovered } });
+        });
+
+        const inspectBtn = screen.getByRole('button', {
+          name: translate('en', 'settings.personaRecovery.inspect'),
+        });
+        expect(inspectBtn).not.toBeDisabled();
+        await act(async () => {
+          fireEvent.click(inspectBtn);
+        });
+
+        // Clicking the primary Look inside button for a kept archive must open the inspection dialog directly!
+        let inspectDialog!: HTMLElement;
+        await wait(() => {
+          const dlg = screen.queryByRole('dialog', {
+            name: translate('en', 'settings.personaRecovery.inspect'),
+          });
+          if (dlg) inspectDialog = dlg;
+          return Boolean(dlg);
+        }, 'PersonaRecoverySettings inspection dialog to open after clicking Look inside');
+
+        await act(async () => {
+          fireEvent.click(
+            within(inspectDialog).getByRole('button', {
+              name: translate('en', 'settings.personaRecovery.restore'),
+            }),
+          );
+        });
+
+        await wait(
+          () =>
+            screen.queryByText(
+              translate('en', 'settings.personaRecovery.success', { workspace: wsRecovered }),
+            ) !== null,
+          'PersonaRecoverySettings to finish restoring Ada Memory Agent into wsRecovered',
+        );
+        personaView.unmount();
+
+        // 5. Restart FLUJO and verify both wsSource (undone restore) and wsRecovered (restored persona) persisted.
+        await restartFlujo(wsSource, `/models?workspace=${encodeURIComponent(wsSource)}`);
+        const postModelSvc = (require('@/frontend/services/model') as typeof import('@/frontend/services/model')).modelService;
+        expect((await postModelSvc.readModels()).find(m => m.id === recoveryAi.id)?.displayName).toBe(
+          'Renamed After Backup',
+        );
+        const postRunWithWs = (require('@/utils/workspace') as typeof import('@/utils/workspace')).runWithWorkspace;
+        const { listPersonas } =
+          require('@/backend/services/enduringAgents/store') as typeof import('@/backend/services/enduringAgents/store');
+        const recoveredPersonas = await postRunWithWs(wsRecovered, () => listPersonas());
+        expect(recoveredPersonas.map(p => p.name)).toContain('Ada Memory Agent');
+      } finally {
+        await cleanupWorkspace(wsSource);
+        await cleanupWorkspace(wsRecovered);
+      }
+    },
+  },
 ];
 
 describe('second-round everyday work with AI models, usage, settings, backups, and workspaces', () => {
