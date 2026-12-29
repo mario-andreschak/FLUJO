@@ -21,7 +21,7 @@ export type { AgyPurpose } from './antigravityAcpProfile';
 const log = createLogger('backend/services/model/adapters/antigravityAcpConnection');
 
 /** FLUJO's release version; `scripts/sync-version.mjs` keeps it equal to package.json. */
-export const FLUJO_CLIENT_VERSION = '3.52.0';
+export const FLUJO_CLIENT_VERSION = '3.52.1';
 /** agy says nothing for this long while a request is open: ask it for a sign of life, and give it as long again to answer. */
 const SILENCE_BEFORE_CHECK_MS = 90_000;
 /**
