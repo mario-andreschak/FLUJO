@@ -3,7 +3,7 @@ import { useReading } from '@/frontend/hooks/useReading';
 import { viewsIn, type McpDiscoveredApp } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { mcpService } from '@/frontend/services/mcp';
 import { isToolVisibleTo } from '@/shared/utils/toolAudience';
-import type { MCPPrompt, MCPResource, MCPResourceTemplate, MCPToolResponse } from '@/shared/types/mcp';
+import { appCalled, type MCPPrompt, type MCPResource, type MCPResourceTemplate, type MCPToolResponse, type NamedMcpApp } from '@/shared/types/mcp';
 
 export interface Abilities {
   /** The ones an AI can use, as many as the list of apps says. */
@@ -42,7 +42,9 @@ async function ask(name: string): Promise<Abilities> {
 }
 
 /** What an app can do. `version` changes when the app has news. While it is not asked or does not answer, what it said before stays. */
-export function useAbilities(name: string | null, version: string) {
+export function useAbilities(target: NamedMcpApp | string | null, version: string) {
+  const app = typeof target === 'string' ? { name: target } : target;
+  const name = app?.name ?? null;
   const { value, readAgain } = useReading(name, ask);
   const [last, setLast] = useState<{ name: string; value: Abilities }>();
   if (name && value && !value.failed && last?.value !== value) setLast({ name, value });
@@ -52,7 +54,7 @@ export function useAbilities(name: string | null, version: string) {
     seen.current = version;
     void readAgain();
   }, [version, readAgain]);
-  if (!name) return { value: last?.value, readAgain };
-  if (last?.name !== name) return { value, readAgain };
+  if (!app) return { value: last?.value, readAgain };
+  if (!last || !appCalled([app], last.name)) return { value, readAgain };
   return { value: value?.failed ? { ...last.value, failed: value.failed } : value ?? last.value, readAgain };
 }

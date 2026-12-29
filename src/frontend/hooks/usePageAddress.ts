@@ -13,12 +13,18 @@ export function usePageAddress(path: string) {
   const params = useSearchOf(path);
   const changed = (from: URLSearchParams | string, changes: AddressChanges) => {
     const next = new URLSearchParams(from);
+    const hash = typeof window !== 'undefined' && from === window.location.search && window.location.hash.length > 1
+      ? new URLSearchParams(window.location.hash.slice(1))
+      : undefined;
     for (const [name, value] of Object.entries(changes)) {
-      if (value === null) next.delete(name);
-      else next.set(name, value);
+      if (value === null) {
+        next.delete(name);
+        hash?.delete(name);
+      } else next.set(name, value);
     }
     const query = next.toString();
-    return `${path}${query ? `?${query}` : ''}`;
+    const rest = hash?.toString();
+    return `${path}${query ? `?${query}` : ''}${rest ? `#${rest}` : ''}`;
   };
   /** Does nothing once the person is on another page: an answer that comes late never changes the address of that one. */
   const write = (how: 'pushState' | 'replaceState', changes: AddressChanges, state?: Record<string, unknown>) => {
