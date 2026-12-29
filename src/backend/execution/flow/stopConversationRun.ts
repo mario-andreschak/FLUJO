@@ -86,6 +86,7 @@ export async function endStandingPersonaRun(conversationId: string, activityId: 
       setRecoveryTransition(chat, 'cancelled', { ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now() });
       return endStandingRun(chat, dropPendingInputs(chat));
     });
+    executionEventBus.emit(conversationId, { type: 'run:done', status: 'error' });
   });
 }
 

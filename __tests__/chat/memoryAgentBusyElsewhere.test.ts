@@ -109,8 +109,7 @@ it('clears the busy wait after taking the message back and after Stop, while he 
     timeoutMs: 10_000,
     waitingFor: 'the chat to say that Jim is busy for second',
   });
-  const { run } = await jim.open();
-  await jim.flujo.api().stopChat(jim.chat, { ...(run ? { run: run.id } : {}), messages: ['second'] });
+  await jim.flujo.api().stopChat(jim.chat, { messages: [] });
   expect((await jim.open()).run).toBeUndefined();
   expect(await jim.waiting()).toEqual(['second waiting']);
   expect(jim.flujo.ai.isThinkingAbout(`${elsewhere} for Jim`)).toBe(true);
@@ -135,10 +134,8 @@ it('says the same when an answered question waits for him, until he begins or St
   expect((await open(asking)).run).toMatchObject({ waitsFor: 'busy', agent: 'Jim' });
   expect((await open(stoppedAsking)).run).toMatchObject({ waitsFor: 'busy', agent: 'Jim' });
 
-  const { run: stoppedRun } = await open(stoppedAsking);
-  await jim.flujo.api().stopChat(stoppedAsking, { ...(stoppedRun ? { run: stoppedRun.id } : {}), messages: [] });
-  expect((await open(stoppedAsking)).run?.waitsFor).toBeUndefined();
-  expect((await open(stoppedAsking)).run?.agent).toBeUndefined();
+  await jim.flujo.api().stopChat(stoppedAsking, { messages: [] });
+  expect((await open(stoppedAsking)).run).toBeUndefined();
   expect(jim.flujo.ai.isThinkingAbout(`${elsewhere} for Jim`)).toBe(true);
 
   await jim.flujo.ai.goOn(`${elsewhere} for Jim`);
@@ -148,10 +145,18 @@ it('says the same when an answered question waits for him, until he begins or St
   expect((await open(asking)).run).not.toHaveProperty('agent');
 });
 
-it('says that he is busy elsewhere when another FLUJO holds his lease', async () => {
-  const { PersonaFlowDispatcher } = jim.dispatcher();
+it('says that he is busy elsewhere when another FLUJO holds his lease, also after startup reconciliation', async () => {
+  const { PersonaFlowDispatcher, listPersonaFlowDispatches, reconcilePersonaFlowDispatches } = jim.dispatcher();
   const otherFlujo = new PersonaFlowDispatcher();
   const otherChat = `other-flujo-chat-${tests}`;
+  const asking = `other-flujo-asking-${tests}`;
+  await asksIn(asking);
+  jim.flujo.part<typeof import('@/backend/execution/flow/runParking')>('backend/execution/flow/runParking').parkRun(asking);
+  await waitUntil(
+    async () => (await listPersonaFlowDispatches(jim.setup.answerer.id))
+      .some(({ state, flowInput }) => state === 'waiting' && flowInput?.conversationId === asking),
+    { waitingFor: 'the open question to come to rest' },
+  );
   try {
     const otherSubmission = await otherFlujo.submit({
       personaId: jim.setup.answerer.id,
@@ -169,15 +174,34 @@ it('says that he is busy elsewhere when another FLUJO holds his lease', async ()
     }, { waitForCompletion: false });
     await jim.isThinkingAbout(`work in other FLUJO ${tests}`);
 
+    await answer(asking);
     await jim.send('waits');
-    await waitUntil(async () => (await jim.open()).run?.waitsFor === 'busy', {
-      timeoutMs: 10_000,
-      waitingFor: 'the chat to say that Jim is busy in another FLUJO',
-    });
+    await jim.isInHisInbox();
+    await waitUntil(
+      async () => (await listPersonaFlowDispatches(jim.setup.answerer.id))
+        .some(({ state, activityId, flowInput }) => state === 'queued' && Boolean(activityId) && flowInput?.conversationId === asking),
+      { waitingFor: 'the answered question to be queued for Jim' },
+    );
+
+    const notices = (globalThis as {
+      __flujoPersonasAtWork?: Map<string, { busyNotices?: Map<string, { timer?: { clear(): void } }> }>;
+    }).__flujoPersonasAtWork?.get('default-workspace')?.busyNotices;
+    notices?.forEach(notice => notice.timer?.clear());
+    notices?.clear();
+    await reconcilePersonaFlowDispatches({ waitForIdle: false });
+
+    await waitUntil(
+      async () => (await jim.open()).run?.waitsFor === 'busy' && (await open(asking)).run?.waitsFor === 'busy',
+      { timeoutMs: 10_000, waitingFor: 'both waiting chats to say that Jim is busy in another FLUJO' },
+    );
     expect((await jim.open()).run).toMatchObject({ waitsFor: 'busy', agent: 'Jim' });
+    expect((await open(asking)).run).toMatchObject({ waitsFor: 'busy', agent: 'Jim' });
 
     await jim.flujo.ai.goOn(`work in other FLUJO ${tests}`);
     await otherFlujo.wait(otherSubmission.dispatch.id);
+    await jim.isThinkingAbout(answered(asking));
+    expect((await open(asking)).run).not.toHaveProperty('waitsFor');
+    await jim.flujo.ai.goOn(answered(asking));
     await jim.isThinkingAbout('waits for Jim');
     expect((await jim.open()).run).not.toHaveProperty('waitsFor');
     jim.flujo.ai.thinks = false;

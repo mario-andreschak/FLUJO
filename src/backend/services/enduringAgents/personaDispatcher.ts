@@ -949,7 +949,7 @@ interface PendingResumePreparation {
   failure?: unknown;
 }
 
-export interface BusyChatNotice {
+interface BusyChatNotice {
   readonly personaId: string;
   readonly conversationId: string;
   readonly activityId?: string;
@@ -1166,7 +1166,7 @@ export class PersonaFlowDispatcher {
     if (activeId !== undefined) {
       if (activeId === record.id) return false;
       const active = await this.get(activeId);
-      return active?.flowInput?.conversationId !== conversationId;
+      return active !== null && active.flowInput?.conversationId !== conversationId;
     }
     return this.inWorkspace(async () => {
       const lease = await getPersonaLease(record.personaId);
@@ -1174,7 +1174,7 @@ export class PersonaFlowDispatcher {
         return false;
       }
       const activity = await this.dependencies.getPersonaActivity(record.personaId, lease.activityId);
-      return activity?.conversationId !== conversationId;
+      return activity !== null && activity.conversationId !== conversationId;
     });
   }
 
@@ -1227,9 +1227,9 @@ export class PersonaFlowDispatcher {
     ) {
       return;
     }
-    notice.told = true;
     this.inWorkspace(() => {
       if (isConversationExecutionLocked(conversationId)) return;
+      notice.told = true;
       executionEventBus.emit(conversationId, {
         type: 'run:held',
         waitsFor: 'busy',
@@ -3713,6 +3713,7 @@ export class PersonaFlowDispatcher {
 
   private async reconcileRecord(record: PersonaFlowDispatchRecord): Promise<PersonaFlowDispatchRecord> {
     if (isTerminalDispatch(record.state)) {
+      this.clearBusyNotice(record.id, true);
       return this.settleTerminalProjections(record);
     }
     if (record.state === 'queued' && !record.activityId && !record.cancellationRequestedAt) {
@@ -3722,6 +3723,7 @@ export class PersonaFlowDispatcher {
     if (record.state === 'waiting' && record.waitingReason === 'delivery') {
       const repaired = await this.reconcileRelatedDelivery(record);
       if (isTerminalDispatch(repaired.state) || repaired.waitingReason === 'delivery') {
+        this.noteBusyState(repaired);
         return repaired;
       }
       record = repaired;
@@ -3841,6 +3843,7 @@ export class PersonaFlowDispatcher {
       return current;
       },
     ));
+    this.noteBusyState(reconciled);
     if (isTerminalDispatch(reconciled.state)) {
       return this.settleTerminalProjections(reconciled);
     }
@@ -3881,6 +3884,7 @@ export class PersonaFlowDispatcher {
       // Multi-user mode (#574): queued work waits while the workspace owner is
       // turned off and is looked at again later, so it resumes by itself.
       if ((await backgroundWorkPause(this.workspaceId)).paused) {
+        this.takeBackPersonaBusyNotices(personaId);
         this.scheduleWake(personaId, runtimeClock.now() + BACKGROUND_PAUSE_RETRY_MS);
         return;
       }

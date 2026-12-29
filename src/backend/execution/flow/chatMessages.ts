@@ -268,13 +268,17 @@ export async function stopWork(chat: string, { run, messages }: StopChat): Promi
     throw noSuchChat();
   }
   const working = chatRunOf(chat);
-  const notBegun = working === undefined || isHeldBeforeItBegan(working);
+  const notBegun = working === undefined || isHeldBeforeItBegan(working) || working.waitsFor === 'busy';
+  const hasWaitingMessage = async () => (outboxOf(chat) ?? await inOutboxLane(chat, () => openOutbox(chat)))
+    .messages.some(({ clientId }) => messages.includes(clientId));
+  const isBusyWait = working?.waitsFor === 'busy' && run === undefined && (messages.length === 0 || await hasWaitingMessage());
   const isRunningHelper = working === undefined && run === undefined
     && (state.parentRunId !== undefined || state.parentConversationId !== undefined || state.source === 'subflow')
     && state.status === 'running';
   const isMeant = (run !== undefined && isWorkOf(chat, run))
     || messages.some(id => isWorkingOn(chat, id) || isStartingWith(chat, id))
     || (notBegun && isWaitingChat(state) && (run === undefined || run === heldRunOf(state)?.id))
+    || isBusyWait
     || isRunningHelper
     || (working === undefined && run === undefined && await worksBeside(chat));
   if (isMeant) {
