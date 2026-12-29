@@ -23,6 +23,7 @@ import type { CompletionAdapter, CompletionInput, CompletionResult, LocalToolCal
 import { executionExtensionSinglePhysicalAttempt, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { propertyOf } from '@/shared/utils/records';
 import { hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
+import { adaptMediaInputsForModel } from '@/backend/services/chatAttachments/modelInput';
 import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const cooldowns = new Map<string, { until: number; reason: FallbackTrigger }>();
@@ -127,8 +128,9 @@ export class FallbackAdapter implements CompletionAdapter {
         const apiKey = key ?? ((model.adapter === 'codex-cli' || model.adapter === 'claude-cli' || isA2AModel(model)) && !model.ApiKey?.trim() ? '' : null);
         if (apiKey === null) throw new Error('Failed to resolve a policy member credential.');
         await input.onRoutingModel?.(model);
+        const memberMessages = isA2AModel(model) ? input.messages : await adaptMediaInputsForModel(input.messages, model);
         const memberInput: CompletionInput = {
-          ...input, model, apiKey, keepTrying: false,
+          ...input, messages: memberMessages, model, apiKey, keepTrying: false,
           temperature: input.temperatureOverride ?? normalizeModelTemperature(model.temperature, model.provider, model.adapter, model.name),
           maxTokens: input.maxTokens ?? normalizeMaxTokens(model.maxTokens),
           maxTurns: input.maxTurns ?? model.maxTurns,

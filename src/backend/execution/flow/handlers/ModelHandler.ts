@@ -348,8 +348,8 @@ export class ModelHandler {
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
     });
-    const { antigravityMayResume, claudeMayResume } = await probeCliSessionResume({ sessionResume, conversationId, nodeId,
-      modelAdapter, projectedMessages: effectiveMessages, codexSession, fresh: compaction?.rolled });
+    const { antigravityMayResume, claudeMayResume } = await probeCliSessionResume({ sessionResume, conversationId, nodeId, modelAdapter,
+      modelName: modelTechnicalName, modelContextWindow, durableContext, projectedMessages: effectiveMessages, codexSession, fresh: compaction?.rolled });
 
     letRequestGoFirst(input.modelCatalogAdmission?.model);
     // Call generateCompletion once with the materialized provider projection.

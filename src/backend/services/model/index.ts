@@ -58,7 +58,7 @@ import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import { withModelCatalogEdit, type DeletedModel } from './catalogAdmission';
 import { modelApiName, withModelApiName } from '@/shared/types/model/apiName';
-import { AisNotReadableError, loadStoredModels, withKeysWhereNoneIsNeeded } from './storedModels';
+import { AisNotReadableError, loadStoredModels, withKeysWhereNoneIsNeeded, withPicturesThroughAntigravity } from './storedModels';
 import { v4 as uuidv4 } from 'uuid';
 import { noteItemSave, sameContent } from '@/backend/services/fleet/machineChanges';
 import { withFollowedFleetModelNames } from '@/backend/services/fleet/fleetModelNames';
@@ -288,7 +288,7 @@ class ModelService {
       if (!modelToSave.reasoningEffortOptions?.length) delete modelToSave.reasoningEffortOptions;
       if (!modelToSave.reasoningEffortWire) delete modelToSave.reasoningEffortWire;
 
-      const saved = withModelApiName(modelToSave, models);
+      const [saved] = withPicturesThroughAntigravity([withModelApiName(modelToSave, models)]).models;
       await saveItem(StorageKey.MODELS, [...models, saved]);
       await placesChosen({}, { models: [saved] });
       await noteModelSave(null, saved);
@@ -471,7 +471,7 @@ class ModelService {
       }
 
       // Update all the models
-      const saved = withModelApiName(updatedModel, models);
+      const [saved] = withPicturesThroughAntigravity([withModelApiName(updatedModel, models)]).models;
       const replaced = models.map(m => m.id === model.id ? saved : m);
       const before = 'changes' in requested ? requested.changes.before : undefined;
       const updatedModels = before === undefined ? replaced : movedBefore(replaced, model.id, before);

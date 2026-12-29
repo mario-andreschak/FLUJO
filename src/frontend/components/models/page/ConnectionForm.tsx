@@ -11,6 +11,7 @@ import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { runsElsewhere } from '@/shared/a2aModels';
 import type { Model } from '@/shared/types/model';
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { connectionOf } from '@/shared/types/model/connection';
 import type { KeyAnswer } from '@/shared/types/model/keyCheck';
@@ -78,7 +79,15 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
   const setName = (name: string) => {
     if (name === draft.name) return;
     const chosen = listedModel(listed, name);
-    set({ ...draft, name, facts: { ...draft.facts, ...(chosen ? factsOfListed(chosen, true) : { passedOnTo: undefined }) } });
+    set({
+      ...draft,
+      name,
+      facts: {
+        ...draft.facts,
+        ...(isAntigravity ? { ...antigravityInputs(name), supportsTools: true } : {}),
+        ...(chosen ? factsOfListed(chosen, true) : { passedOnTo: undefined }),
+      },
+    });
   };
 
   const connection = connectionOf(model);

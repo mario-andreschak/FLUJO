@@ -1,4 +1,6 @@
 import type { ToolDecision } from '@/shared/types/approval';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { buildApiContent } from '@/shared/chatAttachments/apiContent';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -672,6 +674,173 @@ describe('pictures', () => {
     await new AntigravityCliAdapter().createCompletion(input({ messages: [{ role: 'user', content: [{ type: 'text', text: 'Look' }, picture(png('YQ=='))] }] }));
     expect(mockLeases[0].pictures).toEqual([[]]);
     expect(mockLeases[0].prompts[0]).toContain('[1 attached: pictures cannot be sent with this version of Antigravity.]');
+  });
+
+  test('files sent while an answer is running adapt PDFs into page pictures and note unsupported video', async () => {
+    const pdf = await fs.readFile(path.join(process.cwd(), '__tests__', 'fixtures', 'chat-attachments', 'sample.pdf'));
+    let notify: (() => void) | undefined;
+    let taken = false;
+    const steering: ModelSteering = {
+      take: async () => {
+        if (taken) return undefined;
+        taken = true;
+        return {
+          messages: [{
+            id: 'steer-files',
+            role: 'user',
+            timestamp: 2,
+            content: buildApiContent({
+              id: 'steer-files',
+              role: 'user',
+              timestamp: 2,
+              content: 'Use this report and clip too.',
+              attachments: [
+                { id: 'f1', type: 'document', content: `data:application/pdf;base64,${pdf.toString('base64')}`, originalName: 'report.pdf', mimeType: 'application/pdf' },
+                { id: 'f2', type: 'video', content: 'data:video/mp4;base64,AAAA', originalName: 'clip.mp4', mimeType: 'video/mp4' },
+              ],
+            }) as Extract<FlujoChatMessage, { role: 'user' }>['content'],
+          }],
+          acknowledge: async () => {},
+          beforeSend: async () => {},
+          requeue: () => {},
+        };
+      },
+      subscribe: listener => { notify = listener; return () => {}; },
+    };
+    let releaseFirst!: (response: PromptResponse) => void;
+    mockScript.mockImplementation(async prompt => {
+      if (prompt.index === 0) {
+        prompt.say('Starting...');
+        notify!();
+        return new Promise<PromptResponse>(resolve => { releaseFirst = resolve; });
+      }
+      releaseFirst({ stopReason: 'end_turn' });
+      return finish(prompt);
+    });
+    await new AntigravityCliAdapter().createCompletion(input({ steering }));
+    expect(mockLeases[0].prompts).toHaveLength(2);
+    expect(mockLeases[0].prompts[1]).toContain('Tomatoes did well');
+    expect(mockLeases[0].prompts[1]).toContain('[Attachment not sent: this model cannot read video.]');
+    expect(mockLeases[0].pictures[1]).toHaveLength(2);
+  });
+
+  test('an Antigravity AI that sees no pictures (GPT-OSS) gets a note instead of picture data, also during steering', async () => {
+    let notify: (() => void) | undefined;
+    let taken = false;
+    const steering: ModelSteering = {
+      take: async () => {
+        if (taken) return undefined;
+        taken = true;
+        return {
+          messages: [{
+            id: 'steer-oss-pic',
+            role: 'user',
+            timestamp: 2,
+            content: [{ type: 'text', text: 'And this?' }, picture(png('U2Vjb25k'))],
+          }],
+          acknowledge: async () => {},
+          beforeSend: async () => {},
+          requeue: () => {},
+        };
+      },
+      subscribe: listener => { notify = listener; return () => {}; },
+    };
+    let releaseFirst!: (response: PromptResponse) => void;
+    mockScript.mockImplementation(async prompt => {
+      if (prompt.index === 0) {
+        prompt.say('Thinking...');
+        notify!();
+        return new Promise<PromptResponse>(resolve => { releaseFirst = resolve; });
+      }
+      releaseFirst({ stopReason: 'end_turn' });
+      return finish(prompt);
+    });
+    const ossModel = { id: 'oss', name: 'gpt-oss-120b', ApiKey: '', provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const };
+    await new AntigravityCliAdapter().createCompletion(input({
+      model: ossModel,
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'First?' }, picture(png('Rmlyc3Q='))] }],
+      steering,
+    }));
+    expect(mockLeases[0].pictures).toEqual([[], []]);
+    expect(mockLeases[0].prompts[0]).toContain('[Attachment not sent: this model cannot read images.]');
+    expect(mockLeases[0].prompts[1]).toContain('[Attachment not sent: this model cannot read images.]');
+  });
+
+  test('pictures from read_resource (local tools) and MCP apps reach the model as native image blocks without base64 in transcript, and keep media saved', async () => {
+    const localExec = async () => ({
+      content: [
+        { type: 'text' as const, text: '{"uri":"flujo://run/1"}' },
+        { type: 'image' as const, mimeType: 'image/png', data: 'cGl4ZWxz' },
+      ],
+    });
+    mockCallTool.mockResolvedValueOnce({
+      success: true,
+      data: {
+        content: [
+          { type: 'text', text: 'screenshot taken' },
+          { type: 'image', mimeType: 'image/jpg', data: 'c2hvdA==' },
+          { type: 'image', mimeType: 'image/gif', data: 'R0lG' },
+          { type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' },
+        ],
+      },
+    });
+    let local: Awaited<ReturnType<FakePrompt['callTool']>> | undefined;
+    let app: Awaited<ReturnType<FakePrompt['callTool']>> | undefined;
+    mockScript.mockImplementation(async prompt => {
+      local = await prompt.callTool('read_resource');
+      app = await prompt.callTool('server__snap');
+      return finish(prompt);
+    });
+    const result = await new AntigravityCliAdapter().createCompletion(input({
+      tools: [fnTool('read_resource'), fnTool('snap')],
+      localToolExecutors: { read_resource: localExec },
+      toolNameMap: { snap: { server: 'server', tool: 'snap' } },
+    }));
+    expect(local?.content).toEqual([
+      { type: 'text', text: expect.stringContaining('{"uri":"flujo://run/1"}') },
+      { type: 'image', mimeType: 'image/png', data: 'cGl4ZWxz' },
+    ]);
+    expect(JSON.stringify(local?.content.filter(item => item.type === 'text'))).not.toContain('cGl4ZWxz');
+    expect(app?.content).toEqual([
+      { type: 'text', text: 'screenshot taken' },
+      { type: 'image', mimeType: 'image/jpeg', data: 'c2hvdA==' },
+      { type: 'text', text: expect.stringContaining('cannot read image/gif') },
+      { type: 'text', text: '[Attachment not sent: this model cannot read audio.]' },
+    ]);
+    const toolMessages = result.transcript!.filter(message => message.role === 'tool');
+    expect(toolMessages).toHaveLength(2);
+    expect(toolMessages[0].content).not.toContain('cGl4ZWxz');
+    expect(toolMessages[0].media).toMatchObject([{ type: 'image', mimeType: 'image/png', data: 'cGl4ZWxz' }]);
+    expect(toolMessages[1].content).not.toContain('c2hvdA==');
+    expect(toolMessages[1].media).toMatchObject([
+      { type: 'image', mimeType: 'image/jpg', data: 'c2hvdA==' },
+      { type: 'image', mimeType: 'image/gif', data: 'R0lG' },
+      { type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' },
+    ]);
+  });
+
+  test('pictures in an app answer become a note for an Antigravity AI that sees no pictures (GPT-OSS)', async () => {
+    mockCallTool.mockResolvedValueOnce({
+      success: true,
+      data: { content: [{ type: 'text', text: 'captured' }, { type: 'image', mimeType: 'image/png', data: 'c2hvdA==' }] },
+    });
+    let app: Awaited<ReturnType<FakePrompt['callTool']>> | undefined;
+    mockScript.mockImplementation(async prompt => {
+      app = await prompt.callTool('server__snap');
+      return finish(prompt);
+    });
+    const ossModel = { id: 'oss', name: 'gpt-oss-120b', ApiKey: '', provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const };
+    const result = await new AntigravityCliAdapter().createCompletion(input({
+      model: ossModel,
+      tools: [fnTool('snap')],
+      toolNameMap: { snap: { server: 'server', tool: 'snap' } },
+    }));
+    expect(app?.content).toEqual([
+      { type: 'text', text: 'captured' },
+      { type: 'text', text: '[Attachment not sent: this model cannot read images.]' },
+    ]);
+    const toolMsg = result.transcript!.find(message => message.role === 'tool')!;
+    expect(toolMsg.media).toMatchObject([{ type: 'image', mimeType: 'image/png', data: 'c2hvdA==' }]);
   });
 });
 

@@ -189,4 +189,43 @@ describe('another kind of service', () => {
     chooseService('OpenAI (Responses API)');
     expect(address()).toHaveValue('http://127.0.0.1:4390/v1');
   });
+
+  it('updates picture abilities when choosing GPT-OSS or another Antigravity model, and leaves no changes when switching service and back', async () => {
+    const onSave = open({
+      name: 'gemini-4-carbon', ApiKey: '', provider: 'antigravity-cli', adapter: 'antigravity-cli', baseUrl: '',
+      inputModalities: ['text', 'image'], visionInputCapability: 'supported', supportsTools: true,
+    });
+    await waitFor(() => expect(fetched).toHaveBeenCalled());
+    await act(async () => { type('Model at this service', 'gpt-oss-120b'); });
+    expect(await saved(onSave)).toEqual({
+      name: 'gpt-oss-120b',
+      inputModalities: ['text'],
+      visionInputCapability: 'unsupported',
+    });
+  });
+
+  it('uses the typed model name when switching a new connection to Antigravity', async () => {
+    const onSaveNew = open({ name: '', ApiKey: '', provider: 'openai', adapter: 'openai-responses', baseUrl: 'https://api.openai.com/v1' }, true);
+    type('Model at this service', 'gpt-oss-120b');
+    chooseService('Antigravity CLI (Google)');
+    expect(await saved(onSaveNew, 'Add')).toMatchObject({
+      provider: 'antigravity-cli',
+      adapter: 'antigravity-cli',
+      name: 'gpt-oss-120b',
+      inputModalities: ['text'],
+      visionInputCapability: 'unsupported',
+      supportsTools: true,
+    });
+  });
+
+  it('clears draft facts when switching away to Antigravity and back to the saved service', () => {
+    open({
+      name: 'text-model', provider: 'openrouter', adapter: 'openai-responses', baseUrl: 'https://openrouter.ai/api/v1',
+      inputModalities: ['text'], visionInputCapability: 'unsupported',
+    });
+    chooseService('Antigravity CLI (Google)');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    chooseService('OpenRouter');
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
 });

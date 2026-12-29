@@ -448,7 +448,7 @@ export async function prepareProviderWire(
   const inputBudget = effectiveInputBudget(modelId, model.contextWindow, opts?.maxTokens);
   const hasImages = apiMessages.some(message => Array.isArray(message.content)
     && message.content.some(part => part.type === 'image_url'));
-  if (hasImages && !opts?.executionExtensionContext) {
+  if (hasImages && routeAdapter !== 'antigravity-cli' && !opts?.executionExtensionContext) {
     sanitizedTools = ensureReadResourceArmed([
       ...apiMessages, { role: 'user', content: 'flujo://run/image/original' },
     ], sanitizedTools);
