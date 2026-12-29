@@ -17,6 +17,7 @@ import {
 } from '@/backend/services/enduringAgents';
 import { interruptedAmong, resultsOf } from '@/backend/services/enduringAgents/personaResults';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
+import { onceItIsBack } from '@/backend/services/trash/comingBack';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
@@ -111,6 +112,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
   }
   const body = await readJsonBodyOr(request, null);
+  await onceItIsBack('agent-with-memory', personaId);
   try {
     const persona = await updatePersonaSettings(personaId, body);
     if (persona.lifecycleState === 'idle') {
