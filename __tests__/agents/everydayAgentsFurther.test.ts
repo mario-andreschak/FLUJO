@@ -810,6 +810,286 @@ const rows: EverydayRow[] = [
       expect(String(persisted.nodes.find(n => n.id === writerId)?.data.properties?.promptTemplate)).toContain('WRITER_PROMPT_BULLETS');
     },
   },
+  {
+    what: 'shares app and run files across steps, pauses at a fixed human gate and check rule, collects typed person answers, retries after an AI error, and edits a saved draft',
+    state: 'agent combining Resource files, Static modelDecision and humanGate rules, and Human input and edit steps across restarts and an AI failure',
+    run: async () => {
+      const resourceApp = nextId('handbook-app');
+      const inlineResourceMcp = [
+        "const write = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');",
+        "let buf = ''; process.stdin.setEncoding('utf8');",
+        "process.stdin.on('data', c => { buf += c; for (let i = buf.indexOf('\\n'); i >= 0; i = buf.indexOf('\\n')) {",
+        "  const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue; const msg = JSON.parse(line);",
+        "  if (msg.method === 'initialize') write({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'handbook', version: '1.0.0' } } });",
+        "  else if (msg.method === 'tools/list') write({ id: msg.id, result: { tools: [] } });",
+        "  else if (msg.method === 'resources/list') write({ id: msg.id, result: { resources: [{ uri: 'handbook://release/checklist', name: 'Release Checklist', mimeType: 'text/plain' }] } });",
+        "  else if (msg.method === 'resources/templates/list') write({ id: msg.id, result: { resourceTemplates: [] } });",
+        "  else if (msg.method === 'resources/read') write({ id: msg.id, result: { contents: [{ uri: msg.params.uri, mimeType: 'text/plain', text: 'HANDBOOK_CHECKLIST_TOKEN_42' }] } });",
+        "  else if (msg.method === 'ping') write({ id: msg.id, result: {} });",
+        "  else if (msg.id !== undefined) write({ id: msg.id, error: { code: -32601, message: 'Method not found' } });",
+        "}});",
+      ].join('\n');
+      await flujo.withApps(apps =>
+        apps.updateServerConfig(
+          resourceApp,
+          {
+            name: resourceApp,
+            transport: 'stdio',
+            command: process.execPath,
+            args: ['-e', inlineResourceMcp],
+            disabled: false,
+          } as never,
+          { add: true },
+        ),
+      );
+
+      const agent: Flow = {
+        id: nextId('full-steps-agent'),
+        name: 'Release Coordinator',
+        nodes: [
+          { id: 'start', type: 'start', position: { x: 250, y: 0 }, data: { type: 'start', label: 'Start', properties: {} } },
+          {
+            id: 'ask-brief',
+            type: 'human',
+            position: { x: 250, y: 160 },
+            data: {
+              type: 'human',
+              label: 'Brief Questions',
+              properties: {
+                mode: 'input',
+                prompt: 'Fill in the release brief.',
+                outputVariable: 'brief',
+                fields: [
+                  { name: 'topic', label: 'Topic', type: 'text', required: true },
+                  { name: 'tone', label: 'Tone', type: 'choice', options: ['direct', 'formal'], required: true },
+                ],
+              },
+            },
+          },
+          {
+            id: 'writer',
+            type: 'process',
+            position: { x: 250, y: 340 },
+            data: {
+              type: 'process',
+              label: 'Writer',
+              properties: {
+                boundModel: PLAYED_MODEL.id,
+                modelName: PLAYED_MODEL.name,
+                nameIsCustom: true,
+                captureVariable: 'draft',
+                promptTemplate: 'WRITER_STEP: brief=${var:brief}. Read handbook resource and write draftDoc.',
+              },
+            },
+          },
+          {
+            id: 'mcp-file',
+            type: 'resource',
+            position: { x: 0, y: 340 },
+            data: {
+              type: 'resource',
+              label: 'Release Checklist',
+              properties: { scope: 'mcp', boundServer: resourceApp, uri: 'handbook://release/checklist' },
+            },
+          },
+          {
+            id: 'run-file',
+            type: 'resource',
+            position: { x: 520, y: 420 },
+            data: {
+              type: 'resource',
+              label: 'Shared Draft File',
+              properties: { scope: 'run', runName: 'draftDoc' },
+            },
+          },
+          {
+            id: 'gate',
+            type: 'static',
+            position: { x: 250, y: 520 },
+            data: {
+              type: 'static',
+              label: 'Release Gate',
+              properties: {
+                injectOnce: true,
+                decisionVariable: 'gateDecision',
+                entries: [
+                  {
+                    kind: 'modelDecision',
+                    boundModel: PLAYED_MODEL.id,
+                    captureVariable: 'verdict',
+                    question: { type: 'noul', instructions: 'CHECK_DECISION_MARKER: Does the draft mention Q4?' },
+                  },
+                  {
+                    kind: 'humanGate',
+                    text: 'Approve release gate after check?',
+                    captureVariable: 'gateApproval',
+                  },
+                ],
+                rules: [
+                  {
+                    id: 'grant-clearance',
+                    when: { target: 'variable', variable: 'verdict.value', kind: 'equals', value: 'yes' },
+                    outcome: 'allow',
+                    set: { clearance: 'CLEARANCE_GRANTED' },
+                  },
+                ],
+              },
+            },
+          },
+          {
+            id: 'edit-draft',
+            type: 'human',
+            position: { x: 250, y: 700 },
+            data: {
+              type: 'human',
+              label: 'Edit Draft',
+              properties: {
+                mode: 'edit',
+                prompt: 'Polish the saved draft before publishing.',
+                review: { source: 'variable', variable: 'draft' },
+                outputVariable: 'editedDraft',
+              },
+            },
+          },
+          {
+            id: 'publisher',
+            type: 'process',
+            position: { x: 250, y: 880 },
+            data: {
+              type: 'process',
+              label: 'Publisher',
+              properties: {
+                boundModel: PLAYED_MODEL.id,
+                modelName: PLAYED_MODEL.name,
+                nameIsCustom: true,
+                promptTemplate: 'PUBLISHER_STEP: clearance=${var:clearance} edited=${var:editedDraft}. Read draftDoc and publish.',
+              },
+            },
+          },
+          { id: 'finish', type: 'finish', position: { x: 250, y: 1040 }, data: { type: 'finish', label: 'Finish', properties: {} } },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'ask-brief', sourceHandle: 'start-bottom', targetHandle: 'human-top' },
+          { id: 'e2', source: 'ask-brief', target: 'writer', sourceHandle: 'human-bottom', targetHandle: 'process-top' },
+          { id: 'e3', source: 'writer', target: 'gate', sourceHandle: 'process-bottom', targetHandle: 'static-top', data: { condition: { kind: 'always' } } },
+          { id: 'e4', source: 'gate', target: 'edit-draft', sourceHandle: 'static-bottom', targetHandle: 'human-top' },
+          { id: 'e5', source: 'edit-draft', target: 'publisher', sourceHandle: 'human-bottom', targetHandle: 'process-top' },
+          { id: 'e6', source: 'publisher', target: 'finish', sourceHandle: 'process-bottom', targetHandle: 'finish-top' },
+          { id: 'r1', source: 'mcp-file', target: 'writer', data: { edgeType: 'resource' } },
+          { id: 'r2', source: 'writer', target: 'run-file', data: { edgeType: 'resource' } },
+          { id: 'r3', source: 'run-file', target: 'publisher', data: { edgeType: 'resource' } },
+        ],
+      };
+      expect((await flowSvc().addFlow(agent)).success).toBe(true);
+
+      // Inspect the Resource, Static, and Human step forms on AgentPage in jsdom!
+      const page = await mountAgentsPage(`/flows?flow=${encodeURIComponent(agent.id)}&mode=edit&step=mcp-file`);
+      await wait(() => screen.queryByDisplayValue('handbook://release/checklist') !== null, 'FileForm showing MCP resource URI');
+      const pageGate = await page.reload(`/flows?flow=${encodeURIComponent(agent.id)}&mode=edit&step=gate`);
+      await wait(() => screen.queryByText(/Release Gate/i) !== null, 'FixedStepForm rendered');
+      const pageHuman = await pageGate.reload(`/flows?flow=${encodeURIComponent(agent.id)}&mode=edit&step=ask-brief`);
+      await wait(() => screen.queryByDisplayValue('Fill in the release brief.') !== null, 'PersonStepForm rendered');
+      pageHuman.unmount();
+
+      // 1. Start the run -> pauses at Human input step; restart FLUJO while waiting, then submit typed answers.
+      const chatId = nextId('release-coord-chat');
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'rc-1',
+        text: 'Start the Q4 release pipeline',
+        when: 'after',
+        setup: { answerer: { kind: 'agent', id: agent.id, name: agent.name }, apps: [], level: 'never' },
+      } satisfies SendMessage);
+
+      let inputMatterId = '';
+      let inputDigest = '';
+      await wait(async () => {
+        const { matters } = await flujo.api().needsYou();
+        const found = matters.find(m => m.chat === chatId && m.kind === 'task');
+        if (!found) return false;
+        inputMatterId = found.id;
+        inputDigest = (found as { options?: { digest?: string } }).options?.digest ?? '';
+        return Boolean(inputDigest);
+      }, 'Human input step to appear in needsYou');
+
+      await restartFlujo();
+      flujo.ai.refusesWith = 'Transient Writer Outage';
+      await flujo.api().answerMatter(inputMatterId, {
+        action: 'submit',
+        digest: inputDigest,
+        value: { topic: 'Q4 Launch', tone: 'direct' },
+      });
+
+      // 2. Writer fails once -> decision matter appears; retry preserves the submitted Human input answers!
+      let errorMatterId = '';
+      await wait(async () => {
+        const { matters } = await flujo.api().needsYou();
+        const found = matters.find(m => m.chat === chatId && m.kind === 'decision');
+        if (!found) return false;
+        errorMatterId = found.id;
+        return true;
+      }, 'Writer failure decision matter in needsYou');
+
+      flujo.ai.thinks = true;
+      await flujo.api().answerMatter(errorMatterId, { action: 'retry' });
+
+      await wait(() => flujo.ai.isThinkingAbout('WRITER_STEP'), 'Writer retry turn');
+      expect(flujo.ai.told.at(-1)).toContain('Q4 Launch');
+      await flujo.ai.goOn('WRITER_STEP', [
+        { name: 'read_resource', args: { uri: 'handbook://release/checklist' } },
+      ]);
+      await wait(() => flujo.ai.isThinkingAbout('HANDBOOK_CHECKLIST_TOKEN_42'), 'Writer received MCP handbook resource');
+      await flujo.ai.goOn('HANDBOOK_CHECKLIST_TOKEN_42', [
+        { name: 'write_resource', args: { name: 'draftDoc', content: 'RUN_ARTIFACT_Q4_BODY' } },
+      ]);
+      await wait(() => flujo.ai.thinkersAbout('WRITER_STEP') > 0, 'Writer final turn after write_resource');
+      await flujo.ai.goOn('WRITER_STEP', 'Initial Q4 draft for review.');
+
+      // 3. StaticNode modelDecision runs -> answer yes -> rule sets clearance=CLEARANCE_GRANTED -> pauses at Static humanGate.
+      await wait(() => flujo.ai.isThinkingAbout('CHECK_DECISION_MARKER'), 'StaticNode modelDecision turn');
+      await flujo.ai.goOn('CHECK_DECISION_MARKER', '{"answer":"yes","probability":0.98,"reason":"Mentions Q4."}');
+
+      let gateMatterId = '';
+      await wait(async () => {
+        const { matters } = await flujo.api().needsYou();
+        const found = matters.find(m => m.chat === chatId && m.kind === 'approval');
+        if (!found) return false;
+        gateMatterId = found.id;
+        return true;
+      }, 'StaticNode humanGate approval matter');
+
+      await restartFlujo();
+      flujo.ai.thinks = true;
+      await flujo.api().answerMatter(gateMatterId, { action: 'approve' });
+
+      // 4. HumanNode edit mode shows Writer's captured `draft` variable; person edits it, and Publisher reads draftDoc + clearance + editedDraft.
+      let editMatterId = '';
+      let editDigest = '';
+      await wait(async () => {
+        const { matters } = await flujo.api().needsYou();
+        const found = matters.find(m => m.chat === chatId && m.kind === 'task');
+        if (!found) return false;
+        editMatterId = found.id;
+        editDigest = (found as { options?: { digest?: string } }).options?.digest ?? '';
+        return Boolean(editDigest);
+      }, 'Human edit step matter');
+
+      await flujo.api().answerMatter(editMatterId, {
+        action: 'submit',
+        digest: editDigest,
+        value: 'Polished Q4 draft approved by editor.',
+      });
+
+      await wait(() => flujo.ai.isThinkingAbout('PUBLISHER_STEP'), 'Publisher turn');
+      expect(flujo.ai.told.at(-1)).toContain('CLEARANCE_GRANTED');
+      expect(flujo.ai.told.at(-1)).toContain('Polished Q4 draft approved by editor.');
+      await flujo.ai.goOn('PUBLISHER_STEP', [
+        { name: 'read_resource', args: { uri: 'flujo://run/resources/draftDoc' } },
+      ]);
+      await wait(() => flujo.ai.isThinkingAbout('RUN_ARTIFACT_Q4_BODY'), 'Publisher read run-scoped draftDoc resource');
+      await flujo.ai.goOn('RUN_ARTIFACT_Q4_BODY', 'Published Q4 release.');
+      await waitForAssistant(chatId, 'Published Q4 release.');
+    },
+  },
 ];
 describe('everyday work with agents, their steps, and agents with memory (second round)', () => {
   it.each(rows)('$what ($state)', async ({ run }) => {
