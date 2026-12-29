@@ -6,6 +6,7 @@ import type { ExecutionEvent } from '@/shared/types/execution/events';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
+import { PING_EVERY_MS } from '../pingEvery';
 import { createDemoTalk } from './demoTalk';
 
 /** How long the server takes for a page of messages. */
@@ -166,11 +167,16 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
     },
     stream(_, handlers) {
       stream = handlers;
+      const ping = () => handlers.onWord({ type: 'ping', data: { now: Date.now(), from: at() } });
       void Promise.resolve().then(() => {
-        handlers.onWord({ type: 'hello', data: { life: 'demo', pingEvery: 0, now: Date.now(), from: at() } });
-        handlers.onWord({ type: 'ping', data: { now: Date.now(), from: at() } });
+        handlers.onWord({ type: 'hello', data: { life: 'demo', pingEvery: PING_EVERY_MS, now: Date.now(), from: at() } });
+        ping();
       });
-      return () => { if (stream === handlers) stream = undefined; };
+      const pings = setInterval(ping, PING_EVERY_MS);
+      return () => {
+        clearInterval(pings);
+        if (stream === handlers) stream = undefined;
+      };
     },
   };
   return { api: api as ChatPageApi, goOn: () => chat.goOn?.(tell) };
