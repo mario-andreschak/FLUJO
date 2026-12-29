@@ -808,7 +808,7 @@ export interface MatterOptions {
   /** `instead`: what the agent has noted until now. */
   note: { agent: string; instead?: string };
   /** Work that stopped: an error, FLUJO that was closed, or a call of which nobody knows whether it happened. */
-  decision: { error?: NormalizedChatError; recovery?: RecoveryRecord; ai?: { id: string; name: string } } & Partial<MatterOptions['approval'] & CutOffCall>;
+  decision: { error?: NormalizedChatError; recovery?: RecoveryRecord; ai?: { id: string; name: string }; agent?: string } & Partial<MatterOptions['approval'] & CutOffCall>;
 }
 
 export interface MatterAnswer {

@@ -363,6 +363,14 @@ describe('what waits for the person', () => {
     expect(within(card).queryByText(/Try again\./)).toBeNull();
   });
 
+  it('says that a step of the agent lacks something, not that the AI did not understand', async () => {
+    const error = { message: '• Process node "Write it" has no model bound.', code: 'flow_invalid', errorClass: 'validation', httpStatus: 400 };
+    await withMatter({ kind: 'decision', text: 'Failed', actions: ['retry'], options: { error, agent: 'a2' } });
+    const card = screen.getByRole('region', { name: /^This agent cannot start yet: one of its steps lacks something/ });
+    expect(within(card).getByRole('link', { name: 'Open the agent' }).getAttribute('href')).toBe('/flows?flow=a2&mode=edit');
+    expect(within(card).queryByText(/another AI/)).toBeNull();
+  });
+
   it('says what an error means and what the person can do', async () => {
     const { given } = await withMatter({
       kind: 'decision', text: 'Failed', actions: ['retry'],

@@ -119,7 +119,7 @@ function mattersOf(conversationId: string, state: WaitingChat, { waitingFor, wai
   if (error) {
     matters.push({
       ...placeOf(conversationId, state), id: matterOfEnd(conversationId), kind: 'decision', text: error.message, askedAt: waitingSince ?? 0,
-      options: { error, recovery: state.recovery } satisfies MatterOptions['decision'], actions: ['retry', 'put-away'],
+      options: { error, recovery: state.recovery, agent: state.flowId } satisfies MatterOptions['decision'], actions: ['retry', 'put-away'],
     });
   }
   const task = state.status === 'awaiting_tool_approval' && !state.humanTask?.decision ? state.humanTask : undefined;
