@@ -16,7 +16,7 @@ function unavailable(error: unknown): Response {
 
 /**
  * Local operator view; the FACTORY bearers never reach browser code. Read only. Besides a loopback request it also
- * answers one that came through the owner's sign-in proxy (`ownerGate`, see hasOwnerGateProof), so a FLUJO kept in
+ * answers one that came through the owner's sign-in proxy (see hasOwnerGateProof), so a FLUJO kept in
  * localhost mode on a server can show its swarm to its signed-in owner.
  *   ?fleets  the cloud-lite fleets (the fleet setting, else FACTORY_FLEETS_URL / FACTORY_FLEETS_TOKEN; see fleetsConfig.ts),
  *            each with the FLUJO fallback policy its models come from. Changes go through ./fleets.
@@ -38,7 +38,7 @@ async function withLinks(fleets: FactoryFleets, links: Record<string, FactoryFle
 }
 
 async function GET_handler(request: Request): Promise<Response> {
-  const notLocal = assertLocalRequest(request, { strictLoopback: true, ownerGate: true });
+  const notLocal = assertLocalRequest(request, { strictLoopback: true });
   if (notLocal) return notLocal;
   const locked = await assertUnlocked();
   if (locked) return locked;

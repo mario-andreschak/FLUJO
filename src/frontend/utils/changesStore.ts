@@ -51,8 +51,11 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   protected readonly refused = new Map<string, { changes: Changes; problem: Problem }>();
   /** Changes nobody answered to. They go on waiting. */
   private readonly unanswered = new Map<string, Problem>();
+  private readonly touched = new Map<string, Item>();
   private readonly turns = new Map<string, Turns>();
   private saves = 0;
+  private reads = 0;
+  private shownRead = 0;
   private underWay = 0;
   private isTryingAgain = false;
   private readonly asking = createAsking();
@@ -65,6 +68,9 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   }
 
   protected abstract idOf(item: Item): string;
+  protected isSameItem(saved: Item, other: Item): boolean {
+    return this.idOf(saved) === this.idOf(other);
+  }
   protected abstract read(): Promise<Item[]>;
   protected abstract save(id: string, changes: Changes): Promise<SaveAnswer<Item, Problem>>;
   /** The list with a change that is not saved yet. */
@@ -97,26 +103,42 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   }
 
   protected get isSaving(): boolean {
-    return this.underWay > 0;
+    return this.underWay > 0 || this.turns.size > 0 || (this.waiting.size > 0 && this.unanswered.size === 0);
   }
 
+  /** Several may run at once. What was read before the list on the screen is old by the time it arrives. */
   load = async (): Promise<boolean> => {
     let savesBefore: number;
-    try {
-      do {
-        savesBefore = this.saves;
-        this.saved = await this.read();
-      } while (savesBefore !== this.saves);
-    } catch (failure) {
-      this.show({ failure });
-      return false;
-    }
-    this.show({ isLoaded: true, failure: undefined });
+    let read: number;
+    let saved: Item[];
+    do {
+      savesBefore = this.saves;
+      read = this.reads += 1;
+      try {
+        saved = await this.read();
+      } catch (failure) {
+        if (read > this.shownRead) this.show({ failure });
+        return false;
+      }
+    } while (savesBefore !== this.saves);
+    if (read < this.shownRead) return true;
+    this.shownRead = read;
+    this.saved = saved;
+    const gone = this.view.gone && this.saved.some(item => this.isSameItem(item, this.view.gone!))
+      ? undefined
+      : this.view.gone;
+    this.show({ isLoaded: true, failure: undefined, gone });
     return true;
   };
 
+  private remember(id: string): void {
+    const item = this.saved.find(saved => this.idOf(saved) === id);
+    if (item) this.touched.set(id, item);
+  }
+
   /** Shows the changes now. `flush` saves them. */
   change = (id: string, changes: Changes): void => {
+    this.remember(id);
     this.waiting.set(id, { ...this.waiting.get(id), ...changes });
     const refusal = this.refused.get(id);
     if (refusal) this.refuse(id, fieldsOf(refusal.changes, field => !(field in changes)), refusal.problem);
@@ -135,6 +157,7 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
 
   /** Fields that only work together: they show once they are saved, and what waits stays as it is. */
   saveTogether = (id: string, changes: Changes): Promise<{ id: string; problem?: Problem }> => this.inTurn(id, async now => {
+    this.remember(now);
     const answer = await this.ask(now, changes);
     if ('problem' in answer) return { id: now, problem: answer.problem };
     if (!('isGone' in answer)) return { id: this.take(now, changes, answer.item) };
@@ -189,6 +212,7 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
     moveKey(this.waiting, from, to);
     moveKey(this.refused, from, to);
     moveKey(this.unanswered, from, to);
+    moveKey(this.touched, from, to);
     const turns = this.turns.get(from);
     if (turns) turns.id = to;
     moveKey(this.turns, from, to);
@@ -199,15 +223,21 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
     this.saved = this.withSaved(this.saved, id, changes, item);
     const savedId = item ? this.idOf(item) : id;
     if (savedId !== id) this.follow(id, savedId);
+    if (this.waiting.has(savedId)) {
+      if (item) this.touched.set(savedId, item);
+    } else {
+      this.touched.delete(savedId);
+    }
     this.show();
     return savedId;
   }
 
   private async leave(id: string): Promise<void> {
-    const gone = this.saved.find(item => this.idOf(item) === id);
+    const gone = this.saved.find(item => this.idOf(item) === id) ?? this.touched.get(id);
     this.waiting.delete(id);
     this.refused.delete(id);
     this.unanswered.delete(id);
+    this.touched.delete(id);
     this.saved = this.saved.filter(item => this.idOf(item) !== id);
     this.show({ gone });
     await this.load();

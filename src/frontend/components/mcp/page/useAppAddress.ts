@@ -47,6 +47,7 @@ export function useAppAddress() {
     addPage: add === null ? undefined : ADD_PAGES.find(page => page === add) ?? 'menu',
     hrefOfApp: (name: string) => hrefOf(onlyApp(name)),
     openApp: (name: string) => go(onlyApp(name)),
+    followApp: (name: string) => exchange({ server: name, app: null }),
     openTool: (name: string, wanted: string | undefined) => go({ ...NO_APP, server: name, tool: wanted ?? null }),
     add: (page: AddPage = 'menu') => open({ add: page }),
     close: () => close({ ...NO_APP, add: null }),

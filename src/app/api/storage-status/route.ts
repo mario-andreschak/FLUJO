@@ -19,7 +19,7 @@ async function GET_handler(request: Request): Promise<Response> {
   const status: StorageStatus = {
     waiting: waitingSaves(), traceNotWritten: isTurnTraceNotWritten(), workWaitsForMemory: doesWorkWaitForMemory(),
     lostWithContainer: await lostWithContainer(),
-    isComputerUnknown: mayBeAtUnknownComputer(request) && assertLocalRequest(request, { strictLoopback: true, ownerGate: true }) !== null,
+    isComputerUnknown: mayBeAtUnknownComputer(request) && assertLocalRequest(request, { strictLoopback: true }) !== null,
     didPeopleSignInBefore: await didPeopleSignInBefore().catch(() => false),
   };
   return Response.json(status, { headers: { 'Cache-Control': 'no-store' } });

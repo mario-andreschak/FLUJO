@@ -25,7 +25,7 @@ export async function fleetReadDenied(request: Request): Promise<Response | null
   const fleet = await checkFleetPrincipal(request);
   if (fleet.kind === 'refused') return fleet.response;
   if (fleet.kind === 'fleet') return null;
-  return linkedWorkDenied() ?? assertLocalRequest(request, { strictLoopback: true, ownerGate: true });
+  return linkedWorkDenied() ?? assertLocalRequest(request, { strictLoopback: true });
 }
 
 export async function fleetWriteDenied(request: Request): Promise<Response | null> {

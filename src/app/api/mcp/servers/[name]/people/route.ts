@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { currentAdmin } from '@/backend/services/accounts/appsForEverybody';
 import { mcpService } from '@/backend/services/mcp';
+import { appCalled } from '@/backend/services/mcp/appNames';
 import { answerForPeople } from '@/backend/services/mcp/appUse';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -23,7 +24,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
   if (!body.success) return json({ success: false, error: 'Say "open", "close" or "seen" as answer.' }, 400);
   const { name } = await params;
   const configs = await mcpService.loadServerConfigs();
-  const config = Array.isArray(configs) ? configs.find(app => app.name === name) : undefined;
+  const config = Array.isArray(configs) ? appCalled(configs, name) : undefined;
   if (!config || !await answerForPeople(config, body.data.answer)) return json({ success: false, error: 'This app is not one that an admin opens for everybody.' }, 404);
   return json({ success: true });
 }

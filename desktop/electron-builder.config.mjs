@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const { version } = JSON.parse(readFileSync(new URL('./stage/server/node_modules/flujo-ai/package.json', import.meta.url), 'utf8'));
 
-export default {
+const config = {
   appId: 'co.flujo.desktop',
   productName: 'FLUJO Desktop',
   copyright: 'FLUJO',
@@ -70,3 +70,5 @@ export default {
     artifactName: 'flujo-desktop-linux-${arch}.${ext}',
   },
 };
+
+export default config;

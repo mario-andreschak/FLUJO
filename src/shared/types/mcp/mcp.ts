@@ -102,6 +102,15 @@ export type MCPServerIcon = {
   theme?: 'light' | 'dark';
 };
 
+export type NamedMcpApp = Pick<MCPManagerConfig, 'name' | 'formerNames'>;
+
+/** The app with this name, or else the one that had it last. */
+export function appCalled<App extends NamedMcpApp>(apps: readonly App[], asked: string): App | undefined {
+  return apps.find(({ name }) => name === asked) ?? apps
+    .flatMap((app) => (app.formerNames ?? []).filter(({ name }) => name === asked).map(({ until }) => ({ app, until })))
+    .sort((left, right) => right.until - left.until)[0]?.app;
+}
+
 export type MCPManagerConfig = {
   name: string;
   /** Worked out for the app list, never saved: the name a person sees when it is not `name`. */

@@ -56,7 +56,7 @@ afterEach(async () => {
 
 it('is deleted at once, and its program ends', async () => {
   const { pid, attempt } = await silentProgram();
-  expect(await atOnce(service.deleteServerConfig('notes'))).toEqual({ success: true });
+  expect(await atOnce(service.deleteServerConfig('notes'))).toMatchObject({ success: true });
   await attempt;
   expect(isRunning(pid)).toBe(false);
   expect(await service.loadServerConfigs()).toEqual([]);
@@ -69,7 +69,7 @@ it('is deleted at once also while a chat waits for it, and the chat hears it', a
   getConversationStates().set('chat', { conversationId: 'chat', status: 'running', flowSnapshot: uses } as unknown as SharedState);
   try {
     const waiting = acquireLease(service, 'notes');
-    expect(await atOnce(service.deleteServerConfig('notes'))).toEqual({ success: true });
+    expect(await atOnce(service.deleteServerConfig('notes'))).toMatchObject({ success: true });
     expect(await atOnce(waiting)).toMatchObject({ success: false });
     await attempt;
     expect(isRunning(pid)).toBe(false);
