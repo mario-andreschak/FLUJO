@@ -62,9 +62,11 @@ function useWayBack(chatId: string, files: readonly Pick<TurnFile, 'file' | 'bac
         <div role="status" className={styles.fileNotes}>
           {notes.length > 0 && <LongList items={notes} itemKey={note => note} first={AT_FIRST}>{note => <p>{note}</p>}</LongList>}
         </div>
-        {told && unsure.length > 0 && <QuietButton changes onClick={() => bringBack(told.calls, { paths: unsure, again: told.id, onBack: focusButton })}>{t('files.undoAnyway')}</QuietButton>}
         <Trouble problem={problem} />
       </>
+    ),
+    anyway: told && unsure.length > 0 && (
+      <QuietButton changes onClick={() => bringBack(told.calls, { paths: unsure, again: told.id, onBack: focusButton })}>{t('files.undoAnyway')}</QuietButton>
     ),
   };
 }
@@ -77,7 +79,7 @@ function ChangedFile({ chatId, of, onShow, onSay }: {
   onSay: (words: string) => void;
 }) {
   const { t } = useI18n();
-  const { button, bringBack, said } = useWayBack(chatId, [of]);
+  const { button, bringBack, said, anyway } = useWayBack(chatId, [of]);
   const { path, from, file, status, calls = [], back } = of;
   const letter = status[0].toUpperCase();
   const isUndone = back !== undefined;
@@ -108,6 +110,7 @@ function ChangedFile({ chatId, of, onShow, onSay }: {
         </span>
       )}
       {said}
+      {anyway}
     </li>
   );
 }
@@ -116,7 +119,7 @@ function ChangedFile({ chatId, of, onShow, onSay }: {
 function AllFiles({ chatId, files }: { chatId: string; files: readonly TurnFile[] }) {
   const { t } = useI18n();
   const known = files.filter(({ file, calls }) => file && calls);
-  const { button, bringBack, said } = useWayBack(chatId, known);
+  const { button, bringBack, said, anyway } = useWayBack(chatId, known);
   if (known.length < 2) return null;
   const isUndone = isAllBack(known);
   const calls = new Set(known.flatMap(({ calls: made, back }) => isUndone ? back ?? [] : made!));
@@ -124,6 +127,7 @@ function AllFiles({ chatId, files }: { chatId: string; files: readonly TurnFile[
     <>
       <QuietButton ref={button} changes onClick={() => bringBack([...calls])}>{t(isUndone ? 'files.redoAll' : 'files.undoAll')}</QuietButton>
       {said}
+      {anyway}
     </>
   );
 }
@@ -132,7 +136,7 @@ function AllFiles({ chatId, files }: { chatId: string; files: readonly TurnFile[
 export function AnswerAgainFiles({ chatId, files }: { chatId: string; files: readonly ChangedFileInTalk[] }) {
   const { t } = useI18n();
   const known = files.filter((file): file is ChangedFileInTalk & { call: number } => file.call !== undefined);
-  const { button, bringBack, said } = useWayBack(chatId, known);
+  const { button, bringBack, said, anyway } = useWayBack(chatId, known);
   if (!known.length) return null;
   const isUndone = isAllBack(known);
   const calls = new Set<number>(known.flatMap(({ call, back }) => {
@@ -143,7 +147,12 @@ export function AnswerAgainFiles({ chatId, files }: { chatId: string; files: rea
     <AskCard
       tone="quiet"
       title={t(isUndone ? 'chat.card.answerAgainFilesUndone' : 'chat.card.answerAgainFiles')}
-      buttons={<QuietButton ref={button} changes onClick={() => bringBack([...calls])}>{t(isUndone ? 'ui.redo' : 'ui.undo')}</QuietButton>}
+      buttons={(
+        <>
+          <QuietButton ref={button} changes onClick={() => bringBack([...calls])}>{t(isUndone ? 'ui.redo' : 'ui.undo')}</QuietButton>
+          {anyway}
+        </>
+      )}
     >
       {said}
     </AskCard>
