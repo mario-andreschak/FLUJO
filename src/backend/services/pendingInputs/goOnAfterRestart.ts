@@ -5,9 +5,11 @@ import { startChatDelivery } from '@/backend/execution/flow/chatDelivery';
 import { listConversationSummaries, openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { holdLeftBehindChat, isInterruptedRun, mayGoOn } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import { stopLeftLinkedRuns } from '@/backend/execution/flow/linkedAsk';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
-import { isAtWorkElsewhere, isOwnerAlive, learnRunOwner } from '@/backend/execution/flow/runOwner';
+import { isOwnerAlive, isAtWorkElsewhere, learnRunOwner } from '@/backend/execution/flow/runOwner';
+import { activeMeetingOf } from '@/backend/execution/flow/runStateLoading';
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
@@ -77,7 +79,8 @@ async function lookAfter(conversationId: string): Promise<void> {
   const over = (state.pendingInputs ?? []).filter((input) => input.kind === 'pause' && input.resumesAt <= Date.now());
   for (const { id } of over) await answerPendingInput(conversationId, id, { kind: 'pause' });
   if (over.length > 0) return;
-  if (isPersona && (isLeft || state.status === 'running')) return settleWorkOfPersona(state);
+  if (isPersona && (isLeft || state.status === 'running') && !await activeMeetingOf(state)) return settleWorkOfPersona(state);
+  if (await activeMeetingOf(state) && isWaitingForPerson(state)) return;
   continueAnsweredChat(rootOf(state, await loadWaitingParents(state)));
   await bringResult(conversationId);
 }

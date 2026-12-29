@@ -127,6 +127,7 @@ async function runWithAnswers(conversationId: string, onStart: () => void): Prom
     }
     return;
   }
+  if (isAnsweredByPersona(waiting)) return;
   await withWorkspaceRunAdmission({ conversationId, ...aloneRunOf(waiting) }, () => runWhenPlaceIsFree(conversationId, onStart));
   await tellWhoWaited(conversationId);
 }
@@ -190,6 +191,6 @@ export function continueLeftWork(conversationId: string): void {
 /** Lets a chat go on that has all its answers, unless another FLUJO works on it. */
 export function continueAnsweredChat(root: SharedState): void {
   if (!hasAllAnswers(root) || isInterruptedRun(root)) return;
-  if (isAnsweredByPersona(root)) startWorkOfPersona(root.conversationId!);
+  if (isAnsweredByPersona(root) && !root.meetingParticipant) startWorkOfPersona(root.conversationId!);
   else void outsideConversationExecutionLock(bindToCurrentWorkspace(() => runAnsweredChat(root.conversationId!)));
 }

@@ -20,6 +20,7 @@ import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversatio
 import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import { isAtWorkElsewhere } from '@/backend/execution/flow/runOwner';
+import { activeMeetingOf } from '@/backend/execution/flow/runStateLoading';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { takePermissionAnswer } from '@/backend/services/agentPermissions';
@@ -263,7 +264,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
     ...(state?.rootConversationId ? [state.rootConversationId] : []),
     ...parents.map((parent) => parent.conversationId!),
   ])];
-  const throughPersona = isAnsweredByPersona(root);
+  const throughPersona = isAnsweredByPersona(root) && !await activeMeetingOf(root);
   const persona = throughPersona || isAnsweredByPersona(state);
 
   try {
@@ -300,7 +301,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
         const give = (asking: SharedState, asked: PendingInput) =>
           answerParkedChat(asking, asked, answer, goesOnLater ? undefined : (saved) => resolve({ answer: saved }));
         if (!throughPersona || goesOnLater) {
-          const taken = { answer: await (goesOnLater ? withRightAtRest(waiting, () => give(state, input)) : give(state, input)) };
+          const taken = { answer: await (goesOnLater || isAnsweredByPersona(state) ? withRightAtRest(waiting, () => give(state, input)) : give(state, input)) };
           resolve(taken);
           // Such a run holds other work back from the approved tool to its end.
           if (state.superExclusive) await runAnsweredChat(chat);
