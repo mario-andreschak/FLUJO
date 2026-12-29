@@ -256,7 +256,6 @@ class FetchXmlHttpRequest {
 }
 
 let flujo: RealChatServer;
-let secondAi: ChatSetup;
 let opsDir: string;
 let chat: string;
 let chats = 0;
@@ -278,7 +277,6 @@ async function addSecondModel() {
       { ...played, id: 'played-two', name: 'Played Two' },
     ]);
   }
-  secondAi = { answerer: { kind: 'ai', id: 'played-two', name: 'Played Two' }, apps: [], level: 'never' };
 }
 
 async function registerOpsApp() {
@@ -297,26 +295,28 @@ async function registerOpsApp() {
 }
 
 async function runStartupSweeps(full = true) {
-  registerLongWorkTools();
-  const { listKnownWorkspaceNames, runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
-  const workspaces = await listKnownWorkspaceNames();
-  for (const ws of workspaces) {
-    await runWithWorkspace(ws, async () => {
-      await flujo.part<typeof import('@/backend/services/subflowTasks')>('backend/services/subflowTasks').reconcileOrphanedTasks();
-      await flujo.part<typeof import('@/backend/services/pendingInputs/goOnAfterRestart')>(
-        'backend/services/pendingInputs/goOnAfterRestart',
-      ).goOnAfterRestart({ full });
-      await flujo.part<typeof import('@/backend/services/humanTasks/humanTaskSweep')>(
-        'backend/services/humanTasks/humanTaskSweep',
-      ).sweepHumanTasks(new Date(), { full });
-      await flujo.part<typeof import('@/backend/services/chatGoals/chatGoalRuntime')>(
-        'backend/services/chatGoals/chatGoalRuntime',
-      ).sweepChatGoals();
-      await flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowEngine')>(
-        'backend/execution/flow/ultracode/workflowEngine',
-      ).resumeInterruptedWorkflowRuns();
-    });
-  }
+  await flujo.withApps(async () => {
+    registerLongWorkTools();
+    const { listKnownWorkspaceNames, runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+    const workspaces = await listKnownWorkspaceNames();
+    for (const ws of workspaces) {
+      await runWithWorkspace(ws, async () => {
+        await flujo.part<typeof import('@/backend/services/subflowTasks')>('backend/services/subflowTasks').reconcileOrphanedTasks();
+        await flujo.part<typeof import('@/backend/services/pendingInputs/goOnAfterRestart')>(
+          'backend/services/pendingInputs/goOnAfterRestart',
+        ).goOnAfterRestart({ full });
+        await flujo.part<typeof import('@/backend/services/humanTasks/humanTaskSweep')>(
+          'backend/services/humanTasks/humanTaskSweep',
+        ).sweepHumanTasks(new Date(), { full });
+        await flujo.part<typeof import('@/backend/services/chatGoals/chatGoalRuntime')>(
+          'backend/services/chatGoals/chatGoalRuntime',
+        ).sweepChatGoals();
+        await flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowEngine')>(
+          'backend/execution/flow/ultracode/workflowEngine',
+        ).resumeInterruptedWorkflowRuns();
+      });
+    }
+  });
 }
 
 async function restartFlujo(meanwhile?: () => Promise<void>) {
@@ -381,7 +381,7 @@ async function mountPage(options: { chatId?: string | null; address?: string; de
           StorageContext.Provider,
           { value: { settings: {}, globalEnvVars: {} } as never },
           React.createElement(
-            ChatStoreProvider,
+            ChatStoreProvider as React.ComponentType<{ create: () => ChatStore; children?: React.ReactNode }>,
             { create: () => store },
             React.createElement(FrameWithChats, null, React.createElement(ChatPage)),
           ),
@@ -458,7 +458,14 @@ async function clickButton(element: HTMLElement) {
 }
 
 async function clickSend() {
-  await clickButton(screen.getByRole('button', { name: 'Send' }));
+  const sendBtn = await untilFound(
+    () => {
+      const btn = screen.queryByRole('button', { name: 'Send' });
+      return btn && !btn.hasAttribute('disabled') ? btn : null;
+    },
+    'enabled Send button',
+  );
+  await clickButton(sendBtn);
 }
 
 async function openDetailsTab(tabName: 'Progress' | 'Files' | 'Steps' | 'AI'): Promise<HTMLElement> {
@@ -489,8 +496,10 @@ beforeAll(async () => {
   Object.assign(globalThis, { XMLHttpRequest: FetchXmlHttpRequest });
   Object.assign(window, { XMLHttpRequest: FetchXmlHttpRequest });
   flujo = await RealChatServer.start();
-  registerLongWorkTools();
-  await addSecondModel();
+  await flujo.withApps(async () => {
+    registerLongWorkTools();
+    await addSecondModel();
+  });
   await registerOpsApp();
 });
 
@@ -524,13 +533,6 @@ afterEach(async () => {
   const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
   await saveItem(StorageKey.SPEECH_SETTINGS, {});
 });
-
-void secondAi;
-void upload;
-void open;
-void realSetup;
-void talkMessage;
-export type _FlowRef = Flow;
 
 interface EverydayRow {
   what: string;
@@ -1038,6 +1040,623 @@ return { good, bad, built, shipped };`,
           'Details -> AI tab restored directly from URL after reload',
         );
       } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'recovers automatically when FLUJO closes in the middle of a local tool call, and asks the person on Start and in the chat with It happened / Do it again / sameForAll when an external tool call was cut off',
+    state: 'real stdio opsapp MCP tools running when FLUJO restarts: level never local check vs three level matters external invoice calls approved on ApprovalCard, cut off mid-flight, and settled on WhatGoesOn and DecisionCard across reload',
+    run: async () => {
+      const tag = `cutoff-${chats}`;
+      const encode = (tool: string) =>
+        flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        ).encodeToolName('opsapp', tool);
+
+      // Part A: level 'never' local tool call cut off mid-flight -> FLUJO informs the AI and resumes automatically
+      const checkLog = path.join(opsDir, `check-${tag}.log`);
+      const holdCheck = path.join(opsDir, `hold-check-${tag}`);
+      await fs.writeFile(holdCheck, '1', 'utf8');
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'co1',
+        text: `run local hour check ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: 'opsapp' }], level: 'never' },
+      });
+      await until(() => flujo.ai.isThinkingAbout(`run local hour check ${tag}`), 'local check turn thinking');
+      await flujo.ai.goOn(`run local hour check ${tag}`, [{ name: encode('run_hour_check'), args: { tag } }]);
+      await until(async () => (await fs.readFile(checkLog, 'utf8').catch(() => '')).includes(`STARTED:${tag}`), 'run_hour_check started on opsapp');
+
+      let page = await mountPage({ chatId: chat });
+      try {
+        page = await page.restartAndReload(chat, async () => {
+          await fs.rm(holdCheck, { force: true });
+        });
+
+        await until(
+          () => flujo.ai.isThinkingAbout('FLUJO was closed while this call ran'),
+          'AI informed that local tool call was cut off',
+        );
+        await flujo.ai.goOn('FLUJO was closed while this call ran', [{ name: encode('run_hour_check'), args: { tag } }]);
+        await until(() => flujo.ai.isThinkingAbout(`check-ok:${tag}`), 'AI received re-run local check output');
+        await flujo.ai.goOn(`check-ok:${tag}`, `Local check recovered ${tag}.`);
+        await until(() => talkMessage(`Local check recovered ${tag}.`) !== undefined, 'recovered local check answer visible on page');
+        const checkLines = (await fs.readFile(checkLog, 'utf8')).trim().split(/\r?\n/);
+        expect(checkLines.filter(l => l === `DONE:${tag}`)).toHaveLength(1);
+
+        // Part B: Three external send_invoice calls (level 'matters') -> approve on ApprovalCard -> cut off mid-flight!
+        const invoicesLog = path.join(opsDir, 'invoices.log');
+        await fs.writeFile(invoicesLog, '', 'utf8');
+        const invIds = [`inv1-${tag}`, `inv2-${tag}`, `inv3-${tag}`] as const;
+        const invChats = [`${chat}-inv1`, `${chat}-inv2`, `${chat}-inv3`] as const;
+        for (const id of invIds) await fs.writeFile(path.join(opsDir, `hold-${id}`), '1', 'utf8');
+
+        const mattersSetup: ChatSetup = {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: 'opsapp' }],
+          level: 'matters',
+        };
+        for (let i = 0; i < 3; i++) {
+          await flujo.api().sendMessage(invChats[i], {
+            clientId: `inv-m-${i}`,
+            text: `dispatch invoice ${invIds[i]}`,
+            when: 'now',
+            setup: mattersSetup,
+          });
+          await until(() => flujo.ai.isThinkingAbout(`dispatch invoice ${invIds[i]}`), `invoice chat ${i + 1} thinking`);
+          await flujo.ai.goOn(`dispatch invoice ${invIds[i]}`, [{ name: encode('send_invoice'), args: { invoiceId: invIds[i] } }]);
+        }
+
+        // Mount Start (/chat): WhatGoesOn renders waiting ApprovalCards! Click Allow on all 3 so all 3 external calls are running!
+        page = await page.reload(null);
+        for (let i = 0; i < 3; i++) {
+          const allowBtn = await untilFound(
+            () => {
+              const goesOn = screen.queryByRole('region', { name: 'Waiting or working' });
+              return goesOn ? within(goesOn).queryAllByRole('button', { name: 'Allow' })[0] : null;
+            },
+            `Allow button ${i + 1} in WhatGoesOn on Start`,
+          );
+          await clickButton(allowBtn);
+          await until(
+            async () => {
+              const text = await fs.readFile(invoicesLog, 'utf8').catch(() => '');
+              return invIds.filter(id => text.includes(`ATTEMPT:${id}`)).length >= i + 1;
+            },
+            `invoice call ${i + 1} actively running on opsapp`,
+          );
+        }
+        expect(await fs.readFile(invoicesLog, 'utf8')).not.toContain('SENT:');
+
+        // Restart FLUJO while all 3 external invoice calls are in flight (releasing hold only on inv3 so Do it again succeeds)
+        page = await page.restartAndReload(null, async () => {
+          await fs.rm(path.join(opsDir, `hold-${invIds[2]}`), { force: true });
+        });
+
+        // Start page WhatGoesOn must render cut-off DecisionCards ("This was cut off while it ran. Did it happen?")
+        const goesOnAfterRestart = await untilFound(
+          () => screen.queryByRole('region', { name: 'Waiting or working' }),
+          'WhatGoesOn region on Start after mid-tool-call restart',
+        );
+        await until(
+          () => (goesOnAfterRestart.textContent ?? '').includes('This was cut off while it ran. Did it happen?'),
+          'Cut-off DecisionCard shown on Start WhatGoesOn',
+        );
+
+        // Open invChat3 and click "Do it again" (without checking sameForAll): only inv3 runs again and sends!
+        page = await page.reload(invChats[2]);
+        const doAgainBtn = await untilFound(
+          () => screen.queryByRole('button', { name: 'Do it again' }),
+          'Do it again button on invChat3 DecisionCard',
+        );
+        await clickButton(doAgainBtn);
+        await until(() => flujo.ai.isThinkingAbout(`invoice-sent:${invIds[2]}`), 'invChat3 re-ran send_invoice and resumed AI');
+        await flujo.ai.goOn(`invoice-sent:${invIds[2]}`, `Invoice ${invIds[2]} confirmed sent.`);
+        await until(() => talkMessage(`Invoice ${invIds[2]} confirmed sent.`) !== undefined, 'invChat3 final answer shown');
+
+        // Open invChat1: 2 cut-off steps remain (invChat1 and invChat2). Check "The same answer for all 2 steps..." and click "It happened, go on"!
+        page = await page.reload(invChats[0]);
+        const sameForAllCheckbox = await untilFound(
+          () => screen.queryByRole<HTMLInputElement>('checkbox', { name: /The same answer for all 2 steps that were cut off/i }),
+          'sameForAll checkbox for remaining 2 cut-off calls',
+        );
+        await clickButton(sameForAllCheckbox);
+        expect(sameForAllCheckbox.checked).toBe(true);
+        await clickButton(screen.getByRole('button', { name: 'It happened, go on' }));
+
+        // Both invChat1 and invChat2 resume WITHOUT re-executing send_invoice!
+        await until(
+          () => flujo.ai.thinkersAbout('This call was cut off while it ran.') >= 2,
+          'both invChat1 and invChat2 resumed with happened receipt',
+        );
+        await flujo.ai.goOn(`dispatch invoice ${invIds[0]}`, `Recorded ${invIds[0]} without resending.`);
+        await flujo.ai.goOn(`dispatch invoice ${invIds[1]}`, `Recorded ${invIds[1]} without resending.`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        await until(() => talkMessage(`Recorded ${invIds[0]} without resending.`) !== undefined, 'invChat1 answer visible');
+        page = await page.reload(invChats[1]);
+        await until(() => talkMessage(`Recorded ${invIds[1]} without resending.`) !== undefined, 'invChat2 answer visible after reload');
+        expect(screen.queryByText('This was cut off while it ran. Did it happen?')).toBeNull();
+
+        const finalInvoices = (await fs.readFile(invoicesLog, 'utf8')).trim().split(/\r?\n/);
+        expect(finalInvoices.filter(l => l === `ATTEMPT:${invIds[0]}`)).toHaveLength(1);
+        expect(finalInvoices.filter(l => l === `ATTEMPT:${invIds[1]}`)).toHaveLength(1);
+        expect(finalInvoices.filter(l => l === `SENT:${invIds[0]}`)).toHaveLength(0);
+        expect(finalInvoices.filter(l => l === `SENT:${invIds[1]}`)).toHaveLength(0);
+        expect(finalInvoices.filter(l => l === `ATTEMPT:${invIds[2]}`)).toHaveLength(2);
+        expect(finalInvoices.filter(l => l === `SENT:${invIds[2]}`)).toHaveLength(1);
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'starts a goal with a file from Start, steers Change / Pause / Go on / Remove in Details -> Goal across two windows, shows 400 error and quiet-round pauses, auto-resumes on a person message, and reaches GOAL ACHIEVED across restart',
+    state: '/goal slash command with file on Start MessageBox, Alongside bar opening Details -> Goal, Window 2 live goal updates, 400 provider error pause, 2-quiet-round no_progress pause with lastNote, mid-round restart, and page reload',
+    run: async () => {
+      const tag = `goal-ui-${chats}`;
+      let page = await mountPage({ chatId: null });
+      let win2Leave: (() => void) | undefined;
+      try {
+        // Start (/chat): attach a spec file and submit /goal from MessageBox!
+        flujo.ai.thinks = true;
+        await act(async () => {
+          page.store.addDraftFiles(NEW_CHAT, [new File([`GOAL_SPEC_${tag}`], `spec-${tag}.txt`, { type: 'text/plain' })]);
+        });
+        await until(() => page.store.getState().uploads.size === 0, 'Start goal spec uploaded');
+        await sendFromBox(`/goal keep going until all suites pass ${tag}`);
+
+        const goalChat = await untilFound(() => openedChatInUrl(), 'Start /goal navigated to new chat');
+        await until(() => flujo.ai.isThinkingAbout(`keep going until all suites pass ${tag}`), 'initial goal round thinking');
+        expect(lastAiHeard(`keep going until all suites pass ${tag}`)).toContain(`GOAL_SPEC_${tag}`);
+        await flujo.ai.goOn(`keep going until all suites pass ${tag}`, `Round 1 progress for ${tag}: fixed 2 of 5 suites.`);
+        await until(() => flujo.ai.isThinkingAbout(`keep going until all suites pass ${tag}`), 'Round 2 started automatically');
+
+        // Alongside bar above MessageBox opens Details -> Progress -> Goal when clicked!
+        const { chatService } = require('@/frontend/services/chat') as typeof import('@/frontend/services/chat');
+        const { createChatPageApi } = require('@/frontend/chat/api') as typeof import('@/frontend/chat/api');
+        const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
+        const win2 = createChatStore(createChatPageApi(), page.device.storage());
+        win2Leave = win2.start();
+        win2.openChat(goalChat);
+
+        const alongsideGoalBtn = await untilFound(
+          () => [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+            b => !b.closest('#chat-details') && (b.textContent ?? '').includes(`keep going until all suites pass ${tag}`),
+          ),
+          'Alongside goal button above MessageBox',
+        );
+        await clickButton(alongsideGoalBtn);
+        const goalSection = await untilFound(
+          () => document.getElementById('chat-details-goal')?.closest('section'),
+          'Details -> Goal section opened from Alongside bar',
+        );
+
+        // Pause from Details -> Goal while Round 2 finishes, then Window 2 edits goal text and Window 1 updates live!
+        await clickButton(await untilFound(() => within(goalSection).queryByRole('button', { name: 'Pause' }), 'Pause button in Goal'));
+        await flujo.ai.goOn(`keep going until all suites pass ${tag}`, `Round 2 finished before pause ${tag}.`);
+        await until(() => within(goalSection).queryByRole('button', { name: 'Go on' }) !== null, 'Goal paused in UI');
+
+        await chatService.setChatGoal(goalChat, `window2 updated goal ${tag}`);
+        await until(() => (goalSection.textContent ?? '').includes(`window2 updated goal ${tag}`), 'Window 1 Goal synced live from Window 2');
+        await until(() => flujo.ai.isThinkingAbout(`window2 updated goal ${tag}`), 'Window 2 setChatGoal started round');
+        await flujo.ai.goOn(`window2 updated goal ${tag}`, { refusal: 'Invalid parameter in schema', status: 400 });
+
+        // 400 permanent error pauses the goal and displays the error detail in Details -> Goal!
+        await until(
+          () => (goalSection.textContent ?? '').includes('Invalid parameter in schema') && within(goalSection).queryByRole('button', { name: 'Go on' }) !== null,
+          '400 failure detail and Go on shown in Details -> Goal',
+        );
+
+        // Edit goal via Change -> Save in Details -> Goal (saving immediately activates and starts the new goal!)
+        await clickButton(within(goalSection).getByRole('button', { name: 'Change' }));
+        const goalInput = within(goalSection).getByRole<HTMLTextAreaElement>('textbox');
+        await act(async () => {
+          fireEvent.change(goalInput, { target: { value: `ui edited goal ${tag}` } });
+        });
+        await clickButton(within(goalSection).getByRole('button', { name: 'Save' }));
+        await until(() => (goalSection.textContent ?? '').includes(`ui edited goal ${tag}`), 'edited goal text shown');
+        await until(() => flujo.ai.isThinkingAbout(`ui edited goal ${tag}`), 'Save started new goal round');
+
+        // Agent replies GOAL BLOCKED -> goal pauses waiting for person -> person sends a message -> goal automatically resumes!
+        await flujo.ai.goOn(`ui edited goal ${tag}`, `Waiting on staging URL ${tag}.\nGOAL BLOCKED: Need staging URL`);
+        await until(
+          () => (goalSection.textContent ?? '').includes('Need staging URL') && within(goalSection).queryByRole('button', { name: 'Go on' }) !== null,
+          'GOAL BLOCKED paused goal and showed detail in Details -> Goal',
+        );
+
+        await sendFromBox(`person nudge resumes goal ${tag}: https://staging.local`);
+        await until(() => flujo.ai.isThinkingAbout(`person nudge resumes goal ${tag}`), 'person nudge thinking');
+        await flujo.ai.goOn(`person nudge resumes goal ${tag}`, 'Thanks, staging URL received.');
+
+        // Two identical quiet rounds pause with no_progress + lastNote (advance Date.now past the 60s quiet-round backoff without waiting 60 real seconds)
+        await until(() => flujo.ai.isThinkingAbout(`ui edited goal ${tag}`), 'quiet round 1 after person nudge');
+        await flujo.ai.goOn(`ui edited goal ${tag}`, `QuietSameNote_${tag}`);
+        await until(async () => (await chatService.getChatGoal(goalChat))?.quietRounds === 1, 'quietRounds reached 1');
+
+        const realNow = Date.now.bind(Date);
+        const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + 120_000);
+        try {
+          void flujo.withApps(() =>
+            flujo.part<typeof import('@/backend/services/chatGoals/chatGoalRuntime')>(
+              'backend/services/chatGoals/chatGoalRuntime',
+            ).checkChatGoal(goalChat),
+          );
+          await until(() => flujo.ai.isThinkingAbout(`ui edited goal ${tag}`), 'quiet round 2 triggered after backoff');
+        } finally {
+          nowSpy.mockRestore();
+        }
+        await flujo.ai.goOn(`ui edited goal ${tag}`, `QuietSameNote_${tag}`);
+
+        await until(
+          () => (goalSection.textContent ?? '').includes(`QuietSameNote_${tag}`) && within(goalSection).queryByRole('button', { name: 'Go on' }) !== null,
+          '2 quiet rounds paused goal and showed lastNote in Details -> Goal',
+        );
+
+        // Click Go on -> restart FLUJO mid-round -> resumed round says GOAL ACHIEVED -> Remove goal and verify reload!
+        await clickButton(within(goalSection).getByRole('button', { name: 'Go on' }));
+        await until(() => flujo.ai.isThinkingAbout(`ui edited goal ${tag}`), 'resumed round thinking before restart');
+
+        win2Leave();
+        win2Leave = undefined;
+        page = await page.restartAndReload(goalChat);
+
+        await until(() => flujo.ai.isThinkingAbout(`ui edited goal ${tag}`), 'goal round resumed after FLUJO restart');
+        await flujo.ai.goOn(`ui edited goal ${tag}`, `All 5 suites green for ${tag}.\nGOAL ACHIEVED`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        const { chatService: reloadedChatService } = require('@/frontend/services/chat') as typeof import('@/frontend/services/chat');
+        const reloadedProgress = await openDetailsTab('Progress');
+        const reloadedGoal = await untilFound(
+          () => reloadedProgress.querySelector('#chat-details-goal')?.closest('section'),
+          'Goal section after restart',
+        );
+        await until(() => /Reached/i.test(reloadedGoal.textContent ?? ''), 'Goal reached status shown in Details -> Goal');
+
+        await clickButton(within(reloadedGoal).getByRole('button', { name: 'Remove' }));
+        await until(async () => (await reloadedChatService.getChatGoal(goalChat)) === null, 'Goal removed on server');
+
+        page = await page.reload(goalChat);
+        await until(() => talkMessage(`All 5 suites green for ${tag}.`) !== undefined, 'final talk kept after reload');
+        const afterRemoveProgress = await openDetailsTab('Progress');
+        await until(
+          () => within(afterRemoveProgress).queryByRole('button', { name: 'Set a goal' }) !== null
+            && within(afterRemoveProgress).queryByRole('button', { name: 'Remove' }) === null,
+          'removed goal stays removed after page reload',
+        );
+      } finally {
+        win2Leave?.();
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'greets the person next morning on Start with SinceLastVisit, WhatGoesOn Human approval and FailedChats Put all away, NewAnswers unread automations, PausedCard Use another AI, and ChatElsewhere',
+    state: '3-hour away visit, waiting Human gate, two failed chats grouped in FailedChats, four unread scheduled automation runs in NewAnswers, usage-limit PausedCard switched to Played Two, and missing~/machine~ ChatElsewhere across reload',
+    run: async () => {
+      const tag = `morning-${chats}`;
+      const { writeWorkspaceUiPreference } = require('@/frontend/hooks/useUiPreference') as typeof import('@/frontend/hooks/useUiPreference');
+      writeWorkspaceUiPreference('flujo-ui:visits', { hereAt: Date.now() - 3 * 3_600_000 });
+
+      // 1. Multi-step agent waiting at a Human approval step overnight
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+        ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+      const gateFlowId = `morning-gate-${chats}`;
+      await flowService.saveFlow({
+        id: gateFlowId,
+        name: `Morning Gate ${tag}`,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('gate', 'human', { mode: 'approval', prompt: `Ship release ${tag}?`, timeoutMinutes: 120 }),
+          mkNode('ship', 'process', { boundModel: 'played', promptTemplate: `Shipped release ${tag}.` }),
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'gate', data: { edgeType: 'standard' } },
+          { id: 'e2', source: 'gate', target: 'ship', data: { edgeType: 'standard' } },
+        ],
+      } as unknown as Flow);
+
+      const gateChat = `${chat}-gate`;
+      await flujo.api().sendMessage(gateChat, {
+        clientId: 'mg1',
+        text: `prepare release ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'agent', id: gateFlowId, name: `Morning Gate ${tag}` }, apps: [], level: 'never' },
+      });
+      await flujo.rest();
+
+      // 2. Two chats fail permanently overnight so WhatGoesOn groups them into FailedChats
+      const failChat1 = `${chat}-fail1`;
+      const failChat2 = `${chat}-fail2`;
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(failChat1, { clientId: 'mf1', text: `fail one ${tag}`, when: 'now', setup: realSetup });
+      await flujo.ai.goOn(`fail one ${tag}`, { status: 401, refusal: 'Invalid API key' });
+      await flujo.api().sendMessage(failChat2, { clientId: 'mf2', text: `fail two ${tag}`, when: 'now', setup: realSetup });
+      await flujo.ai.goOn(`fail two ${tag}`, { status: 401, refusal: 'Invalid API key' });
+      await flujo.rest();
+
+      // 3. One chat hits a 2-hour plan usage limit so it parks with resumesAt -> PausedCard!
+      const pausedChat = `${chat}-plan`;
+      await flujo.api().sendMessage(pausedChat, { clientId: 'mp1', text: `plan exhausted ${tag}`, when: 'now', setup: realSetup });
+      await flujo.ai.goOn(`plan exhausted ${tag}`, { status: 403, refusal: 'You have reached your usage limit. Try again in 2 hours.' });
+      await flujo.rest();
+      expect((await open(pausedChat)).row.resumesAt).toBeGreaterThan(Date.now());
+
+      // 4. Four scheduled automation chats finish overnight while the person is away -> NewAnswers shows 3 + "1 more"!
+      flujo.ai.thinks = false;
+      const runFlow = flujo.part<typeof import('@/backend/execution/flow/runFlow')>('backend/execution/flow/runFlow').runFlow;
+      const autoChats: string[] = [];
+      for (let i = 1; i <= 4; i++) {
+        const autoChatId = `${chat}-auto-${i}`;
+        autoChats.push(autoChatId);
+        await flujo.withApps(() =>
+          runFlow({
+            conversationId: autoChatId,
+            flowId: 'agent',
+            prompt: `Nightly digest ${i} for ${tag}`,
+            source: 'schedule',
+            plannedExecutionId: `auto-plan-${tag}-${i}`,
+            plannedExecutionName: `Nightly Digest ${i} ${tag}`,
+            mode: 'conversation',
+            flujo: true,
+            userTurn: true,
+          }),
+        );
+      }
+      await flujo.rest();
+
+      // Mount Start (/chat) next morning!
+      let page = await mountPage({ chatId: null });
+      try {
+        // SinceLastVisit renders overnight summary link ("...: ... finished, ... waiting, ... failed")
+        await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('a')].find(a => /finished|waiting|failed/i.test(a.textContent ?? '') && a.getAttribute('href')?.includes('newsFrom=')),
+          'SinceLastVisit summary link on Start',
+        );
+
+        // WhatGoesOn renders both the waiting Human gate ("Approve") and FailedChats ("Put all away")!
+        const goesOn = await untilFound(
+          () => screen.queryByRole('region', { name: 'Waiting or working' }),
+          'WhatGoesOn region on Start',
+        );
+        const approveBtn = await untilFound(
+          () => within(goesOn).queryByRole('button', { name: 'Approve' }),
+          'Approve button for Human step on Start WhatGoesOn',
+        );
+        await clickButton(approveBtn);
+        await until(async () => (await open(gateChat)).row.status === 'completed', 'Human gate chat completed after Approve');
+        await flujo.rest();
+
+        const putAllAwayBtn = await untilFound(
+          () => screen.queryByRole('button', { name: 'Put all away' }),
+          'Put all away button on FailedChats card',
+        );
+        await clickButton(putAllAwayBtn);
+        await until(
+          () => screen.queryByRole('button', { name: 'Put all away' }) === null,
+          'FailedChats dismissed from Start WhatGoesOn after Put all away',
+        );
+
+        // NewAnswers renders 3 unread automations + "1 new" link; clicking one opens it and marks it seen!
+        const newAnswersRegion = await untilFound(
+          () => screen.queryByRole('region', { name: 'New answers' }),
+          'NewAnswers region on Start',
+        );
+        expect(newAnswersRegion.textContent ?? '').toContain('1 new');
+        const newestAutoTitle = `Nightly Digest 4 ${tag}`;
+        const autoRowBtn = await untilFound(
+          () => [...newAnswersRegion.querySelectorAll<HTMLElement>('[role="button"], button')].find(el => (el.textContent ?? '').includes(newestAutoTitle)),
+          '4th unread automation row in NewAnswers',
+        );
+        await clickButton(autoRowBtn);
+        await until(() => openedChatInUrl() === autoChats[3], 'clicking NewAnswers item opened automation chat');
+
+        // Return to Start: the opened automation is now seen, so "1 new" is gone (only 3 unread remain)!
+        page = await page.reload(null);
+        const newAnswersAfterSeen = await untilFound(
+          () => screen.queryByRole('region', { name: 'New answers' }),
+          'NewAnswers after marking 1 seen',
+        );
+        await until(() => !(newAnswersAfterSeen.textContent ?? '').includes('1 new'), 'seen automation removed from NewAnswers');
+
+        // Open pausedChat: PausedCard says plan is used up -> click "Use another AI" -> pick "Played Two" -> click "Go on"!
+        flujo.ai.thinks = true;
+        page = await page.reload(pausedChat);
+        const useOtherAiBtn = await untilFound(
+          () => screen.queryByRole('button', { name: 'Use another AI' }),
+          'Use another AI button on PausedCard',
+        );
+        await clickButton(useOtherAiBtn);
+        const whoCombo = await untilFound(
+          () => screen.queryByRole('combobox', { name: /Who answers/i }),
+          'Who answers selector in OtherAi',
+        );
+        await act(async () => {
+          fireEvent.mouseDown(whoCombo);
+        });
+        const playedTwoOption = await untilFound(
+          () => screen.queryByRole('option', { name: 'Played Two' }),
+          'Played Two option in AnswererField',
+        );
+        await clickButton(playedTwoOption);
+        await clickButton(screen.getByRole('button', { name: 'Go on' }));
+
+        await until(() => flujo.ai.isThinkingAbout(`plan exhausted ${tag}`), 'Paused chat resumed immediately on Played Two');
+        await flujo.ai.goOn(`plan exhausted ${tag}`, `Answered by Played Two for ${tag}.`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        await until(() => talkMessage(`Answered by Played Two for ${tag}.`) !== undefined, 'Played Two answer shown on page');
+
+        // Open missing~ and remote machine~ conversations to verify ChatElsewhere renders cleanly without crashing!
+        page = await page.reload('missing~orphaned-task');
+        await until(
+          () => screen.queryAllByRole('status').length > 0,
+          'ChatElsewhere status rendered for missing~ conversation',
+        );
+        page = await page.reload('workstation~remote-job');
+        await until(
+          () => screen.queryByRole('button', { name: /Open on/i }) !== null || screen.queryAllByRole('status').length > 0,
+          'ChatElsewhere rendered for linked-machine conversation',
+        );
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'handles a 1-year-old 3,000-message chat with 25 helpers and a 26-helper workflow in Details LongList Show more, WorkflowDetails big-job note, Steps EarlierWork, and a new turn across two windows',
+    state: '1-year-old 3,000-message conversation with 25 helper chats (Show more (5)), 26-helper workflow run (isLargeWorkflow), Steps pagination, and fresh turn synced to a second window across reload',
+    run: async () => {
+      const tag = `year-3k-${chats}`;
+      const oneYearAgo = Date.now() - 366 * 86_400_000;
+      const oldChat = `${chat}-year`;
+
+      const { persistConversationAtRest } = flujo.part<typeof import('@/backend/execution/flow/persistConversationState')>(
+        'backend/execution/flow/persistConversationState',
+      );
+      const threeKMessages = Array.from({ length: 3_000 }, (_, i) => ({
+        id: `ym-${i + 1}`,
+        role: i % 2 === 0 ? 'user' : 'assistant',
+        content: `Year-old turn ${i + 1} of 3000 (${tag})`,
+        timestamp: oneYearAgo + i * 1_000,
+        ...(i % 2 === 1 ? { processNodeId: 'work' } : {}),
+      }));
+      await persistConversationAtRest(oldChat, {
+        conversationId: oldChat,
+        title: `Year-Old Project ${tag}`,
+        flowId: 'agent',
+        source: 'chat',
+        status: 'completed',
+        messages: threeKMessages,
+        createdAt: oneYearAgo,
+        updatedAt: oneYearAgo + 3_000_000,
+      } as never);
+
+      // Persist 25 child helper conversations so Details -> Progress -> Helpers renders 20 + "Show more (5)"!
+      for (let h = 1; h <= 25; h++) {
+        const hid = `${oldChat}-h-${h}`;
+        await persistConversationAtRest(hid, {
+          conversationId: hid,
+          parentConversationId: oldChat,
+          parentRunId: oldChat,
+          rootConversationId: oldChat,
+          title: `Helper #${String(h).padStart(2, '0')} ${tag}`,
+          flowId: 'agent',
+          source: 'subflow',
+          status: 'completed',
+          messages: [
+            { id: `hu-${h}`, role: 'user', content: `helper task ${h}`, timestamp: oneYearAgo + h * 100 },
+            { id: `ha-${h}`, role: 'assistant', content: `helper done ${h}`, timestamp: oneYearAgo + h * 100 + 50 },
+          ],
+          createdAt: oneYearAgo + h * 100,
+          updatedAt: oneYearAgo + h * 100 + 50,
+        } as never);
+      }
+
+      // Save a 26-helper completed workflow run on oldChat so WorkflowDetails renders the large-workflow notice (> 25 helpers)!
+      const { saveWorkflowRun } = flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowRunLog')>(
+        'backend/execution/flow/ultracode/workflowRunLog',
+      );
+      const bigRunId = `big-wf-${tag}`;
+      await saveWorkflowRun({
+        version: 1,
+        runId: bigRunId,
+        conversationId: oldChat,
+        script: 'export const meta = { name: "Mega" };',
+        meta: {
+          name: `Mega Migration ${tag}`,
+          description: '26 parallel helpers',
+          phases: [{ title: 'Batch' }],
+        },
+        args: null,
+        budgetTotal: null,
+        enteredPhases: ['Batch'],
+        status: 'completed',
+        helpersStarted: 26,
+        ownerId: 'owner-1',
+        executions: 1,
+        createdAt: oneYearAgo + 10_000,
+        updatedAt: oneYearAgo + 20_000,
+        finishedAt: oneYearAgo + 20_000,
+        usage: { inputTokens: 12_000, outputTokens: 4_000 },
+        calls: Array.from({ length: 26 }, (_, idx) => ({
+          position: idx,
+          key: `h#${idx}`,
+          kind: 'agent' as const,
+          label: `BatchWorker ${idx + 1}`,
+          phase: 'Batch',
+          state: 'completed' as const,
+          childConversationId: idx < 25 ? `${oldChat}-h-${idx + 1}` : undefined,
+          startedAt: oneYearAgo + 10_000 + idx * 10,
+          endedAt: oneYearAgo + 11_000 + idx * 10,
+          attempts: 1,
+          usage: { inputTokens: 400, outputTokens: 150 },
+        })),
+        logs: [],
+      });
+
+      const { createChatPageApi } = require('@/frontend/chat/api') as typeof import('@/frontend/chat/api');
+      const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
+      let page = await mountPage({ chatId: oldChat });
+      const win2 = createChatStore(createChatPageApi(), new StandInDevice().storage());
+      win2.openChat(oldChat);
+      const win2Leave = win2.start();
+      try {
+        await until(() => talkMessage(`Year-old turn 3000 of 3000 (${tag})`) !== undefined, 'newest message of 3,000-message chat loaded');
+
+        // Details -> Progress: Helpers LongList shows 20 rows and "Show more (5)" button -> click it to show all 25!
+        const progressPanel = await openDetailsTab('Progress');
+        const showMoreHelpersBtn = await untilFound(
+          () => within(progressPanel).queryByRole('button', { name: 'Show more (5)' }),
+          'Show more (5) button on 25-helper LongList',
+        );
+        await clickButton(showMoreHelpersBtn);
+        await until(
+          () => (progressPanel.textContent ?? '').includes(`Helper #01 ${tag}`) && (progressPanel.textContent ?? '').includes(`Helper #25 ${tag}`),
+          'all 25 helpers revealed after clicking Show more (5)',
+        );
+
+        // Open 26-helper workflow in WorkflowDetails -> verify big-job notice ("This is a big job: many helpers or many tokens.")!
+        const megaWfBtn = await untilFound(
+          () => [...progressPanel.querySelectorAll<HTMLButtonElement>('button')].find(b => (b.textContent ?? '').includes(`Mega Migration ${tag}`)),
+          'Mega Migration workflow card in Details -> Progress',
+        );
+        await clickButton(megaWfBtn);
+        await until(
+          () => (detailsPanel()?.textContent ?? '').includes('This is a big job: many helpers or many tokens.'),
+          'WorkflowDetails renders large-workflow warning for 26 helpers',
+        );
+        await clickButton(within(detailsPanel()!).getByRole('button', { name: 'Back' }));
+
+        // Switch to Details -> Steps: verify WorkTree renders and EarlierWork loads older turns of the 3,000-message chat!
+        const stepsPanel = await openDetailsTab('Steps');
+        const earlierBtn = await untilFound(
+          () => [...stepsPanel.querySelectorAll<HTMLButtonElement>('button')].find(b => /earlier|more|older/i.test(b.textContent ?? '')),
+          'EarlierWork button in Details -> Steps on 3,000-message chat',
+        );
+        await clickButton(earlierBtn);
+
+        // Send a brand-new message on the 1-year-old 3,000-message chat while Window 2 watches, then reload!
+        await until(() => (win2.getState().chats.get(oldChat)?.pages.length ?? 0) > 0, 'Window 2 opened 3,000-message chat');
+        await sendFromBox(`Year-2 follow-up ${tag}`);
+        await flujo.rest();
+        await until(() => talkMessage(`Year-2 follow-up ${tag}`) !== undefined, 'new turn visible on 1-year-old chat');
+        await until(
+          () => (win2.getState().rows.get(oldChat)?.updatedAt ?? 0) > oneYearAgo + 3_000_000
+            || win2.getState().chats.get(oldChat)?.pages.some(p => p.messages.some(m => textOf(m).includes(`Year-2 follow-up ${tag}`))) === true,
+          'Window 2 received live turn on 3,000-message chat',
+        );
+
+        page = await page.reload(oldChat);
+        await until(() => talkMessage(`Year-2 follow-up ${tag}`) !== undefined, '3,001st turn preserved after reload');
+      } finally {
+        win2Leave();
         page.unmount();
       }
     },
