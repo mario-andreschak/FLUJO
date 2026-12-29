@@ -19,6 +19,7 @@ import { eventsOfShownMessages, isInModelContext, LoggedMessages, shownMessages 
 import type { ChatEnd, SharedState } from '@/backend/execution/flow/types';
 import { noteCorrection } from '@/backend/execution/flow/chatVersions';
 import { holdChatGoalOnRevert, restoreChatGoalOnUndo } from '@/backend/services/chatGoals/chatGoalRuntime';
+import { holdTeamsOfChat, resumeTeamsOnUndo } from '@/backend/services/ultrateam';
 import { bringBackFiles, changedFiles, differencesOf } from '@/backend/services/earlierFiles/changedFiles';
 import type { BroughtBackFiles, FileChange } from '@/shared/types/earlierFiles';
 import { StorageKey } from '@/shared/types/storage';
@@ -303,6 +304,7 @@ async function undoRestore(conversationId: string, state: SharedState, operation
     else noteCorrection(state, own);
     if (operation.saved) exchangeSaved(state, operation.saved);
     await restoreChatGoalOnUndo(conversationId, operation.goalBefore, state.messages);
+    await resumeTeamsOnUndo(conversationId, operation.teamsBefore);
     FlowExecutor.conversationStates.set(conversationId, state);
   }
 
@@ -350,10 +352,12 @@ async function restore(conversationId: string, state: SharedState, body: Restore
 
   let saved: SavedBySteps | undefined;
   let goalBefore: 'active' | 'achieved' | undefined;
+  let teamsBefore: string[] | undefined;
   let versionBefore: SharedState['versionOf'];
   if (restoresChat(mode)) {
     versionBefore = state.versionOf ? structuredClone(state.versionOf) : undefined;
     goalBefore = await holdChatGoalOnRevert(conversationId, head);
+    teamsBefore = await holdTeamsOfChat(conversationId);
     const before = await savedUpTo(conversationId, state, head);
     await rememberTakenOut(conversationId, tail);
     await appendAsOne(state, removeFromChat(state, head, tail));
@@ -368,6 +372,7 @@ async function restore(conversationId: string, state: SharedState, body: Restore
     ...(restoresChat(mode) ? { chatHead: endOf(head), chatTail: { first: messageId, messages: tail.length } } : {}),
     ...(saved ? { saved } : {}),
     ...(goalBefore ? { goalBefore } : {}),
+    ...(teamsBefore?.length ? { teamsBefore } : {}),
     ...(versionBefore ? { versionBefore } : {}),
     createdAt: Date.now(),
   };

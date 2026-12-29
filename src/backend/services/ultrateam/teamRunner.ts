@@ -1022,8 +1022,19 @@ async function ordinaryTeamsOfChat(conversationId: string): Promise<UltrateamRec
 }
 
 /** Stop in a chat also stops what its teams do. They go on when the person says so. */
-export async function holdTeamsOfChat(conversationId: string): Promise<void> {
-  await Promise.all((await ordinaryTeamsOfChat(conversationId)).map(({ teamId }) => holdUltrateam(teamId)));
+export async function holdTeamsOfChat(conversationId: string): Promise<string[]> {
+  const teams = await ordinaryTeamsOfChat(conversationId);
+  const working = teams.filter(({ status }) => status === 'working').map(({ teamId }) => teamId);
+  await Promise.all(teams.map(({ teamId }) => holdUltrateam(teamId)));
+  return working;
+}
+
+export async function resumeTeamsOnUndo(conversationId: string, teamIds: readonly string[] | undefined): Promise<void> {
+  if (!teamIds?.length) return;
+  const wanted = new Set(teamIds);
+  const teams = (await ordinaryTeamsOfChat(conversationId))
+    .filter(({ teamId, status, pausedBy }) => wanted.has(teamId) && status === 'paused' && pausedBy === 'chat-stopped');
+  await Promise.all(teams.map(({ teamId }) => resumeUltrateam(teamId)));
 }
 
 export async function holdTeamsOfDeletedChat(conversationId: string): Promise<void> {

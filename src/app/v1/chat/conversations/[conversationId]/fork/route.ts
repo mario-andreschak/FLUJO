@@ -11,6 +11,7 @@ import { holdGoalOnStop, isUnderWay } from '@/backend/execution/flow/stopConvers
 import { stopWorkflowsOfChat } from '@/backend/execution/flow/ultracode/workflowEngine';
 import { hasPlaceOfItsOwn } from '@/backend/execution/flow/summarizeConversation';
 import { answerEndedChat } from '@/backend/services/pendingInputs/endedChat';
+import { holdTeamsOfChat } from '@/backend/services/ultrateam';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
@@ -26,9 +27,12 @@ async function endReplaced(conversationId: string): Promise<void> {
   const { status, waitingFor } = conversationNow(chat);
   if (status === 'error' && waitingFor) {
     await answerEndedChat(conversationId, { action: 'put-away' });
-    await stopWorkflowsOfChat(conversationId);
-  } else if (isUnderWay({ status })) await stopChat(conversationId, `corrected-${conversationId}`);
-  else await Promise.all([holdGoalOnStop(conversationId), stopWorkflowsOfChat(conversationId)]);
+    await Promise.all([stopWorkflowsOfChat(conversationId), holdTeamsOfChat(conversationId)]);
+  } else if (isUnderWay({ status })) {
+    await Promise.all([stopChat(conversationId, `corrected-${conversationId}`), holdTeamsOfChat(conversationId)]);
+  } else {
+    await Promise.all([holdGoalOnStop(conversationId), stopWorkflowsOfChat(conversationId), holdTeamsOfChat(conversationId)]);
+  }
 }
 
 /** What this answer changed, and what the answers before it had changed, as far as it is still so. */

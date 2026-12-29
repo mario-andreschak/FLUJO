@@ -830,6 +830,166 @@ const rows: Row[] = [
       }
     },
   },
+  {
+    what: 'going back, undoing, and correcting or asking to answer again in a chat while an AI team works holds the replaced or reverted team',
+    state: 'chat whose turn already finished while its AI team keeps working holds the team on Go back and on Edit / Answer again, and resumes it on Undo of Go back',
+    run: async () => {
+      const ultrateam = () => flujo.part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam');
+      const teamChat = nextId('team-goback-fork');
+      const chatSetup: ChatSetup = {
+        answerer: { kind: 'agent', id: 'agent', name: 'Agent' },
+        apps: [],
+        level: 'never',
+      };
+
+      flujo.ai.thinks = false;
+      await flujo.api().sendMessage(teamChat, {
+        clientId: 'tgf-1',
+        text: 'First outline the release plan.',
+        when: 'now',
+        setup: chatSetup,
+      });
+      await roomEnds(teamChat);
+      await restAtMost();
+
+      let view = await mountChatPage({ chatId: teamChat });
+      try {
+        await untilFound(() => talkText().includes('First outline the release plan.'), 'Turn 1 on page');
+
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(teamChat, {
+          clientId: 'tgf-2',
+          text: '/ultrateam Build the release checklist',
+          when: 'now',
+          setup: chatSetup,
+        });
+        await answerAi('Build the release checklist', [
+          {
+            name: 'team_start',
+            args: {
+              goal: 'Build the release checklist',
+              members: [
+                { name: 'planner', role: 'lead' },
+                { name: 'builder', role: 'builder' },
+                { name: 'reviewer', role: 'reviewer' },
+              ],
+            },
+          },
+        ]);
+        await answerAi('The team is at work.', 'Team 1 is on the checklist.');
+        await wait(
+          async () => (await flujo.api().openChat(teamChat, {})).run === undefined,
+          'Turn 2 chat turn to complete while Team 1 continues running',
+        );
+
+        const teams1 = await ultrateam().listChatUltrateams(teamChat);
+        expect(teams1).toHaveLength(1);
+        const team1Id = teams1[0]!.teamId;
+        expect((await ultrateam().loadUltrateam(team1Id))?.status).toBe('working');
+
+        // Go back to Turn 2 while Team 1 is actively working: Team 1 must be held (paused), not left burning turns!
+        const preview = await flujo.api().previewGoBack(teamChat, 'tgf-2');
+        await view.store.goBack(teamChat, preview, 'chat-only', { text: '/ultrateam Build the release checklist' });
+
+        await wait(
+          async () => (await ultrateam().loadUltrateam(team1Id))?.status === 'paused',
+          'Go back to hold running Team 1',
+          6_000,
+        );
+
+        const undoBtn = await untilFound(() => screen.queryByRole('button', { name: 'Undo' }), 'Undo button on ChatPage after Go back');
+        await clickButton(undoBtn);
+        await wait(
+          async () => (await ultrateam().loadUltrateam(team1Id))?.status === 'working',
+          'Undo of Go back to resume Team 1',
+          6_000,
+        );
+
+        // Go back again for good -> Team 1 stays paused
+        const previewAgain = await flujo.api().previewGoBack(teamChat, 'tgf-2');
+        await view.store.goBack(teamChat, previewAgain, 'chat-only');
+        await wait(
+          async () => (await ultrateam().loadUltrateam(team1Id))?.status === 'paused',
+          'second Go back to hold Team 1 again',
+          6_000,
+        );
+
+        // Now send a new Turn 2 starting Team 2, then correct Turn 2 ("Edit" / "Answer again" -> sendCorrected)
+        await flujo.api().sendMessage(teamChat, {
+          clientId: 'tgf-3',
+          text: '/ultrateam Build the migration suite',
+          when: 'now',
+          setup: chatSetup,
+        });
+        await answerAi('Build the migration suite', [
+          {
+            name: 'team_start',
+            args: {
+              goal: 'Build the migration suite',
+              members: [
+                { name: 'planner', role: 'lead' },
+                { name: 'builder', role: 'builder' },
+                { name: 'reviewer', role: 'reviewer' },
+              ],
+            },
+          },
+        ]);
+        await answerAi('The team is at work.', 'Team 2 is on the migration suite.');
+        await wait(
+          async () => (await flujo.api().openChat(teamChat, {})).run === undefined,
+          'Turn 3 chat turn to complete while Team 2 continues running',
+        );
+
+        const teams2 = (await ultrateam().listChatUltrateams(teamChat)).filter(t => t.teamId !== team1Id);
+        expect(teams2).toHaveLength(1);
+        const team2Id = teams2[0]!.teamId;
+        expect((await ultrateam().loadUltrateam(team2Id))?.status).toBe('working');
+
+        flujo.ai.thinks = true;
+        const newVersionChat = await view.store.sendCorrected(teamChat, 'tgf-3', {
+          text: '/ultrateam Build smoke checks instead',
+        });
+        await answerAi('Build smoke checks instead', [
+          {
+            name: 'team_start',
+            args: {
+              goal: 'Build smoke checks instead',
+              members: [
+                { name: 'planner', role: 'lead' },
+                { name: 'builder', role: 'builder' },
+                { name: 'reviewer', role: 'reviewer' },
+              ],
+            },
+          },
+        ]);
+        await answerAi('The team is at work.', 'Team 3 is on the smoke checks.');
+        await wait(
+          async () => (await flujo.api().openChat(newVersionChat, {})).run === undefined,
+          'newVersionChat turn to complete while Team 3 runs',
+        );
+        expect((await ultrateam().loadUltrateam(team2Id))?.status).toBe('paused');
+
+        const teams3 = await ultrateam().listChatUltrateams(newVersionChat);
+        expect(teams3).toHaveLength(1);
+        const team3Id = teams3[0]!.teamId;
+        expect((await ultrateam().loadUltrateam(team3Id))?.status).toBe('working');
+
+        const latestUserMsg = (await flujo.api().openChat(newVersionChat, {})).messages.findLast(m => m.role === 'user')!;
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        const answeredAgainChat = await view.store.sendCorrected(
+          newVersionChat,
+          latestUserMsg.id,
+          { text: '/ultrateam Build smoke checks instead' },
+          { again: true },
+        );
+        await roomEnds(answeredAgainChat);
+        expect((await ultrateam().loadUltrateam(team3Id))?.status).toBe('paused');
+      } finally {
+        view.unmount();
+      }
+    },
+  },
 ];
 
 jest.setTimeout(45_000);
