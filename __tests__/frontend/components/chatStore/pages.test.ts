@@ -184,6 +184,16 @@ describe('a long talk', () => {
     expect(pagesOf(page)[0]).toBe(first);
   });
 
+  it('keeps the loaded end open for new messages when an unloaded older message arrives', async () => {
+    const { server, page } = await longTalk(300);
+    expect(numbers(page)).toEqual(range(240, 299));
+    server.addMessage('a', { id: 'm-old', timestamp: 1 });
+    server.addMessage('a', { id: 'm-300', timestamp: 301 });
+    await settle();
+    expect(pagesOf(page).at(-1)?.after).toBeUndefined();
+    expect(numbers(page)).toEqual(range(240, 300));
+  });
+
   it('is still at the place where the person reads after a long sleep, with the same objects', async () => {
     const { server, page } = await longTalk();
     await page.store.readBefore('a', 'm-240');
