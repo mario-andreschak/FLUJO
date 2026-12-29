@@ -291,7 +291,7 @@ async function processChatCompletionInternal(
     ...(abortSignal ? { abortSignal } : {}),
     // The same HTTP adapter serves interactive chat and an unattended worker.
     // Worker runs must drive forward and never wait for an absent chat user.
-    source: isWorkerMode() ? 'internal' : 'chat',
+    source: isWorkerMode() ? 'internal' : flujo || fleet ? 'chat' : 'api',
   });
 
   // --- Flow not found → 400 (OpenAI invalid_request) ---

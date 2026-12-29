@@ -58,6 +58,19 @@ async function registerAgents() {
       ],
     } as unknown as Flow);
   }
+  for (const [id, name] of [['outside-chat-flow', 'OutsideChatFlow'], ['outside-resp-flow', 'OutsideRespFlow'], ['outside-msg-flow', 'OutsideMsgFlow']] as const) {
+    if (!(await flowService.getFlow(id))) {
+      await flowService.saveFlow({
+        id,
+        name,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('proc', 'process', { boundModel: 'played', promptTemplate: 'Answer concisely.' }),
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'proc', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+    }
+  }
 }
 
 const openAiClient = (headers?: Record<string, string>) =>
@@ -516,6 +529,58 @@ describe('agents that ask a question or wait for a yes when called by outside pr
     await run();
   });
 });
+
+describe('outside-program conversations are marked as outside programs in FLUJO and stay out of person-led error inbox', () => {
+  it.each([
+    {
+      name: '/v1/chat/completions outside call appears under Outside programs filter and lights up agent use',
+      flowId: 'outside-chat-flow',
+      marker: 'outside-source-chat-marker',
+      call: () => openAiClient().chat.completions.create({
+        model: 'flow-OutsideChatFlow',
+        messages: [{ role: 'user', content: 'outside-source-chat-marker' }],
+      }),
+    },
+    {
+      name: '/v1/responses outside call appears under Outside programs filter and lights up agent use',
+      flowId: 'outside-resp-flow',
+      marker: 'outside-source-resp-marker',
+      call: () => openAiClient().responses.create({
+        model: 'flow-OutsideRespFlow',
+        input: 'outside-source-resp-marker',
+      }),
+    },
+    {
+      name: '/v1/messages outside call appears under Outside programs filter and lights up agent use',
+      flowId: 'outside-msg-flow',
+      marker: 'outside-source-msg-marker',
+      call: () => anthropicClient().messages.create({
+        model: 'flow-OutsideMsgFlow',
+        max_tokens: 64,
+        messages: [{ role: 'user', content: 'outside-source-msg-marker' }],
+      }),
+    },
+  ])('$name', async ({ flowId, call }) => {
+    await call();
+    await flujo.rest();
+    const listed = await flujo.api().list({ source: 'api' });
+    const allListed = [...listed.groups.needsYou, ...listed.groups.working, ...listed.groups.automations, ...listed.rows];
+    expect(allListed.some(item => item.flowId === flowId && item.source === 'api')).toBe(true);
+
+    const useRes = await fetch(`${flujo.address}/api/flow/${encodeURIComponent(flowId)}/use`);
+    expect(useRes.status).toBe(200);
+    const useBody = await useRes.json() as { hasOutsidePrograms?: boolean };
+    expect(useBody.hasOutsidePrograms).toBe(true);
+
+    const beforeIds = new Set((await flujo.api().needsYou()).matters.map(m => m.id));
+    flujo.ai.refusesWith = 'This account has no money.';
+    await expect(call()).rejects.toThrow();
+    await flujo.rest();
+    const endedMatters = (await flujo.api().needsYou()).matters.filter(m => !beforeIds.has(m.id) && m.id.endsWith('~ended'));
+    expect(endedMatters).toEqual([]);
+  });
+});
+
 
 
 
