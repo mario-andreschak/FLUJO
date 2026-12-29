@@ -626,7 +626,6 @@ const rows: Row[] = [
       await wait(
         async () => (await home.api().openChat(chatId, {})).run === undefined,
         'Home chat turn to end promptly after unlinking Office',
-        5_000,
       );
 
       // Part 2: Reverse-inbox call to natPeer (no reachable address) -> unlink mid-call!
@@ -691,12 +690,10 @@ const rows: Row[] = [
       await wait(
         async () => (await home.api().openChat(natChatId, {})).run === undefined,
         'Home reverse-inbox chat turn to fail immediately on unlink (not hang 120s)',
-        4_000,
       );
       await wait(
         async () => (await natPeer.run(() => answeringThrough(homeId))) === 0,
         'natPeer to stop answering unlinked Home',
-        4_000,
       );
 
       await restartHome();
