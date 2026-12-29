@@ -37,9 +37,10 @@ export default function GlobalEnvSettings() {
   };
 
   /** Saves the changes, and asks whenever others changed the same values meanwhile. */
-  const save = async (values: SavedValues, changes: GlobalEnvChanges): Promise<void> => {
+  const save = async (values: SavedValues, changes: GlobalEnvChanges): Promise<Record<string, string>> => {
     try {
       await setGlobalEnvVars(values, changes);
+      return changes.renames ?? {};
     } catch (error) {
       if (!(error instanceof ValuesChanged)) throw error;
       const { current } = error;
@@ -47,9 +48,12 @@ export default function GlobalEnvSettings() {
       if (choice === 'go-on-writing') throw error;
       if (choice === 'mine') return save(values, { ...changes, seen: { ...changes.seen, ...current } });
       const isLeft = (name: string) => Object.hasOwn(current, name);
+      const renames = changes.renames
+        ? Object.fromEntries(Object.entries(changes.renames).filter(([name, from]) => !isLeft(name) && !isLeft(from)))
+        : undefined;
       return save(
-        Object.fromEntries(Object.entries(values).filter(([name]) => !isLeft(name))),
-        { ...changes, removed: changes.removed?.filter(name => !isLeft(name)) },
+        Object.fromEntries(Object.entries(values).filter(([name]) => !isLeft(name) && !(changes.renames?.[name] && isLeft(changes.renames[name])))),
+        { ...changes, removed: changes.removed?.filter(name => !isLeft(name)), ...(renames ? { renames } : {}) },
       );
     }
   };
@@ -61,8 +65,8 @@ export default function GlobalEnvSettings() {
     };
     setMessage(null);
     try {
-      await save(Object.fromEntries(Object.entries(values).filter(isChanged)), changes);
-      const keptNames = Object.values(changes.renames);
+      const savedRenames = await save(Object.fromEntries(Object.entries(values).filter(isChanged)), changes);
+      const keptNames = Object.values(savedRenames);
       setMessage(keptNames.length > 0
         ? { type: 'info', text: `${t('settings.globalEnv.success')} ${t('mcp.env.renameKept', { names: formatList(keptNames) })}` }
         : { type: 'success', text: t('settings.globalEnv.success') });

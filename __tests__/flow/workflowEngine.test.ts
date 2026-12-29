@@ -367,6 +367,51 @@ return [a, b, c];`;
     expect(await asked(resumeInterruptedWorkflowRuns)).toEqual([['third', 'ann', 'laptop']]);
     expect(await asked(() => runForAutomationStarter('bob', () => continueWorkflowRun(runId)))).toEqual([['third', 'ann', 'laptop']]);
   });
+
+  it('replays completed later phases when an earlier helper failed again, and reruns downstream calls when a failed or cancelled helper succeeds', async () => {
+    const parallelScript = `export const meta = { name: 'Resilient' };
+const [good, bad] = await parallel([() => agent('good'), () => agent('bad')]);
+if (bad) await agent('same-step');
+const after = await agent('same-step');
+const last = await agent('last');
+return { good, bad, after, last };`;
+
+    let badSucceeds = false;
+    startHelper.mockImplementation(async (request: HelperRequest) => {
+      if (request.prompt === 'bad' && !badSucceeds) {
+        return { status: 'failed', error: 'missing model', childConversationId: 'c-bad' };
+      }
+      return done(`${request.prompt}-${startHelper.mock.calls.length}`);
+    });
+    const finished = await run(parallelScript);
+    const record = (await loadWorkflowRun(finished.runId))!;
+    // Interrupted during 'last' while 'bad' had failed and 'same-step' had completed.
+    record.status = 'running';
+    record.ownerId = 'owner-before-restart';
+    record.calls.find(c => c.key.startsWith(record.calls[3]!.key.split('#')[0]!))!.state = 'running';
+    await saveWorkflowRun(record);
+
+    startHelper.mockClear();
+    expect(await resumeInterruptedWorkflowRuns()).toEqual({ resumed: 1 });
+    await waitForWorkflowRun(finished.runId);
+    // 'bad' failed again -> completed 'same-step' replayed without running again; only 'bad' and 'last' ran.
+    expect(promptsAsked()).toEqual(['bad', 'last']);
+
+    // Now simulate 'bad' having been cancelled individually (without stoppedByPerson) in Run 1, and succeeding on resume:
+    const cancelledRecord = (await loadWorkflowRun(finished.runId))!;
+    cancelledRecord.status = 'stopped';
+    const badCall = cancelledRecord.calls.find(c => c.value === null)!;
+    badCall.state = 'cancelled';
+    badCall.stoppedByPerson = undefined;
+    await saveWorkflowRun(cancelledRecord);
+
+    badSucceeds = true;
+    startHelper.mockClear();
+    await continueWorkflowRun(finished.runId);
+    await waitForWorkflowRun(finished.runId);
+    // Because 'bad' now completed instead of returning null, downstream 'same-step' calls must NOT replay Run 1's null-branch answer.
+    expect(promptsAsked()).toEqual(['bad', 'same-step', 'same-step', 'last']);
+  });
 });
 
 describe('an app a script calls', () => {
