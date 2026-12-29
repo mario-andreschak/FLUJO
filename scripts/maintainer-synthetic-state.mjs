@@ -62,7 +62,8 @@ function assertConversationPair(observed) {
 /** Verify the prescribed seed while retaining every additional observed field. */
 export function assertSyntheticSeed(observed) {
   assertConversationPair(observed); const expected = syntheticState();
-  if (stable(observed.theme) !== stable(expected.theme) || stable(observed.environment) !== stable(expected.environment)
+  const { value, metadata } = observed.environment ?? {};
+  if (stable(observed.theme) !== stable(expected.theme) || stable({ value, metadata }) !== stable(expected.environment)
       || observed.conversation.updatedAt !== timestamp || observed.conversationArchive.source !== 'chat'
       || typeof observed.conversationArchive.trackingInfo?.executionId !== 'string'
       || !observed.conversationArchive.trackingInfo.executionId
