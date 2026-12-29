@@ -680,6 +680,62 @@ const ROWS: Row[] = [
       }
     },
   },
+  {
+    what: 'two-turn chat with files on the page: edit turn 2, go back to turn 1 and undo, then go back to turn 1 and resend keeps version switching to version 1 across restart and reload',
+    run: async () => {
+      const tag = `ver-goback-${chats}`;
+      const file1 = await upload(`t1-${tag}.txt`, `Turn1 file ${tag}`, 'text/plain');
+      const file2 = await upload(`t2-${tag}.txt`, `Turn2 file ${tag}`, 'text/plain');
+      await flujo.api().sendMessage(chat, { clientId: 'u1', text: `First question ${tag}`, when: 'now', files: [file1], setup: realSetup });
+      await flujo.rest();
+      await flujo.api().sendMessage(chat, { clientId: 'u2', text: `Second question ${tag}`, when: 'now', files: [file2] });
+      await flujo.rest();
+
+      let page = await mountPage({ chatId: chat });
+      try {
+        const u2El = await activateMessage(`Second question ${tag}`);
+        await clickButton(within(u2El).getByRole('button', { name: 'Edit' }));
+        const editor = await untilFound(() => screen.queryByRole<HTMLTextAreaElement>('textbox', { name: /Change your message/i }), 'editor for turn 2');
+        await typeInField(editor, `Second question v2 ${tag}`);
+        await clickButton(within(editor.closest<HTMLElement>('[data-card]')!).getByRole('button', { name: 'Send' }));
+        await until(() => openedChatInUrl() !== chat, 'URL to switch to v2');
+        await flujo.rest();
+
+        await until(() => talkMessage(`Second question v2 ${tag}`) !== undefined, 'v2 turn 2 rendered on page');
+        await until(() => screen.queryByRole('group', { name: /Versions of this message/i }) !== null, 'Versions switcher on v2');
+        expect(screen.getByRole('group', { name: /Versions of this message/i })).toHaveTextContent('2 of 2');
+
+        const u1El = await activateMessage(`First question ${tag}`);
+        await confirmGoBack(u1El);
+
+        const undoBtn = await untilFound(() => screen.queryAllByRole('button', { name: 'Undo' }).at(-1), 'Undo toast');
+        await clickButton(undoBtn);
+        await flujo.rest();
+        await until(() => talkMessage(`Second question v2 ${tag}`) !== undefined, 'Turn 2 v2 restored after Undo');
+        expect(screen.getByRole('group', { name: /Versions of this message/i })).toHaveTextContent('2 of 2');
+
+        const u1Again = await activateMessage(`First question ${tag}`);
+        await confirmGoBack(u1Again);
+
+        await typeInField(messageField(), `Rewritten first ${tag}`);
+        await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
+        await flujo.rest();
+        await until(() => talkMessage(`Rewritten first ${tag}`) !== undefined, 'rewritten turn 1 rendered on page');
+
+        page = await page.restartAndReload();
+        await until(() => talkMessage(`Rewritten first ${tag}`) !== undefined, 'rewritten turn 1 after restart & reload');
+        const versionsGroup = await untilFound(() => screen.queryByRole('group', { name: /Versions of this message/i }), 'Versions group on rewritten turn 1');
+        expect(versionsGroup).toHaveTextContent('2 of 2');
+
+        await clickButton(within(versionsGroup).getByRole('button', { name: /Version before/i }));
+        await until(() => talkMessage(`Second question ${tag}`) !== undefined, 'Version 1 with original Turn 1 and Turn 2 to load');
+        expect(talkMessage(`First question ${tag}`)).toBeDefined();
+        expect(filesOf((await open(chat)).messages.find(m => m.id === 'u2')!)).toHaveLength(1);
+      } finally {
+        page.unmount();
+      }
+    },
+  },
 ];
 
 describe('everyday chat combinations on the page (second round)', () => {
