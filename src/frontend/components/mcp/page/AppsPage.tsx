@@ -115,9 +115,9 @@ export default function AppsPage() {
     ?? (shown.every(shippedAppOf) ? shown.find(app => shippedAppOf(app) === 'filesystem') : undefined) ?? shown[0];
   const nextName = rowAfter(shown, app => app === opened)?.name;
   if (opened?.name !== last.name || nextName !== last.nextName) setLast({ name: opened?.name, nextName, visit: opened === lastOpened ? last.visit : last.visit + 1 });
-  const { openApp } = address;
+  const { followApp } = address;
   const newName = wanted?.name === address.openName ? undefined : wanted?.name;
-  useEffect(() => { if (newName !== undefined) openApp(newName); }, [newName, openApp]);
+  useEffect(() => { if (newName !== undefined) followApp(newName); }, [newName, followApp]);
 
   const takeFile = async (file: File) => {
     let found: Awaited<ReturnType<typeof appsIn>>;

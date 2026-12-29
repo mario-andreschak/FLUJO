@@ -26,7 +26,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
 
     // Return the backend-stored URL after accepting the elicitation; do not
     // trust a URL echoed back from the browser.
-    const prompt = mcpService.confirmExternalAuthorization(
+    const prompt = await mcpService.confirmExternalAuthorization(
       name,
       body.sessionId,
     );

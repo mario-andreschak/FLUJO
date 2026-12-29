@@ -36,7 +36,7 @@ import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } fr
 import { createLogger } from '@/utils/logger';
 import { AsyncLocalStorage } from 'async_hooks';
 import type { Tool, CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { MCPServerConfig, MCPServiceResponse, MCPToolResponse } from '@/shared/types/mcp';
+import { appCalled, type MCPServerConfig, type MCPServiceResponse, type MCPToolResponse } from '@/shared/types/mcp';
 import type { ToolCallSource, ToolListAudience } from './appsProtocol';
 import type { ToolCallProgress } from './tools';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -951,6 +951,13 @@ async function updateFlow(args: Record<string, unknown>): Promise<CallToolResult
   return textResult(summary, !result.saved);
 }
 
+const knownNamesOf = (config: MCPServerConfig, all: readonly MCPServerConfig[]): string =>
+  [
+    config.name,
+    config.givenName,
+    ...(config.formerNames?.filter((f) => appCalled(all, f.name) === config).map((f) => f.name) ?? []),
+  ].filter(Boolean).join(' ');
+
 async function listMcpServers(
   service: InternalDispatchService,
   args: Record<string, unknown>,
@@ -974,6 +981,7 @@ async function listMcpServers(
     (!transports || transports.includes(config.transport)) &&
     (folder === undefined || (config.folder ?? '') === folder) &&
     (favorite === undefined || Boolean(config.favorite) === favorite));
+  const aliasesByName = new Map(candidates.map((config) => [config.name, knownNamesOf(config, configs)]));
   let servers = await Promise.all(
     candidates.map(async (config) => {
       let status = 'unknown';
@@ -994,7 +1002,7 @@ async function listMcpServers(
   );
   servers = servers.filter((server) =>
     (!statuses || statuses.includes(server.status)) &&
-    (!parsed.query || `${server.name} ${server.transport} ${server.status} ${server.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)));
+    (!parsed.query || `${aliasesByName.get(server.name) ?? server.name} ${server.transport} ${server.status} ${server.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)));
   servers.sort((a, b) => {
     switch (parsed.sort) {
       case 'name-desc': return b.name.localeCompare(a.name);
@@ -1126,7 +1134,10 @@ async function discoverCapabilities(
   if (kinds.includes('mcp_tool')) {
     const configs = await service.loadServerConfigs();
     if (!Array.isArray(configs)) return textResult({ error: configs.error ?? 'Failed to load server configs.' }, true);
-    const candidates = configs.filter((config) => !config.disabled && (!serverFilter || config.name === serverFilter));
+    const targeted = serverFilter ? appCalled(configs, serverFilter) : undefined;
+    const candidates = serverFilter
+      ? (targeted && !targeted.disabled ? [targeted] : [])
+      : configs.filter((config) => !config.disabled);
     if (serverFilter && candidates.length === 0) {
       return textResult({ error: `No enabled MCP server named "${serverFilter}".` }, true);
     }
@@ -1156,7 +1167,7 @@ async function discoverCapabilities(
             if (status === 'disconnected') {
               // Avoid waking unrelated idle/broken servers during broad discovery;
               // only wake an idle server when its own name/folder matches the query.
-              const serverMatch = score(config.name, `${config.name} ${config.folder ?? ''}`);
+              const serverMatch = score(config.name, `${knownNamesOf(config, configs)} ${config.folder ?? ''}`);
               if (serverMatch < 0) {
                 return { tools: [], skippedStatus: status };
               }
@@ -1189,8 +1200,9 @@ async function discoverCapabilities(
         skippedServers.push({ server: config.name, status: 'error' });
         continue;
       }
+      const names = knownNamesOf(config, configs);
       for (const tool of listed.tools) {
-        const relevance = score(tool.name, `${config.name} ${tool.name} ${tool.description ?? ''}`);
+        const relevance = score(tool.name, `${names} ${tool.name} ${tool.description ?? ''}`);
         if (relevance < 0) continue;
         results.push({ score: relevance, item: {
           kind: 'mcp_tool',
