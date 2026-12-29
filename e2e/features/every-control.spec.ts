@@ -1,0 +1,504 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { test, expect, type Page } from '@playwright/test';
+import {
+  cutOffOutsideAddresses,
+  walkPlaceControls,
+  type PlaceWalkOptions,
+  type WalkSummary,
+} from '../support/everyControl';
+import { createWeekOneFlujo, type WeekOneFlujo } from '../support/weekOneFlujo';
+
+test.use({ trace: 'off' });
+
+const MINUTE = 60_000;
+const SETTINGS_SECTIONS = ['general', 'notifications', 'access', 'storage', 'people', 'running'] as const;
+
+const isWide = (page: Page) => (page.viewportSize()?.width ?? 1280) >= 1000;
+
+async function ensureSurfaceReady(page: Page, address: string): Promise<void> {
+  if (address === '/') {
+    if (isWide(page)) {
+      const widen = page.getByRole('button', { name: /column wide|Show the column|Expand/i }).first();
+      if (await widen.isVisible().catch(() => false)) {
+        await widen.click().catch(() => undefined);
+      }
+      await expect(page.locator('[data-chat]:visible, main textarea:visible').first()).toBeVisible({ timeout: 20_000 });
+    } else {
+      await expect(page.locator('main h1:visible, main textarea:visible').first()).toBeVisible({ timeout: 20_000 });
+    }
+    return;
+  }
+  if (address === '/world') {
+    await expect(page.locator('canvas, [data-flujo-avatar-panel], button').first()).toBeAttached({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: /Find my AI/ })).toBeHidden({ timeout: 10_000 });
+    return;
+  }
+  if (address.startsWith('/settings')) {
+    await expect(page.locator('main h2:visible').first()).toBeVisible({ timeout: 20_000 });
+    return;
+  }
+  if (address === '/flows' || address === '/mcp' || address === '/models') {
+    await expect(page.locator('main [data-row-text]:visible').first()).toBeVisible({ timeout: 20_000 });
+    return;
+  }
+  if (address === '/automation/triggers' || address === '/executions') {
+    await expect(page.locator('main [data-row-text]:visible, main [data-automation-id]:visible').first()).toBeVisible({
+      timeout: 20_000,
+    });
+    return;
+  }
+  if (address.startsWith('/flows?flow=report&mode=edit')) {
+    await expect(
+      page.locator('[role="dialog"] button:visible, .react-flow:visible, main button:not(:disabled):visible').first(),
+    ).toBeVisible({ timeout: 20_000 });
+    return;
+  }
+  if (
+    address === '/flows?flow=report' ||
+    address.startsWith('/personas/') ||
+    address === '/mcp?server=Feature%20HTTP%20fixture' ||
+    address.startsWith('/models?edit=') ||
+    address.startsWith('/automation/triggers?automation=') ||
+    address.startsWith('/fleet')
+  ) {
+    await expect(
+      page.locator('main button:not(:disabled):visible, main input:not(:disabled):visible, [role="dialog"] button:visible').first(),
+    ).toBeVisible({ timeout: 20_000 });
+    return;
+  }
+  if (address.startsWith('/chat?conversation=')) {
+    await expect(page.locator('main [data-message]:visible').first()).toBeVisible({ timeout: 20_000 });
+    return;
+  }
+  await expect(
+    page
+      .locator(
+        'main button:not(:disabled):visible, main a[href]:visible, main input:not(:disabled):visible, main textarea:not(:disabled):visible',
+      )
+      .first(),
+  ).toBeVisible({ timeout: 20_000 });
+}
+
+async function openColumnIfNarrow(page: Page): Promise<void> {
+  if (!isWide(page)) {
+    const menuBtn = page.getByRole('button', { name: /^Open the menu/ });
+    await expect(menuBtn).toBeVisible({ timeout: 15_000 });
+    await menuBtn.click();
+  }
+  await expect(page.locator('[data-chat]:visible').first()).toBeVisible({ timeout: 15_000 });
+}
+
+function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWalkOptions>> {
+  const goTo = (address: string): ((page: Page) => Promise<void>) => async (page: Page) => {
+    if (address === '/' && page.url().startsWith(flujo.baseURL)) {
+      await page
+        .evaluate(() => {
+          localStorage.removeItem('flujo-ui:workspace');
+          sessionStorage.removeItem('flujo-ui:tab-workspace');
+          for (const key of Object.keys(localStorage)) {
+            if (key.includes('narrow') || key.includes('column') || key.includes('rail')) {
+              localStorage.removeItem(key);
+            }
+          }
+        })
+        .catch(() => undefined);
+    }
+    await page.goto(flujo.baseURL + address, { waitUntil: 'domcontentloaded' });
+    await ensureSurfaceReady(page, address);
+  };
+
+  return {
+    frame: {
+      '/': { open: goTo('/'), within: 'body', unfoldSelector: 'main' },
+    },
+    chat: {
+      '/chat': {
+        open: async page => {
+          const chatId = await flujo.ensureRichChat();
+          await page.goto(`${flujo.baseURL}/chat?conversation=${chatId}`, { waitUntil: 'domcontentloaded' });
+          await expect(page.locator('[data-message]').first()).toBeVisible();
+        },
+        within: 'main',
+        extraKeys: ['Control+f'],
+      },
+      '/chat (message with file)': {
+        open: async page => {
+          const chatId = await flujo.ensureRichChat();
+          await page.goto(`${flujo.baseURL}/chat?conversation=${chatId}`, { waitUntil: 'domcontentloaded' });
+          const userMsg = page.locator('main [data-message][tabindex]').first();
+          await expect(userMsg).toBeVisible();
+          await userMsg.focus();
+        },
+        within: 'main [data-message]:focus-within',
+        skipUnfold: true,
+        dedupeScope: '/chat#user-message',
+      },
+      '/chat (correcting message with file)': {
+        open: async page => {
+          const chatId = await flujo.ensureRichChat();
+          await page.goto(`${flujo.baseURL}/chat?conversation=${chatId}`, { waitUntil: 'domcontentloaded' });
+          const userMsg = page.locator('main [data-message][tabindex]').first();
+          await expect(userMsg).toBeVisible();
+          await userMsg.focus();
+          await userMsg.getByRole('button', { name: 'Edit' }).click();
+          await expect(page.locator('main [data-message] textarea').first()).toBeVisible();
+        },
+        within: 'main [data-message]:has(textarea)',
+        skipUnfold: true,
+        dedupeScope: '/chat#correcting-message',
+      },
+      '/chat (answer message)': {
+        open: async page => {
+          const chatId = await flujo.ensureRichChat();
+          await page.goto(`${flujo.baseURL}/chat?conversation=${chatId}`, { waitUntil: 'domcontentloaded' });
+          const msgs = page.locator('main [data-message][tabindex]');
+          await expect(msgs.first()).toBeVisible();
+          await msgs.last().focus();
+        },
+        within: 'main [data-message]:focus-within',
+        skipUnfold: true,
+        dedupeScope: '/chat#answer-message',
+      },
+      '/chat (failed answer)': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/chat?conversation=${flujo.failedChatId}`, { waitUntil: 'domcontentloaded' });
+          await expect(page.locator('main [data-message], main [role="region"]').first()).toBeVisible();
+        },
+        within: 'main',
+      },
+      '/chat (details & files)': {
+        open: async page => {
+          const chatId = await flujo.ensureRichChat();
+          await page.goto(`${flujo.baseURL}/chat?conversation=${chatId}`, { waitUntil: 'domcontentloaded' });
+          await expect(page.locator('[data-message]').first()).toBeVisible();
+          if (!(await page.locator('#chat-details').isVisible().catch(() => false))) {
+            await page.locator('[aria-controls="chat-details"]').click();
+          }
+          await expect(page.locator('#chat-details')).toBeVisible();
+        },
+        within: '#chat-details',
+        unfoldSelector: '#chat-details',
+        dedupeScope: '/chat#details',
+      },
+      '/chat (setup sheet & folders)': {
+        open: async page => {
+          const chatId = await flujo.ensureRichChat();
+          await page.goto(`${flujo.baseURL}/chat?conversation=${chatId}`, { waitUntil: 'domcontentloaded' });
+          await expect(page.locator('[data-message]').first()).toBeVisible();
+          await page.locator('main').getByRole('button', { name: /^Who answers:/ }).click();
+          await page.getByRole('button', { name: 'Whole setup' }).click();
+          await expect(page.getByRole('dialog', { name: 'Setup of this chat' })).toBeVisible();
+        },
+        within: '[role="dialog"]',
+        unfoldSelector: '[role="dialog"]',
+        dedupeScope: '/chat#setup-sheet',
+      },
+      '/?tickets=': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/?tickets=`, { waitUntil: 'domcontentloaded' });
+          await expect(page.getByRole('dialog')).toBeVisible();
+        },
+        within: '[role="dialog"]',
+        unfoldSelector: '[role="dialog"]',
+        dedupeScope: '/#tickets-dialog',
+      },
+      '/chat (recently deleted)': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/chat`, { waitUntil: 'domcontentloaded' });
+          await openColumnIfNarrow(page);
+          await page.getByRole('button', { name: 'More for the chat list' }).click();
+          await page.getByRole('menuitem', { name: 'Deleted chats' }).click();
+          await expect(page.locator('[aria-label="Chats"] [data-chat]').first()).toBeVisible();
+        },
+        within: '[aria-label="Chats"]',
+        skipUnfold: true,
+        dedupeScope: '/chat#recently-deleted',
+      },
+      '/chat (folders filter)': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/chat`, { waitUntil: 'domcontentloaded' });
+          await openColumnIfNarrow(page);
+          await page.getByRole('button', { name: 'More for the chat list' }).click();
+          await page.getByRole('menuitem', { name: 'Filter and group…' }).click();
+          await expect(page.getByRole('dialog', { name: /Filter/i })).toBeVisible();
+        },
+        within: '[role="dialog"]',
+        skipUnfold: true,
+        dedupeScope: '/chat#folders-filter',
+      },
+    },
+    agents: {
+      '/flows': { open: goTo('/flows') },
+      '/flows?flow=report': { open: goTo('/flows?flow=report') },
+      '/flows?flow=report&mode=edit': { open: goTo('/flows?flow=report&mode=edit') },
+      '/flows?flow=report&mode=edit&step=ai': {
+        open: goTo('/flows?flow=report&mode=edit&step=ai'),
+        within: '[role="dialog"], main',
+        unfoldSelector: '[role="dialog"], main',
+      },
+      '/flows?flow=report&mode=edit&step=start': {
+        open: goTo('/flows?flow=report&mode=edit&step=start'),
+        within: '[role="dialog"], main',
+        unfoldSelector: '[role="dialog"], main',
+      },
+      [`/personas/${flujo.personaId}`]: { open: goTo(`/personas/${flujo.personaId}`) },
+      '/roles': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/roles`, { waitUntil: 'domcontentloaded' });
+          await expect(page.getByRole('dialog')).toBeVisible();
+        },
+        within: '[role="dialog"]',
+        unfoldSelector: '[role="dialog"]',
+      },
+      '/roles/new': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/roles/new`, { waitUntil: 'domcontentloaded' });
+          await expect(page.getByRole('dialog')).toBeVisible();
+        },
+        within: '[role="dialog"]',
+        unfoldSelector: '[role="dialog"]',
+      },
+      '/packages': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/packages`, { waitUntil: 'domcontentloaded' });
+          await expect(page.getByRole('dialog')).toBeVisible();
+        },
+        within: '[role="dialog"]',
+        unfoldSelector: '[role="dialog"]',
+      },
+      '/harness': { open: goTo('/harness') },
+    },
+    apps: {
+      '/mcp': { open: goTo('/mcp') },
+      '/models': { open: goTo('/models') },
+      '/mcp?server=Feature%20HTTP%20fixture (tool)': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/mcp?server=Feature%20HTTP%20fixture`, { waitUntil: 'domcontentloaded' });
+          const unfoldBtn = page.getByRole('button', { name: 'What it can do, one by one', exact: true });
+          await expect(unfoldBtn).toBeVisible();
+          if ((await unfoldBtn.getAttribute('aria-expanded')) === 'false') await unfoldBtn.click();
+          const tryTool = page.getByRole('button', { name: 'Try: fixture_tool_001', exact: true });
+          await expect(tryTool).toBeVisible();
+          await tryTool.click();
+          await expect(page.getByRole('button', { name: 'Close: fixture_tool_001', exact: true })).toBeVisible();
+        },
+        within: 'li:has(button[aria-label="Close: fixture_tool_001"]), [role="listitem"]:has(button[aria-label="Close: fixture_tool_001"])',
+        skipUnfold: true,
+        dedupeScope: '/mcp#tool-form',
+      },
+      '/mcp?server=Feature%20HTTP%20fixture': {
+        open: goTo('/mcp?server=Feature%20HTTP%20fixture'),
+      },
+      '/models?edit=claude': { open: goTo('/models?edit=claude') },
+      '/models?edit=fast': { open: goTo('/models?edit=fast') },
+    },
+    work: {
+      '/automation/triggers': { open: goTo('/automation/triggers') },
+      '/?meeting=': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/?meeting=`, { waitUntil: 'domcontentloaded' });
+          await expect(page.getByRole('dialog')).toBeVisible();
+        },
+        within: '[role="dialog"]',
+        unfoldSelector: '[role="dialog"]',
+        dedupeScope: '/#meeting-sheet',
+      },
+      '/statistics/all': { open: goTo('/statistics/all') },
+      '/statistics': { open: goTo('/statistics') },
+      '/automation/triggers?automation=news': {
+        open: goTo('/automation/triggers?automation=news'),
+      },
+      '/automation/triggers?automation=letters': {
+        open: goTo('/automation/triggers?automation=letters'),
+      },
+      '/automation/waves': { open: goTo('/automation/waves') },
+      '/executions': { open: goTo('/executions') },
+      '/meetings': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/meetings`, { waitUntil: 'domcontentloaded' });
+          await page.waitForURL(url => url.pathname !== '/meetings', { timeout: 15_000 });
+          await expect(
+            page.locator('.MuiModal-root .MuiDrawer-paper:visible, [data-chat]:visible, main h1:visible').first(),
+          ).toBeVisible({ timeout: 15_000 });
+        },
+        dedupeScope: '/meetings',
+      },
+      [`/chat?conversation=${flujo.meetingChatId}`]: {
+        open: goTo(`/chat?conversation=${flujo.meetingChatId}`),
+        within: 'main [data-testid="talk-scroller"], main [aria-label^="Who answers"]',
+        skipUnfold: true,
+        dedupeScope: '/chat#meeting-talk',
+      },
+    },
+    machines: {
+      '/fleet': { open: goTo('/fleet') },
+      ...(flujo.thisMachineId
+        ? {
+            [`/fleet?machine=${flujo.thisMachineId}`]: {
+              open: goTo(`/fleet?machine=${flujo.thisMachineId}`),
+            },
+          }
+        : {}),
+    },
+    settings: {
+      ...Object.fromEntries(
+        SETTINGS_SECTIONS.map(section => [`/settings?section=${section}`, { open: goTo(`/settings?section=${section}`) }]),
+      ),
+      '/docs': { open: goTo('/docs') },
+      '/docs/api': { open: goTo('/docs/api') },
+      '/phone': { open: goTo('/phone') },
+      '/owner/login': {
+        open: async page => {
+          await page.goto(`${flujo.baseURL}/owner/login`, { waitUntil: 'domcontentloaded' });
+          await expect(page.locator('main h1, main textarea, button').first()).toBeVisible({ timeout: 20_000 });
+        },
+        within: 'body:not(:has(#message-field)):not(:has([aria-label="Pages"]))',
+        skipUnfold: true,
+        dedupeScope: '/owner/login',
+      },
+      '/world': { open: goTo('/world'), within: 'body', skipUnfold: true, dedupeScope: '/world' },
+    },
+  };
+}
+
+const PART_NAMES = ['frame', 'chat', 'agents', 'apps', 'work', 'machines', 'settings'] as const;
+
+const LANES_BY_PART: Record<(typeof PART_NAMES)[number], number> = {
+  frame: 2,
+  chat: 3,
+  agents: 3,
+  apps: 3,
+  work: 3,
+  machines: 2,
+  settings: 3,
+};
+
+const SHARDED_HEAVY_PLACES = new Set([
+  '/',
+  '/chat',
+  '/flows',
+  '/flows?flow=report&mode=edit',
+  '/mcp',
+  '/models',
+  '/automation/triggers',
+  '/?meeting=',
+  '/fleet',
+]);
+
+for (const part of PART_NAMES) {
+  test(`every control of ${part} works for real`, async ({ browser, playwright }, testInfo) => {
+    test.setTimeout(5 * MINUTE);
+    const viewport = testInfo.project.use.viewport ?? { width: 1280, height: 720 };
+    const laneCount = LANES_BY_PART[part];
+
+    const lanes = await Promise.all(
+      Array.from({ length: laneCount }, async () => {
+        const flujo = await createWeekOneFlujo(playwright);
+        const context = await browser.newContext({
+          viewport,
+          locale: 'en-US',
+          reducedMotion: 'reduce',
+          permissions: ['clipboard-read', 'clipboard-write'],
+        });
+        await cutOffOutsideAddresses(context);
+        const page = await context.newPage();
+        page.setDefaultTimeout(15_000);
+        return { flujo, context, page };
+      }),
+    );
+
+    const summary: WalkSummary = { pressedByPage: {}, leftOut: [], faults: [] };
+    const seen = new Set<string>();
+    try {
+      const canonicalNames = Object.keys(buildParts(lanes[0].flujo)[part]);
+      for (const name of canonicalNames) {
+        summary.pressedByPage[name] = 0;
+      }
+      const unshardedIndices = canonicalNames
+        .map((name, idx) => (SHARDED_HEAVY_PLACES.has(name) && laneCount > 1 ? -1 : idx))
+        .filter(idx => idx >= 0);
+      let nextQueuePos = 0;
+
+      await Promise.all(
+        lanes.map(async (lane, laneIdx) => {
+          const laneEntries = Object.entries(buildParts(lane.flujo)[part]);
+          for (let idx = 0; idx < canonicalNames.length; idx += 1) {
+            const canonicalAddress = canonicalNames[idx];
+            if (!SHARDED_HEAVY_PLACES.has(canonicalAddress) || laneCount <= 1) continue;
+            const options = laneEntries[idx]?.[1];
+            if (!options) continue;
+            try {
+              await walkPlaceControls(
+                lane.page,
+                lane.context,
+                canonicalAddress,
+                { ...options, shard: { index: laneIdx, count: laneCount } },
+                summary,
+                seen,
+              );
+            } catch (err) {
+              const msg = err instanceof Error ? err.message.split('\n').slice(0, 6).join(' ') : String(err);
+              summary.faults.push({
+                page: canonicalAddress,
+                where: canonicalAddress,
+                control: '(open)',
+                kind: 'press',
+                problem: `page could not be opened: ${msg.slice(0, 500)}`,
+              });
+            }
+          }
+          while (nextQueuePos < unshardedIndices.length) {
+            const idx = unshardedIndices[nextQueuePos];
+            nextQueuePos += 1;
+            const canonicalAddress = canonicalNames[idx];
+            const options = laneEntries[idx]?.[1];
+            if (!options) continue;
+            try {
+              await walkPlaceControls(lane.page, lane.context, canonicalAddress, options, summary, seen);
+            } catch (err) {
+              const msg = err instanceof Error ? err.message.split('\n').slice(0, 6).join(' ') : String(err);
+              summary.faults.push({
+                page: canonicalAddress,
+                where: canonicalAddress,
+                control: '(open)',
+                kind: 'press',
+                problem: `page could not be opened: ${msg.slice(0, 500)}`,
+              });
+            }
+          }
+        }),
+      );
+    } finally {
+      const outDir = process.env.FEATURE_BROWSER_OUTPUT_DIR;
+      if (outDir) {
+        await mkdir(`${outDir}/summaries`, { recursive: true }).catch(() => undefined);
+        await writeFile(
+          `${outDir}/summaries/${testInfo.project.name}-${part}.json`,
+          JSON.stringify(summary, null, 2),
+        ).catch(() => undefined);
+      }
+      await Promise.all(
+        lanes.map(async lane => {
+          await lane.context.close().catch(() => undefined);
+          await lane.flujo.close().catch(() => undefined);
+        }),
+      );
+    }
+
+    const totalPressed = Object.values(summary.pressedByPage).reduce((a, b) => a + b, 0);
+    const perPage = Object.entries(summary.pressedByPage)
+      .map(([addr, count]) => `${addr}: ${count}`)
+      .join(', ');
+    console.log(`[every-control:${testInfo.project.name}] ${part}: ${totalPressed} pressed (${perPage})`);
+    if (summary.leftOut.length > 0) {
+      console.log(
+        `[every-control:${testInfo.project.name}] ${part} left out: ${summary.leftOut
+          .map(item => `${item.where} (${item.reason})`)
+          .join('; ')}`,
+      );
+    }
+    expect(
+      summary.faults.map(f => `${f.where} [${f.kind}]: ${f.problem}`),
+    ).toEqual([]);
+  });
+}
