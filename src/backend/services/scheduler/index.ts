@@ -319,8 +319,8 @@ const DROPPED_TEXT: Record<Dropped, string> = {
   'left-out': 'Cleared by a person while it waited',
 };
 
-const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary' | 'cause' | 'kind'>) =>
-  ({ triggerSummary: summary, cause: cause ?? { kind } });
+const whatStarted = ({ summary, cause, kind, changeId }: Pick<TriggerFirePayload, 'summary' | 'cause' | 'kind' | 'changeId'>) =>
+  ({ triggerSummary: summary, cause: cause ?? { kind }, ...(changeId ? { changeId } : {}) });
 
 /** The failures a person can solve: by asking somebody who may more, at an app of the agent, or at the AI that was asked last. */
 async function failureReason(
@@ -426,6 +426,7 @@ interface OpenRun {
   conversationId: string;
   since: string;
   isManual: boolean;
+  changeId?: string;
   asks: boolean;
 }
 
@@ -1061,11 +1062,11 @@ export class SchedulerService {
             onFire: bind(async ({ summary, cause, context, deliveryId }) => {
               this.startProblems.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
-              const ongoing = this.ongoingFoundStart(execution.id, 'mcp-poll');
-              const record = await this.afterAnswer(await (ongoing ?? this.fire(execution, {
+              const record = await this.afterAnswer(await (this.runOfChange(execution.id, deliveryId) ?? this.fire(execution, {
                 kind: 'mcp-poll',
                 summary,
                 cause,
+                changeId: deliveryId,
                 context,
                 ...(execution.personaId ? { deliveryId } : {}),
               })));
@@ -1255,10 +1256,10 @@ export class SchedulerService {
             onFire: bind(async ({ summary, context, deliveryId }) => {
               this.startProblems.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
-              const ongoing = this.ongoingFoundStart(execution.id, 'url-watch');
-              const record = await this.afterAnswer(await (ongoing ?? this.fire(execution, {
+              const record = await this.afterAnswer(await (this.runOfChange(execution.id, deliveryId) ?? this.fire(execution, {
                 kind: 'url-watch',
                 summary,
+                changeId: deliveryId,
                 context,
                 ...(execution.personaId ? { deliveryId } : {}),
               })));
@@ -2247,7 +2248,7 @@ export class SchedulerService {
   ): void {
     const { runId, conversationId, firedAt } = asked;
     if (this.answers.has(conversationId)) return;
-    const run: OpenRun = { runId, executionId: execution.id, conversationId, since: firedAt, isManual: payload.kind === 'manual', asks: true };
+    const run: OpenRun = { runId, executionId: execution.id, conversationId, since: firedAt, isManual: payload.kind === 'manual', changeId: payload.changeId, asks: true };
     this.open.set(conversationId, run);
     const ended = this.inWorkspace(async () => {
       const { resultAtRest, whenAnswered } = await import('./whenAtRest');
@@ -2290,8 +2291,8 @@ export class SchedulerService {
       for (const { plannedExecutionId: id, runId, conversationId, createdAt, triggerSummary, terminalPublication } of await listPendingApprovals()) {
         const execution = executions.get(id) ?? { id, name: id } as PlannedExecution;
         if (terminalPublication || execution.personaId) continue;
-        const { cause } = await findRunRecord(id, runId) ?? {};
-        this.followQuestion(execution, { runId, conversationId, firedAt: createdAt }, { kind: cause?.kind ?? 'schedule', summary: triggerSummary, cause });
+        const { cause, changeId } = await findRunRecord(id, runId) ?? {};
+        this.followQuestion(execution, { runId, conversationId, firedAt: createdAt }, { kind: cause?.kind ?? 'schedule', summary: triggerSummary, cause, changeId });
       }
     } catch (error) {
       log.error('Could not read what the runs of automations asked:', error);
@@ -2876,21 +2877,13 @@ export class SchedulerService {
     return !isWorkerMode() && (broughtBack === true || startedAt !== undefined || !this.isFoundAgain(payload.kind));
   }
 
-  private ongoingFoundStart(executionId: string, kind: 'mcp-poll' | 'url-watch'): Promise<RunRecord> | undefined {
-    const begun = [...this.live.values()].find(
-      ({ start }) =>
-        start.executionId === executionId
-        && start.payload.kind === kind
-        && start.startedAt !== undefined
-        && !start.interruptedAt,
-    );
-    if (begun) return begun.completion;
-    for (const { conversationId, isManual } of this.openRunsOf(executionId)) {
-      if (isManual) continue;
-      const answer = this.answers.get(conversationId);
-      if (answer) return answer;
-    }
-    return undefined;
+  /** The run that has this change already: from before a restart, or from before its automation was saved again. */
+  private runOfChange(executionId: string, changeId: string): Promise<RunRecord> | undefined {
+    const live = [...this.live.values()].find(({ start, dropped }) =>
+      start.executionId === executionId && start.payload.changeId === changeId && !start.interruptedAt && !dropped);
+    if (live) return live.completion;
+    const open = this.openRunsOf(executionId).find(run => run.changeId === changeId);
+    return open && this.answers.get(open.conversationId);
   }
 
   private launchStart(start: SchedulerStart, execution: PlannedExecution): LiveStart {

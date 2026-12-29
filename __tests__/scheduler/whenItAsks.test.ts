@@ -176,7 +176,12 @@ describe('an agent with memory that asks goes on with his other work', () => {
   });
 });
 
-it('does not start a second website-watch run across a restart while the first one waits for approval', async () => {
+it.each([
+  { page: 'stays as it is', later: [] },
+  { page: 'changes once more while FLUJO is closed', later: ['edition-3'] },
+])('works once on each change of a watched page across a restart while a run waits for approval: the page $page', async ({ later }) => {
+  const earlier = jim.flujo.ai.told.length;
+  const asked = () => jim.flujo.ai.told.slice(earlier).filter(text => text.includes('work of Watched page'));
   let pageBody = 'edition-1';
   let polls = 0;
   const site = createServer((_req, res) => {
@@ -243,10 +248,10 @@ it('does not start a second website-watch run across a restart while the first o
       waitingFor: 'website-watch run to settle in approval inbox',
       timeoutMs: 15_000,
     });
-    const askedBefore = jim.flujo.ai.told.filter(text => text.includes('work of Watched page')).length;
-    expect(askedBefore).toBe(1);
+    expect(asked()).toHaveLength(1);
 
     stopInitCrons();
+    pageBody = later[0] ?? pageBody;
     await jim.flujo.restart();
     jim.flujo.ai.thinks = true;
     polls = 0;
@@ -257,25 +262,25 @@ it('does not start a second website-watch run across a restart while the first o
       executions: Array<{ execution: { id: string }; status: { queuedCount?: number } }>;
     };
     expect(listed.executions.find(item => item.execution.id === watched.id)?.status.queuedCount ?? 0).toBe(0);
-    expect(jim.flujo.ai.told.filter(text => text.includes('work of Watched page'))).toHaveLength(1);
+    expect(asked()).toHaveLength(1);
 
     const openMatter = (await jim.flujo.api().needsYou()).matters.find(item => item.title?.includes('Watched page'))
       ?? (await jim.flujo.api().needsYou()).matters[0];
     expect(openMatter).toBeDefined();
     await jim.flujo.api().answerMatter(openMatter.id, { action: 'approve' });
     await jim.flujo.ai.goOn('look is done', 'Checked edition-2.');
+    for (const edition of later) await jim.flujo.ai.goOn(edition, `Checked ${edition}.`);
     await waitUntil(async () => {
       const nextHash = (await state().loadExecutionState(watched.id)).lastHash;
       return Boolean(nextHash && nextHash !== firstHash);
     }, { waitingFor: 'website hash to advance after approval completes', timeoutMs: 15_000 });
     jim.flujo.ai.thinks = false;
     await jim.flujo.rest();
-    expect(jim.flujo.ai.told.filter(text => text.includes('work of Watched page'))).toHaveLength(2);
+    expect(asked()).toHaveLength(2 + later.length);
     const { runs } = await (await fetch(`/api/planned-executions/${encodeURIComponent(watched.id)}/runs`)).json() as {
       runs: Array<{ status: string }>;
     };
-    expect(runs).toHaveLength(1);
-    expect(runs[0].status).toBe('completed');
+    expect(runs.map(({ status }) => status).filter(status => status !== 'skipped')).toEqual(['completed', ...later.map(() => 'completed')]);
   } finally {
     if (watchId) await fetch(`/api/planned-executions/${encodeURIComponent(watchId)}`, { method: 'DELETE' }).catch(() => undefined);
     stopInitCrons();
