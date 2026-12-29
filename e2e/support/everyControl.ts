@@ -99,7 +99,7 @@ export async function cutOffOutsideAddresses(context: BrowserContext): Promise<v
   await context.route(url => !isLocalAddress(url.href), route => route.abort());
 }
 
-/** Waits for DOM readiness, any mid-exit modal backdrop cleanup, and optionally initial loading spinners. */
+/** Waits for DOM readiness, any mid-transition modal/drawer cleanup, and optionally initial loading indicators. */
 export async function settlePage(page: Page, waitForSpinners = true): Promise<void> {
   await page
     .waitForFunction(
@@ -109,17 +109,58 @@ export async function settlePage(page: Page, waitForSpinners = true): Promise<vo
             '[role="progressbar"]:not([aria-valuenow]), [aria-busy="true"], [role="status"]',
           );
           for (const s of spinners) {
-            if (s.getAttribute('role') === 'status' && !s.querySelector('.MuiCircularProgress-indeterminate')) {
-              continue;
+            if (s.getAttribute('role') === 'status') {
+              const hasProgress = s.querySelector('.MuiCircularProgress-indeterminate') !== null;
+              const statusText = (s.textContent || '').trim();
+              const isReadingStatus = /^(Loading|Reading)(?:\s+chats)?(?:…|\.\.\.)?$/i.test(statusText);
+              if (!hasProgress && !isReadingStatus) continue;
             }
             if (s.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
             const r = s.getBoundingClientRect();
             if (r.width > 0.5 && r.height > 0.5) return false;
           }
         }
-        const hasOpenModal =
-          document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]') !== null;
-        if (hasOpenModal) return true;
+        const activeModals = [
+          ...document.querySelectorAll<HTMLElement>(
+            '.MuiModal-root:not(.MuiModal-hidden):not([aria-hidden="true"])',
+          ),
+        ];
+        for (const modal of activeModals) {
+          const surface = modal.querySelector<HTMLElement>(
+            '.MuiPaper-root, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+          );
+          if (!surface) return false;
+          const style = window.getComputedStyle(surface);
+          if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') < 0.99) {
+            return false;
+          }
+          const r = surface.getBoundingClientRect();
+          if (
+            r.width <= 0.5 ||
+            r.height <= 0.5 ||
+            r.right <= 1 ||
+            r.left >= window.innerWidth - 1 ||
+            r.bottom <= 1 ||
+            r.top >= window.innerHeight - 1
+          ) {
+            return false;
+          }
+        }
+        if (activeModals.length > 0) return true;
+        const nonModalLayers = [
+          ...document.querySelectorAll<HTMLElement>(
+            '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+          ),
+        ].filter(el => {
+          if (el.closest('[hidden], [inert], [aria-hidden="true"], .MuiModal-root')) return false;
+          const style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') < 0.99) {
+            return false;
+          }
+          const r = el.getBoundingClientRect();
+          return r.width > 0.5 && r.height > 0.5;
+        });
+        if (nonModalLayers.length > 0) return true;
         return ![...document.body.children].some(
           el =>
             el.tagName !== 'SCRIPT' &&
@@ -128,7 +169,7 @@ export async function settlePage(page: Page, waitForSpinners = true): Promise<vo
         );
       },
       waitForSpinners,
-      { timeout: waitForSpinners ? 2_500 : 1_000 },
+      { timeout: waitForSpinners ? 2_500 : 1_500 },
     )
     .catch(() => undefined);
 }
@@ -208,8 +249,21 @@ export async function collectControls(
         (el instanceof HTMLSelectElement && el.disabled) ||
         (el instanceof HTMLButtonElement && el.disabled);
 
+      const isLayerShown = (el: HTMLElement): boolean => {
+        if (!isShown(el)) return false;
+        const style = window.getComputedStyle(el);
+        if (parseFloat(style.opacity || '1') < 0.05) return false;
+        if (el.closest('.MuiModal-root')) {
+          const r = el.getBoundingClientRect();
+          if (r.right <= 1 || r.left >= window.innerWidth - 1 || r.bottom <= 1 || r.top >= window.innerHeight - 1) {
+            return false;
+          }
+        }
+        return true;
+      };
+
       const visibleLayers = (sel: string) =>
-        [...document.querySelectorAll<HTMLElement>(sel)].filter(el => isShown(el));
+        [...document.querySelectorAll<HTMLElement>(sel)].filter(el => isLayerShown(el));
 
       const menus = visibleLayers('[role="menu"], [role="listbox"]');
       const dialogs = visibleLayers('[role="dialog"], [role="alertdialog"], .MuiModal-root .MuiDrawer-paper');
@@ -499,6 +553,8 @@ interface PageInspection {
   hasFatalScreen: boolean;
   hasWayOn: boolean;
   hasWaitingSign: boolean;
+  hasTransitioningModal: boolean;
+  hasOrphanedAriaHidden: boolean;
   visibleGuidance: string;
 }
 
@@ -514,11 +570,55 @@ export async function inspectPage(page: Page): Promise<PageInspection> {
       return r.width > 0.5 && r.height > 0.5;
     };
 
+    const isLayerShown = (el: HTMLElement): boolean => {
+      if (!isShown(el)) return false;
+      const style = window.getComputedStyle(el);
+      if (parseFloat(style.opacity || '1') < 0.05) return false;
+      if (el.closest('.MuiModal-root')) {
+        const r = el.getBoundingClientRect();
+        if (r.right <= 1 || r.left >= window.innerWidth - 1 || r.bottom <= 1 || r.top >= window.innerHeight - 1) {
+          return false;
+        }
+      }
+      return true;
+    };
+
     const layers = [
       ...document.querySelectorAll<HTMLElement>(
         '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .MuiModal-root .MuiDrawer-paper',
       ),
-    ].filter(isShown);
+    ].filter(isLayerShown);
+    const hasTransitioningModal = [
+      ...document.querySelectorAll<HTMLElement>(
+        '.MuiModal-root:not(.MuiModal-hidden):not([aria-hidden="true"])',
+      ),
+    ].some(modal => {
+      const surface = modal.querySelector<HTMLElement>(
+        '.MuiPaper-root, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      );
+      if (!surface) return true;
+      const style = window.getComputedStyle(surface);
+      if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') < 0.99) {
+        return true;
+      }
+      const r = surface.getBoundingClientRect();
+      return (
+        r.width <= 0.5 ||
+        r.height <= 0.5 ||
+        r.right <= 1 ||
+        r.left >= window.innerWidth - 1 ||
+        r.bottom <= 1 ||
+        r.top >= window.innerHeight - 1
+      );
+    });
+    const hasOrphanedAriaHidden =
+      layers.length === 0 &&
+      [...document.body.children].some(
+        el =>
+          el.tagName !== 'SCRIPT' &&
+          el.getAttribute('aria-hidden') === 'true' &&
+          el.querySelector('main, h1, textarea') !== null,
+      );
     const dataPages = [...document.querySelectorAll<HTMLElement>('[role="dialog"] [data-page]:not([hidden])')].filter(isShown);
     const layerSig = [
       ...layers.map(l => `${l.getAttribute('role')}:${l.getAttribute('aria-label') || l.querySelector('h1,h2,h3')?.textContent?.trim() || l.innerText.slice(0, 40)}`),
@@ -614,6 +714,8 @@ export async function inspectPage(page: Page): Promise<PageInspection> {
       hasFatalScreen,
       hasWayOn,
       hasWaitingSign,
+      hasTransitioningModal,
+      hasOrphanedAriaHidden,
       visibleGuidance,
     };
   });
@@ -640,6 +742,32 @@ export async function findMarkedControl(
     locator: page.locator(`[data-walk-id="${exact.selectorId}"]`).first(),
     meta: exact,
   };
+}
+
+async function findControlWhenReady(
+  page: Page,
+  within: string,
+  depth: number,
+  target: StepRef,
+  unfoldSel?: string,
+): Promise<{ locator: Locator; meta: CollectedControl } | null> {
+  const immediate = await findMarkedControl(page, within, depth, target);
+  if (immediate) return immediate;
+  let found: { locator: Locator; meta: CollectedControl } | null = null;
+  await expect
+    .poll(
+      async () => {
+        if (unfoldSel) {
+          await unfoldIn(page, unfoldSel);
+        }
+        found = await findMarkedControl(page, within, depth, target);
+        return found !== null;
+      },
+      { timeout: 2_500, intervals: [50, 100, 250] },
+    )
+    .toBe(true)
+    .catch(() => undefined);
+  return found;
 }
 
 async function clickToggleOrControl(page: Page, locator: Locator, meta: CollectedControl): Promise<void> {
@@ -729,7 +857,7 @@ export async function walkPlaceControls(
   summary.pressedByPage[address] ??= 0;
   let clipboardDirty = true;
 
-  const openFresh = async (way: readonly StepRef[], waitForSpinners = false): Promise<boolean> => {
+  const openFresh = async (way: readonly StepRef[]): Promise<boolean> => {
     try {
       await options.open(page);
     } catch (err) {
@@ -739,9 +867,7 @@ export async function walkPlaceControls(
         throw err;
       }
     }
-    if (waitForSpinners) {
-      await settlePage(page, true);
-    }
+    await settlePage(page, true);
     const hasTour = await page
       .evaluate(() =>
         Boolean(
@@ -762,49 +888,54 @@ export async function walkPlaceControls(
         await settlePage(page, false);
       }
     }
-    for (const [depth, step] of way.entries()) {
-      const found = await findMarkedControl(page, within, depth, step);
-      if (!found) return false;
-      const beforeLayers = await page
-        .evaluate(() =>
-          [
+    const readActiveLayerSig = () =>
+      page
+        .evaluate(() => {
+          const isActiveLayer = (el: Element): boolean => {
+            if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+            const html = el as HTMLElement;
+            if (typeof html.checkVisibility === 'function' && !html.checkVisibility({ visibilityProperty: true })) {
+              return false;
+            }
+            const style = window.getComputedStyle(html);
+            if (parseFloat(style.opacity || '1') < 0.05) return false;
+            const r = html.getBoundingClientRect();
+            if (r.width <= 0.5 || r.height <= 0.5) return false;
+            if (html.closest('.MuiModal-root')) {
+              if (r.right <= 1 || r.left >= window.innerWidth - 1 || r.bottom <= 1 || r.top >= window.innerHeight - 1) {
+                return false;
+              }
+            }
+            return true;
+          };
+          return [
             ...document.querySelectorAll(
               '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .MuiModal-root .MuiDrawer-paper, [data-page]:not([hidden])',
             ),
           ]
+            .filter(isActiveLayer)
             .map(
               el =>
                 `${el.getAttribute('role') || 'layer'}:${
                   el.getAttribute('aria-label') || el.querySelector('h1,h2,h3')?.textContent?.trim() || ''
                 }`,
             )
-            .join('|'),
-        )
+            .join('|');
+        })
         .catch(() => '');
+
+    for (const [depth, step] of way.entries()) {
+      const stepUnfold = !options.skipUnfold ? (depth > 0 ? '[role="dialog"]' : unfoldSel) : undefined;
+      const found = await findControlWhenReady(page, within, depth, step, stepUnfold);
+      if (!found) return false;
+      const beforeLayers = await readActiveLayerSig();
       const clicked = await clickToggleOrControl(page, found.locator, found.meta).then(() => true, () => false);
       if (!clicked) return false;
-      await page
-        .waitForFunction(
-          prev =>
-            [
-              ...document.querySelectorAll(
-                '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .MuiModal-root .MuiDrawer-paper, [data-page]:not([hidden])',
-              ),
-            ]
-              .map(
-                el =>
-                  `${el.getAttribute('role') || 'layer'}:${
-                    el.getAttribute('aria-label') || el.querySelector('h1,h2,h3')?.textContent?.trim() || ''
-                  }`,
-              )
-              .join('|') !== prev,
-          beforeLayers,
-          { polling: 'raf', timeout: 2_000 },
-        )
+      await expect
+        .poll(readActiveLayerSig, { timeout: 2_000, intervals: [25, 50, 100, 200] })
+        .not.toBe(beforeLayers)
         .catch(() => undefined);
-      if (waitForSpinners) {
-        await settlePage(page, true);
-      }
+      await settlePage(page, true);
       if (!options.skipUnfold) {
         const shouldUnfoldDialog = await page
           .evaluate(
@@ -833,7 +964,7 @@ export async function walkPlaceControls(
 
   const walkWay = async (way: readonly StepRef[]): Promise<void> => {
     const depth = way.length;
-    if (!(await openFresh(way, true))) return;
+    if (!(await openFresh(way))) return;
     let pageIsFresh = true;
     const initialPathname = new URL(page.url()).pathname;
     const discovered = await collectControls(page, within, depth);
@@ -852,9 +983,23 @@ export async function walkPlaceControls(
         : []),
     ];
 
+    const controlSig = controls.map(c => `${c.kind}:${c.name}`).join('|');
     const scope = options.dedupeScope ?? initialPathname;
-    const layerPlaceKey = `${scope}::${depth}::${controls.map(c => `${c.kind}:${c.name}`).join('|')}`;
-    if (depth > 0 && seenGlobal.has(`place::${layerPlaceKey}`)) return;
+    const layerPlaceKey = `${scope}::${depth}::${controlSig}`;
+    const currentLayerSig =
+      depth > 0 || within === '[role="dialog"]' ? (await inspectPage(page)).layerSig : '';
+    if (depth === 0 && within === '[role="dialog"]') {
+      seenGlobal.add(`dialog::${controlSig}`);
+      if (currentLayerSig) seenGlobal.add(`layer::${currentLayerSig}`);
+    }
+    if (
+      depth > 0 &&
+      (seenGlobal.has(`place::${layerPlaceKey}`) ||
+        seenGlobal.has(`dialog::${controlSig}`) ||
+        (Boolean(currentLayerSig) && seenGlobal.has(`layer::${currentLayerSig}`)))
+    ) {
+      return;
+    }
     if (depth > 0) seenGlobal.add(`place::${layerPlaceKey}`);
 
     for (const ctrl of controls) {
@@ -883,13 +1028,14 @@ export async function walkPlaceControls(
 
       if (pageIsFresh) {
         pageIsFresh = false;
-      } else if (!(await openFresh(way, false))) {
+      } else if (!(await openFresh(way))) {
         continue;
       }
 
       let target: { locator: Locator; meta: CollectedControl } | null = null;
       if (ctrl.kind !== 'key') {
-        target = await findMarkedControl(page, within, depth, ctrl);
+        const ctrlUnfold = !options.skipUnfold ? (depth > 0 ? '[role="dialog"]' : unfoldSel) : undefined;
+        target = await findControlWhenReady(page, within, depth, ctrl, ctrlUnfold);
         if (!target) continue;
       }
 
@@ -955,6 +1101,14 @@ export async function walkPlaceControls(
         if (ctrl.kind === 'key') {
           await page.keyboard.press(ctrl.shortcut!);
         } else if (ctrl.kind === 'field' && target) {
+          if ((await target.locator.count()) === 0) {
+            const refound = await findMarkedControl(page, within, depth, ctrl);
+            if (!refound) {
+              summary.pressedByPage[address] -= 1;
+              continue;
+            }
+            target = refound;
+          }
           typedValue = sampleValueFor(target.meta);
           await target.locator.click({ timeout: 5_000 });
           pendingWrites.length = 0;
@@ -966,6 +1120,14 @@ export async function walkPlaceControls(
           }
           await page.keyboard.press('Tab');
         } else if (ctrl.kind === 'combobox' && target && target.meta.tag === 'select') {
+          if ((await target.locator.count()) === 0) {
+            const refound = await findMarkedControl(page, within, depth, ctrl);
+            if (!refound) {
+              summary.pressedByPage[address] -= 1;
+              continue;
+            }
+            target = refound;
+          }
           const nextVal = await target.locator.evaluate((sel: HTMLSelectElement) => {
             const opt = [...sel.options].find(o => !o.disabled && o.value !== sel.value);
             return opt?.value;
@@ -1055,7 +1217,12 @@ export async function walkPlaceControls(
         }
 
         const isClosingControl = /^(Close|Cancel|Back|Done|Dismiss)\b/i.test(ctrl.name);
-        if (isClosingControl || !lastInspected) {
+        if (
+          isClosingControl ||
+          !lastInspected ||
+          lastInspected.hasTransitioningModal ||
+          lastInspected.hasOrphanedAriaHidden
+        ) {
           await settlePage(page, false);
           lastInspected = await inspectPage(page);
         }
@@ -1112,9 +1279,15 @@ export async function walkPlaceControls(
           await settlePage(page);
           const expectedChecked = !originalChecked;
           await page.reload({ waitUntil: 'domcontentloaded' });
-          await settlePage(page);
+          await settlePage(page, true);
           if (!options.skipUnfold) await unfoldIn(page, unfoldSel);
-          const reloaded = await findMarkedControl(page, within, 0, ctrl);
+          const reloaded = await findControlWhenReady(
+            page,
+            within,
+            0,
+            ctrl,
+            !options.skipUnfold ? unfoldSel : undefined,
+          );
           if (reloaded && reloaded.meta.checked !== expectedChecked) {
             recordFault(where, ctrl, `switch did not keep ${expectedChecked} after reload`);
           }
@@ -1137,7 +1310,13 @@ export async function walkPlaceControls(
               await page.reload({ waitUntil: 'domcontentloaded' });
               await settlePage(page, true);
               if (!options.skipUnfold) await unfoldIn(page, unfoldSel);
-              const reloaded = await findMarkedControl(page, within, 0, ctrl);
+              const reloaded = await findControlWhenReady(
+                page,
+                within,
+                0,
+                ctrl,
+                !options.skipUnfold ? unfoldSel : undefined,
+              );
               if (reloaded && reloaded.meta.value && !reloaded.meta.value.includes(chosenText)) {
                 recordFault(where, ctrl, `choice "${chosenText}" lost after reload (got "${reloaded.meta.value}")`);
               }
@@ -1160,10 +1339,16 @@ export async function walkPlaceControls(
           await settlePage(page);
           const badWrite = badResponses.length > 0;
           if (!badWrite) {
-            await page.reload();
-            await settlePage(page);
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await settlePage(page, true);
             if (!options.skipUnfold) await unfoldIn(page, unfoldSel);
-            const reloaded = await findMarkedControl(page, within, 0, ctrl);
+            const reloaded = await findControlWhenReady(
+              page,
+              within,
+              0,
+              ctrl,
+              !options.skipUnfold ? unfoldSel : undefined,
+            );
             if (reloaded && reloaded.meta.value !== undefined && reloaded.meta.value !== typedValue) {
               recordFault(where, ctrl, `field value "${typedValue}" lost after reload (got "${reloaded.meta.value}")`);
             }
@@ -1187,10 +1372,11 @@ export async function walkPlaceControls(
           }
         }
 
-        // Requirement 5d: what was deleted comes back with "Undo"
+        // Requirement 5d: what was deleted (or archived out of the active view) comes back with "Undo"
         const deleteRequestWentOut = requestsOut.some(
           r => r.method === 'DELETE' || /\/delete(\?|$)/i.test(r.url),
         );
+        const archiveAction = /^Archive\b/i.test(ctrl.name) && pendingWrites.length > 0;
         if (target?.meta.isDelete && deleteRequestWentOut && !openedDeeperLayer) {
           const undoBtn = page.getByRole('button', { name: /^(Undo\b|Bring it back$)/i }).first();
           const hasUndo = await undoBtn
@@ -1204,9 +1390,12 @@ export async function walkPlaceControls(
             await Promise.all(pendingWrites.slice(writesBeforeUndo));
             await settlePage(page);
           }
-        } else if (!openedDeeperLayer && deleteRequestWentOut) {
+        } else if (!openedDeeperLayer && (deleteRequestWentOut || archiveAction)) {
           const undoBtn = page.getByRole('button', { name: /^(Undo\b|Bring it back$)/i }).first();
-          if (await undoBtn.isVisible().catch(() => false)) {
+          const hasUndo = archiveAction
+            ? await undoBtn.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)
+            : await undoBtn.isVisible().catch(() => false);
+          if (hasUndo) {
             const writesBeforeUndo = pendingWrites.length;
             await undoBtn.click({ timeout: 3_000 }).catch(() => undefined);
             await Promise.all(pendingWrites.slice(writesBeforeUndo));

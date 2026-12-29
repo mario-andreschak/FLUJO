@@ -22,10 +22,11 @@ async function ensureSurfaceReady(page: Page, address: string): Promise<void> {
       if (await widen.isVisible().catch(() => false)) {
         await widen.click().catch(() => undefined);
       }
-      await expect(page.locator('[data-chat]:visible, main textarea:visible').first()).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator('[data-chat]:visible').first()).toBeVisible({ timeout: 20_000 });
     } else {
-      await expect(page.locator('main h1:visible, main textarea:visible').first()).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator('main h1:visible').first()).toBeVisible({ timeout: 20_000 });
     }
+    await expect(page.locator('main').getByRole('button', { name: /^Folder:/ })).toBeVisible({ timeout: 20_000 });
     return;
   }
   if (address === '/world') {
@@ -37,7 +38,13 @@ async function ensureSurfaceReady(page: Page, address: string): Promise<void> {
     await expect(page.locator('main h2:visible').first()).toBeVisible({ timeout: 20_000 });
     return;
   }
-  if (address === '/flows' || address === '/mcp' || address === '/models') {
+  if (
+    address === '/flows' ||
+    address === '/mcp' ||
+    address === '/models' ||
+    address === '/fleet' ||
+    address === '/automation/waves'
+  ) {
     await expect(page.locator('main [data-row-text]:visible').first()).toBeVisible({ timeout: 20_000 });
     return;
   }
@@ -55,12 +62,21 @@ async function ensureSurfaceReady(page: Page, address: string): Promise<void> {
   }
   if (
     address === '/flows?flow=report' ||
-    address.startsWith('/personas/') ||
     address === '/mcp?server=Feature%20HTTP%20fixture' ||
     address.startsWith('/models?edit=') ||
     address.startsWith('/automation/triggers?automation=') ||
-    address.startsWith('/fleet')
+    address.startsWith('/fleet?')
   ) {
+    await expect(
+      page
+        .locator(
+          'main [data-pane="details"] button:not(:disabled):visible, main [data-pane="details"] input:not(:disabled):visible, [role="dialog"] button:visible',
+        )
+        .first(),
+    ).toBeVisible({ timeout: 20_000 });
+    return;
+  }
+  if (address.startsWith('/personas/')) {
     await expect(
       page.locator('main button:not(:disabled):visible, main input:not(:disabled):visible, [role="dialog"] button:visible').first(),
     ).toBeVisible({ timeout: 20_000 });
@@ -175,6 +191,9 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
             await page.locator('[aria-controls="chat-details"]').click();
           }
           await expect(page.locator('#chat-details')).toBeVisible();
+          await expect(page.locator('#chat-details [role="tabpanel"]:visible')).not.toHaveText(
+            /^Loading(?:…|\.\.\.)?$/i,
+          );
         },
         within: '#chat-details',
         unfoldSelector: '#chat-details',
@@ -196,7 +215,9 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       '/?tickets=': {
         open: async page => {
           await page.goto(`${flujo.baseURL}/?tickets=`, { waitUntil: 'domcontentloaded' });
-          await expect(page.getByRole('dialog')).toBeVisible();
+          const dialog = page.getByRole('dialog');
+          await expect(dialog).toBeVisible();
+          await expect(dialog.getByRole('button', { name: 'Choose several' })).toBeVisible();
         },
         within: '[role="dialog"]',
         unfoldSelector: '[role="dialog"]',
@@ -208,7 +229,8 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
           await openColumnIfNarrow(page);
           await page.getByRole('button', { name: 'More for the chat list' }).click();
           await page.getByRole('menuitem', { name: 'Deleted chats' }).click();
-          await expect(page.locator('[aria-label="Chats"] [data-chat]').first()).toBeVisible();
+          await expect(page.getByRole('menu')).toBeHidden();
+          await expect(page.locator('[aria-label="Chats"] [data-chat^="chat-deleted"]').first()).toBeVisible();
         },
         within: '[aria-label="Chats"]',
         skipUnfold: true,
@@ -220,6 +242,7 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
           await openColumnIfNarrow(page);
           await page.getByRole('button', { name: 'More for the chat list' }).click();
           await page.getByRole('menuitem', { name: 'Filter and group…' }).click();
+          await expect(page.getByRole('menu')).toBeHidden();
           await expect(page.getByRole('dialog', { name: /Filter/i })).toBeVisible();
         },
         within: '[role="dialog"]',
@@ -245,7 +268,9 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       '/roles': {
         open: async page => {
           await page.goto(`${flujo.baseURL}/roles`, { waitUntil: 'domcontentloaded' });
-          await expect(page.getByRole('dialog')).toBeVisible();
+          const dialog = page.getByRole('dialog');
+          await expect(dialog).toBeVisible();
+          await expect(dialog.locator('[data-row-text]:visible').first()).toBeVisible();
         },
         within: '[role="dialog"]',
         unfoldSelector: '[role="dialog"]',
@@ -253,7 +278,9 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       '/roles/new': {
         open: async page => {
           await page.goto(`${flujo.baseURL}/roles/new`, { waitUntil: 'domcontentloaded' });
-          await expect(page.getByRole('dialog')).toBeVisible();
+          const dialog = page.getByRole('dialog');
+          await expect(dialog).toBeVisible();
+          await expect(dialog.locator('input:visible, textarea:visible').first()).toBeVisible();
         },
         within: '[role="dialog"]',
         unfoldSelector: '[role="dialog"]',
@@ -261,7 +288,9 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       '/packages': {
         open: async page => {
           await page.goto(`${flujo.baseURL}/packages`, { waitUntil: 'domcontentloaded' });
-          await expect(page.getByRole('dialog')).toBeVisible();
+          const dialog = page.getByRole('dialog');
+          await expect(dialog).toBeVisible();
+          await expect(dialog.locator('input:visible').first()).toBeVisible();
         },
         within: '[role="dialog"]',
         unfoldSelector: '[role="dialog"]',
@@ -297,7 +326,9 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       '/?meeting=': {
         open: async page => {
           await page.goto(`${flujo.baseURL}/?meeting=`, { waitUntil: 'domcontentloaded' });
-          await expect(page.getByRole('dialog')).toBeVisible();
+          const dialog = page.getByRole('dialog');
+          await expect(dialog).toBeVisible();
+          await expect(dialog.getByRole('button', { name: /^Take .* out$/ }).first()).toBeVisible();
         },
         within: '[role="dialog"]',
         unfoldSelector: '[role="dialog"]',
@@ -316,11 +347,18 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       '/meetings': {
         open: async page => {
           await page.goto(`${flujo.baseURL}/meetings`, { waitUntil: 'domcontentloaded' });
-          await page.waitForURL(url => url.pathname !== '/meetings', { timeout: 15_000 });
-          await expect(
-            page.locator('.MuiModal-root .MuiDrawer-paper:visible, [data-chat]:visible, main h1:visible').first(),
-          ).toBeVisible({ timeout: 15_000 });
+          await page.waitForURL(url => url.pathname === '/' && !url.searchParams.has('list'), { timeout: 15_000 });
+          if (!isWide(page)) {
+            await expect(page.getByRole('dialog', { name: 'Left column' })).toBeVisible({ timeout: 15_000 });
+          }
+          const chats = page.locator('[aria-label="Chats"]');
+          await expect(chats.getByRole('link', { name: 'New meeting' })).toBeVisible({ timeout: 15_000 });
+          await expect(chats.locator('[role="status"]').filter({ hasText: /^Meetings · \d+/ })).toBeVisible({
+            timeout: 15_000,
+          });
         },
+        within: '[aria-label="Chats"]',
+        skipUnfold: true,
         dedupeScope: '/meetings',
       },
       [`/chat?conversation=${flujo.meetingChatId}`]: {
