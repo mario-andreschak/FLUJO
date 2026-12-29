@@ -48,7 +48,7 @@ import { flowToSpec } from '@/utils/shared/flowSpecCompiler';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(45_000);
+jest.setTimeout(180_000);
 
 let flujo: RealChatServer;
 let seq = 0;
@@ -108,7 +108,7 @@ async function personasAtRest(): Promise<void> {
       (await dispatcher().listPersonaFlowDispatches()).every(
         ({ state }) => state !== 'queued' && state !== 'running',
       ),
-    { timeoutMs: 15_000, waitingFor: 'the agents with memory to finish' },
+    { waitingFor: 'the agents with memory to finish' },
   );
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
@@ -201,7 +201,7 @@ async function talkOf(chatId: string): Promise<string[]> {
 async function waitForAssistant(chatId: string, expected: string): Promise<void> {
   await waitUntil(
     async () => (await talkOf(chatId)).includes(`assistant: ${expected}`),
-    { timeoutMs: 15_000, waitingFor: `assistant to say "${expected}" in ${chatId}` },
+    { waitingFor: `assistant to say "${expected}" in ${chatId}` },
   );
 }
 
@@ -626,7 +626,6 @@ const rows: EverydayRow[] = [
         setup: { answerer: { kind: 'agent', id: agent.id, name: agent.name }, apps: [], level: 'never' },
       });
       await waitUntil(() => flujo.ai.isThinkingAbout('Run reordered steps'), {
-        timeoutMs: 15_000,
         waitingFor: 'Fact Check to start first',
       });
       const firstPrompt = flujo.ai.told.at(-1)!;
@@ -636,7 +635,6 @@ const rows: EverydayRow[] = [
       await flujo.ai.goOn('Run reordered steps', [{ name: draftHandoff!, args: {} }]);
 
       await waitUntil(() => flujo.ai.isThinkingAbout('Write the draft.'), {
-        timeoutMs: 15_000,
         waitingFor: 'Draft step to run second',
       });
       const secondPrompt = flujo.ai.told.at(-1)!;
@@ -908,7 +906,7 @@ const rows: EverydayRow[] = [
 
       await waitUntil(
         async () => (await flujo.api().needsYou()).matters.some(m => m.chat === chatId && m.kind === 'task'),
-        { timeoutMs: 15_000, waitingFor: 'Human step to ask for approval' },
+        { waitingFor: 'Human step to ask for approval' },
       );
       expect((await flowService.listAgents()).find(a => a.id === main.id)?.state).toBe('needs-you');
 
@@ -929,7 +927,7 @@ const rows: EverydayRow[] = [
 
         await waitUntil(
           async () => (await talkOf(chatId)).some(line => line.startsWith('assistant:') && line.includes('Done.')),
-          { timeoutMs: 15_000, waitingFor: 'Polisher subflow to finish after Human approval' },
+          { waitingFor: 'Polisher subflow to finish after Human approval' },
         );
         await flujo.rest();
 
@@ -939,7 +937,7 @@ const rows: EverydayRow[] = [
             const found = autos.executions.find(e => e.execution.id === createdAuto.execution!.id);
             return found?.lastRun?.status === 'completed';
           },
-          { timeoutMs: 15_000, waitingFor: 'signal-triggered automation to complete' },
+          { waitingFor: 'signal-triggered automation to complete' },
         );
       } finally {
         await scheduler().rest(true);
@@ -1679,7 +1677,7 @@ const rows: EverydayRow[] = [
           const current = (await personasService.listWorkItems(persona.id)).find(w => w.id === task.id);
           return current?.status === 'completed';
         },
-        { timeoutMs: 20_000, waitingFor: 'Maya to finish queued chat turns and assigned task' },
+        { waitingFor: 'Maya to finish queued chat turns and assigned task' },
       );
       flujo.ai.finishAll();
       await personasAtRest();

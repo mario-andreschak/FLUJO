@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { followRunToSuccess, GitHubLoginError, isTransientGitHubError, readGitHub, readJobLog, triesUsedUp, withoutLinkSignatures, writeGitHub } from './github-run-watch.mjs';
+import { attemptJobs, followRunToSuccess, GitHubLoginError, isTransientGitHubError, jobsOf, readGitHub, readJobLog, triesUsedUp, withoutLinkSignatures, writeGitHub } from './github-run-watch.mjs';
 import { readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { assertVerifiedRevision, verifyReleaseRevision } from './release-verification.mjs';
@@ -81,7 +81,7 @@ export function childRunToFollow(runs) {
 
 /** Whether a failed attempt of a release run stopped because GitHub refused its tag. */
 export function tagWasRefused({ run, runId, attempt }) {
-  const { jobs } = JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]));
+  const jobs = jobsOf(run, `repos/${REPOSITORY}/actions/runs/${runId}/attempts/${attempt}/jobs`);
   return jobs.filter((job) => job.name === 'finalize' && job.conclusion === 'failure').some((job) =>
     JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/check-runs/${job.id}/annotations?per_page=100`])).some(({ message }) => message?.includes(TAG_REFUSED)));
 }
@@ -331,8 +331,7 @@ async function createTag({ run, tag, sha, version, tagToken, tagAppSetUp, wait, 
 }
 
 async function refusedUnsignedImage({ run, runId, attempt, wait, now }) {
-  const { jobs } = await readGitHub(() => JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])),
-    { what: `reading the jobs of image run ${runId}`, wait, now });
+  const jobs = await attemptJobs({ run, repository: REPOSITORY, runId, attempt, wait, now });
   for (const job of jobs.filter(({ conclusion }) => conclusion === 'failure')) {
     let logText;
     try {

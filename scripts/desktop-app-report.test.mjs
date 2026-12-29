@@ -24,7 +24,7 @@ function github(attempts, issues = [], released = true) {
       }
       const one = /attempts\/(\d+)\/jobs/.exec(args[1]);
       if (one) return JSON.stringify({ jobs: jobs[one[1] - 1] });
-      if (args[1].includes('jobs?filter=all')) return jobs.flat().map((job) => JSON.stringify(job)).join('\n');
+      if (args[1].includes('jobs?filter=all')) return JSON.stringify({ jobs: jobs.flat() });
       assert.match(args[1], /annotations/);
       return JSON.stringify([{ message: NOTE }]);
     }

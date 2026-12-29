@@ -1,9 +1,10 @@
 import type { TranslationKey } from '@/frontend/i18n';
+import type { ApiContentPart } from '@/shared/chatAttachments/apiContent';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Translator } from '@/frontend/i18n/core';
 import type { FileReference } from '@/shared/types/chatPage';
 import type { FlujoNoticeKind } from '@/shared/types/flujoNotice';
-import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
+import { mediaDataUrl, mediaTypeFromMime, type ModelMediaPart } from '@/shared/types/model/media';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import { automationMessageOf, type AutomationMessage } from '@/shared/utils/automationMessage';
@@ -12,14 +13,91 @@ import type { SavedFile } from './types';
 /** FLUJO begins the message of another agent with a line in brackets that tells the AI who wrote it. The person sees the name above. */
 const SENDER_LINE = /^\[[^\n]*\]\n/;
 
-function partsOf({ content }: FlujoChatMessage) {
-  return Array.isArray(content) ? content : [];
+const ATTACHED_NOTE = /^\[Attached file "([^\n"]+)"[^\n]*\]$/;
+const DATA_MIME = /^data:([^;,]+)[;,]/;
+const RUN_URI = /^flujo:\/\/run\/([^/]+)\/([^/]+)$/;
+
+type StoredContentPart =
+  | ApiContentPart
+  | { type: 'input_image'; image_url?: string | { url?: string } }
+  | {
+      type: 'input_file';
+      file?: { file_data?: string; file_url?: string; url?: string; filename?: string; mime_type?: string };
+      file_data?: string;
+      file_url?: string;
+      url?: string;
+      filename?: string;
+      mime_type?: string;
+    };
+
+function partsOf({ content }: FlujoChatMessage): readonly StoredContentPart[] {
+  return Array.isArray(content) ? (content as readonly StoredContentPart[]) : [];
+}
+
+function noteNameOf(part: StoredContentPart | undefined): string | undefined {
+  return part?.type === 'text' ? ATTACHED_NOTE.exec(part.text)?.[1] : undefined;
+}
+
+function resourceAddressOf(rawUrl: string | undefined): { url?: string; resourceUri?: string } {
+  if (!rawUrl) return {};
+  const [, chat, id] = RUN_URI.exec(rawUrl) ?? [];
+  return id
+    ? {
+        url: `/v1/chat/conversations/${encodeURIComponent(chat)}/resources/${encodeURIComponent(id)}/content`,
+        resourceUri: rawUrl,
+      }
+    : { url: rawUrl };
+}
+
+function attachedPart(part: StoredContentPart | undefined, notedName?: string): ModelMediaPart | undefined {
+  if (!part) return undefined;
+  const withMeta = (base: ModelMediaPart, rawUrl?: string, explicitName?: string, explicitMime?: string): ModelMediaPart => {
+    const name = explicitName || notedName;
+    const mimeType = explicitMime || (rawUrl ? DATA_MIME.exec(rawUrl)?.[1] : undefined) || base.mimeType;
+    return {
+      ...base,
+      ...resourceAddressOf(rawUrl),
+      ...(name ? { name } : {}),
+      ...(mimeType ? { mimeType } : {}),
+    };
+  };
+  if (part.type === 'image_url' || part.type === 'input_image') {
+    const rawUrl = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url;
+    return rawUrl ? withMeta({ type: 'image' }, rawUrl) : undefined;
+  }
+  if (part.type === 'input_audio') {
+    const { data, format } = part.input_audio ?? {};
+    const mimeType = format === 'mp3' ? 'audio/mpeg' : `audio/${format ?? 'wav'}`;
+    return data ? withMeta({ type: 'audio', data, mimeType }) : undefined;
+  }
+  if (part.type === 'audio_url') {
+    const { url, mime_type } = part.audio_url ?? {};
+    return url ? withMeta({ type: 'audio' }, url, undefined, mime_type) : undefined;
+  }
+  if (part.type === 'video_url') {
+    const { url, mime_type } = part.video_url ?? {};
+    return url ? withMeta({ type: 'video' }, url, undefined, mime_type) : undefined;
+  }
+  if (part.type === 'file' || part.type === 'input_file') {
+    const file = (part.file && typeof part.file === 'object' ? part.file : part) as {
+      file_data?: string; file_url?: string; url?: string; filename?: string; mime_type?: string;
+    };
+    const rawUrl = file.file_data ?? file.file_url ?? file.url;
+    const mimeType = file.mime_type || (rawUrl ? DATA_MIME.exec(rawUrl)?.[1] : undefined);
+    return rawUrl ? withMeta({ type: mediaTypeFromMime(mimeType) }, rawUrl, file.filename, mimeType) : undefined;
+  }
+  return undefined;
 }
 
 function writtenIn(message: FlujoChatMessage): string {
-  return typeof message.content === 'string'
-    ? message.content
-    : partsOf(message).flatMap(part => part.type === 'text' ? [part.text] : []).join('\n\n');
+  if (message.written !== undefined) return message.written;
+  if (typeof message.content === 'string') return message.content;
+  const parts = partsOf(message);
+  return parts.flatMap((part, index) => {
+    if (part.type !== 'text') return [];
+    if (noteNameOf(part) !== undefined && attachedPart(parts[index + 1]) !== undefined) return [];
+    return [part.text];
+  }).join('\n\n');
 }
 
 /** What an automation told the AI at its start, or while it worked. */
@@ -38,15 +116,10 @@ export function textOf(message: FlujoChatMessage): string {
 
 /** Pictures, sound, videos and files of a message, attached or made by the AI. */
 export function mediaOf(message: FlujoChatMessage): ModelMediaPart[] {
-  const attached = partsOf(message).flatMap((part): ModelMediaPart[] => {
-    if (part.type === 'image_url') {
-      return part.image_url?.url ? [{ type: 'image', url: part.image_url.url }] : [];
-    }
-    if (part.type === 'input_audio') {
-      const { data, format } = part.input_audio ?? {};
-      return data ? [{ type: 'audio', data, mimeType: `audio/${format ?? 'wav'}` }] : [];
-    }
-    return [];
+  const parts = message.written !== undefined && message.media?.length ? [] : partsOf(message);
+  const attached = parts.flatMap((part, index) => {
+    const media = attachedPart(part, noteNameOf(parts[index - 1]));
+    return media ? [media] : [];
   });
   return [...attached, ...(message.media ?? [])];
 }
@@ -64,7 +137,7 @@ export function filesOf(message: FlujoChatMessage): FileReference[] {
 export function savedFileOf(result: FlujoChatMessage): SavedFile | undefined {
   try {
     const { name, uri } = JSON.parse(textOf(result)) as { name?: unknown; uri?: unknown };
-    const [, chat, id] = /^flujo:\/\/run\/([^/]+)\/([^/]+)$/.exec(String(uri)) ?? [];
+    const [, chat, id] = RUN_URI.exec(String(uri)) ?? [];
     return typeof name === 'string' && id ? { name, id, chat } : undefined;
   } catch {
     return undefined;

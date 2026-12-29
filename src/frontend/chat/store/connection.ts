@@ -28,6 +28,8 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
   let life: string | undefined;
   let longestSilence = PATIENCE_MS;
   let heardAt = 0;
+  /** How many tries in a row nothing was heard of. */
+  let broken = 0;
 
   const oneStream = (onHello: () => void) => new Promise<boolean>(resolve => {
     let silence: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +69,7 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
   });
 
   const run = async () => {
-    let broken = 0;
+    broken = 0;
     while (wanted) {
       const lost = await oneStream(() => {
         if (broken) asking.renew();
@@ -93,8 +95,12 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
       if (!follows) endStream?.(false);
       return follows;
     },
-    /** A stream from before the device slept, or from before the network changed, may be dead without having ended. */
+    /**
+     * A stream from before the device slept, or from before the network changed, may be dead without having ended. The
+     * tries that failed until now do not make the next pause longer.
+     */
     doubt() {
+      broken = Math.min(broken, 1);
       if (Date.now() - heardAt > HEARD_JUST_NOW_MS) endStream?.(true);
     },
     close() {

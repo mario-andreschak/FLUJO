@@ -55,6 +55,14 @@ export interface FolderPickerProps {
   onSelect: (path: string) => void;
 }
 
+export const parentOf = (target: string) => {
+  const trimmed = target.replace(/[\\/]+$/, '');
+  const folder = trimmed.replace(/[\\/][^\\/]*$/, '');
+  if (folder === trimmed) return '';
+  if (folder === '' && /^[\\/]/.test(trimmed)) return trimmed[0];
+  return /^[A-Za-z]:$/.test(folder) ? `${folder}\\` : folder;
+};
+
 async function browse(target?: string): Promise<{ body: BrowseResponse; status: number; failed: boolean }> {
   const query = target ? `?path=${encodeURIComponent(target)}` : '';
   const response = await fetch(`/api/browse${query}`);
@@ -84,7 +92,15 @@ export default function FolderPicker({
 
   /** Lists `target`; the caller shows the loading state first. */
   const browseTo = useCallback((target?: string, homeIfMissing = false) => browse(target)
-    .then((listing) => (listing.failed && homeIfMissing && target ? browse() : listing))
+    .then(async (listing) => {
+      if (!listing.failed || !homeIfMissing || !target) return listing;
+      const parent = listing.body.error === 'This path is not a folder' ? parentOf(target) : '';
+      if (parent && parent !== target) {
+        const fromParent = await browse(parent);
+        if (!fromParent.failed) return fromParent;
+      }
+      return browse();
+    })
     .then((listing) => {
       const { body } = listing;
       if (listing.failed) {

@@ -25,6 +25,7 @@ import type { CompletionAdapter, CompletionInput, CompletionResult, LocalToolCal
 import { executionExtensionSinglePhysicalAttempt, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { propertyOf } from '@/shared/utils/records';
 import { hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
+import { adaptMediaInputsForModel } from '@/backend/services/chatAttachments/modelInput';
 import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const cooldowns = new Map<string, { until: number; reason: FallbackTrigger }>();
@@ -130,21 +131,17 @@ export class FallbackAdapter implements CompletionAdapter {
         const apiKey = key ?? ((supportsLocalModelAuth(memberAdapter) || isA2AModel(model)) && !model.ApiKey?.trim() ? '' : null);
         if (apiKey === null) throw new Error('Failed to resolve a policy member credential.');
         await input.onRoutingModel?.(model);
-        const policyAdapter = resolveModelAdapter(input.model.provider, input.model.adapter);
         let memberMessages = input.messages;
-        if (memberAdapter !== 'a2a' && (memberAdapter !== policyAdapter || model.provider !== input.model.provider)) {
+        if (!isA2AModel(model)) {
           memberMessages = await adaptMediaInputsForModel(memberMessages, model, undefined, undefined, {
             conversationId: input.conversationId,
             nodeId: input.nodeId,
             commitDurableMutation: input.commitDurableMutation,
           });
-          if (memberAdapter === 'antigravity-cli' && policyAdapter !== 'antigravity-cli'
-              && memberMessages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url'))) {
-            memberMessages = await prepareImageInput(memberMessages, { model });
-          }
+          if (memberAdapter === 'antigravity-cli') memberMessages = await prepareImageInput(memberMessages, { model });
         }
         const memberInput: CompletionInput = {
-          ...input, model, apiKey, messages: memberMessages, keepTrying: false,
+          ...input, messages: memberMessages, model, apiKey, keepTrying: false,
           temperature: input.temperatureOverride ?? normalizeModelTemperature(model.temperature, model.provider, model.adapter, model.name),
           maxTokens: input.maxTokens ?? normalizeMaxTokens(model.maxTokens),
           maxTurns: input.maxTurns ?? model.maxTurns,

@@ -508,6 +508,24 @@ describe('when the connection breaks', () => {
     expect(page.content()?.open?.content).toBe('half an answer');
   });
 
+  it('goes on at once when FLUJO is back after minutes, also while a try still waits for an answer', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    server.startRun('a');
+    const page = await openWindow(server, { chat: 'a' });
+    server.silent = true;
+    server.write('a', 'answer', 'Written meanwhile');
+    await settle(5 * 60_000);
+    const tries = page.network.count('stream');
+    while (page.network.count('stream') === tries) await settle(1_000);
+    await settle(3_000);
+    server.silent = false;
+    window.dispatchEvent(new Event('online'));
+    await settle(2_000);
+    expect(page.state().connected).toBe(true);
+    expect(page.content()?.open?.content).toBe('Written meanwhile');
+  });
+
   it('fetches what happened meanwhile: messages, waiting messages, setup, questions', async () => {
     const server = new StandInServer();
     server.addChats(2);

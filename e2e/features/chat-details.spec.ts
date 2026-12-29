@@ -157,9 +157,14 @@ test('goes with the work by itself, and asks for nothing while nothing changes',
   await expect(panel(page).getByRole('heading', { name: 'To do · 2 of 5' })).toBeVisible();
   await expect(panel(page).getByRole('button', { name: /Faster start page/ })).toBeVisible();
   await expect(panel(page).getByRole('button', { name: /Reads app\/scripts\.ts/ })).toBeVisible();
-  for (const [part, shown] of [['Files', /page\.tsx/], ['Steps', 'Ran npm run measure -- --page start'], ['AI', 'Requests · 24']] as const) {
+  for (const { part, shown, asked } of [
+    { part: 'Files', shown: /page\.tsx/, asked: [] },
+    { part: 'Steps', shown: 'Ran npm run measure -- --page start', asked: ['GET details/flow'] },
+    { part: 'AI', shown: 'Requests · 24', asked: [] },
+  ]) {
     await tab(page, part).click();
     await expect(panel(page).getByText(shown).first()).toBeVisible();
+    await expect.poll(() => seen).toEqual(expect.arrayContaining(asked));
     const before = seen.length;
     await page.clock.runFor(120_000);
     expect(seen.slice(before)).toEqual([]);

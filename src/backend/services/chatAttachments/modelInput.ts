@@ -1,6 +1,7 @@
 import type OpenAI from 'openai';
 import type { ChatAttachmentLimits } from '@/shared/chatAttachments/limits';
 import type { Model } from '@/shared/types/model';
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
 import { parseDataUrl } from '@/backend/services/model/adapters/messageUtils';
 import {
@@ -58,7 +59,7 @@ export function modelSeesImages(model: ModelIdentity): boolean {
     case 'codex-cli':
       return true;
     case 'antigravity-cli':
-      return !/gpt-oss/i.test(model.name ?? '');
+      return antigravityInputs(model.name).visionInputCapability === 'supported';
     default:
       return false;
   }
@@ -203,9 +204,12 @@ export async function adaptMediaInputsForModel(
   transcriber: Transcriber = transcribeChatAudio,
   hydrateOptions?: MediaAdaptationHydrateOptions,
 ): Promise<Message[]> {
+  const route = resolveModelAdapter(model.provider, model.adapter);
+  const modalities = model.inputModalities?.length
+    ? model.inputModalities
+    : route === 'antigravity-cli' ? antigravityInputs(model.name).inputModalities : model.inputModalities;
   const readsPdf = modelReadsPdf(model);
-  const adapter = resolveModelAdapter(model.provider, model.adapter);
-  const readsHeic = adapter === 'gemini' || (adapter === 'antigravity-cli' && modelSeesImages(model));
+  const readsHeic = route === 'gemini' || route === 'antigravity-cli';
   const hears: AudioAbility = modelHearsAudio(model);
   let limits: ChatAttachmentLimits | undefined;
   const adapted: Message[] = [];
@@ -254,5 +258,5 @@ export async function adaptMediaInputsForModel(
     adapted.push(changed ? { ...message, content } as Message : message);
   }
   const unchanged = adapted.every((message, index) => message === messages[index]);
-  return filterUnsupportedMediaInputs(unchanged ? messages : adapted, model.inputModalities);
+  return filterUnsupportedMediaInputs(unchanged ? messages : adapted, modalities);
 }

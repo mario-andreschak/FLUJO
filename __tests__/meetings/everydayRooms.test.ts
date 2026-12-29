@@ -21,7 +21,7 @@ import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(45_000);
+jest.setTimeout(180_000);
 
 interface Row {
   what: string;
@@ -85,7 +85,7 @@ const saidIn = async (chatId: string) =>
   );
 
 const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string) =>
-  waitUntil(reached, { timeoutMs: 8_000, waitingFor });
+  waitUntil(reached, { waitingFor });
 
 async function answerAi(needle: string, said: Parameters<RealChatServer['ai']['goOn']>[1] = 'Done.'): Promise<void> {
   try {

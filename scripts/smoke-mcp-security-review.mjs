@@ -72,11 +72,21 @@ try {
   assert.equal((await post({ repositoryUrl: 'http://127.0.0.1/private' })).status, 400);
   assert.equal((await post({ ...body, modelKey: 'not-accepted' })).status, 400);
   assert.equal((await post({ repositoryUrl: 'x'.repeat(5000) })).status, 400);
-  const response = await post(body);
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get('cache-control'), 'no-store');
-  const result = await response.json();
-  assert.equal(result.success, true);
+  /** Without a sign-in GitHub answers one address 60 times an hour, and its own machines share their addresses. */
+  const answered = async () => {
+    for (;;) {
+      const response = await post(body);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const result = await response.json();
+      assert.equal(result.success, true);
+      const again = result.review.githubAgainAt;
+      if (!again || again - Date.now() > 61 * 60_000) return result;
+      console.log(`GitHub answers this machine again at ${new Date(again).toISOString()}.`);
+      await delay(Math.max(0, again - Date.now()) + 5_000);
+    }
+  };
+  const result = await answered();
   assert.ok(['partial', 'reviewed'].includes(result.review.status), `Actual source review unavailable: ${result.review.status}`);
   const review = result.review;
   assert.equal(review.source.repositoryUrl, body.repositoryUrl);
