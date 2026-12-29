@@ -736,6 +736,75 @@ const ROWS: Row[] = [
       }
     },
   },
+  {
+    what: 'stopped chat with a waiting "after" message and file on the page: clicking Go on, restarting FLUJO at an approval, and allowing finishes both turns',
+    run: async () => {
+      const tag = `stop-resume-${chats}`;
+      const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+        'backend/execution/flow/handlers/toolNamespace',
+      );
+      const pingTool = encodeToolName('formapp', 'ping_app');
+
+      await flujo.api().sendMessage(chat, {
+        clientId: 's0',
+        text: `open ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: 'formapp' }], level: 'ask' },
+      });
+      await flujo.rest();
+
+      let page = await mountPage({ chatId: chat });
+      try {
+        await until(() => talkMessage(`open ${tag}`) !== undefined && page.store.getState().chats.get(chat)?.setup !== undefined, 'initial turn on page');
+
+        flujo.ai.thinks = true;
+        await typeInField(messageField(), `first work ${tag}`);
+        await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
+        await until(() => flujo.ai.isThinkingAbout(`first work ${tag}`), 'AI to receive first work');
+
+        await act(async () => {
+          page.store.addDraftFiles(chat, [new File([`Followup file ${tag}`], `next-${tag}.txt`, { type: 'text/plain' })]);
+        });
+        await until(() => page.store.getState().uploads.size === 0, 'followup file upload finished');
+        await typeInField(messageField(), `queued followup ${tag}`);
+
+        const whenBtn = await untilFound(() => screen.queryByRole('button', { name: /When it is sent/i }), 'When it is sent chooser');
+        await clickButton(whenBtn);
+        const afterOpt = await untilFound(
+          () => screen.queryByRole('menuitemradio', { name: /After/i }) ?? screen.queryByRole('menuitem', { name: /After/i }),
+          'After this menu option',
+        );
+        await clickButton(afterOpt);
+        await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
+        await page.store.isWithServer(chat);
+        await until(() => screen.queryByText(`queued followup ${tag}`) !== null, 'waiting after message shown above box');
+
+        const stopBtn = await untilFound(() => screen.queryByRole('button', { name: 'Stop' }), 'Stop button on page');
+        await clickButton(stopBtn);
+        const goOnBtn = await untilFound(() => screen.queryByRole('button', { name: 'Go on' }), 'Go on button on Stopped card');
+        flujo.ai.forgetOpen();
+
+        await clickButton(goOnBtn);
+        await until(() => flujo.ai.isThinkingAbout(`first work ${tag}`), 'resumed first work to reach AI');
+        await flujo.ai.goOn(`first work ${tag}`, [{ name: pingTool, args: {} }]);
+        flujo.ai.thinks = false;
+        await until(() => screen.queryByRole('button', { name: 'Allow' }) !== null, 'ApprovalCard Allow button on page');
+        await flujo.rest();
+
+        page = await page.restartAndReload(chat);
+        const allowBtn = await untilFound(() => screen.queryByRole('button', { name: 'Allow' }), 'ApprovalCard Allow button after restart & reload');
+        expect(screen.getByText(`queued followup ${tag}`)).toBeInTheDocument();
+
+        await clickButton(allowBtn);
+        await flujo.rest();
+
+        await until(() => lastAiHeard(`queued followup ${tag}`).includes(`Followup file ${tag}`), 'waiting after message with file to deliver after resumed turn finishes');
+        await until(() => talkMessage(`queued followup ${tag}`) !== undefined, 'queued followup delivered into talk on page');
+      } finally {
+        page.unmount();
+      }
+    },
+  },
 ];
 
 describe('everyday chat combinations on the page (second round)', () => {
