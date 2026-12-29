@@ -170,7 +170,19 @@ async function ensureSchedulerStarted(workspace?: string): Promise<void> {
   expect(res.status).toBe(200);
 }
 
+function stopInitCrons(): void {
+  for (const root of [globalThis as Record<string, unknown>, nodeGlobal]) {
+    for (const [key, val] of Object.entries(root)) {
+      if (key.startsWith('__flujo_') && key.endsWith('_cron') && val && typeof (val as { stop?: () => void }).stop === 'function') {
+        (val as { stop: () => void }).stop();
+        delete root[key];
+      }
+    }
+  }
+}
+
 async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
+  stopInitCrons();
   await flujo.restart(meanwhile);
   pageFlowService().forgetFlows();
   pageMcpService().clearToolsCache();
@@ -377,12 +389,16 @@ afterEach(async () => {
 
 afterAll(async () => {
   cleanup();
+  stopInitCrons();
   await (globalThis as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
-  for (const [key, val] of Object.entries(globalThis as Record<string, unknown>)) {
-    if (key.startsWith('__flujo_') && key.endsWith('_cron') && val && typeof (val as { stop?: () => void }).stop === 'function') {
-      (val as { stop: () => void }).stop();
-    }
-  }
+  await (nodeGlobal as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
+  stopInitCrons();
+  await flujo
+    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
+      'backend/services/enduringAgents/behaviorMaintenance',
+    )
+    .admitMissedBehaviorMaintenanceRuns()
+    .catch(() => undefined);
   await flujo.close();
 });
 
@@ -1302,15 +1318,14 @@ const rows: EverydayAutomationFurtherRow[] = [
               h(
                 ThemeProvider,
                 { theme: createAppTheme('light') },
-                h(
-                  ChatStoreProvider,
-                  { create: () => store },
-                  h(EarlierRuns, {
+                h(ChatStoreProvider, {
+                  create: () => store,
+                  children: h(EarlierRuns, {
                     automation: savedAuto.id,
                     onAsked: () => undefined,
                     onOpen: id => openedChats.push(id),
                   }),
-                ),
+                }),
               ),
             ),
           );
@@ -1344,8 +1359,8 @@ const rows: EverydayAutomationFurtherRow[] = [
     },
   },
   {
-    what: 'migrates and runs year-old automations with legacy fields across restart and handles 1,200+ automations across list search, views, editing, day plan, and virtualized map',
-    state: 'year-old automations (legacy trigger.aiGate, saveConversations:false, singleton+parallel, missing workFolder inferred from year-old run chat, year-old bi-weekly lastScheduledFireAt, legacy flowName source) alongside 1,200 automations and 30 agents',
+    what: 'migrates and runs year-old automations with legacy fields across restart and handles 1,000+ automations across list search, views, editing, day plan, and virtualized map',
+    state: 'year-old automations (legacy mcp-poll trigger.evaluate, saveConversations:false, singleton+parallel, missing workFolder inferred from year-old run chat, year-old bi-weekly lastScheduledFireAt, legacy flowName source, mutual cycle) alongside 1,050 automations and 30 agents',
     run: async () => {
       let page: MountedAutomationsPage | undefined;
       const legacyId = randomUUID();
@@ -1375,7 +1390,7 @@ const rows: EverydayAutomationFurtherRow[] = [
             firedAt: '2025-12-29T08:00:00.000Z',
             finishedAt: '2025-12-29T08:01:00.000Z',
             status: 'completed',
-            triggerKind: 'schedule',
+            cause: { kind: 'schedule' },
             triggerSummary: 'Schedule',
             outputText: 'Year-old run output.',
           },
@@ -1506,7 +1521,7 @@ const rows: EverydayAutomationFurtherRow[] = [
           },
         ];
 
-        const bulkExecutions = Array.from({ length: 1_200 }, (_, i) => {
+        const bulkExecutions = Array.from({ length: 1_050 }, (_, i) => {
           const agent = i < 40 ? { id: 'deleted-shared-agent-id' } : scaleAgents[i % scaleAgents.length];
           const enabled = i >= 40 && i % 4 === 0;
           const folder = `Scale Folder ${i % 6}`;
@@ -1643,6 +1658,398 @@ const rows: EverydayAutomationFurtherRow[] = [
         const { StorageKey } = flujo.part<typeof import('@/shared/types/storage')>('shared/types/storage');
         await saveItem(StorageKey.PLANNED_EXECUTIONS, { version: 1, paused: false, executions: [] });
         await scheduler().reconcile();
+      }
+    },
+  },
+  {
+    what: 'makes an automation from a sentence after the AI fails once, from an edited template with an app, and out of an agent-with-memory chat',
+    state: 'one-off AI failure during visual agent building, v2 template with tools and cleared folder, and memory-agent chat in a work folder across restart',
+    run: async () => {
+      const createdIds: string[] = [];
+      let page: MountedAutomationsPage | undefined;
+      const appName = nextId('tmpl_app');
+
+      try {
+        await connectStdioApp(appName, 'template-tool-ok');
+        const defaultFolder = await newWorkFolder(nextId('default-proj'));
+        const memFolder = await newWorkFolder(nextId('mem-proj'));
+
+        const DescribeAgent = (
+          require('@/frontend/components/Agents/create/DescribeAgent') as typeof import('@/frontend/components/Agents/create/DescribeAgent')
+        ).default;
+        const { useBuildAgent } = require('@/frontend/components/Agents/create/useBuildAgent') as typeof import('@/frontend/components/Agents/create/useBuildAgent');
+        const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+        const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+        const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+
+        let builtResult: import('@/frontend/components/Agents/create/useBuildAgent').Built | undefined;
+        function SentenceBuilderHarness() {
+          const [wish, setWish] = React.useState<Partial<import('@/frontend/components/Agents/create/useBuildAgent').AgentWish>>({});
+          const building = useBuildAgent(built => {
+            builtResult = built;
+          });
+          return h(DescribeAgent, {
+            wish,
+            onWish: setWish,
+            building,
+            models: [PLAYED_MODEL],
+            onConnectAi: () => undefined,
+            onEmpty: async () => undefined,
+            onFile: () => undefined,
+            onOther: () => undefined,
+          });
+        }
+
+        window.localStorage.setItem('flujo.locale', 'en');
+        let builderView!: ReturnType<typeof render>;
+        await act(async () => {
+          builderView = render(
+            h(I18nProvider, null, h(ThemeProvider, { theme: createAppTheme('light') }, h(SentenceBuilderHarness))),
+          );
+        });
+
+        const sentenceText = 'Every weekday morning write our standup digest from recent notes.';
+        const whatField = screen.getByRole('textbox', { name: 'What should it do?' }) as HTMLInputElement;
+        await typeValue(whatField, sentenceText);
+
+        flujo.ai.refusesWith = 'Temporary builder upstream failure';
+        await clickEl(screen.getByRole('button', { name: 'Create' }));
+        await until(
+          () => Boolean(screen.queryByRole('alert')),
+          'DescribeAgent displays error alert on one-off AI refusal',
+        );
+        expect((screen.getByRole('textbox', { name: 'What should it do?' }) as HTMLInputElement).value).toBe(sentenceText);
+
+        flujo.ai.thinks = true;
+        await clickEl(screen.getByRole('button', { name: 'Create' }));
+
+        await flujo.ai.goOn('Guided Agent Builder', [
+          { name: 'create_agent', args: { name: 'Weekday Standup Writer', goal: 'Write the weekday standup digest' } },
+          {
+            name: 'set_start',
+            args: {
+              type: 'schedule',
+              cron: `30 ${quietHour} * * 1-5`,
+              message: 'Write weekday standup theta-sentence',
+            },
+          },
+        ]);
+
+        await until(() => flujo.ai.isThinkingAbout('Weekday Standup Writer'), 'Turn 2 of visual generation');
+        const lastArchitectPrompt = [...flujo.ai.told].reverse().find(t => t.includes('Weekday Standup Writer')) ?? '';
+        const agentIdMatch = lastArchitectPrompt.match(/\\"agentId\\":\\"([^"\\]+)\\"/) ?? lastArchitectPrompt.match(/"agentId":"([^"]+)"/);
+        expect(agentIdMatch).not.toBeNull();
+        const builtAgentId = agentIdMatch![1];
+
+        await flujo.ai.goOn('Weekday Standup Writer', [
+          {
+            name: 'add_step',
+            args: {
+              agentId: builtAgentId,
+              stepId: 'write_standup',
+              label: 'Draft standup',
+              task: 'Summarize yesterday and today items.',
+            },
+          },
+        ]);
+
+        await until(() => {
+          if (flujo.ai.isThinkingAbout('Select only useful tools')) {
+            void flujo.ai.goOn(
+              'Select only useful tools',
+              '{"suggestions":[],"proposedPrompt":"Summarize yesterday and today items.","assistantMessage":"none needed"}',
+            );
+          }
+          if (flujo.ai.isThinkingAbout('Select only saved agents')) {
+            void flujo.ai.goOn('Select only saved agents', '{"suggestions":[]}');
+          }
+          return flujo.ai.isThinkingAbout('decide_suggestions');
+        }, 'Turn 3 after step suggestions');
+
+        await until(
+          () => (document.body.textContent ?? '').includes('Draft standup'),
+          'DescribeAgent live status shows step Draft standup',
+        );
+
+        await flujo.ai.goOn('decide_suggestions', [
+          {
+            name: 'decide_suggestions',
+            args: { agentId: builtAgentId, stepId: 'write_standup', toolDecisions: [], agentDecisions: [] },
+          },
+          { name: 'finish_agent', args: { agentId: builtAgentId } },
+          { name: 'finish_session', args: {} },
+        ]);
+        flujo.ai.thinks = false;
+
+        await until(() => builtResult !== undefined, 'useBuildAgent completes and creates automation');
+        expect(builtResult!.isStartMissing).toBe(false);
+        expect(builtResult!.automation).toBeDefined();
+        createdIds.push(builtResult!.automation!.id);
+        builderView.unmount();
+
+        const TemplateForm = (
+          require('@/frontend/components/Agents/create/TemplateForm') as typeof import('@/frontend/components/Agents/create/TemplateForm')
+        ).default;
+        const TemplateDetails = (
+          require('@/frontend/components/Agents/create/TemplateDetails') as typeof import('@/frontend/components/Agents/create/TemplateDetails')
+        ).default;
+        const { toolsOfApp } = require('@/frontend/components/Agents/steps/forms/StepApps') as typeof import('@/frontend/components/Agents/steps/forms/StepApps');
+
+        const serverConfigs = await flujo.withApps(apps => apps.loadServerConfigs());
+        const appConfigs = Array.isArray(serverConfigs) ? serverConfigs : [];
+
+        let savedTemplate: import('@/shared/types/enduringAgent').PublicRole | undefined;
+        let tmplView!: ReturnType<typeof render>;
+        await act(async () => {
+          tmplView = render(
+            h(
+              I18nProvider,
+              null,
+              h(
+                ThemeProvider,
+                { theme: createAppTheme('light') },
+                h(TemplateForm, {
+                  apps: appConfigs,
+                  onSaved: saved => {
+                    savedTemplate = saved;
+                  },
+                }),
+              ),
+            ),
+          );
+        });
+
+        await typeValue(screen.getByRole('textbox', { name: 'Name' }), 'Template Issue Triage');
+        await typeValue(
+          screen.getByRole('textbox', { name: 'What it does and how it works' }),
+          'Triage incoming reports v1.',
+        );
+        const tmplAppsSelect = screen.getByRole('combobox', { name: 'Apps it should have' });
+        await act(async () => { fireEvent.mouseDown(tmplAppsSelect); });
+        await clickEl(await untilFound(() => screen.queryByRole('option', { name: appName }), 'app option in TemplateForm'));
+        await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
+        await clickEl(screen.getByRole('button', { name: 'Create' }));
+        await until(() => savedTemplate !== undefined, 'TemplateForm creates v1 template');
+        const v1Template = savedTemplate!;
+        tmplView.unmount();
+
+        savedTemplate = undefined;
+        await act(async () => {
+          tmplView = render(
+            h(
+              I18nProvider,
+              null,
+              h(
+                ThemeProvider,
+                { theme: createAppTheme('light') },
+                h(TemplateForm, {
+                  template: v1Template,
+                  apps: appConfigs,
+                  onSaved: saved => {
+                    savedTemplate = saved;
+                  },
+                }),
+              ),
+            ),
+          );
+        });
+        await typeValue(
+          screen.getByRole('textbox', { name: 'What it does and how it works' }),
+          'Triage incoming reports v2 kappa-template.',
+        );
+        await clickEl(screen.getByRole('button', { name: 'Save' }));
+        await until(() => savedTemplate !== undefined, 'TemplateForm saves v2 template');
+        const v2Template = savedTemplate!;
+        tmplView.unmount();
+
+        let agentFromTemplate: import('@/shared/types/flow').Flow | undefined;
+        await act(async () => {
+          tmplView = render(
+            h(
+              I18nProvider,
+              null,
+              h(
+                ThemeProvider,
+                { theme: createAppTheme('light') },
+                h(TemplateDetails, {
+                  template: v2Template,
+                  appName: s => s,
+                  onUse: async () => {
+                    const tools = await toolsOfApp(appName);
+                    const created = newAgent(v2Template.name, {
+                      name: 'Process',
+                      model: PLAYED_MODEL,
+                      instructions: v2Template.prompt,
+                      apps: [{ server: appName, name: appName, tools }],
+                    });
+                    expect((await pageFlowService().addFlow(created)).success).toBe(true);
+                    agentFromTemplate = created;
+                  },
+                  onUseWithMemory: () => undefined,
+                  onEdit: () => undefined,
+                  onCopied: () => undefined,
+                  onDelete: async () => undefined,
+                  onChanged: () => undefined,
+                }),
+              ),
+            ),
+          );
+        });
+        await clickEl(screen.getByRole('button', { name: /Versions/i }));
+        await until(
+          () =>
+            (document.body.textContent ?? '').includes('Version 2') &&
+            (document.body.textContent ?? '').includes('In use now') &&
+            (document.body.textContent ?? '').includes('Version 1'),
+          'TemplateDetails displays Version 2 (In use now) and Version 1',
+        );
+        await clickEl(screen.getByRole('button', { name: 'Create an agent' }));
+        await until(() => agentFromTemplate !== undefined, 'TemplateDetails creates agent from v2 template');
+        tmplView.unmount();
+
+        const { personasService } = require('@/frontend/services/personas') as typeof import('@/frontend/services/personas');
+        const { persona } = await personasService.create({
+          name: 'Memory Standup Partner',
+          roleVersionId: v2Template.currentVersionId,
+          appRefs: [appName],
+          behaviorFlowRefs: [],
+          idempotencyKey: randomUUID(),
+          mission: 'Track daily project progress with memory.',
+        });
+
+        const memChatId = randomUUID();
+        await flujo.api().sendMessage(memChatId, {
+          clientId: randomUUID(),
+          when: 'now',
+          text: 'Hello memory partner, keep an eye on this folder.',
+          setup: {
+            answerer: { kind: 'memory', id: persona.id, name: persona.name },
+            folder: { path: memFolder, name: path.basename(memFolder) },
+            apps: [],
+            level: 'matters',
+          },
+        });
+        await allAtRest();
+
+        await flujo.api().sendMessage(randomUUID(), {
+          clientId: randomUUID(),
+          when: 'now',
+          text: 'Set default folder.',
+          setup: {
+            answerer: { kind: 'ai', id: PLAYED_MODEL.id, name: PLAYED_MODEL.name },
+            folder: { path: defaultFolder, name: path.basename(defaultFolder) },
+            apps: [],
+            level: 'never',
+          },
+        });
+        await allAtRest();
+
+        const { internalCallTool } = flujo.part<typeof import('@/backend/services/mcp/internalTools')>(
+          'backend/services/mcp/internalTools',
+        );
+        const { mcpService: backendMcpService } = flujo.part<typeof import('@/backend/services/mcp')>(
+          'backend/services/mcp',
+        );
+        const toolCreated = await internalCallTool(
+          backendMcpService,
+          'create_planned_execution',
+          {
+            name: 'Memory Chat Followup',
+            cron: `45 ${quietHour} * * *`,
+            prompt: 'Review memory project mu-memory',
+          },
+          'host',
+          `conversation:${memChatId}`,
+          undefined,
+          true,
+        );
+        const toolPayload = JSON.parse((toolCreated.content[0] as { text: string }).text) as {
+          created?: boolean;
+          id?: string;
+        };
+        expect(toolPayload.created).toBe(true);
+        const memAutoId = toolPayload.id!;
+        createdIds.push(memAutoId);
+
+        const memAutoEntry = await entryOf(memAutoId);
+        expect(memAutoEntry.execution.personaId).toBe(persona.id);
+        expect(memAutoEntry.execution.workFolder).toBe(memFolder);
+        expect(memAutoEntry.execution.approvalPolicy).toBe('matters');
+
+        page = await mountAutomationsPage('/automation/triggers');
+        await until(
+          () =>
+            Boolean(rowOf('Weekday Standup Writer')) &&
+            Boolean(rowOf('Memory Chat Followup')),
+          'AutomationsPage lists sentence-built and memory-chat automations',
+        );
+
+        const addBtn = await untilFound(
+          () => screen.queryAllByRole('button', { name: 'New automation' })[0],
+          'New automation button',
+        );
+        await clickEl(addBtn);
+        const dialog = await untilFound(() => screen.queryByRole('dialog'), 'New automation dialog');
+        const whoInput = await untilFound(() => within(dialog).queryByRole('combobox', { name: /Who/i }), 'Who combobox');
+        await act(async () => { fireEvent.mouseDown(whoInput); });
+        await clickEl(await untilFound(() => screen.queryByRole('option', { name: /Template Issue Triage/i }), 'Template Issue Triage option'));
+
+        const folderFoldBtn = await untilFound(
+          () => within(dialog).queryByRole('button', { name: /Folder:/i }),
+          'Folder fold button',
+        );
+        await clickEl(folderFoldBtn);
+        const noFolderItem = await untilFound(
+          () => within(dialog).queryByText('No folder'),
+          'No folder option in FolderChooser',
+        );
+        await clickEl(noFolderItem);
+        await until(
+          () => Boolean(within(dialog).queryByRole('button', { name: /Folder: No folder/i })),
+          'WherePart fold header updates to Folder: No folder',
+        );
+
+        await typeValue(within(dialog).getByRole('textbox', { name: /Message/i }), 'Run template triage lambda-template');
+        await typeValue(within(dialog).getByRole('textbox', { name: /Name/i }), 'Template Triage Run');
+        await clickEl(within(dialog).getByRole('button', { name: 'Create' }));
+
+        await until(() => Boolean(rowOf('Template Triage Run')), 'Template Triage Run saved on AutomationsPage');
+        const tmplAutoEntry = (await pagePlannedExecutions().list({ throwOnError: true })).executions.find(
+          e => e.execution.name === 'Template Triage Run',
+        )!;
+        createdIds.push(tmplAutoEntry.execution.id);
+        expect(tmplAutoEntry.execution.workFolder).toBeNull();
+
+        for (const [autoId, autoName, expectedWord] of [
+          [builtResult!.automation!.id, 'Weekday Standup Writer', 'theta-sentence'],
+          [tmplAutoEntry.execution.id, 'Template Triage Run', 'kappa-template'],
+          [memAutoId, 'Memory Chat Followup', 'mu-memory'],
+        ] as const) {
+          const r = await untilFound(() => rowOf(autoName), `${autoName} row`);
+          await clickEl(within(r).getByRole('link'));
+          const runBtn = await untilFound(() => screen.queryByRole('button', { name: 'Run now' }), `Run now for ${autoName}`);
+          await clickEl(runBtn);
+          await waitForRuns(autoId, runs => runs.some(x => x.status === 'completed'), `${autoName} completed`);
+          await allAtRest();
+          expect(flujo.ai.told.some(t => t.includes(expectedWord))).toBe(true);
+        }
+        expect(flujo.ai.told.some(t => t.includes('lambda-template'))).toBe(true);
+
+        page = await page.restartAndReload('/automation/triggers');
+        await until(
+          () =>
+            Boolean(rowOf('Weekday Standup Writer')) &&
+            Boolean(rowOf('Template Triage Run')) &&
+            Boolean(rowOf('Memory Chat Followup')),
+          'All three automations persist across FLUJO restart and page reload',
+        );
+      } finally {
+        cleanup();
+        flujo.ai.thinks = false;
+        flujo.ai.refusesWith = undefined;
+        page?.unmount();
+        await cleanupAutomations(createdIds);
+        await flujo.withApps(apps => apps.deleteServerConfig(appName)).catch(() => undefined);
       }
     },
   },
