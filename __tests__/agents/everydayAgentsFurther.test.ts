@@ -550,6 +550,113 @@ const rows: EverydayRow[] = [
       }, 'automation run to complete');
     },
   },
+  {
+    what: 'makes an agent with memory from an imported template whose original AI is missing here and keeps the AI chosen in the sheet',
+    state: 'New agent with memory sheet opened on a template whose original AI was deleted',
+    run: async () => {
+      const { ROLE_DEFINITION_SCHEMA_VERSION, ROLE_VERSION_SCHEMA_VERSION } = require('@/shared/types/enduringAgent') as typeof import('@/shared/types/enduringAgent');
+      const { buildDefaultRoleBehaviorSlots } = flujo.part<typeof import('@/backend/services/enduringAgents/roleBehaviorDefaults')>(
+        'backend/services/enduringAgents/roleBehaviorDefaults',
+      );
+      const store = flujo.part<typeof import('@/backend/services/enduringAgents/store')>(
+        'backend/services/enduringAgents/store',
+      );
+      const roleId = `role_imported_${Date.now()}`;
+      const versionId = `rolever_imported_${Date.now()}`;
+      const now = Date.now();
+      await store.saveRoleDefinition({
+        schemaVersion: ROLE_DEFINITION_SCHEMA_VERSION,
+        id: roleId,
+        name: 'Imported Field Analyst',
+        description: 'Template brought from another computer.',
+        currentVersionId: versionId,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const slots = buildDefaultRoleBehaviorSlots(roleId, 'Imported Field Analyst');
+      const primaryProcess = slots[0].flowTemplate.nodes.find(node => node.data.type === 'process')!;
+      primaryProcess.data.properties = { ...primaryProcess.data.properties, boundModel: 'deleted-other-computer-ai' };
+      await store.createRoleVersion({
+        schemaVersion: ROLE_VERSION_SCHEMA_VERSION,
+        id: versionId,
+        roleDefinitionId: roleId,
+        version: 1,
+        name: 'Imported Field Analyst',
+        mission: 'Keep track of field reports.',
+        defaultModelId: 'deleted-other-computer-ai',
+        behaviorSlots: slots,
+        createdAt: now,
+      });
+
+      await connectSecondAi('zz-backup-ai');
+
+      const page = await mountAgentsPage(`/flows?new=memory&template=${encodeURIComponent(versionId)}`);
+      const nameInput = await untilFound(
+        () => screen.queryByRole('textbox', { name: /^Name$/i }),
+        'Agent with memory Name input',
+      );
+
+      // 1. Even though the template named an AI from another computer, the AI model field shows the stand-in AI instead of blank.
+      const aiCombo = await untilFound(
+        () => screen.queryByRole('combobox', { name: /AI model/i }) as HTMLInputElement | null,
+        'AI model combobox on MakeMemoryAgent',
+      );
+      await wait(
+        () => aiCombo.value === 'played',
+        'AI model field to show stand-in AI "played" instead of blank',
+        4_000,
+      );
+
+      // 2. Person switches to zz-backup-ai, then explicitly chooses played (the first/stand-in AI), names the agent, and clicks Create.
+      await act(async () => {
+        fireEvent.keyDown(aiCombo, { key: 'ArrowDown' });
+      });
+      const backupOption = await untilFound(() => screen.queryByRole('option', { name: 'zz-backup-ai' }), 'zz-backup-ai option');
+      await act(async () => {
+        fireEvent.click(backupOption);
+      });
+      await act(async () => {
+        fireEvent.keyDown(aiCombo, { key: 'ArrowDown' });
+      });
+      const playedOption = await untilFound(() => screen.queryByRole('option', { name: 'played' }), 'played option');
+      await act(async () => {
+        fireEvent.click(playedOption);
+        fireEvent.change(nameInput, { target: { value: 'Nora Analyst' } });
+      });
+
+      const createBtn = await untilFound(
+        () => {
+          const btn = screen.queryByRole('button', { name: 'Create' });
+          return btn && !btn.hasAttribute('disabled') ? btn : null;
+        },
+        'enabled Create button on MakeMemoryAgent',
+      );
+      await act(async () => {
+        fireEvent.click(createBtn);
+      });
+
+      await wait(
+        () => !window.location.search.includes('new=memory'),
+        'NewAgentSheet to finish creating Nora Analyst',
+      );
+      page.unmount();
+
+      // 3. Connecting an alphabetically earlier AI later must NOT hijack Nora Analyst because her own steps stored "played", not the deleted AI.
+      await connectSecondAi('aa-later-ai');
+      await restartFlujo();
+
+      const { personasService } = require('@/frontend/services/personas') as typeof import('@/frontend/services/personas');
+      const personas = await personasService.list();
+      const nora = personas.find(item => item.name === 'Nora Analyst')!;
+      expect(nora).toBeDefined();
+      const composition = await personasService.getComposition(nora.id);
+      const coreProcess = composition.core?.flow?.nodes.find(node => node.data.type === 'process');
+      expect(coreProcess?.data.properties?.boundModel).toBe('played');
+
+      await fetch('/api/model?id=aa-later-ai', { method: 'DELETE' });
+      await fetch('/api/model?id=zz-backup-ai', { method: 'DELETE' });
+    },
+  },
 ];
 describe('everyday work with agents, their steps, and agents with memory (second round)', () => {
   it.each(rows)('$what ($state)', async ({ run }) => {
