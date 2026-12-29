@@ -67,7 +67,7 @@ describe('the connection', () => {
   it('brings a large answer whole', async () => {
     const { href } = await upload('film.bin', Buffer.alloc(16 * 1024 * 1024, 7), 'application/octet-stream');
     for (let time = 0; time < 5; time += 1) {
-      const answer = await fetch(href);
+      const answer = await fetch(href!);
       expect((await answer.arrayBuffer()).byteLength).toBe(16 * 1024 * 1024);
     }
   });
