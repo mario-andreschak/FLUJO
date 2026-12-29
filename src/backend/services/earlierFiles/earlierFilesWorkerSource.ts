@@ -721,6 +721,14 @@ function stopWatching(root) {
   news?.watcher.close();
 }
 
+function stopWatchingBelow(folder) {
+  if (watched.size === 0) return;
+  const folded = folder.toLowerCase(), prefix = startOf(folder).toLowerCase();
+  for (const root of [...watched.keys()]) {
+    if (root.toLowerCase() === folded || root.toLowerCase().startsWith(prefix)) stopWatching(root);
+  }
+}
+
 function endLater(root) {
   const news = watched.get(root);
   if (!news) return;
@@ -821,7 +829,7 @@ async function pairMoves(differences) {
     }
     if (state.kind === 'folder') {
       if (hasBelow(added, file)) return;
-      let at = oldFolders.findIndex(one => Boolean(state.inode) && one.state.inode === state.inode);
+      let at = oldFolders.findIndex(one => Boolean(state.inode) && !state.inode.endsWith(':0') && one.state.inode === state.inode);
       if (at < 0) at = oldFolders.findIndex(one => one.file.toLowerCase() === file.toLowerCase());
       if (at >= 0) { const [old] = oldFolders.splice(at, 1); difference.now = old.was; }
       return;
@@ -1099,12 +1107,40 @@ function asItStands({ file, chain }) {
   return { was, left, now, other, isChanged };
 }
 
+function moveEdgesOf(rows) {
+  const byWas = new Map(), byFolded = new Map(), edges = [];
+  for (const row of rows) {
+    if (row.now !== null || row.was === null) continue;
+    if (byWas.has(row.was)) byWas.get(row.was).push(row);
+    else byWas.set(row.was, [row]);
+    const folded = row.path.toLowerCase();
+    if (byFolded.has(folded)) byFolded.get(folded).push(row);
+    else byFolded.set(folded, [row]);
+  }
+  for (const row of rows) {
+    if (row.was !== null || row.now === null) continue;
+    const seen = new Set();
+    for (const old of byWas.get(row.now) ?? []) {
+      seen.add(old);
+      edges.push({ fromFile: old.path, file: row.path, calls: [old.call, row.call] });
+    }
+    const kind = stateOf(row.now)?.kind;
+    for (const old of kind ? byFolded.get(row.path.toLowerCase()) ?? [] : []) {
+      if (!seen.has(old) && stateOf(old.was)?.kind === kind) {
+        edges.push({ fromFile: old.path, file: row.path, calls: [old.call, row.call] });
+      }
+    }
+  }
+  return edges;
+}
+
 /** What all chosen calls together made of each file, and what stands there now. only: just these files, and where they were before. asBefore: gets those that differ no more. */
-async function filesOf(selection, only, asBefore = []) {
+async function filesOf(selection, only, asBefore = [], moveEdges = undefined) {
   const [where, values] = chosen(selection);
   const rows = sql('SELECT change.path, change.was, change.now, change.unsure, call.id AS call, call.began, call.back FROM change JOIN call ON call.id=change.call WHERE ' + where
     + (only ? ' AND (change.path IN (SELECT value FROM json_each(?)) OR fold(change.path) IN (SELECT fold(value) FROM json_each(?)) OR change.path IN (SELECT earlier.path FROM change AS earlier JOIN change AS moved ON earlier.was=moved.now WHERE moved.was IS NULL AND moved.path IN (SELECT value FROM json_each(?))))' : '')
     + ' ORDER BY call.began, call.id, change.id').all(...values, ...(only ? [JSON.stringify(only), JSON.stringify(only), JSON.stringify(only)] : []));
+  if (moveEdges) moveEdges.push(...moveEdgesOf(rows));
   const chains = new Map();
   for (const row of rows) {
     if (chains.has(row.path)) chains.get(row.path).push(row);
@@ -1302,10 +1338,16 @@ function sameOnDisk(left, right) {
   if (!one || !other || one.dev !== other.dev || one.ino !== other.ino) return false;
   const oneDir = orNothing(() => fs.statSync(path.dirname(left), { bigint: true }));
   const otherDir = oneDir && orNothing(() => fs.statSync(path.dirname(right), { bigint: true }));
-  return Boolean(oneDir && otherDir && oneDir.dev === otherDir.dev && oneDir.ino === otherDir.ino);
+  if (!oneDir || !otherDir || oneDir.dev !== otherDir.dev || oneDir.ino !== otherDir.ino) return false;
+  const leftName = path.basename(left), rightName = path.basename(right);
+  if (leftName === rightName) return true;
+  if (one.ino === 0n && leftName.toLowerCase() !== rightName.toLowerCase()) return false;
+  const entries = entriesOf(path.dirname(left));
+  return !(entries && entries.has(leftName) && entries.has(rightName));
 }
 
 async function renamePath(from, to) {
+  stopWatchingBelow(from);
   forgetNames();
   if (path.basename(from) !== path.basename(to) && sameOnDisk(from, to)) {
     const hop = path.join(path.dirname(to), '.' + randomUUID() + '.flujo');
@@ -1397,6 +1439,21 @@ const isWayBackOf = ({ chat, versions = [] }, call) => call !== undefined
 /** Files come back first, then what was new goes, and at last the folders that are empty then. */
 const orderOf = ({ was, left }) => !was ? left?.kind === 'folder' ? 2 : 1 : 0;
 
+function reach(starts, nextOf) {
+  const seen = new Set(starts), queue = [...seen];
+  while (queue.length > 0) {
+    for (const next of nextOf.get(queue.pop()) ?? []) if (!seen.has(next)) { seen.add(next); queue.push(next); }
+  }
+  return seen;
+}
+
+function graphOf(edges) {
+  const forward = new Map(), backward = new Map();
+  const add = (map, from, to) => { if (map.has(from)) map.get(from).push(to); else map.set(from, [to]); };
+  for (const { fromFile, file } of edges) { add(forward, fromFile, file); add(backward, file, fromFile); }
+  return { forward, backward };
+}
+
 /**
  * Makes files what they were before the chosen calls. What somebody else made of a file since stays, and the earlier
  * state lies beside it. The way back is a change like every other, so it can be taken back too. again: an earlier way
@@ -1405,21 +1462,34 @@ const orderOf = ({ was, left }) => !was ? left?.kind === 'folder' ? 2 : 1 : 0;
 async function bringBack(question) {
   const { selection, paths, allowed, isAll, again, call } = question;
   await catchUp(selection);
-  const all = withMoves(await filesOf(selection));
+  const selectionEdges = [];
+  const all = withMoves(await filesOf(selection, undefined, undefined, selectionEdges));
+  const backId = selection.calls && selection.chat
+    ? sql('SELECT min(id) AS id FROM call WHERE back=1 AND id IN (SELECT value FROM json_each(?))').get(JSON.stringify(selection.calls))?.id
+    : undefined;
+  let forwardPairs = [];
+  if (backId !== null && backId !== undefined) {
+    const chats = JSON.stringify(selection.versions ?? [selection.chat]);
+    forwardPairs = sql('SELECT DISTINCT earlier.path AS fromFile, moved.path AS file FROM change AS earlier JOIN change AS moved ON (earlier.was=moved.now OR (fold(earlier.path)=fold(moved.path) AND (SELECT kind FROM state WHERE id=earlier.was)=(SELECT kind FROM state WHERE id=moved.now))) JOIN call AS c1 ON c1.id=earlier.call JOIN call AS c2 ON c2.id=moved.call WHERE earlier.now IS NULL AND moved.was IS NULL AND c1.back=0 AND c2.back=0 AND c1.id<? AND c2.id<? AND (c1.chat IN (SELECT value FROM json_each(?)) OR c1.conversation IN (SELECT value FROM json_each(?))) AND (c2.chat IN (SELECT value FROM json_each(?)) OR c2.conversation IN (SELECT value FROM json_each(?)))')
+      .all(backId, backId, chats, chats, chats, chats)
+      .map(pair => ({ ...pair, calls: [] }));
+  }
   let asked = paths;
-  if (paths && selection.calls && selection.chat) {
-    const backId = sql('SELECT min(id) AS id FROM call WHERE back=1 AND id IN (SELECT value FROM json_each(?))').get(JSON.stringify(selection.calls))?.id;
-    if (backId !== null && backId !== undefined) {
-      const restored = new Set(all.filter(({ was, left }) => !was && left).map(({ file }) => file));
-      const removed = all.filter(({ was, left }) => was && !left).map(({ file }) => file);
-      if (restored.size > 0 && removed.length > 0) {
-        const chats = JSON.stringify(selection.versions ?? [selection.chat]);
-        const pairs = sql('SELECT DISTINCT earlier.path AS fromFile, moved.path AS file FROM change AS earlier JOIN change AS moved ON (earlier.was=moved.now OR (fold(earlier.path)=fold(moved.path) AND (SELECT kind FROM state WHERE id=earlier.was)=(SELECT kind FROM state WHERE id=moved.now))) JOIN call AS c1 ON c1.id=earlier.call JOIN call AS c2 ON c2.id=moved.call WHERE earlier.now IS NULL AND moved.was IS NULL AND c1.back=0 AND c2.back=0 AND c1.id<? AND c2.id<? AND (c1.chat IN (SELECT value FROM json_each(?)) OR c1.conversation IN (SELECT value FROM json_each(?))) AND (c2.chat IN (SELECT value FROM json_each(?)) OR c2.conversation IN (SELECT value FROM json_each(?))) AND moved.path IN (SELECT value FROM json_each(?))')
-          .all(backId, backId, chats, chats, chats, chats, JSON.stringify(removed));
-        const matchesPath = target => paths.includes(target) || paths.some(folder => target.startsWith(startOf(folder)));
-        const inReach = target => !allowed || allowed.includes(target);
-        asked = [...new Set([...paths, ...pairs.filter(({ file, fromFile }) => restored.has(fromFile) && (matchesPath(file) || matchesPath(fromFile)) && inReach(file) && inReach(fromFile)).flatMap(({ file, fromFile }) => [file, fromFile])])];
+  if (paths && forwardPairs.length > 0) {
+    const restored = all.filter(({ was, left }) => !was && left).map(({ file }) => file);
+    const removed = new Set(all.filter(({ was, left }) => was && !left).map(({ file }) => file));
+    if (restored.length > 0 && removed.size > 0) {
+      const { forward } = graphOf(forwardPairs);
+      const matchesPath = target => paths.includes(target) || paths.some(folder => target.startsWith(startOf(folder)));
+      const inReach = target => !allowed || allowed.includes(target);
+      const linked = [];
+      for (const fromFile of restored) {
+        if (!inReach(fromFile)) continue;
+        for (const file of reach([fromFile], forward)) {
+          if (removed.has(file) && inReach(file) && (matchesPath(file) || matchesPath(fromFile))) linked.push(fromFile, file);
+        }
       }
+      if (linked.length > 0) asked = [...new Set([...paths, ...linked])];
     }
   }
   const matches = target => asked.includes(target) || asked.some(folder => target.startsWith(startOf(folder)));
@@ -1461,14 +1531,53 @@ async function bringBack(question) {
     results.push({ path: file, outcome: entry.outcome, ...(entry.beside ? { beside: entry.beside } : {}), calls: chain.map(row => row.call), isFolder: (was ?? left).kind === 'folder' });
     await nextTurn();
   }
-  for (const folder of [...wantedFolders].sort((left, right) => right.length - left.length)) {
+  const renamed = [];
+  for (const folder of [...wantedFolders].sort((left, right) => left.length - right.length)) {
     if (isFolder(folder)) continue;
     const names = entriesOf(path.dirname(folder));
     const current = names && [...names].find(name => name.toLowerCase() === path.basename(folder).toLowerCase());
     const from = current && path.join(path.dirname(folder), current);
-    if (from && sameOnDisk(from, folder) && going.some(one => one.file === from || one.file.startsWith(startOf(from)))) {
-      await noteFolderMove(id, from, folder);
-      await withWritableAbove(from, ownFolders, () => renamePath(from, folder)).catch(() => undefined);
+    const folded = from?.toLowerCase(), prefix = from && startOf(from).toLowerCase();
+    if (from && sameOnDisk(from, folder) && going.some(one => one.file.toLowerCase() === folded || one.file.toLowerCase().startsWith(prefix))) {
+      if (!renamed.some(above => folder.startsWith(startOf(above)))) {
+        await noteFolderMove(id, from, folder, restoredFiles, wantedFolders);
+      }
+      try {
+        await withWritableAbove(from, ownFolders, () => renamePath(from, folder));
+        renamed.push(folder);
+      } catch (error) {
+        if (error.errcode !== undefined) throw error;
+        if (!HELD.has(error.code) && error.code !== 'ENOSPC') trouble(error);
+        const outcome = error.code === 'ENOSPC' ? 'noRoom' : 'held';
+        for (const result of results) if (result.isFolder && (result.path === folder || result.path === from)) result.outcome = outcome;
+      }
+    }
+  }
+  if (selection.chat) {
+    const chats = JSON.stringify(selection.versions ?? [selection.chat]);
+    const aboveGone = new Set();
+    for (const { file } of wanted) {
+      if (!isFolder(path.dirname(file))) continue;
+      for (let dir = path.dirname(file); dir !== path.dirname(dir) && !wantedFolders.has(dir); dir = path.dirname(dir)) aboveGone.add(dir);
+    }
+    for (const dir of [...aboveGone].sort((left, right) => right.length - left.length)) {
+      if (!isFolder(dir) || entriesOf(dir)?.size !== 0) continue;
+      const last = sql('SELECT change.was, change.now, call.id AS call, call.back FROM change JOIN call ON call.id=change.call WHERE change.path=? AND call.id<? AND (call.chat IN (SELECT value FROM json_each(?)) OR call.conversation IN (SELECT value FROM json_each(?))) ORDER BY call.began DESC, call.id DESC, change.id DESC LIMIT 1')
+        .get(dir, id, chats, chats);
+      if (!last || last.was !== null || last.now === null) continue;
+      const isLeftover = backId !== null && backId !== undefined
+        ? last.back === 1
+        : last.back === 0 && Boolean(sql('SELECT 1 FROM call WHERE back=1 AND id>? AND id<? AND (chat IN (SELECT value FROM json_each(?)) OR conversation IN (SELECT value FROM json_each(?))) LIMIT 1').get(last.call, id, chats, chats));
+      if (!isLeftover) continue;
+      await keepBefore(id, dir);
+      stopWatchingBelow(dir);
+      await withWritableAbove(dir, ownFolders, () => {
+        const before = process.platform === 'win32' ? makeWritable(dir) : undefined;
+        try { fs.rmdirSync(dir); forgetNames(); } catch (error) {
+          if (before !== undefined) safely(() => fs.chmodSync(dir, before));
+          if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error;
+        }
+      });
     }
   }
   results.push(...unsure.map(({ file, chain, was, left }) => ({ path: file, outcome: 'unsure', calls: chain.map(row => row.call), isFolder: (was ?? left).kind === 'folder' })));
@@ -1477,13 +1586,32 @@ async function bringBack(question) {
   await inSlices(wanted, ({ was, outcome }) => { if (was && (outcome === 'held' || outcome === 'noRoom')) isNeeded(was.content); });
   together(() => forgetOldest(tooMuchWith(0)));
   sql('UPDATE call SET answered=?, ended=? WHERE id=?').run(Date.now(), Date.now(), id);
+  const wantedSet = new Set(wanted);
+  const bystanders = renamed.length > 0
+    ? all.filter(entry => !wantedSet.has(entry) && entry.from && !isInHistory(entry.file)
+      && holdsStill(entry.from.was, entry.from.file, safely(() => standsAt(entry.from.file)))
+      && !safely(() => standsAt(entry.file)))
+    : [];
   const visible = results.filter(entry => !isInHistory(entry.path));
   const kept = new Set(withoutFolders(visible, entry => entry.path, entry => entry.isFolder));
+  const keptPaths = new Set([...kept].map(entry => entry.path));
   const alsoBack = visible.filter(entry => !kept.has(entry) && entry.outcome === 'back');
+  const bystanderFiles = bystanders.flatMap(entry => [entry.file, entry.from.file]);
+  const bystanderCalls = bystanders.flatMap(entry => [...entry.chain, ...entry.from.chain].map(row => row.call));
+  const allEdges = [...selectionEdges, ...forwardPairs];
+  const backPaths = [...results.filter(entry => entry.outcome === 'back').map(entry => entry.path), ...bystanderFiles];
+  const { forward, backward } = graphOf(allEdges);
+  const fromBack = reach(backPaths, forward), toBack = reach(backPaths, backward);
+  const between = allEdges.filter(({ fromFile, file }) => fromBack.has(fromFile) && toBack.has(file));
+  const stepFiles = [...new Set([...bystanderFiles, ...between.flatMap(({ fromFile, file }) => [fromFile, file])])]
+    .filter(file => !keptPaths.has(file) && !isInHistory(file));
   return {
     call: id,
     results: [...kept].map(({ isFolder: _isFolder, ...entry }) => entry),
-    alsoBack: { files: alsoBack.map(({ path: file }) => file), calls: [...new Set(alsoBack.flatMap(({ calls }) => calls))] },
+    alsoBack: {
+      files: [...new Set([...alsoBack.map(({ path: file }) => file), ...stepFiles])],
+      calls: [...new Set([...alsoBack.flatMap(({ calls }) => calls), ...bystanderCalls, ...between.flatMap(({ calls }) => calls)])],
+    },
   };
 }
 
@@ -1493,9 +1621,17 @@ function rememberRestored(file, was, restoredFiles, wantedFolders) {
   for (let dir = path.dirname(file); dir !== path.dirname(dir) && !wantedFolders.has(dir); dir = path.dirname(dir)) wantedFolders.add(dir);
 }
 
-async function noteFolderMove(call, from, to) {
-  const unseen = [from, to].filter(one => !sql('SELECT 1 FROM change WHERE call=? AND path=?').get(call, one));
-  if (unseen.length > 0) await keepAll(asBefore(call, unseen.map(file => ({ file, how: 'changed' }))));
+async function noteFolderMove(call, from, to, restoredFiles, wantedFolders) {
+  const has = one => sql('SELECT 1 FROM change WHERE call=? AND path=?').get(call, one);
+  const isHandled = one => restoredFiles.some(file => sameOnDisk(file, one))
+    || [...wantedFolders].some(folder => sameOnDisk(folder, one));
+  const children = isFolder(from) ? [...below(from)].filter(one => !has(one) && !isHandled(one)) : [];
+  const named = [
+    ...(!has(from) ? [{ file: from, how: 'changed' }] : []),
+    ...children.map(file => ({ file, how: isFolder(file) ? 'changed' : 'moved' })),
+    ...(!has(to) ? [{ file: to, how: 'changed' }] : []),
+  ];
+  if (named.length > 0) await keepAll(asBefore(call, named));
 }
 
 /** Nothing goes and nothing is replaced before it is kept: this fails instead. */
@@ -1523,15 +1659,7 @@ async function bringFileBack(call, entry, { ownFolders, going, restoredFiles, wa
   if (other && (!was || was.kind === 'folder' || isAsKept(was, other))) return { outcome: 'stays' };
   if (!was) {
     if (!live) return { outcome: 'back' };
-    if (live.kind !== 'folder' && restoredFiles.some(restored => sameOnDisk(restored, file))) return { outcome: 'back' };
-    if (live.kind === 'folder') {
-      const target = [...wantedFolders].find(wanted => wanted !== file && path.basename(wanted) !== path.basename(file) && sameOnDisk(wanted, file));
-      if (target) {
-        await noteFolderMove(call, file, target);
-        await withWritableAbove(file, ownFolders, () => renamePath(file, target));
-        return { outcome: 'back' };
-      }
-    }
+    if ((live.kind === 'folder' ? [...wantedFolders] : restoredFiles).some(wanted => sameOnDisk(wanted, file))) return { outcome: 'back' };
     await keepBefore(call, file);
     let stayed = false;
     await withWritableAbove(file, ownFolders, async () => {
@@ -1542,6 +1670,7 @@ async function bringFileBack(call, entry, { ownFolders, going, restoredFiles, wa
           throw error;
         }
       } else {
+        stopWatchingBelow(file);
         const before = process.platform === 'win32' ? makeWritable(file) : undefined;
         try { fs.rmdirSync(file); forgetNames(); } catch (error) {
           if (before !== undefined) safely(() => fs.chmodSync(file, before));

@@ -26,6 +26,7 @@ import { GET, POST } from '@/app/v1/chat/conversations/[conversationId]/files/ro
 import { flushConversationLog } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
+import { askEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import type { BroughtBackFiles, FileChanges, FileStep, TurnFile } from '@/shared/types/earlierFiles';
 import { withFiles } from '@/shared/utils/talkTurns';
 import { itWithRealShell } from '../helpers/childProcessCapability';
@@ -153,24 +154,27 @@ itWithRealShell('shows a file renamed in its capital letters by a command as one
     expect(await fs.readFile(chat.at('Größe-Überblick.txt'), 'utf8')).toBe('Rechnungen vom März\n');
   }));
 
-it('shows and undoes a folder renamed in its capital letters, with files in it and when it is empty', () =>
+it('shows and undoes a folder renamed in its capital letters, with files and empty subfolders in it and when it is empty', () =>
   onEachDisk(async ({ chat, changed, undo, talk, namesIn }) => {
     await chat.write('ordner/notiz.txt', 'im Ordner\n');
+    await fs.mkdir(chat.at('ordner/unterleer'), { recursive: true });
     await fs.mkdir(chat.at('leer'));
 
     await chat.calls('filesystem', 'move', { source: 'ordner', destination: 'Ordner' });
     await chat.calls('filesystem', 'move', { source: 'leer', destination: 'Leer' });
 
     expect(await namesIn()).toEqual(['Leer', 'Ordner']);
-    expect(await namesIn('Ordner')).toEqual(['notiz.txt']);
+    expect(await namesIn('Ordner')).toEqual(['notiz.txt', 'unterleer']);
     expect((await changed()).files.map(({ shown, kind, from }) => [shown, kind, from]).sort()).toEqual([
       ['Leer', 'moved', 'leer'],
       ['Ordner/notiz.txt', 'moved', 'ordner/notiz.txt'],
+      ['Ordner/unterleer', 'moved', 'ordner/unterleer'],
     ]);
     const lines = await talk();
     expect(lines.map(({ path: p, status, from }) => [p, status, from]).sort()).toEqual([
       ['Leer', 'R', 'leer'],
       ['Ordner/notiz.txt', 'R', 'ordner/notiz.txt'],
+      ['Ordner/unterleer', 'R', 'ordner/unterleer'],
     ]);
 
     for (const line of lines) {
@@ -178,7 +182,7 @@ it('shows and undoes a folder renamed in its capital letters, with files in it a
       expect(back.files.every(f => f.outcome === 'back')).toBe(true);
     }
     expect(await namesIn()).toEqual(['leer', 'ordner']);
-    expect(await namesIn('ordner')).toEqual(['notiz.txt']);
+    expect(await namesIn('ordner')).toEqual(['notiz.txt', 'unterleer']);
     expect(await fs.readFile(chat.at('ordner/notiz.txt'), 'utf8')).toBe('im Ordner\n');
     expect((await changed()).files).toEqual([]);
 
@@ -187,7 +191,7 @@ it('shows and undoes a folder renamed in its capital letters, with files in it a
       expect(again.files.every(f => f.outcome === 'back')).toBe(true);
     }
     expect(await namesIn()).toEqual(['Leer', 'Ordner']);
-    expect(await namesIn('Ordner')).toEqual(['notiz.txt']);
+    expect(await namesIn('Ordner')).toEqual(['notiz.txt', 'unterleer']);
     expect(await fs.readFile(chat.at('Ordner/notiz.txt'), 'utf8')).toBe('im Ordner\n');
   }));
 
@@ -252,20 +256,69 @@ it('brings nested folder and file capital-letter renames back across restarts to
     const [line] = await talk();
     expect(line).toMatchObject({ path: 'Ordner/Unter/Notiz.txt', status: 'R', from: 'ordner/unter/notiz.txt' });
 
-    const back = await undo({ calls: line.calls });
+    const back = await undo({ paths: [line.file!], calls: line.calls });
     expect(back.files.every(f => f.outcome === 'back')).toBe(true);
     expect(await namesIn()).toEqual(['ordner']);
     expect(await namesIn('ordner')).toEqual(['unter']);
     expect(await namesIn('ordner/unter')).toEqual(['notiz.txt']);
     expect(await fs.readFile(chat.at('ordner/unter/notiz.txt'), 'utf8')).toBe('tief unten\n');
+    expect(await talk()).toMatchObject([{ path: 'Ordner/Unter/Notiz.txt', from: 'ordner/unter/notiz.txt', back: back.id }]);
 
     await restart();
-    const again = await undo({ calls: [back.id] });
+    const [undone] = await talk();
+    const again = await undo({ paths: [undone.file!], calls: [undone.back!] });
     expect(again.files.every(f => f.outcome === 'back')).toBe(true);
     expect(await namesIn()).toEqual(['Ordner']);
     expect(await namesIn('Ordner')).toEqual(['Unter']);
     expect(await namesIn('Ordner/Unter')).toEqual(['Notiz.txt']);
     expect(await fs.readFile(chat.at('Ordner/Unter/Notiz.txt'), 'utf8')).toBe('tief unten\n');
+    expect(await talk()).toMatchObject([{ path: 'Ordner/Unter/Notiz.txt', status: 'R', from: 'ordner/unter/notiz.txt', calls: line.calls }]);
+    expect((await talk())[0]).not.toHaveProperty('back');
+  }));
+
+itWithRealShell('keeps files a person added inside a capital-renamed folder across Undo and Redo, and restores older chats without folder rows', () =>
+  onEachDisk(async ({ chat, collides, undo, talk, namesIn }) => {
+    await chat.write('ordner/notiz.txt', 'im Ordner\n');
+    await chat.calls('filesystem', 'move', { source: 'ordner', destination: 'Ordner' });
+    await chat.write('Ordner/eigenes.txt', 'von Lena dazu\n');
+
+    const back = await undo({ paths: [chat.at('Ordner/notiz.txt')] });
+    expect(back.files.every(f => f.outcome === 'back')).toBe(true);
+    const whereEigenes = collides ? 'ordner/eigenes.txt' : 'Ordner/eigenes.txt';
+    expect(await fs.readFile(chat.at(whereEigenes), 'utf8')).toBe('von Lena dazu\n');
+    expect(await fs.readFile(chat.at('ordner/notiz.txt'), 'utf8')).toBe('im Ordner\n');
+
+    const again = await undo({ calls: [back.id] });
+    expect(again.files.every(f => f.outcome === 'back')).toBe(true);
+    expect(await fs.readFile(chat.at('Ordner/eigenes.txt'), 'utf8')).toBe('von Lena dazu\n');
+    expect(await fs.readFile(chat.at('Ordner/notiz.txt'), 'utf8')).toBe('im Ordner\n');
+
+    await chat.write('Alt/Tief/Brief.txt', 'aus 3.51\n');
+    const bytes = new TextEncoder().encode('aus 3.51\n');
+    const adopted = await askEarlierFiles('adopt', {
+      call: { chat: chat.id, conversation: chat.id, toolCall: 'old-move', tool: 'move' },
+      at: Date.now() - 1000,
+      files: [
+        { path: chat.at('alt/tief/brief.txt'), was: { data: bytes, mode: 0o644 }, now: null },
+        { path: chat.at('Alt/Tief/Brief.txt'), was: null, now: { data: bytes, mode: 0o644 } },
+      ],
+    });
+    const adoptedBack = await undo({ calls: [adopted] });
+    expect(adoptedBack.files.every(f => f.outcome === 'back')).toBe(true);
+    expect(await namesIn('alt')).toEqual(['tief']);
+    expect(await namesIn('alt/tief')).toEqual(['brief.txt']);
+    expect(await fs.readFile(chat.at('alt/tief/brief.txt'), 'utf8')).toBe('aus 3.51\n');
+
+    if (!collides) {
+      await chat.write('stamm.txt', 'geteilt\n');
+      await chat.runs('mv stamm.txt stamm-kopie.txt && ln stamm-kopie.txt Stamm.txt');
+      const linkCalls = (await talk()).find(f => f.path === 'Stamm.txt')!.calls;
+      const unlinked = await undo({ calls: linkCalls });
+      expect(unlinked.files.every(f => f.outcome === 'back')).toBe(true);
+      expect(await namesIn()).not.toContain('Stamm.txt');
+      expect(await namesIn()).not.toContain('stamm-kopie.txt');
+      expect(await fs.readFile(chat.at('stamm.txt'), 'utf8')).toBe('geteilt\n');
+    }
   }));
 
 it('keeps the person’s own edit after a capital-letter rename and puts the earlier file beside it when kept', () =>

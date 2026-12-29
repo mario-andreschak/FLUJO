@@ -1838,18 +1838,23 @@ async function createDirectoryTool(args: Record<string, unknown>, roots: string[
 }
 
 async function sameEntry(left: string, right: string): Promise<boolean> {
-  if (path.basename(left) === path.basename(right)) return false;
+  const leftName = path.basename(left), rightName = path.basename(right);
+  if (leftName === rightName) return false;
   const [one, other, oneDir, otherDir] = await Promise.all([
     fs.lstat(left, { bigint: true }).catch(() => undefined),
     fs.lstat(right, { bigint: true }).catch(() => undefined),
     fs.stat(path.dirname(left), { bigint: true }).catch(() => undefined),
     fs.stat(path.dirname(right), { bigint: true }).catch(() => undefined),
   ]);
-  return Boolean(
-    one && other && oneDir && otherDir
-    && one.dev === other.dev && one.ino === other.ino
-    && oneDir.dev === otherDir.dev && oneDir.ino === otherDir.ino,
-  );
+  if (
+    !one || !other || !oneDir || !otherDir
+    || one.dev !== other.dev || one.ino !== other.ino
+    || oneDir.dev !== otherDir.dev || oneDir.ino !== otherDir.ino
+  ) return false;
+  if (Boolean(one.ino)) return true;
+  if (leftName.toLowerCase() !== rightName.toLowerCase()) return false;
+  const names = await fs.readdir(path.dirname(left)).catch(() => undefined);
+  return !(names && names.includes(leftName) && names.includes(rightName));
 }
 
 async function moveTool(args: Record<string, unknown>, roots: string[]): Promise<CallToolResult> {
