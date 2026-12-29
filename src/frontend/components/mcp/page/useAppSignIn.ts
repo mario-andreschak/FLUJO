@@ -50,11 +50,13 @@ export function useAppSignIn({ name, authorization, onLook, onRestart, onNeedsCl
   const openPage = useRef<string>(undefined);
   const wanted = authorization?.blockingAuthorization ?? authorization?.authorizations.find(({ state }) => state !== 'ready');
   const ownPages = `/api/mcp/servers/${encodeURIComponent(name)}/stdio-oauth`;
+  const latestOwnPages = useRef(ownPages);
+  latestOwnPages.current = ownPages;
 
   useInterval(onLook, isWaiting && wanted ? LOOK_AGAIN_MS : null);
   useEffect(() => () => {
-    if (openPage.current) void send(`${ownPages}/start`, 'DELETE', { sessionId: openPage.current, action: 'cancel' }).catch(() => undefined);
-  }, [ownPages]);
+    if (openPage.current) void send(`${latestOwnPages.current}/start`, 'DELETE', { sessionId: openPage.current, action: 'cancel' }).catch(() => undefined);
+  }, []);
 
   const show = (next: SignInPage | undefined) => { openPage.current = next?.sessionId; setPage(next); };
   const doing = async (work: () => Promise<void>) => {

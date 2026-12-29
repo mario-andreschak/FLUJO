@@ -31,6 +31,10 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
+import {
+  STDIO_OAUTH_EXTENSION_CAPABILITY,
+  STDIO_OAUTH_EXTENSION_ID,
+} from 'mcp-stdio-oauth/protocol';
 
 jest.mock('react', () => {
   const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
@@ -129,7 +133,7 @@ jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: {
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
 configure({ defaultHidden: true, asyncUtilTimeout: 15_000 });
-jest.setTimeout(180_000);
+jest.setTimeout(60_000);
 
 const h = React.createElement;
 
@@ -534,15 +538,270 @@ createInterface({ input: process.stdin }).on('line', line => {
       expect((await flujo.api().openChat(branchedChatId, {})).messages.at(-1)?.content).toBe('Updated announcement with rule 77.');
 
       // 5. Reload AppsPage after restart and verify Writing Coach still shows its skills
-      skillStore().setActiveMcpSkillConversation(staleWindowChat);
-      skillStore().recordConversationMcpSkill(staleWindowChat, staleLoad.data!);
+      act(() => {
+        skillStore().setActiveMcpSkillConversation(staleWindowChat);
+        skillStore().recordConversationMcpSkill(staleWindowChat, staleLoad.data!);
+      });
       page = await mountAppsPage(`/mcp?server=${encodeURIComponent(newName)}`);
       expect(await screen.findByRole('heading', { level: 2, name: newName })).toBeInTheDocument();
       fireEvent.click(await screen.findByRole('button', { name: 'What it can do, one by one' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Look: style-guide' }));
       expect(await screen.findByText('The open chat has it.')).toBeInTheDocument();
-      skillStore().setActiveMcpSkillConversation(null);
+      act(() => skillStore().setActiveMcpSkillConversation(null));
       page.unmount();
+    },
+  ],
+  [
+    'stdio-oauth external browser sign-in on AppsPage across two-window renames and FLUJO restart: cancel and confirm sign-in while another window renames the app, re-authorize and query status under former name after restart, and run in chat',
+    async () => {
+      const oauthDir = path.join(rootDir, 'mail-oauth-r3');
+      await fs.mkdir(oauthDir, { recursive: true });
+      const statePath = path.join(oauthDir, 'auth-state.json');
+      const writeAuthState = async (state: { signedIn: boolean; accepts: number; declines: number; cancels: number }) => {
+        await fs.writeFile(statePath, JSON.stringify(state), 'utf8');
+      };
+      const readAuthState = async () => JSON.parse(await fs.readFile(statePath, 'utf8')) as {
+        signedIn: boolean;
+        accepts: number;
+        declines: number;
+        cancels: number;
+      };
+      await writeAuthState({ signedIn: false, accepts: 0, declines: 0, cancels: 0 });
+
+      const scriptPath = path.join(oauthDir, 'mail-oauth-server.mjs');
+      await fs.writeFile(scriptPath, `
+import { createInterface } from 'node:readline';
+import { readFileSync, writeFileSync } from 'node:fs';
+const stateFile = ${JSON.stringify(statePath)};
+const EXT_ID = ${JSON.stringify(STDIO_OAUTH_EXTENSION_ID)};
+const EXT_CAP = ${JSON.stringify(STDIO_OAUTH_EXTENSION_CAPABILITY)};
+const readState = () => JSON.parse(readFileSync(stateFile, 'utf8'));
+const saveState = s => writeFileSync(stateFile, JSON.stringify(s));
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+let seq = 0;
+const pendingStartByElicit = new Map();
+
+createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  const { id, method, params, result } = msg;
+  if (!method && id !== undefined && pendingStartByElicit.has(String(id))) {
+    const startId = pendingStartByElicit.get(String(id));
+    pendingStartByElicit.delete(String(id));
+    const action = result?.action;
+    const st = readState();
+    if (action === 'accept') { st.signedIn = true; st.accepts++; }
+    else if (action === 'decline') { st.declines++; }
+    else { st.cancels++; }
+    saveState(st);
+    send({ id: startId, result: { authorizationId: 'mail-account', state: st.signedIn ? 'ready' : 'authorization_required' } });
+    return;
+  }
+  if (id === undefined) return;
+  if (method === 'initialize') {
+    send({
+      id,
+      result: {
+        protocolVersion: params.protocolVersion,
+        capabilities: { tools: {}, extensions: { [EXT_ID]: EXT_CAP } },
+        serverInfo: { name: 'mail-oauth-r3', version: '1.0.0' },
+      },
+    });
+  } else if (method === EXT_ID + '/status') {
+    const st = readState();
+    send({
+      id,
+      result: {
+        authorizations: [{
+          id: 'mail-account',
+          label: 'Mail Account',
+          state: st.signedIn ? 'ready' : 'authorization_required',
+          blocksUnattendedUse: true,
+          ...(st.signedIn ? {} : { message: 'Sign in to Mail Account to read messages.' }),
+        }],
+      },
+    });
+  } else if (method === EXT_ID + '/start') {
+    const elicitId = 'elicit-' + (++seq);
+    pendingStartByElicit.set(elicitId, id);
+    send({
+      id: elicitId,
+      method: 'elicitation/create',
+      params: {
+        mode: 'url',
+        elicitationId: 'oauth-' + seq,
+        url: 'https://accounts.example.test/oauth/authorize?client_id=mail',
+        message: 'Approve Mail Account in your browser',
+      },
+    });
+  } else if (method === 'tools/list') {
+    send({
+      id,
+      result: {
+        tools: [{
+          name: 'read_inbox',
+          description: 'Read latest inbox message',
+          inputSchema: { type: 'object', properties: { folder: { type: 'string', title: 'Folder' } } },
+        }],
+      },
+    });
+  } else if (method === 'tools/call') {
+    const st = readState();
+    if (!st.signedIn) {
+      send({ id, result: { content: [{ type: 'text', text: 'Not signed in' }], isError: true } });
+    } else {
+      const folder = params?.arguments?.folder || 'INBOX';
+      send({ id, result: { content: [{ type: 'text', text: 'mail(' + folder + '): Quarterly report arrived' }] } });
+    }
+  } else {
+    send({ id, result: {} });
+  }
+});
+`, 'utf8');
+
+      const oldName = 'mail-r3';
+      const midName = 'Mail Workspace';
+      const finalName = 'Team Mail';
+
+      const createRes = await fetch('/api/mcp/servers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: oldName,
+          transport: 'stdio',
+          command: process.execPath,
+          args: [scriptPath],
+          env: {},
+          disabled: false,
+          startWithFlujo: true,
+        }),
+      });
+      expect(createRes.status).toBe(201);
+      await flujo.withApps(apps => apps.forceReconnect(oldName));
+
+      let openedHref = '';
+      const openSpy = jest.spyOn(window, 'open').mockImplementation((url) => {
+        if (typeof url === 'string' && url !== 'about:blank') openedHref = url;
+        const popup = {
+          opener: window as unknown,
+          close: jest.fn(),
+          location: {
+            get href() { return openedHref; },
+            set href(next: string) { openedHref = next; },
+          },
+        };
+        return popup as unknown as Window;
+      });
+
+      let page: MountedView | undefined;
+      try {
+        // 1. Open AppsPage on mail-r3: it shows the app's sign-in requirement and Sign in button
+        page = await mountAppsPage(`/mcp?server=${encodeURIComponent(oldName)}`);
+        expect(await screen.findByRole('heading', { level: 2, name: oldName })).toBeInTheDocument();
+        expect(await screen.findByText('Sign in to Mail Account to read messages.')).toBeInTheDocument();
+
+        // Click Sign in -> inspect exact browser URL prompt
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+        expect(await screen.findByText('https://accounts.example.test')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Open this page' })).toBeInTheDocument();
+
+        // 2. While the sign-in confirmation is open on AppsPage, a second window renames mail-r3 -> Mail Workspace!
+        const { AppsStore } = require('@/frontend/components/mcp/page/appsStore') as typeof import('@/frontend/components/mcp/page/appsStore');
+        const secondWindow = new AppsStore(pageMcp());
+        await secondWindow.loadAll();
+        expect((await secondWindow.saveTogether(oldName, { name: midName })).problem).toBeUndefined();
+        expect(await screen.findByRole('heading', { level: 2, name: midName })).toBeInTheDocument();
+
+        // The rename must NOT have silently cancelled the open sign-in prompt; clicking Cancel must send decline!
+        expect((await readAuthState()).cancels).toBe(0);
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        await waitUntil(async () => (await readAuthState()).declines === 1, {
+          waitingFor: 'child MCP server to receive explicit decline after rename',
+        });
+
+        // 3. Click Sign in again, rename Mail Workspace -> Team Mail while prompt is open, then click Open this page!
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+        expect(await screen.findByText('https://accounts.example.test')).toBeInTheDocument();
+        expect((await secondWindow.saveTogether(midName, { name: finalName })).problem).toBeUndefined();
+        expect(await screen.findByRole('heading', { level: 2, name: finalName })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open this page' }));
+        await waitUntil(() => openedHref === 'https://accounts.example.test/oauth/authorize?client_id=mail', {
+          waitingFor: 'browser popup to navigate to confirmed OAuth URL after rename',
+        });
+        expect(screen.queryByText('The sign-in did not work.')).toBeNull();
+        await waitUntil(async () => (await readAuthState()).signedIn === true, {
+          waitingFor: 'child MCP server to mark account signed in',
+        });
+        page.unmount();
+        page = undefined;
+
+        // 4. Token expires across a FLUJO restart; a stale bookmark/window still using oldName checks status and signs in
+        await writeAuthState({ signedIn: false, accepts: 1, declines: 1, cancels: 0 });
+        await restartFlujo();
+
+        const staleStatusRes = await fetch(`/api/mcp/servers/${encodeURIComponent(oldName)}/status`);
+        expect(staleStatusRes.status).toBe(200);
+        const staleStatus = await staleStatusRes.json() as { status: string; message?: string };
+        expect(staleStatus.message ?? '').not.toContain('configuration not found');
+        expect(staleStatus.status).not.toBe('error');
+
+        const start1 = await fetch(`/api/mcp/servers/${encodeURIComponent(oldName)}/stdio-oauth/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ authorizationId: 'mail-account' }),
+        });
+        expect(start1.status).toBe(200);
+        const prompt1 = await start1.json() as { sessionId: string };
+        const declineRes = await fetch(`/api/mcp/servers/${encodeURIComponent(oldName)}/stdio-oauth/start`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: prompt1.sessionId, action: 'decline' }),
+        });
+        expect(await declineRes.json()).toEqual({ declined: true });
+
+        const start2 = await fetch(`/api/mcp/servers/${encodeURIComponent(oldName)}/stdio-oauth/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ authorizationId: 'mail-account' }),
+        });
+        expect(start2.status).toBe(200);
+        const prompt2 = await start2.json() as { sessionId: string };
+        const confirmRes = await fetch(`/api/mcp/servers/${encodeURIComponent(oldName)}/stdio-oauth/confirm`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: prompt2.sessionId }),
+        });
+        expect(confirmRes.status).toBe(200);
+        await waitUntil(async () => (await readAuthState()).signedIn === true, {
+          waitingFor: 'post-restart sign-in under former name to complete',
+        });
+
+        // 5. Chat still holding oldName calls read_inbox after restart and sign-in
+        const chatId = 'chat-stdio-oauth-r3';
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'oauth-m1',
+          text: 'check my mail',
+          when: 'now',
+          setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: oldName }], level: 'never' },
+        });
+        await flujo.ai.goOn('check my mail', [{ name: encodeTool(finalName, 'read_inbox'), args: { folder: 'VIP' } }]);
+        await flujo.ai.goOn('mail(VIP): Quarterly report arrived', 'VIP mail checked.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        expect((await flujo.api().openChat(chatId, {})).messages.at(-1)?.content).toBe('VIP mail checked.');
+
+        // 6. Reload AppsPage via former name link -> resolves to Team Mail and runs read_inbox on page
+        page = await mountAppsPage(`/mcp?server=${encodeURIComponent(oldName)}&tool=read_inbox`);
+        expect(await screen.findByRole('heading', { level: 2, name: finalName })).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Try' }));
+        expect(await screen.findByText(/mail\(INBOX\): Quarterly report arrived/)).toBeInTheDocument();
+        page.unmount();
+        page = undefined;
+      } finally {
+        page?.unmount();
+        openSpy.mockRestore();
+      }
     },
   ],
 ];

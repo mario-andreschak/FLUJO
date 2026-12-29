@@ -62,12 +62,12 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     if (!sessionId)
       return json({ error: "sessionId is required to decline." }, 400);
     return json(
-      { declined: mcpService.declineExternalAuthorization(name, sessionId) },
+      { declined: await mcpService.declineExternalAuthorization(name, sessionId) },
       200,
     );
   }
   return json(
-    { cancelled: mcpService.cancelExternalAuthorization(name, sessionId) },
+    { cancelled: await mcpService.cancelExternalAuthorization(name, sessionId) },
     200,
   );
 }
