@@ -31,6 +31,7 @@ for (const nodeKey of [
 
 import '../../jest.setup.jsdom';
 import React from 'react';
+import fs from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
@@ -1107,6 +1108,374 @@ const rows: FurtherRow[] = [
         expect(newChatAiOf(await postRestartFlowSvc.loadFlows({ refresh: true }))).toBe(primaryAi.id);
       } finally {
         await cleanupWorkspace(ws);
+      }
+    },
+  },
+  {
+    what: 'reads year-old and 1,050-run usage on UsagePage and AllNumbersPage, paginates SingleCalls, compares two versions, and keeps an AI live in every-workspace usage when deleted in a later workspace',
+    state: '450-day-old and recent records with 1,060 runs across two workspaces where zzz-workspace deleted an AI that alpha-workspace still uses',
+    run: async () => {
+      const wsAlpha = await makeWorkspace(nextId('alpha-usage'));
+      const wsZzz = await makeWorkspace(nextId('zzz-usage'));
+      try {
+        const sharedModelId = nextId('shared-studio-ai');
+        const scaleModelId = nextId('scale-studio-ai');
+
+        // 1. Add Shared Studio AI in zzz-workspace and then delete it so it sits in zzz-workspace's trash.
+        resetBrowserWorkspace(wsZzz, `/models?workspace=${encodeURIComponent(wsZzz)}`);
+        {
+          const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+          const added = await modelService.addModel({
+            id: sharedModelId,
+            name: 'studio-shared',
+            displayName: 'Shared Studio AI',
+            provider: 'openai',
+            adapter: 'openai',
+            baseUrl: keyProvider.baseUrl,
+            ApiKey: 'sk-live-good',
+          });
+          expect(added.success).toBe(true);
+          await modelService.deleteModel(sharedModelId);
+        }
+
+        // 2. Add Shared Studio AI (still live!) and Scale Runner AI in alpha-workspace.
+        resetBrowserWorkspace(wsAlpha, `/models?workspace=${encodeURIComponent(wsAlpha)}`);
+        {
+          const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+          expect(
+            (
+              await modelService.addModel({
+                id: sharedModelId,
+                name: 'studio-shared',
+                displayName: 'Shared Studio AI',
+                provider: 'openai',
+                adapter: 'openai',
+                baseUrl: keyProvider.baseUrl,
+                ApiKey: 'sk-live-good',
+              })
+            ).success,
+          ).toBe(true);
+          expect(
+            (
+              await modelService.addModel({
+                id: scaleModelId,
+                name: 'studio-scale',
+                displayName: 'Scale Runner AI',
+                provider: 'openai',
+                adapter: 'openai',
+                baseUrl: keyProvider.baseUrl,
+                ApiKey: 'sk-live-good',
+              })
+            ).success,
+          ).toBe(true);
+        }
+
+        // 3. Seed 1,050 runs in alpha-workspace spanning 450 days ago (year-old) and 2 days ago, plus 10 runs in zzz-workspace.
+        const { createStatisticsEvent } =
+          require('@/backend/services/statistics') as typeof import('@/backend/services/statistics');
+        const { dayName, dayNumber, recordsFile, statisticsDir, utcToday } =
+          require('@/backend/services/statistics/files') as typeof import('@/backend/services/statistics/files');
+        const { _clearStatisticsAggregateCacheForTests } =
+          require('@/backend/services/statistics/aggregation') as typeof import('@/backend/services/statistics/aggregation');
+        const { runWithWorkspace } = require('@/utils/workspace') as typeof import('@/utils/workspace');
+        const { translate } = require('@/frontend/i18n/messages') as typeof import('@/frontend/i18n/messages');
+
+        const today = utcToday();
+        const yearOldDay = dayName(dayNumber(today) - 450);
+        const recentDay = dayName(dayNumber(today) - 2);
+        const flowSnap = { id: 'flow-studio-agent', name: 'Studio Agent' };
+
+        const buildBatchLines = (opts: {
+          day: string;
+          prefix: string;
+          count: number;
+          modelId: string;
+          modelName: string;
+          revisionId: string;
+          tokensPerRun: number;
+          failFirst: number;
+          extraFlows?: number;
+        }): string => {
+          const lines: string[] = [];
+          for (let i = 0; i < opts.count; i++) {
+            const extraIdx = opts.extraFlows ? i - (opts.count - opts.extraFlows) : -1;
+            const runFlow =
+              extraIdx >= 0
+                ? { id: `flow-helper-${extraIdx}`, name: `Helper Agent ${extraIdx}` }
+                : flowSnap;
+            const runId = `${opts.prefix}-run-${String(i).padStart(4, '0')}`;
+            const sec = String(i % 60).padStart(2, '0');
+            const min = String(Math.floor(i / 60) % 60).padStart(2, '0');
+            const hr = String(Math.floor(i / 3600) % 24).padStart(2, '0');
+            const tsStart = `${opts.day}T${hr}:${min}:${sec}.000Z`;
+            const tsEnd = `${opts.day}T${hr}:${min}:${sec}.500Z`;
+            const failed = i < opts.failFirst;
+            const outcome = failed ? 'error' : 'completed';
+            const revisions = { flowRevisionId: opts.revisionId };
+            const runCtx = {
+              source: 'chat' as const,
+              flow: runFlow,
+              flowRevisionId: opts.revisionId,
+              startedAt: tsStart,
+            };
+            lines.push(
+              JSON.stringify(
+                createStatisticsEvent({
+                  type: 'run.started',
+                  timestamp: tsStart,
+                  runId,
+                  source: 'chat',
+                  flow: runFlow,
+                  revisions,
+                }),
+              ),
+              JSON.stringify(
+                createStatisticsEvent({
+                  type: 'model.attempt',
+                  timestamp: tsStart,
+                  runId,
+                  run: runCtx,
+                  model: { id: opts.modelId, name: opts.modelName },
+                  provider: { id: 'openai', name: 'OpenAI' },
+                  attempt: 1,
+                  outcome,
+                  durationMs: 300,
+                  ...(failed ? { errorClass: 'rate_limit' as const } : {}),
+                  usage: {
+                    inputTokens: Math.floor(opts.tokensPerRun * 0.6),
+                    outputTokens: opts.tokensPerRun - Math.floor(opts.tokensPerRun * 0.6),
+                    totalTokens: opts.tokensPerRun,
+                    reportedCostUsd: 0.01,
+                  },
+                }),
+              ),
+              JSON.stringify(
+                createStatisticsEvent({
+                  type: 'tool.invocation',
+                  timestamp: tsStart,
+                  runId,
+                  run: runCtx,
+                  tool: { id: 'search_docs', name: 'search_docs', kind: 'mcp' },
+                  provider: { id: 'docs-app', name: 'Docs App' },
+                  invocationId: `${runId}-tool-1`,
+                  outcome: 'completed',
+                  durationMs: 80,
+                }),
+              ),
+              JSON.stringify(
+                createStatisticsEvent({
+                  type: 'run.finished',
+                  timestamp: tsEnd,
+                  runId,
+                  source: 'chat',
+                  flow: runFlow,
+                  outcome,
+                  durationMs: 500,
+                  ...(failed ? { errorClass: 'rate_limit' as const } : {}),
+                  revisions,
+                }),
+              ),
+            );
+          }
+          return `${lines.join('\n')}\n`;
+        };
+
+        await runWithWorkspace(wsAlpha, async () => {
+          const dir = statisticsDir();
+          await fs.mkdir(dir, { recursive: true });
+          await fs.writeFile(
+            recordsFile(dir, yearOldDay),
+            buildBatchLines({
+              day: yearOldDay,
+              prefix: 'old',
+              count: 525,
+              modelId: sharedModelId,
+              modelName: 'Shared Studio AI',
+              revisionId: 'rev_v111111',
+              tokensPerRun: 100,
+              failFirst: 0,
+            }),
+            'utf8',
+          );
+          await fs.writeFile(
+            recordsFile(dir, recentDay),
+            buildBatchLines({
+              day: recentDay,
+              prefix: 'recent',
+              count: 525,
+              modelId: scaleModelId,
+              modelName: 'Scale Runner AI',
+              revisionId: 'rev_v222222',
+              tokensPerRun: 200,
+              failFirst: 25,
+              extraFlows: 11,
+            }),
+            'utf8',
+          );
+        });
+        await runWithWorkspace(wsZzz, async () => {
+          const dir = statisticsDir();
+          await fs.mkdir(dir, { recursive: true });
+          await fs.writeFile(
+            recordsFile(dir, recentDay),
+            buildBatchLines({
+              day: recentDay,
+              prefix: 'zzz',
+              count: 10,
+              modelId: sharedModelId,
+              modelName: 'Shared Studio AI',
+              revisionId: 'rev_v111111',
+              tokensPerRun: 1000,
+              failFirst: 0,
+            }),
+            'utf8',
+          );
+        });
+        _clearStatisticsAggregateCacheForTests();
+
+        // 4. Mount UsagePage at /statistics?period=all and verify year-old + recent totals, then toggle Every workspace.
+        resetBrowserWorkspace(
+          wsAlpha,
+          `/statistics?workspace=${encodeURIComponent(wsAlpha)}&period=all`,
+        );
+        const UsagePage =
+          (require('@/frontend/components/usage/UsagePage') as typeof import('@/frontend/components/usage/UsagePage')).default;
+        const usageView = await mountShell(h(UsagePage));
+
+        await wait(
+          () =>
+            screen.queryByText('Scale Runner AI') !== null &&
+            screen.queryByText('Shared Studio AI') !== null &&
+            screen.queryByText(/157\.5 thousand/i) !== null,
+          'UsagePage to render 1,050-run year-old and recent totals in alpha-workspace',
+        );
+
+        const everyWsSwitch = screen.getByRole('switch', { name: translate('en', 'usage.everyWorkspace') });
+        await act(async () => {
+          fireEvent.click(everyWsSwitch);
+        });
+        await wait(
+          () => window.location.search.includes('workspaces=all'),
+          'UsagePage URL to include workspaces=all',
+        );
+
+        const deletedLabel = translate('en', 'usage.gone', { name: 'Shared Studio AI' });
+        await wait(
+          () => screen.queryByText(/167\.5 thousand/i) !== null,
+          'UsagePage every-workspace numbers to load',
+        );
+        // Shared Studio AI is still live in alpha-workspace, so it must NOT be labeled "(deleted)"!
+        expect(screen.queryByText(deletedLabel)).toBeNull();
+        expect(screen.queryByText('Shared Studio AI')).not.toBeNull();
+
+        // Switch UsagePage tab to Agents and search in NumbersSearch.
+        await act(async () => {
+          fireEvent.click(screen.getByRole('tab', { name: translate('en', 'usage.by.flows') }));
+        });
+        await wait(
+          () => screen.queryByText('Studio Agent') !== null && screen.queryByText('Helper Agent 0') !== null,
+          'UsagePage Agents tab to show Studio Agent and Helper Agents',
+        );
+        const searchBox = screen.getByRole('searchbox');
+        await act(async () => {
+          fireEvent.change(searchBox, { target: { value: 'Studio Agent' } });
+        });
+        await wait(
+          () => screen.queryByText('Helper Agent 0') === null && screen.queryByText('Studio Agent') !== null,
+          'UsagePage NumbersSearch to filter to Studio Agent',
+        );
+        usageView.unmount();
+
+        // 5. Mount AllNumbersPage at /statistics/all?period=all: check 1,050 runs, paginate SingleCalls, and compare versions.
+        resetBrowserWorkspace(
+          wsAlpha,
+          `/statistics/all?workspace=${encodeURIComponent(wsAlpha)}&period=all`,
+        );
+        const AllNumbersPage =
+          (require('@/frontend/components/usage/all/AllNumbersPage') as typeof import('@/frontend/components/usage/all/AllNumbersPage')).default;
+        const allView = await mountShell(h(AllNumbersPage));
+
+        await wait(
+          () => screen.queryByText('1,050') !== null,
+          'AllNumbersPage overview to show 1,050 runs across year-old and recent records',
+        );
+
+        // Open SingleCalls ("Single runs") and paginate with "Show more".
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'usage.list.runs') }));
+        });
+        let showMoreBtn!: HTMLElement;
+        await wait(() => {
+          const btn = screen.queryByRole('button', { name: translate('en', 'usage.table.more') });
+          if (btn) showMoreBtn = btn;
+          return Boolean(btn);
+        }, 'SingleCalls sheet to show first page of 1,050 runs and Show more button');
+        await act(async () => {
+          fireEvent.click(showMoreBtn);
+        });
+        await wait(
+          () => screen.queryByText(/100.*1,050/) !== null,
+          'SingleCalls sheet to load second page (100 of 1,050)',
+        );
+        await act(async () => {
+          fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        });
+
+        // Switch to Compare tab and compare rev_v111111 vs rev_v222222.
+        await act(async () => {
+          fireEvent.click(screen.getByRole('tab', { name: translate('en', 'usage.view.compare') }));
+        });
+        let firstVerCombo!: HTMLElement;
+        await wait(() => {
+          const el = screen.queryByRole('combobox', { name: translate('en', 'usage.compare.before') });
+          if (el) firstVerCombo = el;
+          return Boolean(el);
+        }, 'CompareVersions First version combobox');
+
+        await act(async () => {
+          fireEvent.mouseDown(firstVerCombo);
+        });
+        const firstOptions = await screen.findAllByRole('option');
+        expect(firstOptions.length).toBe(2);
+        expect(firstOptions[0].textContent).toMatch(/525 runs/);
+        await act(async () => {
+          fireEvent.click(firstOptions[0]);
+        });
+
+        const secondVerCombo = screen.getByRole('combobox', { name: translate('en', 'usage.compare.after') });
+        await act(async () => {
+          fireEvent.mouseDown(secondVerCombo);
+        });
+        const secondOptions = await screen.findAllByRole('option');
+        expect(secondOptions[1].textContent).toMatch(/525 runs/);
+        await act(async () => {
+          fireEvent.click(secondOptions[1]);
+        });
+
+        await wait(
+          () => screen.queryByText(translate('en', 'usage.compare.result')) !== null,
+          'CompareVersions breakdown table to appear for rev_v111111 vs rev_v222222',
+        );
+        allView.unmount();
+
+        // 6. Restart FLUJO and reload UsagePage with workspaces=all to confirm persistence.
+        await restartFlujo(
+          wsAlpha,
+          `/statistics?workspace=${encodeURIComponent(wsAlpha)}&period=all&workspaces=all`,
+        );
+        const PostRestartUsagePage =
+          (require('@/frontend/components/usage/UsagePage') as typeof import('@/frontend/components/usage/UsagePage')).default;
+        const postView = await mountShell(h(PostRestartUsagePage));
+        const postTranslate = (require('@/frontend/i18n/messages') as typeof import('@/frontend/i18n/messages')).translate;
+        await wait(
+          () => screen.queryByText('Shared Studio AI') !== null && screen.queryByText('Scale Runner AI') !== null,
+          'UsagePage after restart to render every-workspace models',
+        );
+        expect(screen.queryByText(postTranslate('en', 'usage.gone', { name: 'Shared Studio AI' }))).toBeNull();
+        postView.unmount();
+      } finally {
+        await cleanupWorkspace(wsAlpha);
+        await cleanupWorkspace(wsZzz);
       }
     },
   },
