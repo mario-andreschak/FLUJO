@@ -175,6 +175,20 @@ describe('anthropic translation', () => {
       expect.objectContaining({ type: 'text', text: '[Unsupported video attachment]' }),
     ]));
   });
+
+  it('skips empty stopped turns and leading assistant turns so Anthropic never receives empty content', () => {
+    const { messages } = toAnthropicMessages([
+      { role: 'assistant', content: '' },
+      { role: 'user', content: 'First real question' },
+      { role: 'assistant', content: '' },
+      { role: 'user', content: '' },
+      { role: 'user', content: 'Follow-up after stop' },
+    ]);
+    expect(messages).toEqual([
+      { role: 'user', content: 'First real question' },
+      { role: 'user', content: 'Follow-up after stop' },
+    ]);
+  });
 });
 
 describe('gemini translation', () => {

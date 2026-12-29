@@ -85,3 +85,28 @@ it.each([
   const copy = await copyOf('origin-of-a-part', body);
   expect((await loadConversationState(copy))!.contextCheckpoints).toBeUndefined();
 });
+
+it('keeps the summary and archive when system instructions were appended after user turns', async () => {
+  await addAndSave(newChat('origin-mid-rules', []), [
+    says('question-1', 'Which colour has the boat?'),
+    says('answer-1', 'Blue as the sea.', 'assistant'),
+    says('question-2', 'Paint it.'),
+  ]);
+  const state = (await loadConversationState('origin-mid-rules'))!;
+  state.messages.push({ id: 'rules-mid', role: 'system', content: 'Be kind.', timestamp: 2 } as FlujoChatMessage);
+  await given('origin-mid-rules', { compact: true });
+  await addAndSave((await loadConversationState('origin-mid-rules'))!, [
+    says('answer-2', 'Painted.', 'assistant'),
+    says('question-3', 'Thank you.'),
+  ]);
+
+  const copy = await copyOf('origin-mid-rules', { messageId: 'question-3' });
+  await deleteRunResources('origin-mid-rules');
+
+  const inCopy = await given(copy);
+  expect(inCopy.join('\n')).toContain('They paint the boat.');
+  const archive = /flujo:\/\/run\/[^\s:]+/.exec(inCopy.join('\n'))![0];
+  expect(archive).toContain(`flujo://run/${copy}/`);
+  await expect(searchCompactionResource({ uri: archive, conversationId: copy, text: 'Blue as', startMessage: 0, maxChars: 512 }))
+    .resolves.toMatchObject({ matches: [{ source_message_id: 'answer-1' }], complete: true });
+});

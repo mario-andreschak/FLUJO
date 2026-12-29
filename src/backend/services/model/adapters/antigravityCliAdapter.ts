@@ -7,11 +7,15 @@ import { v4 as uuidv4 } from 'uuid';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { registerToolCall, releaseToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { assertOwnerCredentialAdapterRoute, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { mcpService } from '@/backend/services/mcp';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
+import { captureAdapterToolResult } from '@/backend/services/runResources/capture';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
@@ -23,7 +27,7 @@ import {
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { CompletionAdapter, CompletionInput, CompletionResult, observeSdkRequest, type SteeringDelivery } from './types';
-import { steeringMessages, steeringSource, UncertainSteeringSubmissionError, watchSteering } from './liveSteering';
+import { prepareSteeringWireMessages, steeringSource, UncertainSteeringSubmissionError, watchSteering } from './liveSteering';
 import { normalizeMessageInput } from './messageNormalization';
 import type { BridgeTool } from './codexToolBridge';
 import { callerToolNames, callerToolResultText } from './callerTools';
@@ -53,7 +57,6 @@ import {
   captureOversizedToolResultsForRefit,
   OVERFLOW_TOOL_RESULT_HEAD_CHARS,
 } from '@/backend/execution/flow/handlers/contextWindowFit';
-import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { persistModelMedia } from '@/backend/execution/flow/handlers/modelMedia';
 import { adaptMediaInputsForModel, modelSeesImages } from '@/backend/services/chatAttachments/modelInput';
 import { filterUnsupportedMediaInputs, hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
@@ -224,10 +227,29 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       transcript.push(message);
       onTranscriptMessage?.(message);
     };
+    const cancelScope = conversationId ?? runId;
+    const perCallControllers = new Map<string, AbortController>();
+    const ensureToolCallCancel = (id: string): AbortController | undefined => {
+      if (!cancelScope) return undefined;
+      let controller = perCallControllers.get(id);
+      if (!controller) {
+        controller = registerToolCall(cancelScope, id);
+        perCallControllers.set(id, controller);
+      }
+      return controller;
+    };
+    const clearToolCallCancel = (id: string): void => {
+      if (!perCallControllers.delete(id) || !cancelScope) return;
+      releaseToolCall(cancelScope, id);
+    };
+    const clearAllToolCallCancels = (): void => {
+      for (const id of [...perCallControllers.keys()]) clearToolCallCancel(id);
+    };
     const recordToolCall = (
       ti: Pick<ToolInteraction, 'id' | 'name' | 'argsJson'>,
       messageId?: string,
     ): void => {
+      ensureToolCallCancel(ti.id);
       pendingToolCalls.delete(ti.id);
       unansweredTools.add(ti.id);
       recordMessage({
@@ -244,6 +266,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     const streamToolCall = async (
       ti: Pick<ToolInteraction, 'id' | 'name' | 'argsJson'>,
     ): Promise<void> => {
+      ensureToolCallCancel(ti.id);
       // Reserve the tool boundary before paced argument projection yields.
       unansweredTools.add(ti.id);
       const messageId = getStreamMessageId(`toolcall_${ti.id}`);
@@ -269,6 +292,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       failed: boolean;
       media?: import('@/shared/types/model/media').ModelMediaPart[];
     }): void => {
+      clearToolCallCancel(ti.id);
       if (!unansweredTools.has(ti.id)) return;
       recordMessage({
         role: 'tool',
@@ -418,8 +442,13 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               let localMedia: CallToolResult['content'] = [];
               let isError = false;
               let failed = false;
+              const perCallController = ensureToolCallCancel(callId);
+              const baseLocalSignal = requestSignal ? AbortSignal.any([toolSignal, requestSignal]) : toolSignal;
+              const localCallSignal = perCallController
+                ? AbortSignal.any([baseLocalSignal, perCallController.signal])
+                : baseLocalSignal;
               try {
-                const localResult = await awaitTool(() => localExec(args ?? {}, { signal: requestSignal ? AbortSignal.any([toolSignal, requestSignal]) : toolSignal, toolCallId: callId }));
+                const localResult = await awaitTool(() => localExec(args ?? {}, { signal: localCallSignal, toolCallId: callId }));
                 const split = splitToolResultMedia(localResult as CallToolResult);
                 localMedia = split.mediaItems;
                 failed = split.textResult?.isError === true;
@@ -427,10 +456,12 @@ export class AntigravityCliAdapter implements CompletionAdapter {
                 if (toolSignal.aborted) throw antigravityAbortError();
                 if (afterToolDispatch) await awaitTool(afterToolDispatch);
               } catch (err) {
-                if ((err as { code?: unknown })?.code === 'flow_execution_authority_lost' || (err as Error)?.name === 'AbortError') throw err;
+                if ((err as { code?: unknown })?.code === 'flow_execution_authority_lost' || (toolSignal.aborted && (err as Error)?.name === 'AbortError')) throw err;
                 resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
                 isError = true;
                 failed = true;
+              } finally {
+                clearToolCallCancel(callId);
               }
               const media = await keepToolMedia(localMedia);
               recordToolResult({ id: callId, resultContent, failed, media });
@@ -502,34 +533,44 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             if (authorizePersonaCoreMcp) await awaitTool(() => authorizePersonaCoreMcp(server, callerNodeId));
             log.debug('Antigravity CLI tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
-            const result = await awaitTool(() => withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
-              server,
-              originalTool,
-              effectiveArgs,
-              timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
-              onToolProgress
-                ? (progress) => onToolProgress({
-                    toolCallId: callId,
-                    name: readableName,
-                    progress: progress.progress,
-                    total: progress.total,
-                    message: progress.message,
-                  })
-                : undefined,
-              callerNodeId,
-              toolSignal,
-              'model',
-              // Issue #413: the self-orchestrating adapters must derive the SAME
-              // run owner key as the normal ModelHandler path. Without it a
-              // Antigravity CLI-driven Bash session landed under `caller:<nodeId>` and was
-              // never released when the run ended.
-              ownerScopeForRun({ runId, conversationId }),
-              conversationId ? { conversationId } : undefined,
-            )));
+            const perCallController = ensureToolCallCancel(callId);
+            const baseMcpSignal = requestSignal ? AbortSignal.any([toolSignal, requestSignal]) : toolSignal;
+            const mcpCallSignal = perCallController
+              ? AbortSignal.any([baseMcpSignal, perCallController.signal])
+              : baseMcpSignal;
+            let result: Awaited<ReturnType<typeof mcpService.callTool>>;
+            try {
+              result = await awaitTool(() => withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
+                server,
+                originalTool,
+                effectiveArgs,
+                timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
+                onToolProgress
+                  ? (progress) => onToolProgress({
+                      toolCallId: callId,
+                      name: readableName,
+                      progress: progress.progress,
+                      total: progress.total,
+                      message: progress.message,
+                    })
+                  : undefined,
+                callerNodeId,
+                mcpCallSignal,
+                'model',
+                // Issue #413: the self-orchestrating adapters must derive the SAME
+                // run owner key as the normal ModelHandler path. Without it a
+                // Antigravity CLI-driven Bash session landed under `caller:<nodeId>` and was
+                // never released when the run ended.
+                ownerScopeForRun({ runId, conversationId }),
+                conversationId ? { conversationId } : undefined,
+              )));
+            } finally {
+              clearToolCallCancel(callId);
+            }
             if (toolSignal.aborted) throw antigravityAbortError();
             if (afterToolDispatch) await awaitTool(afterToolDispatch);
             if (runId) {
-              const cancelled = Boolean(abortController.signal.aborted || toolCancellationReason(result));
+              const cancelled = Boolean(mcpCallSignal.aborted || toolCancellationReason(result));
               recordStatisticsEvent(createStatisticsEvent({
                 type: 'tool.invocation',
                 runId,
@@ -543,21 +584,38 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             }
             let callResult: CallToolResult;
             let resultContent: string;
-            let mcpMedia: CallToolResult['content'] = [];
+            let capturedMedia: import('@/shared/types/model/media').ModelMediaPart[] = [];
             if (result.success) {
-              callResult = result.data as CallToolResult;
-              // Media is exempt from the size bound, same rationale as the
-              // subscription path: base64 measured against a byte budget
-              // silently deleted every real image (a ~37 KB picture already
-              // blows the 50 KB default once stringified). Bound the text,
-              // forward the media blocks untouched over the MCP bridge.
-              const { mediaItems, textResult } = splitToolResultMedia(callResult);
-              mcpMedia = mediaItems;
-              resultContent = JSON.stringify(textResult);
-              // Tool-boundary bound (#251), same as the subscription path: this
-              // bypasses ModelHandler's processToolCalls, so bound here or the
-              // guarantee silently wouldn't apply on Antigravity CLI runs.
+              const rawCallResult = result.data as CallToolResult;
               const resultStore = toolResults?.store ?? conversationId;
+              const captured = await captureAdapterToolResult({
+                rawResult: rawCallResult,
+                resultStore,
+                server,
+                toolName: originalTool,
+                toolCallId: callId,
+                nodeId: callerNodeId,
+                commitDurableMutation,
+                onCaptured: conversationId
+                  ? entry => executionEventBus.emit(conversationId, {
+                      type: 'resource:write',
+                      ...(callerNodeId || nodeId ? { node: { nodeId: (callerNodeId ?? nodeId)! } } : {}),
+                      server: 'flujo',
+                      uri: entry.uri,
+                      name: entry.name,
+                      mimeType: entry.mimeType,
+                      size: entry.size,
+                      source: 'tool-result',
+                      toolCallId: callId,
+                    })
+                  : undefined,
+              });
+              const { effectiveResult, liveMediaItems, textResult } = captured;
+              capturedMedia = captured.capturedMedia;
+              callResult = effectiveResult !== rawCallResult && liveMediaItems.length > 0
+                ? { ...effectiveResult, content: [...effectiveResult.content, ...liveMediaItems] }
+                : effectiveResult;
+              resultContent = JSON.stringify(textResult);
               if (resultStore) {
                 const bound = async () => {
                   try {
@@ -584,9 +642,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
                   : await bound();
                 if (bounded?.spilled) {
                   resultContent = bounded.content;
-                  // The resource receipt replaces the text payload in both MCP
-                  // representations; retaining structuredContent would resend it.
-                  callResult = withBoundedToolText(callResult, mediaItems, bounded.content);
+                  callResult = withBoundedToolText(effectiveResult, liveMediaItems, bounded.content);
                 }
               }
             } else {
@@ -608,12 +664,11 @@ export class AntigravityCliAdapter implements CompletionAdapter {
                   ...(cancelledReason ? { cancelledReason } : {}),
                 }
               : undefined;
-            const media = await keepToolMedia(mcpMedia);
             recordToolResult({
               id: callId,
               resultContent,
               failed: callResult.isError === true,
-              media,
+              ...(capturedMedia.length ? { media: capturedMedia } : {}),
               ...(ui ? { ui } : {}),
             });
             return callResult;
@@ -728,7 +783,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         && !abortController.signal.aborted && !endSpawning && !handoffCalls.length,
       deliver: async batch => {
         await batch.beforeSend();
-        const adaptedSteer = await adaptMediaInputsForModel(steeringMessages(batch), model);
+        const steeredWire = await prepareSteeringWireMessages(batch, { model, conversationId, nodeId, commitDurableMutation });
         const turn = activeTurn;
         if (!turn?.open || activeToolCount || steering || abortController.signal.aborted || endSpawning || handoffCalls.length) {
           batch.requeue();
@@ -738,7 +793,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         steering = batch;
         flushText();
         for (const message of batch.messages) recordSteeringMessage(message);
-        const steer = normalizeMessageInput(adaptedSteer, runResourceMarkers);
+        const steer = normalizeMessageInput(steeredWire, runResourceMarkers);
         const { pictures, notes } = picturesForAntigravity(steer.images, turn.takesPictures);
         turn.steer(frameAntigravityPrompt([steer.text, ...notes].join('\n')), result => {
           steering = undefined;
@@ -767,9 +822,10 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     const ephemeralTailCount = Math.min(runMessages.length, Math.max(0, Math.floor(input.ephemeralTailCount ?? 0)));
     const durableMessages = ephemeralTailCount > 0 ? runMessages.slice(0, -ephemeralTailCount) : runMessages;
     const ephemeralTail = ephemeralTailCount > 0 ? runMessages.slice(-ephemeralTailCount) : [];
+    const historyMessages = (input.sessionHistoryMessages ?? durableMessages) as OpenAI.ChatCompletionMessageParam[];
     // Session continuity keeps one ACP session per conversation node. Any
     // change to what that session was built from sends the whole conversation.
-    const leadingSystemMessageCount = countLeadingSystemMessages(durableMessages);
+    const leadingSystemMessageCount = countLeadingSystemMessages(historyMessages);
     const effort = antigravityModelTakesEffort(model.name) && isAntigravityEffort(model.reasoningEffort) ? model.reasoningEffort : undefined;
     const sessionPrefix = sessionResume && conversationId && nodeId ? antigravitySessionPrefix({
       systemPrompt: fullInput.systemPrompt ?? '', model: model.name, effort: effort ?? null, maxTurns,
@@ -784,7 +840,10 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       try {
         opened = await openAntigravitySession(conversationId!, nodeId!);
         if (!opened) return undefined;
-        let found = findAntigravityResume(opened.record, { prefixHash, profileId: profile.id, messages: durableMessages, leadingSystemMessageCount });
+        let found = historyMessages.length === durableMessages.length
+          ? findAntigravityResume(opened.record, { prefixHash, profileId: profile.id, messages: historyMessages, leadingSystemMessageCount })
+          : undefined;
+        if (found) found = { ...found, delta: durableMessages.slice(opened.record!.seenMessageCount) };
         const news = found && normalizeMessageInput([...found.delta, ...ephemeralTail], runResourceMarkers);
         if (news && !news.text.trim() && !news.images.length) found = undefined;
         return { session: opened, ...(found ? { resume: found } : {}) };
@@ -963,16 +1022,14 @@ export class AntigravityCliAdapter implements CompletionAdapter {
           || (finalizingPlainHandoff && handoffCalls.length === 1 && !rejectedPostHandoffTool);
         if (session && outcome?.stopReason === 'end_turn' && !endedByCaller && cleanEnd && !answersMissing && !fatalError) {
           try {
-            const projectedTranscript = await hydrateRunResourceMedia(
-              await adaptMediaInputsForModel(toApiMessages(transcript), model),
-              nodeId,
-              { conversationId, commitDurableMutation },
-            );
-            const consumedHistory = [...durableMessages, ...projectedTranscript];
+            const transcriptHistory = input.sessionHistoryMessages
+              ? toApiMessages(transcript)
+              : await hydrateRunResourceMedia(
+                await adaptMediaInputsForModel(toApiMessages(transcript), model), nodeId, { conversationId, commitDurableMutation });
             await session.save({
               profileId: profile.id, acpSessionId: lease.sessionId, prefixHash: sessionPrefix!,
-              seenMessageCount: consumedHistory.length, leadingSystemMessageCount,
-              historyHash: antigravityHistoryHash(consumedHistory, leadingSystemMessageCount),
+              seenMessageCount: historyMessages.length + transcriptHistory.length, leadingSystemMessageCount,
+              historyHash: antigravityHistoryHash([...historyMessages, ...transcriptHistory], leadingSystemMessageCount),
             });
             keepLease = true;
           } catch {
@@ -981,6 +1038,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         }
       }
     } finally {
+      clearAllToolCallCancels();
       closingTools.abort();
       await watcher.stop();
       signal?.removeEventListener('abort', onExternalAbort);

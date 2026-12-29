@@ -181,7 +181,7 @@ it('recognizes a saved Antigravity checkpoint after an earlier PDF so a long his
     prefixHash: 'hash-pdf',
     seenMessageCount: adaptedPreviousWire.length,
     leadingSystemMessageCount: 0,
-    historyHash: acpSession.antigravityHistoryHash(adaptedPreviousWire, 0),
+    historyHash: acpSession.antigravityHistoryHash(toApiMessages(previousHistory), 0),
   });
   await saved!.release();
   try {

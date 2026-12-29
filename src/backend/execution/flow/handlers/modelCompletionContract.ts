@@ -75,6 +75,10 @@ export type GenerateCompletionOptions = {
   antigravityMayResume?: boolean;
   /** True when a compatible Claude CLI session checkpoint matches the durable history. */
   claudeMayResume?: boolean;
+  /** True when a compatible Codex CLI session checkpoint matches the durable history. */
+  codexMayResume?: boolean;
+  /** Durable unclipped messages used for CLI session history hashing when a single turn was clipped. */
+  sessionHistorySource?: FlujoChatMessage[];
   /** Ephemeral turn-only trailing wire notices appended after durable history. */
   ephemeralWireMessages?: FlujoChatMessage[];
   systemPromptPolicy?: 'stable' | 'per-turn';

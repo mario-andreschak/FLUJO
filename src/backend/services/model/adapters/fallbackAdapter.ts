@@ -1,4 +1,6 @@
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
+import { prepareImageInput } from '@/backend/execution/flow/handlers/prepareImageInput';
+import { adaptMediaInputsForModel } from '@/backend/services/chatAttachments/modelInput';
 import { createHash } from 'node:crypto';
 import { applyModelOverrides, isOwnerCredentialBoundModel, type Model } from '@/shared/types/model';
 import {
@@ -6,7 +8,7 @@ import {
   type FallbackTrigger, type ModelRouteReceipt,
 } from '@/shared/types/model/fallbackPolicy';
 import { normalizeMaxTokens } from '@/shared/types/model';
-import { normalizeModelTemperature } from '@/shared/types/model/provider';
+import { normalizeModelTemperature, resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
 import { usesAntigravitySignIn } from '@/shared/types/model/antigravitySignIn';
 import { antigravitySignInSkip } from './antigravitySignIn';
 import { isA2AModel } from '@/shared/a2aModels';
@@ -23,7 +25,6 @@ import type { CompletionAdapter, CompletionInput, CompletionResult, LocalToolCal
 import { executionExtensionSinglePhysicalAttempt, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { propertyOf } from '@/shared/utils/records';
 import { hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
-import { adaptMediaInputsForModel } from '@/backend/services/chatAttachments/modelInput';
 import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const cooldowns = new Map<string, { until: number; reason: FallbackTrigger }>();
@@ -124,11 +125,20 @@ export class FallbackAdapter implements CompletionAdapter {
       const markObservable = () => { observable = true; };
       try {
         await input.beforeModelDispatch?.();
+        const memberAdapter = resolveModelAdapter(model.provider, model.adapter);
         const key = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
-        const apiKey = key ?? ((model.adapter === 'codex-cli' || model.adapter === 'claude-cli' || isA2AModel(model)) && !model.ApiKey?.trim() ? '' : null);
+        const apiKey = key ?? ((supportsLocalModelAuth(memberAdapter) || isA2AModel(model)) && !model.ApiKey?.trim() ? '' : null);
         if (apiKey === null) throw new Error('Failed to resolve a policy member credential.');
         await input.onRoutingModel?.(model);
-        const memberMessages = isA2AModel(model) ? input.messages : await adaptMediaInputsForModel(input.messages, model);
+        let memberMessages = input.messages;
+        if (!isA2AModel(model)) {
+          memberMessages = await adaptMediaInputsForModel(memberMessages, model, undefined, undefined, {
+            conversationId: input.conversationId,
+            nodeId: input.nodeId,
+            commitDurableMutation: input.commitDurableMutation,
+          });
+          if (memberAdapter === 'antigravity-cli') memberMessages = await prepareImageInput(memberMessages, { model });
+        }
         const memberInput: CompletionInput = {
           ...input, messages: memberMessages, model, apiKey, keepTrying: false,
           temperature: input.temperatureOverride ?? normalizeModelTemperature(model.temperature, model.provider, model.adapter, model.name),

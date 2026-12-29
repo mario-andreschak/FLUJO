@@ -81,6 +81,7 @@ function requiresUserLastMessage(model: { adapter?: string; provider?: string })
 /** The provider wire one completion sends, with what the attempt and its retries reuse. */
 export type PreparedProviderWire = {
   apiMessages: OpenAI.ChatCompletionMessageParam[];
+  sessionHistoryMessages: OpenAI.ChatCompletionMessageParam[];
   /** Canonical message id behind each wire message (undefined for injected ones). */
   apiSourceIds: Array<string | undefined>;
   /** Count of trailing entries in `apiMessages` that are ephemeral turn-only notices. */
@@ -132,15 +133,26 @@ export async function prepareProviderWire(
   const projectedSourceIndexes: Array<number | undefined> = [];
   const routeAdapter = resolveModelAdapter(model.provider, model.adapter);
   const thisMachine = routeAdapter === 'fleet' ? await nameOfThisMachine() : undefined;
+  const historySource = opts?.sessionHistorySource ?? messages;
+  let sessionHistoryMessages = toApiMessages(
+    thisMachine ? withFolderOnMachine(historySource, thisMachine)
+      : worksOnAnotherComputer(routeAdapter) ? withoutWorkingFolder(historySource) : historySource,
+    routeAdapter === 'gemini', undefined, routeAdapter !== 'a2a',
+  );
   const projectedMessages = toApiMessages(
     thisMachine ? withFolderOnMachine(wireInputMessages, thisMachine)
       : worksOnAnotherComputer(routeAdapter) ? withoutWorkingFolder(wireInputMessages) : wireInputMessages,
     routeAdapter === 'gemini', projectedSourceIndexes, routeAdapter !== 'a2a',
   );
   // An outside agent says on its card which files it takes; its adapter reads that.
-  let apiMessages: OpenAI.ChatCompletionMessageParam[] = routeAdapter === 'a2a'
+  // A fallback policy adapts attachments per member so a primary member's limits do not strip media a backup can read.
+  let apiMessages: OpenAI.ChatCompletionMessageParam[] = routeAdapter === 'a2a' || Boolean(model.fallbackPolicy)
     ? projectedMessages
-    : await adaptMediaInputsForModel(projectedMessages, model);
+    : await adaptMediaInputsForModel(projectedMessages, model, undefined, undefined, {
+        conversationId: opts?.conversationId,
+        nodeId: opts?.nodeId,
+        commitDurableMutation: task => commitFlowDurableMutation(opts?.durableContext ?? {}, task),
+      });
   let effectiveTools: OpenAI.ChatCompletionFunctionTool[] | undefined = tools;
   const modelInputForArchive = cloneModelInputSnapshot(opts?.modelInputForArchive);
   const durableSourceIds = opts?.wireMessageIds?.length === durableInputCount
@@ -163,6 +175,9 @@ export async function prepareProviderWire(
   //   2. stripHandoffPlumbing (handoff prose → plain assistant turn)
   //   3. SubflowNode framed-result push
   if (requiresUserLastMessage(model)) {
+    while (sessionHistoryMessages.length > 0 && sessionHistoryMessages[sessionHistoryMessages.length - 1].role === 'assistant') {
+      sessionHistoryMessages = sessionHistoryMessages.slice(0, -1);
+    }
     while (apiMessages.length > 0 && apiMessages[apiMessages.length - 1].role === 'assistant') {
       apiMessages = apiMessages.slice(0, -1);
       apiSourceIds = apiSourceIds.slice(0, -1);
@@ -183,7 +198,7 @@ export async function prepareProviderWire(
   // OLD tool results and old assistant prose, keeping the recent tail verbatim
   // and never dropping a message.
   const { keepRecentMessages, routine: routineHistoryAging } = await historyWireAging();
-  const codexMayResume = model.adapter === 'codex-cli' && opts?.sessionResume && opts.codexSession;
+  const codexMayResume = model.adapter === 'codex-cli' && Boolean(opts?.sessionResume && (opts.codexMayResume ?? Boolean(opts.codexSession)));
   const antigravityMayResume = routeAdapter === 'antigravity-cli' && Boolean(opts?.sessionResume && opts.antigravityMayResume);
   const claudeMayResume = routeAdapter === 'claude-cli' && Boolean(opts?.sessionResume && opts.claudeMayResume);
   const cliMayResume = Boolean(codexMayResume || antigravityMayResume || claudeMayResume);
@@ -456,9 +471,7 @@ export async function prepareProviderWire(
   sanitizedTools &&= await sayWhereToolsRun(sanitizedTools, opts?.toolNameMap,
     thisMachine && `Runs on ${thisMachine}, the machine the person chats from.`);
   const prepareImages = async (wire: OpenAI.ChatCompletionMessageParam[], maxImageTokens?: number) => {
-    // The CLI owns its text-only attachment rejection. Do not decode an
-    // unsupported image before that authoritative preflight can run.
-    if (!hasImages || resolveModelAdapter(model.provider, model.adapter) === 'antigravity-cli') return wire;
+    if (!hasImages) return wire;
     const hydrated = await hydrateRunResourceMedia(wire, opts?.nodeId, {
       conversationId: opts?.conversationId,
       strictOpenAiAudioFormats: model.adapter === 'openai' || model.adapter === 'openai-responses',
@@ -647,5 +660,5 @@ export async function prepareProviderWire(
   let ephemeralTailCount = 0;
   for (let i = apiIsEphemeral.length - 1; i >= 0 && apiIsEphemeral[i]; i--) ephemeralTailCount++;
 
-  return { apiMessages, apiSourceIds, ephemeralTailCount, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages };
+  return { apiMessages, sessionHistoryMessages, apiSourceIds, ephemeralTailCount, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages };
 }
