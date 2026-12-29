@@ -1097,6 +1097,170 @@ createInterface({ input: process.stdin }).on('line', line => {
       }
     },
   ],
+  [
+    'agent changing apps meanwhile via FLUJO control routes while AppsPage is open: discover, list, call, restart and toggle an app under its former name across a restart, and live-display an app added by an agent itself',
+    async () => {
+      const ledgerDir = path.join(rootDir, 'ledger-r5');
+      await fs.mkdir(ledgerDir, { recursive: true });
+      const scriptPath = path.join(ledgerDir, 'ledger.mjs');
+      await fs.writeFile(scriptPath, `
+import { createInterface } from 'node:readline';
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize') {
+    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'ledger-r5', version: '1.0.0' } } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [
+      {
+        name: 'check_balance',
+        description: 'Check ledger account balance',
+        inputSchema: { type: 'object', properties: { account: { type: 'string', title: 'Account' } } },
+      },
+    ] } });
+  } else if (method === 'tools/call') {
+    const account = params?.arguments?.account ?? 'main';
+    send({ id, result: { content: [{ type: 'text', text: 'balance(' + account + ')=4200' }] } });
+  } else {
+    send({ id, result: {} });
+  }
+});
+`, 'utf8');
+
+      const oldName = 'ledger-r5';
+      const newName = 'Finance Desk';
+
+      expect((await fetch('/api/mcp/servers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: oldName,
+          transport: 'stdio',
+          command: process.execPath,
+          args: [scriptPath],
+          env: {},
+          disabled: false,
+        }),
+      })).status).toBe(201);
+
+      const controlCall = async (endpoint: 'flows' | 'servers', name: string, args: Record<string, unknown>) => {
+        const res = await fetch(`/api/mcp/flujo/${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, args }),
+        });
+        expect(res.status).toBe(200);
+        return await res.json() as {
+          isError?: boolean;
+          content?: Array<{ type: string; text?: string }>;
+          structuredContent?: Record<string, unknown>;
+        };
+      };
+
+      // 1. Open AppsPage on ledger-r5, rename it to Finance Desk, and restart FLUJO so in-memory rename aliases clear
+      let page = await mountAppsPage(`/mcp?server=${encodeURIComponent(oldName)}`);
+      try {
+        expect(await screen.findByRole('heading', { level: 2, name: oldName })).toBeInTheDocument();
+        const nameInput = screen.getByRole('textbox', { name: 'Name' });
+        fireEvent.change(nameInput, { target: { value: newName } });
+        fireEvent.blur(nameInput);
+        expect(await screen.findByRole('heading', { level: 2, name: newName })).toBeInTheDocument();
+
+        page = await page.restartAndReload(`/mcp?server=${encodeURIComponent(newName)}`);
+        expect(await screen.findByRole('heading', { level: 2, name: newName })).toBeInTheDocument();
+
+        // 2. An agent still holding oldName queries discover_capabilities (both server-filtered and broad),
+        // list_mcp_servers, list_mcp_server_tools, call_mcp_tool, restart_mcp_server, and set_mcp_server_enabled!
+        const discoveredTargeted = await controlCall('flows', 'discover_capabilities', {
+          query: 'balance',
+          kinds: ['mcp_tool'],
+          server: oldName,
+        });
+        expect(discoveredTargeted.isError).not.toBe(true);
+        const targetedItems = (discoveredTargeted.structuredContent?.items ?? []) as Array<{ server: string; name: string }>;
+        expect(targetedItems).toEqual([expect.objectContaining({ server: newName, name: 'check_balance' })]);
+
+        const discoveredBroad = await controlCall('flows', 'discover_capabilities', {
+          query: oldName,
+          kinds: ['mcp_tool'],
+        });
+        expect(discoveredBroad.isError).not.toBe(true);
+        const broadItems = (discoveredBroad.structuredContent?.items ?? []) as Array<{ server: string; name: string }>;
+        expect(broadItems).toEqual(expect.arrayContaining([expect.objectContaining({ server: newName, name: 'check_balance' })]));
+
+        const listedByOldName = await controlCall('servers', 'list_mcp_servers', { query: oldName });
+        expect(listedByOldName.isError).not.toBe(true);
+        const listedServers = (listedByOldName.structuredContent?.items ?? []) as Array<{ name: string }>;
+        expect(listedServers).toEqual([expect.objectContaining({ name: newName })]);
+
+        const listedTools = await controlCall('servers', 'list_mcp_server_tools', { server: oldName });
+        expect(listedTools.isError).not.toBe(true);
+        expect(JSON.stringify(listedTools.structuredContent)).toContain('check_balance');
+
+        const calledTool = await controlCall('servers', 'call_mcp_tool', {
+          server: oldName,
+          tool: 'check_balance',
+          args: { account: 'treasury' },
+        });
+        expect(calledTool.isError).not.toBe(true);
+        expect(JSON.stringify(calledTool.content)).toContain('balance(treasury)=4200');
+
+        const restarted = await controlCall('servers', 'restart_mcp_server', { server: oldName });
+        expect(restarted.isError).not.toBe(true);
+
+        // 3. While AppsPage is open, the agent turns the app OFF under its former name -> switch on AppsPage flips OFF live!
+        const appSwitch = () => screen.getByRole('switch', { name: 'Agents may use it' }) as HTMLInputElement;
+        expect(appSwitch().checked).toBe(true);
+        const disabledRes = await controlCall('servers', 'set_mcp_server_enabled', { server: oldName, enabled: false });
+        expect(disabledRes.isError).not.toBe(true);
+        await waitUntil(() => appSwitch().checked === false, {
+          waitingFor: 'AppsPage switch to reflect agent disabling the app under its former name',
+        });
+
+        // 4. Meanwhile an agent adds a new app by itself (installedByItself) -> AppsPage lists it live and shows who added it + chat link!
+        const selfAddedName = 'ops-auditor-r5';
+        expect((await fetch('/api/mcp/servers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: selfAddedName,
+            transport: 'stdio',
+            command: process.execPath,
+            args: [scriptPath],
+            env: {},
+            disabled: false,
+            installedByItself: {
+              at: Date.now(),
+              agent: 'Ops Builder',
+              chat: 'chat-ops-r5',
+              why: 'Audit ledger balances automatically',
+            },
+          }),
+        })).status).toBe(201);
+
+        fireEvent.click(await screen.findByRole('link', { name: new RegExp(selfAddedName) }));
+        expect(await screen.findByRole('heading', { level: 2, name: selfAddedName })).toBeInTheDocument();
+        expect(await screen.findByText(/The agent “Ops Builder” added this app by itself/)).toBeInTheDocument();
+        expect(screen.getByText('Reason: Audit ledger balances automatically')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Open the chat it worked in' })).toHaveAttribute(
+          'href',
+          expect.stringContaining('chat-ops-r5'),
+        );
+
+        // Turn Finance Desk back on from AppsPage and verify after reload
+        page = await page.reload(`/mcp?server=${encodeURIComponent(newName)}`);
+        expect(await screen.findByRole('heading', { level: 2, name: newName })).toBeInTheDocument();
+        expect(appSwitch().checked).toBe(false);
+        fireEvent.click(appSwitch());
+        await waitUntil(() => appSwitch().checked === true, {
+          waitingFor: 'AppsPage switch to re-enable Finance Desk',
+        });
+      } finally {
+        page.unmount();
+      }
+    },
+  ],
 ];
 
 describe('everyday apps and packages — second round', () => {
