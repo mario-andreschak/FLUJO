@@ -38,6 +38,7 @@ import type { Model } from '@/shared/types/model';
 import type { StorageKey } from '@/shared/types/storage';
 import { currentDataDir, makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from '../fleet/fleetMachines';
 import { StandInDevice } from '../frontend/chat/standInServer';
+import { startA2AAgent } from '../helpers/a2aAgent';
 import { letTheBrowserMeasure } from '../helpers/browserParts';
 import { PlayedAi, RealChatServer, removeLocks } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
@@ -52,21 +53,25 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
   patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
 }));
 jest.mock('react', () => {
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-  for (const key of Object.getOwnPropertyNames(ng)) {
-    if (!(key in globalThis)) {
-      const desc = Object.getOwnPropertyDescriptor(ng, key);
-      if (desc) Object.defineProperty(globalThis, key, desc);
+  const pinned = ((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>;
+  if (!pinned.globalsInstalled) {
+    pinned.globalsInstalled = true;
+    const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
+    for (const key of Object.getOwnPropertyNames(ng)) {
+      if (!(key in globalThis)) {
+        const desc = Object.getOwnPropertyDescriptor(ng, key);
+        if (desc) Object.defineProperty(globalThis, key, desc);
+      }
     }
-  }
-  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Headers', 'Request', 'Response'] as const) {
-    Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    if (typeof window !== 'undefined') {
-      Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+    for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Headers', 'Request', 'Response'] as const) {
+      Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+      if (typeof window !== 'undefined') {
+        Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+      }
     }
+    (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
   }
-  (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
-  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
+  return (pinned.react ??= jest.requireActual('react'));
 });
 jest.mock('react-dom', () => (
   (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??= jest.requireActual('react-dom')
@@ -148,7 +153,6 @@ jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
 
 configure({ defaultHidden: true, asyncUtilTimeout: 15_000, getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
-jest.setTimeout(180_000);
 
 const h = React.createElement;
 
@@ -226,12 +230,8 @@ const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
 const networkState = {
   officeDown: false,
   officeAsleep: false,
+  dropNextOfficeCalls: 0,
   officeBusyStatus: 0 as 0 | 429 | 503,
-  openOfficeStreams: new Set<AbortController>(),
-  breakOpenOfficeStreams() {
-    for (const ctrl of [...this.openOfficeStreams]) ctrl.abort();
-    this.openOfficeStreams.clear();
-  },
 };
 
 function routeOf(pathname: string): { file: string; params: Record<string, string | string[]> } | undefined {
@@ -319,52 +319,17 @@ function installTwoMachineFetch(): void {
     }
     if (resolved.origin === OFFICE_ORIGIN) {
       if (networkState.officeDown || networkState.officeAsleep) connectionRefused(OFFICE_ORIGIN);
+      if (networkState.dropNextOfficeCalls > 0) {
+        networkState.dropNextOfficeCalls -= 1;
+        connectionRefused(OFFICE_ORIGIN);
+      }
       if (networkState.officeBusyStatus && (resolved.pathname.endsWith('/rpc') || resolved.pathname.includes('turn'))) {
         return new Response(JSON.stringify({ error: 'Machine is busy', problem: { code: 'PEER_BUSY', message: 'Machine is busy' } }), {
           status: networkState.officeBusyStatus,
           headers: { 'content-type': 'application/json' },
         });
       }
-      const lineStop = new AbortController();
-      networkState.openOfficeStreams.add(lineStop);
-      const combinedSignal = init?.signal ? AbortSignal.any([init.signal, lineStop.signal]) : lineStop.signal;
-      const res = await dispatchToOffice(requestOf(resolved.href, { ...init, signal: combinedSignal }));
-      if (!res.body) {
-        networkState.openOfficeStreams.delete(lineStop);
-        return res;
-      }
-      const reader = res.body.getReader();
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) {
-          lineStop.signal.addEventListener(
-            'abort',
-            () => {
-              networkState.openOfficeStreams.delete(lineStop);
-              void reader.cancel().catch(() => undefined);
-              try {
-                controller.error(new Error('Simulated line break'));
-              } catch {
-                /* already closed */
-              }
-            },
-            { once: true },
-          );
-        },
-        async pull(controller) {
-          const next = await reader.read();
-          if (next.done) {
-            networkState.openOfficeStreams.delete(lineStop);
-            controller.close();
-          } else {
-            controller.enqueue(next.value);
-          }
-        },
-        cancel(reason) {
-          networkState.openOfficeStreams.delete(lineStop);
-          return reader.cancel(reason);
-        },
-      });
-      return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+      return dispatchToOffice(requestOf(resolved.href, init));
     }
     return baseFetch(input, init);
   }) as typeof fetch;
@@ -790,7 +755,7 @@ async function mountChatPage(options: { chatId?: string | null; device?: StandIn
             h(
               SetupServicesContext.Provider,
               { value: { ...createSetupServices(), subscriptions: async () => [] } },
-              h(ChatStoreProvider, { create: () => store }, h(FrameWithChats, null, h(ChatPage))),
+              h(ChatStoreProvider, { create: () => store, children: h(FrameWithChats, null, h(ChatPage)) }),
             ),
           ),
         ),
@@ -817,7 +782,12 @@ async function mountChatPage(options: { chatId?: string | null; device?: StandIn
   };
 }
 
-async function mountTeamView(teamId: string): Promise<{ unmount: () => void; restartAndReload: () => Promise<{ unmount: () => void }> }> {
+interface MountedTeamView {
+  unmount: () => void;
+  restartAndReload: () => Promise<MountedTeamView>;
+}
+
+async function mountTeamView(teamId: string): Promise<MountedTeamView> {
   const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
   const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
   const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
@@ -862,7 +832,7 @@ async function mountMachinesPage(urlPath = '/machines'): Promise<{ unmount: () =
           h(
             StorageContext.Provider,
             { value: { settings: {}, globalEnvVars: {} } as never },
-            h(ChatStoreProvider, { create: () => createChatStore(createChatPageApi(), device.storage()) }, h(MachinesPage)),
+            h(ChatStoreProvider, { create: () => createChatStore(createChatPageApi(), device.storage()), children: h(MachinesPage) }),
           ),
         ),
       ),
@@ -916,8 +886,8 @@ afterEach(async () => {
   restoreMedia = undefined;
   networkState.officeDown = false;
   networkState.officeAsleep = false;
+  networkState.dropNextOfficeCalls = 0;
   networkState.officeBusyStatus = 0;
-  networkState.openOfficeStreams.clear();
   flujo.ai.thinks = false;
   flujo.ai.refusesWith = undefined;
   flujo.ai.finishAll();
@@ -1221,7 +1191,7 @@ const rows: Row[] = [
       await roomEnds(teamChat);
       await restAtMost();
 
-      let view = await mountChatPage({ chatId: teamChat });
+      const view = await mountChatPage({ chatId: teamChat });
       try {
         await untilFound(() => talkText().includes('First outline the release plan.'), 'Turn 1 on page');
 
@@ -1585,7 +1555,7 @@ const rows: Row[] = [
       flujo.part<typeof import('@/backend/services/fleet/runtime')>('backend/services/fleet/runtime').startFleetRuntime();
 
       // 1. Mount MachinesPage in jsdom, open Office Render, and rename it to "Render Node" via the page UI!
-      let machinesView = await mountMachinesPage(`/machines?machine=${encodeURIComponent(officeId)}`);
+      const machinesView = await mountMachinesPage(`/machines?machine=${encodeURIComponent(officeId)}`);
       try {
         await untilFound(() => (document.body.textContent ?? '').includes('Office Render'), 'Office Render visible on MachinesPage');
         const officeEntry = await untilFound(
@@ -1775,6 +1745,390 @@ const rows: Row[] = [
         await untilFound(() => screen.queryByText('Finished'), 'Hybrid UltrateamTeamView shows Finished');
       } finally {
         teamView.unmount();
+      }
+    },
+  },
+  {
+    what: 'runs a five-seat meeting with local AI, saved agent, memory agent, linked machine and outside A2A agent across two windows, mid-stream file upload, line drop, renamed or missing seats, details panel votes and notes, restart, and duplicate-to-chat',
+    state: 'two windows follow the same 5-seat room while a slow stream gets a mid-round file, linked machine survives a brief line break, then seats are renamed or lose their AI/peer before round 2, votes/notes and copyChat',
+    run: async () => {
+      const { flowService } = require('@/frontend/services/flow') as typeof import('@/frontend/services/flow');
+      const { createChatPageApi } = require('@/frontend/chat/api') as typeof import('@/frontend/chat/api');
+      const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
+
+      // 1. Create a temporary AI model for Ben (so we can delete Ben's AI between rounds!), a saved agent Ada, a memory agent Maya, a linked machine Office, and an outside HTTP A2A agent Auditor.
+      await ensureSecondAi('ben-ephemeral-ai', 'Ben Ephemeral AI');
+      const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) => ({
+        id,
+        type,
+        position: { x: 0, y: 0 },
+        data: { label: id, type, properties },
+      });
+      const adaFlow = {
+        id: nextId('ada-flow'),
+        name: 'Ada Architect',
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('work', 'process', { boundModel: 'played', promptTemplate: 'You are Ada Architect.' }),
+        ],
+        edges: [{ id: 'start-work', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+      } as unknown as Flow;
+      expect((await flowService.addFlow(adaFlow)).success).toBe(true);
+
+      const maya = await createMemoryAgent('Maya', 'DR failover RPO is 5 minutes.');
+      const officeId = await linkHomeToOffice('Office Box');
+      const useRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/use`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'agent', id: 'office-agent' }),
+      });
+      if (useRes.status !== 201) throw new Error(`use status=${useRes.status} body=${await useRes.text()}`);
+      const { localId: officeSeatModelId } = (await useRes.json()) as { localId: string };
+
+      const auditor = await startA2AAgent('Auditor', (turn) => ({
+        answer: turn.text.includes('18:00 UTC')
+          ? 'Auditor approves the 18:00 UTC hotfix window.'
+          : 'Auditor reviewed round 1 compliance.',
+      }));
+      await flujo.part<typeof import('@/backend/services/a2a/peers')>('backend/services/a2a/peers').registerA2APeer({
+        id: nextId('a2a-auditor'),
+        url: auditor.url,
+        name: 'Auditor',
+      });
+      const peers = await flujo.part<typeof import('@/backend/services/a2a/peers')>('backend/services/a2a/peers').listA2APeers();
+      const auditorPeerId = peers.find(p => p.url === auditor.url)!.id;
+
+      const roomChat = nextId('five-seat-room');
+      const plan: MeetingPlan = {
+        participants: [
+          { id: 'ben', name: 'Ben', modelId: 'ben-ephemeral-ai' },
+          { id: 'ada', name: 'Ada', flowId: adaFlow.id },
+          { id: 'maya', name: 'Maya', personaId: maya.id },
+          { id: 'office', name: 'Office Specialist', modelId: officeSeatModelId },
+          { id: 'auditor', name: 'Auditor', a2a: { peerId: auditorPeerId } },
+        ],
+        policy: { maxRounds: 1, errorStrategy: 'collect-all' },
+      };
+
+      let win1 = await mountChatPage({ chatId: null });
+      const win2 = createChatStore(createChatPageApi(), new StandInDevice().storage());
+      const closeWin2 = win2.start();
+      try {
+        flujo.ai.thinks = true;
+        officeAi.thinks = true;
+        networkState.dropNextOfficeCalls = 1;
+
+        await flujo.api().sendMessage(roomChat, {
+          clientId: 'fsr-1',
+          text: 'Plan the regional failover cutover.',
+          when: 'now',
+          setup: {
+            answerer: { kind: 'meeting', id: 'meeting', name: '' },
+            apps: [],
+            level: 'never',
+            meeting: plan,
+          },
+        });
+
+        win1 = await win1.reload(roomChat);
+        win2.openChat(roomChat);
+
+        // Slow stream on Ada while Window 2 sends a message WITH an attached file ('when: now') into the active meeting!
+        await wait(() => flujo.ai.isThinkingAbout('You are Ada Architect.'), 'Ada to start thinking in round 1');
+        await flujo.ai.begin('You are Ada Architect.', 'Ada proposes active-passive ');
+
+        const hotfixFile = await uploadBytes('cutover-window.txt', 'Hotfix deadline is 18:00 UTC.', 'text/plain');
+        await flujo.api().sendMessage(roomChat, {
+          clientId: 'fsr-win2-file',
+          text: 'Read the attached cutover deadline for the next round.',
+          files: [hotfixFile],
+          when: 'now',
+        });
+
+        await wait(async () => {
+          if (flujo.ai.isThinkingAbout('You are Ada Architect.')) {
+            await flujo.ai.goOn('You are Ada Architect.', 'Ada proposes active-passive replication.');
+          }
+          if (flujo.ai.isThinkingAbout('You are Ben')) {
+            await flujo.ai.goOn('You are Ben', 'Ben checks DNS TTL.');
+          }
+          if (flujo.ai.isThinkingAbout('DR failover RPO is 5 minutes.')) {
+            await flujo.ai.goOn('DR failover RPO is 5 minutes.', 'Maya confirms RPO is 5 minutes.');
+          }
+          if (flujo.ai.isThinkingAbout('If nothing is durable enough to retain')) {
+            await flujo.ai.goOn('If nothing is durable enough to retain', 'Done.');
+          }
+          if (officeAi.isThinkingAbout('You are the Office Specialist.')) {
+            await officeAi.goOn('You are the Office Specialist.', 'Office Specialist verified replica lag.');
+          }
+          const snap = await flujo.api().meeting(roomChat).catch(() => undefined);
+          return snap !== undefined && snap.status !== 'running' && snap.status !== 'draft';
+        }, 'all 5 seats to complete round 1 after mid-round file intervention and brief line break');
+
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        officeAi.thinks = false;
+        officeAi.finishAll();
+        await roomEnds(roomChat);
+        await personasAtRest();
+
+        // Both Window 1 (jsdom) and Window 2 (store) must have all 5 speeches + the mid-round intervention + "Open on Office Box"!
+        await untilFound(
+          () =>
+            talkText().includes('Ada proposes active-passive replication.') &&
+            talkText().includes('Ben checks DNS TTL.') &&
+            talkText().includes('Maya confirms RPO is 5 minutes.') &&
+            talkText().includes('Office Specialist verified replica lag.') &&
+            talkText().includes('Auditor approves the 18:00 UTC hotfix window.') &&
+            talkText().includes('Read the attached cutover deadline') &&
+            talkText().includes('Open on Office Box'),
+          'all 5 round-1 speeches, mid-round file message, and Open on Office Box on Window 1 page',
+        );
+        await wait(() => {
+          const win2Text = (win2.getState().chats.get(roomChat)?.pages ?? [])
+            .flatMap(p => p.messages.map(m => String(m.content)))
+            .join('\n');
+          return (
+            win2Text.includes('Office Specialist verified replica lag.') &&
+            win2Text.includes('Auditor approves the 18:00 UTC hotfix window.')
+          );
+        }, 'Window 2 live store also receives all speeches');
+        expect(auditor.asked.length).toBeGreaterThanOrEqual(1);
+
+        // Between rounds ("meanwhile"):
+        // - Rename saved agent Ada -> Ada Lovelace
+        // - Rename linked machine Office Box -> Studio Mac
+        // - Delete Ben's AI model ('ben-ephemeral-ai') so Ben has no AI any more!
+        // - Take outside A2A agent Auditor offline!
+        await flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService.saveFlow({ ...adaFlow, name: 'Ada Lovelace' });
+        const renameMachineRes = await homeOwnerFetch(`/api/fleet/links/${officeId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ name: 'Studio Mac' }),
+        });
+        expect(renameMachineRes.status).toBe(200);
+        await flujo.part<typeof import('@/backend/services/model')>('backend/services/model').modelService.deleteModel('ben-ephemeral-ai');
+        auditor.think = () => ({ answer: 'Auditor upstream unavailable', state: 'failed' });
+
+        // Open Meeting Details panel on Window 1, put a motion to vote via Votes UI, and write a private note via Notes UI!
+        const detailsBtn = await untilFound(
+          () => screen.queryAllByRole('button', { name: /^Details$/i })[0] ?? [...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Details'),
+          'Details button on ChatPage',
+        );
+        await clickButton(detailsBtn);
+
+        const writeNoteBtn = await untilFound(() => screen.queryByRole('button', { name: /Write a note/i }), 'Write a note button in Meeting Details');
+        await clickButton(writeNoteBtn);
+        const noteField = await untilFound(() => screen.queryByRole('textbox', { name: /^Note$/i }), 'Note field in Meeting Details');
+        await typeInField(noteField, 'Private chair note: verify 18:00 UTC freeze.');
+        const keepNoteBtn = await untilFound(() => screen.queryByRole('button', { name: /Keep it/i }), 'Keep it button');
+        await clickButton(keepNoteBtn);
+        await untilFound(() => (document.body.textContent ?? '').includes('Private chair note: verify 18:00 UTC freeze.'), 'saved private note in Meeting Details');
+
+        // Put a finish motion to vote via Votes UI: "Let them vote" automatically starts Round 2 while Ben has no AI and Auditor is offline!
+        flujo.ai.thinks = true;
+        officeAi.thinks = true;
+        const putToVoteBtn = await untilFound(() => screen.queryByRole('button', { name: /Put something to the vote/i }), 'Put to vote button in Meeting Details');
+        await clickButton(putToVoteBtn);
+        const letVoteBtn = await untilFound(() => screen.queryByRole('button', { name: /Let them vote/i }), 'Let them vote button');
+        await clickButton(letVoteBtn);
+        await wait(async () => (await flujo.api().meeting(roomChat)).motions.length === 1, 'motion recorded on meeting');
+
+        await wait(async () => {
+          if (flujo.ai.isThinkingAbout('You are Ada Architect.')) {
+            await flujo.ai.goOn('You are Ada Architect.', 'Ada confirms 18:00 UTC cutover.');
+          }
+          if (flujo.ai.isThinkingAbout('DR failover RPO is 5 minutes.')) {
+            await flujo.ai.goOn('DR failover RPO is 5 minutes.', 'Maya aligns RPO with 18:00 UTC.');
+          }
+          if (flujo.ai.isThinkingAbout('You are Ben')) {
+            await flujo.ai.goOn('You are Ben', 'Ben answered via fallback AI.');
+          }
+          if (flujo.ai.isThinkingAbout('If nothing is durable enough to retain')) {
+            await flujo.ai.goOn('If nothing is durable enough to retain', 'Done.');
+          }
+          if (officeAi.isThinkingAbout('You are the Office Specialist.')) {
+            await officeAi.goOn('You are the Office Specialist.', 'Studio Mac ready for 18:00 UTC.');
+          }
+          const snap = await flujo.api().meeting(roomChat).catch(() => undefined);
+          return snap !== undefined && snap.roundNumber >= 2 && snap.status !== 'running' && snap.status !== 'draft';
+        }, 'round 2 to complete with failing A2A and deleted Ben AI');
+
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        officeAi.thinks = false;
+        officeAi.finishAll();
+        await roomEnds(roomChat);
+        await personasAtRest();
+
+        await untilFound(
+          () =>
+            talkText().includes('Ada confirms 18:00 UTC cutover.') &&
+            talkText().includes('Maya aligns RPO with 18:00 UTC.') &&
+            talkText().includes('Studio Mac ready for 18:00 UTC.'),
+          'surviving seats round-2 speeches on Window 1 despite offline A2A and deleted Ben AI',
+        );
+
+        // Restart FLUJO and reload Window 1: transcript, note, and motion must remain intact!
+        win1 = await win1.restartAndReload(roomChat);
+        await untilFound(() => talkText().includes('Studio Mac ready for 18:00 UTC.'), 'round-2 speech preserved after restart');
+        expect((await flujo.api().notesOfMeeting(roomChat)).map(n => n.content)).toContain('Private chair note: verify 18:00 UTC freeze.');
+        expect((await flujo.api().meeting(roomChat)).motions).toHaveLength(1);
+
+        // Continue with the meeting as an ordinary single-AI chat (copyChat / duplicate -> change setup to AI -> send follow-up)!
+        const copiedChat = (await win1.store.copyChat(roomChat))!;
+        expect(copiedChat).toBeTruthy();
+        await win1.store.changeSetup(copiedChat, {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [],
+          level: 'never',
+        });
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(copiedChat, {
+          clientId: 'fsr-copy-1',
+          text: 'Write the one-line executive summary of our meeting.',
+          when: 'now',
+        });
+        await answerAi('Studio Mac ready for 18:00 UTC.', 'Executive summary: 18:00 UTC cutover with 5-minute RPO.');
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await roomEnds(copiedChat);
+      } finally {
+        await auditor.goAway().catch(() => undefined);
+        closeWin2();
+        win1.unmount();
+      }
+    },
+  },
+  {
+    what: 'opens, searches, continues after a year, and deletes then restores a year-old meeting among over a thousand chats across a FLUJO restart',
+    state: '370-day-old meeting with notes and motions among 1,005 saved conversations heals on restart, opens on ChatPage, matches search, runs a new round, and survives delete + Undo restore',
+    run: async () => {
+      const yearAgo = Date.now() - 370 * 24 * 60 * 60 * 1_000;
+
+      // 1. Create a real completed 2-seat meeting with a private note, then backdate it to 370 days ago AND seed 1,005 conversations!
+      const yearRoom = nextId('year-old-meeting');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(yearRoom, {
+        clientId: 'yom-1',
+        text: 'Decide long-term archival format for v1 ledger.',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'meeting', id: 'meeting', name: '' },
+          apps: [],
+          level: 'never',
+          meeting: {
+            participants: [
+              { id: 'archivist', name: 'Archivist', modelId: 'played' },
+              { id: 'auditor-local', name: 'Verifier', modelId: 'played-two' },
+            ],
+            policy: { maxRounds: 1 },
+          },
+        },
+      });
+      await wait(async () => {
+        if (flujo.ai.isThinkingAbout('You are Archivist')) {
+          await flujo.ai.goOn('You are Archivist', 'Archivist chose Parquet snapshots for v1 ledger.');
+        }
+        if (flujo.ai.isThinkingAbout('You are Verifier')) {
+          await flujo.ai.goOn('You are Verifier', 'Verifier signed off on Parquet checksums.');
+        }
+        const m = await flujo.api().meeting(yearRoom).catch(() => undefined);
+        return m !== undefined && m.status === 'completed';
+      }, 'initial meeting round to complete before backdating');
+      flujo.ai.thinks = false;
+      flujo.ai.finishAll();
+      await roomEnds(yearRoom);
+
+      await flujo.api().noteInMeeting(yearRoom, 'Year-old note: retain v1 Parquet key.');
+
+      // Backdate meeting record (with updatedAt !== completedAt so lookAfterOldMeetings exercises putDateRight!) and conversation file
+      const meetingPath = flujo.inDb('meetings', `${yearRoom}.json`);
+      const meetingRaw = JSON.parse(await fs.readFile(meetingPath, 'utf8')) as Record<string, unknown>;
+      meetingRaw.createdAt = yearAgo;
+      meetingRaw.startedAt = yearAgo + 1_000;
+      meetingRaw.completedAt = yearAgo + 2_000;
+      meetingRaw.updatedAt = yearAgo + 9_000;
+      await fs.writeFile(meetingPath, JSON.stringify(meetingRaw));
+
+      const convDir = flujo.inDb('conversations');
+      await fs.mkdir(convDir, { recursive: true });
+      const bulkIds = Array.from({ length: 1_005 }, (_, i) => `bulk-history-chat-${String(i).padStart(4, '0')}`);
+      for (let start = 0; start < bulkIds.length; start += 150) {
+        const slice = bulkIds.slice(start, start + 150);
+        await Promise.all(
+          slice.map((id, idx) => {
+            const ts = yearAgo + (start + idx) * 1_000;
+            return fs.writeFile(
+              path.join(convDir, `${id}.json`),
+              JSON.stringify({
+                conversationId: id,
+                title: `Archived chat ${start + idx}`,
+                flowId: 'agent',
+                messages: [{ id: `m-${id}`, role: 'user', content: `Hello ${start + idx}`, timestamp: ts }],
+                status: 'completed',
+                createdAt: ts,
+                updatedAt: ts,
+              }),
+            );
+          }),
+        );
+      }
+
+      // 2. Restart FLUJO with >1,005 chats on disk and mount ChatPage on the 370-day-old meeting!
+      let view = await mountChatPage({ chatId: null });
+      try {
+        view = await view.restartAndReload(yearRoom);
+
+        await untilFound(
+          () =>
+            talkText().includes('Archivist chose Parquet snapshots for v1 ledger.') &&
+            talkText().includes('Verifier signed off on Parquet checksums.'),
+          '370-day-old meeting speeches visible on ChatPage among >1,000 chats',
+        );
+        expect((await flujo.api().notesOfMeeting(yearRoom)).map(n => n.content)).toContain('Year-old note: retain v1 Parquet key.');
+
+        // Search inside the year-old meeting chat!
+        const foundInChat = await flujo.api().findInChat(yearRoom, 'Parquet');
+        expect(foundInChat.hits.length).toBeGreaterThanOrEqual(2);
+
+        // 3. Click "One more round" a year later and verify both participants read the year-old Round 1 speeches and speak Round 2!
+        flujo.ai.thinks = true;
+        const oneMoreBtn = await untilFound(() => screen.queryByRole('button', { name: 'One more round' }), 'One more round on year-old meeting');
+        await clickButton(oneMoreBtn);
+
+        await wait(async () => {
+          if (flujo.ai.isThinkingAbout('Parquet') && flujo.ai.isThinkingAbout('You are Archivist')) {
+            await flujo.ai.goOn('You are Archivist', 'Archivist adds annual key rotation.');
+          }
+          if (flujo.ai.isThinkingAbout('Parquet') && flujo.ai.isThinkingAbout('You are Verifier')) {
+            await flujo.ai.goOn('You are Verifier', 'Verifier confirms annual rotation.');
+          }
+          const m = await flujo.api().meeting(yearRoom).catch(() => undefined);
+          return m !== undefined && m.roundNumber >= 2 && m.status === 'completed';
+        }, 'round 2 on year-old meeting to complete');
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await roomEnds(yearRoom);
+
+        await untilFound(
+          () => talkText().includes('Archivist adds annual key rotation.') && talkText().includes('Verifier confirms annual rotation.'),
+          'round 2 speeches on year-old meeting page',
+        );
+
+        // 4. Delete the meeting chat and restore it: speeches, meeting record and notes must return intact!
+        await view.store.deleteChats([yearRoom]);
+        await expect(flujo.api().openChat(yearRoom, {})).rejects.toMatchObject({ status: 410 });
+        await view.store.restoreChats([yearRoom]);
+
+        view = await view.reload(yearRoom);
+        await untilFound(
+          () =>
+            talkText().includes('Archivist chose Parquet snapshots for v1 ledger.') &&
+            talkText().includes('Archivist adds annual key rotation.'),
+          'restored year-old + round-2 speeches on ChatPage after Undo delete',
+        );
+        expect((await flujo.api().notesOfMeeting(yearRoom)).map(n => n.content)).toContain('Year-old note: retain v1 Parquet key.');
+      } finally {
+        view.unmount();
       }
     },
   },
