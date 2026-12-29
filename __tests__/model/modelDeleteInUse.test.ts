@@ -18,7 +18,7 @@ import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { ensureWorkspaceDirs, runWithWorkspace } from '@/utils/workspace';
 
-jest.mock('@/backend/services/flow/defaultAgent', () => ({ adoptFirstModelForDefaultAgent: jest.fn(async () => false) }));
+jest.mock('@/backend/services/flow/defaultAgent', () => ({ adoptFirstModelForDefaultAgent: jest.fn(async () => false), adoptSavedModelForDefaultAgent: jest.fn(async () => undefined) }));
 
 const model = (id: string, displayName: string): Model => ({
   id, displayName, name: `vendor/${id}`, provider: 'openrouter', adapter: 'openai', ApiKey: 'encrypted:key', baseUrl: 'https://openrouter.ai/api/v1',
