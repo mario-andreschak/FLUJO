@@ -15,28 +15,55 @@ const SENDER_LINE = /^\[[^\n]*\]\n/;
 
 const ATTACHED_NOTE = /^\[Attached file "([^\n"]+)"[^\n]*\]$/;
 const DATA_MIME = /^data:([^;,]+)[;,]/;
+const RUN_URI = /^flujo:\/\/run\/([^/]+)\/([^/]+)$/;
 
-function partsOf({ content }: FlujoChatMessage): readonly ApiContentPart[] {
-  return Array.isArray(content) ? (content as readonly ApiContentPart[]) : [];
+type StoredContentPart =
+  | ApiContentPart
+  | { type: 'input_image'; image_url?: string | { url?: string } }
+  | {
+      type: 'input_file';
+      file?: { file_data?: string; file_url?: string; url?: string; filename?: string; mime_type?: string };
+      file_data?: string;
+      file_url?: string;
+      url?: string;
+      filename?: string;
+      mime_type?: string;
+    };
+
+function partsOf({ content }: FlujoChatMessage): readonly StoredContentPart[] {
+  return Array.isArray(content) ? (content as readonly StoredContentPart[]) : [];
 }
 
-function noteNameOf(part: ApiContentPart | undefined): string | undefined {
+function noteNameOf(part: StoredContentPart | undefined): string | undefined {
   return part?.type === 'text' ? ATTACHED_NOTE.exec(part.text)?.[1] : undefined;
 }
 
-function attachedPart(part: ApiContentPart | undefined, notedName?: string): ModelMediaPart | undefined {
+function resourceAddressOf(rawUrl: string | undefined): { url?: string; resourceUri?: string } {
+  if (!rawUrl) return {};
+  const [, chat, id] = RUN_URI.exec(rawUrl) ?? [];
+  return id
+    ? {
+        url: `/v1/chat/conversations/${encodeURIComponent(chat)}/resources/${encodeURIComponent(id)}/content`,
+        resourceUri: rawUrl,
+      }
+    : { url: rawUrl };
+}
+
+function attachedPart(part: StoredContentPart | undefined, notedName?: string): ModelMediaPart | undefined {
   if (!part) return undefined;
-  const withMeta = (base: ModelMediaPart, url?: string, explicitName?: string, explicitMime?: string): ModelMediaPart => {
+  const withMeta = (base: ModelMediaPart, rawUrl?: string, explicitName?: string, explicitMime?: string): ModelMediaPart => {
     const name = explicitName || notedName;
-    const mimeType = explicitMime || (url ? DATA_MIME.exec(url)?.[1] : undefined) || base.mimeType;
+    const mimeType = explicitMime || (rawUrl ? DATA_MIME.exec(rawUrl)?.[1] : undefined) || base.mimeType;
     return {
       ...base,
+      ...resourceAddressOf(rawUrl),
       ...(name ? { name } : {}),
       ...(mimeType ? { mimeType } : {}),
     };
   };
-  if (part.type === 'image_url') {
-    return part.image_url?.url ? withMeta({ type: 'image', url: part.image_url.url }, part.image_url.url) : undefined;
+  if (part.type === 'image_url' || part.type === 'input_image') {
+    const rawUrl = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url;
+    return rawUrl ? withMeta({ type: 'image' }, rawUrl) : undefined;
   }
   if (part.type === 'input_audio') {
     const { data, format } = part.input_audio ?? {};
@@ -45,16 +72,19 @@ function attachedPart(part: ApiContentPart | undefined, notedName?: string): Mod
   }
   if (part.type === 'audio_url') {
     const { url, mime_type } = part.audio_url ?? {};
-    return url ? withMeta({ type: 'audio', url }, url, undefined, mime_type) : undefined;
+    return url ? withMeta({ type: 'audio' }, url, undefined, mime_type) : undefined;
   }
   if (part.type === 'video_url') {
     const { url, mime_type } = part.video_url ?? {};
-    return url ? withMeta({ type: 'video', url }, url, undefined, mime_type) : undefined;
+    return url ? withMeta({ type: 'video' }, url, undefined, mime_type) : undefined;
   }
-  if (part.type === 'file') {
-    const { file_data: url, filename, mime_type } = part.file ?? {};
-    const mimeType = mime_type || (url ? DATA_MIME.exec(url)?.[1] : undefined);
-    return url ? withMeta({ type: mediaTypeFromMime(mimeType), url }, url, filename, mimeType) : undefined;
+  if (part.type === 'file' || part.type === 'input_file') {
+    const file = (part.file && typeof part.file === 'object' ? part.file : part) as {
+      file_data?: string; file_url?: string; url?: string; filename?: string; mime_type?: string;
+    };
+    const rawUrl = file.file_data ?? file.file_url ?? file.url;
+    const mimeType = file.mime_type || (rawUrl ? DATA_MIME.exec(rawUrl)?.[1] : undefined);
+    return rawUrl ? withMeta({ type: mediaTypeFromMime(mimeType) }, rawUrl, file.filename, mimeType) : undefined;
   }
   return undefined;
 }
@@ -107,7 +137,7 @@ export function filesOf(message: FlujoChatMessage): FileReference[] {
 export function savedFileOf(result: FlujoChatMessage): SavedFile | undefined {
   try {
     const { name, uri } = JSON.parse(textOf(result)) as { name?: unknown; uri?: unknown };
-    const [, chat, id] = /^flujo:\/\/run\/([^/]+)\/([^/]+)$/.exec(String(uri)) ?? [];
+    const [, chat, id] = RUN_URI.exec(String(uri)) ?? [];
     return typeof name === 'string' && id ? { name, id, chat } : undefined;
   } catch {
     return undefined;

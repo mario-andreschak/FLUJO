@@ -189,7 +189,7 @@
     "utf8": "import { createInterface } from 'node:readline';\nconst greeting = process.env.APP_GREETING || 'Hello';\nconst send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');\ncreateInterface({ input: process.stdin }).on('line', line => {\n  if (!line.trim()) return;\n  const msg = JSON.parse(line);\n  const { id, method, params } = msg;\n  if (method === 'initialize') {\n    send({ id, result: { protocolVersion: params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'echoapp', version: '1.0.0' } } });\n  } else if (method === 'tools/list') {\n    send({ id, result: { tools: [{ name: 'echo_note', description: 'Echo a harbour note', inputSchema: { type: 'object', properties: { note: { type: 'string' } } } }] } });\n  } else if (method === 'tools/call' && params?.name === 'echo_note') {\n    send({ id, result: { content: [{ type: 'text', text: greeting + ': ' + (params?.arguments?.note || 'ok') }] } });\n  } else if (method === 'ping') {\n    send({ id, result: {} });\n  } else if (id !== undefined) {\n    send({ id, error: { code: -32601, message: 'Method not found' } });\n  }\n});\n"
   },
   "ui-preferences.json": {
-    "utf8": "{\n  \"flujo-ui:chat-sidebar:pinned\": [\n    \"chat-pinned-v340\"\n  ],\n  \"flujo-ui:chat-sidebar:pinned::workspace:default-workspace\": [\n    \"chat-pinned-v340\"\n  ],\n  \"flujo-ui:chat-sidebar:group\": \"flow\"\n}"
+    "utf8": "{\n  \"flujo-ui:chat-sidebar:pinned\": [\n    \"chat-pinned-v340\"\n  ],\n  \"flujo-ui:chat-sidebar:group\": \"flow\"\n}"
   },
   "snapshots/__OLD_PROJECT_HASH__/git/COMMIT_EDITMSG": {
     "base64": "Zmx1am8tc25hcHNob3QK"
