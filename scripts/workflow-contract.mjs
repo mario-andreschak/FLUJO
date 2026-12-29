@@ -67,7 +67,8 @@ const optional = (step) => step['continue-on-error'] || ![undefined, AFTER_A_RED
 const JOURNEY_DESKTOP = 'npm run journey:first-use';
 const JOURNEY_PHONE = 'npm run journey:first-use -- --viewport 390x844';
 const BIG_APP = 'npx playwright test --config=playwright.features-first-use.config.mjs';
-const BROWSER_CHECKS = 'npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }}';
+const BROWSER_CHECKS = 'npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }} --shard=${{ matrix.part }}/2';
+const BROWSER_PARTS = Object.freeze([1, 2]);
 /** The screens of playwright.features.config.mjs. */
 export const BROWSER_SCREENS = ['desktop', '360px'];
 const FRONT_DOOR = 'npm run journey:front-door';
@@ -151,8 +152,8 @@ export function assertFeatureStepsJob(workflow) {
 }
 
 /**
- * Every browser check in e2e/features, on the same build, a job for each screen: one after the other they took 25 minutes
- * and were the longest part of the full check.
+ * Every browser check in e2e/features, on the same build, two jobs for each screen: one after the other they were the
+ * longest part of the full check.
  */
 export function assertBrowserChecksJob(workflow) {
   const job = workflow?.jobs?.['browser-checks'];
@@ -162,13 +163,13 @@ export function assertBrowserChecksJob(workflow) {
   const [browser, checks] = ['timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium', BROWSER_CHECKS].map(at);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
-  if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix: { screen: BROWSER_SCREENS } })
+  if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix: { screen: BROWSER_SCREENS, part: BROWSER_PARTS } })
       || browser < 0 || browser > build || steps[build].id !== 'build' || checks <= build
       || steps[checks].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}'
       || steps.some((step, index) => step.run && (index < build ? step.if !== undefined || step['continue-on-error'] : optional(step)))
       || evidence?.if !== 'always()' || evidence.with['if-no-files-found'] !== 'error'
       || !['test-results/features/', 'feature-browser-artifacts/'].every(folder => kept.includes(folder))) {
-    throw new Error(`The broad qualification must run every browser check (\`${BROWSER_CHECKS}\`) on each screen (${BROWSER_SCREENS.join(', ')}) `
+    throw new Error(`The broad qualification must run every browser check (\`${BROWSER_CHECKS}\`) on each screen (${BROWSER_SCREENS.join(', ')}) in parts ${BROWSER_PARTS.join(' and ')} `
       + `${TAKES_THE_BUILD}, unfiltered and with nothing optional, and keep their screenshots and reports even when they fail.`);
   }
 }
