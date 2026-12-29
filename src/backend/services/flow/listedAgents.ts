@@ -1,4 +1,4 @@
-import { renameAgentInConversationIndex, renamePersonaInConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { renameAgentInConversationIndex, renamePersonasInConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { StorageKey } from '@/shared/types/storage';
@@ -14,7 +14,10 @@ interface Listed {
   changedFlows?: Map<string, string | undefined>;
   changedPersonas?: Map<string, string | undefined>;
   loading?: Promise<void>;
+  loadingPersonas?: Promise<void>;
 }
+
+type Named = { id?: string; name?: string };
 
 const host = globalThis as typeof globalThis & { __flujoListedAgents?: Map<string, Listed> };
 const everyWorkspace = host.__flujoListedAgents ??= followAgents();
@@ -38,47 +41,51 @@ function followAgents(): Map<string, Listed> {
         const changed = which === 'flows' ? listedHere.changedFlows : listedHere.changedPersonas;
         const names = listedHere[which];
         changed?.set(id, name);
+        if (which === 'personas' && names.get(id) === name) return;
         if (name) names.set(id, name);
         else names.delete(id);
       }
       if (name) {
         if (which === 'flows') renameAgentInConversationIndex(id, name);
-        else renamePersonaInConversationIndex(id, name);
+        else renamePersonasInConversationIndex(new Map([[id, name]]));
       }
     });
   });
   return known;
 }
 
-async function readAll(known: Listed): Promise<void> {
+function namesIn(items: readonly Named[], changed: ReadonlyMap<string, string | undefined>): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const { id, name } of items) {
+    if (typeof id === 'string' && typeof name === 'string' && name.trim()) names.set(id, name.trim());
+  }
+  for (const [id, name] of changed) {
+    if (name) names.set(id, name);
+    else names.delete(id);
+  }
+  return names;
+}
+
+async function readFlows(known: Listed): Promise<void> {
   known.changedFlows = new Map();
-  known.changedPersonas = new Map();
-  const [flows, personas] = await Promise.all([
-    listCollectionItems<{ id?: string; name?: string }>(StorageKey.FLOWS),
-    listCollectionItems<{ id?: string; name?: string }>(ENDURING_AGENT_COLLECTIONS.personas),
-  ]);
-  const fill = (items: Array<{ id?: string; name?: string }>, changed: Map<string, string | undefined>) => {
-    const next = new Map<string, string>();
-    for (const { id, name } of items) {
-      if (typeof id === 'string' && typeof name === 'string' && name.trim()) next.set(id, name.trim());
-    }
-    for (const [id, name] of changed) {
-      if (name) next.set(id, name);
-      else next.delete(id);
-    }
-    return next;
-  };
-  known.flows = fill(flows, known.changedFlows);
-  known.personas = fill(personas, known.changedPersonas);
+  known.flows = namesIn(await listCollectionItems<Named>(StorageKey.FLOWS), known.changedFlows);
   delete known.changedFlows;
+}
+
+/** Nobody waits for this: until it is done, a chat shows the name its agent had when it last answered there. */
+async function readPersonas(known: Listed): Promise<void> {
+  known.changedPersonas = new Map();
+  known.personas = namesIn(await listCollectionItems<Named>(ENDURING_AGENT_COLLECTIONS.personas), known.changedPersonas);
   delete known.changedPersonas;
+  renamePersonasInConversationIndex(known.personas);
 }
 
 export async function openListedAgents(): Promise<void> {
   const key = getWorkspaceDataDir();
-  let known = everyWorkspace.get(key);
-  if (!known) everyWorkspace.set(key, known = { flows: new Map(), personas: new Map() });
-  await (known.loading ??= readAll(known).catch(error => {
+  const known: Listed = everyWorkspace.get(key) ?? { flows: new Map(), personas: new Map() };
+  everyWorkspace.set(key, known);
+  known.loadingPersonas ??= readPersonas(known).catch(() => { delete known.loadingPersonas; });
+  await (known.loading ??= readFlows(known).catch(error => {
     everyWorkspace.delete(key);
     throw error;
   }));

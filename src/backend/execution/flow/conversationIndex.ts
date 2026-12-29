@@ -540,12 +540,14 @@ export function renameAgentInConversationIndex(flowId: string, agentName: string
   tellChange('chats');
 }
 
-export function renamePersonaInConversationIndex(personaId: string, agentName: string): void {
+/** Chats with agents with memory show what those are called now. */
+export function renamePersonasInConversationIndex(names: ReadonlyMap<string, string>): void {
   const index = host.__flujoConversationIndexes?.get(getWorkspaceDataDir());
   if (!index) return;
   const before = index.version;
   for (const [id, summary] of index.summaries.entries) {
-    if (summary.personaId !== personaId || summary.personaArchived || summary.agentName === agentName) continue;
+    const agentName = summary.personaId && !summary.personaArchived ? names.get(summary.personaId) : undefined;
+    if (!agentName || summary.agentName === agentName) continue;
     index.summaries.entries.set(id, { ...summary, agentName });
     changed(index, id);
   }
