@@ -109,14 +109,11 @@ function installStandInDom(origin: string, initialPrefs: Record<string, unknown>
   });
 }
 
-function lastAiHeard(): string {
-  const raw = flujo.ai.told.at(-1) ?? '';
-  try {
-    const messages = JSON.parse(raw) as Array<{ content?: unknown }>;
-    return messages.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
-  } catch {
-    return raw;
-  }
+/** What the AI was told the last time somebody asked it about this. The teams and meetings of the old data ask it meanwhile too. */
+function lastAiHeard(about: string, since = 0): string {
+  const heard = flujo.ai.told.slice(since).map(told => (JSON.parse(told) as Array<{ content?: unknown }>)
+    .map(({ content }) => (typeof content === 'string' ? content : JSON.stringify(content))).join('\n'));
+  return heard.findLast(words => words.includes(about)) ?? '';
 }
 
 type PackedFixture = Record<string, { utf8?: string; base64?: string }>;
@@ -579,7 +576,7 @@ const ROWS: readonly Row[] = [
             when: 'now',
           });
           await flujo.rest();
-          expect(lastAiHeard()).toContain(`Continuing child ${childId}`);
+          expect(lastAiHeard(`Continuing child ${childId}`)).toContain(`Continuing child ${childId}`);
         }
 
         if (ver === '3.51.4') {
@@ -632,8 +629,8 @@ const ROWS: readonly Row[] = [
           );
           await flujo.rest();
 
-          expect(lastAiHeard()).toContain(`Corrected beacon question ${tag}`);
-          expect(lastAiHeard()).toContain('image_url');
+          expect(lastAiHeard(`Corrected beacon question ${tag}`)).toContain(`Corrected beacon question ${tag}`);
+          expect(lastAiHeard(`Corrected beacon question ${tag}`)).toContain('image_url');
 
           const verSnap = await open(versionId!);
           const editedMsg = verSnap.messages.find(m => m.role === 'user')!;
@@ -680,9 +677,9 @@ const ROWS: readonly Row[] = [
           );
           await flujo.rest();
 
-          expect(lastAiHeard()).toContain(`Corrected invoice question ${tag}`);
-          expect(lastAiHeard()).toContain(`invoice-${tag}.pdf`);
-          expect(lastAiHeard()).toContain(TINY_PDF.toString('base64'));
+          expect(lastAiHeard(`Corrected invoice question ${tag}`)).toContain(`Corrected invoice question ${tag}`);
+          expect(lastAiHeard(`Corrected invoice question ${tag}`)).toContain(`invoice-${tag}.pdf`);
+          expect(lastAiHeard(`Corrected invoice question ${tag}`)).toContain(TINY_PDF.toString('base64'));
 
           const verSnap = await open(versionId!);
           const editedMsg = verSnap.messages.find(m => m.role === 'user')!;
@@ -718,6 +715,7 @@ const ROWS: readonly Row[] = [
           ] as const) {
             const snap = await open(chatId);
             const msg = snap.messages.find(m => m.id === msgId)!;
+            const toldBefore = flujo.ai.told.length;
             const againId = await page.sendCorrected(
               chatId,
               msg.id,
@@ -730,7 +728,7 @@ const ROWS: readonly Row[] = [
               { timeoutMs: 15_000, waitingFor: 'answer again to finish' },
             );
             await flujo.rest();
-            expect(lastAiHeard()).toContain(mustHear);
+            expect(lastAiHeard(mustHear, toldBefore)).toContain(mustHear);
             const againSnap = await open(againId!);
             expect(againSnap.messages.some(m => m.role === 'assistant')).toBe(true);
             if (bytes) {
@@ -840,7 +838,7 @@ const ROWS: readonly Row[] = [
           when: 'now',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`Continue in branched PDF chat ${tag}`);
+        expect(lastAiHeard(`Continue in branched PDF chat ${tag}`)).toContain(`Continue in branched PDF chat ${tag}`);
       }
       activeRelease = undefined;
     },
@@ -904,7 +902,7 @@ const ROWS: readonly Row[] = [
             when: 'now',
           });
           await flujo.rest();
-          expect(lastAiHeard()).toContain(prompt);
+          expect(lastAiHeard(prompt)).toContain(prompt);
           const snap = await open(chatId);
           expect(snap.messages.some(m => textOf(m).includes(prompt))).toBe(true);
           expect(snap.messages.at(-1)?.role).toBe('assistant');
@@ -929,8 +927,8 @@ const ROWS: readonly Row[] = [
           when: 'now',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`notes-${tag}.txt`);
-        expect(lastAiHeard()).toContain(`Follow up on notes ${tag}`);
+        expect(lastAiHeard(`Follow up on notes ${tag}`)).toContain(`notes-${tag}.txt`);
+        expect(lastAiHeard(`Follow up on notes ${tag}`)).toContain(`Follow up on notes ${tag}`);
 
         await flujo.api().sendMessage(`chat-pdf-file-${tag}`, {
           clientId: nextId('pf'),
@@ -938,7 +936,7 @@ const ROWS: readonly Row[] = [
           when: 'now',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`Follow up on invoice ${tag}`);
+        expect(lastAiHeard(`Follow up on invoice ${tag}`)).toContain(`Follow up on invoice ${tag}`);
 
         await flujo.api().sendMessage(`chat-picture-${tag}`, {
           clientId: nextId('pc'),
@@ -946,8 +944,8 @@ const ROWS: readonly Row[] = [
           when: 'now',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain('image_url');
-        expect(lastAiHeard()).toContain(`Follow up on beacon ${tag}`);
+        expect(lastAiHeard(`Follow up on beacon ${tag}`)).toContain('image_url');
+        expect(lastAiHeard(`Follow up on beacon ${tag}`)).toContain(`Follow up on beacon ${tag}`);
       }
     },
   },
@@ -973,7 +971,7 @@ const ROWS: readonly Row[] = [
             { timeoutMs: 15_000, waitingFor: 'edited words answer' },
           );
           await flujo.rest();
-          expect(lastAiHeard()).toContain(`Edited harbour question ${tag}`);
+          expect(lastAiHeard(`Edited harbour question ${tag}`)).toContain(`Edited harbour question ${tag}`);
 
           const corrVerId = await page.sendCorrected(`chat-corrected-${tag}`, 'cm1', {
             text: `Pier nine final revision ${tag}`,
@@ -1167,7 +1165,7 @@ const ROWS: readonly Row[] = [
         );
         await flujo.rest();
         expect(flujo.ai.told.some(t => t.includes(`Updated harbour outline rule ${tag}.`))).toBe(true);
-        expect(lastAiHeard()).toContain(`Updated bell chime ${tag}`);
+        expect(lastAiHeard(`Updated bell chime ${tag}`)).toContain(`Updated bell chime ${tag}`);
 
         if (ver === '3.30.0') {
           await restartFlujo();
@@ -1292,7 +1290,7 @@ const ROWS: readonly Row[] = [
           when: 'now',
         });
         await flujo.rest();
-        expect(lastAiHeard()).toContain(`Second turn in second workspace ${tag}`);
+        expect(lastAiHeard(`Second turn in second workspace ${tag}`)).toContain(`Second turn in second workspace ${tag}`);
       });
 
       await restartFlujo();
@@ -1570,7 +1568,7 @@ const ROWS: readonly Row[] = [
         when: 'now',
       });
       await flujo.rest();
-      expect(lastAiHeard()).toContain(`Answer with stand-in in ${chainId}`);
+      expect(lastAiHeard(`Answer with stand-in in ${chainId}`)).toContain(`Answer with stand-in in ${chainId}`);
 
       await flujo.api().deleteChats([`chat-corrected-${tag}`, `chat-split-${tag}`]);
       await flujo.api().deleteForGood([`chat-corrected-${tag}`, `chat-split-${tag}`]);
@@ -1581,7 +1579,7 @@ const ROWS: readonly Row[] = [
         when: 'now',
       });
       await flujo.rest();
-      expect(lastAiHeard()).toContain(`Still has copied setup in ${branchedAgain}`);
+      expect(lastAiHeard(`Still has copied setup in ${branchedAgain}`)).toContain(`Still has copied setup in ${branchedAgain}`);
       activeRelease = undefined;
     },
   },

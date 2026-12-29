@@ -716,24 +716,63 @@ describe('what is finished', () => {
     ]);
     expect(screen.getByText('The files changed by the earlier answer are still changed.')).toBeTruthy();
     await click('Undo');
-    expect(back).toHaveBeenLastCalledWith('chat', undefined, [7]);
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [7], undefined);
     server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [7], by: 9 });
     await wait();
     expect(screen.getByText('The files changed by the earlier answer were taken back.')).toBeTruthy();
     await click('Redo');
-    expect(back).toHaveBeenLastCalledWith('chat', undefined, [9]);
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [9], undefined);
   });
 
   it('takes everything back that a turn changed, and that back in turn', async () => {
     const back = jest.spyOn(chatService, 'bringFilesBack').mockResolvedValue({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }, { path: '/work/b.ts', shown: 'b.ts', outcome: 'stays' }] });
     const { server } = await openTalk([asks('1'), answers('2', 'Done', { changedFiles: ['a.ts', 'b.ts'].map((path, call) => ({ path, file: `/work/${path}`, status: 'M', call })) })]);
     await click('Undo all');
-    expect(back).toHaveBeenLastCalledWith('chat', undefined, [0, 1]);
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [0, 1], undefined);
     expect(screen.getByText('b.ts was changed since then, so it stays as it is.')).toBeTruthy();
     server.event('chat', { type: 'files:back', files: ['/work/a.ts', '/work/b.ts'], calls: [0, 1], by: 9 });
     await wait();
     await click('Redo all');
-    expect(back).toHaveBeenLastCalledWith('chat', undefined, [9]);
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [9], undefined);
+  });
+
+  it('says which files stay because the person may have changed them, and takes those back too when asked again', async () => {
+    const back = jest.spyOn(chatService, 'bringFilesBack')
+      .mockResolvedValueOnce({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }, { path: '/work/late.txt', shown: 'late.txt', outcome: 'unsure' }] })
+      .mockResolvedValueOnce({ id: 9, files: [{ path: '/work/late.txt', shown: 'late.txt', outcome: 'back' }] });
+    const { server } = await openTalk([asks('1'), answers('2', 'Done', { changedFiles: ['a.ts', 'late.txt'].map((path, call) => ({ path, file: `/work/${path}`, status: 'M', call })) })]);
+    await click('Undo all');
+    server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [0], by: 9, left: { files: ['/work/late.txt'], calls: [0, 1] } });
+    await wait();
+    expect(screen.getByText('You may have changed late.txt yourself, so it stays as it is.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo: late.txt' })).toBeTruthy();
+    const all = screen.getByRole('button', { name: 'Redo all' });
+
+    await click('Undo anyway');
+    expect(back).toHaveBeenLastCalledWith('chat', ['/work/late.txt'], [0, 1], 9);
+    server.event('chat', { type: 'files:back', files: ['/work/late.txt'], calls: [1], by: 9 });
+    await wait();
+    expect(screen.queryByText(/^You may have changed/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo anyway' })).toBeNull();
+    expect(document.activeElement).toBe(all);
+    await click('Redo all');
+    expect(back).toHaveBeenLastCalledWith('chat', undefined, [9], undefined);
+  });
+
+  it('says no more that a file stays once it was taken back at its own button', async () => {
+    jest.spyOn(chatService, 'bringFilesBack')
+      .mockResolvedValueOnce({ id: 9, files: [{ path: '/work/a.ts', shown: 'a.ts', outcome: 'back' }, { path: '/work/late.txt', shown: 'late.txt', outcome: 'unsure' }] })
+      .mockResolvedValueOnce({ id: 10, files: [{ path: '/work/late.txt', shown: 'late.txt', outcome: 'back' }] });
+    const { server } = await openTalk([asks('1'), answers('2', 'Done', { changedFiles: ['a.ts', 'late.txt'].map((path, call) => ({ path, file: `/work/${path}`, status: 'M', call })) })]);
+    await click('Undo all');
+    server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [0], by: 9, left: { files: ['/work/late.txt'], calls: [0, 1] } });
+    await wait();
+    await click('Undo: late.txt');
+    server.event('chat', { type: 'files:back', files: ['/work/late.txt'], calls: [1], by: 10 });
+    await wait();
+    expect(screen.queryByText(/^You may have changed/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo anyway' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Redo all' })).toBeTruthy();
   });
 
   it('takes a file back again as soon as the talk says that it is back, also before FLUJO is through with it', async () => {
@@ -751,11 +790,11 @@ describe('what is finished', () => {
     server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [3], by: 9 });
     await wait();
     await click('Redo: a.ts');
-    expect(back.mock.calls).toEqual([['chat', ['/work/a.ts'], [3]]]);
+    expect(back.mock.calls).toEqual([['chat', ['/work/a.ts'], [3], undefined]]);
 
     ends[0]();
     await wait();
-    expect(back.mock.calls).toEqual([['chat', ['/work/a.ts'], [3]], ['chat', ['/work/a.ts'], [9]]]);
+    expect(back.mock.calls).toEqual([['chat', ['/work/a.ts'], [3], undefined], ['chat', ['/work/a.ts'], [9], undefined]]);
   });
 
   it('takes one file back from the talk, and that back again, with the keyboard always at the same button', async () => {
@@ -768,7 +807,7 @@ describe('what is finished', () => {
     const undo = screen.getByRole('button', { name: 'Undo: a.ts' });
     undo.focus();
     await click('Undo: a.ts');
-    expect(back).toHaveBeenLastCalledWith('chat', ['/work/a.ts'], [3]);
+    expect(back).toHaveBeenLastCalledWith('chat', ['/work/a.ts'], [3], undefined);
     server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [3], by: 9 });
     await wait();
     expect(screen.getByRole('button', { name: 'Undone: a.ts' })).toBeTruthy();
@@ -779,7 +818,7 @@ describe('what is finished', () => {
     await wait(aWhile);
     expect(screen.getAllByRole('status').map(({ textContent }) => textContent)).toContain('Undone: a.ts');
     await click('Redo: a.ts');
-    expect(back).toHaveBeenLastCalledWith('chat', ['/work/a.ts'], [9]);
+    expect(back).toHaveBeenLastCalledWith('chat', ['/work/a.ts'], [9], undefined);
     server.event('chat', { type: 'files:back', files: ['/work/a.ts'], calls: [9], by: 10 });
     await wait();
     expect(screen.getByRole('button', { name: 'New file: a.ts' })).toBeTruthy();

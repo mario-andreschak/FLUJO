@@ -433,9 +433,21 @@ svg.chevron {
   line-height: 20px;
 }
 
-.fileNotes > p {
+.changed > .fileNotes {
+  padding-inline: 14px;
+}
+
+.allFiles > .fileNotes {
+  padding: 4px 12px 0;
+}
+
+.fileNotes ul > li + li {
+  border-top: 0;
+}
+
+.fileNotes p {
   margin: 0;
-  padding: 0 14px 8px;
+  padding-bottom: 8px;
 }
 
 .file > :first-child {
