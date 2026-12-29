@@ -9,6 +9,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { SignInAiStandIns, type AiKind } from '../helpers/signInAiStandIns';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
+import { chatService } from '@/frontend/services/chat';
 import { answersToMessage, matterOfEnd, versionsOfMessage, type ChatSetup, type FileReference } from '@/shared/types/chatPage';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { StorageKey } from '@/shared/types/storage';
@@ -812,6 +813,77 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
       standIns.thinks = false;
       await restChat();
       expect((await open(chat)).messages.some(m => textOf(m).includes(`Step cancelled cleanly ${tag}`))).toBe(true);
+    },
+  );
+
+  it.each(SIGN_IN_AIS)(
+    '%s: changing thinking effort and working folder mid-chat, and shortening (/compact) then searching archive in a branch',
+    async (ai) => {
+      const tag = `ef-${ai}-${chats}`;
+      const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', `work-ef-${chats}`);
+      await fs.mkdir(folder, { recursive: true });
+      const { addProject, removeProject } = flujo.part<typeof import('@/backend/services/projects/projectStore')>(
+        'backend/services/projects/projectStore',
+      );
+      const project = await addProject(folder);
+      try {
+        await flujo.api().sendMessage(chat, {
+          clientId: 'ef1',
+          text: `Low effort ${tag} UniqueFact_${tag} ` + 'detail '.repeat(400),
+          when: 'now',
+          setup: setupWith(ai, { options: { effort: 'low' } }),
+        });
+        await restChat();
+        expect(standIns.lastTurn()!.effort).toBe('low');
+
+        await flujo.api().changeSetup(chat, setupWith(ai, {
+          options: { effort: 'high' },
+          folder: { path: folder, name: 'work-ef' },
+          instructions: `CustomInstruction_${tag}`,
+        }));
+        await flujo.api().sendMessage(chat, {
+          clientId: 'ef2',
+          text: `High effort ${tag} ` + 'context '.repeat(400),
+          when: 'now',
+        });
+        await restChat();
+        const highTurn = standIns.lastTurn()!;
+        expect(highTurn.effort).toBe('high');
+        expect(`${highTurn.systemPrompt ?? ''}\n${highTurn.text}`).toContain(`CustomInstruction_${tag}`);
+
+        // Shorten chat (/compact), branch, delete original for good, and read archived fact via read_resource!
+        const req = await chatService.requestCompaction(chat);
+        expect(req.status).toBe('requested');
+
+        await flujo.api().sendMessage(chat, { clientId: 'ef3', text: `After compact ${tag}`, when: 'now' });
+        await restChat();
+        expect(standIns.summariesCount).toBeGreaterThan(0);
+
+        const branchId = `${chat}-cbranch`;
+        await flujo.api().branchChat(chat, 'ef3', branchId);
+        await flujo.api().deleteChats([chat]);
+        await flujo.api().deleteForGood([chat]);
+        await restChat();
+
+        standIns.thinks = true;
+        await flujo.api().sendMessage(branchId, { clientId: 'ef4', text: `Search archive ${tag}`, when: 'now' });
+        await waitUntil(() => standIns.isThinkingAbout(`Search archive ${tag}`), { timeoutMs: 10_000, waitingFor: 'branch archive turn' });
+        const branchTurn = standIns.held.find(h => h.turn.text.includes(`Search archive ${tag}`))!.turn;
+        const archiveMatch = `${branchTurn.systemPrompt ?? ''}\n${branchTurn.text}`.match(
+          /(?:Every one of them is in|the archive) (flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+)/,
+        );
+        expect(archiveMatch?.[1]).toMatch(new RegExp(`^flujo://run/${branchId}/`));
+        await standIns.goOn(`Search archive ${tag}`, {
+          toolCalls: [{ name: 'read_resource', args: { uri: archiveMatch![1], search_text: `UniqueFact_${tag}` } }],
+        });
+        await standIns.goOn(`UniqueFact_${tag}`, `Found archived fact ${tag}`);
+        standIns.thinks = false;
+        await restChat();
+        expect((await open(branchId)).row.status).toBe('completed');
+      } finally {
+        await removeProject(project).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
     },
   );
 });
