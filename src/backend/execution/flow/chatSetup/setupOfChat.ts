@@ -36,7 +36,9 @@ export const memoryAgentOf = (chat: SavedChat): string | undefined =>
   chat.personaAttribution?.personaId ?? chat.personaTargetId;
 
 /** Nobody was chosen for this chat, for example because no AI was connected when it was brought in. */
-export const hasNobody = (chat: SavedChat): boolean => !chat.flowId && !chat.flowSnapshot && memoryAgentOf(chat) === undefined && !chat.personaArchived && !chat.meetingRoom;
+export const hasNobody = (chat: SavedChat): boolean =>
+  (!chat.flowId || isQuickChatFlowId(chat.flowId))
+  && !chat.flowSnapshot && memoryAgentOf(chat) === undefined && !chat.personaArchived && !chat.meetingRoom;
 
 /** Puts these fields in place of the ones that said who answers. */
 export function writeSetupFields(chat: Omit<SharedState, 'messages'>, fields: SetupFields): void {
@@ -170,9 +172,19 @@ async function setupWithMemory(chat: SavedChat) {
   };
 }
 
-export function setupParts(chat: SavedChat, models: Model[]) {
+export async function setupParts(chat: SavedChat, models: Model[]) {
   if (memoryAgentOf(chat) || chat.personaArchived) return setupWithMemory(chat);
-  return isQuickChatFlowId(chat.flowId) ? setupWithAi(chat, models) : setupWithAgent(chat, models);
+  if (isQuickChatFlowId(chat.flowId)) {
+    if (chat.flowSnapshot) return setupWithAi(chat, models);
+    const id = chat.conversationId || 'quickchat-copy';
+    if (chat.flowId !== quickChatFlowId(id)) {
+      const { copyQuickChatSetup } = await import('@/backend/services/flow/quickChatCopy');
+      const copied = await copyQuickChatSetup(chat.flowId, id);
+      if (copied) return setupWithAi({ ...chat, ...copied }, models);
+    }
+    return setupWithAgent(chat, models);
+  }
+  return setupWithAgent(chat, models);
 }
 
 /** What of all this was deleted, the most important first, and with what the chat goes on until it is back or replaced. */
