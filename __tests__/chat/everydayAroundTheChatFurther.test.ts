@@ -509,6 +509,13 @@ afterEach(async () => {
   restoreMedia = undefined;
   jest.restoreAllMocks();
   if (!flujo) return;
+  flujo.ai.thinks = false;
+  flujo.ai.finishAll();
+  const openMatters = (await flujo.api().needsYou().catch(() => ({ matters: [] }))).matters;
+  for (const m of openMatters) {
+    const action = (['reject', 'decline', 'cancel'] as const).find(a => m.actions.includes(a));
+    if (action) await flujo.api().answerMatter(m.id, { action }).catch(() => undefined);
+  }
   flujo.ai.finishAll();
   await flujo.rest();
   await settlePersonas();
@@ -1293,6 +1300,281 @@ const ROWS: FurtherRow[] = [
         await Promise.all(
           bulkIds.map(id => fs.rm(path.join(convDir, `${id}.json`), { force: true }).catch(() => undefined)),
         );
+      }
+    },
+  },
+  {
+    what: 'switches a failed chat to another AI directly from the Start page without losing its project folder, answers approval, question, and app-form cards on Start, and replaces, undoes, and brings back a deleted agent across a restart',
+    run: async () => {
+      const tag = nextId('startcards');
+      const dirProj = await makeTempDir(`startproj-${tag}`);
+      const addRes = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'add', path: dirProj }),
+      });
+      expect(addRes.status).toBe(200);
+
+      let apprChatId = '';
+      let qChatId = '';
+      let formChatId = '';
+      let win = await mountChatWindow({ url: '/chat', separateContainer: true });
+      try {
+        await until(() => win.store.getState().list.loaded, 'Start page initial list loaded');
+
+        // 1. Fail a chat bound to dirProj while the person is on the Start page, so state.chats does NOT hold it
+        const failedChatId = randomUUID();
+        flujo.ai.refusesWith = `Upstream overloaded ${tag}`;
+        await flujo.api().sendMessage(failedChatId, {
+          clientId: `fail-msg-${tag}`,
+          text: `Finish quarterly ledger ${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'ai', id: 'played', name: 'played' },
+            apps: [],
+            folder: { path: dirProj, name: path.basename(dirProj) },
+            level: 'never',
+          },
+        });
+        await flujo.rest();
+
+        // Verify failedChatId is NOT opened in win.store.getState().chats
+        expect(win.store.getState().chats.has(failedChatId)).toBe(false);
+
+        const goesOnSection = await untilFound(
+          () => within(win.container).queryByRole('region', { name: 'Waiting or working' }),
+          'Waiting or working section on Start page',
+        );
+        const useOtherAiBtn = await untilFound(
+          () => within(goesOnSection).queryByRole('button', { name: 'Use another AI' }),
+          'Use another AI button on Start page DecisionCard',
+        );
+        await clickButton(useOtherAiBtn);
+
+        const whoCombo = await untilFound(
+          () => within(goesOnSection).queryByLabelText('Who answers from here on'),
+          'Who answers from here on select',
+        );
+        await act(async () => {
+          fireEvent.mouseDown(whoCombo);
+        });
+        const playedTwoOpt = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => (el.textContent ?? '').trim() === 'Played Two'),
+          'Played Two option',
+        );
+        await clickButton(playedTwoOpt);
+        await clickButton(within(goesOnSection).getByRole('button', { name: 'Go on' }));
+
+        await until(
+          async () => (await open(failedChatId)).row.status === 'completed',
+          'failedChatId retried and completed with Played Two',
+        );
+        const recoveredSnap = await open(failedChatId);
+        expect(recoveredSnap.setup.answerer.id).toBe('played-two');
+        expect(recoveredSnap.setup.folder?.path).toBe(dirProj);
+
+        // 2. ApprovalCard (Don't allow with reason), QuestionCard (empty-submit alert -> choose option), and FormCard on Start!
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const writeFileTool = encodeToolName('filesystem', 'write_file');
+        const askFormTool = encodeToolName('formapp', 'ask_form');
+
+        const qAgentId = `start-q-agent-${tag}`;
+        const backupAgentId = `start-backup-agent-${tag}`;
+        await flowService.addFlow({
+          id: qAgentId,
+          name: `Start Questioner ${tag}`,
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'played', promptTemplate: 'Ask before proceeding.', allowQuestion: true }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as never);
+        await flowService.addFlow({
+          id: backupAgentId,
+          name: `Start Backup ${tag}`,
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'played', promptTemplate: 'Backup worker.' }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as never);
+
+        apprChatId = randomUUID();
+        qChatId = randomUUID();
+        formChatId = randomUUID();
+        const goOn = async (text: string, said: Parameters<typeof flujo.ai.goOn>[1] = 'Done.') => {
+          await until(() => flujo.ai.isThinkingAbout(text), `AI thinking about ${text}`);
+          await flujo.ai.goOn(text, said);
+        };
+        flujo.ai.thinks = true;
+
+        await flujo.api().sendMessage(apprChatId, {
+          clientId: `appr-${tag}`,
+          text: `write risky file ${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'ai', id: 'played', name: 'played' },
+            apps: [{ server: 'filesystem' }],
+            folder: { path: dirProj, name: path.basename(dirProj) },
+            level: 'ask',
+          },
+        });
+        await goOn(`write risky file ${tag}`, [
+          { name: writeFileTool, args: { path: path.join(dirProj, 'risky.txt'), content: 'nope', mode: 'overwrite' } },
+        ]);
+
+        await flujo.api().sendMessage(qChatId, {
+          clientId: `q-${tag}`,
+          text: `pick deploy slot ${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'agent', id: qAgentId, name: `Start Questioner ${tag}` },
+            apps: [],
+            level: 'never',
+          },
+        });
+        await goOn(`pick deploy slot ${tag}`, [
+          { name: 'question', args: { questions: [{ prompt: `Slot for ${tag}?`, options: ['Tonight', 'Tomorrow'] }] } },
+        ]);
+
+        await flujo.api().sendMessage(formChatId, {
+          clientId: `form-${tag}`,
+          text: `collect shipping city ${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'ai', id: 'played', name: 'played' },
+            apps: [{ server: 'formapp' }],
+            level: 'never',
+          },
+        });
+        await goOn(`collect shipping city ${tag}`, [
+          { name: askFormTool, args: {} },
+        ]);
+
+        // Answer ApprovalCard on Start: Don't allow + reason
+        const startGoesOn = await untilFound(
+          () => within(win.container).queryByRole('region', { name: 'Waiting or working' }),
+          'Waiting or working section with 3 cards',
+        );
+        const dontAllowBtn = await untilFound(
+          () => within(startGoesOn).queryByRole('button', { name: /Don.t allow/i }),
+          'Dont allow button on Start ApprovalCard',
+        );
+        await clickButton(dontAllowBtn);
+        const reasonInput = await untilFound(
+          () => within(startGoesOn).queryByLabelText('What should the AI do instead?'),
+          'rejection reason input on Start ApprovalCard',
+        );
+        await typeInField(reasonInput, `Keep existing config (${tag})`);
+        await clickButton(within(startGoesOn).getByRole('button', { name: /Don.t allow/i }));
+        await goOn(`write risky file ${tag}`, 'Understood, left alone.');
+        await until(() => lastAiHeard(`write risky file ${tag}`).includes(`Keep existing config (${tag})`), 'AI heard rejection reason');
+
+        // Answer QuestionCard on Start: empty Send shows validation alert, then choose Tonight + Send
+        const qCard = await untilFound(
+          () => within(startGoesOn).queryByRole('region', { name: `Slot for ${tag}?` }),
+          'QuestionCard on Start',
+        );
+        await clickButton(within(qCard).getByRole('button', { name: 'Send' }));
+        await until(() => within(qCard).queryByRole('alert') !== null, 'empty answer alert shown on QuestionCard');
+        const tonightRadio = within(qCard).getByRole('radio', { name: 'Tonight' });
+        await clickButton(tonightRadio);
+        await clickButton(within(qCard).getByRole('button', { name: 'Send' }));
+        await goOn(`pick deploy slot ${tag}`, 'Deploying Tonight.');
+        await until(() => lastAiHeard(`pick deploy slot ${tag}`).includes('Tonight'), 'AI heard Tonight');
+
+        // Answer FormCard on Start: fill city -> Send
+        const formCard = await untilFound(
+          () => [...win.container.querySelectorAll<HTMLElement>('[data-asks], [role="region"]')].find(
+            el => el.getAttribute('aria-label') !== 'Waiting or working' && (el.textContent ?? '').includes('Enter shipping city'),
+          ),
+          'FormCard on Start',
+        );
+        const cityField = within(formCard).getByLabelText(/city/i);
+        await typeInField(cityField, `Zurich-${tag}`);
+        await clickButton(within(formCard).getByRole('button', { name: 'Send' }));
+        await goOn(`collect shipping city ${tag}`, 'Shipping to Zurich.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        expect(lastAiHeard(`collect shipping city ${tag}`)).toContain(`Zurich-${tag}`);
+
+        // 3. Delete agent used by an automation -> MissingCard on Start -> Choose another -> Undo (put-back) -> restart -> Bring it back!
+        const { plannedExecutionsService } = require('@/frontend/services/plannedExecutions') as typeof import('@/frontend/services/plannedExecutions');
+        const { deletionsService } = require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions');
+        const autoCreated = await plannedExecutionsService.create({
+          name: `Nightly Check ${tag}`,
+          flowId: qAgentId,
+          prompt: `nightly ${tag}`,
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 4 * * *' },
+        });
+        expect(autoCreated.success).toBe(true);
+
+        for await (const _step of deletionsService.delete(`del-agent-${tag}`, [
+          { kind: 'agent', id: qAgentId, name: `Start Questioner ${tag}` },
+        ])) {
+          /* drain deletion stream */
+        }
+
+        const missingSection = await untilFound(
+          () => within(win.container).queryByRole('region', { name: 'Waiting or working' }),
+          'Waiting or working section showing MissingCard',
+        );
+        const chooseAnotherBtn = await untilFound(
+          () => within(missingSection).queryByRole('button', { name: 'Choose another' }),
+          'Choose another button on MissingCard',
+        );
+        await clickButton(chooseAnotherBtn);
+        const agentAutoInput = await untilFound(
+          () => within(missingSection).queryByLabelText('The agent to use instead'),
+          'The agent to use instead autocomplete',
+        );
+        await typeInField(agentAutoInput, `Start Backup ${tag}`);
+        await act(async () => {
+          fireEvent.keyDown(agentAutoInput, { key: 'ArrowDown' });
+        });
+        const backupOpt = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => (el.textContent ?? '').includes(`Start Backup ${tag}`)),
+          'Start Backup option in MissingCard autocomplete',
+        );
+        await clickButton(backupOpt);
+
+        // Undo toast offers put-back!
+        const undoReplaceBtn = await untilFound(
+          () => within(win.container).queryByRole('button', { name: /^Undo$/i }),
+          'Undo button after replacing missing agent',
+        );
+        await clickButton(undoReplaceBtn);
+        await until(
+          () => within(win.container).queryByRole('button', { name: 'Bring it back' }) !== null,
+          'MissingCard restored by Undo (put-back)',
+        );
+
+        // Restart FLUJO and reload Start page -> MissingCard is still there -> Bring it back restores the agent!
+        win = await win.restartAndReload('/chat');
+        const bringBackBtn = await untilFound(
+          () => within(win.container).queryByRole('button', { name: 'Bring it back' }),
+          'Bring it back button on Start after restart',
+        );
+        await clickButton(bringBackBtn);
+        await until(
+          async () => (await flowService.readFlows()).some(f => f.id === qAgentId),
+          'deleted agent restored by Bring it back',
+        );
+        await until(
+          () => within(win.container).queryByRole('button', { name: 'Bring it back' }) === null,
+          'MissingCard disappears once agent is brought back',
+        );
+      } finally {
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        for (const id of [apprChatId, qChatId, formChatId]) {
+          if (id) await flujo.api().stopChat(id, {}).catch(() => undefined);
+        }
+        flujo.ai.finishAll();
+        win.unmount();
       }
     },
   },

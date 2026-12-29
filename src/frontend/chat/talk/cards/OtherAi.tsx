@@ -7,7 +7,8 @@ import ShowMachine from '@/frontend/components/Fleet/ShowMachine';
 import { ButtonRow, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
-import { problemId } from '../../store';
+import { hasNoChatHere, type ChatSetup } from '@/shared/types/chatPage';
+import { problemId, problemOf, type ChatProblem } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
 import { Trouble } from '../Trouble';
 import { AnswererField, useAnswerers, type Answerer } from './AnswererField';
@@ -23,8 +24,11 @@ interface OtherAiProps {
 
 function OtherAi({ chatId, refused, onChanged, onClose }: OtherAiProps & { onClose: () => void }) {
   const { t } = useI18n();
-  const { changeSetup } = useChatActions();
-  const setup = useChatStore(state => state.chats.get(chatId)?.setup);
+  const { changeSetup, setupOf } = useChatActions();
+  const knownSetup = useChatStore(state => state.chats.get(chatId)?.setup);
+  const [readSetup, setReadSetup] = useState<ChatSetup>();
+  const [readProblem, setReadProblem] = useState<ChatProblem>();
+  const setup = knownSetup ?? readSetup;
   const problem = useChatStore(state => state.problems.get(problemId('setup', chatId)));
   const offered = useAnswerers();
   const [chosen, setChosen] = useState<Answerer>();
@@ -43,7 +47,18 @@ function OtherAi({ chatId, refused, onChanged, onClose }: OtherAiProps & { onClo
           disabled={!chosen}
           onClick={async () => {
             setAsked(true);
-            if (!await changeSetup(chatId, { ...setup!, answerer: chosen! }, refused)) return;
+            let base = setup;
+            if (!base) {
+              try {
+                base = await setupOf(chatId);
+                setReadSetup(base);
+                setReadProblem(undefined);
+              } catch (error) {
+                setReadProblem(problemOf(error));
+                return;
+              }
+            }
+            if (!await changeSetup(chatId, { ...base, answerer: chosen! }, refused)) return;
             onClose();
             onChanged?.();
           }}
@@ -52,7 +67,7 @@ function OtherAi({ chatId, refused, onChanged, onClose }: OtherAiProps & { onClo
         </MainButton>
         <QuietButton onClick={onClose}>{t('chat.card.cancel')}</QuietButton>
       </ButtonRow>
-      <Trouble problem={hasAsked ? problem : undefined} />
+      <Trouble problem={hasAsked ? (problem ?? readProblem) : undefined} />
     </div>
   );
 }
@@ -60,7 +75,8 @@ function OtherAi({ chatId, refused, onChanged, onClose }: OtherAiProps & { onClo
 /** The chat goes on with another AI that knows everything said so far: a button, and once it is pressed the choice. */
 export function useOtherAi(props: OtherAiProps) {
   const { t } = useI18n();
-  const canChoose = useChatStore(state => state.chats.get(props.chatId)?.setup !== undefined);
+  const canChoose = useChatStore(state => !hasNoChatHere(props.chatId)
+    && (!state.chats.has(props.chatId) || state.chats.get(props.chatId)?.setup !== undefined));
   const [isChoosing, setChoosing] = useState(false);
   return {
     button: canChoose && <QuietButton onClick={() => setChoosing(true)}>{t('chat.card.useOtherAi')}</QuietButton>,
