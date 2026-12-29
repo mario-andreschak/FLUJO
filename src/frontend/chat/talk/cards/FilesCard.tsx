@@ -7,10 +7,12 @@ import { classifyAttachment } from '@/shared/chatAttachments/formats';
 import { backWords } from '@/frontend/components/ChangedFiles/backWords';
 import { LongList, QuietButton, Said } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatService } from '@/frontend/services/chat';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { ChangedFileInTalk, TurnFile } from '@/shared/types/earlierFiles';
+import type { BroughtBackFiles, ChangedFileInTalk, TurnFile } from '@/shared/types/earlierFiles';
+import { isAllBack } from '@/shared/utils/changedFilesInTalk';
 import { useUnfold } from '../Steps';
 import { Trouble } from '../Trouble';
 import type { SavedFile, TalkTarget } from '../types';
@@ -28,26 +30,33 @@ const words: Record<string, TranslationKey | undefined> = {
  * Takes changes back, and that back in turn. The button for it only gets other words then, and nothing switches it
  * off: whoever works with the keyboard stays where they are. The other words are there before FLUJO is through with all
  * of the files, so a click on them waits its turn. The same click again changes nothing.
+ * What stays as it is gets a sentence until the talk says something else about that file.
  */
-function useWayBack(chatId: string) {
+function useWayBack(chatId: string, files: readonly Pick<TurnFile, 'file' | 'back'>[]) {
   const { t } = useI18n();
   const { problem, run } = useDoing();
-  const [notes, setNotes] = useState<string[]>([]);
+  const [button, focusButton] = useFocusNext();
+  const marks = new Map(files.map(({ file, back }) => [file, back]));
+  const [told, setTold] = useState<BroughtBackFiles & { calls: readonly number[]; marks: typeof marks }>();
   const last = useRef<{ wish: string; done: Promise<void> }>(undefined);
+  const bringBack = (calls: readonly number[], { paths, again, onBack }: { paths?: string[]; again?: number; onBack?: () => void } = {}) => {
+    const wish = JSON.stringify([calls, paths]);
+    const before = last.current;
+    if (before?.wish === wish) return;
+    const bring = () => run(() => chatService.bringFilesBack(chatId, paths, calls, again), (answer) => {
+      setTold({ ...answer, calls, marks });
+      if (answer.files.every(({ outcome }) => outcome === 'back')) onBack?.();
+    });
+    const mine = { wish, done: before ? before.done.then(bring) : bring() };
+    last.current = mine;
+    void mine.done.then(() => { if (last.current === mine) last.current = undefined; });
+  };
+  const left = told?.files.filter(({ path }) => marks.get(path) === told.marks.get(path)) ?? [];
+  const notes = backWords(left, t);
+  const unsure = left.flatMap(({ path, outcome }) => outcome === 'unsure' ? [path] : []);
   return {
-    bringBack: (calls: readonly number[], paths?: string[], onBack?: () => void) => {
-      const wish = JSON.stringify([calls, paths]);
-      const before = last.current;
-      if (before?.wish === wish) return;
-      const bring = () => run(() => chatService.bringFilesBack(chatId, paths, calls), ({ files }) => {
-        const left = backWords(files, t);
-        setNotes(left);
-        if (left.length === 0) onBack?.();
-      });
-      const mine = { wish, done: before ? before.done.then(bring) : bring() };
-      last.current = mine;
-      void mine.done.then(() => { if (last.current === mine) last.current = undefined; });
-    },
+    button,
+    bringBack,
     said: (
       <>
         <div role="status" className={styles.fileNotes}>
@@ -56,18 +65,22 @@ function useWayBack(chatId: string) {
         <Trouble problem={problem} />
       </>
     ),
+    anyway: told && unsure.length > 0 && (
+      <QuietButton changes onClick={() => bringBack(told.calls, { paths: unsure, again: told.id, onBack: focusButton })}>{t('files.undoAnyway')}</QuietButton>
+    ),
   };
 }
 
 /** What the agent made of a file, in one line. The person looks at it or takes it back from here. */
-function ChangedFile({ chatId, of: { path, from, file, status, calls = [], back }, onShow, onSay }: {
+function ChangedFile({ chatId, of, onShow, onSay }: {
   chatId: string;
   of: TurnFile;
   onShow: (target: TalkTarget) => void;
   onSay: (words: string) => void;
 }) {
   const { t } = useI18n();
-  const { bringBack, said } = useWayBack(chatId);
+  const { button, bringBack, said, anyway } = useWayBack(chatId, [of]);
+  const { path, from, file, status, calls = [], back } = of;
   const letter = status[0].toUpperCase();
   const isUndone = back !== undefined;
   const undone = t('chat.card.file.undone', { file: path });
@@ -89,13 +102,15 @@ function ChangedFile({ chatId, of: { path, from, file, status, calls = [], back 
           {(isUndone || calls.length > 0) && (
             <QuietButton
               {...named(t(isUndone ? 'ui.redo' : 'ui.undo'))}
+              ref={button}
               changes
-              onClick={() => bringBack(isUndone ? [back] : calls, [file], () => onSay(isUndone ? done : undone))}
+              onClick={() => bringBack(isUndone ? [back] : calls, { paths: [file], onBack: () => onSay(isUndone ? done : undone) })}
             />
           )}
         </span>
       )}
       {said}
+      {anyway}
     </li>
   );
 }
@@ -103,15 +118,16 @@ function ChangedFile({ chatId, of: { path, from, file, status, calls = [], back 
 /** Takes back everything the turn changed, and that back in turn. */
 function AllFiles({ chatId, files }: { chatId: string; files: readonly TurnFile[] }) {
   const { t } = useI18n();
-  const { bringBack, said } = useWayBack(chatId);
   const known = files.filter(({ file, calls }) => file && calls);
+  const { button, bringBack, said, anyway } = useWayBack(chatId, known);
   if (known.length < 2) return null;
-  const isUndone = known.every(({ back }) => back !== undefined);
-  const calls = new Set(known.flatMap(({ calls: made, back }) => isUndone ? back! : made!));
+  const isUndone = isAllBack(known);
+  const calls = new Set(known.flatMap(({ calls: made, back }) => isUndone ? back ?? [] : made!));
   return (
     <>
-      <QuietButton changes onClick={() => bringBack([...calls])}>{t(isUndone ? 'files.redoAll' : 'files.undoAll')}</QuietButton>
+      <QuietButton ref={button} changes onClick={() => bringBack([...calls])}>{t(isUndone ? 'files.redoAll' : 'files.undoAll')}</QuietButton>
       {said}
+      {anyway}
     </>
   );
 }
@@ -119,10 +135,10 @@ function AllFiles({ chatId, files }: { chatId: string; files: readonly TurnFile[
 /** The files from an earlier answer stay as they are until the person takes them back here. */
 export function AnswerAgainFiles({ chatId, files }: { chatId: string; files: readonly ChangedFileInTalk[] }) {
   const { t } = useI18n();
-  const { bringBack, said } = useWayBack(chatId);
   const known = files.filter((file): file is ChangedFileInTalk & { call: number } => file.call !== undefined);
+  const { button, bringBack, said, anyway } = useWayBack(chatId, known);
   if (!known.length) return null;
-  const isUndone = known.every(({ back }) => back !== undefined);
+  const isUndone = isAllBack(known);
   const calls = new Set<number>(known.flatMap(({ call, back }) => {
     const chosen = isUndone ? back : back === undefined ? call : undefined;
     return chosen === undefined ? [] : [chosen];
@@ -131,7 +147,12 @@ export function AnswerAgainFiles({ chatId, files }: { chatId: string; files: rea
     <AskCard
       tone="quiet"
       title={t(isUndone ? 'chat.card.answerAgainFilesUndone' : 'chat.card.answerAgainFiles')}
-      buttons={<QuietButton changes onClick={() => bringBack([...calls])}>{t(isUndone ? 'ui.redo' : 'ui.undo')}</QuietButton>}
+      buttons={(
+        <>
+          <QuietButton ref={button} changes onClick={() => bringBack([...calls])}>{t(isUndone ? 'ui.redo' : 'ui.undo')}</QuietButton>
+          {anyway}
+        </>
+      )}
     >
       {said}
     </AskCard>

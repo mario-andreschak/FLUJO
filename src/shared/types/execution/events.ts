@@ -523,12 +523,16 @@ export interface FilesChangedEvent extends ExecutionEventBase {
   toolCallId?: string;
   files: ChangedFileInTalk[];
 }
-/** The person brought files back to how they were before `calls`. Taking that back in turn names `by` in its `calls`. */
+/**
+ * The person brought files back to how they were before `calls`. Taking that back in turn names `by` in its `calls`.
+ * `left`: asked for as well, but they stay as they are, and another try would change nothing about it.
+ */
 export interface FilesBackEvent extends ExecutionEventBase {
   type: 'files:back';
   files: string[];
   calls: number[];
   by: number;
+  left?: { files: string[]; calls: number[] };
 }
 export interface ModelStartEvent extends ExecutionEventBase {
   type: 'model:start';
