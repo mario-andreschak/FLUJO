@@ -530,6 +530,28 @@ async function mountChatPage(options: { chatId?: string | null; device?: StandIn
   };
 }
 
+async function mountTeamView(teamId: string): Promise<{ unmount: () => void; restartAndReload: () => Promise<{ unmount: () => void }> }> {
+  const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+  const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const { UltrateamTeamView } = require('@/frontend/components/Ultrateam/UltrateamTeamView') as typeof import('@/frontend/components/Ultrateam/UltrateamTeamView');
+  let rendered!: ReturnType<typeof render>;
+  await act(async () => {
+    rendered = render(
+      h(I18nProvider, null, h(ThemeProvider, { theme: createAppTheme('light') }, h(UltrateamTeamView, { teamId }))),
+    );
+  });
+  const close = () => rendered.unmount();
+  return {
+    unmount: close,
+    async restartAndReload() {
+      close();
+      await restartFlujo();
+      return mountTeamView(teamId);
+    },
+  };
+}
+
 beforeAll(async () => {
   letTheBrowserMeasure();
   URL.createObjectURL = jest.fn(() => 'blob:flujo-test');
@@ -987,6 +1009,222 @@ const rows: Row[] = [
         expect((await ultrateam().loadUltrateam(team3Id))?.status).toBe('paused');
       } finally {
         view.unmount();
+      }
+    },
+  },
+  {
+    what: 'pauses an AI team on its page, changes tasks, messages the team, replaces and writes directly to an unstarted builder across a restart, reads a large hand-in, and takes over its chat',
+    state: 'paused UltrateamTeamView allows task edits, chat team_message, replacing a builder and opening its unstarted member chat on ChatPage across restart before finishing',
+    run: async () => {
+      const { actOnTeam, readTeam } = require('@/frontend/components/Ultrateam/api') as typeof import('@/frontend/components/Ultrateam/api');
+      const teamChat = nextId('team-paused-member-page');
+      const chatSetup: ChatSetup = {
+        answerer: { kind: 'agent', id: 'agent', name: 'Agent' },
+        apps: [],
+        level: 'never',
+      };
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(teamChat, {
+        clientId: 'tpmp-1',
+        text: '/ultrateam Build HTTP health endpoint',
+        when: 'now',
+        setup: chatSetup,
+      });
+      await answerAi('Build HTTP health endpoint', [
+        {
+          name: 'team_start',
+          args: {
+            goal: 'Build HTTP health endpoint',
+            members: [
+              { name: 'planner', role: 'lead' },
+              { name: 'builder', role: 'builder' },
+              { name: 'reviewer', role: 'reviewer' },
+            ],
+          },
+        },
+      ]);
+      await answerAi('The team is at work.', 'Started the health endpoint team.');
+      await wait(async () => (await flujo.api().openChat(teamChat, {})).run === undefined, 'initial team chat turn to end');
+
+      const ultrateam = () => flujo.part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam');
+      const teamId = (await ultrateam().listChatUltrateams(teamChat))[0]!.teamId;
+
+      await answerAi('You lead this team.', [
+        { name: 'factory_workflow', args: { action: 'claim', taskId: 'goal' } },
+        {
+          name: 'factory_assign',
+          args: {
+            taskId: 'part-1',
+            assignee: 'builder',
+            parentTask: 'goal',
+            problem: 'Build /health on port 8080',
+            acceptance: '/health returns 200 OK',
+            verificationPolicy: { mode: 'review-only', reason: 'Reviewer checks it.' },
+          },
+        },
+      ]);
+      await answerAi('part-1', 'Assigned part-1 to builder.');
+
+      // Mount UltrateamTeamView and click Pause while the team is working!
+      let teamView: { unmount: () => void } = await mountTeamView(teamId);
+      try {
+        const pauseBtn = await untilFound(() => screen.queryByRole('button', { name: 'Pause' }), 'Pause button on UltrateamTeamView');
+        await clickButton(pauseBtn);
+        await untilFound(() => screen.queryByRole('button', { name: 'Go on' }), 'Go on button once team is paused');
+
+        // 1. Change part-1's task text while the team is paused!
+        await actOnTeam(teamId, {
+          action: 'change-task',
+          taskId: 'part-1',
+          text: 'Build /health on port 8090 with JSON',
+        });
+        await untilFound(
+          () => (document.querySelector('[data-task="part-1"]')?.textContent ?? '').includes('Build /health on port 8090 with JSON'),
+          'Updated task title on paused UltrateamTeamView',
+        );
+
+        // 2. Write in the team's chat while paused so the chat agent calls team_message!
+        await flujo.api().sendMessage(teamChat, {
+          clientId: 'tpmp-2',
+          text: 'Tell planner to include build version in JSON.',
+          when: 'now',
+          setup: chatSetup,
+        });
+        const toldBefore = flujo.ai.told.length;
+        await answerAi('Tell planner to include build version in JSON.', [
+          {
+            name: 'team_message',
+            args: {
+              teamId,
+              recipient: 'planner',
+              text: 'Include build version in JSON.',
+            },
+          },
+        ]);
+        await wait(
+          () => flujo.ai.told.length > toldBefore && flujo.ai.isThinkingAbout('Tell planner to include build version in JSON.'),
+          'team_message result turn',
+        );
+        expect([...flujo.ai.told].at(-1)).not.toContain('Error:');
+        await flujo.ai.goOn('Tell planner to include build version in JSON.', 'Told planner while paused.');
+        await wait(async () => (await flujo.api().openChat(teamChat, {})).run === undefined, 'chat team_message turn to end');
+
+        // 3. Expand Members and builder on UltrateamTeamView and click Replace while paused -> fresh unstarted childConversationId!
+        const membersFoldBtn = await untilFound(() => screen.queryByRole('button', { name: /Members/i }), 'Members fold button on UltrateamTeamView');
+        await clickButton(membersFoldBtn);
+        const builderItem = await untilFound(() => document.querySelector<HTMLElement>('[data-member="builder"]'), 'builder member item');
+        const builderFoldBtn = within(builderItem).getByRole('button');
+        await clickButton(builderFoldBtn);
+        const replaceBtn = await untilFound(() => within(builderItem).queryByRole('button', { name: 'Replace' }), 'Replace button for builder');
+        await clickButton(replaceBtn);
+        await wait(async () => ((await readTeam(teamId)).team.members.find(m => m.name === 'builder')?.formerOccupants?.length ?? 0) === 1, 'builder replaced');
+        const expectedBuilderConvId = (await readTeam(teamId)).team.members.find(m => m.name === 'builder')!.childConversationId;
+
+        const openChatLink = await untilFound(() => {
+          const el = within(builderItem).queryByRole('link', { name: 'Open chat' }) ?? within(builderItem).queryByRole('button', { name: 'Open chat' });
+          return el && (el.getAttribute('href') ?? '').includes(expectedBuilderConvId) ? el : undefined;
+        }, 'Open chat link for replaced unstarted builder');
+        const href = openChatLink.getAttribute('href') ?? '';
+        const builderConvId = new URL(href, 'http://localhost').searchParams.get('conversation')!;
+        expect(builderConvId).toBe(expectedBuilderConvId);
+
+        // 4. Unmount UltrateamTeamView and open the unstarted builder's chat directly on ChatPage — must NOT 404, and must let the person write directly to builder!
+        const initialSnap = await flujo.api().openChat(builderConvId, {});
+        expect(initialSnap.setup).toBeDefined();
+        teamView.unmount();
+        let memberChatView = await mountChatPage({ chatId: builderConvId });
+        try {
+          const msgBox = await untilFound(() => screen.queryByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }), 'Message input in builder chat');
+          await typeInField(msgBox, 'Remember to return uptimeSeconds in /health.');
+          await act(async () => { fireEvent.keyDown(msgBox, { key: 'Enter' }); });
+          await answerAi('Remember to return uptimeSeconds in /health.', 'Got it, I will include uptimeSeconds in /health.');
+          await wait(async () => (await flujo.api().openChat(builderConvId, {})).run === undefined, 'direct turn with builder to finish');
+        } finally {
+          memberChatView.unmount();
+        }
+
+        // 5. Restart FLUJO, remount UltrateamTeamView, click Go on, and verify builder continues that conversation AND sees the updated task!
+        await restartFlujo();
+        flujo.ai.thinks = true;
+        teamView = await mountTeamView(teamId);
+        const goOnBtn = await untilFound(() => screen.queryByRole('button', { name: 'Go on' }), 'Go on button after restart');
+        await clickButton(goOnBtn);
+
+        const bigPayload = `${'H'.repeat(64_000)}\nHEALTH_8090_UPTIME_OK`;
+        await answerAi('You lead this team.', [{ name: 'factory_inbox', args: {} }]);
+        await answerAi('Include build version in JSON.', 'Noted build version.');
+
+        await answerAi('uptimeSeconds', [
+          { name: 'factory_inbox', args: {} },
+          { name: 'factory_workflow', args: { action: 'claim', taskId: 'part-1' } },
+        ]);
+        await answerAi('Build /health on port 8090 with JSON', [
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: 'part-1',
+              submissionId: 'sub-health-1',
+              summary: 'Built /health on 8090 with uptimeSeconds',
+              files: [{ path: 'health-report.txt', content: bigPayload }],
+            },
+          },
+        ]);
+        await answerAi('sub-health-1', 'Submitted /health.');
+
+        await answerAi('You are reviewer', [
+          { name: 'factory_review', args: { candidateId: 'sub-health-1', accepted: true, rationale: '8090 and uptimeSeconds verified.' } },
+        ]);
+        await answerAi('accepted', 'Reviewed part-1.');
+
+        await answerAi('integrate', [
+          { name: 'factory_workflow', args: { action: 'claim', taskId: 'goal' } },
+          {
+            name: 'factory_submit_workspace',
+            args: {
+              taskId: 'goal',
+              submissionId: 'sub-health-goal',
+              summary: 'Health endpoint delivered with version and uptime.',
+              files: [{ path: 'health-report.txt', content: bigPayload }],
+            },
+          },
+        ]);
+        await answerAi('sub-health-goal', 'Submitted goal.');
+
+        await answerAi('review goal', [
+          { name: 'factory_review', args: { candidateId: 'sub-health-goal', accepted: true, rationale: 'Complete.' } },
+        ]);
+        await answerAi('Complete.', 'Accepted goal.');
+
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await wait(async () => (await ultrateam().loadUltrateam(teamId))?.status === 'finished', 'team to finish');
+        await untilFound(() => screen.queryByText('Finished'), 'UltrateamTeamView to show Finished');
+
+        // 6. Open part-1 on UltrateamTeamView to verify the >64 KB HandIn loads and offers Download!
+        const part1Item = await untilFound(() => document.querySelector<HTMLElement>('[data-task="part-1"]'), 'part-1 task on board');
+        await clickButton(within(part1Item).getAllByRole('button')[0]!);
+        await untilFound(() => within(part1Item).queryByText('health-report.txt'), 'health-report.txt hand-in fold on UltrateamTeamView');
+        await untilFound(() => within(part1Item).queryByRole('button', { name: 'Download' }), 'Download button for >60KB hand-in file on UltrateamTeamView');
+
+        // 7. Take over builder's conversation on ChatPage after the team finished!
+        teamView.unmount();
+        memberChatView = await mountChatPage({ chatId: builderConvId });
+        try {
+          await untilFound(() => talkText().includes('uptimeSeconds'), 'builder conversation history preserved on ChatPage');
+          flujo.ai.thinks = true;
+          const followBox = await untilFound(() => screen.queryByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }), 'Message input to take over builder chat');
+          await typeInField(followBox, 'Now add a /ready probe beside /health.');
+          await act(async () => { fireEvent.keyDown(followBox, { key: 'Enter' }); });
+          await answerAi('Now add a /ready probe beside /health.', 'Added /ready beside /health on 8090.');
+          flujo.ai.thinks = false;
+          flujo.ai.finishAll();
+          await untilFound(() => talkText().includes('Added /ready beside /health on 8090.'), 'takeover answer in builder chat');
+        } finally {
+          memberChatView.unmount();
+        }
+      } finally {
+        teamView.unmount();
       }
     },
   },

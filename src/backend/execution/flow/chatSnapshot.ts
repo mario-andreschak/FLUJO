@@ -75,9 +75,13 @@ export async function readTalkPage(chat: string, query: ConversationMessagePageQ
 async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
   let chats = await openChats(personas, chat);
   if (!chats.get(chat) && !chats.isHidden(chat)) {
-    await refreshConversationInIndex(chat);
-    const { bringToRoom } = await import('@/backend/execution/meeting/room/meetingRoom');
+    const [{ bringToRoom }, { bringToMemberChat }] = await Promise.all([
+      import('@/backend/execution/meeting/room/meetingRoom'),
+      import('@/backend/services/ultrateam'),
+    ]);
     await bringToRoom(chat);
+    await bringToMemberChat(chat);
+    await refreshConversationInIndex(chat);
     chats = await openChats(personas, chat);
   }
   if (chats.get(chat)) return chats;

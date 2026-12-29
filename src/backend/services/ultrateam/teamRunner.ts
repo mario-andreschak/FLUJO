@@ -10,7 +10,7 @@ import { retryTransientFileOperation, saysDiskFull } from '@/utils/transientFile
 import { createLogger } from '@/utils/logger';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
-import { startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
+import { ensureRestingHelperConversation, startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
 import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
@@ -434,7 +434,9 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     const turn: RunningTurn = { end: new AbortController(), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
     live.busy.set(name, turn);
     tellChange('teams');
-    const result = await runTurn(live, record, seat, handle, wait, first, !first || Boolean(seat.conversationBegun), AbortSignal.any([signal, turn.end.signal])).finally(() => {
+    const alreadyTalked = !seat.machineId && first && !seat.conversationBegun
+      && Boolean((await loadConversationState(seat.childConversationId).catch(() => undefined))?.messages?.length);
+    const result = await runTurn(live, record, seat, handle, wait, first, !first || Boolean(seat.conversationBegun) || alreadyTalked, AbortSignal.any([signal, turn.end.signal])).finally(() => {
       if (live.busy.get(name) === turn) live.busy.delete(name);
       tellChange('teams');
     });
@@ -1035,6 +1037,32 @@ export async function resumeTeamsOnUndo(conversationId: string, teamIds: readonl
   const teams = (await ordinaryTeamsOfChat(conversationId))
     .filter(({ teamId, status, pausedBy }) => wanted.has(teamId) && status === 'paused' && pausedBy === 'chat-stopped');
   await Promise.all(teams.map(({ teamId }) => resumeUltrateam(teamId)));
+}
+
+export async function bringToMemberChat(conversationId: string): Promise<void> {
+  const record = (await listUltrateams()).find((team) =>
+    team.members?.some((member) =>
+      !member.outside && !member.machineId && (
+        member.childConversationId === conversationId
+        || Boolean(member.formerOccupants?.some((former) => former.childConversationId === conversationId))
+      )));
+  if (!record) return;
+  const member = record.members.find((candidate) =>
+    !candidate.outside && !candidate.machineId && (
+      candidate.childConversationId === conversationId
+      || Boolean(candidate.formerOccupants?.some((former) => former.childConversationId === conversationId))
+    ));
+  if (!member) return;
+  await ensureRestingHelperConversation({
+    parentConversationId: record.conversationId,
+    childConversationId: conversationId,
+    label: member.name,
+    ...(member.model ? { model: member.model } : {}),
+    ...(member.apps ? { apps: member.apps } : {}),
+    modelOverrides: member.effort ? { reasoningEffort: member.effort } : null,
+    toolSets: [ultrateamToolSetName(record.teamId, member.name)],
+    deliverToParent: false,
+  });
 }
 
 export async function holdTeamsOfDeletedChat(conversationId: string): Promise<void> {

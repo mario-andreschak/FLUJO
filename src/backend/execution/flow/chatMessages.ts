@@ -92,7 +92,12 @@ const chatIsDeleted = () => new ChatRequestError(410, 'This chat was deleted.', 
 
 async function livingChat(chat: string): Promise<SharedState | undefined> {
   if (isConversationDeleted(chat)) throw chatIsDeleted();
-  const state = await loadConversationState(chat, { throwOnReadError: true });
+  let state = await loadConversationState(chat, { throwOnReadError: true });
+  if (!state && !(await deletedConversations()).has(chat)) {
+    const { bringToMemberChat } = await import('@/backend/services/ultrateam');
+    await bringToMemberChat(chat);
+    state = await loadConversationState(chat, { throwOnReadError: true });
+  }
   if (!state && (await deletedConversations()).has(chat)) throw chatIsDeleted();
   return state;
 }
