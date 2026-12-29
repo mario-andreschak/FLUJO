@@ -47,13 +47,14 @@ function ChatNow({ chat, at }: { chat: ConversationListItem; at: number }) {
 }
 
 /** What one agent does, who uses it and what it did last. */
-export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
+export default function AgentDetails({ row, at, menu, onChat, onEdit, onAppBack }: {
   row: AgentRow;
   /** When the list was read. */
   at: number;
   menu: ReactNode;
   onChat: () => void;
   onEdit: () => void;
+  onAppBack?: () => unknown;
 }) {
   const { t } = useI18n();
   const titleId = useId();
@@ -71,7 +72,7 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
           <QuietButton changes onClick={onEdit} sx={{ ml: -1.5 }}>{t('agentEdit.model.choose')}</QuietButton>
         </Stack>
       )}
-      {row.missingApps.map(app => <GoneLine key={app.id} gone={app} goesOn={t('gone.goesOn.agentWithout')} onChoose={onEdit} />)}
+      {row.missingApps.map(app => <GoneLine key={app.id} gone={app} goesOn={t('gone.goesOn.agentWithout')} onBack={onAppBack} onChoose={onEdit} />)}
       <Loaded from={use} failed={t('agents.useNotRead')}>
         {({ hasOutsidePrograms, chats, ...used }) => (
           <>
