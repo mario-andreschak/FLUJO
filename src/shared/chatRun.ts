@@ -22,7 +22,7 @@ function waitOf({ kind, state }: ModelStatusEvent): ChatRun['waitsFor'] {
 }
 
 /** Only a run that begins says that these waits are over. */
-const heldBack = new Set<ChatRun['waitsFor']>(['place', 'memory', 'automation', 'test']);
+const heldBack = new Set<ChatRun['waitsFor']>(['place', 'memory', 'busy', 'automation', 'test']);
 
 /** A machine that is away is asked again and again. Only what comes from it, or another AI, ends the wait for it. */
 const endsWaitForMachine = (event: ExecutionEvent): boolean =>
@@ -34,7 +34,7 @@ function goesOn(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | unde
   if (heldBack.has(run.waitsFor) && !event.type.startsWith('run:')) return run;
   if (run.waitsFor === 'machine' && !endsWaitForMachine(event)) return run;
   if (event.type === 'recovery:retry' || (event.type === 'model:status' && event.kind === 'accounting')) return run;
-  const { retryAt: _retryAt, aiSaid: _aiSaid, there: _there, waitsFor: _waitsFor, held: _held, app: _app, waitingCall: _waitingCall, automation: _automation, ...rest } = run;
+  const { retryAt: _retryAt, aiSaid: _aiSaid, there: _there, waitsFor: _waitsFor, held: _held, app: _app, waitingCall: _waitingCall, automation: _automation, agent: _agent, ...rest } = run;
   return rest;
 }
 
@@ -79,7 +79,7 @@ export const isHeldBeforeItBegan = (run: ChatRun | undefined): boolean => run?.i
 
 /** Nobody works on it at this moment, and it goes on by itself: another automation, too much work or too little memory comes first. */
 export const waitsForItsTurn = (run: ChatRun | undefined): boolean =>
-  run?.waitsFor === 'automation' || run?.waitsFor === 'place' || run?.waitsFor === 'memory';
+  run?.waitsFor === 'automation' || run?.waitsFor === 'place' || run?.waitsFor === 'memory' || run?.waitsFor === 'busy';
 
 /** What a chat is working on after this event. The page and the server both know it from here. */
 export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
@@ -87,9 +87,14 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
   if (event.depth) return afterHelperEvent(run, event);
   switch (event.type) {
     case 'run:held': {
-      const { waitsFor: _before, automation: _name, ...works } = run ?? { id: `held-${event.seq}`, startedAt: event.timestamp, steps: [] };
+      const { waitsFor: _before, automation: _name, agent: _agent, ...works } = run ?? { id: `held-${event.seq}`, startedAt: event.timestamp, steps: [] };
       if (event.over) return isHeldBeforeItBegan(works) ? undefined : works;
-      return { ...works, waitsFor: event.waitsFor ?? 'automation', ...(event.automation ? { automation: event.automation.name } : {}) };
+      return {
+        ...works,
+        waitsFor: event.waitsFor ?? 'automation',
+        ...(event.automation ? { automation: event.automation.name } : {}),
+        ...(event.agent ? { agent: event.agent } : {}),
+      };
     }
     case 'run:begins': return beginningAgain(event.id, run?.startedAt ?? event.timestamp);
     case 'run:start': return {

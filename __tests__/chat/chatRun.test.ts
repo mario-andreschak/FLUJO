@@ -1,7 +1,7 @@
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
 import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import { APP_AWAY_WAIT_STATUS, APP_UPDATE_WAIT_STATUS } from '@/shared/types/mcp/appWait';
-import { chatRunAfter } from '@/shared/chatRun';
+import { chatRunAfter, waitsForItsTurn } from '@/shared/chatRun';
 import type { ChatRun } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { ANTIGRAVITY_RESTART_STATUS } from '@/shared/types/model/antigravityProblems';
@@ -62,6 +62,16 @@ describe('what a chat works on', () => {
     const held = { type: 'run:held', waitsFor } as Facts;
     expect(after({ type: 'run:begins', id: 'one' } as Facts, held)).toMatchObject({ id: 'begins-one', waitsFor });
     expect(after({ type: 'run:begins', id: 'one' } as Facts, held, { type: 'run:held', over: true } as Facts)).not.toHaveProperty('waitsFor');
+  });
+
+  it('knows that an agent with memory is busy elsewhere, and clears that when its work begins or is taken back', () => {
+    const held = { type: 'run:held', waitsFor: 'busy', agent: 'Jim' } as Facts;
+    expect(after(held, status({ kind: 'status', state: 'working' }))).toMatchObject({ id: 'held-0', waitsFor: 'busy', agent: 'Jim', steps: [] });
+    expect(waitsForItsTurn(after(held))).toBe(true);
+    expect(after(held, { type: 'run:held', over: true } as Facts)).toBeUndefined();
+    expect(after(held, begun)).toEqual({ id: 'run-1', startedAt: 1, steps: [] });
+    expect(after({ type: 'run:begins', id: 'one' } as Facts, held)).toMatchObject({ id: 'begins-one', waitsFor: 'busy', agent: 'Jim' });
+    expect(after({ type: 'run:begins', id: 'one' } as Facts, held, { type: 'run:held', over: true } as Facts)).toEqual({ id: 'begins-one', startedAt: 0, steps: [] });
   });
 
   it('knows of somebody who works along that their AI does not answer, until they write again', () => {

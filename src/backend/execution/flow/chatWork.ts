@@ -20,7 +20,7 @@ declare global {
 
 const works = globalThis.__flujoChatWork ??= new Map();
 /** The page of an automation says what its run waits for. */
-const waitOf = (run: ChatRun | undefined) => pick(run, 'retryAt', 'there', 'waitsFor', 'app', 'automation');
+const waitOf = (run: ChatRun | undefined) => pick(run, 'retryAt', 'there', 'waitsFor', 'app', 'automation', 'agent');
 const keyOf = (chat: string) => workspaceCacheKey('chat-work', chat);
 
 export function noteChatWork(event: FollowedEvent): void {

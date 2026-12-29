@@ -11,7 +11,7 @@ export async function runsNow(runs: readonly Pick<RunNow, 'runId' | 'since' | 'c
   return runs.map(run => {
     const work = run.conversationId && chatRunOf(run.conversationId);
     const chat = run.conversationId && chats.get(run.conversationId);
-    const waitsNow = work ? pick(work, 'retryAt', 'there', 'waitsFor', 'app', 'automation') : undefined;
+    const waitsNow = work ? pick(work, 'retryAt', 'there', 'waitsFor', 'app', 'automation', 'agent') : undefined;
     const waits = isEmpty(waitsNow) && chat && chat.resumesAt !== undefined ? { retryAt: chat.resumesAt } : waitsNow;
     return {
       ...run,
