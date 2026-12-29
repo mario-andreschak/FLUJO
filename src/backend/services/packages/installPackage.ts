@@ -2365,14 +2365,19 @@ async function installFlows(
     flow.folder = packageName;
     // Display-name-only rename: the deterministic id above is derived from the
     // manifest-local id, so renaming never breaks reinstall / uninstall.
+    const part = { type: 'flow' as const, id: newId };
+    const previousPackagedName = changes.before(part)?.name;
+    const packagedName = typeof previousPackagedName === 'string' ? previousPackagedName : undefined;
     flow.name = effectiveName(flowRenames, localId, publicFlow.name);
     const wasPresent = existingIds.has(newId);
     const { result: res, name, savedAt, met } = await savePackagedFlow(flow, {
       isHere: wasPresent,
       lastSavedAt: changes.agentsSavedAt[newId] ?? (previous ? Date.parse(previous.installedAt) : undefined),
       newName: Object.hasOwn(flowRenames, localId) ? flow.name : undefined,
+      packagedName,
     });
     if (res.success) {
+      changes.remember({ ...part, name }, { name: publicFlow.name });
       ledgerEntities.flows[localId] = newId;
       if (savedAt) changes.agentsSavedAt[newId] = savedAt;
       if (met && Object.keys(met).length > 0) changes.agents.push({ id: newId, name, ...met });

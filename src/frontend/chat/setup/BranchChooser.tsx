@@ -83,7 +83,7 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
           size="small"
           label={t('chat.setup.branch')}
           value={git.branch ?? ''}
-          disabled={git.changes > 0}
+          disabled={git.changes > 0 || doing.isBusy}
           help={git.changes > 0 ? t('chat.setup.branchHasChanges') : t('chat.setup.branchShared')}
           onChange={event => { if (!doing.isBusy) act('switchBranch', { branch: event.target.value }); }}
         >

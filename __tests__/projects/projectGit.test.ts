@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { simpleGit } from 'simple-git';
+import { knownBranch, rememberBranches } from '@/backend/services/projects/projectBranches';
 import {
   addProjectWorktree,
   createProjectBranch,
@@ -182,5 +183,17 @@ describe('project Git integration', () => {
     await fs.utimes(index, past, past);
     await expect(readProjectGit(repo)).resolves.toMatchObject({ branch: 'main', changes: 0 });
     expect(Math.abs((await fs.stat(index)).mtimeMs - past.getTime())).toBeLessThan(1000);
+  });
+
+  it('remembers a new worktree branch at once and forgets it on removal', async () => {
+    const wt = await addProjectWorktree(repo, 'feat/instant-branch', true);
+    expect(knownBranch(wt)).toBe('feat/instant-branch');
+    if (process.platform === 'win32') {
+      expect(knownBranch(wt.toUpperCase())).toBe('feat/instant-branch');
+      rememberBranches([{ path: wt.toLowerCase(), branch: 'feat/instant-branch' }]);
+      expect(knownBranch(wt.toUpperCase())).toBe('feat/instant-branch');
+    }
+    await removeProjectWorktree(repo, wt);
+    expect(knownBranch(wt)).toBeUndefined();
   });
 });

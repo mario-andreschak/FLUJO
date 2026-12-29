@@ -14,6 +14,8 @@ import type { DeletedSummary } from '@/shared/types/trash';
 import AppsOfPackage from './AppsOfPackage';
 import { readInstalled, readUpdates, uninstall, type InstalledPackage } from './packageRequests';
 
+const PACKAGE_TOPICS = ['packages'] as const;
+
 /** Packages that are here already: what they brought, a newer version, and taking them away. */
 export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDeleted }: {
   onInstall: (item: PackageToInstall) => void;
@@ -21,8 +23,8 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
   onRecentlyDeleted: (onRestored: () => void) => void;
 }) {
   const { t, tp, formatDay, formatList } = useI18n();
-  const installed = useReading('installed', readInstalled);
-  const updates = useReading('updates', readUpdates);
+  const installed = useReading('installed', readInstalled, PACKAGE_TOPICS);
+  const updates = useReading('updates', readUpdates, PACKAGE_TOPICS);
   const apps = useApps();
   const doing = useDoing();
   const [left, setLeft] = useState<string[]>([]);

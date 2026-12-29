@@ -14,7 +14,7 @@ import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from '@/utils/inParalle
 import { FolderIndex, idsIn, markOf, type ChangedFile } from '@/utils/storage/folderIndex';
 import type { FileMark } from '@/utils/storage/storedChanges';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir } from '@/utils/workspace';
+import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir, sameFilesystemPath } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import { getChatProject } from '@/backend/services/projects/projectStore';
 import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
@@ -540,6 +540,22 @@ export function renameAgentInConversationIndex(flowId: string, agentName: string
   tellChange('chats');
 }
 
+/** Chats with agents with memory show what those are called now. */
+export function renamePersonasInConversationIndex(names: ReadonlyMap<string, string>): void {
+  const index = host.__flujoConversationIndexes?.get(getWorkspaceDataDir());
+  if (!index) return;
+  const before = index.version;
+  for (const [id, summary] of index.summaries.entries) {
+    const agentName = summary.personaId && !summary.personaArchived ? names.get(summary.personaId) : undefined;
+    if (!agentName || summary.agentName === agentName) continue;
+    index.summaries.entries.set(id, { ...summary, agentName });
+    changed(index, id);
+  }
+  if (index.version === before) return;
+  index.summaries.saveSoon();
+  tellChange('chats');
+}
+
 export function conversationActivity(id: string): ChatActivity | undefined {
   return currentIndex().activity.get(id)?.says;
 }
@@ -564,6 +580,21 @@ export function watchEveryConversationIndex(listener: (workspace: string, id: st
 }
 
 function take(index: ConversationIndex, news: ConversationNews): void {
+  if (news.type === 'branch:changed') {
+    const before = index.version;
+    for (const [chatId, summary] of index.summaries.entries) {
+      if (!summary.folder || !sameFilesystemPath(summary.folder.path, news.folder)) continue;
+      if ((summary.folder.branch ?? null) === news.branch) continue;
+      const folder = news.branch ? { ...summary.folder, branch: news.branch } : omit(summary.folder, 'branch');
+      index.summaries.entries.set(chatId, { ...summary, folder });
+      changed(index, chatId);
+    }
+    if (index.version !== before) {
+      index.summaries.saveSoon();
+      tellChange('chats', index.workspace);
+    }
+    return;
+  }
   const id = news.conversationId;
   const patch = (fields: Partial<ConversationSummary>) => {
     const summary = index.summaries.entries.get(id);
