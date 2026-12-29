@@ -6,10 +6,14 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
 import * as a2a from '@a2a-js/sdk';
 import * as a2aClient from '@a2a-js/sdk/client';
+import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
@@ -409,6 +413,39 @@ describe('breaking off in the middle stops the background run', () => {
           messages: [{ role: 'user', content: marker }],
         }, { signal });
         for await (const _event of stream) { /* aborted mid-stream */ }
+      },
+    },
+    {
+      name: 'aborting an MCP /mcp-flows tool call over StreamableHTTPClientTransport',
+      marker: 'abort-mcp-flows-http',
+      start: async (signal: AbortSignal, marker: string) => {
+        const client = new McpClient({ name: 'outside-http-mcp', version: '1.0.0' });
+        const transport = new StreamableHTTPClientTransport(new URL(`${flujo.address}/mcp-flows`));
+        await client.connect(transport);
+        try {
+          await client.callTool({ name: 'agent', arguments: { input: marker } }, undefined, { signal });
+        } finally {
+          await client.close().catch(() => undefined);
+        }
+      },
+    },
+    {
+      name: 'aborting an execute_flow call through standalone mcp-servers/flujo over StdioClientTransport',
+      marker: 'abort-mcp-flujo-stdio',
+      start: async (signal: AbortSignal, marker: string) => {
+        const client = new McpClient({ name: 'outside-stdio-mcp', version: '1.0.0' });
+        const transport = new StdioClientTransport({
+          command: process.execPath,
+          args: [path.resolve(__dirname, '../../mcp-servers/flujo/dist/index.js')],
+          env: { ...(process.env as Record<string, string>), FLUJO_BASE_URL: flujo.address },
+          stderr: 'pipe',
+        });
+        await client.connect(transport);
+        try {
+          await client.callTool({ name: 'execute_flow', arguments: { flow: 'Agent', input: marker } }, undefined, { signal });
+        } finally {
+          await client.close().catch(() => undefined);
+        }
       },
     },
   ])('$name', async ({ marker, start }) => {
