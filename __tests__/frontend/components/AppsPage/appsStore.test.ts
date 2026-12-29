@@ -37,6 +37,28 @@ it('shows a change before FLUJO has saved it and keeps the last of several', asy
   expect(fake.updateServerConfig.mock.calls).toEqual([['mail', { folder: 'B' }]]);
 });
 
+it('shows what was read last, also when an earlier answer comes later', async () => {
+  const { fake, store } = await loaded();
+  const answers: Array<(apps: object) => void> = [];
+  fake.loadServerConfigs.mockImplementation(() => new Promise(resolve => { answers.push(resolve as never); }));
+  const afterDeleting = store.load();
+  const afterRestoring = store.load();
+  answers[1]([app('mail'), app('search')]);
+  await afterRestoring;
+  answers[0]([app('search')]);
+  await afterDeleting;
+  expect(names(store)).toEqual(['mail', 'search']);
+
+  const early = store.load();
+  const late = store.load();
+  answers[3]([app('search')]);
+  await late;
+  answers[2]({ failure: new Error('Away') });
+  await expect(early).resolves.toBe(false);
+  expect(store.getView().failure).toBeUndefined();
+  expect(names(store)).toEqual(['search']);
+});
+
 it('keeps a change FLUJO did not answer to and saves it later by itself', async () => {
   const { fake, store } = await loaded();
   fake.updateServerConfig.mockResolvedValueOnce(silence as never);
