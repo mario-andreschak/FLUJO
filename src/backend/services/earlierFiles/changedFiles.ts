@@ -135,8 +135,8 @@ export async function bringBackFiles(selection: Selection, { paths: asked, chat,
   const { paths, left, allowed } = await inAndOutOfReach(selection, chat ?? chatOf(selection), asked);
   const { call: id, results, alsoBack } = await askEarlierFiles('bringBack', { selection, paths, allowed, again, call: { ...call, ...(chat ? { chat, conversation: chat } : {}) } });
   results.push(...left.map(path => ({ path, outcome: 'outOfReach' as const, calls: [] })));
-  const isTold = new Set(results.map(({ path }) => path));
-  results.push(...asked?.filter(path => !isTold.has(path)).map(path => ({ path, outcome: 'notKept' as const, calls: [] })) ?? []);
+  const isTold = new Set([...results.map(({ path }) => path), ...alsoBack.files]);
+  results.push(...asked?.filter(path => !isTold.has(path) && !results.some(found => isInside(path, found.path))).map(path => ({ path, outcome: 'notKept' as const, calls: [] })) ?? []);
   const back = results.filter(({ outcome }) => outcome === 'back');
   const backFiles = [...back.map(({ path }) => path), ...alsoBack.files];
   const backCalls = [...new Set([...back.flatMap(({ calls }) => calls), ...alsoBack.calls])];

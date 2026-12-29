@@ -51,13 +51,14 @@ export default function FileChanges({ chatId, id }: ItemProps) {
   const { file, asBefore, steps } = copy.value ?? { steps: [] };
   if (file && undone?.files.some(({ outcome }) => outcome === 'back')) setUndone(undefined);
   const shown = file?.shown ?? asBefore?.shown ?? id;
+  const target = file?.path ?? asBefore?.path;
   const redo = !file ? asBefore?.back ?? (undone?.files.some(({ outcome }) => outcome === 'back') ? undone.id : undefined) : undefined;
   const isBack = redo !== undefined;
 
   const bringBack = () => {
     if (isBusy) return;
     void start(async () => {
-      const answer = await (isBack ? chatService.bringFilesBack(chatId, undefined, [redo]) : chatService.bringFilesBack(chatId, [file!.path]));
+      const answer = await (isBack ? chatService.bringFilesBack(chatId, target ? [target] : undefined, [redo]) : chatService.bringFilesBack(chatId, [file!.path]));
       setUndone(isBack ? undefined : answer);
       await copy.reload();
     });

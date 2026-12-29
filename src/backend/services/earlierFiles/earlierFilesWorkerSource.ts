@@ -857,9 +857,16 @@ async function compareNamed(call, isUnsure = false) {
     if (!isUnchanged && now.kind === 'file' && now.size <= IN_DATABASE) try { keepSmall(file, stateOf(id), { isSpare: true }); } catch (error) { if (error.errcode !== undefined) throw error; }
   };
   await inSlices(rows, ({ path: file, was, now }) => compare(file, was, now));
-  for (const { path: file, was } of rows.filter(row => row.was === null)) {
+  const others = JSON.stringify([...going.keys()].filter(id => id !== call));
+  for (const { path: file } of rows.filter(row => row.was === null)) {
     if (!isFolder(file)) continue;
-    await inSlices(below(file), child => { if (!known.has(child)) { known.add(child); compare(child, null, null); } });
+    await inSlices(below(file), child => {
+      if (known.has(child)) return;
+      known.add(child);
+      if (sql('SELECT 1 FROM change WHERE path=? AND named=1 AND call IN (SELECT value FROM json_each(?)) LIMIT 1').get(child, others)) return;
+      const seen = isFolder(child) ? null : seenState(child)?.id ?? null;
+      compare(child, seen, seen);
+    });
   }
   await pairMoves(differences);
   await inSlices(differences, difference => record(call, { ...difference, isNamed: true, isUnsure }));
@@ -1010,12 +1017,12 @@ async function catchUp({ chat, versions = [chat], calls, machine, folder }) {
 }
 
 /** Which calls are asked about: of a chat with its helpers since a time, certain ones, or the work of other machines in a folder. */
-function chosen({ chat, versions = [chat], since, until, beforeCall, calls, machine, folder, from, apart }) {
+function chosen({ chat, versions = [chat], since, until, calls, machine, folder, from, apart }) {
   const inChat = '(call.chat IN (SELECT value FROM json_each(?)) OR call.conversation IN (SELECT value FROM json_each(?)))', chats = JSON.stringify(versions);
   if (calls) return ['call.id IN (SELECT value FROM json_each(?))' + (chat === undefined ? '' : ' AND ' + inChat), [JSON.stringify(calls), ...(chat === undefined ? [] : [chats, chats])]];
   if (machine) return ['call.machine IS NOT NULL AND call.id>=? AND ' + isIn('change.path'), [from ?? 0, ...rangeOf(folder)]];
   if (apart) return ['call.chat IS NULL AND call.machine IS NULL', []];
-  return [inChat + ' AND call.began>=? AND call.began<=?' + (beforeCall === undefined ? '' : ' AND call.id<?'), [chats, chats, since ?? 0, until ?? Number.MAX_SAFE_INTEGER, ...(beforeCall === undefined ? [] : [beforeCall])]];
+  return [inChat + ' AND call.began>=? AND call.began<=?', [chats, chats, since ?? 0, until ?? Number.MAX_SAFE_INTEGER]];
 }
 
 /** A file with what stands there now. other: somebody else's version, how the file is now or how it was between two of the calls. */
@@ -1116,20 +1123,17 @@ function textOf(state, file, now) {
 async function steps({ selection, file }) {
   const [entry] = withMoves(await filesOf(selection, [file])).filter(({ file: found }) => found === file);
   if (!entry) return [];
-  const inFile = new Set(entry.chain);
   const fileCalls = new Set(entry.chain.map(row => row.call));
   const allRows = [...(entry.from ? entry.from.chain.filter(row => !fileCalls.has(row.call)) : []), ...entry.chain]
     .sort((left, right) => left.began - right.began || left.call - right.call);
   return allRows.map(row => {
     const isMove = row === entry.moveRow;
-    const atFile = inFile.has(row) ? file : entry.from.file;
-    const now = inFile.has(row) ? entry.now : entry.from.now;
     const was = stateOf(isMove ? row.now : row.was), left = stateOf(row.now);
     const { node, tool } = sql('SELECT node, tool FROM call WHERE id=?').get(row.call);
     return {
       call: row.call, at: row.began, node, tool, isBack: row.back === 1,
       kind: isMove ? 'moved' : !was ? 'new' : !left ? 'deleted' : 'changed', ...(isMove ? { from: entry.from.file } : {}),
-      was: textOf(was, atFile, isMove ? now : undefined), now: textOf(left, atFile, now),
+      was: textOf(was, file, entry.now), now: textOf(left, file, entry.now),
     };
   }).reverse();
 }
@@ -1264,15 +1268,21 @@ async function bringBack(question) {
   if (paths && selection.calls && selection.chat) {
     const backId = sql('SELECT min(id) AS id FROM call WHERE back=1 AND id IN (SELECT value FROM json_each(?))').get(JSON.stringify(selection.calls))?.id;
     if (backId !== null && backId !== undefined) {
-      const before = withMoves(await filesOf({ chat: selection.chat, versions: selection.versions, beforeCall: backId }));
-      const matchesPath = target => paths.includes(target) || paths.some(folder => target.startsWith(startOf(folder)));
-      const inReach = target => !allowed || allowed.includes(target);
-      asked = [...new Set([...paths, ...before.filter(({ file, from }) => from && (matchesPath(file) || matchesPath(from.file)) && inReach(file) && inReach(from.file)).flatMap(({ file, from }) => [file, from.file])])];
+      const restored = new Set(all.filter(({ was, left }) => !was && left).map(({ file }) => file));
+      const removed = all.filter(({ was, left }) => was && !left).map(({ file }) => file);
+      if (restored.size > 0 && removed.length > 0) {
+        const chats = JSON.stringify(selection.versions ?? [selection.chat]);
+        const pairs = sql('SELECT DISTINCT earlier.path AS fromFile, moved.path AS file FROM change AS earlier JOIN change AS moved ON earlier.was=moved.now JOIN call AS c1 ON c1.id=earlier.call JOIN call AS c2 ON c2.id=moved.call WHERE earlier.now IS NULL AND moved.was IS NULL AND c1.back=0 AND c2.back=0 AND c1.id<? AND c2.id<? AND (c1.chat IN (SELECT value FROM json_each(?)) OR c1.conversation IN (SELECT value FROM json_each(?))) AND (c2.chat IN (SELECT value FROM json_each(?)) OR c2.conversation IN (SELECT value FROM json_each(?))) AND moved.path IN (SELECT value FROM json_each(?))')
+          .all(backId, backId, chats, chats, chats, chats, JSON.stringify(removed));
+        const matchesPath = target => paths.includes(target) || paths.some(folder => target.startsWith(startOf(folder)));
+        const inReach = target => !allowed || allowed.includes(target);
+        asked = [...new Set([...paths, ...pairs.filter(({ file, fromFile }) => restored.has(fromFile) && (matchesPath(file) || matchesPath(fromFile)) && inReach(file) && inReach(fromFile)).flatMap(({ file, fromFile }) => [file, fromFile])])];
+      }
     }
   }
   const matches = target => asked.includes(target) || asked.some(folder => target.startsWith(startOf(folder)));
   const isWanted = ({ file, from, was, left }) => matches(file) || (from !== undefined && matches(from.file))
-    || (!was && left?.kind === 'folder' && asked.some(one => one.startsWith(startOf(file))));
+    || ((!was || !left) && (was ?? left)?.kind === 'folder' && asked.some(one => one.startsWith(startOf(file))));
   const ownFolders = new Set(all.flatMap(entry => entry.from ? [entry, entry.from] : [entry])
     .filter(({ was, left }) => { const folder = left ?? was; return folder?.kind === 'folder' && (folder.mode & 0o700) !== 0o700; })
     .map(({ file }) => file));
@@ -1292,7 +1302,7 @@ async function bringBack(question) {
       return { outcome: error.code === 'ENOSPC' ? 'noRoom' : 'held' };
     }));
     if (entry.outcome === 'notKept' && was?.inode) lost.add(was.inode);
-    results.push({ path: file, outcome: entry.outcome, ...(entry.beside ? { beside: entry.beside } : {}), calls: chain.map(row => row.call), isFolder: (was ?? left).kind === 'folder', was });
+    results.push({ path: file, outcome: entry.outcome, ...(entry.beside ? { beside: entry.beside } : {}), calls: chain.map(row => row.call), isFolder: (was ?? left).kind === 'folder' });
     await nextTurn();
   }
   await compareNamed(id);
@@ -1302,10 +1312,10 @@ async function bringBack(question) {
   sql('UPDATE call SET answered=?, ended=? WHERE id=?').run(Date.now(), Date.now(), id);
   const visible = results.filter(entry => !isInHistory(entry.path));
   const kept = new Set(withoutFolders(visible, entry => entry.path, entry => entry.isFolder));
-  const alsoBack = visible.filter(entry => !kept.has(entry) && entry.outcome === 'back' && holdsStill(entry.was, entry.path, safely(() => standsAt(entry.path))));
+  const alsoBack = visible.filter(entry => !kept.has(entry) && entry.outcome === 'back');
   return {
     call: id,
-    results: [...kept].map(({ isFolder: _isFolder, was: _was, ...entry }) => entry),
+    results: [...kept].map(({ isFolder: _isFolder, ...entry }) => entry),
     alsoBack: { files: alsoBack.map(({ path: file }) => file), calls: [...new Set(alsoBack.flatMap(({ calls }) => calls))] },
   };
 }
@@ -1326,6 +1336,7 @@ async function bringFileBack(call, entry, ownFolders) {
   if (other && (!was || was.kind === 'folder' || isAsKept(was, other))) return { outcome: 'stays' };
   if (!was) {
     await keepBefore(call, file);
+    let stayed = false;
     await withWritableAbove(file, ownFolders, async () => {
       if (now.kind !== 'folder') {
         const before = process.platform === 'win32' ? makeWritable(file) : undefined;
@@ -1338,10 +1349,11 @@ async function bringFileBack(call, entry, ownFolders) {
         try { fs.rmdirSync(file); } catch (error) {
           if (before !== undefined) safely(() => fs.chmodSync(file, before));
           if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error;
+          stayed = true;
         }
       }
     });
-    return { outcome: 'back' };
+    return { outcome: stayed ? 'stays' : 'back' };
   }
   const place = other ? nameBeside(file, was) : file;
   const elsewhere = to && holdsStill(was, to.file, safely(() => standsAt(to.file))) ? to.file : undefined;

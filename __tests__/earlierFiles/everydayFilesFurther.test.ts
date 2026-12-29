@@ -376,9 +376,15 @@ const ROWS: readonly Row[] = [
       const pureDst = path.join(dir, 'pure-new.txt');
       const draftSrc = path.join(dir, 'draft.md');
       const handbookDst = path.join(dir, 'guides', 'handbook.md');
+      const largeSrc = path.join(dir, 'large-draft.txt');
+      const largeDst = path.join(dir, 'guides', 'large-handbook.txt');
+      const turn1CreatedSrc = path.join(dir, 'created-turn1.md');
+      const turn2MovedDst = path.join(dir, 'guides', 'published-turn2.md');
       const siblingFile = path.join(dir, 'keep-me.txt');
+      const largeBody = Array.from({ length: 9000 }, (_unused, i) => `Large line ${String(i + 1).padStart(5, '0')} padding text for over 256KB`).join('\n') + '\n';
       await fs.writeFile(pureSrc, 'unchanged body\n', 'utf8');
       await fs.writeFile(draftSrc, '# Title\nOld paragraph\n', 'utf8');
+      await fs.writeFile(largeSrc, largeBody, 'utf8');
       await fs.writeFile(siblingFile, 'sibling v1\n', 'utf8');
 
       const chatId = nextId('move-edit-chat');
@@ -392,15 +398,32 @@ const ROWS: readonly Row[] = [
       await goOn('rename and polish files', [
         { name: encodeTool('filesystem', 'move'), args: { source: 'pure-old.txt', destination: 'pure-new.txt' } },
         { name: encodeTool('filesystem', 'edit_file'), args: { path: 'draft.md', edits: [{ oldText: 'Old paragraph', newText: 'Middle paragraph' }] } },
+        { name: encodeTool('filesystem', 'edit_file'), args: { path: 'large-draft.txt', edits: [{ oldText: 'Large line 00001 padding text for over 256KB', newText: 'Large line 00001 edited before move' }] } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'created-turn1.md', content: 'Turn 1 draft\n' } },
       ]);
       await goOn('rename and polish files', [
         { name: encodeTool('filesystem', 'move'), args: { source: 'draft.md', destination: 'guides/handbook.md' } },
+        { name: encodeTool('filesystem', 'move'), args: { source: 'large-draft.txt', destination: 'guides/large-handbook.txt' } },
         { name: encodeTool('filesystem', 'write_file'), args: { path: 'keep-me.txt', content: 'sibling v2\n' } },
       ]);
       await goOn('rename and polish files', [
         { name: encodeTool('filesystem', 'edit_file'), args: { path: 'guides/handbook.md', edits: [{ oldText: 'Middle paragraph', newText: 'Final paragraph' }] } },
       ]);
       await goOn('rename and polish files', 'Renamed and polished.');
+
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'me2',
+        text: 'move and edit turn 1 file',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('move and edit turn 1 file', [
+        { name: encodeTool('filesystem', 'move'), args: { source: 'created-turn1.md', destination: 'guides/published-turn2.md' } },
+      ]);
+      await goOn('move and edit turn 1 file', [
+        { name: encodeTool('filesystem', 'edit_file'), args: { path: 'guides/published-turn2.md', edits: [{ oldText: 'Turn 1 draft', newText: 'Turn 2 published' }] } },
+      ]);
+      await goOn('move and edit turn 1 file', 'Published.');
       flujo.ai.thinks = false;
       await flujo.rest();
 
@@ -414,6 +437,11 @@ const ROWS: readonly Row[] = [
       expect(handbookSteps.some(s => s.lines.some(l => l.kind === 'removed' && l.text.includes('Old paragraph')))).toBe(true);
       expect(handbookSteps.some(s => s.from === 'draft.md')).toBe(true);
       expect(handbookSteps.some(s => s.lines.some(l => l.kind === 'added' && l.text.includes('Final paragraph')))).toBe(true);
+
+      const largeSteps = await chatService.getStepsOfFile(chatId, largeDst);
+      expect(largeSteps.length).toBe(2);
+      expect(largeSteps.every(s => s.noLines === undefined)).toBe(true);
+      expect(largeSteps.some(s => s.lines.some(l => l.kind === 'added' && l.text.includes('Large line 00001 edited before move')))).toBe(true);
 
       const win1 = await mountChatWindow({ chatId, separateContainer: true });
       const win2 = await mountChatWindow({ chatId, separateContainer: true });
@@ -452,6 +480,20 @@ const ROWS: readonly Row[] = [
         await until(() => within(win1.container).queryByRole('button', { name: 'Undo: guides/handbook.md' }) !== null, 'Window 1 sees Undo after Window 2 Redo');
         expect(await fs.readFile(handbookDst, 'utf8')).toBe('# Title\nFinal paragraph\n');
         await expect(fs.stat(draftSrc)).rejects.toThrow();
+
+        const undoPublished = await untilFound(
+          () => within(win1.container).queryByRole('button', { name: 'Undo: guides/published-turn2.md' }),
+          'Undo button for Turn 2 moved+edited file created in Turn 1',
+        );
+        await clickButton(undoPublished);
+        await until(() => within(win1.container).queryByRole('button', { name: 'Redo: guides/published-turn2.md' }) !== null, 'Turn 2 moved+edited file shows Redo');
+        expect(await fs.readFile(turn1CreatedSrc, 'utf8')).toBe('Turn 1 draft\n');
+        await expect(fs.stat(turn2MovedDst)).rejects.toThrow();
+
+        await clickButton(within(win1.container).getByRole('button', { name: 'Redo: guides/published-turn2.md' }));
+        await until(() => within(win1.container).queryByRole('button', { name: 'Undo: guides/published-turn2.md' }) !== null, 'Turn 2 moved+edited file back to Undo');
+        expect(await fs.readFile(turn2MovedDst, 'utf8')).toBe('Turn 2 published\n');
+        await expect(fs.stat(turn1CreatedSrc)).rejects.toThrow();
       } finally {
         win2.unmount();
         win1.unmount();
@@ -566,6 +608,7 @@ const ROWS: readonly Row[] = [
         await clickButton(undoBeforeTurn2);
         await until(() => within(detailsOf(win1.container)).queryByRole('button', { name: 'Redo' }) !== null, 'win1 at Redo before Turn 2');
 
+        const sideNoteFile = path.join(dir, 'side-note.txt');
         flujo.ai.thinks = true;
         await flujo.api().sendMessage(chatId, {
           clientId: 'pc2',
@@ -575,6 +618,7 @@ const ROWS: readonly Row[] = [
         });
         await goOn('turn two fresh ledger edit', [
           { name: encodeTool('filesystem', 'write_file'), args: { path: 'ledger.txt', content: 'Turn 2 fresh ledger\n' } },
+          { name: encodeTool('filesystem', 'write_file'), args: { path: 'side-note.txt', content: 'Turn 2 side note\n' } },
         ]);
         await goOn('turn two fresh ledger edit', 'Turn 2 done.');
         flujo.ai.thinks = false;
@@ -588,6 +632,23 @@ const ROWS: readonly Row[] = [
         );
         await clickButton(showTurn2More);
         await until(() => within(detailsOf(win1.container)).queryByText('Turn 2 fresh ledger') !== null, 'Turn 2 diff shown in win1 FileChanges');
+
+        const undoAllTurn2 = await untilFound(
+          () => within(win1.container).queryByRole('button', { name: 'Undo all' }),
+          'Turn 2 Undo all button in talk',
+        );
+        await clickButton(undoAllTurn2);
+        await until(() => within(detailsOf(win1.container)).queryByRole('button', { name: 'Redo' }) !== null, 'win1 FileChanges shows Redo after Undo all');
+        await expect(fs.stat(sideNoteFile)).rejects.toThrow();
+
+        await clickButton(within(detailsOf(win1.container)).getByRole('button', { name: 'Redo' }));
+        await until(() => {
+          const btn = within(detailsOf(win1.container)).queryByRole<HTMLButtonElement>('button', { name: 'Undo' });
+          return Boolean(btn && !btn.disabled);
+        }, 'Redo in FileChanges settled back to Undo');
+        expect(await fs.readFile(longFile, 'utf8')).toBe('Turn 2 fresh ledger\n');
+        await expect(fs.stat(sideNoteFile)).rejects.toThrow();
+        expect(within(win1.container).getByRole('button', { name: 'Redo: side-note.txt' })).toBeInTheDocument();
       } finally {
         win2.unmount();
         win1.unmount();
@@ -633,8 +694,16 @@ const ROWS: readonly Row[] = [
 
       let win = await mountChatWindow({ chatId, details: 'files' });
       try {
-        await untilFound(() => within(win.container).queryByRole('button', { name: 'Undo: staged-reports' }), 'Turn 1 FilesCard Undo for staged-reports');
+        const undoFolderEarly = await untilFound(() => within(win.container).queryByRole('button', { name: 'Undo: staged-reports' }), 'Turn 1 FilesCard Undo for staged-reports');
         await untilFound(() => within(win.container).queryByRole('button', { name: 'Undo: staged-reports/q4.txt' }), 'Turn 2 FilesCard Undo for q4.txt');
+
+        await clickButton(undoFolderEarly);
+        await until(
+          () => within(win.container).queryByText('staged-reports was changed since then, so it stays as it is.') !== null,
+          'non-empty folder Undo reports stays instead of falsely marking undone',
+        );
+        expect(within(win.container).queryByRole('button', { name: 'Redo: staged-reports' })).toBeNull();
+        expect((await fs.stat(stagedDir)).isDirectory()).toBe(true);
 
         const fileRow = await untilFound(() => {
           const pane = queryDetailsOf(win.container);
@@ -652,6 +721,31 @@ const ROWS: readonly Row[] = [
 
         await until(() => within(win.container).queryByRole('button', { name: 'Redo: staged-reports/q4.txt' }) !== null, 'Turn 2 FilesCard shows Redo');
         await until(() => within(win.container).queryByRole('button', { name: 'Redo: staged-reports' }) !== null, 'Turn 1 FilesCard shows Redo for staged-reports');
+
+        await clickButton(within(win.container).getByRole('button', { name: 'Redo: staged-reports/q4.txt' }));
+        await until(() => within(win.container).queryByRole('button', { name: 'Undo: staged-reports/q4.txt' }) !== null, 'Turn 2 back to Undo after redoing q4.txt');
+        await until(() => within(win.container).queryByRole('button', { name: 'Undo: staged-reports' }) !== null, 'Turn 1 folder also flips back to Undo when q4.txt is redone');
+        expect(await fs.readFile(q4File, 'utf8')).toBe('Q4 revenue\n');
+
+        const enabledUndoInPane = (label: string) => untilFound(() => {
+          const btn = within(detailsOf(win.container)).queryByRole<HTMLButtonElement>('button', { name: 'Undo' });
+          return btn && !btn.disabled ? btn : null;
+        }, label);
+
+        await clickButton(await enabledUndoInPane('Undo q4.txt again in FileChanges'));
+        await until(() => within(win.container).queryByRole('button', { name: 'Redo: staged-reports' }) !== null, 'Turn 1 shows Redo again');
+
+        await clickButton(within(win.container).getByRole('button', { name: 'Redo: staged-reports' }));
+        await until(() => within(win.container).queryByRole('button', { name: 'Undo: staged-reports' }) !== null, 'Turn 1 back to Undo after redoing folder');
+        await until(() => within(win.container).queryByRole('button', { name: 'Undo: staged-reports/q4.txt' }) !== null, 'Turn 2 back to Undo after redoing folder');
+        await until(
+          () => within(win.container).queryByText('staged-reports was changed since then, so it stays as it is.') === null,
+          'Redo folder HTTP response settled',
+        );
+        expect(within(win.container).queryByText('FLUJO does not keep how staged-reports was before, so it stays as it is.')).toBeNull();
+
+        await clickButton(await enabledUndoInPane('Undo q4.txt final time before cleanup'));
+        await until(() => within(win.container).queryByRole('button', { name: 'Redo: staged-reports' }) !== null, 'Turn 1 undone before cleanup');
 
         await clickButton(within(detailsOf(win.container)).getByRole('button', { name: 'Back' }));
         const cleanupRes = await fetch('/api/snapshots/cleanup', {
@@ -746,9 +840,23 @@ const ROWS: readonly Row[] = [
         flujo.ai.thinks = false;
         await flujo.rest();
 
+        const v2Id = openedChatInUrl()!;
         await untilFound(
           () => within(win.container).queryByText('The files changed by the earlier answer are still changed.'),
           'AnswerAgainFiles card shown after Attempt 2 failed without assistant message',
+        );
+        const retriedUserMsg = win.store.getState().chats.get(v2Id)!.pages.flatMap(p => p.messages).find(m => m.answerAgainFiles?.length)!;
+        const { answerAgainFiles: _omitted, ...withoutAgainFiles } = retriedUserMsg;
+        const { executionEventBus } = flujo.part<typeof import('@/backend/execution/flow/engine/ExecutionEventBus')>(
+          'backend/execution/flow/engine/ExecutionEventBus',
+        );
+        executionEventBus.emit(v2Id, {
+          type: 'message',
+          message: { ...withoutAgainFiles, disabled: true },
+        });
+        await until(
+          () => win.store.getState().chats.get(v2Id)?.pages.flatMap(p => p.messages).find(m => m.id === retriedUserMsg.id)?.disabled === true,
+          'live message update without answerAgainFiles processed by placeMessage',
         );
         const cardEl = within(win.container).getByText('The files changed by the earlier answer are still changed.').closest<HTMLElement>('[data-card]')
           ?? win.container;
@@ -759,7 +867,6 @@ const ROWS: readonly Row[] = [
           'AnswerAgainFiles title updates to undone',
         );
 
-        const v2Id = openedChatInUrl()!;
         win = await win.reload(v2Id);
         const redoCardEl = await untilFound(
           () => within(win.container).queryByText('The files changed by the earlier answer were taken back.')?.closest<HTMLElement>('[data-card]') ?? null,
@@ -1432,9 +1539,6 @@ const ROWS: readonly Row[] = [
       }
     },
   ],
-
-
-
 ];
 
 describe('everyday files and bringing them back (second round)', () => {
