@@ -353,7 +353,7 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
     entry.value = null;
     break;
   }
-  if (!logged || (logged.state === 'failed' && entry.state === 'completed')) run.diverged = true;
+  if (!logged || ((logged.state === 'failed' || logged.state === 'cancelled') && entry.state === 'completed')) run.diverged = true;
   entry.endedAt = Date.now();
   void persist(run);
   emit(run, { change: 'helper', helper: helperView(entry), usage: { ...run.record.usage } });
@@ -393,7 +393,7 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
     signal: run.controller.signal,
   }, name, args).finally(() => { run.appCallsAtWork -= 1; });
   entry.state = outcome.ok ? 'completed' : 'failed';
-  if (!logged || (logged.state === 'failed' && outcome.ok)) run.diverged = true;
+  if (!logged || ((logged.state === 'failed' || logged.state === 'cancelled') && outcome.ok)) run.diverged = true;
   entry.value = outcome.ok ? outcome.value : null;
   entry.error = outcome.ok ? undefined : outcome.error;
   entry.endedAt = Date.now();

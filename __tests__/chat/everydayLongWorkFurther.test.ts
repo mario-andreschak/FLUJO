@@ -572,6 +572,7 @@ phase('Gather');
 const first = await agent('card-gather-' + args.tag, { label: 'Gatherer', phase: 'Gather' });
 phase('Verify');
 const second = await agent('card-verify-' + args.tag, { label: 'Verifier', phase: 'Verify' });
+if (!second) throw new Error('Verifier unavailable');
 return { first, second };`,
           },
         }]);
@@ -634,6 +635,23 @@ return { first, second };`,
         await until(() => flujo.ai.isThinkingAbout(`card-gather-${tag}`), 'Gatherer resumed from WorkflowCard Go on');
         await flujo.ai.goOn(`card-gather-${tag}`, `gathered-${tag}`);
         await until(() => flujo.ai.isThinkingAbout(`card-verify-${tag}`), 'Verifier started in Phase 2');
+        await flujo.ai.goOn(`card-verify-${tag}`, { refusal: 'Verifier key rejected', status: 400 });
+        await until(async () => (await workflowService.listRuns(chat))[0]?.status === 'failed', 'workflow entered failed status');
+        await until(() => flujo.ai.isThinkingAbout('Verifier unavailable'), 'failed workflow reported to chat');
+        await flujo.ai.goOn('Verifier unavailable', 'Verifier failed; ready to retry.');
+        await until(async () => (await open(chat)).row.status === 'completed', 'failure turn settled');
+
+        const goOnFailedCard = await untilFound(
+          () => {
+            if (!(wfCard.textContent ?? '').includes('Failed')) return null;
+            const btn = within(wfCard).queryByRole('button', { name: 'Go on' });
+            return btn && !btn.hasAttribute('disabled') ? btn : null;
+          },
+          'enabled Go on button on failed WorkflowCard',
+          4_000,
+        );
+        await clickButton(goOnFailedCard);
+        await until(() => flujo.ai.isThinkingAbout(`card-verify-${tag}`), 'Verifier resumed from failed WorkflowCard Go on without rerunning Gatherer');
         await flujo.ai.goOn(`card-verify-${tag}`, `verified-${tag}`);
 
         await until(() => flujo.ai.isThinkingAbout(`gathered-${tag}`), 'workflow result delivered to chat');
@@ -1342,6 +1360,7 @@ return { good, bad, built, shipped };`,
       const tag = `morning-${chats}`;
       const { writeWorkspaceUiPreference } = require('@/frontend/hooks/useUiPreference') as typeof import('@/frontend/hooks/useUiPreference');
       writeWorkspaceUiPreference('flujo-ui:visits', { hereAt: Date.now() - 3 * 3_600_000 });
+      await flujo.api().list({});
 
       // 1. Multi-step agent waiting at a Human approval step overnight
       const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
@@ -1376,14 +1395,17 @@ return { good, bad, built, shipped };`,
       const failChat2 = `${chat}-fail2`;
       flujo.ai.thinks = true;
       await flujo.api().sendMessage(failChat1, { clientId: 'mf1', text: `fail one ${tag}`, when: 'now', setup: realSetup });
+      await until(() => flujo.ai.isThinkingAbout(`fail one ${tag}`), 'failChat1 thinking');
       await flujo.ai.goOn(`fail one ${tag}`, { status: 401, refusal: 'Invalid API key' });
       await flujo.api().sendMessage(failChat2, { clientId: 'mf2', text: `fail two ${tag}`, when: 'now', setup: realSetup });
+      await until(() => flujo.ai.isThinkingAbout(`fail two ${tag}`), 'failChat2 thinking');
       await flujo.ai.goOn(`fail two ${tag}`, { status: 401, refusal: 'Invalid API key' });
       await flujo.rest();
 
       // 3. One chat hits a 2-hour plan usage limit so it parks with resumesAt -> PausedCard!
       const pausedChat = `${chat}-plan`;
       await flujo.api().sendMessage(pausedChat, { clientId: 'mp1', text: `plan exhausted ${tag}`, when: 'now', setup: realSetup });
+      await until(() => flujo.ai.isThinkingAbout(`plan exhausted ${tag}`), 'pausedChat thinking');
       await flujo.ai.goOn(`plan exhausted ${tag}`, { status: 403, refusal: 'You have reached your usage limit. Try again in 2 hours.' });
       await flujo.rest();
       expect((await open(pausedChat)).row.resumesAt).toBeGreaterThan(Date.now());
@@ -1428,6 +1450,10 @@ return { good, bad, built, shipped };`,
         const approveBtn = await untilFound(
           () => within(goesOn).queryByRole('button', { name: 'Approve' }),
           'Approve button for Human step on Start WhatGoesOn',
+        );
+        await untilFound(
+          () => within(goesOn).queryByRole('button', { name: 'Put all away' }),
+          'Put all away button on FailedChats card',
         );
         await clickButton(approveBtn);
         await until(async () => (await open(gateChat)).row.status === 'completed', 'Human gate chat completed after Approve');
@@ -1496,13 +1522,15 @@ return { good, bad, built, shipped };`,
         // Open missing~ and remote machine~ conversations to verify ChatElsewhere renders cleanly without crashing!
         page = await page.reload('missing~orphaned-task');
         await until(
-          () => screen.queryAllByRole('status').length > 0,
-          'ChatElsewhere status rendered for missing~ conversation',
+          () => screen.queryByText('Nothing to do here any more.') !== null,
+          'ChatElsewhere solved status rendered for missing~ conversation',
         );
-        page = await page.reload('workstation~remote-job');
+        expect(screen.queryByRole('button', { name: 'Open it there' })).toBeNull();
+        page = await page.reload('m_aaaaaaaaaaaaaaaaaaaaaaaaaa~remote-job');
         await until(
-          () => screen.queryByRole('button', { name: /Open on/i }) !== null || screen.queryAllByRole('status').length > 0,
-          'ChatElsewhere rendered for linked-machine conversation',
+          () => screen.queryByText('Nothing waits for you in this chat.') !== null
+            && screen.queryByRole('button', { name: 'Open it there' }) !== null,
+          'ChatElsewhere status and Open it there button rendered for linked-machine conversation',
         );
       } finally {
         page.unmount();
@@ -1601,10 +1629,9 @@ return { good, bad, built, shipped };`,
         logs: [],
       });
 
-      const { createChatPageApi } = require('@/frontend/chat/api') as typeof import('@/frontend/chat/api');
       const { createChatStore } = require('@/frontend/chat/store') as typeof import('@/frontend/chat/store');
       let page = await mountPage({ chatId: oldChat });
-      const win2 = createChatStore(createChatPageApi(), new StandInDevice().storage());
+      const win2 = createChatStore(flujo.api(), new StandInDevice().storage());
       win2.openChat(oldChat);
       const win2Leave = win2.start();
       try {
@@ -1643,14 +1670,24 @@ return { good, bad, built, shipped };`,
         await clickButton(earlierBtn);
 
         // Send a brand-new message on the 1-year-old 3,000-message chat while Window 2 watches, then reload!
-        await until(() => (win2.getState().chats.get(oldChat)?.pages.length ?? 0) > 0, 'Window 2 opened 3,000-message chat');
-        await sendFromBox(`Year-2 follow-up ${tag}`);
-        await flujo.rest();
-        await until(() => talkMessage(`Year-2 follow-up ${tag}`) !== undefined, 'new turn visible on 1-year-old chat');
         await until(
-          () => (win2.getState().rows.get(oldChat)?.updatedAt ?? 0) > oneYearAgo + 3_000_000
-            || win2.getState().chats.get(oldChat)?.pages.some(p => p.messages.some(m => textOf(m).includes(`Year-2 follow-up ${tag}`))) === true,
-          'Window 2 received live turn on 3,000-message chat',
+          () => win2.getState().connected
+            && (win2.getState().chats.get(oldChat)?.pages.length ?? 0) > 0
+            && win2.getState().rows.get(oldChat) !== undefined,
+          'Window 2 connected and opened 3,000-message chat',
+        );
+        const updatedBefore = win2.getState().rows.get(oldChat)!.updatedAt;
+        flujo.ai.thinks = true;
+        await sendFromBox(`Year-2 follow-up ${tag}`);
+        await until(() => flujo.ai.isThinkingAbout(`Year-2 follow-up ${tag}`), '3,001st turn reached AI on server', 30_000);
+        await flujo.ai.goOn(`Year-2 follow-up ${tag}`, `Year-2 reply ${tag}.`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        await until(() => talkMessage(`Year-2 reply ${tag}.`) !== undefined, 'new turn visible on 1-year-old chat');
+        await until(
+          () => (win2.getState().rows.get(oldChat)?.updatedAt ?? 0) > updatedBefore
+            && win2.getState().chats.get(oldChat)?.pages.some(p => p.messages.some(m => textOf(m).includes(`Year-2 reply ${tag}.`))) === true,
+          'Window 2 row and pages received live turn on 3,000-message chat',
         );
 
         page = await page.reload(oldChat);

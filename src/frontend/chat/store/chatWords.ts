@@ -3,7 +3,7 @@ import { chatRunAfter } from '@/shared/chatRun';
 import type { AnsweredBy, ChatPageWord, ChatSetup, ChatSnapshot } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { afterFilesBack, carriesFilesOf, withChangedFiles } from '@/shared/utils/changedFilesInTalk';
-import { keepKnownMessages, leaveEndOpen, placeMessage } from './messagePages';
+import { endIsLoaded, keepKnownMessages, leaveEndOpen, placeMessage } from './messagePages';
 import type { ChatContent, ChatTopic } from './state';
 
 export type ChatWord = Extract<ChatPageWord, { type: 'chat' | 'outbox' | 'setup' | 'chat-reset' }>;
@@ -93,7 +93,9 @@ function withEvent(chat: ChatContent, event: ExecutionEvent): ChatContent {
       const pages = placeMessage(chat.pages, event.message);
       return pages
         ? { ...chat, open, pages }
-        : { ...chat, open, pages: leaveEndOpen(chat.pages), unplacedSeq: event.seq };
+        : endIsLoaded(chat.pages)
+          ? { ...chat, open }
+          : { ...chat, open, pages: leaveEndOpen(chat.pages), unplacedSeq: event.seq };
     }
     case 'files:changed': {
       const messages = chat.pages.flatMap(page => page.messages);
