@@ -5,6 +5,8 @@ import { SharedState } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { nodeAfterFinishStep } from '@/backend/execution/flow/finishReentry';
+import { HUMAN_GATE_TOOL_NAME } from '@/utils/shared/flowApproval';
+import { HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import type { RunStateSource } from './runStateLoading';
 
 const log = createLogger('backend/execution/flow/runTurnRouting');
@@ -90,13 +92,19 @@ export async function routeTurnStart(routing: TurnStartRouting): Promise<void> {
     // act on a Retry (history ends on an assistant/tool message).
     if (lastMsg?.role !== 'user') {
       let entryNodeId: string | undefined;
+      let passedHumanDecision = false;
       for (let i = sharedState.messages.length - 1; i >= 0; i--) {
-        if (sharedState.messages[i].role === 'user') {
-          entryNodeId = sharedState.messages[i].processNodeId;
+        const msg = sharedState.messages[i];
+        if (msg.role === 'user') {
+          entryNodeId = msg.processNodeId;
+          break;
+        }
+        if (msg.tool_calls?.some((call) => call.function?.name === HUMAN_STEP_TOOL_NAME || call.function?.name === HUMAN_GATE_TOOL_NAME)) {
+          passedHumanDecision = true;
           break;
         }
       }
-      if (!entryNodeId && sharedState.flowId) {
+      if (!passedHumanDecision && !entryNodeId && sharedState.flowId) {
         try {
           const flow = await agentOfChat(sharedState);
           entryNodeId = flow?.nodes?.find((n) => n.type === 'start')?.id;
@@ -104,7 +112,7 @@ export async function routeTurnStart(routing: TurnStartRouting): Promise<void> {
           log.warn(`Could not resolve start node for error-resume of ${effectiveConvId}`, err);
         }
       }
-      if (entryNodeId && entryNodeId !== sharedState.currentNodeId) {
+      if (!passedHumanDecision && entryNodeId && entryNodeId !== sharedState.currentNodeId) {
         log.info(`Error-resume for ${effectiveConvId}: replaying turn from entry node ${entryNodeId} (was ${sharedState.currentNodeId}).`);
         sharedState.currentNodeId = entryNodeId;
         FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
@@ -113,7 +121,7 @@ export async function routeTurnStart(routing: TurnStartRouting): Promise<void> {
   }
 
   const startAt = sharedState.chosen?.startAt;
-  if (userTurn && stateSource !== 'new' && !processNodeId && startAt && !sharedState.messages.at(-1)?.processNodeId
+  if (userTurn && !processNodeId && startAt && !sharedState.messages.at(-1)?.processNodeId
     && (await agentOfChat(sharedState))?.nodes.some(({ id }) => id === startAt)) {
     sharedState.currentNodeId = startAt;
   }

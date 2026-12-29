@@ -34,7 +34,9 @@ export async function changeAis(ids: readonly string[], models: readonly Model[]
     const mine = before.nodes.reduce((agent, node) => {
       const now = aiNow(node.data, models, standIn);
       const model = now === undefined ? undefined : instead.get(now);
-      return model ? changeStep(agent, node.id, data => withAi(data, model, models.find(item => item.id === now))) : agent;
+      return model && node.data.properties?.boundModel !== model.id
+        ? changeStep(agent, node.id, data => withAi(data, model, models.find(item => item.id === now)))
+        : agent;
     }, before);
     if (mine !== before) onEach({ before, after: await flowService.saveChanges(before, mine) });
   }
