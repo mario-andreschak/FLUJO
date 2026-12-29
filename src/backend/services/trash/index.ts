@@ -59,6 +59,7 @@ async function disposeWithMembers(item: StoredTrashItem): Promise<void> {
     await discardExpiredTrashPayload(member);
     await deleteCollectionItem(StorageKey.TRASH, member.id);
     if (member.kind === 'ticket') tellChange('tickets');
+    if (member.kind === 'package') tellChange('packages');
   }
 }
 

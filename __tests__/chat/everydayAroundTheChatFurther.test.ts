@@ -400,6 +400,7 @@ export async function waitForImportFinished(): Promise<BringingIn> {
 
 async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
   await flujo.restart(meanwhile);
+  realFetch = globalThis.fetch;
   flowService.forgetFlows();
 }
 
@@ -1894,6 +1895,352 @@ const ROWS: FurtherRow[] = [
         await fs.rm(helperFile, { force: true }).catch(() => undefined);
         await fs.rm(badFile, { force: true }).catch(() => undefined);
       }
+    },
+  },
+  {
+    what: 'shares an agent with its helper, shared value, and automation through PackageWizard, installs and renames it in a second workspace while an open InstalledPackages view updates live, runs the installed agent in a chat, keeps and toggles local automation edits on update, uninstalls and restores from trash live, and survives a restart',
+    run: async () => {
+      const tag = nextId('pkgui');
+      const helperFlowId = `pkg-helper-${tag}`;
+      const parentFlowId = `pkg-lead-${tag}`;
+      const pkgName = `Invoice Suite ${tag}`;
+
+      const { plannedExecutionsService } = require('@/frontend/services/plannedExecutions') as typeof import('@/frontend/services/plannedExecutions');
+      const { changeSharedValues } = require('@/frontend/services/sharedValues') as typeof import('@/frontend/services/sharedValues');
+      await changeSharedValues({
+        action: 'setAll',
+        variables: { [`ORG_CODE_${tag.replace(/[^A-Za-z0-9]/g, '_').toUpperCase()}`]: { value: `ACME-${tag}`, metadata: { isSecret: false } } },
+      });
+      const sharedKey = `ORG_CODE_${tag.replace(/[^A-Za-z0-9]/g, '_').toUpperCase()}`;
+
+      await flowService.addFlow({
+        id: helperFlowId,
+        name: `Invoice Helper ${tag}`,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('work', 'process', { boundModel: 'played', promptTemplate: `Verify line items (${tag}).` }),
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+      } as never);
+
+      await flowService.addFlow({
+        id: parentFlowId,
+        name: `Invoice Lead ${tag}`,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('sub', 'subflow', { name: 'HelperStep', subflowId: helperFlowId }),
+          mkNode('finish-work', 'process', { boundModel: 'played', promptTemplate: `Summarize for \${global:${sharedKey}}: \${var:sub}` }),
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'sub', data: { edgeType: 'standard' } },
+          { id: 'e2', source: 'sub', target: 'finish-work', data: { edgeType: 'standard' } },
+        ],
+      } as never);
+
+      const autoCreated = await plannedExecutionsService.create({
+        name: `Morning Invoice Digest ${tag}`,
+        flowId: parentFlowId,
+        prompt: `Digest v1 ${tag}`,
+        enabled: true,
+        trigger: { type: 'schedule', cron: '0 6 * * *' },
+      });
+      expect(autoCreated.success).toBe(true);
+      const sourceAutoId = autoCreated.execution!.id;
+
+      // Capture downloaded package JSON blobs from URL.createObjectURL
+      const savedBlobs: Blob[] = [];
+      const origCreateObjectURL = URL.createObjectURL;
+      URL.createObjectURL = jest.fn((obj: Blob | MediaSource) => {
+        if (obj instanceof Blob) savedBlobs.push(obj);
+        return 'blob:flujo-pkg';
+      });
+
+      const mountUi = async (node: React.ReactElement) => {
+        const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+        const StorageContext = (require('@/frontend/contexts/StorageContext') as typeof import('@/frontend/contexts/StorageContext')).default;
+        const host = document.body.appendChild(document.createElement('div'));
+        let rendered!: ReturnType<typeof render>;
+        await act(async () => {
+          rendered = render(
+            h(
+              I18nProvider,
+              null,
+              h(StorageContext.Provider, { value: { settings: {}, globalEnvVars: {}, updateSettings: async () => undefined } as never }, node),
+            ),
+            { container: host },
+          );
+        });
+        return {
+          host,
+          unmount: () => {
+            rendered.unmount();
+            host.remove();
+          },
+        };
+      };
+
+      let pkg10Json = '';
+      let pkg11Json = '';
+      const PackageWizard = (require('@/frontend/components/Packages/PackageWizard') as typeof import('@/frontend/components/Packages/PackageWizard')).default;
+      const wiz = await mountUi(h(PackageWizard, { flowIds: [parentFlowId], onClose: () => undefined }));
+      try {
+        const wizDialog = await untilFound(
+          () => within(document.body).queryByRole('dialog'),
+          'PackageWizard dialog',
+        );
+        // Wait for parts to load, open Automations fold, and tick our automation
+        const autoSectionBtn = await untilFound(
+          () => within(wizDialog).queryByRole('button', { name: /^Automations/i }),
+          'Automations fold in PackageWizard Step 1',
+        );
+        await clickButton(autoSectionBtn);
+        const autoCheckbox = await untilFound(
+          () => within(wizDialog).queryByRole<HTMLInputElement>('checkbox', { name: new RegExp(`Morning Invoice Digest ${tag}`) }),
+          'automation checkbox in PackageWizard Step 1',
+        );
+        if (!autoCheckbox.checked) await clickButton(autoCheckbox);
+
+        // Step 1 -> Next -> Step 2 (Wait for Step 2 heading + check & private-text scan to finish so Next appears)
+        await clickButton(within(wizDialog).getByRole('button', { name: 'Next' }));
+        await until(
+          () => (wizDialog.textContent ?? '').includes('2 / 3') || (wizDialog.textContent ?? '').includes('What stays'),
+          'PackageWizard reached Step 2',
+        );
+        const step2Next = await untilFound(
+          () => within(wizDialog).queryByRole('button', { name: 'Next' }),
+          'Next button on PackageWizard Step 2',
+        );
+        await clickButton(step2Next);
+
+        // Step 3: Name it and share it -> build 1.0.0
+        const nameField = await untilFound(
+          () => within(wizDialog).queryByLabelText(/^Name/i),
+          'Name field on PackageWizard Step 3',
+        );
+        await typeInField(nameField, pkgName);
+        const versionField = within(wizDialog).getByLabelText(/^Version/i);
+        await typeInField(versionField, '1.0.0');
+        await clickButton(within(wizDialog).getByRole('button', { name: 'Save as a file' }));
+        await until(() => savedBlobs.length >= 1, '1.0.0 package blob downloaded');
+        pkg10Json = await savedBlobs.at(-1)!.text();
+
+        // Author updates automation prompt to v2 and exports 1.1.0
+        await plannedExecutionsService.update(sourceAutoId, { prompt: `Digest v2 ${tag}` });
+        await typeInField(versionField, '1.1.0');
+        await clickButton(within(wizDialog).getByRole('button', { name: 'Save as a file' }));
+        await until(() => savedBlobs.length >= 2, '1.1.0 package blob downloaded');
+        pkg11Json = await savedBlobs.at(-1)!.text();
+      } finally {
+        wiz.unmount();
+        URL.createObjectURL = origCreateObjectURL;
+      }
+
+      // 2. Create second workspace ws2 and seed its played AI model
+      const { loadItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      const defaultModels = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
+      const ws2 = await createWorkspace(`Pkg Dest ${tag}`);
+
+      await withWorkspace(ws2, async () => {
+        window.localStorage.setItem('flujo-ui:workspace', ws2);
+        const seedRes = await fetch('/api/storage', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: StorageKey.MODELS, data: defaultModels }),
+        });
+        if (!seedRes.ok) {
+          // Seed model via modelService if /api/storage is not used
+          const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+          for (const m of defaultModels) await modelService.addModel(m as never).catch(() => undefined);
+        }
+
+        const InstalledPackages = (require('@/frontend/components/Agents/create/InstalledPackages') as typeof import('@/frontend/components/Agents/create/InstalledPackages')).default;
+        const PackageInstallWizard = (require('@/frontend/components/Packages/PackageInstallWizard') as typeof import('@/frontend/components/Packages/PackageInstallWizard')).default;
+
+        let lastRemovedTrashId = '';
+        let installedPanel = await mountUi(
+          h(InstalledPackages, {
+            onInstall: () => undefined,
+            onRemoved: (_name, deleted) => { lastRemovedTrashId = deleted.trashId; },
+            onRecentlyDeleted: () => undefined,
+          }),
+        );
+        try {
+          await until(
+            () => (installedPanel.host.textContent ?? '').includes('Already installed'),
+            'InstalledPackages panel mounted in ws2',
+          );
+          expect(installedPanel.host.textContent ?? '').not.toContain(pkgName);
+
+          // Mount PackageInstallWizard in a second view -> rename agent & automation -> Install 1.0.0!
+          const installWiz1 = await mountUi(
+            h(PackageInstallWizard, {
+              from: { manifest: JSON.parse(pkg10Json) },
+              packageName: pkgName,
+              onClose: () => undefined,
+              onInstalled: () => undefined,
+              onShow: () => undefined,
+            }),
+          );
+          try {
+            const installDialog1 = await untilFound(
+              () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => (el.textContent ?? '').includes(pkgName)),
+              'PackageInstallWizard 1.0.0 dialog',
+            );
+            await until(
+              () => within(installDialog1).queryByRole('button', { name: 'Install' }) !== null,
+              'Install button ready in PackageInstallWizard',
+            );
+
+            // Fill shared value if requested
+            const sharedField = within(installDialog1).queryByLabelText(new RegExp(sharedKey, 'i'));
+            if (sharedField) await typeInField(sharedField, `DEST-ACME-${tag}`);
+
+            // Expand "Change names" and rename both the lead agent and the automation
+            await clickButton(within(installDialog1).getByRole('button', { name: 'Change names' }));
+            const leadRenameField = await untilFound(
+              () => within(installDialog1).queryByLabelText(`Invoice Lead ${tag}`),
+              'rename field for Invoice Lead',
+            );
+            await typeInField(leadRenameField, `Local Invoice Lead ${tag}`);
+            const autoRenameField = within(installDialog1).getByLabelText(`Morning Invoice Digest ${tag}`);
+            await typeInField(autoRenameField, `Local Invoice Digest ${tag}`);
+
+            await clickButton(within(installDialog1).getByRole('button', { name: 'Install' }));
+            await until(
+              () => within(installDialog1).queryByRole('button', { name: 'Show it' }) !== null,
+              '1.0.0 package installed',
+            );
+          } finally {
+            installWiz1.unmount();
+          }
+
+          // InstalledPackages panel (already open, with NO manual callback) updates live to show pkgName 1.0.0!
+          await until(
+            () => (installedPanel.host.textContent ?? '').includes(pkgName) && (installedPanel.host.textContent ?? '').includes('1.0.0'),
+            'open InstalledPackages panel live-updated to show 1.0.0',
+          );
+
+          // Run the installed & renamed agent (with its helper subflow!) in a real chat in ws2
+          const ws2Flows = await flowService.readFlows();
+          const installedLead = ws2Flows.find(f => f.name === `Local Invoice Lead ${tag}`)!;
+          expect(installedLead).toBeDefined();
+          const ws2ChatId = randomUUID();
+          await flujo.api().sendMessage(ws2ChatId, {
+            clientId: `pkg-run-${tag}`,
+            text: `Run packaged invoice lead ${tag}`,
+            when: 'now',
+            setup: {
+              answerer: { kind: 'agent', id: installedLead.id, name: installedLead.name },
+              apps: [],
+              level: 'never',
+            },
+          });
+          await flujo.rest();
+          expect((await open(ws2ChatId)).row.status).toBe('completed');
+          expect(lastAiHeard(`DEST-ACME-${tag}`)).toContain(`DEST-ACME-${tag}`);
+
+          // Customize the installed automation prompt locally in ws2, then update to 1.1.0 -> KeptChanges ("Yours stays")!
+          const ws2Autos = await plannedExecutionsService.list();
+          const installedAuto = ws2Autos.executions.find(e => e.execution.name === `Local Invoice Digest ${tag}`)?.execution;
+          expect(installedAuto).toBeDefined();
+          await plannedExecutionsService.update(installedAuto!.id, { prompt: `Custom ws2 digest ${tag}` });
+
+          const installWiz2 = await mountUi(
+            h(PackageInstallWizard, {
+              from: { manifest: JSON.parse(pkg11Json) },
+              packageName: pkgName,
+              update: true,
+              onClose: () => undefined,
+              onInstalled: () => undefined,
+              onShow: () => undefined,
+            }),
+          );
+          try {
+            const installDialog2 = await untilFound(
+              () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => (el.textContent ?? '').includes(pkgName)),
+              'PackageInstallWizard 1.1.0 update dialog',
+            );
+            const updateBtn = await untilFound(
+              () => within(installDialog2).queryByRole('button', { name: 'Update' }),
+              'Update button in PackageInstallWizard',
+            );
+            await clickButton(updateBtn);
+
+            const yoursStays = await untilFound(
+              () => within(installDialog2).queryByRole('region', { name: 'Yours stays' }),
+              'Yours stays section after updating to 1.1.0',
+            );
+            expect(yoursStays.textContent ?? '').toContain(`Local Invoice Digest ${tag}`);
+
+            // Take the package's prompt -> then Undo back to custom ws2 prompt!
+            await clickButton(within(yoursStays).getByRole('button', { name: /Take the package.s/i }));
+            await until(
+              async () => (await plannedExecutionsService.list()).executions.find(e => e.execution.id === installedAuto!.id)?.execution.prompt === `Digest v2 ${tag}`,
+              'automation prompt switched to package 1.1.0 prompt',
+            );
+            await clickButton(await untilFound(() => within(yoursStays).queryByRole('button', { name: 'Undo' }), 'Undo on KeptChanges'));
+            await until(
+              async () => (await plannedExecutionsService.list()).executions.find(e => e.execution.id === installedAuto!.id)?.execution.prompt === `Custom ws2 digest ${tag}`,
+              'automation prompt reverted back to custom ws2 prompt',
+            );
+          } finally {
+            installWiz2.unmount();
+          }
+
+          // InstalledPackages panel updated live to 1.1.0!
+          await until(
+            () => (installedPanel.host.textContent ?? '').includes('1.1.0'),
+            'open InstalledPackages panel live-updated to 1.1.0',
+          );
+
+          // Uninstall from InstalledPackages menu -> then restore from trash in background -> InstalledPackages updates live!
+          await clickButton(within(installedPanel.host).getByRole('button', { name: `More for ${pkgName}` }));
+          const removeMenuItem = await untilFound(
+            () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('Delete')),
+            'Delete menuitem on InstalledPackages',
+          );
+          await clickButton(removeMenuItem);
+          await until(() => Boolean(lastRemovedTrashId) && !(installedPanel.host.textContent ?? '').includes(pkgName), 'package uninstalled from InstalledPackages');
+
+          const restoreRes = await fetch(`/api/trash/${encodeURIComponent(lastRemovedTrashId)}/restore`, { method: 'POST' });
+          expect(restoreRes.status).toBe(200);
+          await until(
+            () => (installedPanel.host.textContent ?? '').includes(pkgName) && (installedPanel.host.textContent ?? '').includes('1.1.0'),
+            'open InstalledPackages panel live-updated when package restored from trash',
+          );
+
+          // Restart FLUJO and remount InstalledPackages in ws2 -> 1.1.0 package and renamed agent persist!
+          installedPanel.unmount();
+        } finally {
+          installedPanel.unmount();
+          window.localStorage.removeItem('flujo-ui:workspace');
+        }
+      });
+
+      await restartFlujo();
+      await withWorkspace(ws2, async () => {
+        window.localStorage.setItem('flujo-ui:workspace', ws2);
+        const FreshInstalledPackages = (require('@/frontend/components/Agents/create/InstalledPackages') as typeof import('@/frontend/components/Agents/create/InstalledPackages')).default;
+        const installedPanel = await mountUi(
+          h(FreshInstalledPackages, {
+            onInstall: () => undefined,
+            onRemoved: () => undefined,
+            onRecentlyDeleted: () => undefined,
+          }),
+        );
+        try {
+          await until(
+            () => (installedPanel.host.textContent ?? '').includes(pkgName) && (installedPanel.host.textContent ?? '').includes('1.1.0'),
+            'InstalledPackages still shows 1.1.0 after FLUJO restart',
+          );
+          const freshFlowService = (require('@/frontend/services/flow') as typeof import('@/frontend/services/flow')).flowService;
+          freshFlowService.forgetFlows();
+          expect((await freshFlowService.readFlows()).some(f => f.name === `Local Invoice Lead ${tag}`)).toBe(true);
+        } finally {
+          installedPanel.unmount();
+          window.localStorage.removeItem('flujo-ui:workspace');
+        }
+      });
     },
   },
 ];

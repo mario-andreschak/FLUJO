@@ -15,7 +15,7 @@ export const CHANGE_TOPICS = [
   'goals',
   // The saved keys of the workspace were locked or unlocked.
   'keys',
-  'meetings', 'models',
+  'meetings', 'models', 'packages',
   // Who may sign in, the teams and whose workspace is whose.
   'people',
   // How often this computer asks at least, and what was allowed for good.
