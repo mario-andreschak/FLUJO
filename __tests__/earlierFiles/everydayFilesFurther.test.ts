@@ -1123,7 +1123,7 @@ const ROWS: readonly Row[] = [
           args: {
             shell: 'bash',
             detached: true,
-            command: `printf "live\\n" > bg-live.txt; while [ ! -f "${flagPosix}" ]; do sleep 0.05; done`,
+            command: `printf "live\\n" > bg-live.txt; while [ ! -f "${flagPosix}" ]; do sleep 0.05; done; printf "late\\n" > bg-late.txt`,
           },
         },
       ]);
@@ -1165,10 +1165,16 @@ const ROWS: readonly Row[] = [
         await clickButton(within(detailsOf(win.container)).getByRole('tab', { name: 'Steps' }));
         await until(() => within(detailsOf(win.container)).queryByText('All of the work') !== null, 'Details -> Steps tab renders WorkTree');
 
-        await until(() => within(win.container).queryByRole('button', { name: /1,052 files changed$/ }) !== null, 'the file of the background program in the talk');
+        await until(() => within(win.container).queryByRole('button', { name: /1,053 files changed$/ }) !== null, 'both files of the background program in the talk');
         const undoAllBtn = within(win.container).getByRole('button', { name: 'Undo all' });
         await clickButton(undoAllBtn);
         await until(() => within(win.container).queryByRole('button', { name: 'Redo all' }) !== null, 'Redo all shown after undoing 1,050+ files');
+        const undoAnywayBtn = await untilFound(() => within(win.container).queryByRole('button', { name: 'Undo anyway' }), 'the way back for the file of the background program');
+        expect(within(win.container).getByText('You may have changed bg-late.txt yourself, so it stays as it is.')).toBeTruthy();
+        expect(await fs.readFile(path.join(dir, 'bg-late.txt'), 'utf8')).toBe('late\n');
+        await clickButton(undoAnywayBtn);
+        await until(() => within(win.container).queryByRole('button', { name: 'Undo anyway' }) === null, 'the file of the background program taken back too');
+        expect((await fs.readdir(dir)).filter(name => name !== '.git')).toEqual(['readme.txt']);
         expect(await fs.readFile(path.join(dir, 'readme.txt'), 'utf8')).toBe('line alpha\nline beta\n');
         await expect(fs.stat(path.join(dir, 'bulk', 'item-0500.txt'))).rejects.toThrow();
       } finally {
