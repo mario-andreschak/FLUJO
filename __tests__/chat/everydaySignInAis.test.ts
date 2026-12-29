@@ -11,6 +11,7 @@ import { SignInAiStandIns, type AiKind } from '../helpers/signInAiStandIns';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
 import { chatService } from '@/frontend/services/chat';
 import { answersToMessage, matterOfEnd, versionsOfMessage, type ChatSetup, type FileReference } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
@@ -750,7 +751,109 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         expect(codexTurn.pictures.length).toBeGreaterThanOrEqual(2);
       }
     },
+  );
 
+  it.each(SIGN_IN_AIS)(
+    '%s: Go back (chat-and-files restoring modified disk file + undo), resend with picture & Codex thread fork, and leaveOut / take back in',
+    async (ai) => {
+      const tag = `gb-${ai}-${chats}`;
+      const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', `work-gb-${chats}`);
+      await fs.mkdir(folder, { recursive: true });
+      const filePath = path.join(folder, 'plan.txt');
+      await fs.writeFile(filePath, 'before\n', 'utf8');
+      const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+
+      const { addProject, removeProject } = flujo.part<typeof import('@/backend/services/projects/projectStore')>(
+        'backend/services/projects/projectStore',
+      );
+      const project = await addProject(folder);
+      try {
+        await flujo.api().sendMessage(chat, {
+          clientId: 't1',
+          text: `IntroMarker_${tag}`,
+          when: 'now',
+          setup: setupWith(ai, { apps: [{ server: 'filesystem' }], folder: { path: folder, name: 'work' } }),
+        });
+        await restChat();
+
+        const pic = await upload(`gb-${tag}.bmp`, bmpBytes, 'image/bmp');
+        standIns.thinks = true;
+        await flujo.api().sendMessage(chat, {
+          clientId: 't2',
+          text: `Write plan ${tag}`,
+          when: 'now',
+          files: [pic],
+        });
+        await standIns.goOn(`Write plan ${tag}`, {
+          toolCalls: [{ name: 'write_file', args: { path: filePath, content: 'after\n', mode: 'overwrite' } }],
+        });
+        await standIns.goOn('plan.txt', `Updated plan ${tag}.`);
+        standIns.thinks = false;
+        await restChat();
+
+        expect(await fs.readFile(filePath, 'utf8')).toBe('after\n');
+        const t2Before = (await open(chat)).messages.find(m => m.id === 't2')!;
+        const savedFiles = filesOf(t2Before);
+        expect(savedFiles).toHaveLength(1);
+
+        // Go back with chat-and-files restores disk file to 'before\n'
+        const preview = await flujo.api().previewGoBack(chat, 't2');
+        expect(preview.files.some(f => f.shown.endsWith('plan.txt'))).toBe(true);
+        const opId = randomUUID();
+        await flujo.api().goBack(chat, 't2', preview.previewId, 'chat-and-files', opId);
+        expect(await fs.readFile(filePath, 'utf8')).toBe('before\n');
+
+        // Undo Go back brings back 'after\n' and the attached picture
+        await flujo.api().undoGoBack(chat, opId);
+        expect(await fs.readFile(filePath, 'utf8')).toBe('after\n');
+        await verifyFilesDownloadable(filesOf((await open(chat)).messages.find(m => m.id === 't2')!), bmpBytes);
+
+        // Go back again and resend with the saved picture (triggers thread/fork on Codex!)
+        const preview2 = await flujo.api().previewGoBack(chat, 't2');
+        await flujo.api().goBack(chat, 't2', preview2.previewId, 'chat-and-files', randomUUID());
+        expect(await fs.readFile(filePath, 'utf8')).toBe('before\n');
+
+        await flujo.api().sendMessage(chat, {
+          clientId: 't2-resent',
+          text: `Resent after go back ${tag}`,
+          when: 'now',
+          files: savedFiles,
+        });
+        await restChat();
+        expect((await open(chat)).row.status).toBe('completed');
+        const resentTurn = standIns.lastTurn()!;
+        expect(resentTurn.pictures.length).toBeGreaterThanOrEqual(1);
+        if (ai === 'codex-sign-in') {
+          expect(resentTurn.forked).toBe(true);
+        }
+
+        // Leave out t1 -> next turn forces fresh non-resumed context without IntroMarker -> take back in restores it!
+        await flujo.api().leaveOut(chat, 't1', true);
+        await flujo.api().sendMessage(chat, { clientId: 't3', text: `After leaveOut ${tag}`, when: 'now' });
+        await restChat();
+        const leaveOutTurn = standIns.lastTurn()!;
+        expect(leaveOutTurn.text).not.toContain(`IntroMarker_${tag}`);
+
+        await flujo.api().leaveOut(chat, 't1', false);
+        await flujo.api().sendMessage(chat, { clientId: 't4', text: `After restore ${tag}`, when: 'now' });
+        await restChat();
+        const restoredTurn = standIns.lastTurn()!;
+        if (restoredTurn.resumed) {
+          expect(restoredTurn.sessionId).toBe(resentTurn.sessionId);
+          expect(restoredTurn.sessionId).not.toBe(leaveOutTurn.sessionId);
+          expect(resentTurn.text).toContain(`IntroMarker_${tag}`);
+          expect(restoredTurn.text).toContain(`After leaveOut ${tag}`);
+          expect(restoredTurn.text).toContain(`After restore ${tag}`);
+        } else {
+          expect(restoredTurn.text).toContain(`IntroMarker_${tag}`);
+          expect(restoredTurn.text).toContain(`After restore ${tag}`);
+        }
+      } finally {
+        await removeProject(project).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+  );
 
   it.each(SIGN_IN_AIS)(
     '%s: stopping mid-answer holds queued "after" message with file until promoted, and stopStep cancels a slow app tool',
@@ -813,6 +916,187 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
       standIns.thinks = false;
       await restChat();
       expect((await open(chat)).messages.some(m => textOf(m).includes(`Step cancelled cleanly ${tag}`))).toBe(true);
+    },
+  );
+
+  it.each(SIGN_IN_AIS)(
+    '%s: app needing approval (approve & reject with reason), failing app, form card, bounded huge output -> read_resource, and question card + override with file',
+    async (ai) => {
+      const tag = `ap-${ai}-${chats}`;
+
+      // 1. Approval + rejection with reason
+      standIns.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'ap1',
+        text: `Ask approval ${tag}`,
+        when: 'now',
+        setup: setupWith(ai, { apps: [{ server: 'signapp' }], level: 'ask' }),
+      });
+      await standIns.goOn(`Ask approval ${tag}`, {
+        toolCalls: [{ name: 'quick_note', args: { tag } }],
+      });
+      let approvalId = '';
+      await waitUntil(async () => {
+        const found = (await flujo.api().needsYou()).matters.find(m => m.chat === chat && m.kind === 'approval');
+        if (found) approvalId = found.id;
+        return Boolean(approvalId);
+      }, { timeoutMs: 10_000, waitingFor: 'approval matter' });
+
+      await flujo.api().answerMatter(approvalId, { action: 'approve' });
+      await standIns.goOn(`QUICK_NOTE_${tag}`, `Approved ${tag}`);
+      standIns.thinks = false;
+      await restChat();
+
+      // Reject second tool call with reason -> AI hears reason!
+      standIns.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'ap2', text: `Reject approval ${tag}`, when: 'now' });
+      await standIns.goOn(`Reject approval ${tag}`, {
+        toolCalls: [{ name: 'quick_note', args: { tag: 'blocked' } }],
+      });
+      let rejectId = '';
+      await waitUntil(async () => {
+        const found = (await flujo.api().needsYou()).matters.find(m => m.chat === chat && m.kind === 'approval');
+        if (found) rejectId = found.id;
+        return Boolean(found);
+      }, { timeoutMs: 10_000, waitingFor: 'second approval matter' });
+      await flujo.api().answerMatter(rejectId, { action: 'reject', reason: `DoNotRun_${tag}` });
+      await standIns.goOn(`DoNotRun_${tag}`, `Understood rejection ${tag}`);
+      standIns.thinks = false;
+      await restChat();
+
+      // Switch to level: 'never' for fail_step, ask_form, and big_output
+      await flujo.api().changeSetup(chat, setupWith(ai, { apps: [{ server: 'signapp' }], level: 'never' }));
+
+      // 2. Failing app tool + Form card (elicitation/create)
+      standIns.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'fm1', text: `Fail and form ${tag}`, when: 'now' });
+      await standIns.goOn(`Fail and form ${tag}`, {
+        toolCalls: [{ name: 'fail_step', args: { reason: `boom_${tag}` } }],
+      });
+      await standIns.goOn(`APP_FAILED_boom_${tag}`, {
+        toolCalls: [{ name: 'ask_form', args: {} }],
+      });
+      let formId = '';
+      await waitUntil(async () => {
+        const found = (await flujo.api().needsYou()).matters.find(m => m.chat === chat && m.kind === 'form');
+        if (found) formId = found.id;
+        return Boolean(found);
+      }, { timeoutMs: 10_000, waitingFor: 'form matter' });
+      await flujo.api().answerMatter(formId, { action: 'submit', content: { city: `Lima_${tag}` } });
+      await standIns.goOn(`Lima_${tag}`, `Form done ${tag}`);
+      standIns.thinks = false;
+      await restChat();
+
+      // 3. Bounded huge tool output -> spilled flujo://run/... URI -> read_resource recovers middle!
+      const { updateToolResultLimitSettings } = flujo.part<typeof import('@/backend/services/runResources')>(
+        'backend/services/runResources',
+      );
+      await updateToolResultLimitSettings({
+        toolResultTruncationEnabled: true,
+        toolResultLimitMode: 'custom',
+        toolResultMaxBytes: 4096,
+      });
+      try {
+        standIns.thinks = true;
+        await flujo.api().sendMessage(chat, { clientId: 'bg1', text: `Call big output ${tag}`, when: 'now' });
+        await standIns.goOn(`Call big output ${tag}`, {
+          toolCalls: [{ name: 'big_output', args: { tag } }],
+        });
+        await waitUntil(() => standIns.held.length > 0, { timeoutMs: 10_000, waitingFor: 'spilled big_output result' });
+        const previewTurn = standIns.held[0]!.turn;
+        expect(previewTurn.text).not.toContain(`SECRET_MIDDLE_${tag}`);
+        const uriMatch = previewTurn.text.match(/flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/);
+        expect(uriMatch?.[0]).toBeTruthy();
+        standIns.held.splice(0)[0]!.resolve({
+          toolCalls: [{ name: 'read_resource', args: { uri: uriMatch![0], search_text: `SECRET_MIDDLE_${tag}` } }],
+        });
+        await standIns.goOn(`SECRET_MIDDLE_${tag}`, `Recovered middle ${tag}`);
+        standIns.thinks = false;
+        await restChat();
+      } finally {
+        await updateToolResultLimitSettings({ toolResultTruncationEnabled: false });
+      }
+
+      // 4. Question card answered + second question overridden by a user message with a file!
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const qFlowId = `q-agent-${ai}-${chats}`;
+      const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+        ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+      await flowService.saveFlow({
+        id: qFlowId,
+        name: `Questioner ${tag}`,
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('work', 'process', { boundModel: ai, promptTemplate: 'You ask when unsure.', allowQuestion: true }),
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+
+      const qChat = `${chat}-q`;
+      standIns.thinks = true;
+      await flujo.api().sendMessage(qChat, {
+        clientId: 'qu1',
+        text: `Ask me ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'agent', id: qFlowId, name: `Questioner ${tag}` }, apps: [], level: 'never' },
+      });
+      await standIns.goOn(`Ask me ${tag}`, ai === 'codex-sign-in'
+        ? {
+            requestUserInput: [{
+              id: 'q1',
+              header: 'Color',
+              question: 'Which color?',
+              isOther: false,
+              isSecret: false,
+              options: [{ label: 'Teal' }, { label: 'Gold' }],
+            }],
+          }
+        : {
+            toolCalls: [{ name: 'question', args: { questions: [{ prompt: 'Which color?', options: ['Teal', 'Gold'] }] } }],
+          });
+      let qMatterId = '';
+      await waitUntil(async () => {
+        const found = (await flujo.api().needsYou()).matters.find(m => m.chat === qChat && m.kind === 'question');
+        if (found) qMatterId = found.id;
+        return Boolean(found);
+      }, { timeoutMs: 10_000, waitingFor: 'question matter' });
+      await flujo.api().answerMatter(qMatterId, { action: 'answer', answers: [['Teal']] });
+      await standIns.goOn('Teal', `Picked Teal ${tag}`);
+      standIns.thinks = false;
+      await restChat();
+
+      // Second question overridden by a user message carrying an attached file!
+      standIns.thinks = true;
+      await flujo.api().sendMessage(qChat, { clientId: 'qu2', text: `Ask again ${tag}`, when: 'now' });
+      await standIns.goOn(`Ask again ${tag}`, ai === 'codex-sign-in'
+        ? {
+            requestUserInput: [{
+              id: 'q2',
+              header: 'Go',
+              question: 'Continue?',
+              isOther: false,
+              isSecret: false,
+              options: [{ label: 'Yes' }],
+            }],
+          }
+        : {
+            toolCalls: [{ name: 'question', args: { questions: [{ prompt: 'Continue?', options: ['Yes'] }] } }],
+          });
+      await waitUntil(
+        async () => (await flujo.api().needsYou()).matters.some(m => m.chat === qChat && m.kind === 'question'),
+        { timeoutMs: 10_000, waitingFor: 'second question matter' },
+      );
+      const overrideTxt = await upload(`ov-${tag}.txt`, `OverridePayload_${tag}`, 'text/plain');
+      await flujo.api().sendMessage(qChat, {
+        clientId: 'qu3',
+        text: `Override question ${tag}`,
+        when: 'now',
+        files: [overrideTxt],
+      });
+      await standIns.goOn(`OverridePayload_${tag}`, `Overrode with file ${tag}`);
+      standIns.thinks = false;
+      await restChat();
+      expect((await open(qChat)).row.status).toBe('completed');
     },
   );
 
@@ -886,4 +1170,462 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
       }
     },
   );
+
+  it.each(SIGN_IN_AIS)(
+    '%s: missing program reports error without losing files and recovers when installed; updated program version between turns continues cleanly',
+    async (ai) => {
+      const tag = `bin-${ai}-${chats}`;
+      const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+      const pic = await upload(`bin-${tag}.bmp`, bmpBytes, 'image/bmp');
+
+      if (ai === 'claude-sign-in') standIns.flags.claudeMissing = true;
+      else if (ai === 'codex-sign-in') standIns.flags.codexMissing = true;
+      else {
+        await flujo.part<typeof import('@/backend/services/model/adapters/antigravityAcpPool')>(
+          'backend/services/model/adapters/antigravityAcpPool',
+        )._resetAntigravityPoolForTests();
+        standIns.flags.agyMissing = true;
+      }
+
+      await flujo.api().sendMessage(chat, {
+        clientId: 'b1',
+        text: `Missing binary ${tag}`,
+        when: 'now',
+        files: [pic],
+        setup: setupWith(ai),
+      });
+      await restChat();
+      const failedSnap = await open(chat);
+      expect(failedSnap.row.status).toBe('error');
+      await verifyFilesDownloadable(filesOf(failedSnap.messages.find(m => m.id === 'b1')!), bmpBytes);
+
+      // Install program -> retry recovers and delivers the attached picture!
+      standIns.flags.claudeMissing = false;
+      standIns.flags.codexMissing = false;
+      standIns.flags.agyMissing = false;
+
+      await flujo.api().answerMatter(matterOfEnd(chat), { action: 'retry' });
+      await waitUntil(async () => (await open(chat)).row.status === 'completed', { timeoutMs: 10_000, waitingFor: 'retry after binary install' });
+      await restChat();
+      expect(standIns.lastTurn()!.pictures.length).toBeGreaterThanOrEqual(1);
+
+      // Upgrade program version between turns -> next turn continues cleanly without losing earlier context!
+      if (ai === 'claude-sign-in') standIns.flags.claudeVersion = '2.2.0';
+      else if (ai === 'codex-sign-in') standIns.flags.codexVersion = '0.195.0';
+      else {
+        await flujo.part<typeof import('@/backend/services/model/adapters/antigravityAcpPool')>(
+          'backend/services/model/adapters/antigravityAcpPool',
+        )._resetAntigravityPoolForTests();
+        standIns.flags.agyVersion = '1.6.4';
+      }
+
+      await flujo.api().sendMessage(chat, {
+        clientId: 'b2',
+        text: `After upgrade ${tag}`,
+        when: 'now',
+      });
+      await restChat();
+      expect((await open(chat)).row.status).toBe('completed');
+      expect(standIns.lastTurn()!.text).toContain(`After upgrade ${tag}`);
+    },
+  );
+
+  it.each(SIGN_IN_AIS)(
+    '%s: program exits mid-turn and silent hang stops cleanly when person presses Stop',
+    async (ai) => {
+      const tag = `ex-${ai}-${chats}`;
+      const txt = await upload(`ex-${tag}.txt`, `CrashKeep_${tag}`, 'text/plain');
+
+      // 1. Program exits unexpectedly mid-turn (exit code 1)
+      standIns.nextAction = { exit: 1 };
+      await flujo.api().sendMessage(chat, {
+        clientId: 'ex1',
+        text: `Crash turn ${tag}`,
+        when: 'now',
+        files: [txt],
+        setup: setupWith(ai),
+      });
+      if (ai === 'antigravity-sign-in') {
+        // agy_stopped is transient: FLUJO auto-restarts agy and completes the turn!
+        await waitUntil(async () => (await open(chat)).row.status === 'completed', {
+          timeoutMs: 15_000,
+          waitingFor: 'antigravity auto-recovery after mid-turn process exit',
+        });
+        await restChat();
+      } else {
+        await restChat();
+        if ((await open(chat)).row.status === 'error') {
+          await flujo.api().answerMatter(matterOfEnd(chat), { action: 'retry' });
+          await waitUntil(async () => (await open(chat)).row.status === 'completed', {
+            timeoutMs: 12_000,
+            waitingFor: 'retry after CLI process exit',
+          });
+          await restChat();
+        }
+      }
+      expect((await open(chat)).row.status).toBe('completed');
+      expect(standIns.lastTurn()!.text).toContain(`CrashKeep_${tag}`);
+
+      // 2. Program answers nothing (hangs silently) -> person presses Stop -> stops cleanly and next turn works!
+      const hangChat = `${chat}-hang`;
+      standIns.thinks = true;
+      await flujo.api().sendMessage(hangChat, {
+        clientId: 'hg1',
+        text: `Silent hang ${tag}`,
+        when: 'now',
+        setup: setupWith(ai),
+      });
+      await waitUntil(() => standIns.isThinkingAbout(`Silent hang ${tag}`), { timeoutMs: 10_000, waitingFor: 'silent hang start' });
+      await standIns.goOn(`Silent hang ${tag}`, { hang: true });
+      const runningSnap = await open(hangChat);
+      await flujo.api().stopChat(hangChat, { run: runningSnap.run?.id, messages: ['hg1'] });
+      standIns.thinks = false;
+      await restChat();
+
+      await flujo.api().sendMessage(hangChat, {
+        clientId: 'hg2',
+        text: `After hang stopped ${tag}`,
+        when: 'now',
+      });
+      await restChat();
+      expect((await open(hangChat)).row.status).toBe('completed');
+      expect(standIns.lastTurn()!.text).toContain(`After hang stopped ${tag}`);
+    },
+  );
+
+  it.each(SIGN_IN_AIS)(
+    '%s: two chats use the same sign-in at the same time without mixing context or failing',
+    async (ai) => {
+      const tag = `two-${ai}-${chats}`;
+      const chatA = `${chat}-A`;
+      const chatB = `${chat}-B`;
+
+      standIns.thinks = true;
+      await Promise.all([
+        flujo.api().sendMessage(chatA, { clientId: 'a1', text: `SecretAlpha_${tag}`, when: 'now', setup: setupWith(ai) }),
+        flujo.api().sendMessage(chatB, { clientId: 'b1', text: `SecretBeta_${tag}`, when: 'now', setup: setupWith(ai) }),
+      ]);
+      await waitUntil(
+        () => standIns.isThinkingAbout(`SecretAlpha_${tag}`) && standIns.isThinkingAbout(`SecretBeta_${tag}`),
+        { timeoutMs: 12_000, waitingFor: 'both concurrent sign-in chats to run simultaneously' },
+      );
+
+      const turnA = standIns.held.find(h => h.turn.text.includes(`SecretAlpha_${tag}`))!.turn;
+      const turnB = standIns.held.find(h => h.turn.text.includes(`SecretBeta_${tag}`))!.turn;
+      expect(turnA.text).not.toContain(`SecretBeta_${tag}`);
+      expect(turnB.text).not.toContain(`SecretAlpha_${tag}`);
+
+      await standIns.goOn(`SecretAlpha_${tag}`, `ReplyAlpha_${tag}`);
+      await standIns.goOn(`SecretBeta_${tag}`, `ReplyBeta_${tag}`);
+      standIns.thinks = false;
+      await restChat();
+
+      const snapA = await open(chatA);
+      const snapB = await open(chatB);
+      expect(snapA.row.status).toBe('completed');
+      expect(snapB.row.status).toBe('completed');
+      expect(snapA.messages.some(m => textOf(m).includes(`ReplyAlpha_${tag}`))).toBe(true);
+      expect(snapA.messages.some(m => textOf(m).includes(`ReplyBeta_${tag}`))).toBe(false);
+      expect(snapB.messages.some(m => textOf(m).includes(`ReplyBeta_${tag}`))).toBe(true);
+      expect(snapB.messages.some(m => textOf(m).includes(`ReplyAlpha_${tag}`))).toBe(false);
+    },
+  );
+
+  it('antigravity-text-only (gpt-oss-120b) cannot see pictures: sends honest note for picture and extracted text without page pictures for PDF', async () => {
+    const tag = `txt-${chats}`;
+    const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+    const pdfBytes = await fs.readFile(path.join(fixturesDir, 'sample.pdf'));
+
+    const pic = await upload(`blind-${tag}.bmp`, bmpBytes, 'image/bmp');
+    await flujo.api().sendMessage(chat, {
+      clientId: 'tx1',
+      text: `Describe picture ${tag}`,
+      when: 'now',
+      files: [pic],
+      setup: setupWith('antigravity-text-only'),
+    });
+    await restChat();
+    expect((await open(chat)).row.status).toBe('completed');
+    const picTurn = standIns.lastTurn('antigravity')!;
+    expect(picTurn.pictures).toHaveLength(0);
+    expect(picTurn.text).toMatch(/cannot see|Attachment not sent|image/i);
+
+    const pdf = await upload(`blind-${tag}.pdf`, pdfBytes, 'application/pdf');
+    await flujo.api().sendMessage(chat, {
+      clientId: 'tx2',
+      text: `Read pdf ${tag}`,
+      when: 'now',
+      files: [pdf],
+    });
+    await restChat();
+    expect((await open(chat)).row.status).toBe('completed');
+    const pdfTurn = standIns.lastTurn('antigravity')!;
+    expect(pdfTurn.pictures).toHaveLength(0);
+    expect(pdfTurn.text).toContain('Tomatoes did well');
+  });
+
+  it('runs a 3-step agent handing a picture across claude-sign-in -> antigravity-sign-in -> codex-sign-in, a helper subflow, and an automation chat', async () => {
+    const tag = `fl-${chats}`;
+    const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+    const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+    const mkNode = (id: string, type: string, properties: Record<string, unknown> = {}) =>
+      ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
+
+    // 1. 3-step agent across all 3 sign-in AIs with an attached picture!
+    const threeStepId = `three-signin-${chats}`;
+    await flowService.saveFlow({
+      id: threeStepId,
+      name: `Three Sign-In ${tag}`,
+      nodes: [
+        mkNode('start', 'start'),
+        mkNode('step1', 'process', { name: 'Drafter', boundModel: 'claude-sign-in', promptTemplate: `Step1Claude_${tag}` }),
+        mkNode('step2', 'process', { name: 'Checker', boundModel: 'antigravity-sign-in', promptTemplate: `Step2Agy_${tag}` }),
+        mkNode('step3', 'process', { name: 'Finisher', boundModel: 'codex-sign-in', promptTemplate: `Step3Codex_${tag}` }),
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'step1', data: { edgeType: 'standard' } },
+        { id: 'e2', source: 'step1', target: 'step2', data: { edgeType: 'standard' } },
+        { id: 'e3', source: 'step2', target: 'step3', data: { edgeType: 'standard' } },
+      ],
+    } as unknown as Flow);
+
+    const pic = await upload(`multi-${tag}.bmp`, bmpBytes, 'image/bmp');
+    standIns.thinks = true;
+    await flujo.api().sendMessage(chat, {
+      clientId: 'ms1',
+      text: `Run three steps ${tag}`,
+      when: 'now',
+      files: [pic],
+      setup: { answerer: { kind: 'agent', id: threeStepId, name: `Three Sign-In ${tag}` }, apps: [], level: 'never' },
+    });
+    await standIns.goOn(`Run three steps ${tag}`, { toolCalls: [{ name: 'handoff_to_step2', args: {} }] });
+    await waitUntil(() => standIns.held.some(h => h.turn.provider === 'antigravity'), { timeoutMs: 10_000, waitingFor: 'step2 antigravity' });
+    expect(standIns.held.find(h => h.turn.provider === 'antigravity')!.turn.pictures.length).toBeGreaterThanOrEqual(1);
+    standIns.held.splice(0)[0]!.resolve({ toolCalls: [{ name: 'handoff_to_step3', args: {} }] });
+    await standIns.goOn('Handing off', 'Handed off to step 3.');
+
+    await waitUntil(() => standIns.held.some(h => h.turn.provider === 'codex'), { timeoutMs: 10_000, waitingFor: 'step3 codex' });
+    expect(standIns.held.find(h => h.turn.provider === 'codex')!.turn.pictures.length).toBeGreaterThanOrEqual(1);
+    standIns.held.splice(0)[0]!.resolve({ text: `All 3 sign-in steps done ${tag}` });
+    standIns.thinks = false;
+    await restChat();
+    expect((await open(chat)).row.status).toBe('completed');
+
+    // 2. Helper subflow backed by codex-sign-in + correcting inside helper chat
+    const childId = `child-codex-${chats}`;
+    await flowService.saveFlow({
+      id: childId,
+      name: `Child Codex ${tag}`,
+      nodes: [
+        mkNode('start', 'start'),
+        mkNode('work', 'process', { boundModel: 'codex-sign-in', promptTemplate: 'Helper worker.' }),
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+    } as unknown as Flow);
+
+    const parentId = `parent-sub-${chats}`;
+    await flowService.saveFlow({
+      id: parentId,
+      name: `Parent Sub ${tag}`,
+      nodes: [
+        mkNode('start', 'start'),
+        mkNode('sub', 'subflow', { name: 'Helper', subflowId: childId }),
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'sub', data: { edgeType: 'standard' } }],
+    } as unknown as Flow);
+
+    const subChat = `${chat}-sub`;
+    const subFile = await upload(`sub-${tag}.txt`, `HelperFileBody_${tag}`, 'text/plain');
+    await flujo.api().sendMessage(subChat, {
+      clientId: 'sb1',
+      text: `Ask helper ${tag}`,
+      when: 'now',
+      files: [subFile],
+      setup: { answerer: { kind: 'agent', id: parentId, name: `Parent Sub ${tag}` }, apps: [], level: 'never' },
+    });
+    await restChat();
+    const helpers = await flujo.api().helpers(subChat);
+    expect(helpers.length).toBeGreaterThan(0);
+
+    // 3. Automation chat backed by antigravity-sign-in with a file -> correcting creates an independent chat with its file!
+    const autoChat = `${chat}-auto`;
+    const autoFile = await upload(`auto-${tag}.txt`, `AutomationSecret_${tag}`, 'text/plain');
+    await flujo.api().sendMessage(autoChat, {
+      clientId: 'au1',
+      text: `Scheduled check ${tag}`,
+      when: 'now',
+      files: [autoFile],
+      setup: setupWith('antigravity-sign-in'),
+    });
+    await restChat();
+    const { loadConversationState } = flujo.part<typeof import('@/backend/execution/flow/loadConversationState')>('backend/execution/flow/loadConversationState');
+    const { persistConversationState } = flujo.part<typeof import('@/backend/execution/flow/persistConversationState')>('backend/execution/flow/persistConversationState');
+    const autoState = (await loadConversationState(autoChat))!;
+    autoState.source = 'schedule';
+    autoState.plannedExecutionId = `exec-${tag}`;
+    await persistConversationState(`conversations/${autoChat}` as StorageKey, autoState);
+
+    const fromAuto = `${autoChat}-copy`;
+    const auMsg = (await open(autoChat)).messages.find(m => m.id === 'au1')!;
+    await flujo.api().correctMessage(autoChat, 'au1', fromAuto);
+    await flujo.api().sendMessage(fromAuto, {
+      clientId: 'fa1',
+      text: `Corrected automation ${tag}`,
+      when: 'now',
+      files: filesOf(auMsg),
+    });
+    await restChat();
+    expect((await open(fromAuto)).row.versions).toBeUndefined();
+    expect(standIns.lastTurn('antigravity')!.text).toContain(`AutomationSecret_${tag}`);
+  });
+
+  it('runs a meeting room with claude-sign-in, codex-sign-in, antigravity-sign-in, and key-openai sharing a picture and text file', async () => {
+    const tag = `mt-${chats}`;
+    const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+    const pic = await upload(`meet-${tag}.bmp`, bmpBytes, 'image/bmp');
+    const txt = await upload(`meet-${tag}.txt`, `MeetingAgenda_${tag}`, 'text/plain');
+
+    await flujo.api().sendMessage(chat, {
+      clientId: 'mt1',
+      text: `Kickoff ${tag}`,
+      when: 'now',
+      files: [pic, txt],
+      setup: {
+        answerer: { kind: 'meeting', id: 'meeting', name: 'Meeting' },
+        apps: [],
+        level: 'never',
+        meeting: {
+          participants: [
+            { id: 'p-claude', name: 'Claude', modelId: 'claude-sign-in' },
+            { id: 'p-codex', name: 'Codex', modelId: 'codex-sign-in' },
+            { id: 'p-agy', name: 'Gemini', modelId: 'antigravity-sign-in' },
+            { id: 'p-key', name: 'KeyOpenAI', modelId: 'key-openai' },
+          ],
+          policy: { maxRounds: 1 },
+        },
+      },
+    });
+    await waitUntil(
+      async () => {
+        const rec = await flujo.api().meeting(chat).catch(() => undefined);
+        return rec !== undefined && rec.status !== 'running';
+      },
+      { timeoutMs: 25_000, waitingFor: '4-AI meeting round 1 to finish' },
+    );
+    await restChat();
+
+    const rec = await flujo.api().meeting(chat);
+    expect(rec.status).not.toBe('error');
+    for (const provider of ['claude', 'codex', 'antigravity', 'key-openai'] as const) {
+      const turn = standIns.turns.find(t => t.provider === provider && t.text.includes(`MeetingAgenda_${tag}`));
+      expect(turn).toBeDefined();
+      expect(turn!.pictures.length).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('runs an agent with memory (Persona) backed by antigravity-sign-in with an attached picture', async () => {
+    hasPersonaDispatches = true;
+    const tag = `mem-${chats}`;
+    const { buildTestRoleVersion } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+    const { createRoleVersion } = flujo.part<typeof import('@/backend/services/enduringAgents/store')>(
+      'backend/services/enduringAgents/store',
+    );
+    const bindFlowToAgy = (flow: Flow): Flow => ({
+      ...flow,
+      nodes: flow.nodes.map(n => (n.type === 'process'
+        ? { ...n, data: { ...n.data, properties: { ...n.data.properties, boundModel: 'antigravity-sign-in' } } }
+        : n)),
+    });
+    const baseVer = buildTestRoleVersion();
+    const agyRoleVerId = `rolever_agy_signin_${chats}`;
+    await createRoleVersion({
+      ...baseVer,
+      id: agyRoleVerId,
+      version: 100 + chats,
+      coreFlowTemplate: bindFlowToAgy(baseVer.coreFlowTemplate!),
+      behaviorSlots: baseVer.behaviorSlots.map(slot => ({
+        ...slot,
+        flowTemplate: bindFlowToAgy(slot.flowTemplate!),
+      })),
+    });
+
+    const created = await fetch('/v1/personas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: `Mira ${tag}`,
+        roleVersionId: agyRoleVerId,
+        idempotencyKey: `mira-${tag}`,
+        autonomyLevel: 'locked',
+      }),
+    });
+    expect(created.status).toBe(201);
+    const { persona } = (await created.json()) as { persona: { id: string; name: string } };
+
+    const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+    const pic = await upload(`mira-${tag}.bmp`, bmpBytes, 'image/bmp');
+    await flujo.api().sendMessage(chat, {
+      clientId: 'm1',
+      text: `Hello Mira ${tag}`,
+      when: 'after',
+      files: [pic],
+      setup: { answerer: { kind: 'memory', id: persona.id, name: persona.name }, apps: [], level: 'never' },
+    });
+
+    const dispatcher = flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+      'backend/services/enduringAgents/personaDispatcher',
+    );
+    await waitUntil(async () => {
+      await dispatcher.reconcilePersonaFlowDispatches();
+      const dispatches = await dispatcher.listPersonaFlowDispatches(persona.id);
+      return dispatches.length > 0 && dispatches.every(d => d.state !== 'queued' && d.state !== 'running');
+    }, { timeoutMs: 20_000, waitingFor: 'Persona on antigravity-sign-in to finish turn' });
+
+    const agyPersonaTurn = standIns.turns.find(t => t.provider === 'antigravity' && t.text.includes(`Hello Mira ${tag}`));
+    expect(agyPersonaTurn).toBeDefined();
+    expect(agyPersonaTurn!.pictures.length).toBeGreaterThanOrEqual(1);
+    await verifyFilesDownloadable(filesOf((await open(chat)).messages.find(m => m.id === 'm1')!), bmpBytes);
+  });
+
+  it('restarts FLUJO in the middle of an answer on antigravity-sign-in and goes on with earlier files intact', async () => {
+    const tag = `kr-${chats}`;
+    const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+    const pic = await upload(`kr-${tag}.bmp`, bmpBytes, 'image/bmp');
+
+    await flujo.api().sendMessage(chat, {
+      clientId: 'kr1',
+      text: `Saved before crash ${tag}`,
+      when: 'now',
+      files: [pic],
+      setup: setupWith('antigravity-sign-in'),
+    });
+    await restChat();
+
+    standIns.thinks = true;
+    await flujo.api().sendMessage(chat, {
+      clientId: 'kr2',
+      text: `Mid answer crash ${tag}`,
+      when: 'now',
+    });
+    await waitUntil(() => standIns.isThinkingAbout(`Mid answer crash ${tag}`), { timeoutMs: 10_000, waitingFor: 'kr2 in flight' });
+
+    standIns.thinks = false;
+    await restartFlujo();
+
+    await flujo.api().sendMessage(chat, {
+      clientId: 'kr3',
+      text: `Continue after restart ${tag}`,
+      when: 'now',
+    });
+    await restChat();
+
+    const snap = await open(chat);
+    expect(snap.row.status).toBe('completed');
+    await verifyFilesDownloadable(filesOf(snap.messages.find(m => m.id === 'kr1')!), bmpBytes);
+    const afterTurn = standIns.lastTurn('antigravity')!;
+    expect(afterTurn.text).toContain(`Continue after restart ${tag}`);
+    expect(afterTurn.pictures.length).toBeGreaterThanOrEqual(1);
+  });
 });
+
+

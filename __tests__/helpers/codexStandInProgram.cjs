@@ -210,7 +210,7 @@ async function executeTurn(thread, turn, initialInput, clientUserMessageId, effo
       if (action.compact) {
         const cId = `compact_${randomUUID()}`;
         notify('item/started', { threadId: thread.id, turnId: turn.id, item: { id: cId, type: 'contextCompaction' } });
-        await new Promise(resolve => setTimeout(resolve, 25));
+        await new Promise(resolve => setImmediate(resolve));
         notify('item/completed', { threadId: thread.id, turnId: turn.id, item: { id: cId, type: 'contextCompaction' } });
       }
 
@@ -221,7 +221,7 @@ async function executeTurn(thread, turn, initialInput, clientUserMessageId, effo
           questions: action.requestUserInput,
         });
         toolFeedback = [{ name: 'request_user_input', content: [{ type: 'text', text: JSON.stringify(userAns) }] }];
-        turnInputs = [];
+        turnInputs = turn.steers.splice(0);
         continue;
       }
 

@@ -46,7 +46,14 @@ export interface TurnAction {
   rpcError?: { code: number; message: string };
   codexError?: { kind: string; message: string };
   httpError?: { status: number; message: string; type?: string };
-  requestUserInput?: Array<{ id: string; header?: string; question: string; options?: Array<{ label: string; description?: string }> }>;
+  requestUserInput?: Array<{
+    id: string;
+    header?: string;
+    question: string;
+    isOther?: boolean;
+    isSecret?: boolean;
+    options?: Array<{ label: string; description?: string }> | null;
+  }>;
 }
 
 export interface ObservedPicture {
@@ -522,7 +529,12 @@ export class SignInAiStandIns {
   }
 
   async goOn(needle: string, action: TurnAction | string = 'Done.'): Promise<void> {
-    await waitUntil(() => this.isThinkingAbout(needle), { timeoutMs: 8_000, waitingFor: `stand-in AI to think about "${needle}"` });
+    try {
+      await waitUntil(() => this.isThinkingAbout(needle), { timeoutMs: 8_000, waitingFor: `stand-in AI to think about "${needle}"` });
+    } catch (err) {
+      const heldSummary = this.held.map(h => `${h.turn.provider}:${h.turn.text.slice(0, 160)}[steered:${h.turn.steered.map(s => s.text.slice(0, 80)).join(',')}]`).join(' || ');
+      throw new Error(`${err instanceof Error ? err.message : String(err)} (held=${heldSummary || 'none'})`);
+    }
     const idx = this.held.findIndex(h => h.turn.text.includes(needle) || h.turn.steered.some(s => s.text.includes(needle)));
     const [found] = this.held.splice(idx, 1);
     const normalized: TurnAction = typeof action === 'string' ? { text: action } : action;
@@ -547,6 +559,10 @@ export class SignInAiStandIns {
     if (turn.text.includes(SUMMARY_NEEDLE) || (turn.systemPrompt ?? '').includes(SUMMARY_NEEDLE)) {
       this.summariesCount += 1;
       return { text: 'Summary of earlier turns.' };
+    }
+    const MEMORY_MAINT_NEEDLE = 'restricted post-Activity memory maintenance';
+    if (turn.text.includes(MEMORY_MAINT_NEEDLE) || (turn.systemPrompt ?? '').includes(MEMORY_MAINT_NEEDLE)) {
+      return { text: 'Done.' };
     }
     this.turns.push(turn);
     if (this.nextAction) {
@@ -643,7 +659,8 @@ export class SignInAiStandIns {
   }
 
   runClaudeQuery({ prompt, options }: { prompt: AsyncIterable<unknown>; options: Record<string, unknown> }): AsyncGenerator<unknown> & { close?: () => Promise<void>; interrupt?: () => Promise<void> } {
-    const standIns = this;
+    const flags = this.flags;
+    const decideTurn = (turn: ObservedTurn, sig?: AbortSignal) => this.decide(turn, sig);
     const abortController = options.abortController as AbortController | undefined;
     const signal = abortController?.signal;
     const env = (options.env ?? {}) as Record<string, string>;
@@ -667,7 +684,7 @@ export class SignInAiStandIns {
     };
 
     const gen = (async function* () {
-      if (standIns.flags.claudeMissing) {
+      if (flags.claudeMissing) {
         throw Object.assign(new Error('Claude Code executable not found (ENOENT).'), { code: 'ENOENT' });
       }
       const iterator = prompt[Symbol.asyncIterator]();
@@ -675,7 +692,7 @@ export class SignInAiStandIns {
       if (first.done) return;
 
       const firstMsg = first.value as { uuid?: string; message?: { content?: unknown } };
-      if (!standIns.flags.claudeSignedIn) {
+      if (!flags.claudeSignedIn) {
         yield {
           type: 'result',
           subtype: 'error_during_execution',
@@ -729,7 +746,7 @@ export class SignInAiStandIns {
         apiKeySource: 'none',
         slash_commands: [],
         output_style: 'default',
-        claude_code_version: standIns.flags.claudeVersion,
+        claude_code_version: flags.claudeVersion,
       };
 
       const incomingPrompts: Array<{ uuid?: string; message?: { content?: unknown } }> = [firstMsg];
@@ -783,7 +800,7 @@ export class SignInAiStandIns {
             raw: currentUser,
           };
           activeObserved = observed;
-          const action = await standIns.decide(observed, signal);
+          const action = await decideTurn(observed, signal);
           if (signal?.aborted) return;
 
           if (action.exit !== undefined) {
@@ -909,7 +926,8 @@ export class SignInAiStandIns {
             }
             loopText = JSON.stringify(toolResults);
             loopPictures = toolResults.flatMap((tr: unknown) => {
-              const content = ((tr as { content?: unknown[] }).content ?? []) as Array<Record<string, unknown>>;
+              const rawContent = (tr as { content?: unknown }).content;
+              const content = (Array.isArray(rawContent) ? rawContent : []) as Array<Record<string, unknown>>;
               return content
                 .filter(c => c?.type === 'image' && typeof c.data === 'string')
                 .map(c => ({ mimeType: typeof c.mimeType === 'string' ? c.mimeType : undefined, bytes: Buffer.from(String(c.data), 'base64').length }));
@@ -1241,7 +1259,11 @@ export class SignInAiStandIns {
         if (action.httpError) {
           return { error: { status: action.httpError.status, type: action.httpError.type ?? 'api_error', message: action.httpError.message } };
         }
-        const blocks: Array<Record<string, unknown>> = [
+        type AnthropicBlock =
+          | { type: 'thinking'; thinking: string }
+          | { type: 'tool_use'; name: string; input: Record<string, unknown> }
+          | { type: 'text'; text: string };
+        const blocks: AnthropicBlock[] = [
           { type: 'thinking', thinking: action.thought ?? 'Anthropic thinking step.' },
         ];
         if (action.toolCalls?.length) {
