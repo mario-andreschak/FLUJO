@@ -1343,6 +1343,309 @@ const rows: EverydayAutomationFurtherRow[] = [
       }
     },
   },
+  {
+    what: 'migrates and runs year-old automations with legacy fields across restart and handles 1,200+ automations across list search, views, editing, day plan, and virtualized map',
+    state: 'year-old automations (legacy trigger.aiGate, saveConversations:false, singleton+parallel, missing workFolder inferred from year-old run chat, year-old bi-weekly lastScheduledFireAt, legacy flowName source) alongside 1,200 automations and 30 agents',
+    run: async () => {
+      let page: MountedAutomationsPage | undefined;
+      const legacyId = randomUUID();
+      const legacyUpstreamId = randomUUID();
+      const legacyFollowerId = randomUUID();
+
+      try {
+        const legacyFolder = await newWorkFolder(nextId('legacy-year-folder'));
+        const legacyChatId = randomUUID();
+
+        // Register a year-old run chat in legacyFolder so bringUpToDate() migrates workFolder from it on startup
+        const { placeInFolder, setFolderOfChat } = flujo.part<typeof import('@/backend/services/projects/chatFolder')>(
+          'backend/services/projects/chatFolder',
+        );
+        await setFolderOfChat(legacyChatId, await placeInFolder(legacyFolder));
+
+        const { appendRunRecords } = flujo.part<typeof import('@/backend/services/scheduler/runHistory')>(
+          'backend/services/scheduler/runHistory',
+        );
+        const { updateExecutionState } = flujo.part<typeof import('@/backend/services/scheduler/state')>(
+          'backend/services/scheduler/state',
+        );
+        await appendRunRecords(legacyId, [
+          {
+            runId: randomUUID(),
+            conversationId: legacyChatId,
+            firedAt: '2025-12-29T08:00:00.000Z',
+            finishedAt: '2025-12-29T08:01:00.000Z',
+            status: 'completed',
+            triggerKind: 'schedule',
+            triggerSummary: 'Schedule',
+            outputText: 'Year-old run output.',
+          },
+        ]);
+        await updateExecutionState(legacyId, state => ({
+          ...state,
+          lastScheduledFireAt: '2025-12-29T08:00:00.000Z',
+        }));
+
+        // Seed 30 agents (> DRAWN_AT_ONCE = 24 for large-map virtualization) via flowService.saveFlow + 5 special automations + 1,200 scale automations
+        const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+        const upstreamAgent = newAgent('Year Old Upstream', {
+          name: 'UpstreamStep',
+          model: PLAYED_MODEL,
+          instructions: 'Run upstream year-old work.',
+        });
+        const scaleAgents = Array.from({ length: 30 }, (_, idx) =>
+          newAgent(`Scale Agent ${String(idx).padStart(2, '0')}`, {
+            name: `Step ${idx}`,
+            model: PLAYED_MODEL,
+            instructions: `Handle scale workload ${idx}.`,
+          }),
+        );
+        await Promise.all([upstreamAgent, ...scaleAgents].map(agent => flowService.saveFlow(agent)));
+
+        const pingCycleId = randomUUID();
+        const pongCycleId = randomUUID();
+        const yearAgo = '2025-12-29T08:00:00.000Z';
+        const legacyExecutions = [
+          {
+            id: legacyId,
+            name: 'Year Old Legacy Digest',
+            enabled: true,
+            flowId: scaleAgents[0].id,
+            prompt: 'Catch up year-old biweekly digest sigma-yearold',
+            saveConversations: false,
+            startRestriction: 'singleton',
+            overlapStrategy: 'parallel',
+            createdAt: yearAgo,
+            updatedAt: yearAgo,
+            trigger: {
+              type: 'schedule',
+              cron: '0 8 * * 1',
+              timezone: 'UTC',
+              everyWeeks: { count: 2, from: '2025-01-06' },
+              catchUp: true,
+            },
+          },
+          {
+            id: randomUUID(),
+            name: 'Year Old Legacy Poll Gate',
+            enabled: false,
+            workFolder: null,
+            flowId: scaleAgents[0].id,
+            prompt: 'Check legacy poll gate',
+            createdAt: yearAgo,
+            updatedAt: yearAgo,
+            trigger: {
+              type: 'mcp-poll',
+              serverName: 'legacy-poll-app',
+              toolName: 'check_items',
+              args: {},
+              intervalMs: 300_000,
+              evaluate: {
+                mode: 'llm-gate',
+                modelId: PLAYED_MODEL.id,
+                condition: 'Always run when legacy poll changes',
+              },
+            },
+          },
+          {
+            id: legacyUpstreamId,
+            name: 'Year Old Upstream Runner',
+            enabled: true,
+            workFolder: null,
+            flowId: upstreamAgent.id,
+            prompt: 'Run upstream tau-upstream',
+            createdAt: yearAgo,
+            updatedAt: yearAgo,
+            trigger: { type: 'webhook', token: randomUUID() },
+          },
+          {
+            id: legacyFollowerId,
+            name: 'Year Old FlowName Follower',
+            enabled: true,
+            workFolder: null,
+            flowId: scaleAgents[1].id,
+            prompt: 'Follow legacy flowName upsilon-follower',
+            createdAt: yearAgo,
+            updatedAt: yearAgo,
+            trigger: {
+              type: 'flow-event',
+              source: { flowName: 'Year Old Upstream' },
+              on: ['completed'],
+            },
+          },
+          {
+            id: pingCycleId,
+            name: 'Mutual Cycle Ping',
+            enabled: true,
+            workFolder: null,
+            flowId: scaleAgents[2].id,
+            prompt: 'Mutual ping phi-ping',
+            createdAt: yearAgo,
+            updatedAt: yearAgo,
+            trigger: {
+              type: 'flow-event',
+              source: { executionId: pongCycleId },
+              on: ['completed'],
+              maxChainDepth: 2,
+            },
+          },
+          {
+            id: pongCycleId,
+            name: 'Mutual Cycle Pong',
+            enabled: true,
+            workFolder: null,
+            flowId: scaleAgents[3].id,
+            prompt: 'Mutual pong chi-pong',
+            createdAt: yearAgo,
+            updatedAt: yearAgo,
+            trigger: {
+              type: 'flow-event',
+              source: { executionId: pingCycleId },
+              on: ['completed'],
+              maxChainDepth: 2,
+            },
+          },
+        ];
+
+        const bulkExecutions = Array.from({ length: 1_200 }, (_, i) => {
+          const agent = i < 40 ? { id: 'deleted-shared-agent-id' } : scaleAgents[i % scaleAgents.length];
+          const enabled = i >= 40 && i % 4 === 0;
+          const folder = `Scale Folder ${i % 6}`;
+          const trigger =
+            i % 3 === 0
+              ? { type: 'schedule' as const, cron: `${i % 60} ${quietHour} * * *`, timezone: 'UTC' }
+              : i % 3 === 1
+                ? { type: 'webhook' as const, token: `tok-scale-${i}-${randomUUID()}` }
+                : {
+                    type: 'flow-event' as const,
+                    source: { executionId: `scale-auto-${String(i - 1).padStart(4, '0')}` },
+                    on: ['completed' as const],
+                  };
+          return {
+            id: `scale-auto-${String(i).padStart(4, '0')}`,
+            name: `Scale Automation ${String(i).padStart(4, '0')}`,
+            enabled,
+            favorite: i % 25 === 0,
+            folder,
+            workFolder: null,
+            flowId: agent.id,
+            prompt: `Run scale item ${i}`,
+            tell: 'always' as const,
+            createdAt: yearAgo,
+            updatedAt: yearAgo,
+            trigger,
+          };
+        });
+
+        const { saveItem: saveBeforeBoot } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        const { StorageKey: BootKey } = flujo.part<typeof import('@/shared/types/storage')>('shared/types/storage');
+        await saveBeforeBoot(BootKey.PLANNED_EXECUTIONS, {
+          version: 1,
+          paused: false,
+          executions: [...legacyExecutions, ...bulkExecutions],
+        });
+        await restartFlujo();
+
+        // Wait for year-old catchUp + missed biweekly starts record, and verify bringUpToDate migrated workFolder!
+        const migratedLegacy = await entryOf(legacyId);
+        expect(migratedLegacy.execution.workFolder).toBe(legacyFolder);
+
+        const legacyRuns = await waitForRuns(
+          legacyId,
+          r => r.length >= 2 && r.some(x => (x.missed?.count ?? 0) >= 20),
+          'year-old biweekly schedule caught up and counted missed year of runs',
+        );
+        expect(legacyRuns.some(x => (x.missed?.count ?? 0) >= 20)).toBe(true);
+
+        // Two automations that start each other terminate at maxChainDepth instead of looping forever!
+        await pagePlannedExecutions().runNow(pingCycleId);
+        const pongRuns = await waitForRuns(
+          pongCycleId,
+          r => r.some(x => x.status === 'skipped' && x.reason?.kind === 'chain-limit'),
+          'mutual cycle capped by chain-limit',
+        );
+        expect(pongRuns.some(x => x.status === 'completed')).toBe(true);
+        expect(pongRuns.some(x => x.reason?.kind === 'chain-limit')).toBe(true);
+
+        // Fire legacyUpstream -> verify legacy flow-event with source: { flowName } triggers legacyFollower!
+        await pagePlannedExecutions().runNow(legacyUpstreamId);
+        await waitForRuns(
+          legacyFollowerId,
+          r => r.some(x => x.status === 'completed'),
+          'legacy flowName follower triggered and completed',
+        );
+        expect(flujo.ai.told.some(t => t.includes('upsilon-follower'))).toBe(true);
+
+        // Mount AutomationsPage against all 1,205 automations!
+        page = await mountAutomationsPage('/automation/triggers');
+        await until(
+          () => document.querySelectorAll('[data-automation-id]').length > 0,
+          'AutomationsPage renders virtualized list of 1,205 automations',
+        );
+
+        // Filter 1,206 automations via Search box down to "Year Old Legacy"
+        const searchBox = screen.getByRole('searchbox', { name: /Search/i });
+        await typeValue(searchBox, 'Year Old Legacy');
+        const legacyPollRow = await untilFound(() => rowOf('Year Old Legacy Poll Gate'), 'Year Old Legacy Poll Gate filtered row');
+        await clickEl(within(legacyPollRow).getByRole('link'));
+        await until(
+          () => (document.body.textContent ?? '').includes('Always run when legacy poll changes'),
+          'AutomationDetails displays legacy mcp-poll trigger.evaluate condition',
+        );
+
+        const legacyRow = await untilFound(() => rowOf('Year Old Legacy Digest'), 'Year Old Legacy Digest filtered row');
+        await clickEl(within(legacyRow).getByRole('link'));
+
+        await until(
+          () => (document.body.textContent ?? '').includes(path.basename(legacyFolder)),
+          'AutomationDetails displays migrated workFolder from year-old run chat',
+        );
+
+        // Open Edit on the year-old automation: singleton+parallel migrated cleanly, legacy condition & folder preserved; update prompt and save!
+        await clickEl(await untilFound(() => screen.queryByRole('button', { name: 'Edit' }), 'Edit button on year-old automation'));
+        const editDialog = await untilFound(() => screen.queryByRole('dialog'), 'Edit dialog for year-old automation');
+        await typeValue(
+          within(editDialog).getByRole('textbox', { name: /Message/i }),
+          'Updated year-old biweekly digest omega-yearold',
+        );
+        await clickEl(within(editDialog).getByRole('button', { name: 'Save' }));
+        await until(() => screen.queryByRole('dialog') === null, 'Year-old automation edit saved');
+        expect((await entryOf(legacyId)).execution.prompt).toBe('Updated year-old biweekly digest omega-yearold');
+
+        // Clear search and switch list grouping views across all 1,203 automations
+        await typeValue(searchBox, '');
+        const viewSelect = screen.getByRole('combobox', { name: /Show/i });
+        await act(async () => { fireEvent.mouseDown(viewSelect); });
+        await clickEl(await untilFound(() => screen.queryByRole('option', { name: 'By what starts them' }), 'By what starts them option'));
+        await until(
+          () => document.querySelectorAll('[data-automation-id]').length > 0,
+          '1,203 automations grouped by trigger type',
+        );
+
+        // Switch to Day tab with 1,203 automations
+        await clickEl(screen.getByRole('tab', { name: 'Day' }));
+        await until(
+          () =>
+            window.location.search.includes('view=day') &&
+            (document.body.textContent ?? '').includes('Year Old FlowName Follower'),
+          'DayPlan renders today runs and plans across 1,203 automations',
+        );
+
+        // Switch to Map tab with 31+ agents (> DRAWN_AT_ONCE = 24) and 1,203 automations
+        await clickEl(screen.getByRole('tab', { name: 'Map' }));
+        await untilFound(
+          () => screen.queryByTestId('automation-map'),
+          'AutomationMap mounts in large-map virtualized mode (>24 agents, 1,203 automations)',
+        );
+      } finally {
+        cleanup();
+        page?.unmount();
+        const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        const { StorageKey } = flujo.part<typeof import('@/shared/types/storage')>('shared/types/storage');
+        await saveItem(StorageKey.PLANNED_EXECUTIONS, { version: 1, paused: false, executions: [] });
+        await scheduler().reconcile();
+      }
+    },
+  },
 ];
 
 describe('everyday automations further', () => {

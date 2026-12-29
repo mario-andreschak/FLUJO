@@ -603,6 +603,8 @@ export class SchedulerService {
   private async bringUpToDate(): Promise<void> {
     await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
+      if (file.executions.length === 0) return;
+      await (await import('@/backend/services/flow')).flowService.loadFlows().catch(() => undefined);
       const executions = await Promise.all(file.executions.map(async (saved) => {
         const execution = saved.workFolder === undefined ? { ...saved, workFolder: await folderOfAutomation(saved) } : saved;
         const whole = await forTheWholeAgent(execution);
