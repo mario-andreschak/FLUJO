@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { FormControlLabel, IconButton, MenuItem, Stack, Switch, Typography } from '@mui/material';
 import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
 import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded';
@@ -9,6 +8,7 @@ import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { GuidanceField } from '@/frontend/components/models/GuidanceField';
 import { Field, Fold, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { DEFAULT_FALLBACK_TRIGGERS, MAX_FALLBACK_MODELS, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
@@ -19,7 +19,7 @@ const PROGRAM_NAME = /^policy\/[a-z0-9][a-z0-9_-]{0,63}$/;
 /** Saved when the person is done with it: programs ask for this name, so no half one is ever there. */
 function NameForPrograms({ name, onChange }: { name: string; onChange: (changes: ModelChanges) => void }) {
   const { t } = useI18n();
-  const [text, setText] = useState(name.replace(/^policy\//, ''));
+  const [text, setText] = useStateFromProp(name.replace(/^policy\//, ''));
   const typed = `policy/${text}`;
   const save = () => { if (typed !== name && PROGRAM_NAME.test(typed)) onChange({ name: typed }); };
   return (

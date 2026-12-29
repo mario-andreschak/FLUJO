@@ -111,8 +111,10 @@ async function inWorkspaces<T>(everyWorkspace: boolean | undefined, read: () => 
   return (await Promise.all((await listWorkspaces()).map(({ name }) => runWithWorkspace(name, read)))).flatMap(found => [...found]);
 }
 
-const knownNow = async (dimension: StatisticsDimension, everyWorkspace?: boolean): Promise<Map<string, Known>> =>
-  new Map(await inWorkspaces(everyWorkspace, () => knownHere(dimension)));
+const knownNow = async (dimension: StatisticsDimension, everyWorkspace?: boolean): Promise<Map<string, Known>> => {
+  const entries = await inWorkspaces(everyWorkspace, () => knownHere(dimension));
+  return new Map([...entries.filter(([, known]) => known.isGone), ...entries.filter(([, known]) => !known.isGone)]);
+};
 
 async function wholeNow(everyWorkspace?: boolean): Promise<Map<string, string>> {
   try {
