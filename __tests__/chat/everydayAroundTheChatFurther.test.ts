@@ -626,7 +626,7 @@ const ROWS: FurtherRow[] = [
       await flujo.rest();
 
       let win1 = await mountChatWindow({ url: '/chat', separateContainer: true });
-      let win2 = await mountChatWindow({ url: '/chat', separateContainer: true });
+      const win2 = await mountChatWindow({ url: '/chat', separateContainer: true });
       try {
         // Both windows show the newest open ticket (Invoice dispute) and total count >= 1,050
         await until(
@@ -821,8 +821,8 @@ const ROWS: FurtherRow[] = [
       let win1 = await mountChatWindow({ url: `/chat?conversation=${encodeURIComponent(memChat1)}`, separateContainer: true });
       const win2 = await mountChatWindow({ url: `/chat?conversation=${encodeURIComponent(memChat1)}`, separateContainer: true });
       try {
-        await until(() => win1.store.getState().chats.get(memChat1)?.setup.answerer.name === oldName, 'win1 initial persona name');
-        await until(() => win2.store.getState().chats.get(memChat1)?.setup.answerer.name === oldName, 'win2 initial persona name');
+        await until(() => win1.store.getState().chats.get(memChat1)?.setup?.answerer.name === oldName, 'win1 initial persona name');
+        await until(() => win2.store.getState().chats.get(memChat1)?.setup?.answerer.name === oldName, 'win2 initial persona name');
 
         // Rename the agent with memory while both windows are open
         const patchRes = await fetch(`/v1/personas/${encodeURIComponent(persona.id)}`, {
@@ -831,10 +831,9 @@ const ROWS: FurtherRow[] = [
           body: JSON.stringify({ name: newName }),
         });
         expect(patchRes.status).toBe(200);
-
         // Both open windows update the open chat's setup answerer name live
-        await until(() => win1.store.getState().chats.get(memChat1)?.setup.answerer.name === newName, 'win1 setup updated to new persona name');
-        await until(() => win2.store.getState().chats.get(memChat1)?.setup.answerer.name === newName, 'win2 setup updated to new persona name');
+        await until(() => win1.store.getState().chats.get(memChat1)?.setup?.answerer.name === newName, 'win1 setup updated to new persona name');
+        await until(() => win2.store.getState().chats.get(memChat1)?.setup?.answerer.name === newName, 'win2 setup updated to new persona name');
 
         // Start a second chat with the renamed agent with memory
         const memChat2 = randomUUID();
@@ -976,19 +975,21 @@ const ROWS: FurtherRow[] = [
       const host1 = document.body.appendChild(document.createElement('div'));
       function ChatAWindow() {
         const [at, setAt] = React.useState<import('@/frontend/chat/setup/SetupSheet').SetupPlace | undefined>();
-        return h(
-          DetailsProvider,
-          { chatId: chatA },
-          h(ChatHead, {
-            chatId: chatA,
-            onOpen: () => undefined,
-            onFind: () => undefined,
-            onToBeginning: () => undefined,
-            onOpenSetup: setAt,
-            onNotExported: () => undefined,
-          }),
-          h(SetupSheetOfChat, { chatId: chatA, at, onClose: () => setAt(undefined) }),
-        );
+        return h(DetailsProvider, {
+          chatId: chatA,
+          children: [
+            h(ChatHead, {
+              key: 'head',
+              chatId: chatA,
+              onOpen: () => undefined,
+              onFind: () => undefined,
+              onToBeginning: () => undefined,
+              onOpenSetup: setAt,
+              onNotExported: () => undefined,
+            }),
+            h(SetupSheetOfChat, { key: 'setup', chatId: chatA, at, onClose: () => setAt(undefined) }),
+          ],
+        });
       }
       let rendered1!: ReturnType<typeof render>;
       await act(async () => {
@@ -1065,8 +1066,14 @@ const ROWS: FurtherRow[] = [
           'win2 ChatHead and chat list row update live to feat-shared when shared folder switches branch',
         );
 
-        // Switch branch to existing "release" branch in BranchChooser
-        const branchField = within(setupDialog).getByRole('combobox', { name: 'Branch' });
+        // Switch branch to existing "release" branch in BranchChooser (wait until doing.isBusy clears)
+        const branchField = await untilFound(
+          () => {
+            const combo = within(setupDialog).queryByRole('combobox', { name: 'Branch' });
+            return combo && combo.getAttribute('aria-disabled') !== 'true' ? combo : null;
+          },
+          'enabled Branch combobox in BranchChooser',
+        );
         await act(async () => { fireEvent.mouseDown(branchField); });
         const releaseOpt = await untilFound(
           () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(el => (el.textContent ?? '').trim() === 'release'),
@@ -1595,7 +1602,7 @@ const ROWS: FurtherRow[] = [
         flujo.ai.thinks = false;
         flujo.ai.finishAll();
         for (const id of [apprChatId, qChatId, formChatId]) {
-          if (id) await flujo.api().stopChat(id, {}).catch(() => undefined);
+          if (id) await flujo.api().stopChat(id, { messages: [] }).catch(() => undefined);
         }
         flujo.ai.finishAll();
         win.unmount();
@@ -2057,7 +2064,7 @@ const ROWS: FurtherRow[] = [
         const PackageInstallWizard = (require('@/frontend/components/Packages/PackageInstallWizard') as typeof import('@/frontend/components/Packages/PackageInstallWizard')).default;
 
         let lastRemovedTrashId = '';
-        let installedPanel = await mountUi(
+        const installedPanel = await mountUi(
           h(InstalledPackages, {
             onInstall: () => undefined,
             onRemoved: (_name, deleted) => { lastRemovedTrashId = deleted.trashId; },
@@ -2241,6 +2248,288 @@ const ROWS: FurtherRow[] = [
           window.localStorage.removeItem('flujo-ui:workspace');
         }
       });
+    },
+  },
+  {
+    what: 'renames, stars, exports, and duplicates a chat from ChatHead, restores a chat deleted in a second window from the open Problem banner, empties the Deleted chats trash view, and manages workspaces with Undo, Recently deleted, and Stay here on WorkspaceElsewhereNotice across a restart',
+    run: async () => {
+      const tag = nextId('headws');
+      const chatId = randomUUID();
+      await flujo.api().sendMessage(chatId, {
+        clientId: `head-msg-${tag}`,
+        text: `Quarterly board memo ${tag}`,
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [],
+          level: 'never',
+        },
+      });
+      await flujo.rest();
+
+      // Capture exported Markdown blob via URL.createObjectURL
+      const exportedBlobs: Blob[] = [];
+      const origCreateObjectURL = URL.createObjectURL;
+      URL.createObjectURL = jest.fn((obj: Blob | MediaSource) => {
+        if (obj instanceof Blob) exportedBlobs.push(obj);
+        return 'blob:flujo-export';
+      });
+
+      const wsSel = require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
+      const baseFetch = realFetch;
+      const hostPrefix = window.location.origin;
+      const bridgedFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+        if (typeof input === 'string' && input.startsWith(hostPrefix)) {
+          return baseFetch(input.slice(hostPrefix.length) || '/', init);
+        }
+        return baseFetch(input, init);
+      }) as typeof fetch;
+      globalThis.fetch = bridgedFetch;
+      window.fetch = bridgedFetch;
+      wsSel.__resetWorkspaceSelectionForTests();
+      wsSel.initializeWorkspaceSelection();
+      globalThis.fetch = window.fetch;
+
+      let win1 = await mountChatWindow({ url: `/chat?conversation=${encodeURIComponent(chatId)}`, separateContainer: true });
+      const win2 = await mountChatWindow({ url: `/chat?conversation=${encodeURIComponent(chatId)}`, separateContainer: true });
+      let extraNoticeUnmount: (() => void) | undefined;
+      try {
+        // 1. Inline rename in Window 1's ChatHead -> updates live in Window 2!
+        const headTitleBtn = await untilFound(
+          () => win1.container.querySelector<HTMLButtonElement>('header h1 button'),
+          'inline title button in ChatHead',
+        );
+        await clickButton(headTitleBtn);
+        const renameInput = await untilFound(
+          () => win1.container.querySelector<HTMLInputElement>('header input'),
+          'NameField input in ChatHead',
+        );
+        await typeInField(renameInput, `Board Memo Final ${tag}`);
+        await act(async () => {
+          fireEvent.keyDown(renameInput, { key: 'Enter' });
+        });
+        await until(
+          () => win2.store.getState().rows.get(chatId)?.title === `Board Memo Final ${tag}`,
+          'Window 2 received inline rename live',
+        );
+
+        // 2. Open ChatHead Actions menu -> Star, Export (Markdown download!), and Duplicate!
+        const openHeadActions = async () => {
+          const actionsBtn = await untilFound(
+            () => {
+              const header = win1.container.querySelector('header');
+              return header && within(header).queryByRole('button', { name: `Actions for Board Memo Final ${tag}` });
+            },
+            'ChatHead Actions button',
+          );
+          await clickButton(actionsBtn);
+        };
+
+        await openHeadActions();
+        await clickButton(await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').trim() === 'Star'),
+          'Star menu item',
+        ));
+        await until(() => win2.store.getState().rows.get(chatId)?.pinned === true, 'Window 2 sees starred chat');
+
+        await openHeadActions();
+        await clickButton(await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').trim() === 'Export'),
+          'Export menu item',
+        ));
+        await until(() => exportedBlobs.length >= 1, 'Markdown export blob downloaded');
+        const exportedMarkdown = await exportedBlobs.at(-1)!.text();
+        expect(exportedMarkdown).toContain(`Board Memo Final ${tag}`);
+        expect(exportedMarkdown).toContain(`Quarterly board memo ${tag}`);
+
+        await openHeadActions();
+        await clickButton(await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').trim() === 'Duplicate'),
+          'Duplicate menu item',
+        ));
+        await until(
+          () => openedChatInUrl() !== null && openedChatInUrl() !== chatId,
+          'navigated to duplicated chat',
+        );
+        const duplicatedChatId = openedChatInUrl()!;
+        expect((await open(duplicatedChatId)).messages.some(m => JSON.stringify(m).includes(`Quarterly board memo ${tag}`))).toBe(true);
+
+        // Return Window 1 & Window 2 to chatId; delete chatId in Window 1 while Window 2 is viewing it -> click Restore on Window 2's Problem banner!
+        window.history.pushState(null, '', `/chat?conversation=${encodeURIComponent(chatId)}`);
+        await until(() => win2.store.getState().openedChat === chatId, 'Window 2 viewing chatId');
+        await win1.store.deleteChats([chatId]);
+
+        const restoreBannerBtn = await untilFound(
+          () => {
+            const statusP = [...win2.container.querySelectorAll<HTMLElement>('[role="status"]')].find(el =>
+              within(el).queryByRole('button', { name: 'Restore' }) !== null,
+            );
+            return statusP ? within(statusP).getByRole('button', { name: 'Restore' }) : null;
+          },
+          'Restore button on Window 2 deleted-chat Problem banner',
+        );
+        await clickButton(restoreBannerBtn);
+        await until(
+          () => win1.store.getState().rows.get(chatId)?.deletedAt === undefined
+            && win2.store.getState().rows.get(chatId)?.deletedAt === undefined,
+          'chatId restored in both windows from Window 2 Problem banner',
+        );
+
+        // 3. Delete duplicatedChatId, open Deleted chats trash view in Window 1, and click "Delete all for good…" -> confirm "Delete for good"!
+        await win1.store.deleteChats([duplicatedChatId]);
+        await until(() => win1.store.getState().rows.get(duplicatedChatId)?.deletedAt !== undefined, 'duplicatedChatId in trash');
+
+        await clickButton(within(win1.container).getByRole('button', { name: 'More for the chat list' }));
+        await clickButton(await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('Deleted chats')),
+          'Deleted chats menu item',
+        ));
+        await until(() => win1.store.getState().list.query.view === 'deleted' && win1.store.getState().list.total >= 1, 'Deleted chats view loaded');
+
+        await clickButton(within(win1.container).getByRole('button', { name: 'More for the chat list' }));
+        await clickButton(await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => (el.textContent ?? '').includes('Delete all for good')),
+          'Delete all for good menu item',
+        ));
+        const confirmEmptyBtn = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('button')].find(el => !el.hasAttribute('disabled') && (el.textContent ?? '').trim() === 'Delete for good'),
+          'enabled Delete for good confirmation button',
+        );
+        await clickButton(confirmEmptyBtn);
+        await until(
+          async () => (await flujo.api().list({ view: 'deleted' })).total === 0,
+          'trash emptied permanently',
+        );
+
+        // 4. WorkspaceMenu: create second workspace, delete it from WorkspaceMenu -> Undo toast restores it -> delete again -> Recently deleted restores it!
+        const ws2 = await createWorkspace(`Client Room ${tag}`);
+        const wsMenuBtn = await untilFound(
+          () => within(win1.container).queryByRole('button', { name: /Workspace/i }),
+          'WorkspaceMenu trigger button in sidebar',
+        );
+        await clickButton(wsMenuBtn);
+        let wsDialog = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => (el.textContent ?? '').includes(`Client Room ${tag}`)),
+          'WorkspaceMenu popover listing Client Room',
+        );
+        const delWsBtn = await untilFound(
+          () => within(wsDialog).queryByRole('button', { name: new RegExp(`Delete.*Client Room ${tag}`, 'i') }),
+          'Delete workspace button in WorkspaceMenu',
+        );
+        await clickButton(delWsBtn);
+
+        const undoWsBtn = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('button')].find(el => (el.textContent ?? '').trim() === 'Undo'),
+          'Undo button after deleting workspace',
+        );
+        await clickButton(undoWsBtn);
+        await until(
+          async () => {
+            const listRes = (await (await realFetch('/api/workspaces')).json()) as { workspaces: Array<{ name: string }> };
+            return listRes.workspaces.some(w => w.name === ws2);
+          },
+          'workspace restored by Undo toast',
+        );
+
+        // Delete ws2 again and restore via WorkspaceMenu -> Recently deleted -> Restore!
+        await clickButton(within(win1.container).getByRole('button', { name: /Workspace/i }));
+        wsDialog = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => (el.textContent ?? '').includes(`Client Room ${tag}`)),
+          'WorkspaceMenu popover reopened',
+        );
+        await clickButton(within(wsDialog).getByRole('button', { name: new RegExp(`Delete.*Client Room ${tag}`, 'i') }));
+        await until(
+          async () => {
+            const listRes = (await (await realFetch('/api/workspaces')).json()) as { workspaces: Array<{ name: string }> };
+            return !listRes.workspaces.some(w => w.name === ws2);
+          },
+          'workspace deleted second time',
+        );
+
+        await clickButton(within(win1.container).getByRole('button', { name: /Workspace/i }));
+        const wsDialogForTrash = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(el => (el.textContent ?? '').includes('Recently deleted')),
+          'WorkspaceMenu popover with Recently deleted',
+        );
+        await clickButton(within(wsDialogForTrash).getByRole('button', { name: 'Recently deleted' }));
+        const restoreWsBtn = await untilFound(
+          () => {
+            const dlg = within(document.body).queryByRole('dialog', { name: 'Recently deleted' });
+            return dlg ? within(dlg).queryByRole('button', { name: 'Restore' }) : null;
+          },
+          'Restore button in Workspace Recently deleted dialog',
+        );
+        await clickButton(restoreWsBtn);
+        await until(
+          async () => {
+            const listRes = (await (await realFetch('/api/workspaces')).json()) as { workspaces: Array<{ name: string }> };
+            return listRes.workspaces.some(w => w.name === ws2);
+          },
+          'workspace restored via Recently deleted dialog',
+        );
+
+        // 5. WorkspaceElsewhereNotice: type an unsent draft in Window 1, simulate another tab switching workspace, click "Stay here" -> draft preserved!
+        const WorkspaceElsewhereNotice = (require('@/frontend/components/WorkspaceElsewhereNotice') as typeof import('@/frontend/components/WorkspaceElsewhereNotice')).default;
+        const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+        const noticeHost = document.body.appendChild(document.createElement('div'));
+        let noticeRendered!: ReturnType<typeof render>;
+        await act(async () => {
+          noticeRendered = render(h(I18nProvider, null, h(WorkspaceElsewhereNotice)), { container: noticeHost });
+        });
+        extraNoticeUnmount = () => {
+          noticeRendered.unmount();
+          noticeHost.remove();
+        };
+
+        const talkComposer = await untilFound(
+          () => win1.container.querySelector<HTMLTextAreaElement>('textarea'),
+          'composer in Window 1',
+        );
+        await typeInField(talkComposer, `Unsent board addendum ${tag}`);
+
+        await act(async () => {
+          window.dispatchEvent(
+            new StorageEvent('storage', {
+              key: 'flujo-ui:workspace',
+              oldValue: 'default-workspace',
+              newValue: ws2,
+              storageArea: window.localStorage,
+            }),
+          );
+        });
+        const stayHereBtn = await untilFound(
+          () => within(noticeHost).queryByRole('button', { name: 'Stay here' }),
+          'Stay here button on WorkspaceElsewhereNotice',
+        );
+        await clickButton(stayHereBtn);
+        await until(() => within(noticeHost).queryByRole('button', { name: 'Stay here' }) === null, 'WorkspaceElsewhereNotice dismissed');
+        expect(talkComposer.value).toBe(`Unsent board addendum ${tag}`);
+
+        // Restart FLUJO and reload Window 1 -> renamed, starred chat and unsent draft survive!
+        win2.unmount();
+        wsSel.__resetWorkspaceSelectionForTests();
+        globalThis.fetch = baseFetch;
+        window.fetch = baseFetch;
+        win1 = await win1.restartAndReload(`/chat?conversation=${encodeURIComponent(chatId)}`);
+        await until(
+          () => win1.store.getState().rows.get(chatId)?.title === `Board Memo Final ${tag}`
+            && win1.store.getState().rows.get(chatId)?.pinned === true,
+          'renamed and starred chat survives restart',
+        );
+        await until(
+          () => win1.container.querySelector<HTMLTextAreaElement>('textarea')?.value === `Unsent board addendum ${tag}`,
+          'unsent draft survives restart after Stay here',
+        );
+      } finally {
+        URL.createObjectURL = origCreateObjectURL;
+        extraNoticeUnmount?.();
+        win1.unmount();
+        win2.unmount();
+        const wsReset = require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
+        wsReset.__resetWorkspaceSelectionForTests();
+        globalThis.fetch = realFetch;
+        window.fetch = realFetch;
+      }
     },
   },
 ];
