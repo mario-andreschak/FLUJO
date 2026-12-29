@@ -462,6 +462,21 @@ async function clickSend() {
   await clickButton(screen.getByRole('button', { name: 'Send' }));
 }
 
+async function openDetailsTab(tabName: 'Progress' | 'Files' | 'Steps' | 'AI'): Promise<HTMLElement> {
+  if (!detailsPanel()) {
+    await clickButton(await untilFound(() => screen.queryByRole('button', { name: 'Details' }), 'Details button'));
+  }
+  const panel = await untilFound(() => detailsPanel(), 'Details panel open');
+  if (within(panel).queryByRole('button', { name: 'Back' })) {
+    await clickButton(within(panel).getByRole('button', { name: 'Back' }));
+  }
+  const tab = await untilFound(() => within(panel).queryByRole('tab', { name: tabName }), `${tabName} tab`);
+  if (tab.getAttribute('aria-selected') !== 'true') {
+    await clickButton(tab);
+  }
+  return panel;
+}
+
 async function sendFromBox(text: string) {
   await typeInField(messageField(), text);
   await clickSend();
@@ -652,6 +667,117 @@ return { first, second };`,
         await until(async () => (await workflowService.listRuns(chat)).every(r => r.status === 'completed'), 'command workflow completed');
       } finally {
         win2Leave?.();
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'does not redo completed later workflow phases after a restart when an earlier parallel helper failed, and opens helper talks in Details -> Workflows',
+    state: '3-phase Ultracode workflow where one parallel helper failed on a deleted AI, Phase 2 completed, FLUJO restarted during Phase 3, and Details -> WorkflowDetails inspects helper talk across reload',
+    run: async () => {
+      const tag = `wf-norepeat-${chats}`;
+      await flujo.api().sendMessage(chat, { clientId: 'wn0', text: `seed ${tag}`, when: 'now', setup: realSetup });
+      await flujo.rest();
+      const { workflowService } = require('@/frontend/services/workflows') as typeof import('@/frontend/services/workflows');
+      await workflowService.setChatUltracode(chat, 'on');
+
+      let page = await mountPage({ chatId: chat });
+      try {
+        flujo.ai.thinks = true;
+        await sendFromBox(`start 3-phase ${tag}`);
+        await until(() => flujo.ai.isThinkingAbout(`start 3-phase ${tag}`), 'launcher thinking');
+        await flujo.ai.goOn(`start 3-phase ${tag}`, [{
+          name: 'run_workflow',
+          args: {
+            args: { tag },
+            script: `export const meta = { name: 'Three Phase ${tag}', description: 'Resilient release', phases: [{ title: 'Check' }, { title: 'Build' }, { title: 'Ship' }] };
+phase('Check');
+const [good, bad] = await parallel([
+  () => agent('par-good-' + args.tag, { label: 'GoodCheck', phase: 'Check' }),
+  () => agent('par-bad-' + args.tag, { label: 'MissingAiCheck', phase: 'Check', model: 'deleted-model-' + args.tag }),
+]);
+phase('Build');
+const built = await agent('expensive-build-' + args.tag, { label: 'ExpensiveBuild', phase: 'Build' });
+phase('Ship');
+const shipped = await agent('final-ship-' + args.tag, { label: 'FinalShip', phase: 'Ship' });
+return { good, bad, built, shipped };`,
+          },
+        }]);
+
+        await until(() => flujo.ai.isThinkingAbout(`par-good-${tag}`), 'GoodCheck thinking');
+        await flujo.ai.goOn(`start 3-phase ${tag}`, 'Three Phase running.');
+        await until(async () => (await open(chat)).row.status === 'completed', 'launcher idle');
+
+        // Phase 1 finishes (GoodCheck succeeds, MissingAiCheck fails -> null) -> Phase 2 ExpensiveBuild completes!
+        await flujo.ai.goOn(`par-good-${tag}`, `good-ok-${tag}`);
+        await until(() => flujo.ai.isThinkingAbout(`expensive-build-${tag}`), 'ExpensiveBuild thinking in Phase 2');
+        await flujo.ai.goOn(`expensive-build-${tag}`, `expensive-done-${tag}`);
+
+        // Phase 3 FinalShip starts; ensure ExpensiveBuild is persisted as completed on disk, then restart FLUJO!
+        await until(() => flujo.ai.isThinkingAbout(`final-ship-${tag}`), 'FinalShip thinking in Phase 3');
+        const runId = (await workflowService.listRuns(chat))[0]!.runId;
+        await until(async () => {
+          await flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowRunLog')>(
+            'backend/execution/flow/ultracode/workflowRunLog',
+          ).workflowRunStored(runId);
+          const disk = JSON.parse(await fs.readFile(flujo.inDb('conversation-workflows', `${runId}.json`), 'utf8')) as {
+            calls?: Array<{ label?: string; state?: string }>;
+          };
+          return Boolean(disk.calls?.some(c => c.label === 'ExpensiveBuild' && c.state === 'completed'));
+        }, 'ExpensiveBuild persisted as completed before restart');
+
+        const expensiveCallsBeforeRestart = flujo.ai.told.filter(t => t.includes(`expensive-build-${tag}`)).length;
+        expect(expensiveCallsBeforeRestart).toBe(1);
+
+        page = await page.restartAndReload(chat);
+
+        // After restart, FinalShip must resume WITHOUT re-running ExpensiveBuild!
+        await until(() => flujo.ai.isThinkingAbout(`final-ship-${tag}`), 'FinalShip resumed after restart', 6_000);
+        expect(flujo.ai.told.filter(t => t.includes(`expensive-build-${tag}`)).length).toBe(1);
+
+        await flujo.ai.goOn(`final-ship-${tag}`, `shipped-done-${tag}`);
+        await until(() => flujo.ai.isThinkingAbout(`good-ok-${tag}`), 'workflow result delivered');
+        await flujo.ai.goOn(`good-ok-${tag}`, `All three phases settled for ${tag}.`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        // Open Details -> Progress -> Workflows -> Three Phase, inspect ExpensiveBuild's talk in panel, and navigate Back!
+        const panel = await openDetailsTab('Progress');
+        const wfCardBtn = await untilFound(
+          () => [...panel.querySelectorAll<HTMLButtonElement>('button')].find(b => (b.textContent ?? '').includes(`Three Phase ${tag}`)),
+          'Three Phase card in Details -> Workflows',
+        );
+        await clickButton(wfCardBtn);
+
+        const expensiveHelperBtn = await untilFound(
+          () => within(detailsPanel()!).queryByRole('button', { name: 'ExpensiveBuild' }),
+          'ExpensiveBuild helper link in WorkflowDetails',
+        );
+        expect(detailsPanel()?.textContent ?? '').toContain('from the run log');
+        await clickButton(expensiveHelperBtn);
+        await until(
+          () => (detailsPanel()?.textContent ?? '').includes(`expensive-done-${tag}`),
+          'ExpensiveBuild child talk rendered inside Details panel',
+        );
+
+        await clickButton(within(detailsPanel()!).getByRole('button', { name: 'Back' }));
+        await until(
+          () => within(detailsPanel()!).queryByRole('button', { name: 'ExpensiveBuild' }) !== null,
+          'Back returned to WorkflowDetails',
+        );
+
+        page = await page.reload(chat);
+        const runs = await workflowService.listRuns(chat);
+        expect(runs[0]).toMatchObject({
+          status: 'completed',
+          result: {
+            good: `good-ok-${tag}`,
+            bad: null,
+            built: `expensive-done-${tag}`,
+            shipped: `shipped-done-${tag}`,
+          },
+        });
+      } finally {
         page.unmount();
       }
     },
