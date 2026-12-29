@@ -26,7 +26,7 @@ for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterv
 import '../../jest.setup.jsdom';
 import React from 'react';
 import { execFileSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -111,7 +111,6 @@ let beforeBaseUrl: string | undefined;
 let restoreMedia: (() => void) | undefined;
 
 const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
-const open = (id: string) => flujo.api().openChat(id, { limit: 1_000 });
 
 function bootToolSets(): void {
   flujo.part<typeof import('@/backend/execution/flow/ultracode/ultracodeTools')>(
@@ -865,6 +864,575 @@ const ROWS: readonly Row[] = [
       }
     },
   ],
+  [
+    'SetupSheet FolderChooser, FolderBrowser, and BranchChooser on the page: invalid path recovery, hidden folders, branch switch, per-chat worktree copy, dirty-copy delete refusal, Undo + delete copy across reload and restart',
+    async () => {
+      const repoDir = await makeDir('git-ui-project');
+      gitIn(repoDir, 'init', '-b', 'main');
+      await fs.mkdir(path.join(repoDir, '.hidden-cache'), { recursive: true });
+      await fs.writeFile(path.join(repoDir, 'index.ts'), 'export const main = 1;\n', 'utf8');
+      gitIn(repoDir, 'add', '.');
+      gitIn(repoDir, 'commit', '-m', 'Initial');
+      gitIn(repoDir, 'branch', 'release');
+
+      const chatId = nextId('setup-git-chat');
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'sg0',
+        text: 'hello git setup',
+        when: 'now',
+        setup: filesSetup(),
+      });
+      await flujo.rest();
+
+      let win = await mountChatWindow({ chatId });
+      try {
+        await until(() => talkMessage(win.container, 'hello git setup') !== undefined, 'initial chat loaded');
+
+        const folderBtn = await untilFound(() => within(win.container).queryByRole('button', { name: /^Folder:/i }), 'Folder button in MessageBox');
+        await clickButton(folderBtn);
+        const folderDialog = () => screen.getByRole('dialog', { name: 'Folder' });
+        const chooseFolderBtn = await untilFound(() => within(folderDialog()).queryByRole('button', { name: 'Choose a folder' }), 'Choose a folder button');
+        await clickButton(chooseFolderBtn);
+
+        const pathField = await untilFound(
+          () => within(folderDialog()).queryByRole<HTMLInputElement>('textbox', { name: 'Type a path and press Enter' }),
+          'FolderBrowser path input',
+        );
+        await typeInField(pathField, path.join(tempRoot, 'does-not-exist-999'));
+        await act(async () => { fireEvent.submit(pathField.closest('form')!); });
+        await until(
+          () => within(folderDialog()).queryByText(/This folder cannot be opened/i) !== null,
+          'invalid folder warning in FolderBrowser',
+        );
+
+        await typeInField(pathField, repoDir);
+        await act(async () => { fireEvent.submit(pathField.closest('form')!); });
+        await until(() => within(folderDialog()).queryByText(/1 file: index\.ts/i) !== null, 'repoDir files shown in FolderBrowser');
+        expect(within(folderDialog()).getByText('2 hidden folders')).toBeInTheDocument();
+
+        await clickButton(within(folderDialog()).getByRole('button', { name: 'Select this folder' }));
+        await until(() => win.store.getState().chats.get(chatId)?.setup?.folder?.path === repoDir, 'chat bound to repoDir');
+
+        await clickButton(within(win.container).getByRole('button', { name: /^Folder:/i }));
+        const branchSection = await untilFound(
+          () => within(folderDialog()).queryByRole('region', { name: 'Branch' }),
+          'BranchChooser section',
+        );
+        const newBranchInput = within(branchSection).getByRole<HTMLInputElement>('textbox', { name: 'New branch' });
+        await typeInField(newBranchInput, 'agent copy');
+        expect(newBranchInput.value).toBe('agent-copy');
+        await clickButton(within(branchSection).getByRole('button', { name: 'Make a separate copy' }));
+
+        await until(
+          () => {
+            const currentPath = win.store.getState().chats.get(chatId)?.setup?.folder?.path;
+            return Boolean(currentPath && currentPath !== repoDir && currentPath.includes('.worktrees'));
+          },
+          'chat switched to new managed worktree copy',
+        );
+        const worktreePath = win.store.getState().chats.get(chatId)!.setup!.folder!.path;
+
+        flujo.ai.thinks = true;
+        const msgBox = within(win.container).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+        await typeInField(msgBox, 'write in worktree copy');
+        await act(async () => { fireEvent.keyDown(msgBox, { key: 'Enter' }); });
+        await goOn('write in worktree copy', [
+          { name: encodeTool('filesystem', 'write_file'), args: { path: 'wt-only.ts', content: 'export const wt = true;\n' } },
+        ]);
+        await goOn('write in worktree copy', 'Wrote in worktree.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        expect(await fs.readFile(path.join(worktreePath, 'wt-only.ts'), 'utf8')).toBe('export const wt = true;\n');
+        await expect(fs.stat(path.join(repoDir, 'wt-only.ts'))).rejects.toThrow();
+
+        await clickButton(within(win.container).getByRole('button', { name: /^Folder:/i }));
+        const deleteCopyBtn = await untilFound(
+          () => within(folderDialog()).queryByRole('button', { name: 'Delete this copy, keep its branch' }),
+          'Delete copy button in BranchChooser',
+        );
+        await clickButton(deleteCopyBtn);
+        await until(() => within(folderDialog()).queryByText(/The copy could not be deleted\./) !== null, 'dirty worktree refusal shown');
+        expect(await fs.readFile(path.join(worktreePath, 'wt-only.ts'), 'utf8')).toBe('export const wt = true;\n');
+
+        win = await win.reload(chatId);
+        const undoWtFile = await untilFound(
+          () => within(win.container).queryByRole('button', { name: 'Undo: wt-only.ts' }),
+          'Undo wt-only.ts after reload',
+        );
+        await clickButton(undoWtFile);
+        await until(async () => fs.stat(path.join(worktreePath, 'wt-only.ts')).then(() => false, () => true), 'wt-only.ts removed');
+
+        await clickButton(within(win.container).getByRole('button', { name: /^Folder:/i }));
+        const deleteCleanBtn = await untilFound(
+          () => within(folderDialog()).queryByRole('button', { name: 'Delete this copy, keep its branch' }),
+          'Delete copy button after undo',
+        );
+        await clickButton(deleteCleanBtn);
+        await until(() => win.store.getState().chats.get(chatId)?.setup?.folder?.path === repoDir, 'chat falls back to main repoDir');
+
+        win = await win.restartAndReload(chatId);
+        await until(() => win.store.getState().chats.get(chatId)?.setup?.folder?.path === repoDir, 'main repoDir binding persists across restart');
+      } finally {
+        win.unmount();
+      }
+    },
+  ],
+  [
+    'scale, background programs, WhatStepDid, and year-old FLUJO 3.51 history on the page: 1,050 changed files in one turn, live goesOn program, unfolding WhatStepDid in talk, and adopting year-old git snapshots',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('scale-and-age');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+
+      await fs.writeFile(path.join(dir, 'readme.txt'), 'line alpha\nline beta\n', 'utf8');
+
+      const scaleChat = nextId('scale-chat');
+      const flagFile = path.join(tempRoot, `${scaleChat}-stop.flag`);
+      const flagPosix = flagFile.replaceAll('\\', '/');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(scaleChat, {
+        clientId: 'sc1',
+        text: 'generate 1050 files and start watcher',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('generate 1050 files and start watcher', [
+        { name: encodeTool('filesystem', 'read_file'), args: { path: 'readme.txt' } },
+        { name: encodeTool('filesystem', 'edit_file'), args: { path: 'readme.txt', edits: [{ oldText: 'line beta', newText: 'line gamma' }] } },
+        {
+          name: encodeTool('bash', 'run'),
+          args: {
+            shell: 'bash',
+            command: 'node -e "const fs=require(\'fs\');fs.mkdirSync(\'bulk\',{recursive:true});for(let i=0;i<1050;i++)fs.writeFileSync(\'bulk/item-\'+String(i).padStart(4,\'0\')+\'.txt\',\'v\'+i);"',
+          },
+        },
+      ]);
+      await goOn('generate 1050 files and start watcher', [
+        {
+          name: encodeTool('bash', 'start'),
+          args: {
+            shell: 'bash',
+            detached: true,
+            command: `printf "live\\n" > bg-live.txt; while [ ! -f "${flagPosix}" ]; do sleep 0.05; done`,
+          },
+        },
+      ]);
+      await goOn('generate 1050 files and start watcher', 'Generated 1,050 files and started background job.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      let win = await mountChatWindow({ chatId: scaleChat });
+      try {
+        const moreBtn = await untilFound(
+          () => within(win.container).queryByRole('button', { name: /^Show 1,\d{3} more files$/i }),
+          'Show 1,040+ more files button on FilesCard',
+        );
+        await clickButton(moreBtn);
+
+        await until(
+          () => {
+            const pane = queryDetailsOf(win.container);
+            return pane !== null && within(pane).queryByText('A program is still running and may change more files.') !== null;
+          },
+          'goesOn notice in Details -> Files while background bash session runs',
+        );
+        await fs.writeFile(flagFile, 'stop\n', 'utf8');
+        await until(async () => !(await chatService.getChangedFiles(scaleChat)).goesOn, 'background bash session finishes');
+        await fs.rm(flagFile, { force: true });
+
+        const stepsFoldBtn = await untilFound(
+          () => within(win.container).queryByRole('button', { name: /\d+ actions\b/i }),
+          'folded actions button in talk',
+        );
+        await clickButton(stepsFoldBtn);
+        const editStepBtn = await untilFound(
+          () => [...win.container.querySelectorAll<HTMLButtonElement>('[data-talk] button[aria-expanded="false"]')].find(b => /Changed.*readme\.txt/i.test(b.textContent ?? '')),
+          'collapsed step button for readme.txt in talk',
+        );
+        await clickButton(editStepBtn);
+        await until(() => within(win.container).queryByText('line gamma') !== null, 'WhatStepDid renders diff line for edit_file');
+
+        await clickButton(within(detailsOf(win.container)).getByRole('tab', { name: 'Steps' }));
+        await until(() => within(detailsOf(win.container)).queryByText('All of the work') !== null, 'Details -> Steps tab renders WorkTree');
+
+        const undoAllBtn = within(win.container).getByRole('button', { name: 'Undo all' });
+        await clickButton(undoAllBtn);
+        await until(() => within(win.container).queryByRole('button', { name: 'Redo all' }) !== null, 'Redo all shown after undoing 1,050+ files');
+        expect(await fs.readFile(path.join(dir, 'readme.txt'), 'utf8')).toBe('line alpha\nline beta\n');
+        await expect(fs.stat(path.join(dir, 'bulk', 'item-0500.txt'))).rejects.toThrow();
+      } finally {
+        await fs.writeFile(flagFile, 'stop\n', 'utf8').catch(() => undefined);
+        win.unmount();
+      }
+
+      const oldDir = await makeDir('year-old-351');
+      await setup.changeProjects('add', { path: oldDir });
+      const oldFolder = folderOf(projectOf((await setup.projects()), oldDir)!);
+      const oldPriceFile = path.join(oldDir, 'Preise-2025.txt');
+      await fs.writeFile(oldPriceFile, 'Brot 3,40 EUR\n', 'utf8');
+
+      const { earlierFilesFolder } = flujo.part<typeof import('@/backend/services/earlierFiles/earlierFilesWorker')>(
+        'backend/services/earlierFiles/earlierFilesWorker',
+      );
+      const oldRepo = path.join(earlierFilesFolder(), createHash('sha1').update(path.resolve(oldDir)).digest('hex').slice(0, 16), 'git');
+      await fs.mkdir(oldRepo, { recursive: true });
+      const snapTree = () => {
+        gitIn(oldDir, `--git-dir=${oldRepo}`, `--work-tree=${oldDir}`, 'init');
+        gitIn(oldDir, `--git-dir=${oldRepo}`, `--work-tree=${oldDir}`, 'add', '-A', '.');
+        return gitIn(oldDir, `--git-dir=${oldRepo}`, `--work-tree=${oldDir}`, 'write-tree');
+      };
+      const startSnap = snapTree();
+      await fs.writeFile(oldPriceFile, 'Brot 4,10 EUR\n', 'utf8');
+      const endSnap = snapTree();
+
+      const oldChat = nextId('year-old-chat');
+      await flujo.api().sendMessage(oldChat, {
+        clientId: 'yo1',
+        text: 'update bakery prices a year ago',
+        when: 'now',
+        setup: filesSetup(oldFolder),
+      });
+      await flujo.rest();
+
+      const yearAgo = Date.now() - 366 * 86_400_000;
+      await fs.utimes(oldRepo, yearAgo / 1000, yearAgo / 1000);
+      await fs.utimes(oldPriceFile, yearAgo / 1000, yearAgo / 1000);
+      const { executionEventBus } = flujo.part<typeof import('@/backend/execution/flow/engine/ExecutionEventBus')>(
+        'backend/execution/flow/engine/ExecutionEventBus',
+      );
+      const { flushConversationLog } = flujo.part<typeof import('@/backend/execution/flow/conversationLog')>(
+        'backend/execution/flow/conversationLog',
+      );
+      executionEventBus.emit(oldChat, {
+        type: 'node:changed-files',
+        node: { nodeId: 'work', nodeType: 'process', nodeName: 'Work' },
+        root: oldDir,
+        startSnapshot: startSnap,
+        endSnapshot: endSnap,
+        changedFiles: [{ path: 'Preise-2025.txt', status: 'M' }],
+      });
+      await flushConversationLog(oldChat);
+
+      await restartFlujo();
+      win = await mountChatWindow({ chatId: oldChat, details: 'files' });
+      try {
+        const oldRow = await untilFound(() => {
+          const pane = queryDetailsOf(win.container);
+          return pane && within(pane).queryByText('Preise-2025.txt');
+        }, 'year-old 3.51 file in Details -> Files');
+        await clickButton(oldRow);
+        await until(() => within(detailsOf(win.container)).queryByText('Brot 3,40 EUR') !== null, 'year-old diff line rendered in FileChanges');
+        await clickButton(within(detailsOf(win.container)).getByRole('button', { name: 'Undo' }));
+        await until(async () => (await fs.readFile(oldPriceFile, 'utf8')) === 'Brot 3,40 EUR\n', 'year-old file restored byte-for-byte');
+      } finally {
+        win.unmount();
+      }
+    },
+  ],
+  [
+    'Round 1 left-outs on their real pages: MachineChangesList & MachineChangeSheet for linked-machine file edits, FileStatesSettings (open-folder, apart Undo/Redo across reload, legacy retention limits, cleanup), ChangeHistoryDialog (/api/history), and /api/git',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('machine-and-settings');
+      await setup.changeProjects('add', { path: dir });
+
+      const STUDIO = 'm_abcdefghijklmnopqrstuvwxyz';
+      const { mutateLinks } = flujo.part<typeof import('@/backend/services/fleet/linkStore')>('backend/services/fleet/linkStore');
+      await mutateLinks(links => ({
+        links: [
+          ...links.filter(l => l.machineId !== STUDIO),
+          {
+            machineId: STUDIO,
+            localName: 'Studio PC',
+            card: { machineId: STUDIO, name: 'Studio PC', publicKey: 'pk-studio' } as FleetLinkRecord['card'],
+            scopesGranted: [],
+            scopesHeld: [],
+            pairedAt: new Date().toISOString(),
+          },
+        ],
+        result: undefined,
+      }));
+
+      const handFile = path.join(dir, 'contract.txt');
+      const heldSubDir = path.join(dir, 'held-machine');
+      const heldMachineFile = path.join(heldSubDir, 'schedule.txt');
+      await fs.mkdir(heldSubDir, { recursive: true });
+      await fs.writeFile(handFile, 'Clause 1: Original\n', 'utf8');
+      await fs.writeFile(heldMachineFile, '9:00 Start\n', 'utf8');
+
+      const runAsStudio = async (tool: string, args: Record<string, unknown>) => {
+        const { actingAsPerson, runForLinkedMachine } = flujo.part<typeof import('@/backend/services/fleet/fleetCaller')>(
+          'backend/services/fleet/fleetCaller',
+        );
+        return runForLinkedMachine(actingAsPerson(STUDIO), () =>
+          flujo.withApps(apps => apps.callTool('filesystem', tool, args)),
+        );
+      };
+
+      expect((await runAsStudio('write_file', { path: handFile, content: 'Clause 1: Studio draft\n' })).success).toBe(true);
+      expect((await runAsStudio('write_file', { path: heldMachineFile, content: '10:00 Delayed\n' })).success).toBe(true);
+
+      const notices: string[] = [];
+      const MachineChangesList = (require('@/frontend/components/MachineChanges/MachineChangesList') as typeof import('@/frontend/components/MachineChanges/MachineChangesList')).default;
+      const MachineChangeMark = (require('@/frontend/components/MachineChanges/MachineChangeMark') as typeof import('@/frontend/components/MachineChanges/MachineChangeMark')).default;
+      const { checkMachineChangesAgain } = require('@/frontend/components/MachineChanges/machineChanges') as typeof import('@/frontend/components/MachineChanges/machineChanges');
+
+      const mcView = await mountWithProviders(() =>
+        h(React.Fragment, null, h(MachineChangeMark, { kind: 'files', itemId: dir }), h(MachineChangesList, { onNotice: text => notices.push(text) })),
+      );
+      try {
+        checkMachineChangesAgain();
+        const itemRow = await untilFound(
+          () => within(mcView.container).queryByText(`Files in "${path.basename(dir)}"`),
+          'Files in dir item in MachineChangesList',
+        );
+        expect(within(mcView.container).getAllByText(/Changed by Studio PC/i).length).toBeGreaterThanOrEqual(1);
+        await clickButton(itemRow);
+
+        const sheet = await untilFound(() => screen.queryByRole('dialog'), 'MachineChangeSheet dialog');
+        await until(() => within(sheet).queryByText('contract.txt') !== null, 'contract.txt diff in MachineChangeSheet');
+        expect(within(sheet).getByText(/Clause 1: Studio draft/)).toBeInTheDocument();
+
+        const extraStudioFile = path.join(dir, 'extra-studio.txt');
+        expect((await runAsStudio('write_file', { path: extraStudioFile, content: 'added meanwhile\n' })).success).toBe(true);
+        const undoSheetBtn = await untilFound(() => within(sheet).queryByRole('button', { name: 'Undo' }), 'Undo button in MachineChangeSheet');
+        await until(() => !(undoSheetBtn as HTMLButtonElement).disabled, 'Undo button enabled');
+        await clickButton(undoSheetBtn);
+
+        await until(
+          () => within(sheet).queryByText(/This changed again while you were looking/i) !== null,
+          'MachineChangeSheet shows changedAgain alert and reloads diff',
+        );
+        await until(() => within(sheet).queryByText('extra-studio.txt') !== null, 'extra-studio.txt shown in refreshed MachineChangeSheet');
+
+        await fs.writeFile(handFile, 'Clause 1: My own final wording\n', 'utf8');
+        if (process.platform !== 'win32') await fs.chmod(heldSubDir, 0o555);
+        try {
+          const undoRefreshed = await untilFound(() => within(sheet).queryByRole('button', { name: 'Undo' }), 'Undo after refresh');
+          await until(() => !(undoRefreshed as HTMLButtonElement).disabled, 'Undo enabled after refresh');
+          await clickButton(undoRefreshed);
+
+          if (process.platform !== 'win32') {
+            const tryAgainMc = await untilFound(() => within(sheet).queryByRole('button', { name: 'Try again' }), 'Try again for held file in MachineChangeSheet');
+            await fs.chmod(heldSubDir, 0o755);
+            await clickButton(tryAgainMc);
+          }
+
+          await until(() => screen.queryByRole('dialog') === null, 'MachineChangeSheet closes once all files settled');
+          expect(await fs.readFile(handFile, 'utf8')).toBe('Clause 1: My own final wording\n');
+          expect((await fs.readdir(dir)).some(n => /^contract \(\d{4}-\d\d-\d\d \d\d\.\d\d\)\.txt$/.test(n))).toBe(true);
+          expect(await fs.readFile(heldMachineFile, 'utf8')).toBe('9:00 Start\n');
+          await expect(fs.stat(extraStudioFile)).rejects.toThrow();
+          expect(notices.some(n => n.includes('back to how it was'))).toBe(true);
+        } finally {
+          if (process.platform !== 'win32') await fs.chmod(heldSubDir, 0o755).catch(() => undefined);
+        }
+
+        const keptStudioFile = path.join(dir, 'kept-studio.txt');
+        expect((await runAsStudio('write_file', { path: keptStudioFile, content: 'keep me\n' })).success).toBe(true);
+        checkMachineChangesAgain();
+        const itemRow2 = await untilFound(
+          () => within(mcView.container).queryByText(`Files in "${path.basename(dir)}"`),
+          'second Studio PC change in MachineChangesList',
+        );
+        await clickButton(itemRow2);
+        const sheet2 = await untilFound(() => screen.queryByRole('dialog'), 'MachineChangeSheet for Keep it');
+        await until(() => within(sheet2).queryByText('kept-studio.txt') !== null, 'kept-studio.txt loaded');
+        await clickButton(within(sheet2).getByRole('button', { name: 'Keep it' }));
+        await until(() => screen.queryByRole('dialog') === null, 'MachineChangeSheet closed after Keep it');
+        expect(await fs.readFile(keptStudioFile, 'utf8')).toBe('keep me\n');
+      } finally {
+        mcView.unmount();
+      }
+
+      const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      await saveItem(StorageKey.SNAPSHOT_RETENTION_POLICY, {
+        enabled: true,
+        automaticCleanup: true,
+        maxBytes: 2 * 1024 ** 3,
+        maxAgeMs: 30 * 86_400_000,
+      });
+
+      const apartTarget = path.join(dir, 'apart-ui.txt');
+      await fs.writeFile(apartTarget, 'before apart\n', 'utf8');
+      expect((await flujo.withApps(apps => apps.callTool('filesystem', 'write_file', { path: apartTarget, content: 'after apart\n' }))).success).toBe(true);
+
+      const { earlierFilesFolder } = flujo.part<typeof import('@/backend/services/earlierFiles/earlierFilesWorker')>(
+        'backend/services/earlierFiles/earlierFilesWorker',
+      );
+      const FileStatesSettings = (require('@/frontend/components/Settings/FileStatesSettings') as typeof import('@/frontend/components/Settings/FileStatesSettings')).default;
+      let settingsView = await mountWithProviders(() => h(FileStatesSettings));
+      try {
+        const letDecideBtn = await untilFound(
+          () => within(settingsView.container).queryByRole('button', { name: 'Let FLUJO decide' }),
+          'Let FLUJO decide button',
+        );
+        await clickButton(letDecideBtn);
+        await until(() => within(settingsView.container).queryByRole('button', { name: 'Let FLUJO decide' }) === null, 'legacy limit cleared');
+
+        const openFolderBtn = await untilFound(
+          () => within(settingsView.container).queryByRole('button', { name: 'Open the folder' }),
+          'Open the folder button in FileStatesSettings',
+        );
+        await clickButton(openFolderBtn);
+        await until(
+          () =>
+            within(settingsView.container).queryByText('The folder is open on the computer FLUJO runs on.') !== null
+            || within(settingsView.container).queryByText(/The folder did not open\./) !== null,
+          'open-folder outcome shown',
+        );
+        expect(existsSync(earlierFilesFolder())).toBe(true);
+        expect(settingsView.container.textContent ?? '').not.toContain(earlierFilesFolder());
+
+        const undoApartBtn = await untilFound(
+          () => within(settingsView.container).queryByRole('button', { name: `Undo: ${apartTarget}` }),
+          'Undo apart file button',
+        );
+        await clickButton(undoApartBtn);
+        await until(async () => (await fs.readFile(apartTarget, 'utf8')) === 'before apart\n', 'apart file undone');
+        await until(() => within(settingsView.container).queryByRole('button', { name: `Redo: ${apartTarget}` }) !== null, 'Redo button in ChangedApart');
+
+        settingsView.unmount();
+        settingsView = await mountWithProviders(() => h(FileStatesSettings));
+        const redoApartAfterReload = await untilFound(
+          () => within(settingsView.container).queryByRole('button', { name: `Redo: ${apartTarget}` }),
+          'Redo button in ChangedApart after reload',
+        );
+        await clickButton(redoApartAfterReload);
+        await until(async () => (await fs.readFile(apartTarget, 'utf8')) === 'after apart\n', 'apart file redone after reload');
+
+        const deleteAllBtn = await untilFound(
+          () => within(settingsView.container).queryByRole('button', { name: 'Delete all' }),
+          'Delete all button',
+        );
+        await clickButton(deleteAllBtn);
+        const confirmDialog = await untilFound(() => screen.queryByRole('dialog', { name: 'Delete all earlier states?' }), 'Delete snapshots Question dialog');
+        await clickButton(within(confirmDialog).getByRole('button', { name: 'Delete all' }));
+        await until(() => within(settingsView.container).queryByText('Nothing is kept right now.') !== null, 'count drops to 0 after Delete all');
+      } finally {
+        settingsView.unmount();
+      }
+
+      const originBare = await makeDir('app-origin-bare');
+      gitIn(originBare, 'init', '--bare', '-b', 'main');
+      const publisher = await makeDir('app-publisher');
+      gitIn(publisher, 'init', '-b', 'main');
+      await fs.writeFile(path.join(publisher, 'tool.js'), 'module.exports = "v1";\n', 'utf8');
+      gitIn(publisher, 'add', '.');
+      gitIn(publisher, 'commit', '-m', 'v1');
+      gitIn(publisher, 'remote', 'add', 'origin', originBare);
+      gitIn(publisher, 'push', 'origin', 'main');
+
+      const clonedApp = path.join(flujo.inDb('..', 'mcp-servers'), 'sample-git-app');
+      await fs.mkdir(path.dirname(clonedApp), { recursive: true });
+      gitIn(tempRoot, 'clone', originBare, clonedApp);
+
+      await fs.writeFile(path.join(publisher, 'tool.js'), 'module.exports = "v2";\n', 'utf8');
+      gitIn(publisher, 'add', '.');
+      gitIn(publisher, 'commit', '-m', 'v2');
+      gitIn(publisher, 'push', 'origin', 'main');
+
+      await fs.writeFile(path.join(clonedApp, 'tool.js'), 'module.exports = "my-local-edit";\n', 'utf8');
+
+      const checkRes = await fetch('/api/git', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'checkUpdates', savePath: clonedApp }),
+      });
+      expect(checkRes.status).toBe(200);
+      const checkJson = await checkRes.json() as { updateAvailable: boolean; hasLocalChanges: boolean };
+      expect(checkJson.updateAvailable).toBe(true);
+      expect(checkJson.hasLocalChanges).toBe(true);
+
+      const pullRes = await fetch('/api/git', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'pullUpdates', savePath: clonedApp }),
+      });
+      expect(pullRes.status).toBe(200);
+      const pullJson = await pullRes.json() as { updated: boolean; keptAs?: string };
+      expect(pullJson.updated).toBe(true);
+      expect(pullJson.keptAs).toBeTruthy();
+      expect(await fs.readFile(path.join(clonedApp, 'tool.js'), 'utf8')).toBe('module.exports = "v2";\n');
+
+      const { getDataDir } = flujo.part<typeof import('@/utils/paths')>('utils/paths');
+      const { mutateAccounts, resetAccountsStoreCache } = flujo.part<typeof import('@/backend/services/accounts/store')>(
+        'backend/services/accounts/store',
+      );
+      const { createAccountSession } = flujo.part<typeof import('@/backend/services/accounts/sessions')>(
+        'backend/services/accounts/sessions',
+      );
+      const { ACCOUNT_SESSION_COOKIE_HTTP } = flujo.part<typeof import('@/shared/types/accounts')>('shared/types/accounts');
+      const accounts = await mutateAccounts(() =>
+        accountsFixture({
+          workspaces: {
+            'default-workspace': { ownerType: 'team', ownerId: ids.sales, assignedAt: NOW - 100 },
+          },
+        }),
+      );
+      const benUser = accounts.users.find(u => u.id === ids.ben)!;
+      const { token: benToken } = await createAccountSession(benUser);
+      const benCookie = `${ACCOUNT_SESSION_COOKIE_HTTP}=${benToken}`;
+
+      const rawFetch = globalThis.fetch;
+      globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        if (!headers.has('cookie')) headers.set('cookie', benCookie);
+        if (!headers.has('x-flujo-owner-action')) headers.set('x-flujo-owner-action', '1');
+        return rawFetch(input, { ...init, headers });
+      }) as typeof fetch;
+
+      try {
+        const histFlow = newAgent('History Agent V1', {
+          name: 'StepOne',
+          model: { id: 'played', name: 'played' },
+          instructions: 'PROMPT_VERSION_ONE',
+          apps: [],
+        });
+        expect((await flowService.addFlow(histFlow)).success).toBe(true);
+        const updatedFlow = { ...histFlow, name: 'History Agent V2' };
+        expect((await flowService.saveChanges(histFlow, updatedFlow, { keepsVersion: true })).name).toBe('History Agent V2');
+
+        let restoredPayload: unknown;
+        const ChangeHistoryDialog = (require('@/frontend/components/shared/sharedEditing/ChangeHistoryDialog') as typeof import('@/frontend/components/shared/sharedEditing/ChangeHistoryDialog')).default;
+        const histView = await mountWithProviders(() =>
+          h(ChangeHistoryDialog, {
+            open: true,
+            kind: 'flow',
+            itemId: histFlow.id,
+            onClose: () => undefined,
+            onRestored: item => { restoredPayload = item; },
+          }),
+        );
+        try {
+          const histDialog = await untilFound(() => screen.queryByRole('dialog', { name: 'Who changed this agent' }), 'ChangeHistoryDialog');
+          const viewBtns = await untilFound(
+            () => {
+              const btns = within(histDialog).queryAllByRole('button', { name: 'View' });
+              return btns.length >= 2 ? btns : null;
+            },
+            'two View buttons in ChangeHistoryDialog',
+          );
+          await clickButton(viewBtns[1]);
+          await until(() => within(histDialog).queryByText(/History Agent V1/) !== null, 'viewed V1 snapshot JSON');
+
+          await clickButton(within(histDialog).getByRole('button', { name: 'Restore this version' }));
+          await until(() => within(histDialog).queryByText(/is the newest version again/i) !== null, 'restored status banner');
+          expect((restoredPayload as { name?: string })?.name).toBe('History Agent V1');
+        } finally {
+          histView.unmount();
+        }
+      } finally {
+        globalThis.fetch = rawFetch;
+        await fs.rm(path.join(getDataDir(), 'accounts'), { recursive: true, force: true });
+        await fs.rm(path.join(getDataDir(), 'workspaces', '.sign-in.json'), { force: true });
+        resetAccountsStoreCache();
+      }
+    },
+  ],
+
 
 
 ];
