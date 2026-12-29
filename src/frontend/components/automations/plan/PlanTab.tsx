@@ -55,14 +55,15 @@ export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, on
       executions: loadedMap.executions.map(item => {
         const live = byId.get(item.executionId);
         if (!live) return item;
-        const { execution, status } = live;
+        const { execution, status, lastRun } = live;
+        const hasEnded = Boolean(lastRun && (!item.status.runningSince || lastRun.firedAt >= item.status.runningSince));
         return {
           ...item,
           name: execution.name,
           enabled: execution.enabled,
           pausedUntil: execution.pausedUntil,
           folder: execution.folder,
-          status: status.running || !item.status.running ? status : item.status,
+          status: status.running || !item.status.running || hasEnded ? status : item.status,
         };
       }),
     };

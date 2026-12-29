@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Autocomplete, Link as TextLink, Stack, Typography } from '@mui/material';
 import { Field } from '@/frontend/components/ui';
@@ -29,6 +29,17 @@ export default function AppField({ app, onPick, offer }: AppFieldProps) {
   const own = useReading(chosen && offer.failure ? app : null, readStatuses, ['servers', 'connections']);
   const problem = chosen && problemOf(chosen, own.value);
   const reason = problem && appReason(problem, app, shownNameOf(chosen), t);
+  const hadProblem = useRef<string>(undefined);
+  useEffect(() => {
+    if (problem) {
+      hadProblem.current = app;
+      return;
+    }
+    if (hadProblem.current === app && offer.failure && own.value) {
+      hadProblem.current = undefined;
+      void offer.readAgain();
+    }
+  }, [app, problem, offer, own.value]);
 
   return (
     <div>

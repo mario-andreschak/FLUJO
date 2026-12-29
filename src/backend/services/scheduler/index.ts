@@ -1062,13 +1062,13 @@ export class SchedulerService {
               this.startProblems.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
               const ongoing = this.ongoingFoundStart(execution.id, 'mcp-poll');
-              const record = await this.afterAnswer(ongoing ? await ongoing.completion : await this.fire(execution, {
+              const record = await this.afterAnswer(await (ongoing ?? this.fire(execution, {
                 kind: 'mcp-poll',
                 summary,
                 cause,
                 context,
                 ...(execution.personaId ? { deliveryId } : {}),
-              }));
+              })));
               return { status: record.status, conditionRejected: record.conditionRejected };
             }),
             onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
@@ -1256,12 +1256,12 @@ export class SchedulerService {
               this.startProblems.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
               const ongoing = this.ongoingFoundStart(execution.id, 'url-watch');
-              const record = await this.afterAnswer(ongoing ? await ongoing.completion : await this.fire(execution, {
+              const record = await this.afterAnswer(await (ongoing ?? this.fire(execution, {
                 kind: 'url-watch',
                 summary,
                 context,
                 ...(execution.personaId ? { deliveryId } : {}),
-              }));
+              })));
               return { status: record.status, conditionRejected: record.conditionRejected };
             }),
             onError: bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
@@ -2876,14 +2876,21 @@ export class SchedulerService {
     return !isWorkerMode() && (broughtBack === true || startedAt !== undefined || !this.isFoundAgain(payload.kind));
   }
 
-  private ongoingFoundStart(executionId: string, kind: 'mcp-poll' | 'url-watch'): LiveStart | undefined {
-    return [...this.live.values()].find(
+  private ongoingFoundStart(executionId: string, kind: 'mcp-poll' | 'url-watch'): Promise<RunRecord> | undefined {
+    const begun = [...this.live.values()].find(
       ({ start }) =>
         start.executionId === executionId
         && start.payload.kind === kind
         && start.startedAt !== undefined
         && !start.interruptedAt,
     );
+    if (begun) return begun.completion;
+    for (const { conversationId, isManual } of this.openRunsOf(executionId)) {
+      if (isManual) continue;
+      const answer = this.answers.get(conversationId);
+      if (answer) return answer;
+    }
+    return undefined;
   }
 
   private launchStart(start: SchedulerStart, execution: PlannedExecution): LiveStart {
