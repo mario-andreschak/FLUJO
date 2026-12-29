@@ -19,7 +19,12 @@ export function aisOfAgent(composition: PersonaComposition, models: readonly Mod
 
 /** All steps with this AI get another one. What the agent shares with others becomes its own first, so theirs stays as it is. */
 export async function changeAiOfAgent(personaId: string, from: string, to: Model, models: readonly Model[]): Promise<ChangedAgent[]> {
-  const usesIt = ({ card }: ReturnType<typeof partsOf>[number]) => card.flow !== undefined && aisOfSteps(card.flow, models).includes(from);
+  const usesIt = ({ card }: ReturnType<typeof partsOf>[number]) => card.flow !== undefined && (
+    from !== to.id
+      ? aisOfSteps(card.flow, models).includes(from)
+      : card.flow.nodes.some(node => node.data.type === 'process' && node.data.properties?.boundModel !== to.id
+        && aisOfSteps({ nodes: [node], allowedModels: card.flow!.allowedModels }, models)[0] === from)
+  );
   let composition = await personasService.getComposition(personaId);
   for (const { card, target } of partsOf(composition).filter(part => part.card.binding.mode === 'shared' && usesIt(part))) {
     ({ composition } = await personasService.copyCompositionFlow(personaId, {

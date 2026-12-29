@@ -31,7 +31,7 @@ export const PROBLEM_CODES = [
   'address-unusable', 'set-by-administrator', 'not-a-bundle', 'invalid-manifest', 'unsafe-path',
   'disk-full', 'wrong-platform', 'unsupported-command', 'missing-entry-point', 'changed-since-review', 'invalid-name',
   'missing-config', 'invalid-config', 'host-install-blocked', 'invalid-signature',
-  'agents-in-a-circle', 'step-leads-nowhere', 'step-without-agent', 'helper-stood-still', 'helper-cannot-wait', 'flow_not_found',
+  'agents-in-a-circle', 'step-leads-nowhere', 'step-without-agent', 'flow_invalid', 'helper-stood-still', 'helper-cannot-wait', 'flow_not_found',
   'human_step_not_saved', 'human_step_too_long', 'human-step-incomplete',
   'goal-over', 'goal-not-running', 'PERSONA_WORK_ITEM_BLOCKED', 'PERSONA_WORK_ITEM_NOT_ACTIONABLE',
   'PERSONA_GOAL_CONTROL_PENDING', 'PERSONA_LEARNING_DISABLED', 'STARTER_LOST_ACCESS', 'SIGN_IN_NOT_SET_UP',

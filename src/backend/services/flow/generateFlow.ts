@@ -741,8 +741,9 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
   // unchanged nodes keep their canvas positions after recompilation.
   const currentSpec = flowToSpec(flow);
   const positions: Record<string, { x: number; y: number }> = {};
+  const existingNodes = new Map(flow.nodes.map((n) => [n.id, n]));
   for (const n of flow.nodes) {
-    if (n?.id && n.position && typeof n.position.x === 'number' && typeof n.position.y === 'number') {
+    if (n?.id && n.type !== 'mcp' && n.position && typeof n.position.x === 'number' && typeof n.position.y === 'number') {
       positions[n.id] = { x: n.position.x, y: n.position.y };
     }
   }
@@ -830,6 +831,11 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
     // New nodes the model added without explicit modes get the generated-flow defaults;
     // nodes carried over already have their modes serialized, so they're untouched.
     applyGenerationDefaults(compiled.flow);
+    for (const node of compiled.flow.nodes) {
+      if (existingNodes.get(node.id)?.data.properties?.nameIsCustom === true) {
+        node.data.properties = { ...node.data.properties, nameIsCustom: true };
+      }
+    }
 
     const flowValidation = validateFlow(compiled.flow, {
       models: context.compile.models,
