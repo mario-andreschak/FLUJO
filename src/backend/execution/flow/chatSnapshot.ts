@@ -1,4 +1,5 @@
 import { followMatters } from '@/backend/services/pendingInputs/matterNews';
+import { bringToMemberChat } from '@/backend/services/ultrateam/chatTeams';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isUnread, sourceOf, type ChatSnapshot, type ConversationListItem, type MessagePage, type SeenMessage } from '@/shared/types/chatPage';
 import { belongsToTalk, isFromPerson } from '@/shared/utils/talkTurns';
@@ -82,10 +83,7 @@ export async function readTalkPage(chat: string, query: ConversationMessagePageQ
 async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
   let chats = await openChats(personas, chat);
   if (!chats.get(chat) && !chats.isHidden(chat)) {
-    const [{ bringToRoom }, { bringToMemberChat }] = await Promise.all([
-      import('@/backend/execution/meeting/room/meetingRoom'),
-      import('@/backend/services/ultrateam'),
-    ]);
+    const { bringToRoom } = await import('@/backend/execution/meeting/room/meetingRoom');
     await bringToRoom(chat);
     await bringToMemberChat(chat);
     await refreshConversationInIndex(chat);

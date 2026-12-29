@@ -10,7 +10,7 @@ import { retryTransientFileOperation, saysDiskFull } from '@/utils/transientFile
 import { createLogger } from '@/utils/logger';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
-import { ensureRestingHelperConversation, startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
+import { startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
 import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
@@ -21,6 +21,7 @@ import { stopConversationRun } from '@/backend/execution/flow/stopConversationRu
 import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { goalAcceptance } from '@/shared/types/ultrateam';
+import { ultrateamToolSetName } from './chatTeams';
 import { factoryAgentsFor, type UltrateamProposal } from './teamSpec';
 import { tellChange } from '@/utils/workspaceChanges';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
@@ -125,10 +126,6 @@ const host = globalThis as typeof globalThis & { __flujoUltrateams?: Map<string,
 const liveTeams = (): Map<string, LiveTeam> => (host.__flujoUltrateams ??= new Map());
 const liveKey = (teamId: string) => workspaceCacheKey('ultrateam', teamId);
 const liveTeam = (teamId: string): LiveTeam | undefined => liveTeams().get(liveKey(teamId));
-
-export function ultrateamToolSetName(teamId: string, member: string): string {
-  return `ultrateam.${teamId}.${member}`;
-}
 
 /** Turns of the agent in the seat now; records from before seats counted every turn in `turns`. */
 export function occupantTurnsOf(member: Pick<UltrateamMemberRecord, 'occupantTurns' | 'turns'>): number {
@@ -1057,30 +1054,6 @@ export async function resumeTeamsOnUndo(conversationId: string, teamIds: readonl
   const teams = (await ordinaryTeamsOfChat(conversationId))
     .filter(({ teamId, status, pausedBy }) => wanted.has(teamId) && status === 'paused' && pausedBy === 'chat-stopped');
   await Promise.all(teams.map(({ teamId }) => resumeUltrateam(teamId)));
-}
-
-export async function bringToMemberChat(conversationId: string): Promise<void> {
-  const matches = (team: { memberChats?: string[] }) => team.memberChats ? team.memberChats.includes(conversationId) : true;
-  for (const record of await listUltrateams(matches)) {
-    for (const member of record.members ?? []) {
-      if (member.outside) continue;
-      const isCurrent = !member.machineId && member.childConversationId === conversationId;
-      const former = isCurrent ? undefined : member.formerOccupants?.find((entry) => !entry.machineId && entry.childConversationId === conversationId);
-      if (!isCurrent && !former) continue;
-      const model = isCurrent ? member.model : (former?.model ?? member.model);
-      await ensureRestingHelperConversation({
-        parentConversationId: record.conversationId,
-        childConversationId: conversationId,
-        label: member.name,
-        ...(model ? { model } : {}),
-        ...(member.apps ? { apps: member.apps } : {}),
-        modelOverrides: member.effort ? { reasoningEffort: member.effort } : null,
-        toolSets: [ultrateamToolSetName(record.teamId, member.name)],
-        deliverToParent: false,
-      });
-      return;
-    }
-  }
 }
 
 export async function holdTeamsOfDeletedChat(conversationId: string): Promise<void> {

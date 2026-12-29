@@ -25,7 +25,7 @@ const WAYS_INTO_RUNNING_WORK: Readonly<Record<string, { asks: RegExp; in?: strin
   'src/backend/execution/flow/chatDelivery.ts': { asks: /isForSomebodyElse\(\{ startedBy: sentBy, linkedMachine \}, state\)/ },
   'src/backend/execution/flow/subflowCommunication.ts': { needsNoQuestion: 'agents of the same work among themselves' },
   'src/backend/execution/meeting/MeetingEngine.ts': { asks: /isFromSomebodyElse\(run, wish\)\) return undefined/ },
-  'src/backend/execution/meeting/chatConsult.ts': { asks: /isForSomebodyElse\(isFor, chat\) \? 'waiting'/ },
+  'src/backend/execution/meeting/chatConsult.ts': { asks: /if \(isForSomebodyElse\(isFor, chat\)\) return 'waiting'/ },
   'src/backend/services/enduringAgents/personaDispatcher.ts': {
     asks: /candidate\.mailboxItem\.startedBy === startedBy/, in: 'src/backend/services/enduringAgents/activityRuntime.ts',
   },

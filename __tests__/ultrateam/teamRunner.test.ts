@@ -63,8 +63,9 @@ jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: as
 
 import {
   FAILED_REST_MAX_MS, FAILED_REST_MS, busyUltrateamMembers, deleteUltrateamsOfChat, holdTeamsOfChat, holdTeamsOfDeletedChat, isAnyTeamAtWork, restAfter, callMemberBoardTool, ensureUltrateamRunning, runningTurnMachine, startUltrateam, stopMemberLoop,
-  isUltrateamLive, pauseUltrateam, resumeTeamsOfRestoredChat, resumeUltrateam, stopUltrateam, sweepUltrateams, ultrateamFleetSummary, ultrateamToolSetName,
+  isUltrateamLive, pauseUltrateam, resumeTeamsOfRestoredChat, resumeUltrateam, stopUltrateam, sweepUltrateams, ultrateamFleetSummary,
 } from '@/backend/services/ultrateam/teamRunner';
+import { ultrateamToolSetName } from '@/backend/services/ultrateam/chatTeams';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { latestTeamMessages, viewUltrateam } from '@/backend/services/ultrateam/teamView';
 import { isToolSetRegistered } from '@/backend/execution/flow/toolSets';

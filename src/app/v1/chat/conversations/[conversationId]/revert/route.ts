@@ -19,7 +19,7 @@ import { eventsOfShownMessages, isInModelContext, LoggedMessages, shownMessages 
 import type { ChatEnd, SharedState } from '@/backend/execution/flow/types';
 import { noteCorrection } from '@/backend/execution/flow/chatVersions';
 import { holdChatGoalOnRevert, restoreChatGoalOnUndo } from '@/backend/services/chatGoals/chatGoalRuntime';
-import { holdTeamsOfChat, resumeTeamsOnUndo } from '@/backend/services/ultrateam';
+import { holdTeams, letHeldTeamsGoOn } from '@/backend/services/ultrateam/chatTeams';
 import { bringBackFiles, changedFiles, differencesOf } from '@/backend/services/earlierFiles/changedFiles';
 import type { BroughtBackFiles, FileChange } from '@/shared/types/earlierFiles';
 import { StorageKey } from '@/shared/types/storage';
@@ -304,7 +304,7 @@ async function undoRestore(conversationId: string, state: SharedState, operation
     else noteCorrection(state, own);
     if (operation.saved) exchangeSaved(state, operation.saved);
     await restoreChatGoalOnUndo(conversationId, operation.goalBefore, state.messages);
-    await resumeTeamsOnUndo(conversationId, operation.teamsBefore);
+    await letHeldTeamsGoOn(conversationId, operation.teamsBefore);
     FlowExecutor.conversationStates.set(conversationId, state);
   }
 
@@ -357,7 +357,7 @@ async function restore(conversationId: string, state: SharedState, body: Restore
   if (restoresChat(mode)) {
     versionBefore = state.versionOf ? structuredClone(state.versionOf) : undefined;
     goalBefore = await holdChatGoalOnRevert(conversationId, head);
-    teamsBefore = await holdTeamsOfChat(conversationId, tail[0].timestamp);
+    teamsBefore = await holdTeams(conversationId, tail[0].timestamp);
     const before = await savedUpTo(conversationId, state, head);
     await rememberTakenOut(conversationId, tail);
     await appendAsOne(state, removeFromChat(state, head, tail));

@@ -11,7 +11,7 @@ import { holdGoalOnStop, isUnderWay } from '@/backend/execution/flow/stopConvers
 import { stopWorkflowsOfChat } from '@/backend/execution/flow/ultracode/workflowEngine';
 import { hasPlaceOfItsOwn } from '@/backend/execution/flow/summarizeConversation';
 import { answerEndedChat } from '@/backend/services/pendingInputs/endedChat';
-import { holdTeamsOfChat } from '@/backend/services/ultrateam';
+import { holdTeams } from '@/backend/services/ultrateam/chatTeams';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
@@ -31,7 +31,7 @@ async function endReplaced(conversationId: string, { timestamp }: FlujoChatMessa
     await stopWorkflowsOfChat(conversationId);
   } else if (isUnderWay({ status })) await stopChat(conversationId, `corrected-${conversationId}`);
   else await Promise.all([holdGoalOnStop(conversationId), stopWorkflowsOfChat(conversationId)]);
-  await holdTeamsOfChat(conversationId, timestamp);
+  await holdTeams(conversationId, timestamp);
 }
 
 /** What this answer changed, and what the answers before it had changed, as far as it is still so. */

@@ -7,7 +7,7 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
-import { holdTeamsOfChat } from '@/backend/services/ultrateam';
+import { holdTeams } from '@/backend/services/ultrateam/chatTeams';
 import type { StorageKey } from '@/shared/types/storage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -50,7 +50,7 @@ async function POST_handler(
     const index = messages.findIndex(message => message.id === messageId);
     if (index < 0) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
 
-    await holdTeamsOfChat(conversationId, messages[index].timestamp);
+    await holdTeams(conversationId, messages[index].timestamp);
     await rememberTakenOut(conversationId, messages.slice(index));
     await appendAsOne(state, removeFromChat(state, messages.slice(0, index), messages.slice(index)));
     state.updatedAt = Date.now();
