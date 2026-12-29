@@ -299,7 +299,8 @@ async function undoRestore(conversationId: string, state: SharedState, operation
     if (back.length > 0) state.messages = [...state.messages, ...back];
     state.currentNodeId = own.findLast(message => message.processNodeId)?.processNodeId ?? state.currentNodeId;
     state.lastUserMessageAt = state.messages.findLast(message => message.role === 'user')?.timestamp;
-    noteCorrection(state, own);
+    if (operation.versionBefore) state.versionOf = structuredClone(operation.versionBefore);
+    else noteCorrection(state, own);
     if (operation.saved) exchangeSaved(state, operation.saved);
     await restoreChatGoalOnUndo(conversationId, operation.goalBefore, state.messages);
     FlowExecutor.conversationStates.set(conversationId, state);
@@ -349,7 +350,9 @@ async function restore(conversationId: string, state: SharedState, body: Restore
 
   let saved: SavedBySteps | undefined;
   let goalBefore: 'active' | 'achieved' | undefined;
+  let versionBefore: SharedState['versionOf'];
   if (restoresChat(mode)) {
+    versionBefore = state.versionOf ? structuredClone(state.versionOf) : undefined;
     goalBefore = await holdChatGoalOnRevert(conversationId, head);
     const before = await savedUpTo(conversationId, state, head);
     await rememberTakenOut(conversationId, tail);
@@ -365,6 +368,7 @@ async function restore(conversationId: string, state: SharedState, body: Restore
     ...(restoresChat(mode) ? { chatHead: endOf(head), chatTail: { first: messageId, messages: tail.length } } : {}),
     ...(saved ? { saved } : {}),
     ...(goalBefore ? { goalBefore } : {}),
+    ...(versionBefore ? { versionBefore } : {}),
     createdAt: Date.now(),
   };
   state.revertOperations = { ...state.revertOperations, [operationId]: operation };

@@ -608,6 +608,78 @@ const ROWS: Row[] = [
       }
     },
   },
+  {
+    what: 'answer that changed workspace files on the page: answer again, go back (chat-only) and undo keeps the Answers switcher and changed-files record across restart and reload',
+    run: async () => {
+      const tag = `ans-files-${chats}`;
+      const folder = await fs.mkdtemp(path.join(flujo.inDb('..'), 'proj-ans-'));
+      const filePath = path.join(folder, 'note.txt');
+      await fs.writeFile(filePath, 'before\n', 'utf8');
+      const projectStore = flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+      const projectPath = await projectStore.addProject(folder);
+      try {
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const writeTool = encodeToolName('filesystem', 'write_file');
+
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chat, {
+          clientId: 'f1',
+          text: `write file ${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'ai', id: 'played', name: 'played' },
+            apps: [{ server: 'filesystem' }],
+            folder: { path: projectPath, name: path.basename(projectPath) },
+            level: 'never',
+          },
+        });
+        await until(() => flujo.ai.isThinkingAbout(`write file ${tag}`), 'AI to receive initial write file turn');
+        await flujo.ai.goOn(`write file ${tag}`, [{ name: writeTool, args: { path: filePath, content: 'after-1\n' } }]);
+        await until(() => flujo.ai.isThinkingAbout(`write file ${tag}`), 'AI to receive write file tool result');
+        await flujo.ai.goOn(`write file ${tag}`, `First file answer ${tag}`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        let page = await mountPage({ chatId: chat });
+        try {
+          const firstAnsEl = await activateMessage(`First file answer ${tag}`);
+          flujo.ai.thinks = true;
+          await clickButton(within(firstAnsEl).getByRole('button', { name: 'Answer again' }));
+          await until(() => flujo.ai.isThinkingAbout(`write file ${tag}`), 'AI to receive Answer again');
+          await flujo.ai.goOn(`write file ${tag}`, `Second answer ${tag}`);
+          flujo.ai.thinks = false;
+          await flujo.rest();
+
+          await until(() => talkMessage(`Second answer ${tag}`) !== undefined, 'second answer rendered on page');
+          const v2Id = openedChatInUrl()!;
+          expect(v2Id).not.toBe(chat);
+          expect(screen.getByRole('group', { name: /Answers to this message/i })).toHaveTextContent('2 of 2');
+          expect((await open(v2Id)).messages.find(m => m.role === 'user')?.answerAgainFiles?.length).toBeGreaterThan(0);
+
+          const userEl = await activateMessage(`write file ${tag}`);
+          await confirmGoBack(userEl, /Only the chat/i);
+
+          const undoBtn = await untilFound(() => screen.queryAllByRole('button', { name: 'Undo' }).at(-1), 'Undo toast');
+          await clickButton(undoBtn);
+          await flujo.rest();
+
+          page = await page.restartAndReload(v2Id);
+          await until(() => talkMessage(`Second answer ${tag}`) !== undefined, 'second answer after restart & reload');
+          const answersGroup = await untilFound(() => screen.queryByRole('group', { name: /Answers to this message/i }), 'Answers switcher preserved after Go back + Undo + restart');
+          expect(answersGroup).toHaveTextContent('2 of 2');
+          expect((await open(v2Id)).messages.find(m => m.role === 'user')?.answerAgainFiles?.length).toBeGreaterThan(0);
+        } finally {
+          page.unmount();
+        }
+      } finally {
+        const store = flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+        await store.removeProject(projectPath).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      }
+    },
+  },
 ];
 
 describe('everyday chat combinations on the page (second round)', () => {
