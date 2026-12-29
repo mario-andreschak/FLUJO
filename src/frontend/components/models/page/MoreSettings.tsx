@@ -6,6 +6,7 @@ import { GuidanceField, ReasoningPatternNotice } from '@/frontend/components/mod
 import { PromptBuilder } from '@/frontend/components/shared/lazyEditors';
 import { Field, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import {
@@ -17,7 +18,11 @@ const WIRES: OpenAiReasoningEffortWire[] = ['reasoning_effort', 'chat_template_k
 /** The levels a server of one's own knows, typed as a list. */
 function ThinkingLevels({ model, onChange }: { model: Model; onChange: (changes: ModelChanges) => void }) {
   const { t } = useI18n();
-  const [text, setText] = useState((model.reasoningEffortOptions ?? []).join(', '));
+  const savedText = (model.reasoningEffortOptions ?? []).join(', ');
+  const [text, setText] = useState(savedText);
+  useResetOnChange(savedText, next => {
+    if (parseReasoningEffortOptionsInput(text).join(', ') !== next) setText(next);
+  });
   const typed = parseReasoningEffortOptionsInput(text);
   const checked = normalizeReasoningEffortOptions(typed);
   return (

@@ -49,9 +49,12 @@ function Row({ row, rows, place, canRename, isMissing, onChange, onRemove }: Row
           type={row.isSecret && !shared ? 'password' : 'text'}
           autoComplete="off"
           value={shared ? t('values.shared', { name: shared }) : row.value}
-          placeholder={row.kept ? '••••••••' : undefined}
+          placeholder={row.isSecret && row.kept ? '••••••••' : undefined}
           help={row.isLost ? t('values.typeAgain') : isMissing ? t('values.needed') : undefined}
-          onChange={event => onChange({ ...row, value: event.target.value, isLost: false })}
+          onChange={event => {
+            const { kept: _kept, ...typed } = row;
+            onChange({ ...typed, value: event.target.value, isLost: false });
+          }}
           slotProps={{ input: { readOnly: shared !== undefined } }}
         />
       </Stack>
@@ -70,7 +73,10 @@ function Row({ row, rows, place, canRename, isMissing, onChange, onRemove }: Row
           : item(t(row.isSecret ? 'values.showOpenly' : 'values.keepSecret'), () => onChange(withSecrecy(row, !row.isSecret)))}
         {canRename && !isNaming && item(t('values.rename'), () => setIsNaming(true))}
         {Object.keys(globalEnvVars).filter(name => name !== shared)
-          .map(name => item(t('values.useShared', { name }), () => onChange({ ...row, value: sharedValue(name), isLost: false })))}
+          .map(name => item(t('values.useShared', { name }), () => {
+            const { kept: _kept, ...typed } = row;
+            onChange({ ...typed, value: sharedValue(name), isLost: false });
+          }))}
         <Divider />
         {item(t('values.remove'), onRemove)}
       </Menu>
