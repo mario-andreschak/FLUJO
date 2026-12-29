@@ -311,9 +311,18 @@ async function reconcileTaskInterruption(task: SubflowTaskRecord): Promise<Subfl
 }
 
 /** One of these tasks runs this chat in the background and has not ended. */
-export async function isHelperAtWork(taskIds: readonly string[], conversationId: string): Promise<boolean> {
+export async function isHelperAtWork(
+  taskIds: readonly string[],
+  conversationId: string,
+  originConversationId?: string,
+): Promise<boolean> {
+  const isBackgroundHelper = (task: SubflowTaskRecord | null) =>
+    task?.status === 'working' && task.helper?.deliverToParent !== false && task.childConversationId === conversationId;
   const tasks = await Promise.all(taskIds.map((taskId) => loadCollectionItem<SubflowTaskRecord | null>(COLLECTION, taskId, null)));
-  return tasks.some((task) => task?.status === 'working' && task.helper === undefined && task.childConversationId === conversationId);
+  if (tasks.some(isBackgroundHelper)) return true;
+  if (!originConversationId) return false;
+  const all = await listCollectionItems<SubflowTaskRecord>(COLLECTION);
+  return all.some((task) => isBackgroundHelper(task) && task.originConversationId === originConversationId);
 }
 
 export async function reconcileOrphanedTasks(): Promise<{ failed: number }> {

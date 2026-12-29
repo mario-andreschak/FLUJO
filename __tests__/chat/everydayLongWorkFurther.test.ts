@@ -69,13 +69,12 @@ jest.mock('react/jsx-runtime', () => (
 ));
 jest.mock('undici', () => {
   const actual = jest.requireActual('undici');
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
   return {
     ...actual,
     fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
-      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
+      if (!init || !('dispatcher' in init)) return globalThis.fetch(input, init);
       const { dispatcher: _dispatcher, ...rest } = init;
-      return ng.fetch(input, rest);
+      return globalThis.fetch(input, rest);
     },
   };
 });
@@ -777,6 +776,132 @@ return { good, bad, built, shipped };`,
             shipped: `shipped-done-${tag}`,
           },
         });
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'continues a background prompt helper across a restart when its parent waits, marks one on a resting parent interrupted instead of stopped for Go on in Details -> Helpers, and lets the person write to a helper directly',
+    state: 'parent chat with startHelper(deliverToParent: true) and handed-down checklist in Details -> Todos, Helpers, and ConnectedChats across FLUJO restart, plus writing a file message on the helper chat page and clicking Asked by back',
+    run: async () => {
+      const tag = `hlp-page-${chats}`;
+      let page = await mountPage({ chatId: chat });
+      try {
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chat, { clientId: 'hp1', text: `coordinate helpers ${tag}`, when: 'now', setup: realSetup });
+        await until(() => flujo.ai.isThinkingAbout(`coordinate helpers ${tag}`), 'parent turn thinking');
+
+        const startHelper = () =>
+          flujo.part<typeof import('@/backend/execution/flow/helperAgents/startHelper')>(
+            'backend/execution/flow/helperAgents/startHelper',
+          ).startHelper;
+
+        // Launch HelperA with deliverToParent: true and a handed-down checklist while parent is running!
+        void startHelper()({
+          parentConversationId: chat,
+          prompt: `helperA-scan-${tag}`,
+          label: `EndpointScanner ${tag}`,
+          checklist: ['Scan endpoints', 'Verify migrations'],
+          deliverToParent: true,
+        });
+        await until(() => flujo.ai.isThinkingAbout(`helperA-scan-${tag}`), 'HelperA thinking');
+
+        // Parent finishes its model step and enters waitForActiveSubflows while HelperA is still working
+        await flujo.ai.goOn(`coordinate helpers ${tag}`, 'Waiting for EndpointScanner.');
+        await until(async () => (await flujo.api().helpers(chat)).length === 1, 'HelperA visible in helpers API');
+        const helperAId = (await flujo.api().helpers(chat))[0]!.id;
+
+        // Check Details -> Progress: Todos shows handed-down checklist, Helpers shows EndpointScanner, ConnectedChats shows map!
+        const panel = await openDetailsTab('Progress');
+        await until(
+          () => (panel.textContent ?? '').includes(`EndpointScanner ${tag}`) && (panel.textContent ?? '').includes('To do'),
+          'Details -> Progress shows Todos and EndpointScanner helper',
+        );
+        await clickButton(await untilFound(() => within(panel).queryByRole('button', { name: 'Show all of them' }), 'Show all of them map button'));
+        await until(
+          () => (detailsPanel()?.textContent ?? '').includes('Main chat') && (detailsPanel()?.textContent ?? '').includes(`EndpointScanner ${tag}`),
+          'ConnectedChats map shows Main chat and EndpointScanner',
+        );
+        await clickButton(within(detailsPanel()!).getByRole('button', { name: 'Back' }));
+
+        // Ensure parent's waitForActiveSubflows saved launchedTaskIds before restart, then restart FLUJO!
+        await until(async () => {
+          const diskParent = JSON.parse(await fs.readFile(flujo.inDb('conversations', `${chat}.json`), 'utf8')) as {
+            launchedTaskIds?: string[];
+          };
+          return (diskParent.launchedTaskIds?.length ?? 0) >= 1;
+        }, 'parent saved launchedTaskIds before restart');
+
+        page = await page.restartAndReload(chat);
+
+        // After restart (goOnAfterRestart: true), parent resumes waiting for EndpointScanner and HelperA goes on by itself!
+        await until(() => flujo.ai.isThinkingAbout(`helperA-scan-${tag}`), 'HelperA resumed after restart', 6_000);
+        await flujo.ai.goOn(`helperA-scan-${tag}`, `EndpointsVerified_${tag}`);
+        await until(() => flujo.ai.isThinkingAbout(`EndpointsVerified_${tag}`), 'HelperA result delivered to resumed parent');
+        await flujo.ai.goOn(`EndpointsVerified_${tag}`, `Parent received scan ${tag}.`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        expect((await open(chat)).row.status).toBe('completed');
+        expect((await open(helperAId)).row.recovery?.classification).not.toBe('cancelled');
+
+        // Part 2: With parent genuinely at rest, launch HelperB (deliverToParent: true) and restart FLUJO while HelperB is thinking!
+        flujo.ai.thinks = true;
+        const startHelperNow = () =>
+          flujo.part<typeof import('@/backend/execution/flow/helperAgents/startHelper')>(
+            'backend/execution/flow/helperAgents/startHelper',
+          ).startHelper;
+        flujo.withApps(() => {
+          void startHelperNow()({
+            parentConversationId: chat,
+            prompt: `helperB-audit-${tag}`,
+            label: `NightAuditor ${tag}`,
+            deliverToParent: true,
+          });
+        });
+        await until(() => flujo.ai.isThinkingAbout(`helperB-audit-${tag}`), 'HelperB thinking on resting parent');
+        const helperBId = (await flujo.api().helpers(chat)).find(h => h.id !== helperAId)!.id;
+
+        page = await page.restartAndReload(chat);
+
+        // HelperB on resting parent must be classified 'interrupted' (NOT falsely 'cancelled' / 'Stopped'), and Go on in Details -> Helpers resumes it!
+        const helpersAfter = await flujo.api().helpers(chat);
+        const helperBAfter = helpersAfter.find(h => h.id === helperBId)!;
+        expect(helperBAfter.recovery?.classification).toBe('interrupted');
+
+        const reloadedPanel = await openDetailsTab('Progress');
+        const helperBCard = await untilFound(
+          () => [...reloadedPanel.querySelectorAll<HTMLElement>('li')].find(li => (li.textContent ?? '').includes(`NightAuditor ${tag}`)),
+          'NightAuditor card in Details -> Helpers',
+        );
+        expect(helperBCard.textContent ?? '').not.toContain('Stopped');
+        await clickButton(await untilFound(() => within(helperBCard).queryByRole('button', { name: 'Go on' }), 'Go on button on NightAuditor'));
+
+        await until(() => flujo.ai.isThinkingAbout(`helperB-audit-${tag}`), 'NightAuditor resumed from Details -> Helpers Go on');
+        await flujo.ai.goOn(`helperB-audit-${tag}`, `NightAuditResult_${tag}`);
+        await until(() => flujo.ai.isThinkingAbout(`NightAuditResult_${tag}`), 'NightAuditor delivered result to resting parent');
+        await flujo.ai.goOn(`NightAuditResult_${tag}`, `Parent logged night audit ${tag}.`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        // Person opens NightAuditor's own chat page, sees "Asked by ...", writes a follow-up with a file directly to the helper, and clicks back!
+        page = await page.reload(helperBId);
+        const askedByBtn = await untilFound(
+          () => [...document.querySelectorAll<HTMLButtonElement>('header button')].find(b => /Asked by/i.test(b.textContent ?? '')),
+          'Asked by parent button in helper ChatHead',
+        );
+        await act(async () => {
+          page.store.addDraftFiles(helperBId, [new File([`HelperNote_${tag}`], `note-${tag}.txt`, { type: 'text/plain' })]);
+          page.store.changeDraft(helperBId, { text: `Direct question for helper ${tag}` });
+        });
+        await until(() => page.store.getState().uploads.size === 0, 'helper attachment uploaded');
+        await clickSend();
+        await flujo.rest();
+        await until(() => lastAiHeard(`Direct question for helper ${tag}`).includes(`HelperNote_${tag}`), 'helper AI heard words and file');
+
+        await clickButton(askedByBtn);
+        await until(() => openedChatInUrl() === chat, 'Asked by button navigated back to parent chat');
+        await until(() => talkMessage(`Parent logged night audit ${tag}.`) !== undefined, 'parent talk visible after returning from helper');
       } finally {
         page.unmount();
       }
