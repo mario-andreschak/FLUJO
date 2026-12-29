@@ -183,7 +183,9 @@ async function bootInitializedServer(): Promise<void> {
   });
   (globalThis as { __flujoConversationIndexes?: Map<string, unknown> }).__flujoConversationIndexes?.clear();
   (globalThis as { __flujoConversationMarks?: Map<string, unknown> }).__flujoConversationMarks?.clear();
-  const { saveItem, loadItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  const { saveItem, loadItem, verifyStorage } = flujo.part<typeof import('@/utils/storage/backend')>(
+    'utils/storage/backend',
+  );
   // Enable lazy MCP start so shipped Playwright browser does not spawn unnecessarily on every restart,
   // while echoapp and filesystem start immediately on first tool call.
   const currentSettings = await loadItem<Record<string, unknown>>(StorageKey.SPEECH_SETTINGS, {});
@@ -191,25 +193,73 @@ async function bootInitializedServer(): Promise<void> {
     ...currentSettings,
     mcp: { ...((currentSettings?.mcp as Record<string, unknown>) ?? {}), lazyStart: true },
   });
-  const initRes = await fetch('/api/init');
-  expect(initRes.status).toBe(200);
-  const { ensureWorkspaceInitialized } = flujo.part<typeof import('@/backend/init')>('backend/init');
-  await ensureWorkspaceInitialized('default-workspace');
+  await flujo.withApps(async () => {
+    await verifyStorage();
+    await flujo
+      .part<typeof import('@/backend/services/statistics')>('backend/services/statistics')
+      .replayStatisticsEvents();
+    await flujo
+      .part<typeof import('@/backend/services/flow/defaultAgent')>('backend/services/flow/defaultAgent')
+      .ensureDefaultFlujoAgent()
+      .catch(() => undefined);
+    await flujo
+      .part<typeof import('@/backend/services/enduringAgents/directoryShardingMigration')>(
+        'backend/services/enduringAgents/directoryShardingMigration',
+      )
+      .migrateEnduringAgentDirectoryShards();
+    await flujo
+      .part<typeof import('@/backend/services/mcp/shippedServerMigration')>(
+        'backend/services/mcp/shippedServerMigration',
+      )
+      .migrateShippedMcpServers();
+    const enduring = flujo.part<typeof import('@/backend/services/enduringAgents')>(
+      'backend/services/enduringAgents',
+    );
+    await enduring.reconcilePersonaRoleBehaviors();
+    await enduring.repairPersonasAtWork();
+    await enduring.startPersonaFlowDispatcher();
+    flujo
+      .part<typeof import('@/backend/execution/flow/conversationSearchWorker')>(
+        'backend/execution/flow/conversationSearchWorker',
+      )
+      .startConversationSearch();
+    await flujo
+      .part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler')
+      .getSchedulerService()
+      .start();
+  });
   const { tidySavedChats } = flujo.part<typeof import('@/backend/execution/flow/savedChatUpkeep')>(
     'backend/execution/flow/savedChatUpkeep',
   );
   await tidySavedChats();
 }
 
-function stopCrons(): void {
+async function stopCrons(): Promise<void> {
   const globals = globalThis as unknown as Record<string, { stop?: () => void } | undefined>;
   for (const key of Object.keys(globals)) {
-    if (key.startsWith('__flujo_') && key.endsWith('_cron')) globals[key]?.stop?.();
+    if (key.startsWith('__flujo_') && key.endsWith('_cron')) {
+      globals[key]?.stop?.();
+      delete globals[key];
+    }
   }
+  await flujo
+    .part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler')
+    .getSchedulerService()
+    .rest(true)
+    .catch(() => undefined);
+  flujo
+    .part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents')
+    .stopPersonaGoalRuntime();
+  await flujo
+    .part<typeof import('@/backend/execution/flow/conversationSearchWorker')>(
+      'backend/execution/flow/conversationSearchWorker',
+    )
+    .closeConversationSearch()
+    .catch(() => undefined);
 }
 
 async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
-  stopCrons();
+  await stopCrons();
   const savedPrefs = Object.fromEntries(
     [...localStorageMap.entries()].map(([k, v]) => {
       try { return [k, JSON.parse(v)]; } catch { return [k, v]; }
@@ -259,7 +309,7 @@ async function loadRelease(ver: OldRelease, options: { fresh?: boolean } = {}): 
     uiPrefs = JSON.parse(packed['ui-preferences.json'].utf8) as Record<string, unknown>;
   }
 
-  stopCrons();
+  await stopCrons();
   await flujo.restart(async () => {
     for (const entry of await fs.readdir(dataRoot)) {
       await fs.rm(path.join(dataRoot, entry), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -348,11 +398,11 @@ beforeAll(async () => {
 afterEach(async () => {
   flujo.ai.finishAll();
   await personasAtRest();
-  stopCrons();
+  await stopCrons();
 });
 
 afterAll(async () => {
-  stopCrons();
+  await stopCrons();
   await flujo.close();
   if (tempRoot) await fs.rm(tempRoot, { recursive: true, force: true });
 });
@@ -1460,6 +1510,231 @@ const ROWS: readonly Row[] = [
             WorkRecord.parse(JSON.parse(await fs.readFile(path.join(workDir, sub.name, file), 'utf8')));
           }
         }
+      }
+      activeRelease = undefined;
+    },
+  },
+
+  {
+    what: 'branches, saves as agent, and answers with a stand-in AI in chained split Quick Chats from an older version',
+    state: 'split Quick Chats from 3.30.0',
+    run: async () => {
+      const { tag } = await loadRelease('3.30.0', { fresh: true });
+      const wsDb = path.join(process.env.FLUJO_DATA_DIR!, 'workspaces', 'default-workspace', 'db');
+
+      const savedAgent = await flujo.api().saveAsAgent(`chat-split-${tag}`, randomUUID(), `Saved Split ${tag}`);
+      expect(savedAgent.name).toBe(`Saved Split ${tag}`);
+      const loadedAgent = await flowService.readFlow(savedAgent.id, 'default-workspace');
+      expect(loadedAgent?.nodes.some(n => n.type === 'process')).toBe(true);
+
+      const corrFile = path.join(wsDb, 'conversations', `chat-corrected-${tag}.json`);
+      const corrJson = JSON.parse(await fs.readFile(corrFile, 'utf8')) as {
+        flowSnapshot: { nodes: Array<{ type: string; data: { properties?: Record<string, unknown> } }> };
+      };
+      for (const node of corrJson.flowSnapshot.nodes) {
+        if (node.type === 'process' && node.data.properties) {
+          node.data.properties.boundModel = 'gone-old-model';
+        }
+      }
+      await fs.writeFile(corrFile, JSON.stringify(corrJson), 'utf8');
+
+      const chainId = `chat-split-chain-${tag}`;
+      const splitRaw = JSON.parse(
+        await fs.readFile(path.join(wsDb, 'conversations', `chat-split-${tag}.json`), 'utf8'),
+      ) as Record<string, unknown>;
+      await fs.writeFile(
+        path.join(wsDb, 'conversations', `${chainId}.json`),
+        JSON.stringify({
+          ...splitRaw,
+          conversationId: chainId,
+          title: `Chained Split ${tag}`,
+          flowId: `quickchat-chat-split-${tag}`,
+          messages: [
+            { id: 'sp1', role: 'user', timestamp: 1700000100000, content: `Pier watch ${tag}` },
+            { id: 'sp2', role: 'assistant', timestamp: 1700000101000, content: 'All clear.' },
+          ],
+        }),
+        'utf8',
+      );
+      await restartFlujo();
+
+      const branchedAgain = nextId(`split-again-${tag}`);
+      await flujo.api().branchChat(chainId, 'sp2', branchedAgain);
+
+      await flujo.api().sendMessage(chainId, {
+        clientId: 'chain-1',
+        text: `Answer with stand-in in ${chainId}`,
+        when: 'now',
+      });
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`Answer with stand-in in ${chainId}`);
+
+      await flujo.api().deleteChats([`chat-corrected-${tag}`, `chat-split-${tag}`]);
+      await flujo.api().deleteForGood([`chat-corrected-${tag}`, `chat-split-${tag}`]);
+
+      await flujo.api().sendMessage(branchedAgain, {
+        clientId: 'ba-1',
+        text: `Still has copied setup in ${branchedAgain}`,
+        when: 'now',
+      });
+      await flujo.rest();
+      expect(lastAiHeard()).toContain(`Still has copied setup in ${branchedAgain}`);
+      activeRelease = undefined;
+    },
+  },
+
+  {
+    what: 'carries an old browser pin onto a corrected chat version and clears both browser preference keys',
+    state: 'corrected chat version pinned in older browser preferences',
+    run: async () => {
+      const { tag } = await loadRelease('3.30.0', { fresh: true });
+      const wsDb = path.join(process.env.FLUJO_DATA_DIR!, 'workspaces', 'default-workspace', 'db');
+
+      const setupStore = createChatStore(flujo.api(), new StandInDevice().storage());
+      const leaveSetup = setupStore.start();
+      let editedId = '';
+      try {
+        editedId = (await setupStore.sendCorrected(`chat-words-${tag}`, 'w1', {
+          text: `Pinned revised harbour question ${tag}`,
+          mentions: {},
+          files: [],
+        }))!;
+        await waitUntil(
+          async () => (await open(editedId)).messages.some(m => m.role === 'assistant'),
+          { timeoutMs: 15_000, waitingFor: 'corrected version for pin test' },
+        );
+        await flujo.rest();
+      } finally {
+        leaveSetup();
+      }
+
+      await fs.rm(path.join(wsDb, 'conversation-marks'), { recursive: true, force: true });
+      (globalThis as { __flujoConversationMarks?: Map<string, unknown> }).__flujoConversationMarks?.clear();
+      installStandInDom(flujo.address, {
+        'flujo-ui:chat-sidebar:pinned': [editedId],
+        'flujo-ui:chat-sidebar:pinned:default-workspace': [editedId],
+      });
+
+      const firstPage = createChatStore(flujo.api(), new StandInDevice().storage());
+      const leaveFirst = firstPage.start();
+      try {
+        await waitUntil(
+          () => firstPage.getState().rows.get(editedId)?.pinned === true,
+          { timeoutMs: 5_000, waitingFor: 'corrected chat version to appear pinned' },
+        );
+        await waitUntil(
+          () =>
+            window.localStorage.getItem('flujo-ui:chat-sidebar:pinned') === null
+            && window.localStorage.getItem('flujo-ui:chat-sidebar:pinned:default-workspace') === null,
+          { timeoutMs: 5_000, waitingFor: 'both legacy pinned localStorage keys to be cleared' },
+        );
+        await flujo.api().markChats([editedId], { pinned: false });
+      } finally {
+        leaveFirst();
+      }
+
+      const secondPage = createChatStore(flujo.api(), new StandInDevice().storage());
+      const leaveSecond = secondPage.start();
+      try {
+        await waitUntil(() => secondPage.getState().list.loaded, {
+          timeoutMs: 10_000,
+          waitingFor: 'second page chat list to load',
+        });
+        expect(secondPage.getState().rows.get(editedId)?.pinned).toBeFalsy();
+      } finally {
+        leaveSecond();
+      }
+      activeRelease = undefined;
+    },
+  },
+
+  {
+    what: 'keeps stored flujo:// media links and Responses file parts downloadable and editable on old messages',
+    state: 'stored run-resource image and input_file PDF on an older message',
+    run: async () => {
+      const { tag } = await loadRelease('3.30.0', { fresh: true });
+      const chatId = `chat-stored-media-${tag}`;
+      const { writeRunResource } = flujo.part<typeof import('@/backend/services/runResources')>(
+        'backend/services/runResources',
+      );
+      const { saveCollectionItem, loadCollectionItem } = flujo.part<typeof import('@/utils/storage/backend')>(
+        'utils/storage/backend',
+      );
+      const stored = await writeRunResource({
+        conversationId: chatId,
+        name: `chart-${tag}.png`,
+        mimeType: 'image/png',
+        kind: 'blob',
+        data: { base64: TINY_PNG.toString('base64') },
+        producedBy: { source: 'user-input' },
+      });
+      if ('skipped' in stored) throw new Error('Expected run resource to be stored');
+
+      const template = (await loadCollectionItem<Record<string, unknown>>(
+        'conversations',
+        `chat-picture-${tag}`,
+        {},
+      ))!;
+      await saveCollectionItem('conversations', chatId, {
+        ...template,
+        conversationId: chatId,
+        title: `Stored Media ${tag}`,
+        messages: [
+          {
+            id: 'sm1',
+            role: 'user',
+            timestamp: 1700000400000,
+            content: [
+              { type: 'text', text: `Check stored chart ${tag}` },
+              { type: 'text', text: `[Attached file "chart-${tag}.png" (PNG image, 90 B)]` },
+              { type: 'image_url', image_url: { url: stored.uri } },
+              { type: 'text', text: `[Attached file "manifest-${tag}.pdf" (PDF, 440 B)]` },
+              {
+                type: 'input_file',
+                file_data: `data:application/pdf;base64,${TINY_PDF.toString('base64')}`,
+              },
+            ],
+          },
+          {
+            id: 'sm2',
+            role: 'assistant',
+            timestamp: 1700000401000,
+            content: 'Stored chart and manifest reviewed.',
+          },
+        ],
+      });
+      await restartFlujo();
+
+      const snap = await open(chatId);
+      const msg = snap.messages.find(m => m.id === 'sm1')!;
+      expect(textOf(msg)).toBe(`Check stored chart ${tag}`);
+      const files = filesOf(msg);
+      expect(files.map(f => f.name)).toEqual([`chart-${tag}.png`, `manifest-${tag}.pdf`]);
+      await verifyFilesDownloadable([files[0]], TINY_PNG);
+      await verifyFilesDownloadable([files[1]], TINY_PDF);
+
+      const page = createChatStore(flujo.api(), new StandInDevice().storage());
+      const leavePage = page.start();
+      try {
+        const editedId = await page.sendCorrected(chatId, 'sm1', {
+          text: `Updated stored chart ${tag}`,
+          mentions: {},
+          files,
+        });
+        expect(editedId).toBeTruthy();
+        await waitUntil(
+          async () => (await open(editedId!)).messages.some(m => m.role === 'assistant'),
+          { timeoutMs: 15_000, waitingFor: 'edited stored media answer' },
+        );
+        await flujo.rest();
+        const editedMsg = (await open(editedId!)).messages.find(m => m.role === 'user')!;
+        expect(textOf(editedMsg)).toBe(`Updated stored chart ${tag}`);
+        const editedFiles = filesOf(editedMsg);
+        expect(editedFiles).toHaveLength(2);
+        await verifyFilesDownloadable([editedFiles[0]], TINY_PNG);
+        await verifyFilesDownloadable([editedFiles[1]], TINY_PDF);
+      } finally {
+        leavePage();
       }
       activeRelease = undefined;
     },

@@ -3,7 +3,7 @@
     "utf8": "{\"version\":1,\"id\":\"f2117b24-eccc-4f84-a74e-a74e44b60c90\"}"
   },
   "ui-preferences.json": {
-    "utf8": "{\n  \"flujo-ui:chat-sidebar:pinned\": [\n    \"chat-pinned-v3514\"\n  ],\n  \"flujo-ui:chat-sidebar:pinned::workspace:default-workspace\": [\n    \"chat-pinned-v3514\"\n  ],\n  \"flujo-ui:chat-sidebar:group\": \"flow\"\n}"
+    "utf8": "{\n  \"flujo-ui:chat-sidebar:pinned:default-workspace\": [\n    \"chat-pinned-v3514\"\n  ],\n  \"flujo-ui:chat-sidebar:group\": \"flow\"\n}"
   },
   "workspaces/.workspace-layout.json": {
     "utf8": "{\n  \"version\": 2,\n  \"completedAt\": \"2026-12-28T22:54:37.426Z\",\n  \"defaultWorkspace\": \"default-workspace\",\n  \"subtrees\": {\n    \"db\": \"created\",\n    \"mcp-servers\": \"already-migrated\",\n    \"userdata\": \"created\",\n    \"snapshots\": \"created\",\n    \"screenshots\": \"created\",\n    \"recordings\": \"created\",\n    \"browser-profile\": \"created\",\n    \"bash-utils\": \"created\",\n    \"artifacts\": \"created\"\n  }\n}"

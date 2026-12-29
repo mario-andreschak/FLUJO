@@ -441,6 +441,15 @@ function withMessageIds(chat: SavedChat): SavedChat {
   return { ...chat, messages: chat.messages.map((message, index) => message.id ? message : { ...message, id: `message-${index + 1}` }) };
 }
 
+async function withOldQuickChatCopy<T>(conversationId: string, saved: T, seen?: ReadonlySet<string>): Promise<T> {
+  const chat = saved as { flowId?: unknown; flowSnapshot?: unknown } | null | undefined;
+  if (!chat || chat.flowSnapshot || typeof chat.flowId !== 'string' || !chat.flowId.startsWith('quickchat-')) {
+    return saved;
+  }
+  const { withQuickChatCopy } = await import('@/backend/services/flow/quickChatCopy');
+  return withQuickChatCopy(conversationId, saved, seen);
+}
+
 /**
  * Reads the messages a saved chat names. A save that finished meanwhile has removed files this
  * read still looked for: then the newer chat is read. When files are really gone, the rest is
@@ -448,7 +457,7 @@ function withMessageIds(chat: SavedChat): SavedChat {
  */
 export async function withSavedMessages<T>(conversationId: string, value: T, file?: FileMark): Promise<T> {
   if (value === null || typeof value !== 'object') return value;
-  const chat = await followAppNames(await withMessagesOf(conversationId, value));
+  const chat = await followAppNames(await withOldQuickChatCopy(conversationId, await withMessagesOf(conversationId, value)));
   if (file) chatHistory(chat).file = file;
   return chat;
 }
@@ -620,9 +629,13 @@ export async function readConversationMessagePage(
   };
 }
 
-export async function loadConversationFileMetadata<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {
+export async function loadConversationFileMetadata<T>(
+  conversationId: string,
+  seen?: ReadonlySet<string>,
+): Promise<ConversationMetadata<T> | undefined> {
   if (await isWaitingForTrash(conversationId)) return undefined;
-  return followAppNames(await loadItem<ConversationMetadata<T> | undefined>(conversationStorageKey(conversationId), undefined));
+  const loaded = await loadItem<ConversationMetadata<T> | undefined>(conversationStorageKey(conversationId), undefined);
+  return followAppNames(await withOldQuickChatCopy(conversationId, loaded, seen));
 }
 
 export async function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {
