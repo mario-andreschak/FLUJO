@@ -104,7 +104,7 @@ function RunButtons({ run, busy, workspace, onAction, onAgain, onDelete }: Omit<
   const { t } = useI18n();
   const working = run.status === 'pending' && !run.paused;
   const more: MoreMenuItem[] = [
-    { key: 'export', label: t('harness.export'), href: withWorkspaceUrl(`/api/harness/${run.id}?download=1`, workspace) },
+    { key: 'export', label: t('harness.export'), href: withWorkspaceUrl(`/api/harness/${encodeURIComponent(run.id)}?download=1`, workspace) },
     { key: 'delete', label: t('harness.delete'), onSelect: onDelete },
   ];
   return (

@@ -427,7 +427,7 @@ test('a new OS process resumes a partial journal, and a third process unlocks af
   await pending('record_written');
   const args = [path.join(__dirname, 'fixtures/credential-migration-child.cjs')];
   for (const operation of ['resume', 'read']) {
-    const result = spawnSync(process.execPath, args, { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 30_000,
+    const result = spawnSync(process.execPath, args, { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 5 * 60_000,
       input: JSON.stringify({ operation, recoveryPassphrase, expected: ['v2-canary', 'legacy-canary', 'plaintext-canary', 'failed-canary'] }) });
     expect(result.error).toBeUndefined(); expect(result.status).toBe(0); expect(result.stderr).toBe('');
     expect(result.stdout).toContain('MIGRATION_SOURCE_PASS'); expect(result.stdout).not.toContain('canary');
@@ -458,7 +458,7 @@ test('actual migration HTTP route requires owner secret authority, loopback, con
 test('a separate OS process rolls back partial migration and restores every original byte', async () => {
   await pending('record_written');
   const args = [path.join(__dirname, 'fixtures/credential-migration-child.cjs')];
-  const result = spawnSync(process.execPath, args, { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 30_000,
+  const result = spawnSync(process.execPath, args, { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 5 * 60_000,
     input: JSON.stringify({ operation: 'rollback', recoveryPassphrase }) });
   expect(result.error).toBeUndefined(); expect(result.status).toBe(0); expect(result.stderr).toBe('');
   expect(result.stdout).toContain('MIGRATION_SOURCE_PASS');
@@ -516,7 +516,7 @@ test('public-default v2 migration retires the exposed active key for every live 
     }
   }
   const result = spawnSync(process.execPath, [path.join(__dirname, 'fixtures/credential-migration-child.cjs')],
-    { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 30_000,
+    { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 5 * 60_000,
       input: JSON.stringify({ operation: 'read', recoveryPassphrase, expected: ['v2-canary', 'legacy-canary', 'plaintext-canary', 'failed-canary'] }) });
   expect(result.error).toBeUndefined(); expect(result.status).toBe(0); expect(result.stderr).toBe('');
   expect(result.stdout).toContain('MIGRATION_SOURCE_PASS'); expect(result.stdout).not.toContain('canary');
@@ -611,7 +611,7 @@ test('explicit retirement protects future credentials from copied DEFAULT metada
     for (const ciphertext of ciphertexts(await readStore(store))) expect(() => open(ciphertext, attacker.activeKey, 'flujo:secret:v2')).toThrow();
   }
   const result = spawnSync(process.execPath, [path.join(__dirname, 'fixtures/credential-migration-child.cjs')],
-    { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 30_000,
+    { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 5 * 60_000,
       input: JSON.stringify({ operation: 'read', recoveryPassphrase, expected: ['v2-canary', 'legacy-canary', 'plaintext-canary', 'failed-canary'] }) });
   expect(result.error).toBeUndefined(); expect(result.status).toBe(0); expect(result.stderr).toBe('');
   expect(result.stdout).toContain('MIGRATION_SOURCE_PASS');

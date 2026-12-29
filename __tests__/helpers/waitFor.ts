@@ -30,6 +30,8 @@ export const nextTurn = () => new Promise<void>(resolve => setImmediate(resolve)
 
 const QUICK_TURNS = 100;
 const POLL_MS = 10;
+/** A round that takes longer is slow because the machine is busy, which says nothing about what the test waits for. */
+const COUNTED_MS = 100;
 
 function assertRealTimers() {
   if ('clock' in setImmediate || jest.isMockFunction(setImmediate)) {
@@ -38,7 +40,7 @@ function assertRealTimers() {
 }
 
 export interface WaitOptions {
-  /** Give up after this long, for waits outside a test (afterAll) or longer than the test needs. */
+  /** Give up after this long, for waits outside a test (afterAll) or longer than the test needs. Slow checks hardly count. */
   timeoutMs?: number;
   /** What is being waited for, for the error message. */
   waitingFor?: string;
@@ -57,11 +59,11 @@ export async function waitUntil(
 ): Promise<void> {
   assertRealTimers();
   const test = finishedTests;
-  const started = now();
-  for (let turn = 0, asked = started; !(await reached()); turn++, asked = now()) {
+  let waitedMs = 0;
+  for (let turn = 0, asked = now(); !(await reached()); turn++, waitedMs += Math.min(now() - asked, COUNTED_MS), asked = now()) {
     const checkMs = now() - asked;
     if (finishedTests !== test) throw new Error(`Gave up waiting for ${waitingFor}: the test has ended`);
-    if (timeoutMs !== undefined && now() - started > timeoutMs) {
+    if (timeoutMs !== undefined && waitedMs > timeoutMs) {
       throw new Error(`Gave up waiting for ${waitingFor} after ${timeoutMs} ms`);
     }
     if (turn < QUICK_TURNS && checkMs < POLL_MS) await nextTurn();

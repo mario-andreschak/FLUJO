@@ -140,7 +140,9 @@ async function unpackReleaseFiles(
       }
       await fs.writeFile(destPath, text, 'utf8');
     } else if (entry.base64 !== undefined) {
-      await fs.writeFile(destPath, Buffer.from(entry.base64, 'base64'));
+      const bytes = Buffer.from(entry.base64, 'base64');
+      const isAboutMovedFolder = outRel.endsWith('/git/config');
+      await fs.writeFile(destPath, isAboutMovedFolder ? bytes.toString('utf8').replace('worktree = /tmp/', 'worktree = /moved-away/') : bytes);
     }
   }
 }
@@ -1003,7 +1005,7 @@ const ROWS: readonly Row[] = [
 
   {
     what: 'looks at what an old answer changed in a folder and brings files back',
-    state: 'folder snapshots from 3.40.0 and 3.51.4',
+    state: 'folder snapshots from 3.40.0 and 3.51.4 of a folder that was moved since',
     run: async () => {
       for (const ver of ['3.40.0', '3.51.4'] as const) {
         const { tag, projectDir } = await loadRelease(ver, { fresh: true });

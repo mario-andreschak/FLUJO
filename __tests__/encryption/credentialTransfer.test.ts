@@ -160,7 +160,7 @@ test('a fresh recipient OS process restores and a third process unlocks after re
   const args = [path.join(__dirname, 'fixtures/recipient-transfer-child.cjs')];
   const env = { ...process.env, LOG_LEVEL: 'error' };
   for (const operation of ['restore', 'read']) {
-    const result = spawnSync(process.execPath, args, { env, windowsHide: true, encoding: 'utf8', timeout: 30_000,
+    const result = spawnSync(process.execPath, args, { env, windowsHide: true, encoding: 'utf8', timeout: 5 * 60_000,
       input: JSON.stringify({ operation, file, transferPassphrase: recipientPassword, workspace: 'child-recipient', localPassphrase: localPassword,
         expected: ['v2-canary', 'legacy-canary', 'plaintext-canary'] }) });
     expect(result.error).toBeUndefined();

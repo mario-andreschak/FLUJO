@@ -9,4 +9,4 @@ async function readModels(): Promise<Model[]> {
 }
 
 /** The AI models to choose from, read when a person first needs them. */
-export const useModelChoices = (isNeeded: boolean) => useReading(isNeeded ? 'models' : null, readModels);
+export const useModelChoices = (isNeeded: boolean) => useReading(isNeeded ? 'models' : null, readModels, ['models']);

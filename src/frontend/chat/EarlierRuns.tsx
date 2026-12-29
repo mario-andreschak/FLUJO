@@ -37,7 +37,7 @@ function ChatsOfDeleted({ automation, onOpen }: { automation: string; onOpen: (c
   const { t } = i18n;
   const { chatsOf } = useChatActions();
   const [count, setCount] = useState(PAGE);
-  const chats = useReading(automation, () => chatsOf(automation));
+  const chats = useReading(automation, () => chatsOf(automation), ['chats']);
   return (
     <Stack spacing={1}>
       <Typography>{t('chat.automation.gone')}</Typography>
@@ -67,7 +67,7 @@ export default function EarlierRuns({ automation, onAsked, onOpen }: {
   onOpen: (chatId: string) => void;
 }) {
   const { t } = useI18n();
-  const automations = useReading('automations', readAutomations, ['automations']);
+  const automations = useReading('automations', readAutomations, ['automations', 'agents', 'personas', 'models', 'servers']);
   return (
     <Loaded from={automations} failed={t('automations.page.notRead')}>
       {all => {

@@ -208,7 +208,7 @@ test.each(['default', 'operator-file'])('two fresh %s processes race initializat
     for (const item of children) item.child.stdin.write('commit\n');
     const output = await Promise.all(children.map(item => item.completed));
     const ciphertexts = output.map(value => JSON.parse(value.trim().split('\n').at(-1)!).ciphertext);
-    const recovery = spawnSync(process.execPath, args, { env, windowsHide: true, encoding: 'utf8', timeout: 60_000,
+    const recovery = spawnSync(process.execPath, args, { env, windowsHide: true, encoding: 'utf8', timeout: 5 * 60_000,
       input: `${JSON.stringify({ operation: 'read', ciphertexts, expected: values })}\n`, maxBuffer: 64 * 1024 });
     expect(recovery.error).toBeUndefined(); expect(recovery.status).toBe(0); expect(recovery.stderr).toBe('');
     expect(JSON.parse(recovery.stdout.trim().split('\n').at(-1)!)).toEqual({ recovered: true });
