@@ -81,6 +81,15 @@ async function whatFailed(github, item, workflow) {
   const red = failure.jobs.filter((job) => !job.glitch);
   return { real: red.length > 0 ? describeFailure(red) : failure.summary };
 }
+const isMac = (name) => name.includes('macos');
+/** The Macs that are all a repeated check still waits for: none of them ever ran and failed, and everything else passed. */
+async function onlyMacsLeft(github, item) {
+  const { run, repository, wait } = github;
+  const attempt = item.run_attempt ?? 1;
+  const left = (await github.jobs(item)).filter(({ name, conclusion }) => name !== GATE_JOB && !besideTheGate(name) && !['success', 'skipped'].includes(conclusion)).map(({ name }) => name);
+  if (attempt === 1 || left.length === 0 || !left.every(isMac)) return undefined;
+  return (await failedBefore({ run, repository, runId: item.id, attempt, names: left, wait })).length === 0 ? left : undefined;
+}
 /** The gate decides, not the run: jobs outside it (the security alerts, the reports) may still go or be red. */
 const passed = async (github, item) => (await github.jobs(item)).some((job) => job.name === GATE_JOB && job.conclusion === 'success');
 /** How the look at the security alerts ended in this check: `null` while it goes on, `skipped` in the check of a release tag. */
@@ -110,8 +119,8 @@ export async function mainCheckVerdict(github, head) {
 /**
  * Whether a full check (verify-full.yml) on main or on a release tag proves the commit `sha`: green or red, else open. Only
  * a check of a commit that `sha` contains counts, the newest one that decides, for PROOF_LASTS_MS or as long as only
- * versions were raised since. A Mac GitHub never provided does not hold a release up; any other machine it did not provide
- * proves nothing. `going` is a check on main newer than the one that decided, `ended` the newest one that is over.
+ * versions were raised since. A Mac GitHub never provided does not hold a release up, also while the check asks for it
+ * again; any other machine it did not provide proves nothing. `going` is a check on main newer than the one that decided, `ended` the newest one that is over.
  */
 export async function fullCheckVerdict(github, sha) {
   const at = github.now();
@@ -130,11 +139,9 @@ export async function fullCheckVerdict(github, sha) {
     if (item.conclusion === 'success') continue;
     const { real, missing } = await whatFailed(github, item, 'verify-full.yml');
     if (real) return { state: 'red', run: item, why: real, going, ended };
-    if (isActive(item)) {
-      if (isMainFullCheck(item)) going ??= item;
-    } else if (missing?.every((name) => name.includes('macos'))) {
-      return { state: 'green', run: item, going, ended, missing, alerts: await alertsLook(github, item) };
-    }
+    const macs = isActive(item) ? await onlyMacsLeft(github, item) : missing?.every(isMac) && missing;
+    if (macs) return { state: 'green', run: item, going, ended, missing: macs, alerts: await alertsLook(github, item) };
+    if (isActive(item) && isMainFullCheck(item)) going ??= item;
   }
   return { state: 'open', going, ended };
 }
