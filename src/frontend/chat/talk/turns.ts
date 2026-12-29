@@ -340,7 +340,7 @@ function workOf(
   if (hasEnd) {
     work.finish(key, files);
     const answerAgainFiles = messages.find(message => message.answerAgainFiles?.length)?.answerAgainFiles;
-    if (answerAgainFiles && messages.some(message => message.role === 'assistant')) {
+    if (answerAgainFiles && (!run || messages.some(message => message.role === 'assistant'))) {
       work.addSlot({ kind: 'answer-again-files', id: `answer-again-files:${key}`, files: answerAgainFiles });
     }
   }
