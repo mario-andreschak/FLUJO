@@ -451,15 +451,13 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
       return { saveResult: configsResult, close: undefined, removed: undefined };
     }
     const configs = configsResult;
-    const target = appCalled(configs, serverName);
-    const index = target ? configs.indexOf(target) : -1;
+    const index = configs.findIndex((config) => config.name === serverName);
     if (index === -1) {
       log.warn(`deleteServerConfig: Server ${serverName} not found in configs`);
       return { saveResult: { success: false, ...appGone(serverName) }, close: undefined, removed: undefined };
     }
     const [removed] = configs.splice(index, 1);
-    const removedName = removed.name;
-    log.debug(`deleteServerConfig: Saving updated configs after deleting ${removedName}`);
+    log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);
     await assertBundledFlujoWorkloadEffectCurrent();
     const close = retireServer(host, removed, async () => {
       const { releaseServerFiles } = await import('./serverDeletion');
@@ -468,7 +466,7 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     const saveResult = await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
     if (saveResult.success) {
       await placesChosen({ apps: [removed] }, {});
-      await noteItemSave('app', { itemId: removedName, name: removedName, before: removed, after: null });
+      await noteItemSave('app', { itemId: serverName, name: serverName, before: removed, after: null });
     }
     return { saveResult, close, removed };
   });
@@ -476,14 +474,14 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
   if (!close || !removed) return saveResult;
 
   if (saveResult.success) {
-    log.info(`deleteServerConfig: Successfully deleted server ${removed.name}`);
-    unpinServer(removed.name, ALWAYS_ON_PIN);
+    log.info(`deleteServerConfig: Successfully deleted server ${serverName}`);
+    unpinServer(serverName, ALWAYS_ON_PIN);
     await close();
     return { ...saveResult, data: removed };
   } else {
-    forgetRetiringServer(removed.name);
+    forgetRetiringServer(serverName);
     log.warn(
-      `deleteServerConfig: Error saving configs after deleting ${removed.name}:`,
+      `deleteServerConfig: Error saving configs after deleting ${serverName}:`,
       saveResult.error,
     );
   }

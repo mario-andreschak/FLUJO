@@ -70,7 +70,7 @@ const deletedApps = collectionIndex(StorageKey.TRASH, (item: StoredTrashItem<MCP
 });
 
 /** The app that was called `name` at that time and is called something else now. */
-function renamedSince(apps: readonly NamedApp[], name: string, at: number): string | undefined {
+export function renamedSince(apps: readonly NamedApp[], name: string, at: number): string | undefined {
   return apps
     .flatMap(({ name: now, formerNames = [] }) => formerNames.filter((former) => former.name === name && former.until >= at).map(({ until }) => ({ now, until })))
     .sort((left, right) => left.until - right.until)[0]?.now;
