@@ -34,7 +34,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
   const [open, setOpen] = useState<string>();
   const isAsked = isUnfolded && (state?.kind === 'works' || state?.kind === 'sleeps');
   const { value: known, readAgain } = useAbilities(isAsked ? app : null, `${status?.toolCount} ${status?.resourceListVersion}`);
-  const skills = useAppSkills(isAsked && mcpSkillsEnabled(app) ? app.name : null);
+  const skills = useAppSkills(isAsked && mcpSkillsEnabled(app) ? app : null);
 
   if (!known && state && (state.kind === 'starting' || isInTrouble(state))) return null;
   const isOff = state?.kind === 'off';

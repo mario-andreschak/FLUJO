@@ -1,4 +1,5 @@
 import type { InstallationRefusal, mcpService } from '@/frontend/services/mcp';
+import { renameAppInMcpSkillSessions } from '@/frontend/services/mcp/skillSessionStore';
 import { ChangesStore, type SaveAnswer, type SaveProblem } from '@/frontend/utils/changesStore';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { appNamed } from './appFacts';
@@ -67,6 +68,7 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
 
   protected override follow(from: string, to: string): void {
     super.follow(from, to);
+    renameAppInMcpSkillSessions(from, to);
     const { statuses, usage, newNames } = this.getView();
     const { [to]: _taken, ...others } = newNames;
     this.showMore({

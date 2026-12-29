@@ -23,6 +23,7 @@ for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterv
 
 import '../../jest.setup.jsdom';
 import React from 'react';
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { act, cleanup, configure, fireEvent, render, screen } from '@testing-library/react';
@@ -157,7 +158,8 @@ async function restartFlujo(): Promise<void> {
   });
   await flujo.restart();
   resetBrowserStores();
-  await flujo.withApps(async () => {
+  await flujo.withApps(async apps => {
+    await apps.startEnabledServers({ onlyAlwaysOn: true });
     await flujo.part<typeof import('@/backend/services/mcp/serverRename')>('backend/services/mcp/serverRename')
       .followServerRenames();
     await flujo.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
@@ -182,7 +184,6 @@ async function mountAppsPage(address = '/mcp'): Promise<MountedView> {
   const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
   const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
   const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
-  const { StorageProvider } = require('@/frontend/contexts/StorageContext') as typeof import('@/frontend/contexts/StorageContext');
   const { AskFlujoProvider } = require('@/frontend/contexts/AskFlujoContext') as typeof import('@/frontend/contexts/AskFlujoContext');
   const LookOnly = (require('@/frontend/access/LookOnly') as typeof import('@/frontend/access/LookOnly')).default;
   const AppsPage = (require('@/frontend/components/mcp/page/AppsPage') as typeof import('@/frontend/components/mcp/page/AppsPage')).default;
@@ -194,13 +195,9 @@ async function mountAppsPage(address = '/mcp'): Promise<MountedView> {
         I18nProvider,
         null,
         h(
-          StorageProvider,
-          null,
-          h(
-            ThemeProvider,
-            { theme: createAppTheme('light') },
-            h(AskFlujoProvider, null, h(LookOnly, null, h(AppsPage))),
-          ),
+          ThemeProvider,
+          { theme: createAppTheme('light') },
+          h(AskFlujoProvider, null, h(LookOnly, null, h(AppsPage))),
         ),
       ),
     );
@@ -241,6 +238,7 @@ beforeAll(async () => {
   restoreMedia = stubMatchMedia(query => query.includes('min-width'));
 
   flujo = await RealChatServer.start();
+  await flujo.withApps(apps => apps.startEnabledServers({ onlyAlwaysOn: true }));
   rootDir = await fs.mkdtemp(path.join(flujo.inDb('..', '..'), 'everyday-apps-further-'));
   process.env.HOME = path.join(rootDir, 'home');
   await fs.mkdir(process.env.HOME, { recursive: true });
@@ -375,6 +373,175 @@ createInterface({ input: process.stdin }).on('line', line => {
       flujo.ai.thinks = false;
       await flujo.rest();
       expect((await flujo.api().openChat(chatId, {})).messages.at(-1)?.content).toBe('Found pier notes in Atlantic.');
+      page.unmount();
+    },
+  ],
+  [
+    'app with verified and dynamic skills on AppsPage: load verified skill into open chat, use in chat, rename app on page while keeping skill attached, restart, and correct or re-answer an earlier skill message under the former app name',
+    async () => {
+      const skillUri = 'skill://coach/style-guide/SKILL.md';
+      const dynamicUri = 'skill://coach/live-feed/SKILL.md';
+      const skillBody = [
+        '---',
+        'name: style-guide',
+        'description: Team writing rules',
+        '---',
+        'Always include SECRET_STYLE_RULE_77 in drafts.',
+      ].join('\n');
+      const skillDigest = `sha256:${createHash('sha256').update(skillBody).digest('hex')}` as const;
+
+      const scriptPath = path.join(rootDir, 'coach-r2.mjs');
+      await fs.writeFile(scriptPath, `
+import { createInterface } from 'node:readline';
+const skillUri = ${JSON.stringify(skillUri)};
+const dynamicUri = ${JSON.stringify(dynamicUri)};
+const skillBody = ${JSON.stringify(skillBody)};
+const staticSkill = {
+  uri: skillUri,
+  frontmatter: { name: 'style-guide', description: 'Team writing rules' },
+  resources: [{ uri: skillUri, digest: ${JSON.stringify(skillDigest)}, size: Buffer.byteLength(skillBody, 'utf8') }],
+};
+const dynamicSkill = {
+  uri: dynamicUri,
+  frontmatter: { name: 'live-feed', description: 'Live unverified feed' },
+  resources: 'dynamic',
+};
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize') {
+    send({
+      id,
+      result: {
+        protocolVersion: params.protocolVersion,
+        capabilities: { tools: {}, resources: {}, extensions: { 'io.modelcontextprotocol/skills': {} } },
+        serverInfo: { name: 'coach', version: '1.0.0' },
+      },
+    });
+  } else if (method === 'skills/list') {
+    send({ id, result: { resultType: 'complete', skills: [staticSkill, dynamicSkill] } });
+  } else if (method === 'skills/get') {
+    const skill = params?.uri === dynamicUri ? dynamicSkill : staticSkill;
+    send({ id, result: { resultType: 'complete', skill } });
+  } else if (method === 'resources/read' && params?.uri === skillUri) {
+    send({ id, result: { contents: [{ uri: skillUri, mimeType: 'text/markdown', text: skillBody }] } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [
+      { name: 'draft_line', description: 'Draft one line', inputSchema: { type: 'object', properties: { topic: { type: 'string' } } } },
+    ] } });
+  } else if (method === 'tools/call') {
+    send({ id, result: { content: [{ type: 'text', text: 'drafted:' + (params?.arguments?.topic ?? '') }] } });
+  } else {
+    send({ id, result: {} });
+  }
+});
+`, 'utf8');
+
+      const oldName = 'coach-r2';
+      expect(await pageMcp().createServerConfig({
+        name: oldName,
+        transport: 'stdio',
+        command: process.execPath,
+        args: [scriptPath],
+        enableMcpSkills: true,
+        disabled: false,
+      } as never)).toMatchObject({ success: true });
+
+      const skillStore = () =>
+        require('@/frontend/services/mcp/skillSessionStore') as typeof import('@/frontend/services/mcp/skillSessionStore');
+      const { mcpSkillCacheKey } = require('@/shared/types/mcp') as typeof import('@/shared/types/mcp');
+
+      const chatId = 'chat-skill-r2';
+      skillStore().setActiveMcpSkillConversation(chatId);
+
+      // 1. Mount AppsPage, unfold Abilities, inspect dynamic vs static skill, and load static skill into open chat
+      let page = await mountAppsPage(`/mcp?server=${encodeURIComponent(oldName)}`);
+      expect(await screen.findByRole('heading', { level: 2, name: oldName })).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('button', { name: 'What it can do, one by one' }));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Look: live-feed' }));
+      expect(await screen.findByText(/cannot check that this skill is unchanged/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Look: style-guide' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Give it to the open chat' }));
+      expect(await screen.findByText('The open chat has it.')).toBeInTheDocument();
+
+      // 2. Send Turn 1 in the chat with the loaded skill; AI hears the verified skill text and calls the tool
+      const oldSkillKey = mcpSkillCacheKey(oldName, skillUri, skillDigest);
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'sk-1',
+        text: 'write an announcement',
+        when: 'now',
+        skills: [oldSkillKey],
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: oldName }], level: 'never' },
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('SECRET_STYLE_RULE_77'), {
+        waitingFor: 'AI to receive loaded MCP skill text on turn 1',
+      });
+      await flujo.ai.goOn('write an announcement', [{ name: encodeTool(oldName, 'draft_line'), args: { topic: 'launch' } }]);
+      await flujo.ai.goOn('drafted:launch', 'Announcement drafted with rule 77.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      // 3. Rename the app right on AppsPage -> "The open chat has it." MUST remain true without duplicating the skill!
+      const newName = 'Writing Coach';
+      const nameInput = screen.getByRole('textbox', { name: 'Name' });
+      fireEvent.change(nameInput, { target: { value: newName } });
+      fireEvent.blur(nameInput);
+
+      expect(await screen.findByRole('heading', { level: 2, name: newName })).toBeInTheDocument();
+      await waitUntil(
+        () => Boolean(screen.queryByRole('button', { name: 'Close: style-guide' })),
+        { waitingFor: 'skills list to reload under the new app name' },
+      );
+      expect(screen.queryByRole('button', { name: 'Give it to the open chat' })).toBeNull();
+      expect(screen.getByText('The open chat has it.')).toBeInTheDocument();
+      expect(skillStore().getConversationMcpSkills(chatId)).toHaveLength(1);
+
+      // 4. Restart FLUJO, then re-answer / correct Turn 1's message (whose saved skill key still carries `oldName`!)
+      //    and also verify a stale window approving + loading under `oldName` succeeds!
+      page.unmount();
+      await restartFlujo();
+
+      const staleWindowChat = 'chat-stale-skill-r2';
+      const staleApprove = await pageMcp().approveServerSkill(oldName, staleWindowChat, skillUri);
+      expect(staleApprove.success).toBe(true);
+      const staleLoad = await pageMcp().loadServerSkill(oldName, staleWindowChat, skillUri);
+      expect(staleLoad.success).toBe(true);
+
+      const openedBefore = await flujo.api().openChat(chatId, {});
+      const firstUserMsg = openedBefore.messages.find(m => m.role === 'user')!;
+      const branchedChatId = 'chat-skill-corrected-r2';
+      await flujo.api().correctMessage(chatId, firstUserMsg.id, branchedChatId, false);
+      const branchApprove = await pageMcp().approveServerSkill(oldName, branchedChatId, skillUri);
+      expect(branchApprove.success).toBe(true);
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(branchedChatId, {
+        clientId: 'sk-corrected-1',
+        text: 'write an updated announcement',
+        when: 'now',
+        skills: [oldSkillKey],
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('SECRET_STYLE_RULE_77'), {
+        waitingFor: 'AI to receive MCP skill on corrected branch under former app name',
+      });
+      await flujo.ai.goOn('write an updated announcement', 'Updated announcement with rule 77.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+      expect((await flujo.api().openChat(branchedChatId, {})).messages.at(-1)?.content).toBe('Updated announcement with rule 77.');
+
+      // 5. Reload AppsPage after restart and verify Writing Coach still shows its skills
+      skillStore().setActiveMcpSkillConversation(staleWindowChat);
+      skillStore().recordConversationMcpSkill(staleWindowChat, staleLoad.data!);
+      page = await mountAppsPage(`/mcp?server=${encodeURIComponent(newName)}`);
+      expect(await screen.findByRole('heading', { level: 2, name: newName })).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('button', { name: 'What it can do, one by one' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Look: style-guide' }));
+      expect(await screen.findByText('The open chat has it.')).toBeInTheDocument();
+      skillStore().setActiveMcpSkillConversation(null);
       page.unmount();
     },
   ],
