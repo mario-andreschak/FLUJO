@@ -9,7 +9,7 @@ import set from 'lodash/set';
 import unset from 'lodash/unset';
 import { keyDestinationName, type KeyDestination } from '@/shared/types/model/keyDestination';
 import { SECRET_PLACEHOLDER_REGEX } from '@/shared/types/package/constants';
-import type { KeptSettings, SettingPath } from '@/shared/types/package/install';
+import type { KeptAgent, KeptSettings, SettingPath } from '@/shared/types/package/install';
 
 export type Settings = Record<string, unknown>;
 
@@ -146,9 +146,12 @@ export class PackageChanges {
   readonly packaged: Record<string, Settings>;
   readonly kept: Record<string, KeptChange> = {};
   readonly told: KeptSettings[] = [];
+  readonly agentsSavedAt: Record<string, number>;
+  readonly agents: KeptAgent[] = [];
 
-  constructor(packaged?: Record<string, Settings>) {
+  constructor(packaged?: Record<string, Settings>, agentsSavedAt?: Record<string, number>) {
     this.packaged = { ...packaged };
+    this.agentsSavedAt = { ...agentsSavedAt };
   }
 
   before(part: Pick<Part, 'type' | 'id'>): Settings | undefined {

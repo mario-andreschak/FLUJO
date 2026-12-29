@@ -8,6 +8,7 @@ import { magicLinkPath } from '@/frontend/utils/magicLink';
 import type { InstallSummary } from '@/frontend/services/packages';
 import { toldReason } from '@/frontend/utils/request';
 import type { InstallStep, InstallStepStatus } from '@/shared/types/package/install';
+import KeptAgents from './KeptAgents';
 import KeptChanges from './KeptChanges';
 
 const STATUS: Record<InstallStepStatus, TranslationKey> = {
@@ -65,6 +66,7 @@ export default function InstallResult({ result, name, onShow, onAgain, onClose }
         : <Alert severity="error"><Reason says={t('packages.install.failed')}>{result.errors.join('\n')}</Reason></Alert>}
       <Steps steps={open} />
       {result.package && result.kept && <KeptChanges packageName={result.package.name} kept={result.kept} />}
+      {result.agents && <KeptAgents agents={result.agents} />}
       {result.missingGlobals.length > 0 && <Alert severity="warning">{t('packages.install.missingGlobals', { names: formatList(result.missingGlobals) })}</Alert>}
       {steps.length > open.length && <Fold title={t('packages.install.stepsTitle')}><Stack spacing={1}><Steps steps={steps.filter(step => !open.includes(step))} /></Stack></Fold>}
       <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
