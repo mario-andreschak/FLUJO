@@ -368,7 +368,7 @@ export function assertLocalRequest(
       && isLoopbackRequest(request.headers.get('host'), request.headers.get('origin'))
     : isLocalRequest(request.headers.get('host'), request.headers.get('origin'));
   if (allowed) return null;
-  if (options.strictLoopback && mayBeAtUnknownComputer(request)) {
+  if (options.strictLoopback && mayBeAtUnknownComputer(request) && !isOwnerThroughGate(request)) {
     return NextResponse.json({ error: 'FLUJO runs in Docker and cannot see that you are at this computer.', code: 'COMPUTER_UNKNOWN' }, { status: 403 });
   }
   return options.thisComputerOnly

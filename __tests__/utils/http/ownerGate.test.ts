@@ -20,6 +20,14 @@ test('through their own sign-in the owner counts as at the computer, except for 
   expect(assertLocalRequest(request, { strictLoopback: true, thisComputerOnly: true })?.status).toBe(403);
 });
 
+test('in Docker, too, FLUJO says that the computer itself is needed, and not that it cannot see who is there', async () => {
+  process.env.FLUJO_CONTAINER = '1';
+  const request = throughGate({ 'x-flujo-owner-gate': GATE, 'sec-fetch-site': 'same-origin' }, 'POST');
+  const codeOf = async (asked: Request) => (await assertLocalRequest(asked, { strictLoopback: true, thisComputerOnly: true })?.json())?.code;
+  await expect(codeOf(request)).resolves.toBe('THIS_COMPUTER_ONLY');
+  await expect(codeOf(throughGate({}, 'POST'))).resolves.toBe('COMPUTER_UNKNOWN');
+});
+
 test('another website cannot use the sign-in a browser sends along', () => {
   const statusOf = (method: string, site?: string) => assertLocalRequest(
     throughGate({ 'x-flujo-owner-gate': GATE, ...(site && { 'sec-fetch-site': site }) }, method), { strictLoopback: true })?.status ?? 200;
