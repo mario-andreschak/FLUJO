@@ -20,9 +20,15 @@ import { filesOf, savedFileOf, textOf } from '@/frontend/chat/talk/messageConten
 import { chatService } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
 import { mcpService as pageMcp } from '@/frontend/services/mcp';
+import { modelService } from '@/frontend/services/model';
+import { personasService } from '@/frontend/services/personas';
+import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
+import { ownTimeZone, statisticsService, todayIn } from '@/frontend/services/statistics';
 import type { FileReference } from '@/shared/types/chatPage';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import { StorageKey } from '@/shared/types/storage';
+import type { ShownValues } from '@/shared/types/storage/globalValues';
 import { canonicalRealpath } from '@/utils/realpath';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer } from '../helpers/realChatServer';
@@ -178,7 +184,15 @@ async function bootInitializedServer(): Promise<void> {
   await tidySavedChats();
 }
 
+function stopCrons(): void {
+  const globals = globalThis as Record<string, { stop?: () => void } | undefined>;
+  for (const key of Object.keys(globals)) {
+    if (key.startsWith('__flujo_') && key.endsWith('_cron')) globals[key]?.stop?.();
+  }
+}
+
 async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
+  stopCrons();
   const savedPrefs = Object.fromEntries(
     [...localStorageMap.entries()].map(([k, v]) => {
       try { return [k, JSON.parse(v)]; } catch { return [k, v]; }
@@ -228,6 +242,7 @@ async function loadRelease(ver: OldRelease, options: { fresh?: boolean } = {}): 
     uiPrefs = JSON.parse(packed['ui-preferences.json'].utf8) as Record<string, unknown>;
   }
 
+  stopCrons();
   await flujo.restart(async () => {
     for (const entry of await fs.readdir(dataRoot)) {
       await fs.rm(path.join(dataRoot, entry), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -302,6 +317,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  stopCrons();
   await flujo.close();
   if (tempRoot) await fs.rm(tempRoot, { recursive: true, force: true });
 });
@@ -313,6 +329,126 @@ interface Row {
 }
 
 const ROWS: readonly Row[] = [
+  ...(['3.30.0', '3.40.0', '3.45.0', '3.50.0', '3.51.4'] as const).map((ver): Row => ({
+    what: 'opens everything made in the older version and still sees it after a restart',
+    state: `full installation from FLUJO ${ver}`,
+    run: async () => {
+      const { tag } = await loadRelease(ver, { fresh: true });
+      const device = new StandInDevice();
+      const page = createChatStore(flujo.api(), device.storage());
+      const leavePage = page.start();
+      try {
+        await waitUntil(() => page.getState().list.loaded, {
+          timeoutMs: 15_000,
+          waitingFor: `chat list of ${ver} to load`,
+        });
+
+        const allIds = await flujo.api().chatIds({});
+        expect(allIds).not.toContain(`chat-deleted-${tag}`);
+        for (const expectedId of [
+          `chat-words-${tag}`,
+          `chat-text-file-${tag}`,
+          `chat-pdf-file-${tag}`,
+          `chat-picture-${tag}`,
+          `chat-app-${tag}`,
+          `chat-thinking-${tag}`,
+          `chat-corrected-${tag}`,
+          `chat-split-${tag}`,
+          `chat-again-${tag}`,
+          `chat-stopped-${tag}`,
+          `chat-failed-${tag}`,
+          `chat-folder-${tag}`,
+          `chat-helpers-${tag}`,
+          `chat-pinned-${tag}`,
+          `chat-kept-child-${tag}`,
+          `chat-memory-${tag}`,
+        ]) {
+          expect(allIds).toContain(expectedId);
+        }
+
+        await waitUntil(
+          () => page.getState().rows.get(`chat-pinned-${tag}`)?.pinned === true,
+          { timeoutMs: 5_000, waitingFor: `old pinned chat-pinned-${tag} from ${ver} to appear pinned` },
+        );
+
+        const picSnap = await open(`chat-picture-${tag}`);
+        const picMsg = picSnap.messages.find(m => m.id === 'pic1')!;
+        await verifyFilesDownloadable(filesOf(picMsg), TINY_PNG);
+
+        const pdfSnap = await open(`chat-pdf-file-${tag}`);
+        const pdfMsg = pdfSnap.messages.find(m => m.id === 'pf1')!;
+        await verifyFilesDownloadable(filesOf(pdfMsg), TINY_PDF);
+
+        const flows = await flowService.loadFlows();
+        const planner = flows.find(f => f.id === `planner-flow-${tag}`)!;
+        expect(planner).toBeDefined();
+        expect(planner.folder).toBe('Planning');
+        expect(planner.nodes.filter(n => n.type === 'process')).toHaveLength(2);
+        const versionsRes = await fetch(`/api/flow/${encodeURIComponent(planner.id)}/versions`);
+        expect(versionsRes.status).toBe(200);
+        const versionsBody = (await versionsRes.json()) as { versions?: unknown[] };
+        expect((versionsBody.versions ?? []).length).toBeGreaterThanOrEqual(1);
+
+        const automations = await plannedExecutionsService.list();
+        const bell = automations.executions.find(a => a.execution.name === `Morning Bell ${tag}`)!;
+        expect(bell).toBeDefined();
+        const bellRuns = (await plannedExecutionsService.loadRuns(bell.execution.id))?.runs ?? [];
+        expect(bellRuns.some(r => r.status === 'completed')).toBe(true);
+
+        const servers = await pageMcp.loadServerConfigs();
+        expect(Array.isArray(servers)).toBe(true);
+        const serverList = servers as MCPServerConfig[];
+        const echoApp = serverList.find(s => s.name === 'echoapp')!;
+        const disabledApp = serverList.find(s => s.name === 'disabledapp')!;
+        expect(echoApp?.disabled).toBe(false);
+        expect((echoApp as { env?: Record<string, string> }).env?.APP_GREETING).toBe(`Servus_${tag}`);
+        expect(disabledApp?.disabled).toBe(true);
+        expect(serverList.some(s => s.name === 'filesystem')).toBe(true);
+
+        const models = await modelService.loadModels();
+        expect(models.map(m => m.provider)).toEqual(
+          expect.arrayContaining(['openai', 'anthropic', 'gemini', 'openrouter', 'ollama']),
+        );
+
+        const sharedRes = await fetch('/api/env');
+        expect(sharedRes.status).toBe(200);
+        const sharedBody = (await sharedRes.json()) as { variables?: ShownValues };
+        expect(sharedBody.variables?.HARBOUR_CITY?.value).toBe(`Trieste_${tag}`);
+
+        if (ver !== '3.30.0') {
+          const stats = await statisticsService.get(
+            { range: { from: '2026-01-01', to: todayIn(ownTimeZone()) } },
+            [],
+          );
+          expect(stats.summary.usage.totalTokens).toBeGreaterThan(0);
+        }
+        if (ver === '3.45.0' || ver === '3.50.0' || ver === '3.51.4') {
+          const meeting = await flujo.api().meeting(`meeting-${tag}`);
+          expect(meeting.title).toBe(`Harbour Council ${tag}`);
+          const wsList = (await (await fetch('/api/workspaces')).json()) as { workspaces: Array<{ name: string }> };
+          expect(wsList.workspaces.some(w => w.name === 'second-harbour')).toBe(true);
+        }
+        if (ver === '3.50.0' || ver === '3.51.4') {
+          const goal = await flujo.api().goal(`chat-goal-${tag}`);
+          expect(goal?.text).toBe(`Complete harbour checklist ${tag}`);
+          const personas = await personasService.list();
+          expect(personas.some(p => p.name === `Captain Mira ${tag}`)).toBe(true);
+          const hiddenSnap = await open(`chat-hidden-${tag}`);
+          expect(hiddenSnap.messages.some(m => textOf(m).includes(`Last pilot log ${tag}`))).toBe(true);
+        }
+        if (ver === '3.51.4') {
+          const teamsRes = (await (await fetch('/api/ultrateam')).json()) as { teams: Array<{ title?: string }> };
+          expect(teamsRes.teams.length).toBeGreaterThanOrEqual(1);
+        }
+      } finally {
+        leavePage();
+      }
+
+      await restartFlujo();
+      expect((await open(`chat-pinned-${tag}`)).row?.pinned).toBe(true);
+    },
+  })),
+
   {
     what: 'corrects an old message with a picture without losing the picture or its name',
     state: 'picture message from 3.30.0 and 3.51.4',
