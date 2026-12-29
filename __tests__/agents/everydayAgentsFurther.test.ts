@@ -398,11 +398,11 @@ interface EverydayRow {
   run: () => Promise<void>;
 }
 
-async function wait(check: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 10_000): Promise<void> {
+async function wait(check: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs?: number): Promise<void> {
   await waitUntil(check, { waitingFor, timeoutMs });
 }
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs = 10_000): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs?: number): Promise<T> {
   let found: T | null | undefined | false;
   await waitUntil(() => {
     found = find();

@@ -18,3 +18,16 @@ it.each([
   });
   expect(asked).toBe(checks);
 });
+
+it('has patience with a busy machine: a check that takes long hardly uses up the time of a wait', async () => {
+  let checks = 0;
+  const slowly = () => {
+    const until = performance.now() + 150;
+    while (performance.now() < until);
+    checks += 1;
+    return checks === 4;
+  };
+  await waitUntil(slowly, { timeoutMs: 350, waitingFor: 'the fourth look' });
+  expect(checks).toBe(4);
+  await expect(waitUntil(() => false, { timeoutMs: 350, waitingFor: 'what never comes' })).rejects.toThrow('what never comes');
+});
