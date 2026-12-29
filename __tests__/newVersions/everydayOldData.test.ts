@@ -43,6 +43,7 @@ import { canonicalRealpath } from '@/utils/realpath';
 import { LeaseRecord, WorkRecord } from '../fixtures/release-3.51.4/agentRecords';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer } from '../helpers/realChatServer';
+import { removeWithRetry } from '@/utils/transientFileRetry';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(180_000);
@@ -312,7 +313,7 @@ async function loadRelease(ver: OldRelease, options: { fresh?: boolean } = {}): 
   await stopCrons();
   await flujo.restart(async () => {
     for (const entry of await fs.readdir(dataRoot)) {
-      await fs.rm(path.join(dataRoot, entry), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+      await removeWithRetry(path.join(dataRoot, entry));
     }
     await unpackReleaseFiles(packed, dataRoot, jsonReplacements, rawReplacements, projHash);
   });
@@ -404,7 +405,7 @@ afterEach(async () => {
 afterAll(async () => {
   await stopCrons();
   await flujo.close();
-  if (tempRoot) await fs.rm(tempRoot, { recursive: true, force: true });
+  if (tempRoot) await removeWithRetry(tempRoot);
 });
 
 interface Row {
