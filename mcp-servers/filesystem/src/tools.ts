@@ -25,7 +25,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import readline from 'node:readline';
 import type { Tool, CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import {
@@ -1837,11 +1837,37 @@ async function createDirectoryTool(args: Record<string, unknown>, roots: string[
   return dualResult({ path: dirPath, created: true });
 }
 
+async function sameEntry(left: string, right: string): Promise<boolean> {
+  if (path.basename(left) === path.basename(right)) return false;
+  const [one, other, oneDir, otherDir] = await Promise.all([
+    fs.lstat(left, { bigint: true }).catch(() => undefined),
+    fs.lstat(right, { bigint: true }).catch(() => undefined),
+    fs.stat(path.dirname(left), { bigint: true }).catch(() => undefined),
+    fs.stat(path.dirname(right), { bigint: true }).catch(() => undefined),
+  ]);
+  return Boolean(
+    one && other && oneDir && otherDir
+    && one.dev === other.dev && one.ino === other.ino
+    && oneDir.dev === otherDir.dev && oneDir.ino === otherDir.ino,
+  );
+}
+
 async function moveTool(args: Record<string, unknown>, roots: string[]): Promise<CallToolResult> {
   const source = await resolvePathToChange(args.source, roots);
   const destination = await resolvePathToChange(args.destination, roots);
   await fs.mkdir(path.dirname(destination), { recursive: true });
-  await fs.rename(source, destination);
+  if (await sameEntry(source, destination)) {
+    const hop = path.join(path.dirname(destination), `.${randomUUID()}.flujo`);
+    await fs.rename(source, hop);
+    try {
+      await fs.rename(hop, destination);
+    } catch (error) {
+      await fs.rename(hop, source).catch(() => undefined);
+      throw error;
+    }
+  } else {
+    await fs.rename(source, destination);
+  }
   return dualResult({ source, destination });
 }
 

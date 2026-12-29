@@ -76,6 +76,7 @@ function openDatabase() {
   fs.chmodSync(STORE, 0o700);
   const opened = new DatabaseSync(DATABASE);
   try {
+    opened.function('fold', text => typeof text === 'string' ? text.toLowerCase() : text);
     opened.exec('PRAGMA busy_timeout=5000; PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY');
     for (const table of TABLES) opened.exec(table);
     return opened;
@@ -167,13 +168,40 @@ const orNothing = read => { try { return read(); } catch (error) { if (isGone(er
 const safely = read => { try { return read(); } catch { return undefined; } };
 const milliseconds = nanoseconds => Number(nanoseconds) / 1e6;
 
-/** What stands at a path now. Nothing for what is neither a file, a link nor a folder. */
-function standsAt(file) {
+let namesIn;
+const forgetNames = () => { namesIn = undefined; };
+function entriesOf(dir) {
+  if (!namesIn) { namesIn = new Map(); setImmediate(forgetNames); }
+  if (!namesIn.has(dir)) {
+    try { namesIn.set(dir, new Set(fs.readdirSync(dir))); }
+    catch (error) { namesIn.set(dir, isGone(error) ? new Set() : null); }
+  }
+  return namesIn.get(dir);
+}
+
+function isSpelledSo(file, leafInode) {
+  let inode = leafInode;
+  for (let at = path.resolve(file), dir = path.dirname(at); dir !== at; at = dir, dir = path.dirname(at), inode = undefined) {
+    const name = path.basename(at), lower = name.toLowerCase(), upper = name.toUpperCase();
+    if (lower === upper) continue;
+    if (upper.toLowerCase() === lower) {
+      const own = inode ?? safely(() => { const s = fs.lstatSync(at, { bigint: true }); return s.dev + ':' + s.ino; });
+      const other = own && orNothing(() => fs.lstatSync(path.join(dir, name === lower ? upper : lower), { bigint: true }));
+      if (!other || other.dev + ':' + other.ino !== own) continue;
+    }
+    const entries = entriesOf(dir);
+    if (entries && !entries.has(name)) return false;
+  }
+  return true;
+}
+
+/** What stands at a path whose own spelling on the disk is already known. */
+function standsAtNow(file) {
   const stat = orNothing(() => fs.lstatSync(file, { bigint: true }));
   if (!stat) return undefined;
-  const mode = Number(stat.mode);
-  if (stat.isDirectory()) return { kind: 'folder', size: 0, changed: 0, mode };
-  const found = { inode: stat.dev + ':' + stat.ino, touched: milliseconds(stat.ctimeNs), born: milliseconds(stat.birthtimeNs) };
+  const mode = Number(stat.mode), inode = stat.dev + ':' + stat.ino;
+  if (stat.isDirectory()) return { kind: 'folder', size: 0, changed: 0, mode, inode };
+  const found = { inode, touched: milliseconds(stat.ctimeNs), born: milliseconds(stat.birthtimeNs) };
   if (stat.isSymbolicLink()) {
     const target = fs.readlinkSync(file);
     return { ...found, kind: 'link', size: Buffer.byteLength(target), changed: 0, mode: 0, target };
@@ -185,7 +213,13 @@ function standsAt(file) {
   return { ...found, kind: 'file', size, changed: milliseconds(stat.mtimeNs), mode, isElsewhere };
 }
 
-const isFolder = file => safely(() => fs.lstatSync(file))?.isDirectory() === true;
+/** What stands at a path now. Nothing for what is neither a file, a link nor a folder. */
+function standsAt(file) {
+  const now = standsAtNow(file);
+  return now && isSpelledSo(file, now.inode) ? now : undefined;
+}
+
+const isFolder = file => standsAt(file)?.kind === 'folder';
 
 /** A date that was written to a file comes back a little shorter. */
 const isSameTime = (left, right) => Math.abs(left - right) < 0.01;
@@ -327,7 +361,7 @@ function setReserve() {
 class Moved extends Error {}
 
 function asItWas(file, state) {
-  const now = standsAt(file);
+  const now = standsAtNow(file);
   if (!now || !isSame(state, now)) throw new Moved(file);
 }
 
@@ -434,7 +468,7 @@ async function keepSmallInCase(files) {
   await inSlices(files, one => {
     const state = hasRoom ? stateOf(one.id) : undefined;
     if (state?.kind !== 'file' || isKept(state)) return;
-    if (safely(() => standsAt(one.file))?.isElsewhere) return;
+    if (safely(() => standsAtNow(one.file))?.isElsewhere) return;
     if (state.size > IN_DATABASE) large.push(one);
     else try { keepSmall(one.file, state, { isSpare: true }); } catch (error) {
       if (error.errcode !== undefined) throw error;
@@ -581,7 +615,7 @@ function lookInto({ dir, rules, isMade: isInMade = false }, differences, number)
     }
     const was = before.get(entry.name);
     before.delete(entry.name);
-    const now = safely(() => standsAt(file));
+    const now = safely(() => standsAtNow(file));
     if (!now || now.kind === 'folder' || (was && isSame(was, now))) continue;
     const state = newState(now);
     sql('INSERT INTO seen(folder, name, state) VALUES(?,?,?) ON CONFLICT DO UPDATE SET state=excluded.state').run(id, entry.name, state);
@@ -596,7 +630,7 @@ function lookInto({ dir, rules, isMade: isInMade = false }, differences, number)
 }
 
 function folderIsGone({ id, path: dir }, differences) {
-  if (fs.existsSync(dir)) return;
+  if (isFolder(dir)) return;
   for (const { name, state } of sql('SELECT name, state FROM seen WHERE folder=?').all(id)) differences.push({ file: path.join(dir, name), was: state, now: null, isKnown: true });
   differences.push({ file: dir, was: newState(anyFolder), now: null, isKnown: true });
   sql('DELETE FROM seen WHERE folder=?').run(id);
@@ -631,14 +665,24 @@ async function lookWhere(root, names) {
     const isNew = !folderRow(place), rules = rulesFor(root, place);
     if (rules) waiting.push({ dir: place, rules, isDeep: isNew && place !== root });
   });
+  const visited = [];
   while (waiting.length > 0) {
     together(() => {
       for (const until = Date.now() + SLICE_MS; waiting.length > 0 && Date.now() < until;) {
         const one = waiting.pop();
+        visited.push(one.dir);
         waiting.push(...lookInto(one, differences, number).filter(({ isNew }) => isNew || one.isDeep).map(folder => ({ ...folder, isDeep: true })));
       }
     });
     await nextTurn();
+  }
+  for (const dir of visited) {
+    const entries = entriesOf(dir);
+    if (!entries) continue;
+    const prefix = startOf(dir);
+    const gone = sql('SELECT id, path FROM folder WHERE path>? AND path<?').all(...rangeOf(dir).slice(1))
+      .filter(({ path: sub }) => !entries.has(sub.slice(prefix.length).split(path.sep)[0]));
+    if (gone.length > 0) await inSlices(gone, row => folderIsGone(row, differences));
   }
   return differences;
 }
@@ -747,24 +791,41 @@ const sameDate = ({ size, changed }) => size + ' ' + Math.round(changed);
 async function pairMoves(differences) {
   const added = differences.filter(({ was, now }) => was === null && now !== null);
   if (added.length === 0) return;
-  const byInode = new Map(), byDate = new Map();
+  const removed = [...differences.filter(({ was, now }) => was !== null && now === null), ...goneBefore()];
+  const hasBelow = (list, dir) => { const prefix = startOf(dir); return list.some(({ file }) => file.startsWith(prefix)); };
+  const byInode = new Map(), byDate = new Map(), oldLinks = [], oldFolders = [];
   const goes = old => {
     const state = stateOf(old.was);
-    if (state?.kind !== 'file') return;
+    if (!state) return;
     old.state = state;
+    if (state.kind === 'link') { oldLinks.push(old); return; }
+    if (state.kind === 'folder') { if (!hasBelow(removed, old.file)) oldFolders.push(old); return; }
+    if (state.kind !== 'file') return;
     byInode.set(sameFile(state), old);
     if (state.size === 0) return;
     if (byDate.has(sameDate(state))) byDate.get(sameDate(state)).add(old);
     else byDate.set(sameDate(state), new Set([old]));
   };
   const news = new Map();
-  await inSlices([...differences.filter(({ was, now }) => was !== null && now === null), ...goneBefore()], goes);
+  await inSlices(removed, goes);
   await inSlices(added, difference => {
     const state = difference.state = stateOf(difference.now);
     if (state.kind === 'file') news.set(sameDate(state), (news.get(sameDate(state)) ?? 0) + 1);
   });
   await inSlices(added, difference => {
     const { file, state } = difference;
+    if (state.kind === 'link') {
+      const at = oldLinks.findIndex(one => one.state.target === state.target && (one.state.inode === state.inode || one.file.toLowerCase() === file.toLowerCase()));
+      if (at >= 0) { const [old] = oldLinks.splice(at, 1); difference.now = old.was; noteSeen(file, old.was); }
+      return;
+    }
+    if (state.kind === 'folder') {
+      if (hasBelow(added, file)) return;
+      let at = oldFolders.findIndex(one => Boolean(state.inode) && one.state.inode === state.inode);
+      if (at < 0) at = oldFolders.findIndex(one => one.file.toLowerCase() === file.toLowerCase());
+      if (at >= 0) { const [old] = oldFolders.splice(at, 1); difference.now = old.was; }
+      return;
+    }
     if (state.kind !== 'file') return;
     let old = byInode.get(sameFile(state));
     if (!old) {
@@ -831,7 +892,7 @@ function* asBefore(call, named) {
       sql('UPDATE call SET elsewhere=1 WHERE id=?').run(call);
       continue;
     }
-    for (let above = path.dirname(file); above !== path.dirname(above) && !fs.existsSync(above); above = path.dirname(above)) record(call, { file: above, was: null, now: null, isNamed: true });
+    for (let above = path.dirname(file); above !== path.dirname(above) && !isFolder(above); above = path.dirname(above)) record(call, { file: above, was: null, now: null, isNamed: true });
     const one = before(file, how);
     yield one;
     if (one.now?.kind === 'folder' && (how === 'deleted' || how === 'moved')) for (const child of below(file, REMADE)) yield before(child, how);
@@ -1042,8 +1103,8 @@ function asItStands({ file, chain }) {
 async function filesOf(selection, only, asBefore = []) {
   const [where, values] = chosen(selection);
   const rows = sql('SELECT change.path, change.was, change.now, change.unsure, call.id AS call, call.began, call.back FROM change JOIN call ON call.id=change.call WHERE ' + where
-    + (only ? ' AND (change.path IN (SELECT value FROM json_each(?)) OR change.path IN (SELECT earlier.path FROM change AS earlier JOIN change AS moved ON earlier.was=moved.now WHERE moved.was IS NULL AND moved.path IN (SELECT value FROM json_each(?))))' : '')
-    + ' ORDER BY call.began, call.id, change.id').all(...values, ...(only ? [JSON.stringify(only), JSON.stringify(only)] : []));
+    + (only ? ' AND (change.path IN (SELECT value FROM json_each(?)) OR fold(change.path) IN (SELECT fold(value) FROM json_each(?)) OR change.path IN (SELECT earlier.path FROM change AS earlier JOIN change AS moved ON earlier.was=moved.now WHERE moved.was IS NULL AND moved.path IN (SELECT value FROM json_each(?))))' : '')
+    + ' ORDER BY call.began, call.id, change.id').all(...values, ...(only ? [JSON.stringify(only), JSON.stringify(only), JSON.stringify(only)] : []));
   const chains = new Map();
   for (const row of rows) {
     if (chains.has(row.path)) chains.get(row.path).push(row);
@@ -1060,23 +1121,50 @@ async function filesOf(selection, only, asBefore = []) {
   return files;
 }
 
+const hasChildIn = (files, folder) => {
+  const prefix = startOf(folder);
+  return files.some(({ file }) => file.startsWith(prefix));
+};
+
 /** from: the file under its earlier name. */
 function withMoves(files) {
-  const gone = new Map();
+  const isMovable = (entry, kind) => kind === 'file' || kind === 'link' || (kind === 'folder' && !hasChildIn(files, entry.file));
+  const gone = new Map(), goneAll = [];
   for (const entry of files) {
-    if (entry.was?.kind !== 'file' || entry.left) continue;
-    for (const row of entry.chain) if (row.now === null && stateOf(row.was)?.kind === 'file') gone.set(row.was, entry);
+    if (!entry.was || entry.left || !isMovable(entry, entry.was.kind)) continue;
+    for (const row of entry.chain) {
+      if (row.now !== null || !row.was) continue;
+      const state = stateOf(row.was);
+      if (!state || !isMovable(entry, state.kind)) continue;
+      gone.set(row.was, { entry, row });
+      goneAll.push({ entry, row, state });
+    }
   }
   const isFrom = new Set();
-  for (const entry of files) {
-    if (entry.was || !entry.left) continue;
-    const moveRow = entry.chain.find(row => row.was === null && gone.has(row.now));
-    const from = moveRow && gone.get(moveRow.now);
-    if (!from || isFrom.has(from)) continue;
-    entry.from = from;
+  const link = (entry, moveRow, found) => {
+    entry.from = found.entry;
     entry.moveRow = moveRow;
-    from.to = entry;
-    isFrom.add(from);
+    entry.fromRow = found.row;
+    found.entry.to = entry;
+    isFrom.add(found.entry);
+  };
+  for (const entry of files) {
+    if (entry.was || !entry.left || !isMovable(entry, entry.left.kind)) continue;
+    const moveRow = entry.chain.find(row => row.was === null && gone.has(row.now));
+    const found = moveRow && gone.get(moveRow.now);
+    if (found && !isFrom.has(found.entry)) link(entry, moveRow, found);
+  }
+  for (const entry of files) {
+    if (entry.from || entry.was || !entry.left || !isMovable(entry, entry.left.kind)) continue;
+    const folded = entry.file.toLowerCase();
+    for (const moveRow of entry.chain) {
+      if (moveRow.was !== null || moveRow.now === null) continue;
+      const now = stateOf(moveRow.now);
+      if (!now) continue;
+      const candidates = goneAll.filter(one => !isFrom.has(one.entry) && one.state.kind === now.kind && one.entry.file.toLowerCase() === folded);
+      const found = candidates.find(one => one.row.call === moveRow.call) ?? candidates.find(one => one.row.began <= moveRow.began);
+      if (found) { link(entry, moveRow, found); break; }
+    }
   }
   return files.filter(entry => !isFrom.has(entry));
 }
@@ -1085,9 +1173,13 @@ const isInHistory = file => path.dirname(file).split(path.sep).some(step => HIST
 
 const kindOf = ({ from, was, left }) => from ? 'moved' : !was ? 'new' : !left ? 'deleted' : 'changed';
 /** A folder matters only when nothing in it says it already. */
-function withoutFolders(entries, fileOf, isOfFolder) {
+function withoutFolders(entries, fileOf, isOfFolder, fromOf = () => undefined) {
   const above = new Set();
-  for (const entry of entries) for (let dir = path.dirname(fileOf(entry)); !above.has(dir); dir = path.dirname(dir)) above.add(dir);
+  for (const entry of entries) {
+    for (const place of [fileOf(entry), fromOf(entry)]) {
+      if (place) for (let dir = path.dirname(place); !above.has(dir); dir = path.dirname(dir)) above.add(dir);
+    }
+  }
   return entries.filter(entry => !isOfFolder(entry) || !above.has(fileOf(entry)));
 }
 
@@ -1096,7 +1188,12 @@ const canComeBack = ({ file, was, now, from }) => from ? holdsStill(from.was, fi
 async function list(selection) {
   const goesOn = await catchUp(selection);
   const asBefore = [];
-  const files = withoutFolders(withMoves(await filesOf(selection, undefined, asBefore)).filter(({ file }) => !isInHistory(file)), entry => entry.file, ({ was, left }) => (was ?? left).kind === 'folder');
+  const files = withoutFolders(
+    withMoves(await filesOf(selection, undefined, asBefore)).filter(({ file }) => !isInHistory(file)),
+    entry => entry.file,
+    ({ was, left }) => (was ?? left).kind === 'folder',
+    entry => entry.from?.file,
+  );
   const [where, values] = chosen(selection);
   const isElsewhere = selection.folder === undefined && sql('SELECT 1 FROM call WHERE elsewhere=1 AND ' + where + ' LIMIT 1').get(...values) !== undefined;
   return {
@@ -1124,11 +1221,11 @@ async function steps({ selection, file }) {
   const [entry] = withMoves(await filesOf(selection, [file])).filter(({ file: found }) => found === file);
   if (!entry) return [];
   const fileCalls = new Set(entry.chain.map(row => row.call));
-  const allRows = [...(entry.from ? entry.from.chain.filter(row => !fileCalls.has(row.call)) : []), ...entry.chain]
+  const allRows = [...(entry.from ? entry.from.chain.filter(row => row !== entry.fromRow && !fileCalls.has(row.call)) : []), ...entry.chain]
     .sort((left, right) => left.began - right.began || left.call - right.call);
   return allRows.map(row => {
     const isMove = row === entry.moveRow;
-    const was = stateOf(isMove ? row.now : row.was), left = stateOf(row.now);
+    const was = stateOf(isMove ? entry.fromRow.was : row.was), left = stateOf(row.now);
     const { node, tool } = sql('SELECT node, tool FROM call WHERE id=?').get(row.call);
     return {
       call: row.call, at: row.began, node, tool, isBack: row.back === 1,
@@ -1139,11 +1236,13 @@ async function steps({ selection, file }) {
 }
 
 /** How many lines differ is counted from these. Large files are not worth the wait. */
-async function texts({ selection, files }) {
+async function texts({ selection, files, changedOnly = false }) {
   const wanted = new Set(files);
-  return withMoves(await filesOf(selection, files)).filter(({ file }) => wanted.has(file)).map(({ file, was, left, now, from }) => ({
-    path: file, was: textOf(from ? from.was : was, file, from ? now : undefined), now: textOf(left, file, now),
-  }));
+  return withMoves(await filesOf(selection, files))
+    .filter(({ file, left, from }) => wanted.has(file) && (!changedOnly || !from || !isAsKept(from.was, left)))
+    .map(({ file, was, left, now, from }) => ({
+      path: file, was: textOf(from ? from.was : was, file, from ? now : undefined), now: textOf(left, file, now),
+    }));
 }
 
 const HELD = new Set(['EBUSY', 'EPERM', 'EACCES', 'ETXTBSY']);
@@ -1169,6 +1268,7 @@ function makeWritable(file) {
 function removeFile(file) {
   if (process.platform === 'win32') makeWritable(file);
   fs.rmSync(file, { force: true });
+  forgetNames();
 }
 
 async function withWritableAbove(file, ownFolders, work) {
@@ -1196,11 +1296,46 @@ function dropHalfDone(dir) {
   for (const name of safely(() => fs.readdirSync(dir)) ?? []) if (HALF_DONE.test(name)) safely(() => removeFile(path.join(dir, name)));
 }
 
+function sameOnDisk(left, right) {
+  const one = orNothing(() => fs.lstatSync(left, { bigint: true }));
+  const other = one && orNothing(() => fs.lstatSync(right, { bigint: true }));
+  if (!one || !other || one.dev !== other.dev || one.ino !== other.ino) return false;
+  const oneDir = orNothing(() => fs.statSync(path.dirname(left), { bigint: true }));
+  const otherDir = oneDir && orNothing(() => fs.statSync(path.dirname(right), { bigint: true }));
+  return Boolean(oneDir && otherDir && oneDir.dev === otherDir.dev && oneDir.ino === otherDir.ino);
+}
+
+async function renamePath(from, to) {
+  forgetNames();
+  if (path.basename(from) !== path.basename(to) && sameOnDisk(from, to)) {
+    const hop = path.join(path.dirname(to), '.' + randomUUID() + '.flujo');
+    await patiently(() => fs.renameSync(from, hop));
+    try { await patiently(() => fs.renameSync(hop, to)); }
+    catch (error) { safely(() => fs.renameSync(hop, from)); forgetNames(); throw error; }
+    forgetNames();
+    return;
+  }
+  await patiently(() => fs.renameSync(from, to));
+  forgetNames();
+}
+
+async function ensureLeafSpelling(file) {
+  forgetNames();
+  const names = entriesOf(path.dirname(file));
+  const wanted = path.basename(file);
+  if (!names || names.has(wanted)) return;
+  const current = [...names].find(name => name.toLowerCase() === wanted.toLowerCase());
+  if (current && sameOnDisk(path.join(path.dirname(file), current), file)) {
+    await renamePath(path.join(path.dirname(file), current), file);
+  }
+}
+
 /** Puts a state somewhere, in one step. elsewhere: a file that still holds it. False when it is not kept any more. */
 async function put(file, state, elsewhere, ownFolders) {
   if (state.kind === 'folder') {
     return withWritableAbove(file, ownFolders, () => {
       fs.mkdirSync(file, { recursive: true });
+      forgetNames();
       if (state.mode) safely(() => fs.chmodSync(file, state.mode & 0o7777));
       return true;
     });
@@ -1209,6 +1344,7 @@ async function put(file, state, elsewhere, ownFolders) {
   if (!isInStore && !elsewhere) return false;
   return withWritableAbove(file, ownFolders, async () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    forgetNames();
     const beside = path.join(path.dirname(file), '.' + randomUUID() + '.flujo');
     try {
       if (state.kind === 'link') {
@@ -1222,7 +1358,10 @@ async function put(file, state, elsewhere, ownFolders) {
         fs.chmodSync(beside, state.mode & 0o7777);
       }
       const before = process.platform === 'win32' ? makeWritable(file) : undefined;
-      try { await patiently(() => fs.renameSync(beside, file)); } catch (error) {
+      try {
+        await patiently(() => fs.renameSync(beside, file));
+        await ensureLeafSpelling(file);
+      } catch (error) {
         if (before !== undefined) safely(() => fs.chmodSync(file, before));
         throw error;
       }
@@ -1272,7 +1411,7 @@ async function bringBack(question) {
       const removed = all.filter(({ was, left }) => was && !left).map(({ file }) => file);
       if (restored.size > 0 && removed.length > 0) {
         const chats = JSON.stringify(selection.versions ?? [selection.chat]);
-        const pairs = sql('SELECT DISTINCT earlier.path AS fromFile, moved.path AS file FROM change AS earlier JOIN change AS moved ON earlier.was=moved.now JOIN call AS c1 ON c1.id=earlier.call JOIN call AS c2 ON c2.id=moved.call WHERE earlier.now IS NULL AND moved.was IS NULL AND c1.back=0 AND c2.back=0 AND c1.id<? AND c2.id<? AND (c1.chat IN (SELECT value FROM json_each(?)) OR c1.conversation IN (SELECT value FROM json_each(?))) AND (c2.chat IN (SELECT value FROM json_each(?)) OR c2.conversation IN (SELECT value FROM json_each(?))) AND moved.path IN (SELECT value FROM json_each(?))')
+        const pairs = sql('SELECT DISTINCT earlier.path AS fromFile, moved.path AS file FROM change AS earlier JOIN change AS moved ON (earlier.was=moved.now OR (fold(earlier.path)=fold(moved.path) AND (SELECT kind FROM state WHERE id=earlier.was)=(SELECT kind FROM state WHERE id=moved.now))) JOIN call AS c1 ON c1.id=earlier.call JOIN call AS c2 ON c2.id=moved.call WHERE earlier.now IS NULL AND moved.was IS NULL AND c1.back=0 AND c2.back=0 AND c1.id<? AND c2.id<? AND (c1.chat IN (SELECT value FROM json_each(?)) OR c1.conversation IN (SELECT value FROM json_each(?))) AND (c2.chat IN (SELECT value FROM json_each(?)) OR c2.conversation IN (SELECT value FROM json_each(?))) AND moved.path IN (SELECT value FROM json_each(?))')
           .all(backId, backId, chats, chats, chats, chats, JSON.stringify(removed));
         const matchesPath = target => paths.includes(target) || paths.some(folder => target.startsWith(startOf(folder)));
         const inReach = target => !allowed || allowed.includes(target);
@@ -1281,8 +1420,13 @@ async function bringBack(question) {
     }
   }
   const matches = target => asked.includes(target) || asked.some(folder => target.startsWith(startOf(folder)));
+  const matchedPlaces = asked && [...new Set([
+    ...asked,
+    ...all.filter(({ file, from }) => matches(file) || (from !== undefined && matches(from.file)))
+      .flatMap(entry => entry.from ? [entry.file, entry.from.file] : [entry.file]),
+  ])];
   const isWanted = ({ file, from, was, left }) => matches(file) || (from !== undefined && matches(from.file))
-    || ((!was || !left) && (was ?? left)?.kind === 'folder' && asked.some(one => one.startsWith(startOf(file))));
+    || ((!was || !left) && (was ?? left)?.kind === 'folder' && matchedPlaces.some(one => one.startsWith(startOf(file))));
   const ownFolders = new Set(all.flatMap(entry => entry.from ? [entry, entry.from] : [entry])
     .filter(({ was, left }) => { const folder = left ?? was; return folder?.kind === 'folder' && (folder.mode & 0o700) !== 0o700; })
     .map(({ file }) => file));
@@ -1290,13 +1434,19 @@ async function bringBack(question) {
     .flatMap(entry => entry.from ? [entry, entry.from] : [entry]);
   wanted.sort((left, right) => orderOf(left) - orderOf(right) || (orderOf(left) === 2 ? right.file.length - left.file.length : left.file.length - right.file.length));
   const id = question.again ??= beginCall({ ...call, isBack: true });
-  await inSlices(wanted, ({ was }) => { if (was) isNeeded(was.content); });
+  await inSlices(wanted, entry => {
+    entry.standing = asItStands(entry);
+    if (entry.was) isNeeded(entry.was.content);
+  });
+  const going = wanted.filter(({ was, standing }) => !was && standing.now && !standing.other);
+  const restoredFiles = [], wantedFolders = new Set();
+  const context = { ownFolders, going, restoredFiles, wantedFolders };
   const results = [], lost = new Set();
   for (const entry of wanted) {
     const { file, chain, from, was, left } = entry;
     if (from && from.outcome !== 'back' && from.outcome !== 'beside') entry.outcome = from.outcome;
     else if (!was && lost.has(left.inode)) entry.outcome = 'notKept';
-    else Object.assign(entry, await bringFileBack(id, entry, ownFolders).catch(error => {
+    else Object.assign(entry, await bringFileBack(id, entry, context).catch(error => {
       if (error.errcode !== undefined) throw error;
       if (!HELD.has(error.code) && error.code !== 'ENOSPC') trouble(error);
       return { outcome: error.code === 'ENOSPC' ? 'noRoom' : 'held' };
@@ -1304,6 +1454,16 @@ async function bringBack(question) {
     if (entry.outcome === 'notKept' && was?.inode) lost.add(was.inode);
     results.push({ path: file, outcome: entry.outcome, ...(entry.beside ? { beside: entry.beside } : {}), calls: chain.map(row => row.call), isFolder: (was ?? left).kind === 'folder' });
     await nextTurn();
+  }
+  for (const folder of [...wantedFolders].sort((left, right) => right.length - left.length)) {
+    if (isFolder(folder)) continue;
+    const names = entriesOf(path.dirname(folder));
+    const current = names && [...names].find(name => name.toLowerCase() === path.basename(folder).toLowerCase());
+    const from = current && path.join(path.dirname(folder), current);
+    if (from && sameOnDisk(from, folder) && going.some(one => one.file === from || one.file.startsWith(startOf(from)))) {
+      await noteFolderMove(id, from, folder);
+      await withWritableAbove(from, ownFolders, () => renamePath(from, folder)).catch(() => undefined);
+    }
   }
   await compareNamed(id);
   dropUnchanged(id);
@@ -1320,33 +1480,63 @@ async function bringBack(question) {
   };
 }
 
+function rememberRestored(file, was, restoredFiles, wantedFolders) {
+  if (was.kind === 'folder') wantedFolders.add(file);
+  else restoredFiles.push(file);
+  for (let dir = path.dirname(file); dir !== path.dirname(dir) && !wantedFolders.has(dir); dir = path.dirname(dir)) wantedFolders.add(dir);
+}
+
+async function noteFolderMove(call, from, to) {
+  const unseen = [from, to].filter(one => !sql('SELECT 1 FROM change WHERE call=? AND path=?').get(call, one));
+  if (unseen.length > 0) await keepAll(asBefore(call, unseen.map(file => ({ file, how: 'changed' }))));
+}
+
 /** Nothing goes and nothing is replaced before it is kept: this fails instead. */
 async function keepBefore(call, file) {
   const [cannot] = await keepAll(asBefore(call, [{ file, how: 'replaced' }]));
   if (cannot) throw cannot.error;
 }
 
-async function bringFileBack(call, entry, ownFolders) {
-  const { file, to } = entry, { was, now, other } = asItStands(entry);
-  if (holdsStill(was, file, now)) return { outcome: 'back' };
+async function bringFileBack(call, entry, { ownFolders, going, restoredFiles, wantedFolders }) {
+  const { file, to, standing } = entry, { was } = standing;
+  const live = safely(() => standsAt(file));
+  if (holdsStill(was, file, live)) {
+    if (was) rememberRestored(file, was, restoredFiles, wantedFolders);
+    return { outcome: 'back' };
+  }
+  let { other } = standing;
+  if (was && !other && !standing.now) {
+    const onDisk = safely(() => standsAtNow(file));
+    if (onDisk && !going.some(one => sameOnDisk(one.file, file))) other = { ...onDisk, isHere: true };
+  }
   if (other && was && !other.isHere) {
     await keepBefore(call, file);
     await put(file, other, undefined, ownFolders);
   }
   if (other && (!was || was.kind === 'folder' || isAsKept(was, other))) return { outcome: 'stays' };
   if (!was) {
+    if (!live) return { outcome: 'back' };
+    if (live.kind !== 'folder' && restoredFiles.some(restored => sameOnDisk(restored, file))) return { outcome: 'back' };
+    if (live.kind === 'folder') {
+      const target = [...wantedFolders].find(wanted => wanted !== file && path.basename(wanted) !== path.basename(file) && sameOnDisk(wanted, file));
+      if (target) {
+        await noteFolderMove(call, file, target);
+        await withWritableAbove(file, ownFolders, () => renamePath(file, target));
+        return { outcome: 'back' };
+      }
+    }
     await keepBefore(call, file);
     let stayed = false;
     await withWritableAbove(file, ownFolders, async () => {
-      if (now.kind !== 'folder') {
+      if (live.kind !== 'folder') {
         const before = process.platform === 'win32' ? makeWritable(file) : undefined;
-        try { await patiently(() => fs.rmSync(file, { force: true })); } catch (error) {
+        try { await patiently(() => fs.rmSync(file, { force: true })); forgetNames(); } catch (error) {
           if (before !== undefined) safely(() => fs.chmodSync(file, before));
           throw error;
         }
       } else {
         const before = process.platform === 'win32' ? makeWritable(file) : undefined;
-        try { fs.rmdirSync(file); } catch (error) {
+        try { fs.rmdirSync(file); forgetNames(); } catch (error) {
           if (before !== undefined) safely(() => fs.chmodSync(file, before));
           if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error;
           stayed = true;
@@ -1356,9 +1546,11 @@ async function bringFileBack(call, entry, ownFolders) {
     return { outcome: stayed ? 'stays' : 'back' };
   }
   const place = other ? nameBeside(file, was) : file;
-  const elsewhere = to && holdsStill(was, to.file, safely(() => standsAt(to.file))) ? to.file : undefined;
+  const elsewhere = to && holdsStill(was, to.file, to.standing?.now) && safely(() => standsAt(to.file)) ? to.file : undefined;
+  if (!elsewhere) for (const colliding of going) if (colliding.file !== place && sameOnDisk(colliding.file, place)) await keepBefore(call, colliding.file);
   await keepBefore(call, place);
   if (!(elsewhere && await moveBack(call, elsewhere, place, ownFolders)) && !await put(place, was, elsewhere, ownFolders)) return { outcome: 'notKept' };
+  if (!other) rememberRestored(place, was, restoredFiles, wantedFolders);
   return other ? { outcome: 'beside', beside: place } : { outcome: 'back' };
 }
 
@@ -1367,8 +1559,9 @@ async function moveBack(call, from, file, ownFolders) {
   await keepAll(asBefore(call, [{ file: from, how: 'moved' }]));
   return withWritableAbove(from, ownFolders, () => withWritableAbove(file, ownFolders, async () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    forgetNames();
     const before = process.platform === 'win32' ? makeWritable(file) : undefined;
-    try { await patiently(() => fs.renameSync(from, file)); return true; } catch (error) {
+    try { await renamePath(from, file); return true; } catch (error) {
       if (before !== undefined) safely(() => fs.chmodSync(file, before));
       if (error.code !== 'EXDEV') throw error;
       return false;
