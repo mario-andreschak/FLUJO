@@ -704,6 +704,7 @@ const ROWS: Row[] = [
         await clickButton(undoBtn);
         await flujo.rest();
         await until(() => talkMessage(`Second question v2 ${tag}`) !== undefined, 'Turn 2 v2 restored after Undo');
+        await until(() => screen.queryByRole('group', { name: /Versions of this message/i }) !== null, 'Versions switcher after Undo');
         expect(screen.getByRole('group', { name: /Versions of this message/i })).toHaveTextContent('2 of 2');
 
         const u1Again = await activateMessage(`First question ${tag}`);

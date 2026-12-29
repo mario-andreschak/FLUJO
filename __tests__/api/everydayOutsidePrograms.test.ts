@@ -746,10 +746,9 @@ describe('agents that ask a question or wait for a yes when called by outside pr
         const matter = (await flujo.api().needsYou()).matters.find(m => m.chat === convId && m.kind === 'question');
         expect(matter).toBeDefined();
         await flujo.api().answerMatter(matter!.id, { action: 'answer', answers: [['eu-west']] });
+        await waitUntil(async () => JSON.stringify((await flujo.api().openChat(convId, {})).messages).includes('Done.'),
+          { waitingFor: 'the agent to finish its work with the answer' });
         await flujo.rest();
-
-        const opened = await flujo.api().openChat(convId, {});
-        expect(JSON.stringify(opened.messages)).toContain('Done.');
       },
     },
   ])('$name', async ({ run }) => {
