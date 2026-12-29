@@ -132,7 +132,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
     onOpenChat(version);
   }, [store, onOpenChat]);
   const sendAgain = useCallback((message: FlujoChatMessage, options: Parameters<typeof store.sendCorrected>[3]) => (
-    store.sendCorrected(chatId, message.id, { ...withNames(textOf(message)), files: filesOf(message) }, { ...options, again: true })
+    store.sendCorrected(chatId, message.id, { ...withNames(textOf(message)), files: filesOf(message), skills: message.skills }, { ...options, again: true })
   ), [store, chatId]);
   const { isBusy: isAskingAgain, run: runAgain } = again;
   const askAgain = useCallback((message: FlujoChatMessage) => {

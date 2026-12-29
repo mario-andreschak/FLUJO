@@ -54,6 +54,7 @@ import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { waitUntil } from '../helpers/waitFor';
 
 const CHAT = 'chat-origin';
@@ -366,6 +367,20 @@ describe('the answers', () => {
     expect(await isDue(id)).toBe(true);
     done();
     await busy;
+    await mirrorAnswersToOriginChat(id);
+    expect(await savedAnswers()).toEqual(['One', 'Two']);
+  });
+
+  it('wait while the chat works for somebody else than whoever asked', async () => {
+    await saveChat([{ id: 'first' }]);
+    const id = await runForAutomationStarter('ben', answersThatAreDue);
+    FlowExecutor.conversationStates.set(CHAT, { ...(await loadConversationState(CHAT))!, status: 'running', startedBy: 'cleo' });
+    await mirrorAnswersToOriginChat(id);
+    expect([queuedAnswers(), await isDue(id)]).toEqual([[], true]);
+    FlowExecutor.conversationStates.set(CHAT, { ...(await loadConversationState(CHAT))!, status: 'running', startedBy: 'ben' });
+    await mirrorAnswersToOriginChat(id);
+    expect(queuedAnswers()).toEqual(['One', 'Two']);
+    forget();
     await mirrorAnswersToOriginChat(id);
     expect(await savedAnswers()).toEqual(['One', 'Two']);
   });

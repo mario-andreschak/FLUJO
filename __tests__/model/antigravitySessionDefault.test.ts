@@ -144,3 +144,96 @@ it('sends a history that fits unchanged, so a compatible Antigravity ACP checkpo
     await cleanup?.release();
   }
 });
+
+it('recognizes a saved Antigravity checkpoint after an earlier PDF so a long history is not emergency-compacted on follow-up turns', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const path = await import('node:path');
+  const acpSession = await import('@/backend/services/model/adapters/antigravityAcpSession');
+  const { toApiMessages } = await import('@/backend/execution/flow/buildNodeContext');
+  const { adaptMediaInputsForModel } = await import('@/backend/services/chatAttachments/modelInput');
+  const { antigravityInputs } = await import('@/shared/types/model/antigravityInputs');
+  const pdf = await readFile(path.join(process.cwd(), '__tests__', 'fixtures', 'chat-attachments', 'sample.pdf'));
+  const model = { id: 'antigravity', name: 'gemini-3.1-pro', provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const, ApiKey: '', ...antigravityInputs('gemini-3.1-pro') };
+  getModelMock.mockResolvedValue(model);
+
+  const conversationId = `resumable-pdf-antigravity-${Date.now()}`;
+  const previousHistory: SharedState['messages'] = [
+    {
+      role: 'user',
+      id: 'u0',
+      timestamp: 1,
+      content: [
+        { type: 'text', text: 'Read this PDF.' },
+        { type: 'file', file: { file_data: `data:application/pdf;base64,${pdf.toString('base64')}`, filename: 'report.pdf' } },
+      ],
+    },
+    ...Array.from({ length: 10 }, (_, index) => ([
+      { role: 'assistant' as const, content: '', tool_calls: [{ id: `c_${index}`, type: 'function' as const, function: { name: 'flujo__call_mcp_tool', arguments: '{}' } }], id: `a_${index}`, timestamp: 2 + index * 2 },
+      { role: 'tool' as const, tool_call_id: `c_${index}`, content: 'z'.repeat(30_000), id: `t_${index}`, timestamp: 3 + index * 2 },
+    ])).flat(),
+    { role: 'assistant', content: 'Summary complete.', id: 'a_done', timestamp: 50 },
+  ];
+  const adaptedPreviousWire = await adaptMediaInputsForModel(toApiMessages(previousHistory), model);
+  const saved = await acpSession.openAntigravitySession(conversationId, 'process-node');
+  await saved!.save({
+    profileId: 'account',
+    acpSessionId: 'acp-session-5678',
+    prefixHash: 'hash-pdf',
+    seenMessageCount: adaptedPreviousWire.length,
+    leadingSystemMessageCount: 0,
+    historyHash: acpSession.antigravityHistoryHash(toApiMessages(previousHistory), 0),
+  });
+  await saved!.release();
+  try {
+    const result = await callModel(conversationId, {
+      messages: [...previousHistory, { role: 'user', content: 'What about page 2?', id: 'u1', timestamp: 60 }],
+      compactionMode: 'off',
+    });
+    expect(result.success).toBe(true);
+    const dispatched = createCompletionMock.mock.calls[0][0].messages;
+    expect(dispatched).toHaveLength(adaptedPreviousWire.length + 1);
+    expect(acpSession.antigravityHistoryHash(dispatched.slice(0, adaptedPreviousWire.length), 0))
+      .toBe(acpSession.antigravityHistoryHash(adaptedPreviousWire, 0));
+  } finally {
+    const cleanup = await acpSession.openAntigravitySession(conversationId, 'process-node');
+    await cleanup?.forget();
+    await cleanup?.release();
+  }
+});
+
+it('does not inject read_resource when an inline picture is added on a later Antigravity turn without stored resources', async () => {
+  const { antigravityInputs } = await import('@/shared/types/model/antigravityInputs');
+  getModelMock.mockResolvedValue({
+    id: 'antigravity', name: 'gemini-3.1-pro', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '',
+    ...antigravityInputs('gemini-3.1-pro'),
+  });
+  const lookupTool = {
+    type: 'function' as const,
+    function: { name: 'lookup', description: 'Lookup', parameters: { type: 'object', properties: {} } },
+  };
+  await callModel('no-extra-read-resource-text', {
+    tools: [lookupTool],
+    messages: [{ role: 'user', content: 'Hello', id: 'u0', timestamp: 1 }],
+  });
+  await callModel('no-extra-read-resource-pic', {
+    tools: [lookupTool],
+    messages: [
+      { role: 'user', content: 'Hello', id: 'u0', timestamp: 1 },
+      { role: 'assistant', content: 'Hi', id: 'a0', timestamp: 2 },
+      {
+        role: 'user',
+        id: 'u1',
+        timestamp: 3,
+        content: [
+          { type: 'text', text: 'Look at this' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,YQ==' } },
+        ],
+      },
+    ],
+  });
+  const firstTools = createCompletionMock.mock.calls[0][0].tools?.map((t: { function: { name: string } }) => t.function.name);
+  const secondTools = createCompletionMock.mock.calls[1][0].tools?.map((t: { function: { name: string } }) => t.function.name);
+  expect(firstTools).toEqual(['lookup']);
+  expect(secondTools).toEqual(['lookup']);
+});
+

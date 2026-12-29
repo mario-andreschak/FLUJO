@@ -1,5 +1,5 @@
 import { setTimeout } from 'node:timers/promises';
-import { readGitHub, rerunFailedJobs, writeGitHub } from './github-run-watch.mjs';
+import { jobsOf, readGitHub, rerunFailedJobs, writeGitHub } from './github-run-watch.mjs';
 import { readPublishedIntegrity, releaseTagCommit, runReleaseCommand } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
@@ -257,7 +257,7 @@ export function readMainFacts({ run, identity, onNpm = packagesOnNpm }) {
   // Only the status: the full comparison carries every patch and can outgrow the command's output.
   const comparison = run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${identity.sha}...${main}`, '--jq', '.status']);
   // Every attempt: a resumed run's earlier attempt may already have published some packages.
-  const jobs = identity.runId ? api(run, `actions/runs/${identity.runId}/jobs?filter=all&per_page=100`).jobs ?? [] : [];
+  const jobs = identity.runId ? jobsOf(run, `repos/${RELEASE_REPOSITORY}/actions/runs/${identity.runId}/jobs?filter=all`) : [];
   // A run that ended with nothing on npm released nothing, so the release may move on from it.
   const writing = jobs.some(jobStartedWriting)
     && (api(run, `actions/runs/${identity.runId}`).status !== 'completed' || onNpm(identity.version).length > 0);
@@ -442,7 +442,7 @@ export async function readInFlight({ run, version, mainSha, onNpm = packagesOnNp
   const chosen = new Set([...ofVersion.filter((entry) => entry.status !== 'completed'), ...ofVersion.filter((entry) => entry.status === 'completed' && !cancelled(entry)).slice(0, 5),
     ...ofVersion.filter(cancelled).slice(0, 5)]);
   for (const item of ofVersion.filter((entry) => chosen.has(entry))) {
-    const jobs = await read(`reading the jobs of run ${item.id}`, () => api(run, `actions/runs/${item.id}/jobs?filter=all&per_page=100`).jobs ?? []);
+    const jobs = await read(`reading the jobs of run ${item.id}`, () => jobsOf(run, `repos/${RELEASE_REPOSITORY}/actions/runs/${item.id}/jobs?filter=all`));
     runs.push({ id: item.id, sha: item.head_sha, status: item.status, conclusion: item.conclusion, attempt: item.run_attempt ?? 1, wrote: jobs.some(jobStartedWriting),
       started: jobs.some(jobStarted) });
   }

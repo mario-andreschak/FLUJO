@@ -10,6 +10,7 @@ import { nameOfRow } from '@/frontend/utils/waitingWords';
 import type { ChatDoing } from '../store/state';
 import { useChatStore } from '../store/react';
 import { timeWords } from '../store/timeWords';
+import ChooseBox from './ChooseBox';
 import type { PlacedRow } from './listLayout';
 import { NameField } from './NameField';
 import { sayWhyFailed, secondLineOf, signName, signOf, timeOf, type RowSign, type WorthSaying } from './rowFacts';
@@ -118,15 +119,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
         data-row
       />
       {props.choosing && !helper && !hasNoChatHere(id) && (
-        <input
-          type="checkbox"
-          className={`${styles.checkbox} ${styles.touchable}`}
-          checked={props.chosen}
-          readOnly
-          tabIndex={reachable ? 0 : -1}
-          aria-labelledby={nameId}
-          data-part="check"
-        />
+        <ChooseBox isChosen={props.chosen} tabIndex={reachable ? 0 : -1} aria-labelledby={nameId} />
       )}
       {renaming
         ? <NameField title={row.title} onEnd={title => onRename(id, title)} />

@@ -18,7 +18,7 @@ import { shownNameOf } from './shownServerName';
 import { getLink, linkName } from './links';
 import { localOrigin } from './localOrigin';
 import { machineOffers } from './offers';
-import { pointsAtRelay, serverRelayOf } from './relayHolders';
+import { pointsAtRelay, serverRelayOf } from './relayPaths';
 import { hasRelayToken, withNewRelayToken, type RelayTokenHolder } from './relayTokens';
 
 /**
@@ -81,7 +81,7 @@ const SERVER_NAME_TAKEN = new Error('Another app took this name while this one w
 const pointingAt = (configs: readonly MCPServerConfig[], machineId: string, server: string) =>
   configs.filter(config => 'serverUrl' in config && pointsAtRelay(config.serverUrl, machineId, { kind: 'tool-server', server }));
 
-async function saveServerHere(link: FleetLinkRecord, server: string): Promise<{ key: string; updated: boolean }> {
+async function saveServerHere(link: FleetLinkRecord, { name: server, wholeComputer }: FleetOffers['tools'][number]): Promise<{ key: string; updated: boolean }> {
   const { machineId } = link;
   for (;;) {
     const loaded = await mcpService.loadServerConfigs();
@@ -89,7 +89,7 @@ async function saveServerHere(link: FleetLinkRecord, server: string): Promise<{ 
     const [pointing] = pointingAt(configs, machineId, server);
     const key = pointing?.name ?? freeServerKey(server, link, configs);
     try {
-      await withNewRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'tool-server', id: server }, async token => {
+      await withNewRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'tool-server', id: server, wholeComputer }, async token => {
         const config: Partial<MCPStreamableConfig> = {
           name: key,
           transport: 'streamable',
@@ -127,7 +127,7 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
     if (!server) {
       throw FleetError.of('INVALID_REQUEST', `${machineName} has no app called "${request.id}".`, { action: 'Pick one from that machine\'s list.' });
     }
-    const { key, updated } = await saveServerHere(link, server.name);
+    const { key, updated } = await saveServerHere(link, server);
     recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `App "${server.name}" of ${machineName} is now usable here.` });
     return { kind: request.kind, machineId, localId: key, name: await shownNameOf(key), updated };
   }
@@ -226,7 +226,9 @@ export const renewKeyOfModel = (machineId: string, id: string): Promise<string> 
 /** Every entry that stands for this app gets the new key, because the old one is retired for all of them. */
 export async function renewKeyOfApp(serverUrl: string): Promise<void> {
   const { machineId, server } = serverRelayOf(serverUrl)!;
-  await withRenewedKey(machineId, { kind: 'tool-server', id: server }, async token => {
+  const offers = await machineOffers(machineId).catch(() => undefined);
+  const wholeComputer = offers?.tools.find(({ name }) => name === server)?.wholeComputer;
+  await withRenewedKey(machineId, { kind: 'tool-server', id: server, wholeComputer }, async token => {
     const configs = await mcpService.loadServerConfigs();
     for (const { name } of pointingAt(Array.isArray(configs) ? configs : [], machineId, server)) {
       const saved = await mcpService.updateServerConfig(name, withKey(token));

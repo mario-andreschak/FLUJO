@@ -7,6 +7,7 @@ import { isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAcc
 import { modelApiName } from '@/shared/types/model/apiName';
 import { flowApiName } from '@/shared/types/flow/apiName';
 import { createLogger } from '@/utils/logger';
+import { compatibilityErrorResponse } from '../_errors';
 
 const log = createLogger('app/v1/models/route');
 
@@ -81,8 +82,8 @@ async function GET_handler(_request: Request) {
 }
 
 const GET_workspaceRoute = withWorkspaceRoute(GET_handler);
-export function GET(): ReturnType<typeof GET_workspaceRoute>;
-export function GET(request: Request): ReturnType<typeof GET_workspaceRoute>;
-export function GET(request: Request = new Request('http://localhost/')) {
-  return GET_workspaceRoute(request);
+export function GET(): Promise<Response>;
+export function GET(request: Request): Promise<Response>;
+export async function GET(request: Request = new Request('http://localhost/v1/models')): Promise<Response> {
+  return compatibilityErrorResponse(request, await GET_workspaceRoute(request));
 }

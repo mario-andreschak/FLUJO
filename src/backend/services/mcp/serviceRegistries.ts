@@ -57,6 +57,10 @@ declare global {
   // Startup and status routes may use different service instances. Keep expected
   // execution-approval failures visible and warning deduplication shared by both.
   var __mcp_named_failures: Map<string, MCPServiceResponse> | undefined;
+  // Why a server is down and what it wrote: the instance that tried to start it is
+  // often not the one that answers the status route.
+  var __mcp_last_connection_error: Map<string, string> | undefined;
+  var __mcp_stderr_logs: Map<string, string[]> | undefined;
   // True from process boot until startEnabledServers() finishes its first sweep.
   var __mcp_starting_up: boolean | undefined;
   var __mcp_starting_up_by_workspace: Map<string, boolean> | undefined;
@@ -90,6 +94,12 @@ if (typeof global.__mcp_connecting === "undefined") {
 }
 if (typeof global.__mcp_named_failures === "undefined") {
   global.__mcp_named_failures = new AppStates<MCPServiceResponse>();
+}
+if (typeof global.__mcp_last_connection_error === "undefined") {
+  global.__mcp_last_connection_error = new AppStates<string>();
+}
+if (typeof global.__mcp_stderr_logs === "undefined") {
+  global.__mcp_stderr_logs = new Map<string, string[]>();
 }
 if (typeof global.__mcp_starting_up === "undefined") {
   global.__mcp_starting_up = true;

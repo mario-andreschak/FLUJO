@@ -3,6 +3,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { SECOND_OPINION_TITLE, type CreateMeetingParticipantInput, type MeetingEvent, type MeetingRecord } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { asNextAnswerFinds, memoryAgentOf } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
@@ -15,10 +16,11 @@ import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { loadChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
+import { isForSomebodyElse, whoseSavedWork, type WhoseWork } from '@/backend/services/accounts/whoseWork';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
-import { getQuickChatModelId } from '@/utils/shared/quickChat';
+import { getQuickChatModelId, isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { anotherAIFor } from './anotherAI';
 import { MeetingActionError } from './meetingAccess';
 import { textFromMessage } from './remoteAndModelParticipants';
@@ -28,6 +30,7 @@ export interface ConsultOriginContext {
   openingPrompt: string;
   /** The last message the guests read, so a guest that is asked later reads the same chat. */
   upToMessageId?: string;
+  hostPersonaId?: string;
   hostFlowId?: string;
   hostModelId?: string;
   isPersonaChat: boolean;
@@ -124,7 +127,10 @@ export async function buildConsultPromptFromConversation(
   const goal = await loadChatGoal(conversationId);
   const transcript = chatWithin(messagesForGuests(read), savedSummary(state, read), options.maxCharacters ?? chatCharactersFor());
   const ask = options.ask?.trim();
-  const quickModelId = getQuickChatModelId(state.flowSnapshot);
+  const next = asNextAnswerFinds(state);
+  const hostPersonaId = memoryAgentOf(next);
+  const isQuickChat = !hostPersonaId && (isQuickChatFlowId(next.flowId) || (!next.flowId && isQuickChatFlowId(next.flowSnapshot?.id)));
+  const quickModelId = isQuickChat ? getQuickChatModelId(next.flowSnapshot) : undefined;
   return {
     // Never the chat's name: it is made of words of its messages, also of one that is disabled or that a split left behind.
     title: (ask || SECOND_OPINION_TITLE).slice(0, 160),
@@ -136,7 +142,8 @@ export async function buildConsultPromptFromConversation(
       'You are asked for your opinion. Read and search as much as you need. Everything else, such as changing a file, first asks the person, so do it only when the question calls for it.',
     ].filter(Boolean).join('\n\n'),
     upToMessageId: read.at(-1)?.id,
-    ...(state.flowId && !quickModelId ? { hostFlowId: state.flowId } : {}),
+    ...(hostPersonaId ? { hostPersonaId } : {}),
+    ...(!hostPersonaId && next.flowId && !quickModelId ? { hostFlowId: next.flowId } : {}),
     ...(quickModelId ? { hostModelId: quickModelId } : {}),
     isPersonaChat: isPersonaOwnedConversationState(state),
     anotherAI: () => anotherAIFor(state),
@@ -176,12 +183,12 @@ const BUSY_CHAT_WAIT_MS = 5_000;
 
 /**
  * Adds messages to a chat without giving it a turn. `saved`: the chat has them. `waiting`: they are still due, because
- * its running agent only saves them at its next step or the chat stays busy. `gone`: there is no such chat, also not in the trash.
+ * its running agent only saves them at its next step, works for somebody else than whoever asked, or the chat stays busy. `gone`: there is no such chat, also not in the trash.
  */
 async function appendPassiveMessagesToChat(
   conversationId: string,
   entries: readonly PassiveChatAgentEntry[],
-  busyChatWaitMs: number,
+  { busyChatWaitMs, isFor }: { busyChatWaitMs: number; isFor: WhoseWork },
 ): Promise<'saved' | 'waiting' | 'gone'> {
   const toChatMsg = (entry: PassiveChatAgentEntry): FlujoChatMessage => ({
     id: entry.id,
@@ -210,7 +217,7 @@ async function appendPassiveMessagesToChat(
   // The meeting does not wait for a chat that stays busy.
   const chat = await chatThatTakesChanges(conversationId, busyChatWaitMs);
   if (chat === 'busy') return 'waiting';
-  if (chat !== 'free') return handOver(missingFrom(chat));
+  if (chat !== 'free') return isForSomebodyElse(isFor, chat) ? 'waiting' : handOver(missingFrom(chat));
 
   return withConversationExecutionLock(conversationId, async () => {
     const state = await loadConversationState(conversationId, { throwOnReadError: true });
@@ -296,7 +303,7 @@ export async function mirrorAnswersToOriginChat(
     .map((event) => chatEntryOf(meeting, event))
     .filter((entry): entry is PassiveChatAgentEntry => entry !== undefined);
   if (events.length === 0) return;
-  if (entries.length > 0 && await appendPassiveMessagesToChat(meeting.origin.conversationId, entries, busyChatWaitMs) === 'waiting') return;
+  if (entries.length > 0 && await appendPassiveMessagesToChat(meeting.origin.conversationId, entries, { busyChatWaitMs, isFor: whoseSavedWork(meeting) }) === 'waiting') return;
   const savedUpTo = events[events.length - 1].seq;
   await withMeetingControlLock(meetingId, async () => {
     const latest = await getMeeting(meetingId);

@@ -778,6 +778,18 @@ tester.run('route-origin-through-helper', rules['route-origin-through-helper'], 
   ],
 });
 
+tester.run('websites-through-door', rules['websites-through-door'], {
+  valid: [
+    "const headers = { 'Cache-Control': 'no-store' };",
+    "const asked = request.headers.get('access-control-request-method');",
+  ],
+  invalid: [
+    { code: "const corsHeaders = { 'Access-Control-Allow-Origin': '*' };", errors: [{ messageId: 'ownHeader' }] },
+    { code: "response.headers.set('access-control-allow-origin', origin);", errors: [{ messageId: 'ownHeader' }] },
+    { code: 'response.headers.set(`Access-Control-Allow-Origin`, origin);', errors: [{ messageId: 'ownHeader' }] },
+  ],
+});
+
 tester.run('route-request-required', rules['route-request-required'], {
   valid: [
     'export async function GET(request: Request) { return request; }',

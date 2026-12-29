@@ -10,6 +10,7 @@ export { default as Face } from './Face';
 export { default as ItemRow } from './ItemRow';
 export { default as ChoiceRow } from './ChoiceRow';
 export { default as RowName } from './RowName';
+export { default as Tick } from './Tick';
 export { default as StatusLabel } from './StatusLabel';
 export type { StatusLabelProps, StatusState } from './StatusLabel';
 export { default as Field } from './Field';

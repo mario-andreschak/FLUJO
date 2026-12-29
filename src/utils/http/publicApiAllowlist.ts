@@ -12,9 +12,7 @@
  * every entry maps to a real route file, so a new sensitive route can never be
  * made public by accident (and a stale entry can never silently open nothing).
  *
- * Matcher-scope note: `/mcp-proxy/*` and `/mcp-flows` are NOT under `/api/` and
- * are NOT covered by the middleware matcher, so they keep their existing inline
- * `isLocalRequest` behavior and are intentionally absent from this list.
+ * `/mcp-proxy/*` and `/mcp-flows` are intentionally absent: another website never uses them.
  *
  * `/v1` split (#143): the middleware matcher now ALSO covers `/v1/:path*`. Only
  * the genuinely-public OpenAI-compatible surface (`/v1/chat/completions`,
@@ -32,9 +30,6 @@
 export const PUBLIC_API_EXACT_PATHS: readonly string[] = [
   // External OAuth provider redirect target (top-level browser redirect).
   '/api/oauth/callback',
-  // OAuth flow start / reset — reached as part of the provider round-trip.
-  '/api/oauth/initiate',
-  '/api/oauth/reset',
   // Registry-account OAuth sign-in callback (#207): the hosted registry redirects
   // the browser here cross-origin. Exact-path only, so `...callback-evil` and the
   // local-only `.../oauth/initiate` are NOT opened. State/PKCE are validated
@@ -77,7 +72,7 @@ export function isPublicApiPath(pathname: string): boolean {
 }
 
 /**
- * The ONLY genuinely-public OpenAI-compatible endpoints (#143). Everything else
+ * The OpenAI-compatible endpoints for other programs (#143). Everything else
  * under `/v1/*` — notably the internal `/v1/chat/conversations/**` control-plane
  * (list / respond-approve / PATCH / DELETE / debug / edit-state / breakpoints) —
  * is an internal control-plane and must pass the localhost origin guard.
@@ -106,11 +101,29 @@ export function isPublicWellKnownPath(pathname: string): boolean {
 }
 
 /**
- * Whether `pathname` is an intentionally-public OpenAI-compatible `/v1` endpoint
- * that the origin guard middleware must let through regardless of Origin,
- * after Host exposure policy has passed.
+ * Whether `pathname` is one of the OpenAI-compatible `/v1` endpoints that
+ * programs use, and other websites when the person allowed them.
  */
 export function isPublicOpenAiPath(pathname: string): boolean {
   const normalized = normalizePath(pathname);
   return PUBLIC_OPENAI_EXACT_PATHS.includes(normalized) || PUBLIC_OPENAI_MODEL_PATH.test(normalized);
+}
+
+/** Addresses that look into the folder they are given. It may lie on another computer, which then learns who asks. */
+const LOOKS_INTO: Readonly<Record<string, string>> = { '/api/browse': 'path', '/api/data-folder': 'look', '/api/projects': 'folder' };
+
+function decoded(pathname: string): string {
+  try { return decodeURI(pathname); } catch { return pathname; }
+}
+
+/** Whether it is enough to open this address: it gives an agent work, or looks into a folder that somebody named. */
+export function actsWhenOpened(address: string): boolean {
+  const { pathname, searchParams } = new URL(address);
+  const place = normalizePath(decoded(pathname));
+  return place === '/v1/chat/completions' || (place in LOOKS_INTO && searchParams.has(LOOKS_INTO[place]));
+}
+
+/** The addresses other programs use for the AIs and agents of this FLUJO. `services/websites` says which websites may. */
+export function isAiOrAgentPath(pathname: string): boolean {
+  return isPublicOpenAiPath(pathname) || isPublicWellKnownPath(pathname);
 }

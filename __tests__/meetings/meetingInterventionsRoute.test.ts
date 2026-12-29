@@ -1,4 +1,5 @@
 const messageParticipantsMock = jest.fn();
+const worksForSomebodyElseMock = jest.fn();
 const assertUnlockedMock = jest.fn();
 const getMeetingMock = jest.fn();
 const assertLocalRequestMock = jest.fn();
@@ -10,7 +11,13 @@ jest.mock('@/app/api/_workspace', () => ({
 jest.mock('@/backend/execution/meeting', () => ({
   meetingEngine: {
     messageParticipants: (...args: unknown[]) => messageParticipantsMock(...args),
+    worksForSomebodyElse: (...args: unknown[]) => worksForSomebodyElseMock(...args),
   },
+}));
+
+const sendMessageMock = jest.fn();
+jest.mock('@/backend/execution/flow/chatMessages', () => ({
+  sendMessage: (...args: unknown[]) => sendMessageMock(...args),
 }));
 
 jest.mock('@/backend/services/meetings/store', () => ({
@@ -29,6 +36,7 @@ jest.mock('@/utils/http/localRequest', () => ({
 
 import { NextRequest } from 'next/server';
 import { POST } from '@/app/v1/meetings/[meetingId]/interventions/route';
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 
 const context = { params: Promise.resolve({ meetingId: 'meeting_1' }) };
 
@@ -45,6 +53,7 @@ describe('POST /v1/meetings/:meetingId/interventions', () => {
     jest.clearAllMocks();
     assertUnlockedMock.mockResolvedValue(null);
     assertLocalRequestMock.mockReturnValue(null);
+    worksForSomebodyElseMock.mockReturnValue(false);
     getMeetingMock.mockResolvedValue({
       id: 'meeting_1',
       participants: [{ id: 'participant_1', flowId: 'flow_1' }],
@@ -78,6 +87,19 @@ describe('POST /v1/meetings/:meetingId/interventions', () => {
         content: 'Compare the two launch dates.',
       }),
     });
+  });
+
+  it('lets the message of somebody else wait in the chat of a meeting that is under way', async () => {
+    const meeting = { id: 'meeting_1', status: 'paused', startedBy: 'ben', participants: [] };
+    getMeetingMock.mockResolvedValue(meeting);
+    worksForSomebodyElseMock.mockReturnValue(true);
+
+    const response = await runForAutomationStarter('cleo', () => POST(request({ content: 'And the price?' }), context));
+
+    expect(response.status).toBe(202);
+    expect(worksForSomebodyElseMock).toHaveBeenCalledWith(meeting, expect.objectContaining({ startedBy: 'cleo' }));
+    expect(messageParticipantsMock).not.toHaveBeenCalled();
+    expect(sendMessageMock).toHaveBeenCalledWith('meeting_1', expect.objectContaining({ text: 'And the price?', when: 'now' }), 'cleo');
   });
 
   it('preserves a conflict response when the meeting is no longer live', async () => {

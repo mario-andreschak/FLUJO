@@ -1,0 +1,52 @@
+import type { MessageRow } from '../schema';
+
+/** Which other websites may use the agents and AIs of this FLUJO. */
+export const websitesMessageRows = {
+  'settings.section.websites': ['Websites that may use FLUJO', 'Sitios web que pueden usar FLUJO', 'Websites, die FLUJO benutzen dürfen', 'Sites web qui peuvent utiliser FLUJO', 'Siti web che possono usare FLUJO', 'Sites que podem usar o FLUJO', '可以使用 FLUJO 的网站'],
+  'settings.section.websitesDescription': [
+    'Programs and pages of this computer need nothing here. Any other website can only use FLUJO after you allow it. It can then give your agents and AIs work, with all their tools, and read what they answer. So only allow websites you trust.',
+    'Los programas y las páginas de este ordenador no necesitan nada aquí. Cualquier otro sitio web solo puede usar FLUJO cuando lo permites. Entonces puede dar trabajo a tus agentes e IA, con todas sus herramientas, y leer lo que responden. Permite solo sitios en los que confíes.',
+    'Programme und Seiten dieses Computers brauchen hier nichts. Jede andere Website kann FLUJO erst benutzen, wenn du sie erlaubst. Dann kann sie deinen Agenten und KIs Arbeit geben, mit allen ihren Werkzeugen, und lesen, was sie antworten. Erlaube also nur Websites, denen du vertraust.',
+    'Les programmes et les pages de cet ordinateur n’ont besoin de rien ici. Tout autre site web ne peut utiliser FLUJO qu’avec votre autorisation. Il peut alors confier du travail à vos agents et à vos IA, avec tous leurs outils, et lire leurs réponses. N’autorisez donc que des sites de confiance.',
+    'Ai programmi e alle pagine di questo computer qui non serve nulla. Qualsiasi altro sito web può usare FLUJO solo se lo consenti. Allora può dare lavoro ai tuoi agenti e alle tue IA, con tutti i loro strumenti, e leggere le loro risposte. Consenti quindi solo i siti di cui ti fidi.',
+    'Programas e páginas deste computador não precisam de nada aqui. Qualquer outro site só pode usar o FLUJO depois que você permitir. Ele pode então dar trabalho aos seus agentes e IAs, com todas as ferramentas deles, e ler o que respondem. Por isso, permita só sites em que você confia.',
+    '这台电脑上的程序和网页无需在此设置。其他网站只有在你允许后才能使用 FLUJO。之后它可以让你的智能体和 AI 工作（包括使用它们的所有工具），并读取它们的回答。因此请只允许你信任的网站。',
+  ],
+  'websites.needsKey': [
+    'Whoever uses this FLUJO needs a key or has to sign in, and that counts for websites too: a website that brings a key of this FLUJO is let in, any other is not.',
+    'Quien use este FLUJO necesita una clave o iniciar sesión, y eso vale también para los sitios web: un sitio que trae una clave de este FLUJO puede entrar, los demás no.',
+    'Wer dieses FLUJO benutzt, braucht einen Schlüssel oder muss sich anmelden, und das gilt auch für Websites: Eine Website mit einem Schlüssel dieses FLUJO kommt hinein, jede andere nicht.',
+    'Pour utiliser ce FLUJO, il faut une clé ou une connexion, et cela vaut aussi pour les sites web : un site qui présente une clé de ce FLUJO est accepté, les autres non.',
+    'Chi usa questo FLUJO ha bisogno di una chiave o deve accedere, e questo vale anche per i siti web: un sito che porta una chiave di questo FLUJO può entrare, gli altri no.',
+    'Quem usa este FLUJO precisa de uma chave ou de entrar com senha, e isso vale também para sites: um site que traz uma chave deste FLUJO entra, os outros não.',
+    '使用这个 FLUJO 需要密钥或登录，网站也一样：带有这个 FLUJO 密钥的网站可以使用，其他网站不行。',
+  ],
+  'websites.allowed': ['Allowed', 'Permitidos', 'Erlaubt', 'Autorisés', 'Consentiti', 'Permitidos', '已允许'],
+  'websites.noneAllowed': ['No other website may use FLUJO.', 'Ningún otro sitio web puede usar FLUJO.', 'Keine andere Website darf FLUJO benutzen.', 'Aucun autre site web ne peut utiliser FLUJO.', 'Nessun altro sito web può usare FLUJO.', 'Nenhum outro site pode usar o FLUJO.', '没有其他网站可以使用 FLUJO。'],
+  'websites.turnedAway': ['Turned away', 'Rechazados', 'Abgewiesen', 'Refusés', 'Respinti', 'Recusados', '已拒绝'],
+  'websites.noneTurnedAway': [
+    'No website has asked since FLUJO started. One that asks without permission stands here, and you can allow it.',
+    'Ningún sitio web lo ha pedido desde que FLUJO se inició. Si uno lo intenta sin permiso, aparece aquí y puedes permitirlo.',
+    'Seit FLUJO läuft, hat keine Website gefragt. Fragt eine ohne Erlaubnis, steht sie hier, und du kannst sie erlauben.',
+    'Aucun site web n’a demandé depuis le démarrage de FLUJO. S’il y en a un qui demande sans autorisation, il apparaît ici et vous pouvez l’autoriser.',
+    'Nessun sito web l’ha chiesto da quando FLUJO è avviato. Se uno lo chiede senza permesso, compare qui e puoi consentirlo.',
+    'Nenhum site pediu desde que o FLUJO foi iniciado. Se um pedir sem permissão, ele aparece aqui e você pode permitir.',
+    'FLUJO 启动后还没有网站提出请求。未经允许的网站提出请求后会显示在这里，你可以允许它。',
+  ],
+  'websites.askedLast': ['Asked last: {when}', 'Última petición: {when}', 'Zuletzt gefragt: {when}', 'Dernière demande : {when}', 'Ultima richiesta: {when}', 'Último pedido: {when}', '最近一次请求：{when}'],
+  'websites.nameless': ['A page without an address', 'Una página sin dirección', 'Eine Seite ohne Adresse', 'Une page sans adresse', 'Una pagina senza indirizzo', 'Uma página sem endereço', '没有地址的网页'],
+  'websites.namelessHelp': [
+    'For example a file opened in the browser. FLUJO cannot tell such pages apart, so they cannot be allowed. Open the page through an address like http://localhost instead.',
+    'Por ejemplo, un archivo abierto en el navegador. FLUJO no puede distinguir esas páginas, así que no se pueden permitir. Abre la página mediante una dirección como http://localhost.',
+    'Zum Beispiel eine Datei, die im Browser geöffnet ist. FLUJO kann solche Seiten nicht unterscheiden, deshalb lassen sie sich nicht erlauben. Öffne die Seite stattdessen über eine Adresse wie http://localhost.',
+    'Par exemple un fichier ouvert dans le navigateur. FLUJO ne peut pas distinguer ces pages, elles ne peuvent donc pas être autorisées. Ouvrez plutôt la page par une adresse comme http://localhost.',
+    'Per esempio un file aperto nel browser. FLUJO non può distinguere queste pagine, quindi non si possono consentire. Apri invece la pagina tramite un indirizzo come http://localhost.',
+    'Por exemplo, um arquivo aberto no navegador. O FLUJO não consegue distinguir essas páginas, por isso elas não podem ser permitidas. Abra a página por um endereço como http://localhost.',
+    '例如在浏览器中打开的文件。FLUJO 无法区分这类网页，因此不能允许它们。请改用 http://localhost 这样的地址打开网页。',
+  ],
+  'websites.program': ['A program with a page of its own ({website})', 'Un programa con una página propia ({website})', 'Ein Programm mit einer eigenen Seite ({website})', 'Un programme avec sa propre page ({website})', 'Un programma con una pagina propria ({website})', 'Um programa com uma página própria ({website})', '带有自己页面的程序（{website}）'],
+  'websites.allow': ['Allow', 'Permitir', 'Erlauben', 'Autoriser', 'Consenti', 'Permitir', '允许'],
+  'websites.allowWhat': ['Allow: {website}', 'Permitir: {website}', 'Erlauben: {website}', 'Autoriser : {website}', 'Consenti: {website}', 'Permitir: {website}', '允许：{website}'],
+  'websites.nowAllowed': ['{website} may use FLUJO now.', '{website} ya puede usar FLUJO.', '{website} darf FLUJO jetzt benutzen.', '{website} peut maintenant utiliser FLUJO.', '{website} ora può usare FLUJO.', '{website} já pode usar o FLUJO.', '{website} 现在可以使用 FLUJO。'],
+  'websites.nowTakenBack': ['{website} may no longer use FLUJO.', '{website} ya no puede usar FLUJO.', '{website} darf FLUJO nicht mehr benutzen.', '{website} ne peut plus utiliser FLUJO.', '{website} non può più usare FLUJO.', '{website} não pode mais usar o FLUJO.', '{website} 不能再使用 FLUJO。'],
+} as const satisfies Record<string, MessageRow>;

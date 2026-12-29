@@ -78,8 +78,6 @@ describe('middleware origin guard: public allow-list follows exposure mode', () 
   const PUBLIC_PATHS = [
     '/api/webhooks/abc123',
     '/api/oauth/callback',
-    '/api/oauth/initiate',
-    '/api/oauth/reset',
   ];
 
   it.each(PUBLIC_PATHS)('requires configured owner authority before opening %s in Public mode', async (p) => {

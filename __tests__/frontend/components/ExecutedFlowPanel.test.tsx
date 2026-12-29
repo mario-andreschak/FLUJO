@@ -9,8 +9,8 @@ jest.mock('@xyflow/react', () => {
   const useItems = (initial: unknown[]) => { const [items, setItems] = useState(initial); return [items, setItems, () => undefined]; };
   return {
     ReactFlowProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    ReactFlow: ({ nodes, nodeTypes }: { nodes: { id: string; type: string; style: { opacity: number }; data: { label: string } }[]; nodeTypes: object }) => (
-      <ul>{nodes.map(node => <li key={node.id} data-done={node.style.opacity === 1} data-drawn={node.type in nodeTypes}>{node.data.label}</li>)}</ul>
+    ReactFlow: ({ nodes, nodeTypes, children }: { nodes: { id: string; type: string; style: { outline?: string }; data: { label: string } }[]; nodeTypes: object; children: React.ReactNode }) => (
+      <><ul>{nodes.map(node => <li key={node.id} data-done={Boolean(node.style.outline)} data-drawn={node.type in nodeTypes}>{node.data.label}</li>)}</ul>{children}</>
     ),
     useNodesState: useItems,
     useEdgesState: useItems,
@@ -18,6 +18,13 @@ jest.mock('@xyflow/react', () => {
 });
 jest.mock('@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes', () => ({
   nodeTypes: { start: () => null, process: () => null, human: () => null }, edgeTypes: {},
+}));
+jest.mock('@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/components/ReadableView', () => ({
+  __esModule: true,
+  default: function OpenedAt({ focus = 'the whole agent' }: { focus?: string }) {
+    const [opened] = jest.requireActual('react').useState(focus);
+    return <output data-at={opened} />;
+  },
 }));
 jest.mock('@/frontend/services/chat', () => ({ chatService: { getConversationFlow: jest.fn() } }));
 jest.mock('@/frontend/services/flow', () => ({ flowService: { getFlow: jest.fn() } }));
@@ -54,6 +61,17 @@ it('shows the steps of a chat started directly with an AI', async () => {
   expect(screen.getByText('check')).toHaveAttribute('data-drawn', 'true');
   expect(ofChat).toHaveBeenCalledWith('chat-1');
   expect(saved).not.toHaveBeenCalled();
+});
+
+it('goes to the step the work came to, also when that is known only after the steps are drawn', async () => {
+  ofChat.mockResolvedValue(agent('quickchat-chat-1', 'start', 'answer', 'check'));
+  const { rerender } = render(panel({ executedNodeIds: [] }));
+  await screen.findByText('answer');
+  expect(screen.getByRole('status')).toHaveAttribute('data-at', 'the whole agent');
+  rerender(panel({ executedNodeIds: ['answer'] }));
+  expect(screen.getByRole('status')).toHaveAttribute('data-at', 'answer');
+  rerender(panel({ executedNodeIds: ['answer'], workingNodeId: 'check' }));
+  expect(screen.getByRole('status')).toHaveAttribute('data-at', 'check');
 });
 
 it('shows the steps of a copied chat before its first message is sent', async () => {

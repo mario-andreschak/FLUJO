@@ -66,6 +66,8 @@ import { getLink, listLinks } from '@/backend/services/fleet/links';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { FleetError } from '@/backend/services/fleet/errors';
+import { machineOffers } from '@/backend/services/fleet/offers';
+import { relayedServerReachesAll } from '@/backend/services/fleet/relayTokens';
 import { findOffered, makeUsableHere, renewKeyOfApp, validateUseRequest } from '@/backend/services/fleet/use';
 import { POST as responsesRelay } from '@/app/api/fleet/machines/[machineId]/v1/responses/route';
 import { GET as modelsRelay } from '@/app/api/fleet/machines/[machineId]/v1/models/route';
@@ -118,6 +120,14 @@ describe('choosing what to use', () => {
 });
 
 describe('makeUsableHere', () => {
+  it('learns whether an app reaches every file of its machine, also for one used here before the machine said so', async () => {
+    await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    expect(await relayedServerReachesAll(MACHINE, 'github')).toBeUndefined();
+    jest.mocked(fleetJson).mockResolvedValue({ ...OFFERS, tools: [{ name: 'github', enabled: true, wholeComputer: true }] });
+    await machineOffers(MACHINE);
+    expect(await relayedServerReachesAll(MACHINE, 'github')).toBe(true);
+  });
+
   it('adds another machine\'s agent as a Fleet model whose address is the relay, and updates it the second time', async () => {
     const first = await makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' });
     expect(first).toMatchObject({ kind: 'agent', machineId: MACHINE, name: 'Writer · GPU Box', updated: false });

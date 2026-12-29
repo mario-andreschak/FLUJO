@@ -33,7 +33,7 @@ import { startsAiWork } from '@/backend/services/fleet/scopes';
 import { fleetProblemResponse } from '@/backend/services/fleet/wire';
 import { CALL_HEADER, runAsOwnCall } from '@/backend/services/model/ownRequests';
 import type { AccountPrincipal, BackgroundActor } from '@/shared/types/accounts';
-import { refusalOf } from '@/shared/refusal';
+import { RefusedError, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/_workspace');
 
@@ -127,7 +127,7 @@ export async function resolveWorkspace(request: Request, meant?: string): Promis
   return workspace;
 }
 
-function errorResponse(error: WorkspaceRequestError): Response {
+function errorResponse(error: WorkspaceRequestError | RefusedError): Response {
   return new Response(JSON.stringify(refusalOf(error)), {
     status: error.status,
     headers: {
@@ -196,8 +196,14 @@ export function withWorkspaceRoute<A extends unknown[]>(
     const [request, ...rest]: unknown[] = args;
     // The handler receives the caller's own arguments, with only a missing
     // request filled in.
-    const callHandler = async (first: unknown) =>
-      runAsOwnCall(normalizedRequest.headers.get(CALL_HEADER), () => handler(...([first, ...rest] as A)));
+    const callHandler = async (first: unknown) => {
+      try {
+        return await runAsOwnCall(normalizedRequest.headers.get(CALL_HEADER), () => handler(...([first, ...rest] as A)));
+      } catch (error) {
+        if (error instanceof RefusedError) return errorResponse(error);
+        throw error;
+      }
+    };
     // A number of route unit tests (and a few internal callers) invoke handlers
     // such as GET()/PUT() with no argument. Normalize before workspace parsing
     // so compatibility calls cannot crash at request.headers.

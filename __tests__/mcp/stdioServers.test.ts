@@ -112,6 +112,29 @@ describe('standalone stdio MCP packages', () => {
     }
   });
 
+  it('keeps a call for somebody who may start no program to their files, and away from what Git keeps', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-mcp-filesystem-own-'));
+    const [own, diary] = [path.join(root, 'own'), path.join(root, 'diary.txt')];
+    await fs.mkdir(own);
+    const client = await connectPackage('filesystem', { FLUJO_DATA_DIR: root }, [root]);
+    const _meta = { flujo: { roots: [own], ownFilesOnly: true } };
+    try {
+      expect(client.getServerCapabilities()?.experimental).toHaveProperty(['io.flujo/own-files']);
+      const write = (file: string, meta = {}) => client.callTool({ name: 'write_file', arguments: { path: file, content: 'words' }, ...meta });
+      await write(diary);
+      const { resources } = await client.listResources();
+      const uri = resources.find(({ name }) => name === 'diary.txt')!.uri;
+      await expect(client.readResource({ uri })).resolves.toMatchObject({ contents: [{ text: 'words' }] });
+      await expect(client.readResource({ uri, _meta })).rejects.toThrow('outside');
+      expect(await write(path.join(own, '.git', 'config'), { _meta })).toMatchObject({ isError: true });
+      expect(await fs.readdir(own)).toEqual([]);
+      expect(await write(path.join(own, '.git', 'config'))).not.toMatchObject({ isError: true });
+    } finally {
+      await client.close();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('serves bash tool schemas and fixed-duration sleep from an independent child process', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-mcp-bash-'));
     const client = await connectPackage('bash', { FLUJO_BASH_ROOTS: root, FLUJO_DATA_DIR: root }, [root]);

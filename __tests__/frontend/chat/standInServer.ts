@@ -712,6 +712,15 @@ export class StandInServer {
     return { id, name: this.savedAgents.get(id)!.name };
   }
 
+  private oldPinsTaken = false;
+
+  takeLegacyPins(ids: readonly string[]) {
+    if (!ids.length || this.oldPinsTaken) return;
+    this.oldPinsTaken = true;
+    const here = ids.filter(id => this.rows.has(id));
+    if (here.length) this.changeRows(here, row => ({ ...row, pinned: true }));
+  }
+
   /** Chats of linked machines have no row here: what was seen of them stands at what they ask. */
   mark(ids: readonly string[], marks: Partial<ConversationListItem>) {
     const elsewhere = [...this.matters.values()].filter(({ chat, machine }) => machine && ids.includes(chat));
@@ -1145,7 +1154,8 @@ export class StandInNetwork {
       changeSetup: (id, setup) => ask('changeSetup', () => server.changeSetup(id, setup)),
       saveAsAgent: (id, creationId, name) => ask('saveAsAgent', () => server.saveAsAgent(id, creationId, name)),
       renameChat: (id, title) => ask('renameChat', () => server.changeRows([id], row => ({ ...row, title }))),
-      markChats: (ids, marks) => ask('markChats', () => {
+      markChats: (ids, marks, legacyPinnedIds) => ask('markChats', () => {
+        if (legacyPinnedIds?.length) server.takeLegacyPins(legacyPinnedIds);
         const given = Object.fromEntries(Object.entries(marks).map(([mark, value]) => [mark, value ?? undefined]));
         return server.mark(ids, given);
       }),

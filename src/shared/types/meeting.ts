@@ -1,5 +1,5 @@
 import type { Person } from './accounts';
-import type { UsageTotals } from './execution/events';
+import type { RunOwner, UsageTotals } from './execution/events';
 import type { ModelMediaPart } from './model/media';
 import type { FleetRunInfo } from '../fleetModels';
 import type { FileReference } from './chatPage';
@@ -186,6 +186,7 @@ export interface MeetingPersonaReservationIntent {
   generation: number;
   attemptId: string;
   ownerId: string;
+  owner?: RunOwner;
   state: 'reserving' | 'running';
   createdAt: number;
   updatedAt: number;
@@ -241,6 +242,8 @@ export interface MeetingRecord {
   startedByMachine?: string;
   /** Internal: the linked machine whose call set the current run of this machine's own meeting going. */
   runsForMachine?: string;
+  /** Internal: the person the current run of the meeting is for; it goes on for them after a restart. */
+  startedBy?: string;
   /** Internal: whoever made this draft wanted it to start at once, so FLUJO starts it when a restart came first. */
   startsByItself?: true;
   /** Internal: the last event whose answer is saved in the origin chat. */

@@ -7,7 +7,8 @@ import { isStorableChatId } from '@/backend/services/projects/chatProjectBinding
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { stopChat } from '@/backend/execution/flow/stopChat';
-import { isUnderWay } from '@/backend/execution/flow/stopConversationRun';
+import { holdGoalOnStop, isUnderWay } from '@/backend/execution/flow/stopConversationRun';
+import { stopWorkflowsOfChat } from '@/backend/execution/flow/ultracode/workflowEngine';
 import { hasPlaceOfItsOwn } from '@/backend/execution/flow/summarizeConversation';
 import { answerEndedChat } from '@/backend/services/pendingInputs/endedChat';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -23,8 +24,11 @@ async function endReplaced(conversationId: string): Promise<void> {
   const chat = await openChat(conversationId, true);
   if (!chat) return;
   const { status, waitingFor } = conversationNow(chat);
-  if (status === 'error' && waitingFor) await answerEndedChat(conversationId, { action: 'put-away' });
-  else if (isUnderWay({ status })) await stopChat(conversationId, `corrected-${conversationId}`);
+  if (status === 'error' && waitingFor) {
+    await answerEndedChat(conversationId, { action: 'put-away' });
+    await stopWorkflowsOfChat(conversationId);
+  } else if (isUnderWay({ status })) await stopChat(conversationId, `corrected-${conversationId}`);
+  else await Promise.all([holdGoalOnStop(conversationId), stopWorkflowsOfChat(conversationId)]);
 }
 
 /** What this answer changed, and what the answers before it had changed, as far as it is still so. */
@@ -77,6 +81,7 @@ async function POST_handler(
   const index = messages.findIndex(message => message.id === messageId);
   if (index < 0) return NextResponse.json(refusal('message-gone', 'Message not found in conversation'), { status: 404 });
   const isVersion = corrects === true && !hasPlaceOfItsOwn(saved);
+  if (isVersion) await holdGoalOnStop(conversationId);
   const copyId = await copyConversation(
     source,
     corrects === true ? messages.slice(0, index) : half === 'head' ? messages.slice(0, index + 1) : messages.slice(index),

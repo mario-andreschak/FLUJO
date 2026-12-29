@@ -211,7 +211,13 @@ export async function serveChatPage(api: ChatPageApi, others = installation) {
       await page.context().route(url => isOfChats(url) || paths.has(url.pathname), async route => {
         const url = new URL(route.request().url());
         if (isOfChats(url) || `${route.request().method()} ${url.pathname}` in others) {
-          await route.continue({ url: `http://127.0.0.1:${port}${url.pathname}${url.search}` });
+          const there = { url: `http://127.0.0.1:${port}${url.pathname}${url.search}` };
+          // A page that is being left cannot be asked any more; it was connected, or it could not go anywhere.
+          const isConnected = () => route.request().frame().evaluate(() => navigator.onLine).catch(() => true);
+          if (route.request().method() === 'GET') await route.continue(there);
+          else if (await isConnected()) {
+            await route.fetch(there).then(response => route.fulfill({ response }), () => route.abort('connectionreset'));
+          } else await route.abort('internetdisconnected');
         } else await route.fallback();
       });
     },

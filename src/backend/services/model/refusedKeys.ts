@@ -31,7 +31,7 @@ export function noteKeyAnswer(modelId: string, fingerprint: string, answer: KeyA
 }
 
 async function isRefusedNow({ ApiKey }: Model, refused: string): Promise<boolean> {
-  const key = ApiKey ? await resolveAndDecryptApiKey(ApiKey) : null;
+  const key = ApiKey ? await resolveAndDecryptApiKey(ApiKey, 'compared-here') : null;
   return await credentialFingerprint(key) === refused;
 }
 

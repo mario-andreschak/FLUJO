@@ -49,6 +49,7 @@ jest.mock('@/frontend/components/Settings/UltrateamSettings', () => mockPart('ul
 jest.mock('@/frontend/components/Settings/UpdateSettings', () => mockPart('updates'));
 jest.mock('@/frontend/components/Settings/UsageSignalSettings', () => mockPart('privacy'));
 jest.mock('@/frontend/components/Settings/UserAccountsSettings', () => mockPart('users'));
+jest.mock('@/frontend/components/Settings/WebsitesSettings', () => mockPart('websites'));
 
 const page = () => <I18nProvider><Settings /></I18nProvider>;
 const headings = () => screen.queryAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
@@ -156,7 +157,7 @@ it.each([
   ['en', 'disk space', 'storageUsage'], ['en', 'snapshots', 'fileStates'], ['en', 'export', 'backup'], ['en', 'import', 'restore'], ['en', 'import', 'bringIn'], ['en', 'Claude Code', 'bringIn'], ['en', 'Codex', 'bringIn'], ['de', 'ChatGPT', 'bringIn'],
   ['en', 'new computer', 'transfer'], ['en', 'login', 'users'], ['en', 'multiple users', 'users'], ['en', 'parallel', 'agentCapacity'], ['en', 'standby', 'keepAwake'], ['de', 'Ruhezustand', 'keepAwake'], ['en', 'tool server startup', 'mcpStartup'],
   ['en', 'power cut', 'afterRestart'], ['en', 'context management', 'limits'], ['en', 'factory', 'ultrateam'], ['en', 'global variables', 'globalEnv'],
-  ['en', 'environment variables', 'runtimeEnv'], ['en', 'FLUJO_FS_ROOTS', 'runtimeEnv'], ['en', 'certificate', 'runtimeEnv'], ['en', 'acme', 'mcpStartup'],
+  ['en', 'environment variables', 'runtimeEnv'], ['en', 'FLUJO_FS_ROOTS', 'runtimeEnv'], ['en', 'certificate', 'runtimeEnv'], ['en', 'acme', 'mcpStartup'], ['en', 'cors', 'websites'],
   ['de', 'Dunkelmodus', 'appearance'], ['de', 'Benachrichtigungen', 'chatNotes'], ['de', 'Netzwerkzugriff', 'network'], ['de', 'Verschlüsselung', 'encryption'],
   ['de', 'Datenschutz', 'privacy'], ['de', 'Festplatte', 'storageUsage'], ['de', 'Datensicherung', 'backup'], ['de', 'Konten', 'users'],
   ['de', 'Umgebungsvariablen', 'runtimeEnv'], ['de', 'globale Variablen', 'globalEnv'], ['de', 'Kontext', 'limits'], ['de', 'dark mode', 'appearance'],

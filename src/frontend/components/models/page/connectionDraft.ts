@@ -1,5 +1,6 @@
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import type { Model } from '@/shared/types/model';
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { sameKeyDestination, type KeyDestination } from '@/shared/types/model/keyDestination';
 import { PROVIDER_PROFILES, getProviderProfile, resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
@@ -37,7 +38,7 @@ export function withService(draft: ConnectionDraft, saved: Model, profileId: str
   if (!profile) return draft;
   const toAntigravity = profile.adapter === 'antigravity-cli';
   const fromAntigravity = draft.adapter === 'antigravity-cli' && !toAntigravity;
-  const known = { ...saved, ...draft.facts };
+  const backToSaved = profile.provider === saved.provider && profile.adapter === resolveModelAdapter(saved.provider, saved.adapter);
   const own = [draft.baseUrl || saved.baseUrl].find(isOwnAddress);
   return {
     ...draft,
@@ -47,11 +48,10 @@ export function withService(draft: ConnectionDraft, saved: Model, profileId: str
     azureApiVersion: profile.defaultApiVersion ?? '',
     facts: {
       ...draft.facts,
-      ...(toAntigravity ? { inputModalities: ['text'], visionInputCapability: 'unsupported', supportsTools: true } : {}),
-      ...(fromAntigravity ? {
-        inputModalities: known.inputModalities?.join() === 'text' ? undefined : known.inputModalities,
-        visionInputCapability: known.visionInputCapability === 'unsupported' ? undefined : known.visionInputCapability,
-      } : {}),
+      ...(toAntigravity ? { ...antigravityInputs(draft.name), supportsTools: true } : {}),
+      ...(fromAntigravity ? (backToSaved
+        ? { inputModalities: saved.inputModalities, visionInputCapability: saved.visionInputCapability, supportsTools: saved.supportsTools }
+        : { inputModalities: undefined, visionInputCapability: undefined }) : {}),
     },
   };
 }
@@ -109,7 +109,13 @@ export function changesOf(draft: ConnectionDraft, saved: Model): ModelChanges {
   const key = keyOf(draft, saved);
   const fields = (['provider', 'adapter', 'baseUrl', 'azureApiVersion', 'name'] as const).filter(field => draft[field] !== before[field]);
   const { passedOnTo, ...said } = draft.facts ?? {};
-  const facts = Object.fromEntries(Object.entries(said).map(([field, value]) => [field, value ?? null]));
+  const isSaidField = (field: string): field is keyof typeof said => Object.hasOwn(said, field);
+  const facts = Object.fromEntries(
+    Object.keys(said)
+      .filter(isSaidField)
+      .map(field => [field, said[field] ?? null] as const)
+      .filter(([field, next]) => JSON.stringify(next) !== JSON.stringify(saved[field] ?? null)),
+  );
   const hasNewKey = draft.key !== undefined || key.belongsTo !== undefined;
   const needsNone = key.isNotUsed && !key.value.trim() && (hasNewKey || fields.length > 0);
   return {

@@ -10,15 +10,15 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { usersCommand } from '@/shared/usersCommand';
 import Door from './Door';
+import PeopleListGonePage from './PeopleListGone';
 import { PeopleNewsRows, usePeopleNews } from './PeopleNews';
 import SignInAsSomebodyElse from './SignInAsSomebodyElse';
 import { AccountSignIn, OwnerSignIn } from './SignInForms';
 import type { NotInYet } from './useWayIn';
 import WaysOutOfDeleted from './WaysOutOfDeleted';
 
-const PROBLEMS: Readonly<Record<'unavailable' | 'accounts-damaged' | 'no-sign-in' | 'owner-file-unusable', TranslationKey>> = {
+const PROBLEMS: Readonly<Record<'unavailable' | 'no-sign-in' | 'owner-file-unusable', TranslationKey>> = {
   unavailable: 'shell.bootstrap.noAnswer',
-  'accounts-damaged': 'problem.ACCOUNTS_DAMAGED',
   'no-sign-in': 'people.start.noSignIn',
   'owner-file-unusable': 'people.start.ownerFile',
 };
@@ -57,6 +57,8 @@ export default function WaitingRoom({ notInYet, isHeldBack = false, lookAgain }:
           <Fold title={t('signIn.owner.pairing.title')}><FirstOwnerPairing onPaired={lookAgain} /></Fold>
         </Door>
       );
+    case 'people-list-gone':
+      return <PeopleListGonePage gone={notInYet.gone} onBack={lookAgain} />;
     case 'no-workspace':
       return <NoWorkspace lookAgain={lookAgain} />;
     case 'link-not-found': {

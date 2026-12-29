@@ -5,6 +5,7 @@ import {
 } from '@/backend/services/runResources';
 import { DiskFullError, discardUpload, isUploadId, uploadedFile, uploadPath } from '@/backend/services/uploads';
 import { buildApiContent, type Attachment } from '@/shared/chatAttachments/apiContent';
+import { classifyAttachment } from '@/shared/chatAttachments/formats';
 import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FileReference } from '@/shared/types/chatPage';
@@ -50,9 +51,11 @@ async function keepUpload(chat: string, file: FileReference): Promise<FileRefere
   if (!isUploadId(file.id)) throw notHere(file);
   const uploaded = await uploadedFile(file.id);
   if (uploaded && file.size !== undefined && uploaded.size !== file.size) throw notHere(file);
-  const isText = uploaded !== undefined && await isTextFile(uploaded.path);
-  const kept = await keep(chat, file, { upload: file.id, id: file.id, isText });
-  return { ...file, size: kept.size, uri: kept.uri, href: contentUrl(kept) };
+  const { family, mimeType } = classifyAttachment(file.name, file.mimeType);
+  const effectiveMimeType = file.mimeType || mimeType;
+  const isText = family === 'text' || (family === 'binary' && uploaded !== undefined && await isTextFile(uploaded.path));
+  const kept = await keep(chat, { ...file, mimeType: effectiveMimeType }, { upload: file.id, id: file.id, isText });
+  return { ...file, ...(effectiveMimeType ? { mimeType: effectiveMimeType } : {}), size: kept.size, uri: kept.uri, href: contentUrl(kept) };
 }
 
 const keepFile = async (chat: string, file: FileReference): Promise<FileReference> =>
@@ -105,11 +108,11 @@ async function attachmentOf(chat: string, file: FileReference): Promise<Attachme
 }
 
 /** The message as it stands in the talk: the words of the person and what the AI gets of the files. */
-export async function talkMessageOf(chat: string, waiting: Pick<WaitingMessage, 'clientId' | 'text' | 'files' | 'from' | 'timeZone' | 'writtenBy'>): Promise<FlujoChatMessage> {
-  const { clientId: id, text, files, from, timeZone, writtenBy } = waiting;
+export async function talkMessageOf(chat: string, waiting: Pick<WaitingMessage, 'clientId' | 'text' | 'files' | 'skills' | 'from' | 'timeZone' | 'writtenBy'>): Promise<FlujoChatMessage> {
+  const { clientId: id, text, files, skills, from, timeZone, writtenBy } = waiting;
   const message: FlujoChatMessage = {
     id, role: 'user', content: text, timestamp: Date.now(), ...(from ? { injected: true, agentMessage: from } : {}),
-    ...(timeZone ? { timeZone } : {}), ...(writtenBy ? { writtenBy } : {}),
+    ...(skills?.length ? { skills: [...skills] } : {}), ...(timeZone ? { timeZone } : {}), ...(writtenBy ? { writtenBy } : {}),
   };
   if (!files?.length) return message;
   const attachments: Attachment[] = [];

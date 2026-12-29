@@ -1,5 +1,5 @@
 import { createLogger } from '@/utils/logger';
-import { assertSafeCollectionId, loadCollectionItem, runInWriteChain, saveCollectionItem } from '@/utils/storage/backend';
+import { assertSafeCollectionId, deleteCollectionItem, loadCollectionItem, runInWriteChain, saveCollectionItem } from '@/utils/storage/backend';
 
 /**
  * Ultracode per chat (#1706): `/ultracode on` keeps workflows on for a chat
@@ -39,4 +39,15 @@ async function mutate(conversationId: string, change: (current: ChatUltracodeRec
 
 export function setChatUltracodeMode(conversationId: string, mode: 'on' | 'off'): Promise<ChatUltracodeRecord> {
   return mutate(conversationId, (current) => ({ ...current, mode }));
+}
+
+export async function copyChatUltracode(fromConversationId: string, toConversationId: string): Promise<void> {
+  if ((await loadChatUltracode(fromConversationId))?.mode === 'on') {
+    await setChatUltracodeMode(toConversationId, 'on');
+  }
+}
+
+export async function deleteChatUltracode(conversationId: string): Promise<void> {
+  assertSafeCollectionId(conversationId);
+  await runInWriteChain(`chat-ultracode:${conversationId}`, () => deleteCollectionItem(COLLECTION, conversationId));
 }

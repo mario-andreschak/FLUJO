@@ -34,6 +34,8 @@ jest.mock('@/backend/mcpApps/toolUi', () => ({ resolveInvokedToolUiLink: async (
 jest.mock('@/backend/services/statistics', () => ({ classifyStatisticsError: () => 'tool', createStatisticsEvent: (event: unknown) => event, recordStatisticsEvent: () => {} }));
 
 import { AntigravityCliAdapter } from '@/backend/services/model/adapters/antigravityCliAdapter';
+import { mcpService } from '@/backend/services/mcp';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { openAntigravitySession, _resetAntigravitySessionSweepForTests } from '@/backend/services/model/adapters/antigravityAcpSession';
 import { _resetAntigravityProfileSweepForTests } from '@/backend/services/model/adapters/antigravityAcpProfile';
 
@@ -266,3 +268,97 @@ test('a full-history fallback refits oversized tool outputs into the safe single
   expect(sentPrompt).toContain('commit and pr');
   expect(sentPrompt).toContain('flujo://run/');
 });
+
+test('a turn with a picture and an MCP tool call resumes on the next turn without sending the old picture again', async () => {
+  jest.mocked(mcpService.callTool).mockResolvedValueOnce({
+    success: true,
+    data: { content: [{ type: 'text', text: 'sunny' }] },
+  } as Awaited<ReturnType<typeof mcpService.callTool>>);
+  const lookupTool: OpenAI.ChatCompletionFunctionTool = {
+    type: 'function',
+    function: { name: 'mcp_srv_lookup', description: 'Lookup', parameters: { type: 'object', properties: {} } },
+  };
+  const toolNameMap = { mcp_srv_lookup: { server: 'srv', tool: 'lookup' } };
+  const turn1Input: Message[] = [
+    system,
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Check this picture and the weather.' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,Rmlyc3Q=' } },
+      ],
+    },
+  ];
+  mockScript.mockImplementationOnce(async prompt => {
+    await prompt.callTool('srv__lookup', {});
+    prompt.say('A sunny beach.');
+    return { stopReason: 'end_turn', usage };
+  });
+  const first = await new AntigravityCliAdapter().createCompletion(
+    input(turn1Input, { tools: [lookupTool], toolNameMap }),
+  );
+  expect(mockLeases[0].pictures).toEqual([[{ type: 'image', data: 'Rmlyc3Q=', mimeType: 'image/png' }]]);
+
+  // Turn 2 arrives through toApiMessages, which unwraps saved CallToolResult envelopes.
+  const turn2Input: Message[] = [
+    ...turn1Input,
+    ...toApiMessages(first.transcript!),
+    { role: 'user', content: 'And what time of day is it?' },
+  ];
+  mockScript.mockImplementationOnce(reply('Noon.'));
+  await new AntigravityCliAdapter().createCompletion(
+    input(turn2Input, { tools: [lookupTool], toolNameMap }),
+  );
+  expect(mockLeases[1].options.resumeId).toBe(mockLeases[0].lease.sessionId);
+  expect(mockLeases[1].pictures).toEqual([[]]);
+  expect(mockLeases[1].prompts[0]).toContain('And what time of day is it?');
+  expect(mockLeases[1].prompts[0]).not.toContain('Check this picture');
+});
+
+test('a turn steered with a picture and arrival clock resumes on the next turn without sending the steered picture again', async () => {
+  let notify: (() => void) | undefined;
+  let taken = false;
+  const steeredMessage = {
+    id: 'steer-pic',
+    role: 'user' as const,
+    content: [
+      { type: 'text' as const, text: 'Also look at this one.' },
+      { type: 'image_url' as const, image_url: { url: 'data:image/png;base64,U2Vjb25k' } },
+    ],
+    media: [{ type: 'image' as const, name: 'second.png', mimeType: 'image/png', resourceUri: 'flujo://run/c/r1' }],
+    clock: 'Mon 2026-12-28 17:10 (UTC-05:00)',
+    timestamp: 2,
+  };
+  const steering: NonNullable<CompletionInput['steering']> = {
+    take: async () => {
+      if (taken) return undefined;
+      taken = true;
+      return { messages: [steeredMessage], acknowledge: async () => {}, beforeSend: async () => {}, requeue: () => {} };
+    },
+    subscribe: listener => { notify = listener; return () => {}; },
+  };
+  let releaseFirst!: (response: PromptResponse) => void;
+  mockScript.mockImplementation(async prompt => {
+    if (prompt.index === 0) {
+      prompt.say('Looking...');
+      notify!();
+      return new Promise<PromptResponse>(resolve => { releaseFirst = resolve; });
+    }
+    releaseFirst({ stopReason: 'end_turn' });
+    return reply('Both noted.')(prompt);
+  });
+  const first = await new AntigravityCliAdapter().createCompletion(input(firstTurn, { steering }));
+  expect(mockLeases[0].pictures).toEqual([[], [{ type: 'image', data: 'U2Vjb25k', mimeType: 'image/png' }]]);
+
+  mockScript.mockReset();
+  mockScript.mockImplementationOnce(reply('The second was a square.'));
+  const turn2Input: Message[] = [
+    ...firstTurn,
+    ...toApiMessages(first.transcript!),
+    { role: 'user', content: 'What shape was the second one?' },
+  ];
+  await new AntigravityCliAdapter().createCompletion(input(turn2Input));
+  expect(mockLeases[1].options.resumeId).toBe(mockLeases[0].lease.sessionId);
+  expect(mockLeases[1].pictures).toEqual([[]]);
+});
+

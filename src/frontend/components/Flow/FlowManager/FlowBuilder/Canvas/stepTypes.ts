@@ -1,3 +1,4 @@
+import type { EdgeMarker } from '@xyflow/react';
 import type { NodeType } from '@/shared/types/flow';
 import StepOnMap from '../CustomNodes/StepOnMap';
 import { AppWay, FileWay, StepWay } from '../CustomEdges/StepWay';
@@ -21,3 +22,6 @@ export const edgeTypes = {
   mcpEdge: AppWay,
   resourceEdge: FileWay,
 };
+
+/** Which way a line goes. */
+export const ARROW: EdgeMarker = { type: 'arrowclosed', width: 18, height: 18 };

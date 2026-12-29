@@ -16,6 +16,7 @@ import AppAbilities from './AppAbilities';
 import { nameOfApp, type AppConfig, type AppState } from './appFacts';
 import AppForOthers from './AppForOthers';
 import AppInstallation from './AppInstallation';
+import AppPeople from './AppPeople';
 import AppPermissions from './AppPermissions';
 import AppPresets from './AppPresets';
 import AppSettings from './AppSettings';
@@ -55,6 +56,8 @@ export interface AppDetailsProps {
   /** The person gives FLUJO the bundle file of the app again. */
   onChooseFile: () => void;
   onEndInstallation: () => void;
+  /** An admin opens an app that reaches the whole computer for everybody here, or takes that back. */
+  onOpenToAll: (isOpen: boolean) => void;
   onLook: () => void;
   onComputer: () => void;
   /** An older version was brought back. */
@@ -100,6 +103,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
           <Typography variant="body2" color="textSecondary">{t('ui.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
         )}
       </div>
+      {status?.people && <AppPeople app={app} people={status.people} onOpen={act.onOpenToAll} />}
       {sharedValues.length > 0 && (
         <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
           <Typography>{t('apps.values.shared', { names: formatList(sharedValues) })}</Typography>
@@ -115,6 +119,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
         onRestart={act.onRestart}
         onNeedsClient={() => setNeedsClient(true)}
       />
+      {state?.kind === 'waitsForYes' && <Typography sx={{ overflowWrap: 'anywhere' }}>{t('problem.SHARED_VALUE_WAITS', state)}</Typography>}
       {state?.kind === 'broken' && <AppTrouble app={app} state={state} onRestart={act.onRestart} onSave={act.onSave} />}
       <InstallationNews name={app.name} installation={installation} onInstall={() => act.onInstall('install')} onWaitNoLonger={act.onWaitNoLonger} onChooseFile={act.onChooseFile} onEnd={act.onEndInstallation} />
       {(state?.kind === 'startUnknown' || state?.kind === 'noAddress') && (

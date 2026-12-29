@@ -11,25 +11,32 @@ import { createLogger } from '@/utils/logger';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
+import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { hasAllAnswers, isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
+import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { goalAcceptance } from '@/shared/types/ultrateam';
 import { factoryAgentsFor, type UltrateamProposal } from './teamSpec';
-import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 import { tellChange } from '@/utils/workspaceChanges';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { SHOWN_CHARACTERS, boardFiles, readBoardFile } from './handIn';
 import { readHandIn, readsHandIn } from './findHandIn';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
-import { isMeetingGone } from '@/backend/services/meetings/store';
+import { getMeeting, isMeetingGone } from '@/backend/services/meetings/store';
+import { chatAbove } from '@/backend/execution/meeting/participantTargets';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { pauseTeamOfStoppedMeeting, unpauseTeamOfContinuedMeeting, wasMissedByStop, type MeetingBefore } from './meetingSink';
 import { TEST_COMMANDS, TeamGates, unusableHandIn, unusableTests, type GatedTask } from './teamGates';
-import { linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { continueWorkOf, currentStarter } from '@/backend/services/accounts/context';
+import { isForSomebodyElse, whoseSavedWork, whoseWorkNow } from '@/backend/services/accounts/whoseWork';
+import { limitedMachine, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { outsideMembersRefusal } from './teamSettings';
 import { fleetSummaryOf, isDoneOnBoard, readUltrateamSummaryView } from './teamFleetSummary';
 import {
   ULTRATEAM_GOAL_TASK, createUltrateamRecord, deleteUltrateamRecord, tellChatOfTeam, hasUltrateamEnded, keepUltrateamGoal, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
@@ -110,6 +117,8 @@ interface LiveTeam {
   hasToCount?: boolean;
   /** The linked machine that started the team; every member's turn is its work (none: this machine's own). */
   startedByMachine?: string;
+  /** The person every member's turn is for. */
+  startedBy?: string;
 }
 
 const host = globalThis as typeof globalThis & { __flujoUltrateams?: Map<string, LiveTeam>; __flujoUltrateamStops?: Map<string, Promise<unknown>> };
@@ -345,6 +354,35 @@ async function tellMachineOutOfReach(live: LiveTeam, seat: UltrateamMemberRecord
   });
 }
 
+async function memberWaitsOrRuns(conversationId: string): Promise<boolean> {
+  if (isConversationExecutionLocked(conversationId)) return true;
+  const saved = await loadConversationState(conversationId).catch(() => undefined);
+  return saved?.status === 'awaiting_tool_approval'
+    && (isWaitingForPerson(saved) || hasAllAnswers(saved) || Boolean(saved.pendingToolCalls?.length));
+}
+
+async function untilMemberTurnIsFree(
+  conversationId: string,
+  signal: AbortSignal,
+  thenGoesOn: <T>(wait: Promise<T>) => Promise<T>,
+): Promise<boolean> {
+  if (!await memberWaitsOrRuns(conversationId)) return false;
+  return thenGoesOn((async () => {
+    let waited = false;
+    let wake = () => {};
+    const stopHearing = executionEventBus.subscribe(conversationId, () => wake());
+    try {
+      while (!signal.aborted && await memberWaitsOrRuns(conversationId)) {
+        waited = true;
+        await Promise.race([new Promise<void>((resolve) => { wake = resolve; }), sleep(1_000, signal)]);
+      }
+      return waited;
+    } finally {
+      stopHearing();
+    }
+  })());
+}
+
 async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Promise<void> {
   await ensureMemberToolSet(live, name);
   const handle = live.team.member(name);
@@ -381,6 +419,18 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     if (change) member = (await giveSeatFreshAgent(live.teamId, name, change))?.members.find((candidate) => candidate.name === name) ?? member;
     const first = occupantTurnsOf(member) === 0;
     const seat = member;
+    if (!seat.machineId && await untilMemberTurnIsFree(seat.childConversationId, signal, thenGoesOn)) {
+      if (signal.aborted) return;
+      await mutateUltrateam(live.teamId, (current) => ({
+        ...current,
+        members: current.members.map((candidate) => candidate.name === name && candidate.childConversationId === seat.childConversationId
+          ? { ...candidate, conversationBegun: true, occupantTurns: Math.max(1, occupantTurnsOf(candidate)) }
+          : candidate),
+      }));
+      live.team.notify();
+      again = await stillWaiting();
+      continue;
+    }
     const turn: RunningTurn = { end: new AbortController(), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
     live.busy.set(name, turn);
     tellChange('teams');
@@ -483,7 +533,7 @@ function startLoop(live: LiveTeam, member: UltrateamMemberRecord): void {
   if (isGone || member.failed) return;
   const controller = new AbortController();
   live.loops.set(member.name, controller);
-  const run = bindToCurrentWorkspace(() => runForLinkedMachine(live.startedByMachine, () => runMember(live, member.name, controller.signal)));
+  const run = bindToCurrentWorkspace(() => continueWorkOf(live, () => runForLinkedMachine(live.startedByMachine, () => runMember(live, member.name, controller.signal))));
   const ended = run()
     .catch((error) => log.warn('An Ultrateam member stopped unexpectedly; the next sweep starts it again', { teamId: live.teamId, member: member.name, error }))
     .finally(() => { if (live.loops.get(member.name) === controller) { live.loops.delete(member.name); live.ended.delete(member.name); } });
@@ -513,7 +563,9 @@ export function releaseMember(teamId: string, name: string): void {
 
 async function readResult(team: BesideTeam, teamId: string): Promise<{ result: string; hasFiles: boolean }> {
   const root = team.supervisor();
-  const conversationId = (await loadUltrateam(teamId))?.conversationId;
+  const record = await loadUltrateam(teamId);
+  const meeting = record?.sink?.kind === 'meeting' ? await getMeeting(record.sink.meetingId).catch(() => null) : null;
+  const conversationId = meeting ? chatAbove(meeting) : record?.conversationId;
   const task = await root.call('factory_workflow', { action: 'get', taskId: ULTRATEAM_GOAL_TASK });
   const candidate = task?.candidate;
   if (!candidate) return { result: '', hasFiles: false };
@@ -530,7 +582,8 @@ async function readResult(team: BesideTeam, teamId: string): Promise<{ result: s
       const saved = await writeRunResource({
         conversationId, name: path.posix.basename(filePath), kind: isText ? 'text' : 'blob', mimeType: classifyAttachment(filePath).mimeType,
         idempotencyKey: `ultrateam-result:${teamId}:${candidate.id}:${filePath}`,
-        data: { base64: bytes.toString('base64') }, producedBy: { source: 'capture' },
+        data: { base64: bytes.toString('base64') },
+        producedBy: { source: 'capture', toolName: 'ultrateam' },
       }).catch((error) => { log.warn('A file of a team could not be saved for its chat', { teamId, error }); return null; });
       if (saved && !('skipped' in saved)) { parts.push(`--- ${filePath} ---\n${saved.uri}`); continue; }
     }
@@ -706,8 +759,9 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
     const team = openBoard(record.teamId);
     live = {
       teamId: record.teamId, conversationId: record.conversationId, team, loops: new Map(), ended: new Map(), busy: new Map(), goesOn: new Set(), isPaused: false, toldAboutRetired: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate(),
-      gates: new TeamGates(record.teamId, team, () => pauseUltrateam(record.teamId, 'chat-stopped')),
+      gates: new TeamGates(record, team, () => pauseUltrateam(record.teamId, 'chat-stopped')),
       startedByMachine: record.startedByMachine,
+      startedBy: record.startedBy,
     };
     liveTeams().set(liveKey(record.teamId), live);
     const current = live;
@@ -773,7 +827,7 @@ async function startOutsideMembers(live: LiveTeam, record: UltrateamRecord): Pro
     noteGoesOn(live, member.name, atWork.has(member.name));
     if (member.stopped || member.retired || running.has(member.name)) continue;
     try {
-      const refusal = hostedCustomerOutsideWorkersRefusal();
+      const refusal = await continueWorkOf(record, outsideMembersRefusal);
       if (refusal) throw new Error(refusal);
       await mkdir(member.outside.folder, { recursive: true });
       await root.call('factory_start_worker', {
@@ -822,6 +876,7 @@ export async function startUltrateam(
     members: team.members.map((member) => ({ ...member, childConversationId: randomUUID(), turns: 0, occupantTurns: 0 })),
     createdAt: now, updatedAt: now,
     ...(linkedMachineMark() ? { startedByMachine: linkedMachineMark() } : {}),
+    ...(currentStarter() ? { startedBy: currentStarter() } : {}),
   };
   await createUltrateamRecord(record);
   const { sink } = record;
@@ -920,6 +975,15 @@ async function loopsEnd(live: LiveTeam): Promise<void> {
 
 export async function stopUltrateam(teamId: string): Promise<UltrateamRecord | null> {
   const record = await mutateUltrateam(teamId, (current) => ['finished', 'stopped'].includes(current.status) ? undefined : { ...current, status: 'stopped', finishedAt: Date.now() });
+  if (record?.status === 'stopped') {
+    for (const member of record.members) {
+      if (member.outside || member.machineId) continue;
+      const saved = await loadConversationState(member.childConversationId).catch(() => undefined);
+      if (saved?.status === 'awaiting_tool_approval' && !isConversationExecutionLocked(member.childConversationId)) {
+        await stopConversationRun(member.childConversationId, saved, member.childConversationId).catch(() => undefined);
+      }
+    }
+  }
   const live = liveTeam(teamId);
   if (!live || record?.status !== 'stopped') return record;
   await afterEarlierStops(teamId, async () => {
@@ -930,6 +994,27 @@ export async function stopUltrateam(teamId: string): Promise<UltrateamRecord | n
   });
   void afterEarlierStops(teamId, () => loopsEnd(live));
   return record;
+}
+
+/**
+ * Whoever has a say in what a team does has it from then on, as with an automation: its members work with the rights of
+ * that person, never on what somebody else says with rights only another one has. They go on where they were.
+ */
+export async function letTeamWorkForWhoeverAsks(record: UltrateamRecord): Promise<UltrateamRecord> {
+  const { startedBy, linkedMachine } = whoseWorkNow();
+  if (!isForSomebodyElse({ startedBy, linkedMachine }, whoseSavedWork(record))) return record;
+  const changed = await mutateUltrateam(record.teamId, (current) => ({ ...current, startedBy, startedByMachine: limitedMachine(linkedMachine) ?? current.startedByMachine }));
+  await afterEarlierStops(record.teamId, async () => {
+    const live = liveTeam(record.teamId);
+    const now = await loadUltrateam(record.teamId);
+    if (!live || !now || (live.startedBy === now.startedBy && live.startedByMachine === now.startedByMachine)) return;
+    abortLoops(live);
+    for (const member of now.members) if (member.outside) await stopOutsideWorker(now.teamId, member.name);
+    await loopsEnd(live);
+    stopLive(live);
+    await ensureUltrateamRunning(now);
+  });
+  return changed ?? record;
 }
 
 async function ordinaryTeamsOfChat(conversationId: string): Promise<UltrateamRecord[]> {

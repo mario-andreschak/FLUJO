@@ -27,7 +27,7 @@ const show = (part: Partial<Ticket>) => {
 it('loads no picture from an address somebody wrote into a ticket', () => {
   const { container } = show({ message: 'Look: ![the plan](https://bad.example/?d=secret) and ![](https://bad.example/2)' });
   expect(container.querySelector('img')).toBeNull();
-  expect(container.textContent).toContain('Look: the plan and https://bad.example/2');
+  expect(container.textContent).toContain('Look: Show picture: the plan (bad.example) and Show picture: bad.example');
 });
 
 describe('a long ticket', () => {

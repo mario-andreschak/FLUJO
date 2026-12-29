@@ -28,6 +28,27 @@ export const valuesMessageRows = {
   'values.add': ['Add a value', 'Añadir un valor', 'Wert hinzufügen', 'Ajouter une valeur', 'Aggiungi un valore', 'Adicionar um valor', '添加值'],
   'values.addHeader': ['Add a header', 'Añadir una cabecera', 'Header hinzufügen', 'Ajouter un en-tête', 'Aggiungi un header', 'Adicionar um cabeçalho', '添加请求头'],
   'values.save': ['Save', 'Guardar', 'Speichern', 'Enregistrer', 'Salva', 'Salvar', '保存'],
+  'values.place.asks': [
+    '{person} wants to use the shared value “{value}” in “{name}”. It would go to {address}.',
+    '{person} quiere usar el valor compartido «{value}» en «{name}». Iría a {address}.',
+    '{person} möchte den gemeinsamen Wert „{value}“ in „{name}“ benutzen. Er würde an {address} gehen.',
+    '{person} souhaite utiliser la valeur partagée « {value} » dans « {name} ». Elle serait envoyée à {address}.',
+    '{person} vuole usare il valore condiviso «{value}» in «{name}». Andrebbe a {address}.',
+    '{person} quer usar o valor compartilhado “{value}” em “{name}”. Ele iria para {address}.',
+    '{person}想在“{name}”中使用共享值“{value}”。它会发送到 {address}。',
+  ],
+  'values.place.asksUnknown': [
+    'The shared value “{value}” would go to {address} for “{name}”.', 'El valor compartido «{value}» iría a {address} para «{name}».', 'Der gemeinsame Wert „{value}“ würde für „{name}“ an {address} gehen.',
+    'La valeur partagée « {value} » serait envoyée à {address} pour « {name} ».', 'Il valore condiviso «{value}» andrebbe a {address} per «{name}».', 'O valor compartilhado “{value}” iria para {address}, para “{name}”.', '共享值“{value}”会为“{name}”发送到 {address}。',
+  ],
+  'values.place.refused': [
+    'The shared value “{value}” does not go to {address} for “{name}”. You or somebody else said no.', 'El valor compartido «{value}» no va a {address} para «{name}». Tú u otra persona dijo que no.', 'Der gemeinsame Wert „{value}“ geht für „{name}“ nicht an {address}. Du oder jemand anderes hat Nein gesagt.',
+    'La valeur partagée « {value} » n’est pas envoyée à {address} pour « {name} ». Vous ou quelqu’un d’autre avez refusé.', 'Il valore condiviso «{value}» non va a {address} per «{name}». Tu o qualcun altro ha detto di no.', 'O valor compartilhado “{value}” não vai para {address}, para “{name}”. Você ou outra pessoa disse não.', '共享值“{value}”不会为“{name}”发送到 {address}。你或其他人已拒绝。',
+  ],
+  'values.place.yes': ['Yes, it may go there', 'Sí, puede ir allí', 'Ja, er darf dorthin', 'Oui, elle peut y aller', 'Sì, può andarci', 'Sim, pode ir para lá', '同意发送'],
+  'values.place.no': ['No', 'No', 'Nein', 'Non', 'No', 'Não', '不同意'],
+  'values.place.yesAfterAll': ['Let it go there after all', 'Permitirlo de todos modos', 'Doch erlauben', 'L’autoriser finalement', 'Consentilo comunque', 'Permitir mesmo assim', '改为同意'],
+  'values.place.failed': ['Your answer was not saved.', 'Tu respuesta no se guardó.', 'Deine Antwort wurde nicht gespeichert.', 'Votre réponse n’a pas été enregistrée.', 'La tua risposta non è stata salvata.', 'Sua resposta não foi salva.', '你的回答没有保存。'],
   'pathField.choose': ['Choose…', 'Elegir…', 'Auswählen…', 'Choisir…', 'Scegli…', 'Escolher…', '选择…'],
   'pathField.close': ['Close the choice', 'Cerrar la selección', 'Auswahl schließen', 'Fermer le choix', 'Chiudi la scelta', 'Fechar a escolha', '关闭选择'],
 } as const satisfies Record<string, MessageRow>;

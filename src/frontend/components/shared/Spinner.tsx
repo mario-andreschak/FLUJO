@@ -12,6 +12,9 @@ interface SpinnerProps {
   sx?: SxProps<Theme>;
 }
 
+/** What is there within this time comes without a sign that it was waited for. */
+const SHOWS_AFTER_MS = 300;
+
 /**
  * A reusable spinner component for loading states
  */
@@ -42,6 +45,8 @@ const Spinner: React.FC<SpinnerProps> = ({
     <Box 
       component="span" 
       sx={{ 
+        '@keyframes spinner-shows': { from: { visibility: 'hidden' } },
+        animation: `spinner-shows 0s ${SHOWS_AFTER_MS}ms backwards`,
         display: 'inline-block',
         lineHeight: 0,
         ...customSx

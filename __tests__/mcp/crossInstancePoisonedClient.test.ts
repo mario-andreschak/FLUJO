@@ -68,6 +68,7 @@ beforeEach(() => {
   global.__mcp_clients?.clear();
   global.__mcp_active_transports?.clear();
   global.__mcp_connecting?.clear();
+  global.__mcp_last_connection_error?.clear();
   global.__mcp_starting_up = false;
 });
 
@@ -108,6 +109,20 @@ describe('cross-instance client teardown', () => {
     // The tool ran on the freshly built client, never on the closed one.
     expect(callToolMock.mock.calls[0][0]).toBe(second.client);
     expect(createNewClientMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('why an app does not start', () => {
+  it('is known to every instance, whichever one tried', async () => {
+    const refused = makeClient();
+    refused.client.connect.mockRejectedValue(new Error('It waits for a yes.'));
+    createNewClientMock.mockReturnValue(refused.client);
+
+    await expect(new MCPService().connectServer('srv')).resolves.toMatchObject({ success: false });
+
+    await expect(new MCPService().getServerStatus('srv')).resolves.toMatchObject({
+      status: 'error', message: expect.stringContaining('It waits for a yes.'),
+    });
   });
 });
 

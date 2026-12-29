@@ -121,7 +121,7 @@ export function TicketCard({
             </>
           )}
         >
-          {message && <FirstLines lines={6}><RichText text={message} pictures={false} /></FirstLines>}
+          {message && <FirstLines lines={6}><RichText text={message} /></FirstLines>}
           {shownLabels.length > 0 && (
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
               {shownLabels.map(label => <Chip key={label} label={label} size="small" />)}

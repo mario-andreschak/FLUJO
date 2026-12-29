@@ -1,11 +1,12 @@
 import castArray from 'lodash/castArray';
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
+import { readWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { onCameBack } from '@/frontend/services/changes';
-import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
+import { DEFAULT_WORKSPACE, getSelectedWorkspace, workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
 import { chatTimeOf, type ChatHelper, type ChatNewsCount, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
-import { createAsking, detailOf } from './asking';
+import { createAsking, detailOf, isRefusal } from './asking';
 import { createChanges } from './changes';
 import { createChats } from './chats';
 import { contentOf } from './chatWords';
@@ -35,6 +36,7 @@ export { OTHER_NOT_TAKEN } from './talkActions';
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
 const DEVICE_ANSWERS_WITHIN_MS = 1_000;
 const KEEPS_WATCH = 'flujo-keeps-watch-over-chats';
+const OLD_PINS = 'flujo-ui:chat-sidebar:pinned';
 
 /**
  * What the chat page knows, without React. The state is read-only: it changes by the actions below and by the
@@ -233,10 +235,28 @@ export function createChatStore(
 
     /** Reads what the page needs and follows the server until the returned function is called. */
     start(): () => void {
+      let isHere = true;
       if (!started) void readDevice();
       started = true;
       connectWhenNeeded();
       void list.copy.load();
+      const savedPins = readWorkspaceUiPreference<unknown>(OLD_PINS, []);
+      const oldPins = Array.isArray(savedPins)
+        ? savedPins.filter((id): id is string => typeof id === 'string' && id.length > 0)
+        : [];
+      if (oldPins.length > 0) {
+        const isDefaultWorkspace = getSelectedWorkspace() === DEFAULT_WORKSPACE;
+        const key = workspaceLocalStorageKey(OLD_PINS);
+        void asking.until(async () => {
+          const resetsBefore = list.copy.resets();
+          const { at } = await api.markChats([], {}, oldPins);
+          try {
+            window.localStorage.removeItem(key);
+            if (isDefaultWorkspace) window.localStorage.removeItem(OLD_PINS);
+          } catch { /* private mode */ }
+          if (at.list !== undefined && !list.copy.hasReached(at.list, resetsBefore)) await list.copy.refresh();
+        }, { isFinal: error => !isHere || isRefusal(error) }).catch(() => undefined);
+      }
       void matters.copy.load();
       const forgetNews = device.listen(news => {
         if ('draft' in news) drafts.takeNews(news.draft);
@@ -254,6 +274,7 @@ export function createChatStore(
       window.addEventListener('online', comeBack);
       window.addEventListener('pagehide', leave);
       return () => {
+        isHere = false;
         document.removeEventListener('visibilitychange', onVisibility);
         stopReturns();
         window.removeEventListener('online', comeBack);

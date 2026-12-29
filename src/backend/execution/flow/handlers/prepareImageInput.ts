@@ -1,10 +1,11 @@
-import sharp from 'sharp';
+import sharp, { type Metadata } from 'sharp';
 import type OpenAI from 'openai';
 import type { Model } from '@/shared/types/model';
+import { resolveModelAdapter } from '@/shared/types/model/provider';
 import { estimateWireInputTokens } from './wireTokenEstimate';
 
 type Message = OpenAI.ChatCompletionMessageParam;
-type ModelIdentity = Pick<Model, 'provider' | 'adapter' | 'name'>;
+type ModelIdentity = Pick<Model, 'provider' | 'adapter' | 'name'> & Partial<Pick<Model, 'fallbackPolicy'>>;
 
 /** A provider projection only: the original attachment and canonical transcript
  * remain unchanged. Process sequentially so a batch of 8K images does not decode
@@ -77,9 +78,14 @@ export async function prepareImageInput(
         // libvips decodes only the first frame; preserve animated sources in the
         // canonical attachment. Its pixel limit also rejects decompression bombs.
         const decoder = sharp(bytes, { limitInputPixels: 268_402_689, sequentialRead: true }).autoOrient();
-        const metadata = await decoder.metadata();
-        let width = metadata.autoOrient?.width ?? metadata.width;
-        let height = metadata.autoOrient?.height ?? metadata.height;
+        let metadata: Metadata | undefined;
+        try {
+          metadata = await decoder.metadata();
+        } catch (error) {
+          if (error instanceof Error && /pixel limit/i.test(error.message)) throw error;
+        }
+        let width = metadata?.autoOrient?.width ?? metadata?.width;
+        let height = metadata?.autoOrient?.height ?? metadata?.height;
         if (!width || !height) { content.push(part); continue; }
         const originalWidth = width, originalHeight = height;
         const scale = Math.min(1, 4096 / Math.max(width, height),
@@ -91,9 +97,12 @@ export async function prepareImageInput(
           else height = Math.max(1, (Math.ceil(height / 32) - 1) * 32);
         }
         const needsResize = width < originalWidth || height < originalHeight;
+        const convertsForAdapter = (sourceFormat === 'gif' || sourceFormat === 'avif')
+          && !options.model?.fallbackPolicy
+          && resolveModelAdapter(options.model?.provider, options.model?.adapter) === 'antigravity-cli';
         let url = resolved;
-        if (needsResize || bytes.length > 4 * 1024 * 1024) {
-          const resized = decoder.resize(width, height, { fit: 'fill', withoutEnlargement: true });
+        if (needsResize || bytes.length > 4 * 1024 * 1024 || convertsForAdapter) {
+          const resized = needsResize ? decoder.resize(width, height, { fit: 'fill', withoutEnlargement: true }) : decoder;
           // Preserve lossy source formats when downscaling so a resized WebP/JPEG
           // stays compact instead of inflating 10-20x into lossless PNG (#1812).
           let encoded: Buffer;
@@ -116,7 +125,7 @@ export async function prepareImageInput(
         }
         if (options.shouldAbort?.()) throw new DOMException('Image preparation cancelled', 'AbortError');
         prepared = { url, width: originalWidth, height: originalHeight,
-          ...(url !== resolved ? { source: await options.preserve?.(original) } : {}) };
+          ...(needsResize ? { source: await options.preserve?.(original) } : {}) };
         cache.set(original, prepared);
       }
       if (prepared.url !== original) changed = true;

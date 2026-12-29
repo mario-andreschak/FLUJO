@@ -1,5 +1,6 @@
 import { AgentNotReadableError, withoutUnreadable } from '@/backend/services/flow/agentNotReadable';
 import { flowService } from '@/backend/services/flow/index';
+import { nameOfAgent } from '@/backend/services/flow/listedAgents';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { demandOfComputer } from '@/backend/services/approvals/permissions';
 import { modelService } from '@/backend/services/model';
@@ -35,7 +36,9 @@ export const memoryAgentOf = (chat: SavedChat): string | undefined =>
   chat.personaAttribution?.personaId ?? chat.personaTargetId;
 
 /** Nobody was chosen for this chat, for example because no AI was connected when it was brought in. */
-export const hasNobody = (chat: SavedChat): boolean => !chat.flowId && !chat.flowSnapshot && memoryAgentOf(chat) === undefined && !chat.personaArchived && !chat.meetingRoom;
+export const hasNobody = (chat: SavedChat): boolean =>
+  (!chat.flowId || isQuickChatFlowId(chat.flowId))
+  && !chat.flowSnapshot && memoryAgentOf(chat) === undefined && !chat.personaArchived && !chat.meetingRoom;
 
 /** Puts these fields in place of the ones that said who answers. */
 export function writeSetupFields(chat: Omit<SharedState, 'messages'>, fields: SetupFields): void {
@@ -122,6 +125,7 @@ async function setupWithAgent(chat: SavedChat, models: Model[]) {
   const { flowId, flowSnapshot, chosen } = chat;
   if (hasNobody(chat)) return { answerer: await usualAnswerer() ?? NOBODY, gone: undefined, needs: NOTHING, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
   const instead = await savedAgentInstead(chat);
+  const nameNow = flowSnapshot && !instead && flowId ? await nameOfAgent(flowId) : undefined;
   let isUnread = false;
   const agent = instead ?? await agentOfChat(chat).catch((error) => {
     isUnread = error instanceof AgentNotReadableError;
@@ -131,7 +135,7 @@ async function setupWithAgent(chat: SavedChat, models: Model[]) {
   const version = flowSnapshot && !instead && !chosen?.newest ? agentVersionOf(withoutAdditions(flowSnapshot, chosen)) : undefined;
   return {
     answerer: {
-      kind: 'agent', id: flowId ?? '', name: agent?.name ?? '', ...(version ? { version } : {}),
+      kind: 'agent', id: flowId ?? '', name: nameNow || agent?.name || '', ...(version ? { version } : {}),
     } as Answerer,
     gone: isUnread ? undefined : !agent ? { kind: 'agent' as const, id: flowId ?? '' }
       : goneAi ? { kind: 'ai' as const, id: goneAi } : undefined,
@@ -168,9 +172,15 @@ async function setupWithMemory(chat: SavedChat) {
   };
 }
 
-export function setupParts(chat: SavedChat, models: Model[]) {
+export async function setupParts(chat: SavedChat, models: Model[]) {
   if (memoryAgentOf(chat) || chat.personaArchived) return setupWithMemory(chat);
-  return isQuickChatFlowId(chat.flowId) ? setupWithAi(chat, models) : setupWithAgent(chat, models);
+  if (isQuickChatFlowId(chat.flowId)) {
+    if (chat.flowSnapshot) return setupWithAi(chat, models);
+    const { withQuickChatCopy } = await import('@/backend/services/flow/quickChatCopy');
+    const resolved = await withQuickChatCopy(chat.conversationId || 'quickchat-copy', { ...chat });
+    return resolved.flowSnapshot ? setupWithAi(resolved, models) : setupWithAgent(chat, models);
+  }
+  return setupWithAgent(chat, models);
 }
 
 /** What of all this was deleted, the most important first, and with what the chat goes on until it is back or replaced. */
@@ -196,7 +206,11 @@ async function missingIn(chat: SavedChat, { answerer, gone, needs, apps }: Await
 /** Who and what gives the next answer of a chat. */
 export async function setupOfChat(conversationId: string, chat: SavedChat): Promise<ChatSetup> {
   if (chat.meetingRoom) return setupOfRoom(conversationId, chat);
-  const next = asNextAnswerFinds(chat);
+  let next = asNextAnswerFinds(chat);
+  if (!next.flowSnapshot && isQuickChatFlowId(next.flowId)) {
+    const { withQuickChatCopy } = await import('@/backend/services/flow/quickChatCopy');
+    next = await withQuickChatCopy(conversationId, { ...next });
+  }
   const readable = await readableAis();
   const models = readable ?? [];
   const [parts, folder] = await Promise.all([
@@ -221,12 +235,21 @@ export async function setupOfChat(conversationId: string, chat: SavedChat): Prom
 }
 
 /** The same for a copy of the chat. It says itself when it asks: what else said that about the chat is not copied. */
-export async function setupForCopy(chat: SavedChat, conversationId: string): Promise<SetupFields & Pick<SharedState, 'memoryAgents'>> {
-  const next = asNextAnswerFinds(chat);
+export async function setupForCopy(
+  chat: SavedChat,
+  conversationId: string,
+  seen?: ReadonlySet<string>,
+): Promise<SetupFields & Pick<SharedState, 'memoryAgents'>> {
+  let next = asNextAnswerFinds(chat);
+  if (!next.flowSnapshot && isQuickChatFlowId(next.flowId)) {
+    const { withQuickChatCopy } = await import('@/backend/services/flow/quickChatCopy');
+    next = await withQuickChatCopy(chat.conversationId || conversationId, { ...next }, seen);
+  }
   const fields = structuredClone(setupFieldsOf(next));
   const level = chat.meetingRoom ? await levelOfRoom(chat.conversationId!) : approvalLevelOf(next);
   const copy = { ...fields, ...savedLevel(level, fields), ...(chat.memoryAgents ? { memoryAgents: [...chat.memoryAgents] } : {}) };
   if (!isQuickChatFlowId(fields.flowId)) return copy;
+  if (!fields.flowSnapshot) return { ...copy, flowId: '' };
   const flowId = quickChatFlowId(conversationId);
-  return { ...copy, flowId, ...(fields.flowSnapshot ? { flowSnapshot: { ...fields.flowSnapshot, id: flowId } } : {}) };
+  return { ...copy, flowId, flowSnapshot: { ...fields.flowSnapshot, id: flowId } };
 }

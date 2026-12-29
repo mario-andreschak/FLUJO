@@ -1,5 +1,10 @@
 import type OpenAI from 'openai';
+import type { Model } from '@/shared/types/model';
+import { adaptMediaInputsForModel } from '@/backend/services/chatAttachments/modelInput';
+import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
+import { prepareImageInput } from '@/backend/execution/flow/handlers/prepareImageInput';
 import { withFlujoLines } from '@/utils/shared/ownLines';
+import { extractText } from './messageUtils';
 import type { CompletionInput, ModelSteering, SteeringDelivery } from './types';
 
 /** The transport may have accepted this input. Preserve the held delivery for
@@ -19,10 +24,37 @@ export function steeringMessages({ messages }: Pick<SteeringDelivery, 'messages'
   }));
 }
 
-export function steeringText(batch: Pick<SteeringDelivery, 'messages'>): string {
-  return steeringMessages(batch)
-    .map(({ content }) => typeof content === 'string' ? content : JSON.stringify(content))
+export function steeringTextOfMessages(messages: readonly OpenAI.ChatCompletionMessageParam[]): string {
+  return messages
+    .map(({ content }) => extractText(content))
+    .filter(Boolean)
     .join('\n\n');
+}
+
+export function steeringText(batch: Pick<SteeringDelivery, 'messages'>): string {
+  return steeringTextOfMessages(steeringMessages(batch));
+}
+
+export async function prepareSteeringWireMessages(
+  batch: Pick<SteeringDelivery, 'messages'>,
+  options: {
+    model: Model;
+    conversationId?: string;
+    nodeId?: string;
+    commitDurableMutation?: <T>(task: () => Promise<T>) => Promise<T>;
+  },
+): Promise<OpenAI.ChatCompletionMessageParam[]> {
+  const initial = steeringMessages(batch);
+  const adapted = await adaptMediaInputsForModel(initial, options.model, undefined, undefined, {
+    conversationId: options.conversationId,
+    nodeId: options.nodeId,
+    commitDurableMutation: options.commitDurableMutation,
+  });
+  const hydrated = await hydrateRunResourceMedia(adapted, options.nodeId, {
+    conversationId: options.conversationId,
+    commitDurableMutation: options.commitDurableMutation,
+  });
+  return prepareImageInput(hydrated, { model: options.model });
 }
 
 /** Keep the old direct-adapter seam usable; production supplies the fenced source. */

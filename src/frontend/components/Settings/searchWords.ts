@@ -70,6 +70,15 @@ export const SEARCH_WORDS: Readonly<Record<PlaceId | typeof ELSEWHERE[number]['i
     'rede wifi lan internet remoto público; rede acesso à rede lan wifi localhost público internet remoto celular tablet https proxy docker firewall domínio endereço ip sandbox',
     '网络 局域网 wifi 互联网 远程 公开; 网络 网络访问 局域网 wifi localhost 公开 互联网 远程 手机 平板 https 代理 proxy docker 防火墙 域名 ip 地址 sandbox',
   ],
+  websites: [
+    'website web page browser cors; website web page origin browser cors cross-origin api allow block domain',
+    'sitio web página navegador cors; sitio web página origen navegador cors api permitir bloquear dominio',
+    'Website Webseite Browser CORS; Website Webseite Internetseite Herkunft Browser CORS API erlauben sperren Domain',
+    'site web page navigateur cors; site web page origine navigateur cors api autoriser bloquer domaine',
+    'sito web pagina browser cors; sito web pagina origine browser cors api consentire bloccare dominio',
+    'site página navegador cors; site página origem navegador cors api permitir bloquear domínio',
+    '网站 网页 浏览器 cors; 网站 网页 来源 浏览器 cors 跨域 api 允许 阻止 域名',
+  ],
   encryption: [
     'encryption password passphrase recovery lock; encryption encrypt decrypt passphrase password secret api key credentials recovery key keychain lock unlock security',
     'cifrado contraseña frase recuperación bloquear; cifrado cifrar encriptar descifrar frase contraseña secreto clave de api credenciales clave de recuperación bloquear desbloquear seguridad encryption api key',

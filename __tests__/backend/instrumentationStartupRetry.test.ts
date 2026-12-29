@@ -1,5 +1,6 @@
 const mockStartSandboxServer = jest.fn();
 const mockEnsureAllWorkspacesInitialized = jest.fn<Promise<void>, []>();
+const mockLoadAccountsState = jest.fn<Promise<{ mode: string }>, []>();
 let sandboxImportFailures = 0;
 let backendImportFailures = 0;
 
@@ -11,6 +12,7 @@ jest.mock('@/backend/services/security/ownerStartup', () => ({ assertWorkerStart
 jest.mock('@/backend/execution/extensions', () => ({ executionExtensionAdapter: () => undefined }));
 jest.mock('@/backend/services/workspace/migration', () => ({ migrateWorkspaceLayout: async () => undefined }));
 jest.mock('@/backend/services/workspace/layoutReadiness', () => ({ waitForWorkspaceLayoutReady: async () => undefined }));
+jest.mock('@/backend/services/accounts/store', () => ({ loadAccountsState: () => mockLoadAccountsState() }));
 jest.mock('@/backend/mcpApps/sandboxServer', () => {
   if (sandboxImportFailures > 0) {
     sandboxImportFailures -= 1;
@@ -49,6 +51,7 @@ describe('Node instrumentation startup retry (#1642)', () => {
     sandboxImportFailures = 0;
     backendImportFailures = 0;
     mockEnsureAllWorkspacesInitialized.mockResolvedValue(undefined);
+    mockLoadAccountsState.mockResolvedValue({ mode: 'off' });
     errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     infos = jest.spyOn(console, 'info').mockImplementation(() => undefined);
   });
@@ -105,6 +108,19 @@ describe('Node instrumentation startup retry (#1642)', () => {
     await advance(60_000);
     expect(mockEnsureAllWorkspacesInitialized).toHaveBeenCalledTimes(3);
     expect(printed(infos)).toEqual([expect.stringMatching(/^Open it in your browser: http:\/\/localhost:\d+\nYour data is in /)]);
+  });
+
+  it('leaves all work as it is while the list of people is missing, and goes on with it as soon as the list is back', async () => {
+    mockLoadAccountsState.mockResolvedValue({ mode: 'damaged' });
+    await initializeNodeRuntime();
+    await advance(24 * 60 * 60_000);
+    expect(mockEnsureAllWorkspacesInitialized).not.toHaveBeenCalled();
+    expect(mockStartSandboxServer).toHaveBeenCalledTimes(1);
+
+    mockLoadAccountsState.mockResolvedValue({ mode: 'on' });
+    await advance(2_000);
+    expect(mockEnsureAllWorkspacesInitialized).toHaveBeenCalledTimes(1);
+    expect(printed(errors)).toEqual([]);
   });
 
   it('tries the sandbox import again without holding up the workspace startup', async () => {

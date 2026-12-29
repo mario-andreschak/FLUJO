@@ -1,6 +1,8 @@
 import { v5 as uuidv5 } from 'uuid';
 import type { Model } from '@/shared/types/model';
 import { asFleetModel } from '@/shared/fleetModels';
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
+import { resolveModelAdapter } from '@/shared/types/model/provider';
 import { StorageKey } from '@/shared/types/storage';
 import { withModelApiNames } from '@/shared/types/model/apiName';
 import { ANY_KEY, needsNoKey } from '@/shared/types/model/connection';
@@ -57,6 +59,19 @@ export function withCurrentFleetModels(stored: Model[]): { models: Model[]; heal
   return healed > 0 ? { models, healed } : { models: stored, healed: 0 };
 }
 
+/** Until 3.52.0 every AI of an Antigravity connection was saved as one that reads only text. */
+export function withPicturesThroughAntigravity(stored: Model[]): { models: Model[]; healed: number } {
+  let healed = 0;
+  const models = stored.map(model => {
+    if (!isRecord(model) || resolveModelAdapter(model.provider, model.adapter) !== 'antigravity-cli') return model;
+    const inputs = antigravityInputs(model.name);
+    if (model.visionInputCapability === inputs.visionInputCapability && model.inputModalities?.join() === inputs.inputModalities.join()) return model;
+    healed += 1;
+    return { ...model, ...inputs };
+  });
+  return healed > 0 ? { models, healed } : { models: stored, healed: 0 };
+}
+
 /**
  * An AI on the person's own computer or network that came without a key, for example from a backup or a package, is
  * asked with any key, as if it had been added on the page. For answering only: what is saved keeps its empty key, so a
@@ -86,5 +101,6 @@ export async function loadStoredModels(): Promise<{ models: Model[]; healed: num
   if (!Array.isArray(stored)) throw new Error('models.json holds no list of AIs.');
   const withIds = withStoredModelIds(stored);
   const current = withCurrentFleetModels(withIds.models);
-  return { models: withModelApiNames(current.models), healed: withIds.healed + current.healed };
+  const seeing = withPicturesThroughAntigravity(current.models);
+  return { models: withModelApiNames(seeing.models), healed: withIds.healed + current.healed + seeing.healed };
 }

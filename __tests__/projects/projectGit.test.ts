@@ -61,6 +61,18 @@ describe('project Git integration', () => {
     await expect(readProjectGit(path.join(parent, 'deleted'))).resolves.toBeNull();
   });
 
+  it('takes no settings from files that only look like a repository', async () => {
+    const inside = path.join(repo, 'inside');
+    const started = path.join(parent, 'started');
+    await simpleGit(repo).raw(['init', '--bare', inside]);
+    await fs.writeFile(path.join(inside, 'config'), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "echo x > '${started.replaceAll('\\', '/')}' #"\n`);
+    await simpleGit(inside).raw(['add', 'config']);
+    await expect(fs.access(started)).resolves.toBeUndefined();
+    await fs.rm(started);
+    await expect(readProjectGit(inside)).rejects.toMatchObject({ code: 'GIT_FAILED' });
+    await expect(fs.access(started)).rejects.toThrow();
+  });
+
   it('finds the repository behind a link to a folder inside it', async () => {
     const inside = path.join(repo, 'inside');
     await fs.mkdir(inside);
@@ -107,6 +119,17 @@ describe('project Git integration', () => {
 
     await removeProjectWorktree(repo, created);
     expect((await readProjectGit(repo))?.worktrees).toHaveLength(1);
+  });
+
+  it('counts a folder as a worktree only when the folder says so too', async () => {
+    const other = path.join(parent, 'other');
+    await fs.mkdir(other);
+    await simpleGit(other).init();
+    const worktree = await addProjectWorktree(repo, 'feat/x', true);
+    const [listed] = await fs.readdir(path.join(repo, '.git', 'worktrees'));
+    await fs.writeFile(path.join(repo, '.git', 'worktrees', listed, 'gitdir'), `${path.join(other, '.git')}\n`);
+    await expect(isProjectCheckout(repo, other)).resolves.toBe(false);
+    await expect(isProjectCheckout(repo, worktree)).resolves.toBe(false);
   });
 
   it('never removes a worktree another tool created', async () => {

@@ -12,11 +12,11 @@ jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }) }));
 jest.mock('@/app/v1/chat/completions/chatCompletionService', () => ({ processChatCompletion: jest.fn(async () => new Response('{}')) }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: jest.fn() }));
-import { GET, POST, OPTIONS } from '@/app/v1/chat/completions/route';
+import { GET, POST } from '@/app/v1/chat/completions/route';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { acquireChatIngress, CHAT_INGRESS_LIMITS, getChatIngressDiagnostics } from '@/utils/http/chatIngress';
 const url = 'http://localhost/v1/chat/completions';
-const methods = [{ method: 'GET', handler: GET }, { method: 'POST', handler: POST }, { method: 'OPTIONS', handler: OPTIONS }];
+const methods = [{ method: 'GET', handler: GET }, { method: 'POST', handler: POST }];
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -72,9 +72,9 @@ it.each(methods)('holds exactly one permit through the accepted $method wrapper 
   const request = new NextRequest(`${url}?workspace=default-workspace&model=model-test&message=hello`, { method,
     ...(method === 'POST' ? { body: '{"model":"model-test","messages":[]}' } : {}),
   });
-  expect((await handler(request)).status).toBe(method === 'OPTIONS' ? 204 : 200);
+  expect((await handler(request)).status).toBe(200);
   expect(wrapperHook).toHaveBeenCalledTimes(1);
-  expect(processChatCompletion).toHaveBeenCalledTimes(method === 'OPTIONS' ? 0 : 1);
+  expect(processChatCompletion).toHaveBeenCalledTimes(1);
 });
 
 it.each(methods)('releases $method admission on wrapper authorization refusal', async ({ method, handler }) => {

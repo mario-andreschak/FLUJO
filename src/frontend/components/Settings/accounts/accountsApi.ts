@@ -103,7 +103,6 @@ const JUST_OPENED_MS = 2_000;
 export async function loadAccounts(signal: AbortSignal, isOpening = false): Promise<Loaded> {
   const session = resultOf(await askForSession(isOpening ? JUST_OPENED_MS : 0));
   const nobody = { user: null, tokens: [], people: null, teams: null, loadedAt: Date.now() };
-  if (session.code === 'ACCOUNTS_DAMAGED' || session.body.mode === 'damaged') return { mode: 'damaged', ...nobody };
   if (!session.ok) throw refusalOf(session);
   if (session.body.mode !== 'on') return { mode: 'off', ...nobody };
   const user = isPerson(session.body.user) ? session.body.user : null;

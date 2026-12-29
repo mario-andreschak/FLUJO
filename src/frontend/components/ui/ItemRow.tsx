@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { Box, ListItemButton, Stack, Typography } from '@mui/material';
 import CutText from './CutText';
+import Tick from './Tick';
 
 const NAME_WIDTH = 180;
 const GAP = 16;
@@ -29,7 +30,7 @@ interface ItemRowContent {
   /** What is wrong, with the button that repairs it. It goes below the name when there is no room beside it. */
   repair?: React.ReactNode;
   selected?: boolean;
-  /** Set while several can be chosen: the row itself is the checkbox. */
+  /** Set while several can be chosen: the row itself is the checkbox, and its box is drawn in place of `leading`. */
   checked?: boolean;
 }
 
@@ -42,9 +43,10 @@ export type ItemRowProps = ItemRowContent & { href?: string; onSelect?: () => vo
 export default function ItemRow({ primary, secondary, secondaryLines, leading, state, trailing, repair, roomy = false, selected = false, checked, onSelect, href }: ItemRowProps) {
   const opens = Boolean(href || onSelect);
   const gap = roomy ? 1.5 : 1;
+  const first = checked === undefined ? leading : <Tick isChosen={checked} isSmall={!roomy} sx={{ m: roomy ? 0.75 : 0.5 }} />;
   const text = (
     <>
-      {leading ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{leading}</Box> : null}
+      {first ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{first}</Box> : null}
       <Box sx={{ containerType: 'inline-size', minWidth: 0, flex: 1 }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: `${GAP}px`, rowGap: 0.5, [STATE_AT_THE_END]: { '& > :where(:not([data-row-text]))': { maxWidth: '50%', textAlign: 'right' } } }}>
           <Box data-row-text sx={{ minWidth: 0, flex: `1 1 ${NAME_WIDTH}px`, overflowWrap: 'anywhere' }}>

@@ -1,5 +1,6 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
+import { isFromPerson } from '@/shared/utils/talkTurns';
 import { createLogger } from '@/utils/logger';
 import { isRunOfChatWorking, saveBetweenRuns, saveDuringRun } from './conversationChange';
 import { chatVersionsOf } from './conversationIndex';
@@ -7,7 +8,7 @@ import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/chatVersions');
 
-const firstOfPerson = (messages: readonly FlujoChatMessage[]) => messages.find(({ role }) => role === 'user');
+const firstOfPerson = (messages: readonly FlujoChatMessage[]) => messages.find(isFromPerson);
 
 /** The first message a person writes in a new version of a chat is the corrected one. */
 export function noteCorrection(state: SharedState, written: readonly FlujoChatMessage[]): void {
@@ -23,9 +24,12 @@ export function noteCorrection(state: SharedState, written: readonly FlujoChatMe
 
 /** The person took the corrected message out again. What they write next stands in its place. */
 export function forgetCorrection(state: SharedState, removed: readonly FlujoChatMessage[]): void {
-  if (state.versionOf?.message !== undefined && firstOfPerson(removed)?.id === state.versionOf.message) {
-    state.versionOf = { ...state.versionOf, message: undefined, again: undefined, answerAgainFiles: undefined };
-  }
+  const { versionOf } = state;
+  if (!versionOf) return;
+  if (versionOf.message !== undefined && !removed.some(({ id }) => id === versionOf.message)) return;
+  const first = firstOfPerson(removed);
+  const replaces = first && first.id !== versionOf.message ? first.id : versionOf.replaces;
+  state.versionOf = { first: versionOf.first, chat: versionOf.chat, replaces };
 }
 
 async function rename(id: string, title: string): Promise<void> {

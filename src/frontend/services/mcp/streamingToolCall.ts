@@ -1,5 +1,7 @@
 'use client';
 
+import type { ProblemValues } from '@/shared/refusal';
+
 export interface StreamingToolProgress {
   progress: number;
   total?: number;
@@ -14,6 +16,8 @@ export interface StreamingToolResult {
   errorType?: string;
   /** The reason FLUJO named. */
   errorCode?: string;
+  /** What stands in its sentence. */
+  values?: ProblemValues;
   httpStatus?: number;
 }
 

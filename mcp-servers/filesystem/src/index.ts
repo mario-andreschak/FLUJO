@@ -9,7 +9,7 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { CALL_FOLDERS_CAPABILITIES, callFoldersOf, configureRootsProvider, runWithCallFolders } from '@flujo-ai/mcp-shared';
+import { OWN_FILES_CAPABILITIES, callFoldersOf, configureRootsProvider, runWithCallFolders } from '@flujo-ai/mcp-shared';
 import {
   filesystemCallTool,
   filesystemToolDefinitions,
@@ -28,7 +28,7 @@ export * from './resources.js';
 
 const server = new Server(
   { name: '@mario.andreschak/mcp-filesystem', version: '0.1.0' },
-  { capabilities: { tools: {}, resources: {}, experimental: CALL_FOLDERS_CAPABILITIES } },
+  { capabilities: { tools: {}, resources: {}, experimental: OWN_FILES_CAPABILITIES } },
 );
 
 configureRootsProvider(async () => (await server.listRoots()).roots);
@@ -84,7 +84,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
   const result = isFilesystemAppUri(uri)
     ? filesystemReadResource(uri)
     : isTouchedFileUri(uri)
-      ? await readTouchedFileResource(uri)
+      ? await runWithCallFolders(callFoldersOf(request.params._meta), () => readTouchedFileResource(uri))
       : { success: false, error: `Unknown filesystem resource: ${uri}`, statusCode: 404 };
   if (!result.success || !result.data) throw new Error(result.error ?? `Could not read ${uri}`);
   return result.data;

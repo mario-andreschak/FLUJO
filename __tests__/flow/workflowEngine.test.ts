@@ -62,8 +62,10 @@ import {
   waitForWorkflowRun,
   continueWorkflowRun,
   getWorkflowRun,
+  holdWorkflowsOfDeletedChats,
   pauseWorkflowRun,
   resumeInterruptedWorkflowRuns,
+  resumeWorkflowsOfRestoredChats,
   startWorkflowRun,
   stopWorkflowHelper,
   stopWorkflowRun,
@@ -75,12 +77,14 @@ import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGat
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { loadWorkflowRun, saveWorkflowRun } from '@/backend/execution/flow/ultracode/workflowRunLog';
 import { mcpService } from '@/backend/services/mcp';
-import { createTask } from '@/backend/services/subflowTasks';
+import { currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { createTask, patchTask } from '@/backend/services/subflowTasks';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { HelperRequest, HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
 import { loadCollectionItem } from '@/utils/storage/backend';
 import { getWorkspaceDbDir } from '@/utils/workspace';
-import { waitUntil } from '../helpers/waitFor';
+import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(60_000);
 
@@ -252,6 +256,51 @@ return [a, b, c];`;
     expect(view.helpers.map((helper) => Boolean(helper.replayed))).toEqual([true, false, false]);
   });
 
+  it('goes on when it is continued right after Stop, and only once when it is asked twice', async () => {
+    const ending = deferred<void>();
+    (patchTask as jest.Mock).mockImplementationOnce(async () => { await ending.promise; return null; });
+    startHelper.mockImplementation(async (request: HelperRequest) => {
+      if (startHelper.mock.calls.length > 1) return done(request.prompt);
+      await new Promise(resolve => request.signal?.addEventListener('abort', resolve));
+      return { status: 'cancelled', childConversationId: 'c1' };
+    });
+    const started = await startWorkflowRun({ conversationId: 'chat', script: script() });
+    if (!started.ok) throw new Error(started.error);
+    const { runId } = started.run;
+    await until(() => startHelper.mock.calls.length === 1);
+    const stopping = stopWorkflowRun(runId, 'chat');
+    await until(async () => (await getWorkflowRun(runId))?.status === 'stopped');
+    const continued = [continueWorkflowRun(runId, { conversationId: 'chat' }), continueWorkflowRun(runId, { conversationId: 'chat' })];
+    ending.resolve();
+    await stopping;
+    expect(await Promise.all(continued)).toMatchObject([{ ok: true }, { ok: true }]);
+    await waitForWorkflowRun(runId);
+    expect(await getWorkflowRun(runId)).toMatchObject({ status: 'completed', result: ['first', 'second', 'third'] });
+    expect(promptsAsked()).toEqual(['first', 'first', 'second', 'third']);
+  });
+
+  it('goes on after Undo of a deleted chat, also when its helper stopped later than the workflow', async () => {
+    const ending = deferred<HelperResult>();
+    startHelper.mockImplementation(async (request: HelperRequest) => (startHelper.mock.calls.length === 1 ? ending.promise : done(request.prompt)));
+    const started = await startWorkflowRun({ conversationId: 'chat', script: script() });
+    if (!started.ok) throw new Error(started.error);
+    const { runId } = started.run;
+    await until(() => startHelper.mock.calls.length === 1);
+    await holdWorkflowsOfDeletedChats(new Set(['chat']));
+    expect(await getWorkflowRun(runId)).toMatchObject({ status: 'stopped' });
+    const saved = mockSaveCollectionItem.mock.calls.length;
+    events.length = 0;
+    ending.resolve({ status: 'cancelled', childConversationId: 'c1' });
+    await ending.promise;
+    await nextTurn();
+    expect(mockSaveCollectionItem.mock.calls).toHaveLength(saved);
+    expect(events).toEqual([]);
+
+    await resumeWorkflowsOfRestoredChats(new Set(['chat']));
+    await waitForWorkflowRun(runId);
+    expect(await getWorkflowRun(runId)).toMatchObject({ status: 'completed', result: ['first', 'second', 'third'] });
+  });
+
   it('Stop does not wait for a full disk', async () => {
     const hanging = deferred<HelperResult>();
     startHelper.mockImplementation(async (request: HelperRequest) => {
@@ -296,6 +345,27 @@ return [a, b, c];`;
     expect(promptsAsked()).toEqual(['third']);
     expect((await getWorkflowRun(finished.runId))!.status).toBe('completed');
     expect(await resumeInterruptedWorkflowRuns()).toEqual({ resumed: 0 });
+  });
+
+  it('works for whoever started it, also after a restart and when somebody else lets it go on', async () => {
+    const workedFor: unknown[] = [];
+    startHelper.mockImplementation(async (request: HelperRequest) => {
+      workedFor.push([request.prompt, currentStarter(), linkedMachineMark()]);
+      return done(request.prompt);
+    });
+    const { runId } = await runForAutomationStarter('ann', () => runForLinkedMachine('laptop', () => run(script())));
+    const asked = async (goOn: () => Promise<unknown>) => {
+      const record = (await loadWorkflowRun(runId))!;
+      Object.assign(record, { status: 'running', ownerId: 'owner-before-restart' });
+      record.calls[2].state = 'running';
+      await saveWorkflowRun(record);
+      workedFor.length = 0;
+      await goOn();
+      await waitForWorkflowRun(runId);
+      return workedFor;
+    };
+    expect(await asked(resumeInterruptedWorkflowRuns)).toEqual([['third', 'ann', 'laptop']]);
+    expect(await asked(() => runForAutomationStarter('bob', () => continueWorkflowRun(runId)))).toEqual([['third', 'ann', 'laptop']]);
   });
 });
 

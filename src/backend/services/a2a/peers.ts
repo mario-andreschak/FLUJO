@@ -12,6 +12,8 @@ import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { agentAddress, discoverA2AAgentCard, type CardOptions } from './agentCard';
 import { invokeA2AEndpoint, METHOD_NOT_FOUND, type A2ACallOptions } from './client';
 import { A2ACallError, a2aRequest } from './transport';
+import { placesChosen } from '../sharedValues/agreedPlaces';
+import { placeOfAgent } from '@/backend/services/sharedValues/places';
 import { VERSION_NOT_SUPPORTED, versionOf } from './versions';
 
 /** An outside agent the person connected. */
@@ -55,7 +57,7 @@ function changeAgents<T>(change: (agents: StoredAgents) => T): Promise<T> {
 
 export async function a2aPeerAuthToken(record: StoredA2APeerRecord): Promise<string | undefined> {
   if (!record.authToken) return undefined;
-  const opened = await resolveAndDecryptApiKey(record.authToken);
+  const opened = await resolveAndDecryptApiKey(record.authToken, placeOfAgent(record));
   if (!opened) throw new Error(`The saved access key of ${record.name} cannot be opened. Unlock FLUJO, or enter the key again.`);
   return opened;
 }
@@ -145,6 +147,7 @@ async function connect(
       lastCheckedAt: now,
     });
   });
+  await placesChosen({ agents: known ? [known] : [] }, { agents: [record] });
   await a2aModelFor(id);
   return viewOf(record, await modelService.loadModels());
 }

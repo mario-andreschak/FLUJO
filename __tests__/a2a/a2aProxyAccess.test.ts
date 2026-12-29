@@ -15,6 +15,7 @@ jest.mock('@/backend/services/accounts/requestAccess', () => ({
   gateAccountRequest: (...args: unknown[]) => accountGate(...args as []),
 }));
 jest.mock('@/backend/services/security/ownerAccess', () => ({
+  isOwnerPolicyConfigured: () => false,
   assertOwnerRequest: (...args: unknown[]) => ownerDenied(...args as []),
   resolveOwnerRequest: jest.fn(async () => ({ ok: false, response: new Response(null, { status: 401 }) })),
   isRemoteAvatarVoiceRequest: jest.fn(() => false),

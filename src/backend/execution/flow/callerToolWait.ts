@@ -56,8 +56,10 @@ interface WaitingRun {
   handedOutAt: number;
 }
 
-const runs = new Map<string, WaitingRun>();
-const runOfCall = new Map<string, WaitingRun>();
+const waitHost = globalThis as typeof globalThis & {
+  __flujoCallerToolWait?: { runs: Map<string, WaitingRun>; runOfCall: Map<string, WaitingRun> };
+};
+const { runs, runOfCall } = waitHost.__flujoCallerToolWait ??= { runs: new Map(), runOfCall: new Map() };
 
 function openCalls(run: WaitingRun): WaitingCall[] {
   return [...run.calls.values()].filter(call => call.handedOut);

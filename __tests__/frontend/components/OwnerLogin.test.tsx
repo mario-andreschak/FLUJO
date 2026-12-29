@@ -166,10 +166,10 @@ describe('people with accounts of their own (#574)', () => {
     expect(await screen.findByText('docker compose exec flujo node scripts/accounts-cli.mjs reset-password <name>')).toBeInTheDocument();
   });
 
-  test('read that sign-in is unavailable when the accounts file is damaged', async () => {
-    serve(answer(503, { error: 'damaged', code: 'ACCOUNTS_DAMAGED' }));
+  test('says why nobody can sign in while the list of people is not there', async () => {
+    serve(answer(503, { code: 'ACCOUNTS_DAMAGED', problem: 'damaged', installMode: 'npm' }));
     render(<OwnerLoginPage />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('An admin must fix that file on the server.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The list of people of this FLUJO cannot be read');
     expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
   });
 });

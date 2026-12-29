@@ -42,7 +42,7 @@ Retrieves data from storage.
 
 #### Query Parameters
 
-- `key` (required): The storage key to retrieve (must be a valid `StorageKey` enum value)
+- `key` (required): The storage key to retrieve (one of the keys below)
 - `defaultValue` (optional): JSON string of the default value to return if the key doesn't exist
 
 #### Response
@@ -66,7 +66,7 @@ Saves data to storage.
 }
 ```
 
-The `key` must be a valid `StorageKey` enum value.
+The `key` must be one of the keys below.
 
 #### Response
 
@@ -82,7 +82,7 @@ Deletes data from storage.
 
 #### Query Parameters
 
-- `key` (required): The storage key to delete (must be a valid `StorageKey` enum value)
+- `key` (required): The storage key to delete (one of the keys below)
 
 #### Response
 
@@ -94,9 +94,9 @@ Deletes data from storage.
 
 ## Storage Keys
 
-The API accepts the preference keys of the `StorageKey` enum, for example `theme` and `speech_settings` (the settings of the workspace).
+The API accepts only what FLUJO's own page keeps here: `theme`, `living_world_enabled` and `speech_settings` (the settings of the workspace).
 
-Keys that hold secrets or belong to a dedicated route (`models`, `mcp_servers`, `flows`, `global_env_vars`, `encryption_key`, `registry_account` and others in `RESERVED_INTERNAL_KEYS`) are refused with `400`. Use `/api/model`, `/api/mcp/servers`, `/api/flow`, `/api/env` and `/api/encryption/secure` instead; they hide stored secrets and check what is saved.
+Every other key is refused with `400`. Use `/api/model`, `/api/mcp/servers`, `/api/flow`, `/api/env` and `/api/encryption/secure` instead; they hide stored secrets and check what is saved.
 
 ## Error Handling
 

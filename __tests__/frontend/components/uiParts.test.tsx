@@ -11,6 +11,20 @@ it('ItemRow gives a name two lines at most', () => {
   expect(screen.getByRole('img', { name: 'Starred' })).toBeInTheDocument();
 });
 
+it('ItemRow is one checkbox while several can be chosen, and draws its box in place of the picture', () => {
+  const choose = jest.fn();
+  const { rerender } = render(<ItemRow checked={false} onSelect={choose} leading={<span data-testid="picture" />} primary="Letters" />);
+  const row = screen.getByRole('checkbox', { name: 'Letters', hidden: true });
+  expect(row).not.toBeChecked();
+  expect(screen.queryByTestId('picture')).toBeNull();
+  const box = screen.getByTestId('CheckBoxOutlineBlankRoundedIcon');
+  fireEvent.click(box);
+  expect(choose).toHaveBeenCalledTimes(1);
+  rerender(<ItemRow checked onSelect={choose} primary="Letters" />);
+  expect(screen.getByRole('checkbox', { hidden: true })).toBeChecked();
+  expect(screen.getByTestId('CheckBoxRoundedIcon')).toBeInTheDocument();
+});
+
 it('TabbedContent names its panel after the chosen tab and changes it with a click', () => {
   function Example() {
     const [tab, setTab] = useState<'one' | 'two'>('one');

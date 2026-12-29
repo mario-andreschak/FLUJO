@@ -1,5 +1,6 @@
 import type { DirectCompletionResult } from '@/backend/services/model';
 import type { ModelStreamDelta } from '@/backend/services/model/adapters/types';
+import { StopSequences } from '@/shared/anthropicMessages/stopSequences';
 
 export interface DirectModelStreamHooks {
   onModelDelta: (delta: ModelStreamDelta) => void;
@@ -36,11 +37,13 @@ export function streamDirectModelCompletion(
   callerSignal?: AbortSignal,
   /** Extra fields of the first chunk. */
   opening: Record<string, unknown> = {},
+  stopSequences: readonly string[] = [],
 ): Promise<Response> {
   const encoder = new TextEncoder();
   const abort = new AbortController();
   const chunkId = `chatcmpl-${globalThis.crypto.randomUUID()}`;
   const created = Math.floor(Date.now() / 1000);
+  const stop = stopSequences.length > 0 ? new StopSequences(stopSequences) : undefined;
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   let streamedText = '';
   let closed = false;
@@ -80,22 +83,26 @@ export function streamDirectModelCompletion(
     };
 
     const onModelDelta = (delta: ModelStreamDelta) => {
-      const text = delta.contentDelta;
-      if (!text || closed) return;
+      const rawText = delta.contentDelta;
+      if (!rawText || closed) return;
+      streamedText += rawText;
+      const text = stop ? stop.push(rawText) : rawText;
+      if (!text) return;
       if (!controller) commit();
-      streamedText += text;
       send(chunk({ content: text }, null));
     };
 
     const finish = (result: Completed) => {
       const choice = result.completion.choices?.[0];
       const text = finalText(result.completion);
-      const remainder = text.startsWith(streamedText) ? text.slice(streamedText.length) : '';
+      const rawRemainder = text.startsWith(streamedText) ? text.slice(streamedText.length) : '';
+      const remainder = stop ? stop.push(rawRemainder) + stop.rest() : rawRemainder;
+      const stopped = stop?.reached !== null && stop?.reached !== undefined;
       if (remainder) send(chunk({ content: remainder }, null));
-      if (result.media?.length) send(chunk({ media: result.media }, null));
-      const toolCalls = choice?.message?.tool_calls;
+      if (!stopped && result.media?.length) send(chunk({ media: result.media }, null));
+      const toolCalls = stopped ? undefined : choice?.message?.tool_calls;
       if (toolCalls?.length) send(chunk({ tool_calls: toolCalls.map((call, index) => ({ index, ...call })) }, null));
-      send(chunk({}, choice?.finish_reason ?? 'stop', {
+      send(chunk({}, stopped ? 'stop' : (choice?.finish_reason ?? 'stop'), {
         ...(result.completion.usage ? { usage: result.completion.usage } : {}),
         ...(result.completion.flujo_routing ? { flujo_routing: result.completion.flujo_routing } : {}),
       }));

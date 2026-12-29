@@ -23,6 +23,11 @@ function hashedName(base: string, identity: string, attempt: number): string {
   return `${base.slice(0, Math.max(0, room))}_${hash}`;
 }
 
+export function capProviderToolName(name: string): string {
+  const clean = sanitizeName(name);
+  return clean.length <= MAX_TOOL_NAME_LENGTH ? clean : hashedName(clean, name, 0);
+}
+
 /**
  * Allocate readable provider-facing aliases for FLUJO's canonical MCP names.
  * A hash is used only when the readable server_tool spelling is too long or
@@ -46,6 +51,11 @@ export function buildProviderToolNameTranslation(
       return {
         canonical,
         base: readableBase(decoded.server, decoded.tool),
+        cliSpellings: [
+          `${sanitizeName(decoded.server)}__${sanitizeName(decoded.tool)}`,
+          `${sanitizeName(decoded.server)}__${sanitizeName(decoded.tool)}`.slice(0, 110),
+          `${sanitizeName(decoded.server)}__${sanitizeName(decoded.tool)}`.slice(0, 54),
+        ],
         identity: `${decoded.server}\0${decoded.tool}`,
       };
     });
@@ -74,6 +84,11 @@ export function buildProviderToolNameTranslation(
       continue;
     }
     canonicalToProvider.set(entry.canonical, entry.base);
+    for (const cliName of entry.cliSpellings) {
+      if (!reserved.has(cliName) && !canonicalToProvider.has(cliName)) {
+        canonicalToProvider.set(cliName, entry.base);
+      }
+    }
     providerToCanonical.set(entry.base, entry.canonical);
   }
 
@@ -84,6 +99,11 @@ export function buildProviderToolNameTranslation(
       alias = hashedName(entry.base, entry.identity, ++attempt);
     }
     canonicalToProvider.set(entry.canonical, alias);
+    for (const cliName of entry.cliSpellings) {
+      if (!reserved.has(cliName) && !canonicalToProvider.has(cliName)) {
+        canonicalToProvider.set(cliName, alias);
+      }
+    }
     providerToCanonical.set(alias, entry.canonical);
   }
 
@@ -120,7 +140,7 @@ export function translateMessagesForProvider(
           id: call.id,
           type: 'function',
           function: {
-            name: translation.canonicalToProvider.get(call.function.name) ?? call.function.name,
+            name: translation.canonicalToProvider.get(call.function.name) ?? capProviderToolName(call.function.name),
             arguments: call.function.arguments,
           },
         })),
@@ -132,14 +152,14 @@ export function translateMessagesForProvider(
         function_call: {
           ...candidate.function_call,
           name: translation.canonicalToProvider.get(candidate.function_call.name)
-            ?? candidate.function_call.name,
+            ?? capProviderToolName(candidate.function_call.name),
         },
       };
     }
     if (candidate.name && (candidate.role === 'function' || candidate.role === 'tool')) {
       translated = {
         ...(translated ?? candidate),
-        name: translation.canonicalToProvider.get(candidate.name) ?? candidate.name,
+        name: translation.canonicalToProvider.get(candidate.name) ?? capProviderToolName(candidate.name),
       };
     }
     return (translated ?? message) as OpenAI.ChatCompletionMessageParam;

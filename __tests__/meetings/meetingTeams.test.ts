@@ -43,7 +43,14 @@ import { sweepUltrateams } from '@/backend/services/ultrateam/teamRunner';
 import { listMeetingUltrateams, loadUltrateam, mutateUltrateam } from '@/backend/services/ultrateam/teamStore';
 import { resumeUltrateam, startUltrateam, startUltrateamTeam, stopUltrateam } from '@/backend/services/ultrateam';
 import { executeUltrateamTool } from '@/backend/services/ultrateam/teamTools';
+import { messageUltrateamLead, setUltrateamMember } from '@/backend/services/ultrateam/teamMembers';
+import { saveUltrateamSettings } from '@/backend/services/ultrateam/teamSettings';
+import { currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
+import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { saveCollectionItem } from '@/utils/storage/backend';
+import { runWithWorkspace } from '@/utils/workspace';
+import { accountsFixture, ids } from '../accounts/fixtures';
 
 const CHAT = 'chat-origin';
 const TEAM = {
@@ -371,6 +378,103 @@ describe('a team at work for a second opinion', () => {
     await deleteMeeting(id);
     await sweepUltrateams();
     expect((await loadUltrateam(teamId))!.status).toBe('stopped');
+  });
+});
+
+describe('where several people work', () => {
+  const as = runForAutomationStarter;
+  const boardMessage = (text: string) => {
+    for (const listener of board.listeners) {
+      listener({ events: [{ topic: 'message', type: 'message_sent', messageId: 'm1', from: 'builder', to: 'root', audience: 'direct', text, kind: 'question', at: '' }] });
+    }
+  };
+  const linked = 'm_abcdefghijklmnopqrstuvwxyz';
+
+  it.each([
+    ['of the same person', 'ben', undefined, true],
+    ['of somebody else', 'cleo', undefined, false],
+    ['a linked machine started', 'ben', linked, false],
+  ])('a team %s speaks in a meeting that is under way: %s %s %s', async (_whose, person, machine, isHeardAtOnce) => {
+    const heard: string[] = [];
+    let letAnswer = () => {};
+    const isWritten = new Promise<void>((resolve) => { letAnswer = resolve; });
+    turnOf = async (input) => {
+      heard.push(JSON.stringify(input.messages));
+      if (input.meetingTurn!.roundId.endsWith('-round-1')) await isWritten;
+      return { text: 'Going on.' };
+    };
+    const { id } = await as('ben', () => meeting(2));
+    const team = await as(person, () => runForLinkedMachine(machine, () => startUltrateam(`meeting-${id}`, TEAM, { sink: { kind: 'meeting', meetingId: id } })));
+    await as('ben', () => meetingEngine.start(id));
+    await waitUntil(() => heard.length === 2);
+    boardMessage('Which region?');
+    await waitUntil(async () => (isHeardAtOnce ? await eventsOf(id, 'moderator:intervention') : (await loadUltrateam(team.teamId))!.outbox ?? []).length === 1);
+    letAnswer();
+    await meetingEngine.runToCompletion(id);
+    await waitUntil(() => !meetingEngine.isRunning(id));
+    expect(heard.slice(2).map((words) => words.includes('Which region?'))).toEqual([isHeardAtOnce, isHeardAtOnce]);
+    await sweepUltrateams();
+    expect(await eventsOf(id, 'moderator:intervention')).toMatchObject([{ content: expect.stringContaining('Which region?'), fromTeam: expect.anything() }]);
+    expect((await loadUltrateam(team.teamId))!.outbox ?? []).toEqual([]);
+  });
+
+  it('a team works for whoever had the last say in it', async () => {
+    const people: Array<string | undefined> = [];
+    teamTurn.mockImplementation(() => people.push(currentStarter()));
+    const { id } = await as('ben', () => meeting());
+    workForThePlanner();
+    const { teamId } = await as('ben', () => startUltrateam(`meeting-${id}`, TEAM, { sink: { kind: 'meeting', meetingId: id } }));
+    await waitUntil(() => people.length === 1);
+    await as('ben', () => messageUltrateamLead(teamId, 'Please hurry.'));
+    expect(teamTurn.mock.calls[0][0].signal.aborted).toBe(false);
+
+    await expect(as('cleo', () => messageUltrateamLead(teamId, ' '))).rejects.toMatchObject({ code: 'team-says-something' });
+    await expect(as('cleo', () => setUltrateamMember(teamId, { name: 'nobody', effort: 'high' }))).rejects.toMatchObject({ code: 'team-member-gone' });
+    expect((await loadUltrateam(teamId))!.startedBy).toBe('ben');
+    expect(teamTurn.mock.calls[0][0].signal.aborted).toBe(false);
+
+    workForThePlanner();
+    await as('cleo', () => messageUltrateamLead(teamId, 'Look into the cellar.'));
+    await waitUntil(() => people.length === 2);
+    expect(people).toEqual(['ben', 'cleo']);
+    expect(teamTurn.mock.calls.map(([{ signal }]) => signal.aborted)).toEqual([true, false]);
+    expect((await loadUltrateam(teamId))!).toMatchObject({ startedBy: 'cleo', status: 'working' });
+
+    await as('ben', () => resumeUltrateam(teamId));
+    expect((await loadUltrateam(teamId))!.startedBy).toBe('cleo');
+    await runForLinkedMachine(linked, () => as('cleo', () => messageUltrateamLead(teamId, 'And the roof.')));
+    expect((await loadUltrateam(teamId))!).toMatchObject({ startedBy: 'cleo', startedByMachine: linked });
+  });
+
+  describe('and only some may use the computer', () => {
+    const withProgram = { goal: TEAM.goal, members: [TEAM.members[0], { ...TEAM.members[1], outside: { program: 'codex' } }, TEAM.members[2]] };
+    const programCalls = () => board.supervisorCalls.map(([name]) => name).filter((name) => /_worker$/.test(name));
+    const inTeam = <T,>(person: string, work: () => Promise<T>) => runWithWorkspace('sales-ws', () => as(person, work));
+    beforeEach(async () => {
+      resetAccountsStoreCache();
+      await mutateAccounts(() => accountsFixture());
+      await runWithWorkspace('sales-ws', () => saveUltrateamSettings({ outsideAllowed: true, outsideFolder: path.join(dataDir, 'outside') }));
+    });
+    afterEach(() => resetAccountsStoreCache());
+
+    it('starts no team with a program that has full access for somebody who may not', async () => {
+      expect(await inTeam(ids.anna, () => executeUltrateamTool('team_start', withProgram, CHAT)))
+        .toMatchObject({ success: false, error: expect.stringContaining('only people who may use that computer have them in a team') });
+      expect(programCalls()).toEqual([]);
+    });
+
+    it('ends such a program once the team works for somebody who may not', async () => {
+      const started = await inTeam(ids.ben, () => executeUltrateamTool('team_start', withProgram, CHAT));
+      expect(started).toMatchObject({ success: true });
+      const { teamId } = (started as { data: { teamId: string } }).data;
+      expect(programCalls()).toEqual(['factory_start_worker']);
+      await inTeam(ids.anna, () => messageUltrateamLead(teamId, 'Look into the cellar.'));
+      expect(programCalls()).toEqual(['factory_start_worker', 'factory_stop_worker']);
+      await runWithWorkspace('sales-ws', async () => {
+        expect((await loadUltrateam(teamId))!.members[1].lastError).toContain('only people who may use that computer');
+        await stopUltrateam(teamId);
+      });
+    });
   });
 });
 

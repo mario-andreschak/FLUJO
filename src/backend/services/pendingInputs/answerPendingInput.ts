@@ -256,7 +256,13 @@ export async function answerPendingInput(conversationId: string, inputId: string
   if (state?.personaArchived) return refused(409, 'An anonymized Persona archive is read-only.');
   // A team goes on asking for approvals when the chat's own run is over (#1965); nothing else does.
   if (!input && !earlier && answer.kind !== 'approval' && ['completed', 'error', 'capped'].includes(state?.status ?? '')) return { outcome: 'not_waiting' };
-  const chats = [...new Set([chat, conversationId, ...parents.map((parent) => parent.conversationId!)])];
+  const chats = [...new Set([
+    chat,
+    conversationId,
+    ...(state?.approvalConversationId ? [state.approvalConversationId] : []),
+    ...(state?.rootConversationId ? [state.rootConversationId] : []),
+    ...parents.map((parent) => parent.conversationId!),
+  ])];
   const throughPersona = isAnsweredByPersona(root);
   const persona = throughPersona || isAnsweredByPersona(state);
 

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { MCPHostPathAccessConfig, MCPServerIcon, MCPStdioConfig } from '@/shared/types/mcp';
-import { getCurrentWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -13,6 +13,11 @@ export type ShippedMcpServerDescriptor = {
   enableMcpApps?: true;
   icons: MCPServerIcon[];
   hostPathAccess?: MCPHostPathAccessConfig;
+  /**
+   * What somebody can do with it on this computer: everything the account of FLUJO can (then it needs the right to start
+   * programs at every use, see appUse.ts), everything too but it can be kept to some folders, or only what they may do anyway.
+   */
+  reaches: 'whole-computer' | 'chosen-folders' | 'own-rights';
 };
 
 /**
@@ -27,12 +32,14 @@ export const SHIPPED_MCP_SERVERS: readonly ShippedMcpServerDescriptor[] = [
     legacyPackageIds: ['@flujo-ai/mcp-flujo'],
     packageDirectory: 'flujo',
     icons: [{ src: '/mcp-icons/flujo.svg', mimeType: 'image/svg+xml' }],
+    reaches: 'own-rights',
   },
   {
     defaultName: 'filesystem',
     packageId: '@mario.andreschak/mcp-filesystem',
     packageDirectory: 'filesystem',
     icons: [{ src: '/mcp-icons/filesystem.svg', mimeType: 'image/svg+xml' }],
+    reaches: 'chosen-folders',
     hostPathAccess: {
       environmentRootVariables: ['FLUJO_FS_ROOTS'],
     },
@@ -43,6 +50,7 @@ export const SHIPPED_MCP_SERVERS: readonly ShippedMcpServerDescriptor[] = [
     legacyPackageIds: ['@flujo-ai/mcp-bash'],
     packageDirectory: 'bash',
     icons: [{ src: '/mcp-icons/bash.svg', mimeType: 'image/svg+xml' }],
+    reaches: 'whole-computer',
     enableMcpApps: true,
     hostPathAccess: {
       environmentRootVariables: ['FLUJO_BASH_ROOTS', 'FLUJO_FS_ROOTS'],
@@ -54,6 +62,7 @@ export const SHIPPED_MCP_SERVERS: readonly ShippedMcpServerDescriptor[] = [
     legacyPackageIds: ['@flujo-ai/mcp-browser'],
     packageDirectory: 'browser',
     icons: [{ src: '/mcp-icons/browser.svg', mimeType: 'image/svg+xml' }],
+    reaches: 'whole-computer',
     enableMcpApps: true,
   },
 ] as const;
@@ -203,6 +212,17 @@ export function shippedDescriptorForConfig(config: MCPStdioConfig): ShippedMcpSe
       typeof record.internalPackage === 'string' ? record.internalPackage : '',
     );
   });
+}
+
+/** Whether this is a program of FLUJO in the form FLUJO starts it itself, so nobody else chose what runs. */
+export function startsAsShipped(config: MCPStdioConfig): boolean {
+  const descriptor = shippedDescriptorForConfig(config);
+  if (!descriptor) return false;
+  const shipped = createShippedServerConfig(descriptor);
+  const home = getWorkspaceDataDir();
+  const folder = path.resolve(home, config.rootPath || config.cwd || '');
+  return config.command === shipped.command && JSON.stringify(config.args) === JSON.stringify(shipped.args)
+    && folder === path.resolve(home, shipped.cwd!);
 }
 
 /** Build the ordinary persisted stdio record installed for one shipped package. */

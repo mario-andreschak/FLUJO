@@ -71,6 +71,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/encryption/secure': 'workspace',
   '/api/encryption/system-key': 'admin', // the recovery key opens every workspace of the installation
   '/api/env': 'workspace',
+  '/api/env/places': 'workspace',
   '/api/factory-observatory': 'admin', // installation-wide FACTORY connection
   '/api/factory-observatory/fleets': 'admin', // the swarm fleets' connection and controls (#1817)
   '/api/fleet': 'admin', // the Fleet page: every machine linked with this installation (#1883)
@@ -192,6 +193,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/servers/[name]/events': 'workspace',
   '/api/mcp/servers/[name]/host-consent': 'host', // lets an MCP server run on the server outside a container
   '/api/mcp/servers/[name]/installation': 'workspace',
+  '/api/mcp/servers/[name]/people': 'workspace', // only an admin may answer here
   '/api/mcp/servers/[name]/prompts': 'workspace',
   '/api/mcp/servers/[name]/prompts/get': 'workspace',
   '/api/mcp/servers/[name]/resources': 'workspace',
@@ -312,6 +314,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/uploads/[uploadId]': 'workspace', // parts of a file on its way into the selected workspace
   '/api/webhooks/[id]': 'protocol', // webhook secret
   '/api/webhooks/mcp/[id]': 'protocol', // signed MCP event
+  '/api/websites': 'admin', // which other websites may use the AIs and agents of this FLUJO
   '/api/worker/status': 'protocol', // worker bearer
   '/api/workflow-commands': 'workspace', // workflows saved as chat commands (#1706)
   '/api/workspaces': 'account', // the own workspace list; rename and delete check the named workspace
@@ -498,6 +501,7 @@ export const WORKSPACE_ADMIN_STEPS: ReadonlyArray<{ readonly route: RoutePattern
   { route: '/api/backups/[backupId]/file', step: 'GET (the backup holds everything of the workspace)' },
   { route: '/api/encryption/secure', step: 'POST with action initialize or change_password (sets the workspace password; initialize_default never replaces a setup and stays open)' },
   { route: '/api/env', step: 'GET with includeSecrets=true (shows stored secrets in plain text)' },
+  { route: '/api/env/places', step: 'PUT (says that a shared value may go to a new place)' },
   { route: '/api/storage', step: 'POST and DELETE of the settings when that changes folder access, model access or network access (settingsReach.ts); every other setting stays open to editors' },
   { route: '/api/workspaces', step: 'PATCH and DELETE (rename or delete the named workspace)' },
   { route: '/api/workspaces/deleted/[name]', step: 'POST and DELETE (bring the named workspace back, or remove it for good)' },

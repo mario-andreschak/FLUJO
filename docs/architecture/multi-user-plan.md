@@ -182,8 +182,9 @@ and the owner policy is ignored with a clear log line.
 1. Turning on (Settings, from the local machine, or `node bin/flujo.mjs users init`):
    create the first admin; every existing workspace becomes owned by that admin;
    owner-policy tokens are copied to the admin. Nothing in `workspaces/` changes.
-2. Turning off: set `"enabled": false` (in Settings or the CLI). FLUJO is a
-   single-user install again, with all data where it was.
+2. Turning off: in Settings or with the CLI. FLUJO is a single-user install
+   again, with all data where it was. A list of people that is missing never
+   turns sign-in off ([contracts](multi-user-contracts.md#files-under-dataaccounts)).
 3. A workspace with no owner record (for example created while the mode was off)
    is visible to admins only and listed as "unassigned" on the admin page.
 4. Restoring a workspace backup in multi-user mode: it belongs to the person who
@@ -343,7 +344,7 @@ below:
 | Sessions | Random token in an HttpOnly, SameSite=Lax cookie (Secure over HTTPS); only its SHA-256 digest is stored. 30 days after the last use on that device. Ended by logout, there or from the list of devices in Settings, by a password change, and when the user is disabled or loses rights. |
 | Cross-site requests | Changes need a same-origin `Origin` header, like `ownerBrowserRequestAllowed` today. |
 | Default role of a new user | Member without host access. |
-| Accounts files (#573) | Exact formats: `accountsFileSchema`, `sessionsFileSchema` and `auditEventSchema` in `src/shared/types/accounts.ts`. Unknown fields are refused; the mode needs one active admin. |
+| Accounts files (#573) | Exact formats: `accountsFileSchema` in `scripts/people-list.mjs`, `sessionsFileSchema` and `auditEventSchema` in `src/shared/types/accounts.ts`. Unknown fields are refused; the mode needs one active admin. |
 | Session cookie (#573) | `__Host-flujo-session` over HTTPS, `flujo-session` over HTTP; `flo_a1_` tokens; see [contracts](multi-user-contracts.md#browser-sessions). |
 | API tokens (#573) | Same format and scope names as owner tokens, stored as digests, default expiry one year, never more than their person; see [contracts](multi-user-contracts.md#api-tokens). |
 | Workspace actions (#573) | `read`, `edit`, `run`, `admin`. Team members get all but `admin`; `admin` covers the workspace password, showing secrets, backup, restore, credential transfer, rename, delete and owner change. |

@@ -6,10 +6,10 @@ import { createLogger } from '@/utils/logger';
 import { checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
 import { attachTeamToMeeting } from './meetingSink';
 import { hasUltrateamEnded, listChatUltrateams, type UltrateamRecord } from './teamStore';
-import { recentUltrateamEvents, resumeUltrateam, startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
+import { letTeamWorkForWhoeverAsks, recentUltrateamEvents, resumeUltrateam, startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
 import { changeUltrateamTask } from './taskChanges';
 import { addUltrateamMember, checkMemberMachine, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember } from './teamMembers';
-import { enableUltrateamChat, isUltrateamChat, loadUltrateamSettings, withOutsideFolders } from './teamSettings';
+import { enableUltrateamChat, isUltrateamChat, teamRules, withOutsideFolders } from './teamSettings';
 import { latestTeamMessages, viewUltrateam } from './teamView';
 
 /**
@@ -166,8 +166,8 @@ async function chatTeam(name: string, args: Record<string, unknown>, conversatio
 
 export async function executeUltrateamTool(name: string, args: Record<string, unknown>, conversationId: string): Promise<ToolSetOutcome> {
   if (name === 'team_start') {
-    const settings = await loadUltrateamSettings();
-    const checked = checkUltrateamProposal(withOutsideFolders(args, settings.outsideFolder), { outsideAllowed: settings.outsideAllowed });
+    const { outsideFolder, ...rules } = await teamRules();
+    const checked = checkUltrateamProposal(withOutsideFolders(args, outsideFolder), rules);
     if (!checked.ok) return { success: false, error: `The team was not started:\n- ${checked.errors.join('\n- ')}` };
     try {
       for (const member of checked.team.members) if (member.machineId) await checkMemberMachine(member.machineId);
@@ -195,6 +195,7 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
   if (name === 'team_status') return { success: true, data: { ...await viewUltrateam(team), messages: await latestTeamMessages(team.teamId) } };
   if (name === 'team_message') {
     try {
+      await letTeamWorkForWhoeverAsks(team);
       const sent = await withUltrateamBoard(team.teamId, (board) => board.supervisor().call('factory_message', {
         recipient: args.recipient, text: args.text, ...(args.kind ? { kind: args.kind } : {}), ...(args.replyTo ? { replyTo: args.replyTo } : {}),
       }));

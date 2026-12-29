@@ -289,6 +289,10 @@ export const chatMessageRows = {
     'Trabalha sem {name}: alguém precisa permiti-lo antes.',
     '不使用 {name} 继续：需要先有人允许它。',
   ],
+  'chat.messages.worksWithout.waits_for_yes': [
+    'Works without {name}: it waits for a yes from somebody who may see keys, to use {values}.', 'Funciona sin {name}: espera el sí de alguien que puede ver las claves para usar {values}.', 'Arbeitet ohne {name}: Die App wartet auf ein Ja von jemandem, der Schlüssel sehen darf, um {values} zu benutzen.',
+    'Travaille sans {name} : elle attend l’accord d’une personne qui peut voir les clés pour utiliser {values}.', 'Lavora senza {name}: aspetta il sì di qualcuno che può vedere le chiavi per usare {values}.', 'Trabalha sem {name}: espera o sim de alguém que pode ver as chaves para usar {values}.', '在没有 {name} 的情况下工作：它在等待可以查看密钥的人同意使用 {values}。',
+  ],
   'chat.messages.worksWithout.broken': ['Works without {name}: it does not start.', 'Funciona sin {name}: no se inicia.', 'Arbeitet ohne {name}: Die App startet nicht.', 'Travaille sans {name} : elle ne démarre pas.', 'Lavora senza {name}: non si avvia.', 'Trabalha sem {name}: não inicia.', '不使用 {name} 继续：它无法启动。'],
   'chat.messages.showApp': ['Show the app', 'Mostrar la app', 'App zeigen', 'Afficher l’app', 'Mostra l’app', 'Mostrar o app', '查看应用'],
   'chat.messages.showAppNamed': ['Show the app {name}', 'Mostrar la app {name}', 'App {name} zeigen', 'Afficher l’app {name}', 'Mostra l’app {name}', 'Mostrar o app {name}', '查看应用 {name}'],

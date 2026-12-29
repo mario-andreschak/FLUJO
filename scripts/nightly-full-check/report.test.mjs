@@ -103,7 +103,7 @@ function github({ jobs, state = nightly, annotations = {}, open = [], rerun = ()
     const [verb, target] = args;
     const attemptRead = /^repos\/o\/r\/actions\/runs\/7\/attempts\/(\d+)$/.exec(verb === 'api' ? target : '');
     if (attemptRead) return JSON.stringify({ run_attempt: Number(attemptRead[1]), ...(states.length > 1 ? states.shift() : states[0]) });
-    if (verb === 'api' && /^repos\/o\/r\/actions\/runs\/7\/attempts\/\d+\/jobs\?per_page=100$/.test(target)) return typeof jobs === 'function' ? jobs() : JSON.stringify({ jobs });
+    if (verb === 'api' && /^repos\/o\/r\/actions\/runs\/7\/attempts\/\d+\/jobs\?per_page=30&page=1$/.test(target)) return typeof jobs === 'function' ? jobs() : JSON.stringify({ jobs });
     const job = /^repos\/o\/r\/check-runs\/(\d+)\/annotations/.exec(target ?? '')?.[1];
     if (job) return JSON.stringify(annotations[job] ?? []);
     if (verb === 'api' && target === 'repos/o/r/actions/runs/7') return JSON.stringify({ run_attempt: attempt, status: attempt > 1 ? 'queued' : 'completed' });
@@ -217,7 +217,7 @@ test('main needs the attempt it reports on, and a passing run closes the open is
   const action = await main({ env: { ...env, RUN_ATTEMPT: '2' }, run: gh.run, ...quiet });
   assert.equal(action.type, 'close');
   assert.deepEqual(gh.calls.map((call) => call.split(' ').slice(0, 2).join(' ')),
-    ['api repos/o/r/actions/runs/7/attempts/2', 'api repos/o/r/actions/runs/7/attempts/2/jobs?per_page=100', 'issue list', 'issue close']);
+    ['api repos/o/r/actions/runs/7/attempts/2', 'api repos/o/r/actions/runs/7/attempts/2/jobs?per_page=30&page=1', 'issue list', 'issue close']);
 });
 
 // --- A full check a push to main started reaches the report, and only full checks on main count (#1704) -----

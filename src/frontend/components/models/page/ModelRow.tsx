@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type DragEvent, type KeyboardEvent } from 'react';
-import { Box, Checkbox, Stack, Typography } from '@mui/material';
+import { Box } from '@mui/material';
 import AltRouteRounded from '@mui/icons-material/AltRouteRounded';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ComputerRounded from '@mui/icons-material/ComputerRounded';
@@ -30,7 +30,7 @@ export interface ModelRowProps {
   /** Where the row leads in a new tab. */
   href: string;
   isOpen: boolean;
-  /** Set while several are chosen: the row is a checkbox then. */
+  /** Set while several are chosen: a click chooses instead of opening. */
   isChosen?: boolean;
   onSelect: () => void;
   onRepair: () => void;
@@ -54,36 +54,6 @@ export default function ModelRow({ model, name, answersNewChats, connection, sta
   const Icon = ICONS[connection.kind];
   const isChoosing = isChosen !== undefined;
   const toRepair = !isChoosing && isBroken(state) ? state : undefined;
-  const row = (
-    <ItemRow
-      roomy
-      {...(isChoosing ? {} : { href, onSelect })}
-      selected={isChosen ?? isOpen}
-      leading={isChoosing ? (
-        <Checkbox checked={isChosen} onChange={onSelect} sx={{ p: 0.75 }} />
-      ) : (
-        <Box aria-hidden="true" sx={{ width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: 1, bgcolor: 'action.hover', color: 'text.secondary', ...(isOpen ? { [SIDE_BY_SIDE]: { bgcolor: 'background.paper' } } : {}) }}>
-          <Icon fontSize="small" />
-        </Box>
-      )}
-      primary={<RowName isStarred={model.favorite}>{name}</RowName>}
-      secondary={(
-        <>
-          {!hideConnectionLine && connectionLine(connection, { t })}
-          {answersNewChats && <Box component="span" sx={{ display: 'block', color: 'primary.dark' }}>{t('aiModels.answersNewChats')}</Box>}
-        </>
-      )}
-      state={state && !toRepair && <ModelStateText state={state} />}
-      repair={toRepair ? (
-        <>
-          <ModelStateText state={toRepair} />
-          <QuietButton changes size="small" sx={{ color: 'error.main', p: 0, fontWeight: 'fontWeightRegular', textDecoration: 'underline' }} onClick={onRepair}>
-            {t(`aiModels.repair.${toRepair.kind}`)}
-          </QuietButton>
-        </>
-      ) : undefined}
-    />
-  );
 
   return (
     <Box
@@ -119,7 +89,34 @@ export default function ModelRow({ model, name, answersNewChats, connection, sta
         } : {}),
       }}
     >
-      {isChoosing ? <Box component="label" sx={{ display: 'block', cursor: 'pointer' }}>{row}</Box> : row}
+      <ItemRow
+        roomy
+        href={isChoosing ? undefined : href}
+        checked={isChosen}
+        onSelect={onSelect}
+        selected={isChosen ?? isOpen}
+        leading={(
+          <Box aria-hidden="true" sx={{ width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: 1, bgcolor: 'action.hover', color: 'text.secondary', ...(isOpen ? { [SIDE_BY_SIDE]: { bgcolor: 'background.paper' } } : {}) }}>
+            <Icon fontSize="small" />
+          </Box>
+        )}
+        primary={<RowName isStarred={model.favorite}>{name}</RowName>}
+        secondary={(
+          <>
+            {!hideConnectionLine && connectionLine(connection, { t })}
+            {answersNewChats && <Box component="span" sx={{ display: 'block', color: 'primary.dark' }}>{t('aiModels.answersNewChats')}</Box>}
+          </>
+        )}
+        state={state && !toRepair && <ModelStateText state={state} />}
+        repair={toRepair ? (
+          <>
+            <ModelStateText state={toRepair} />
+            <QuietButton changes size="small" sx={{ color: 'error.main', p: 0, fontWeight: 'fontWeightRegular', textDecoration: 'underline' }} onClick={onRepair}>
+              {t(`aiModels.repair.${toRepair.kind}`)}
+            </QuietButton>
+          </>
+        ) : undefined}
+      />
       {!isChoosing && <Box sx={{ pl: 7.5, pb: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind="model" itemId={model.id} /></Box>}
     </Box>
   );

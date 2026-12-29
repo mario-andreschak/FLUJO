@@ -1,6 +1,7 @@
 // Bringing the app list, and the values apps share, back from a backup.
 import isEqual from 'lodash/isEqual';
 import mapValues from 'lodash/mapValues';
+import omit from 'lodash/omit';
 import pick from 'lodash/pick';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
@@ -84,6 +85,16 @@ export async function restoreServerConfigs(data: unknown, madeAt: number): Promi
   });
   await repairBuiltInApps().catch(error => log.warn('The next start repairs the built-in apps that came back', { error }));
   return { keptAsIs };
+}
+
+/** The apps of a new workspace that is brought in from elsewhere. A local app that this person may not add stays away; the answer names it. */
+export async function appsToBringIn(data: unknown): Promise<{ apps: unknown; leftOutApps: string[] }> {
+  if (!isStoredApp(data)) return { apps: data, leftOutApps: [] };
+  const leftOutApps: string[] = [];
+  for (const [name, app] of Object.entries(data)) {
+    if (isStoredApp(app) && await launchChangeRefused(undefined, asConfig(name, app))) leftOutApps.push(name);
+  }
+  return { apps: omit(data, leftOutApps), leftOutApps };
 }
 
 /** Puts apps back as they were. */

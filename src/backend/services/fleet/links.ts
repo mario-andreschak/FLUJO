@@ -10,6 +10,7 @@ import { FleetError, problemFrom } from './errors';
 import { canonicalJson, sameText, sha256Hex } from './encoding';
 import { recordFleetEvent } from './events';
 import { fingerprint, getThisMachine, isMachineId, isValidCard } from './identity';
+import { endInboxForPeer } from './inbox';
 import { clearLinkRemoved, markLinkRemoved, takeIntroductionInvite } from './introductionStore';
 import { acceptInviteProof, createInvite as createInviteCode, pairProof, parseInviteLink, registerJoinInvite } from './invites';
 import { linkName, mutateLinks, readAllLinks, REVOKED_KEEP_MS } from './linkStore';
@@ -372,6 +373,17 @@ async function revoke(machineId: string, options: Ending): Promise<FleetLinkReco
   if (options.gone) await forgetRelayTokens(machineId);
   if (removed && !removed.introducedBy && !options.gone) {
     await markLinkRemoved(machineId, removed.revokedAt).catch(error => log.warn(`Could not note that the link with ${machineId} was removed`, error));
+  }
+  if (removed) {
+    endInboxForPeer(machineId);
+    const [{ endOutgoingForPeer }, { endIncomingRpcFrom }, { stopWorkOfPeer }] = await Promise.all([
+      import('./client'),
+      import('./protocol'),
+      import('@/app/v1/responses/cancelResponse'),
+    ]);
+    endOutgoingForPeer(machineId);
+    endIncomingRpcFrom(machineId);
+    await stopWorkOfPeer(machineId).catch(error => log.warn(`Could not stop work running for ${machineId}`, error));
   }
   return removed;
 }

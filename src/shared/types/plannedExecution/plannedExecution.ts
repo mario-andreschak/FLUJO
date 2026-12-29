@@ -554,6 +554,8 @@ export type AutomationReason =
   | { kind: 'person-may-not' }
   /** An app of the agent does not run, and the person of the automation may not start it. */
   | { kind: 'host-only' }
+  /** The person it works for may not look at the watched folder. */
+  | { kind: 'folder-not-allowed' }
   | { kind: 'agent-gone' }
   | { kind: 'folder-gone'; folder: string }
   | { kind: 'had-to-ask' }

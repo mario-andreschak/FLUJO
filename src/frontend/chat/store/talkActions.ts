@@ -4,6 +4,8 @@ import { v4 as uuid } from 'uuid';
 import type {
   AgentState, AskedForOpinion, ChatPageApi, MeetingWish, OpinionAction, RestoreMode, RevertPreview, WorkflowAction,
 } from '@/frontend/chat/api';
+import { mcpService } from '@/frontend/services/mcp';
+import { getConversationMcpSkills, recordConversationMcpSkill } from '@/frontend/services/mcp/skillSessionStore';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
@@ -15,7 +17,8 @@ import type { Core } from './core';
 import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { findMessage, messageAfter, placeMessage } from './messagePages';
-import { draftFileOf, workLane, type SendingMessages } from './sending';
+import { withWords } from './mentions';
+import { draftFileOf, draftSkillOf, workLane, type SendingMessages } from './sending';
 import type { ChatProblem, NewWords, UndoOffer, WrittenBefore } from './state';
 import type { Undos } from './undo';
 import type { ChatWorkReader } from './work';
@@ -145,11 +148,15 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       { signal, onTrouble }: Waiting = {},
     ) {
       const operationId = uuid();
-      const written = words && { words: words.text, files: words.files?.map(draftFileOf) };
+      const written = words && {
+        words: withWords(words.text, words.mentions),
+        files: words.files?.map(draftFileOf),
+        skills: words.skills?.map(key => draftSkillOf(chat, key)),
+      };
+      const putBack = written && drafts.putInFront(chat, written);
       const takeWordsAway = once(() => {
-        if (written) drafts.takeFromFront(chat, written);
+        if (putBack) drafts.takeFromFront(chat, putBack);
       });
-      if (written) drafts.putInFront(chat, written);
       signal?.addEventListener('abort', takeWordsAway);
       await lanes.run([workLane(chat)], async () => {
         try {
@@ -157,7 +164,7 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
             () => api.goBack(chat, messageId, previewId, mode, operationId), { isFinal: isRefusal, onTrouble, signal },
           );
           if (!signal?.aborted) {
-            undos.offer(undoOf({ chat, operationId, written }));
+            undos.offer(undoOf({ chat, operationId, written: putBack }));
             filesLeftSay(operationId, chat, filesLeft);
           }
         } catch (error) {
@@ -197,17 +204,38 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     ) {
       const setup = core.server.content(chatId)?.setup;
       const id = uuid();
+      const skillKeys = [...new Set([
+        ...(words.skills ?? []),
+        ...(core.state.getState().drafts.get(chatId)?.skills?.map(({ key }) => key) ?? []),
+      ])];
       try {
         await asking.until(() => api.correctMessage(chatId, messageId, id, again), { isFinal: isRefusal, ...waiting });
         waiting.signal?.throwIfAborted();
         if (setup && answerer) await asking.until(() => api.changeSetup(id, { ...setup, answerer }), { isFinal: isRefusal, ...waiting });
         waiting.signal?.throwIfAborted();
+        for (const key of skillKeys) {
+          let parts: unknown;
+          try { parts = JSON.parse(key); } catch { parts = undefined; }
+          if (!Array.isArray(parts) || typeof parts[0] !== 'string' || typeof parts[1] !== 'string') continue;
+          const [serverName, skillUri] = parts;
+          await asking.until(async () => {
+            const approved = await mcpService.approveServerSkill(serverName, id, skillUri);
+            if (!approved.success) throw new Error(approved.error);
+          }, { isFinal: isRefusal, ...waiting });
+          waiting.signal?.throwIfAborted();
+        }
       } catch (error) {
         void asking.until(() => api.dropVersion(id), { isFinal: isRefusal }).catch(() => undefined);
         throw error;
       }
+      for (const loaded of getConversationMcpSkills(chatId)) recordConversationMcpSkill(id, loaded);
       drafts.move(chatId, id);
-      sending.sendBeside(id, { ...words, files: words.files?.map(draftFileOf), when: 'now' });
+      sending.sendBeside(id, {
+        ...words,
+        files: words.files?.map(draftFileOf),
+        skills: words.skills?.map(key => draftSkillOf(id, key)),
+        when: 'now',
+      });
       return id;
     },
     stopStep: (chatId: string, stepId: string) => api.stopStep(chatId, stepId),

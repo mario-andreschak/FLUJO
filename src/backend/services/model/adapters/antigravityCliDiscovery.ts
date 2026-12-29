@@ -1,6 +1,7 @@
 import { createLogger } from '@/utils/logger';
 import { modelCache } from '../cache';
 import type { NormalizedModel } from '@/shared/types/model/response';
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
 import { groupAntigravityEfforts } from '@/shared/types/model/antigravityEffort';
 import { hasExecutionExtensionContext, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
@@ -65,8 +66,12 @@ export function normalizeAntigravityCatalog(value: unknown): NormalizedModel[] {
     seen.add(model.id);
     return { id: model.id, name: model.name };
   });
-  return groupAntigravityEfforts(listed).map(model => ({ ...model,
-    description: 'Listed by the verified Antigravity runtime. Account or API-key access must be tested separately.' }));
+  return groupAntigravityEfforts(listed).map(model => ({
+    ...model,
+    ...antigravityInputs(model.id),
+    supportsTools: true,
+    description: 'Listed by the verified Antigravity runtime. Account or API-key access must be tested separately.',
+  }));
 }
 
 /** The last list each runtime/profile identity returned, used when a refresh fails briefly. */

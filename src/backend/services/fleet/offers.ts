@@ -11,10 +11,12 @@ import { mcpService } from '@/backend/services/mcp';
 import { isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAccess';
 import { fleetJson } from './client';
 import { FleetError, problemFrom } from './errors';
+import { wholeComputerApp } from '@/backend/services/mcp/appUse';
 import { isBuiltInFlujoServer } from './fleetCaller';
 import { listLinks } from './links';
 import { describeManaged } from './machines';
 import { rememberPaymentsOf } from './paymentsThere';
+import { noteWhatReachesAll } from './relayTokens';
 import { usedHere } from './usedHere';
 
 /**
@@ -63,9 +65,9 @@ export async function localOffers(forScopes?: readonly FleetScope[]): Promise<Fl
     agents: (Array.isArray(flows) ? flows : []).map(flow => ({
       id: flow.id, name: flow.name, callAs: `flow-${flowApiName(flow)}`, ...(flow.id === DEFAULT_FLUJO_AGENT_ID ? { isDefault: true } : {}),
     })),
-    tools: (Array.isArray(servers) ? servers : [])
+    tools: await Promise.all((Array.isArray(servers) ? servers : [])
       .filter(server => !forScopes || forScopes.includes('impersonate') || !isBuiltInFlujoServer(server))
-      .map(server => ({ name: server.name, enabled: !server.disabled })),
+      .map(async server => ({ name: server.name, enabled: !server.disabled, wholeComputer: await wholeComputerApp(server) !== undefined }))),
   };
 }
 
@@ -82,6 +84,7 @@ export async function machineOffers(machineId: string, options: { background?: b
       action: 'Update FLUJO on that machine to the same version as this one.',
     });
   }
+  await noteWhatReachesAll(machineId, offers.tools);
   return { ...offers, machineId };
 }
 

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { currentActor } from '../../backend/services/accounts/context';
 import { containerCallers, isCallerNoted, isPassedOnFromThisComputer } from './callers';
+import { NAMELESS_WEBSITE } from '../../shared/types/websites';
+import { actsWhenOpened } from './publicApiAllowlist';
 import { getExposureMode, type ExposureMode } from './exposureMode';
 
 /**
@@ -176,6 +178,41 @@ export function isLocalRequest(host: string | null, origin: string | null): bool
     }
   }
   return true;
+}
+
+/** A browser that opens an address which does something. PowerShell is none, although it calls itself one. */
+function opensWhatActs({ method, url, headers }: Request): boolean {
+  const agent = headers.get('user-agent') ?? '';
+  return (method === 'GET' || method === 'HEAD') && agent.startsWith('Mozilla/') && !agent.includes('PowerShell/') && actsWhenOpened(url);
+}
+
+/**
+ * The other website a request comes from, or undefined for FLUJO's own page, a page of this computer and a program.
+ * Browsers name the page in Origin. They leave it out when a page only opens an address or shows a picture, and then
+ * say in Sec-Fetch-Site that another website is behind it. An older browser, and any over plain http, does not say that,
+ * and `none` stands for a link in a mail too: what acts when it is opened is then for FLUJO's own page only.
+ */
+export function otherWebsiteOf(request: Request): string | undefined {
+  const { headers } = request;
+  const site = headers.get('sec-fetch-site');
+  const namesNoOther = site === 'same-origin' || ((!site || site === 'none') && !opensWhatActs(request));
+  const website = headers.get('origin') ?? (namesNoOther ? undefined : addressOfPage(headers.get('referer')));
+  return !website || isLocalRequest(headers.get('host'), website) ? undefined : website;
+}
+
+/**
+ * Whether a browser only follows a link or shows a picture whose address acts. Anybody can write such an address into a
+ * mail, and an AI into a chat on FLUJO's own page. A script of a page and a program ask for an answer they can read.
+ */
+export function isOnlyOpened(request: Request): boolean {
+  const { headers } = request;
+  const what = headers.get('sec-fetch-dest');
+  const looks = what ? what !== 'empty' : headers.get('sec-fetch-site') === 'none' || /^(?:image\/|text\/html)/.test(headers.get('accept') ?? '');
+  return looks && opensWhatActs(request);
+}
+
+function addressOfPage(referer: string | null): string {
+  return referer && URL.canParse(referer) ? new URL(referer).origin : NAMELESS_WEBSITE;
 }
 
 /**

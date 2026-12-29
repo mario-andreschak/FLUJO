@@ -2,6 +2,10 @@
  * Multi-user mode, step 574-5: a turned-off owner's automatic runs pause and
  * resume by themselves, also after a restart.
  */
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { ownFolders } from '@/backend/services/projects/ownFolders';
 import { SchedulerService } from '@/backend/services/scheduler';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
@@ -9,7 +13,7 @@ import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { peopleOfAutomations } from '@/backend/services/accounts/automationStarter';
 import { takeOverAutomationsOf, waitingAutomationsOf } from '@/backend/services/accounts/waitingAutomations';
 import { getSchedulerService } from '@/backend/services/scheduler';
-import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
+import { loadEnabledAccounts, mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import { passwordHash } from './fixtures';
 import { useTemporaryDataDir } from './helpers';
@@ -163,6 +167,45 @@ describe('a turned-off owner\'s automatic runs', () => {
     expect(runFlowMock).toHaveBeenCalledTimes(2);
   });
 
+  it('watch a folder of the computer only for somebody who may look at it, and go on once they may (files)', async () => {
+    await mutateAccounts(() => accounts({ workspaces: { 'default-workspace': { ownerType: 'team', ownerId: 't_sales0000000000000', assignedAt: now } },
+      teams: [{ id: 't_sales0000000000000', name: 'Sales', generation: 1, createdAt: now, members: [
+        { userId: ids.anna, role: 'owner', state: 'member' }, { userId: ids.ben, role: 'member', state: 'member' }] }] }));
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-watched-'));
+    const scheduler = new SchedulerService();
+    const watch = (folder: string) => ({ ...schedule, name: 'New files', trigger: { type: 'file-watch' as const, path: folder, events: ['add' as const], debounceMs: 20 } });
+    const mayUseComputer = (hostAccess: boolean) => mutateAccounts(current => ({
+      ...current!, users: current!.users.map(user => user.id === ids.ben ? { ...user, hostAccess } : user),
+    }));
+    try {
+      const refusal = { code: 'watched-folder-not-allowed', error: expect.stringContaining('may not look at that folder') };
+      await expect(runWithAccountPrincipal(session(ids.anna), () => scheduler.create(watch(outside)))).resolves.toMatchObject(refusal);
+      const [own] = await ownFolders();
+      const { execution: inWorkspace } = await runWithAccountPrincipal(session(ids.anna), () => scheduler.create(watch(own)));
+      await expect(runWithAccountPrincipal(session(ids.anna), () => scheduler.update(inWorkspace!.id, { trigger: watch(outside).trigger })))
+        .resolves.toMatchObject(refusal);
+      const { execution } = await runWithAccountPrincipal(session(ids.ben), () => scheduler.create(watch(outside)));
+
+      await mayUseComputer(false);
+      await fs.writeFile(path.join(outside, 'secret.txt'), 'x');
+      const shown = async () => (await scheduler.list()).find(entry => entry.execution.id === execution!.id)!;
+      await waitUntil(async () => (await shown()).status.waitingStarts === 1, { waitingFor: 'the new file to be noticed' });
+      expect((await shown()).status).toMatchObject({ startProblem: { kind: 'folder-not-allowed' } });
+      expect(runFlowMock).not.toHaveBeenCalled();
+      await expect(runWithAccountPrincipal(session(ids.anna), () => scheduler.update(execution!.id, { enabled: false }))).resolves.toHaveProperty('execution');
+      await expect(runWithAccountPrincipal(session(ids.anna), () => scheduler.update(execution!.id, { enabled: true }))).resolves.toMatchObject(refusal);
+
+      await mayUseComputer(true);
+      await runWithAccountPrincipal(session(ids.ben), () => scheduler.update(execution!.id, { enabled: true }));
+      expect((await shown()).status.startProblem).toBeUndefined();
+      await fs.writeFile(path.join(outside, 'letter.txt'), 'x');
+      await waitUntil(() => runFlowMock.mock.calls.length > 0, { waitingFor: 'the automation to go on' });
+    } finally {
+      await scheduler.setPaused(true);
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+
   it('pause in a workspace nobody owns', async () => {
     await mutateAccounts(() => accounts());
     expect(await backgroundWorkPause('loose-ws')).toMatchObject({ paused: true });
@@ -253,6 +296,10 @@ describe('whose rights an automatic run has on the server computer (#1970)', () 
     ['taken out of the team', (current: AccountsFile) => ({ ...current, teams: current.teams.map(item => ({ ...item, members: item.members.filter(({ userId }) => userId !== ids.anna) })) })],
     ['made somebody who may only look', (current: AccountsFile) => ({ ...current, teams: current.teams.map(item => ({ ...item, members: item.members.map(member => member.userId === ids.anna ? { ...member, role: 'viewer' as const } : member) })) })],
     ['switched off', (current: AccountsFile) => ({ ...current, users: current.users.map(user => user.id === ids.anna ? { ...user, disabled: true } : user) })],
+    ['left out of a new list of people', (current: AccountsFile) => ({
+      ...current, users: current.users.filter(({ id }) => id !== ids.anna),
+      teams: current.teams.map(item => ({ ...item, members: item.members.filter(({ userId }) => userId !== ids.anna) })),
+    })],
   ])('one of a person who was %s says so, and what waited runs once after somebody took it over', async (_what, change) => {
     await mutateAccounts(() => team(ids.ben, ids.anna));
     const scheduler = new SchedulerService();
@@ -260,10 +307,13 @@ describe('whose rights an automatic run has on the server computer (#1970)', () 
     const { execution } = await runWithAccountPrincipal(session(ids.anna), () =>
       scheduler.create({ ...schedule, trigger: { type: 'webhook', token: 'token' } }));
     await mutateAccounts(current => change(current!));
+    const isStillKnown = (await loadEnabledAccounts())!.users.some(({ id }) => id === ids.anna);
     const { completion, waits } = await scheduler.queueFire(execution!, { kind: 'webhook', summary: 'Webhook' });
     await waits;
     expect(scheduler.getStatus(execution!)).toMatchObject({ running: false, waitingStarts: 1 });
-    expect(await peopleOf(ids.ben, ids.anna)).toEqual({ runsFor: 'anna', mayNotRun: { who: 'starter', name: 'anna', canTakeOver: true } });
+    expect(await peopleOf(ids.ben, ids.anna)).toEqual({
+      ...(isStillKnown ? { runsFor: 'anna' } : {}), mayNotRun: { who: 'starter', ...(isStillKnown ? { name: 'anna' } : {}), canTakeOver: true },
+    });
 
     const { execution: taken } = await runWithAccountPrincipal(session(ids.ben), () => scheduler.update(execution!.id, { enabled: true }));
     expect(await completion).toMatchObject({ status: 'completed' });

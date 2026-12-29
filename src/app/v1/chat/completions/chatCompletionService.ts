@@ -55,6 +55,10 @@ import { callsWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
 import { asksWhetherItHappened } from '@/backend/execution/flow/pendingInputs';
 import { isAskersTool, type KeptAsk } from '@/app/v1/responses/waitingResponses';
 import type { HeldToolCall } from '@/shared/types/approval';
+import { openAiApiError } from '@/app/v1/_errors';
+import { StopSequences } from '@/shared/anthropicMessages/stopSequences';
+import { mustAnswerInJson, mustCallTool, withWordsForModel } from '@/shared/requestSettings';
+import { waitingHandoff } from '@/backend/services/mcp/flowToolContinuations';
 
 const log = createLogger('app/v1/chat/completions/chatCompletionService');
 
@@ -151,6 +155,69 @@ function pinCompletionStream(conversationId: string, releaseReader: () => void):
   }
 }
 
+function stopSequencesOf(stop: ChatCompletionRequest['stop']): string[] | Response {
+  if (stop === undefined || stop === null) return [];
+  if (typeof stop === 'string') return stop.length > 0 ? [stop] : [];
+  if (Array.isArray(stop) && stop.every((entry): entry is string => typeof entry === 'string')) {
+    return stop.filter(entry => entry.length > 0);
+  }
+  return openAiApiError(400, 'stop must be a string or an array of strings.', 'invalid_request', 'stop');
+}
+
+function resolveChatRequestSettings(
+  data: ChatCompletionRequest,
+  isDirect: boolean,
+): { messages: OpenAI.ChatCompletionMessageParam[]; tools?: OpenAI.ChatCompletionFunctionTool[]; maxTokens?: number; stopSequences: string[] } | Response {
+  const stopSequences = stopSequencesOf(data.stop);
+  if (stopSequences instanceof Response) return stopSequences;
+  const maxTokens = data.max_completion_tokens ?? data.max_tokens ?? undefined;
+  let tools = data.tools;
+  const words: string[] = [];
+  const choice = data.tool_choice;
+  if (choice === 'none') {
+    tools = undefined;
+  } else if (choice === 'required') {
+    if (!tools?.length) {
+      return openAiApiError(400, 'tool_choice "required" requires tools to be provided.', 'invalid_request', 'tool_choice');
+    }
+    if (isDirect) words.push(mustCallTool());
+  } else if (choice && typeof choice === 'object') {
+    if (choice.type === 'function') {
+      const name = choice.function?.name;
+      const demanded = typeof name === 'string' ? (tools ?? []).find(tool => tool.type === 'function' && tool.function.name === name) : undefined;
+      if (!demanded) {
+        return openAiApiError(400, 'tool_choice names a tool the request does not offer.', 'invalid_request', 'tool_choice');
+      }
+      if (isDirect) words.push(mustCallTool(demanded.function.name));
+    } else if (choice.type === 'allowed_tools') {
+      const allowed = (choice as { allowed_tools?: { mode?: string; tools?: Array<{ function?: { name?: string } }> } }).allowed_tools;
+      if (Array.isArray(allowed?.tools)) {
+        const names = new Set(allowed.tools.map(entry => entry?.function?.name).filter((name): name is string => Boolean(name)));
+        tools = (tools ?? []).filter(tool => tool.type === 'function' && names.has(tool.function.name));
+        if (allowed.mode === 'required' && tools.length === 0) {
+          return openAiApiError(400, 'tool_choice names a tool the request does not offer.', 'invalid_request', 'tool_choice');
+        }
+        if (isDirect && allowed.mode === 'required' && tools.length > 0) words.push(mustCallTool());
+      }
+    } else if (choice.type === 'custom') {
+      return openAiApiError(400, 'tool_choice names a tool the request does not offer.', 'invalid_request', 'tool_choice');
+    }
+  }
+  if (isDirect && data.response_format && typeof data.response_format === 'object') {
+    if (data.response_format.type === 'json_object') {
+      words.push(mustAnswerInJson());
+    } else if (data.response_format.type === 'json_schema') {
+      const rawSchema = (data.response_format as { json_schema?: { schema?: unknown } }).json_schema?.schema;
+      const schema = rawSchema && typeof rawSchema === 'object' && !Array.isArray(rawSchema)
+        ? rawSchema as Record<string, unknown>
+        : undefined;
+      words.push(mustAnswerInJson(schema));
+    }
+  }
+  const messages = words.length > 0 ? withWordsForModel(data.messages, words) : data.messages;
+  return { messages, tools, maxTokens, stopSequences };
+}
+
 // Simple token counter (approximation) - Keep as is
 export function countTokens(text: string): number {
   const tokenCount = Math.ceil((text || '').length / 4);
@@ -204,9 +271,10 @@ async function processChatCompletionInternal(
     hasConversationId: Boolean(conversationId),
   });
 
+  const maxTokens = data.max_completion_tokens ?? data.max_tokens ?? undefined;
   const requestModelOverrides = {
-    ...(data.temperature !== undefined ? { temperature: data.temperature } : {}),
-    ...(data.max_tokens !== undefined ? { maxTokens: data.max_tokens } : {}),
+    ...(data.temperature !== undefined && data.temperature !== null ? { temperature: data.temperature } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
   };
   const result = await runFlow({
     ...(fleet?.kind === 'agent' && fleet.flowDefinition ? { flowDefinition: fleet.flowDefinition } : { modelName: data.model }),
@@ -228,7 +296,7 @@ async function processChatCompletionInternal(
     ...(abortSignal ? { abortSignal } : {}),
     // The same HTTP adapter serves interactive chat and an unattended worker.
     // Worker runs must drive forward and never wait for an absent chat user.
-    source: isWorkerMode() ? 'internal' : 'chat',
+    source: isWorkerMode() ? 'internal' : flujo || fleet ? 'chat' : 'api',
   });
 
   // --- Flow not found → 400 (OpenAI invalid_request) ---
@@ -268,14 +336,23 @@ async function processChatCompletionInternal(
 
   // --- Success (Final, Tool Call, Stay, or Awaiting Approval) ---
   // An app whose tools the run offers gets only its own calls (callerToolRuns.ts), never FLUJO's (#1975).
+  const waitingOutside = result.sharedState.status === 'awaiting_tool_approval' && !flujo && !fleet;
+  const priorOutputText = result.outputText === 'Processing complete.' ? '' : result.outputText;
+  const waitingNote = waitingOutside ? waitingHandoff(result.conversationId, result.sharedState).text : '';
+  const rawOutputText = waitingOutside
+    ? (priorOutputText ? `${priorOutputText}\n\n${waitingNote}` : waitingNote)
+    : result.outputText;
+  const stopFilter = options.stopSequences?.length ? new StopSequences(options.stopSequences) : undefined;
+  const outputText = stopFilter ? stopFilter.push(rawOutputText) + stopFilter.rest() : rawOutputText;
+  const stoppedAtSequence = Boolean(stopFilter?.reached);
   const responseMessage: OpenAI.ChatCompletionAssistantMessageParam & { media?: ModelMediaPart[] } = {
     role: 'assistant',
-    content: result.outputText,
-    tool_calls: options.callerTools ? undefined : result.toolCalls,
+    content: outputText,
+    tool_calls: options.callerTools || stoppedAtSequence || waitingOutside ? undefined : result.toolCalls,
   };
   const latestModelUsage = latestCallOf(result.messages)?.usage;
-  const reachedOutputLimit = Boolean(result.outputLimitReached);
-  const media = latestAssistantMedia(result.messages);
+  const reachedOutputLimit = !stoppedAtSequence && Boolean(result.outputLimitReached);
+  const media = stoppedAtSequence ? undefined : latestAssistantMedia(result.messages);
   if (media) responseMessage.media = media;
 
   // Determine finish reason. Order matters: awaiting_tool_approval reports as a
@@ -341,7 +418,7 @@ async function processChatCompletionInternal(
   log.verbose(`Final response data for conv ${result.conversationId}`, responseData);
 
   if (responseData.status === 'completed') {
-    await externalTurn?.remember(result.outputText, result.conversationId, result.sharedState.messages.at(-1)?.id);
+    await externalTurn?.remember(outputText, result.conversationId, result.sharedState.messages.at(-1)?.id);
   }
 
   return NextResponse.json(responseData, { headers: conversationIdHeaders(result.conversationId) });
@@ -657,6 +734,8 @@ export interface ChatRunOptions {
   since?: KeptAsk;
   /** Happens when it is the turn of this chat, so nothing else begins in it before the run. An answer of it takes the place of the run. */
   first?: () => Promise<Response | undefined>;
+  stopSequences?: readonly string[];
+  outsideCaller?: boolean;
 }
 
 // Main entry point for chat completion processing
@@ -750,6 +829,16 @@ async function processAdmittedChatCompletion(
     return processDirectModelCompletion(data, callerSignal, fleet ? fleetAgentMark(fleet) : undefined);
   }
 
+  const flowSettings = resolveChatRequestSettings(data, false);
+  if (flowSettings instanceof Response) return flowSettings;
+  if (flowSettings.tools !== data.tools || flowSettings.maxTokens !== data.max_tokens) {
+    data = { ...data, tools: flowSettings.tools, ...(flowSettings.maxTokens !== undefined ? { max_tokens: flowSettings.maxTokens } : {}) };
+  }
+  if (flowSettings.stopSequences.length > 0) {
+    options = { ...options, stopSequences: flowSettings.stopSequences };
+  }
+  const streamOptions = !flujo && !fleet ? { ...options, outsideCaller: true } : options;
+
   // A burst of requests waits for a free run and stream instead of being
   // refused at once; the wait ends with the usual retryable refusal.
   const wait = { deadline: Date.now() + chatAdmissionWaitMs(), signal: callerSignal };
@@ -767,7 +856,7 @@ async function processAdmittedChatCompletion(
     } else {
       return streamAdmission
         ? createStreamingResponse(data.model, waiting.conversationId, undefined, fromSeq, streamAdmission, undefined, externalTurn, fleet,
-          () => { void stopWaitingRun(waiting.conversationId); }, { ...options, callerTools: true })
+          () => { void stopWaitingRun(waiting.conversationId); }, { ...streamOptions, callerTools: true })
         : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet, onAnswerEnd: options.onAnswerEnd, callerSignal });
     }
   }
@@ -815,7 +904,14 @@ async function processAdmittedChatCompletion(
       // nobody waits for the run any more: it stops, and its conversation keeps what it did. A caller that can ask
       // after its run (isKept) says itself when it stops. A later request can stop it too while it waits for that
       // caller (stopWaitingRun).
-      const held = fleet?.kind === 'agent' || options.callerTools ? holdRunStop(effectiveConvId) : undefined;
+      const held = !flujo || fleet?.kind === 'agent' || options.callerTools ? holdRunStop(effectiveConvId) : undefined;
+      const stopOnDisconnect = held && !options.isKept
+        ? () => held.stop(new Error('The app that asked for this run stopped listening.'))
+        : undefined;
+      if (stopOnDisconnect) {
+        callerSignal?.addEventListener('abort', stopOnDisconnect, { once: true });
+        if (callerSignal?.aborted) stopOnDisconnect();
+      }
       const offered = options.callerTools ? offerToRun(effectiveConvId, data.tools, options.isKept) : undefined;
       submitted = true;
       const run = withFlowRunAdmission(runAdmission, () =>
@@ -847,7 +943,12 @@ async function processAdmittedChatCompletion(
             log.warn('Failed to publish background terminal event', { cleanupError });
             submissionFailure.abort(error);
           }
-        }).finally(() => { held?.release(); releaseTrace(); releaseProducer?.(); }).catch(error => {
+        }).finally(() => {
+          if (stopOnDisconnect) callerSignal?.removeEventListener('abort', stopOnDisconnect);
+          held?.release();
+          releaseTrace();
+          releaseProducer?.();
+        }).catch(error => {
           // Observe the complete detached chain, including cleanup/release.
           // The producer reservation lasts through that cleanup even if the
           // HTTP consumer disconnected or response construction failed.
@@ -857,7 +958,7 @@ async function processAdmittedChatCompletion(
 
       // Return streaming response immediately
       return createStreamingResponse(data.model, effectiveConvId, snapshotReplayFrom, streamFromSeq, admission, submissionFailure.signal, externalTurn, fleet,
-        held ? () => held.stop(new Error('The app that asked for this run stopped listening.')) : undefined, options);
+        stopOnDisconnect, streamOptions);
     } catch (error) {
       // Response construction may fail after execution starts. The submitted
       // scope owns the reservation until that execution actually settles.
@@ -876,9 +977,10 @@ async function processAdmittedChatCompletion(
       const held = effectiveConvId && (fleet?.kind === 'agent' || options.callerTools) ? holdRunStop(effectiveConvId) : undefined;
       const fromSeq = effectiveConvId ? executionEventBus.currentSeq(effectiveConvId) : 0;
       const offered = effectiveConvId && options.callerTools ? offerToRun(effectiveConvId, data.tools) : undefined;
+      const runSignal = held?.signal ?? (!flujo && !options.isKept ? callerSignal : undefined);
       const run = withFlowRunAdmission(runAdmission, () =>
         processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, externalTurn, fleet,
-          held?.signal, options)).finally(() => held?.release());
+          runSignal, options)).finally(() => held?.release());
       // A run that offers its app's tools answers when it hands that app a call, and goes on (#1975).
       if (!offered || !effectiveConvId) return await run;
       return await answerAtCallerTools({ conversationId: effectiveConvId, model: data.model, fromSeq, run: offered.follow(run), fleet,
@@ -899,31 +1001,45 @@ async function processAdmittedChatCompletion(
 // response. Tools supplied by the client are forwarded per standard OpenAI
 // semantics (the client executes its own tools).
 async function processDirectModelCompletion(data: ChatCompletionRequest, callerSignal?: AbortSignal, mark?: Record<string, unknown>) {
+  const settings = resolveChatRequestSettings(data, true);
+  if (settings instanceof Response) return settings;
   const identifier = data.model.startsWith('policy/') ? data.model : data.model.slice('model-'.length);
   log.info('Processing direct model completion', {
     modelCharacters: data.model.length,
-    messageCount: data.messages?.length || 0,
+    messageCount: settings.messages?.length || 0,
     stream: data.stream === true,
-    hasTools: Boolean(data.tools && data.tools.length > 0),
+    hasTools: Boolean(settings.tools && settings.tools.length > 0),
   });
 
   const generate = (hooks: Partial<DirectModelStreamHooks>) => modelService.generateChatCompletion({
     caller: 'outside-app',
     modelIdentifier: identifier,
-    messages: data.messages,
+    messages: settings.messages,
     temperature: data.temperature,
-    maxTokens: data.max_tokens,
-    tools: data.tools,
+    maxTokens: settings.maxTokens,
+    tools: settings.tools,
     ...hooks,
   });
 
   if (data.stream === true) {
-    return streamDirectModelCompletion(data.model, generate, result => directModelResultResponse(data, result, mark), callerSignal, mark);
+    return streamDirectModelCompletion(
+      data.model,
+      generate,
+      result => directModelResultResponse(data, result, mark, settings.stopSequences),
+      callerSignal,
+      mark,
+      settings.stopSequences,
+    );
   }
-  return directModelResultResponse(data, await generate({ signal: callerSignal }), mark);
+  return directModelResultResponse(data, await generate({ signal: callerSignal }), mark, settings.stopSequences);
 }
 
-function directModelResultResponse(data: ChatCompletionRequest, result: DirectCompletionResult, mark?: Record<string, unknown>): Response {
+function directModelResultResponse(
+  data: ChatCompletionRequest,
+  result: DirectCompletionResult,
+  mark?: Record<string, unknown>,
+  stopSequences: readonly string[] = [],
+): Response {
   if (!result.success) {
     log.warn('Direct model completion failed', {
       modelCharacters: data.model.length,
@@ -944,13 +1060,30 @@ function directModelResultResponse(data: ChatCompletionRequest, result: DirectCo
     );
   }
 
+  let completion = result.completion;
+  let media = result.media;
+  if (stopSequences.length > 0 && completion.choices?.[0]?.message) {
+    const choice = completion.choices[0];
+    const stop = new StopSequences(stopSequences);
+    const raw = typeof choice.message.content === 'string' ? choice.message.content : '';
+    const cut = stop.push(raw) + stop.rest();
+    if (stop.reached !== null) {
+      const { tool_calls: _ignoredCalls, ...restMessage } = choice.message;
+      completion = {
+        ...completion,
+        choices: [{ ...choice, finish_reason: 'stop', message: { ...restMessage, content: cut } }, ...completion.choices.slice(1)],
+      };
+      media = undefined;
+    }
+  }
+
   if (data.stream === true) {
-    return createDirectModelStreamingResponse(result.completion.flujo_routing ? result.completion.model : data.model, result.completion, result.media, mark);
+    return createDirectModelStreamingResponse(completion.flujo_routing ? completion.model : data.model, completion, media, mark);
   }
 
   return NextResponse.json({
-    ...result.completion,
-    ...(result.media?.length ? { media: result.media } : {}),
+    ...completion,
+    ...(media?.length ? { media } : {}),
     ...mark,
   });
 }
@@ -1058,7 +1191,7 @@ export function createStreamingResponse(
   options: ChatRunOptions = {},
 ) {
   // A run offering its app's tools shows that app only the calls meant for it, never FLUJO's own steps (#1975).
-  const hidesOwnToolCalls = Boolean(fleet) || options.callerTools === true;
+  const hidesOwnToolCalls = Boolean(fleet) || options.callerTools === true || options.outsideCaller === true;
   const admission = ownedAdmission ?? reserveCompletionStream(conversationId);
   if (!admission) return completionStreamCapacityResponse();
   let closed = false;
@@ -1138,6 +1271,9 @@ export function createStreamingResponse(
           // The client stores exactly the text it was streamed, across every
           // assistant message in the turn, and resends that as history.
           let streamedText = '';
+          const tracksStreamedText = Boolean(externalTurn) || options.outsideCaller === true;
+          const streamStop = options.stopSequences?.length ? new StopSequences(options.stopSequences) : undefined;
+          const cutStreamText = (raw: string): string => (streamStop ? streamStop.push(raw) : raw);
 
           const baseChunk = (delta: unknown, finish_reason: string | null) => ({
             id: chunkId,
@@ -1172,10 +1308,13 @@ export function createStreamingResponse(
                 typeof msg.content === 'string' &&
                 msg.content.length > 0
               ) {
-                if (externalTurn) streamedText += msg.content;
-                send(baseChunk({ content: msg.content }, null));
+                const cut = cutStreamText(msg.content);
+                if (cut.length > 0) {
+                  if (tracksStreamedText) streamedText += cut;
+                  send(baseChunk({ content: cut }, null));
+                }
               }
-              if (msg.media && msg.media.length > 0) {
+              if (!streamStop?.reached && msg.media && msg.media.length > 0) {
                 send(baseChunk({ media: msg.media }, null));
               }
               if (fleet) {
@@ -1183,7 +1322,7 @@ export function createStreamingResponse(
                 if (step) send({ ...baseChunk({}, null), flujo_step: step });
                 return;
               }
-              if (hidesOwnToolCalls) return;
+              if (hidesOwnToolCalls || streamStop?.reached) return;
               const seenToolParts = streamedToolParts.get(msg.id);
               const missingToolCalls = requireFunctionToolCalls(msg.tool_calls).flatMap((toolCall, index) => {
                 const seen = seenToolParts?.get(index);
@@ -1221,14 +1360,21 @@ export function createStreamingResponse(
                 }
                 for (let index = start; index < currentState.messages.length; index++) sendAssistant(currentState.messages[index]);
               }
-              const reachedOutputLimit = answerReachedOutputLimit || Boolean(endedTurn?.some(
+              if (streamStop) {
+                const tail = streamStop.rest();
+                if (tail.length > 0) {
+                  if (tracksStreamedText) streamedText += tail;
+                  send(baseChunk({ content: tail }, null));
+                }
+              }
+              const reachedOutputLimit = !streamStop?.reached && (answerReachedOutputLimit || Boolean(endedTurn?.some(
                 message => message.role === 'assistant' && message.cutOff === 'length',
-              ));
+              )));
               const finishReason = pausedFor === 'awaiting_caller_tools' ? 'tool_calls'
                 : status === 'error' ? 'error' : reachedOutputLimit ? 'length' : 'stop';
               // The model ended without an answer: say so, as the JSON reply does (#1419).
-              if (status === 'completed' && latestTurnHasNoAnswer(endedTurn ?? currentState?.messages ?? [])) {
-                if (externalTurn) streamedText += NO_ANSWER_TEXT;
+              if (!streamStop?.reached && status === 'completed' && latestTurnHasNoAnswer(endedTurn ?? currentState?.messages ?? [])) {
+                if (tracksStreamedText) streamedText += NO_ANSWER_TEXT;
                 send(baseChunk({ content: NO_ANSWER_TEXT, flujo_no_answer: true }, null));
               }
               if (status === 'completed') {
@@ -1275,9 +1421,17 @@ export function createStreamingResponse(
           };
 
           const askApproval = (calls: readonly HeldToolCall[]) => {
+            const currentState = FlowExecutor.conversationStates.get(conversationId);
             if (fleet) {
               send({ ...baseChunk({}, null), flujo_approval: { calls: fleetApprovalCalls(calls,
-                FlowExecutor.conversationStates.get(conversationId)?.toolNameMap) } });
+                currentState?.toolNameMap) } });
+            } else if (options.outsideCaller) {
+              const note = waitingHandoff(conversationId, currentState).text;
+              const text = cutStreamText(streamedText ? `\n\n${note}` : note);
+              if (text.length > 0) {
+                if (tracksStreamedText) streamedText += text;
+                send(baseChunk({ content: text }, null));
+              }
             }
             finish('stop', 'awaiting_tool_approval');
           };
@@ -1314,13 +1468,16 @@ export function createStreamingResponse(
               const delta: Record<string, unknown> = {};
               if (event.delta) {
                 streamedTextMessageIds.add(event.messageId);
-                if (externalTurn) streamedText += event.delta;
-                delta.content = event.delta;
+                const cut = cutStreamText(event.delta);
+                if (cut.length > 0) {
+                  if (tracksStreamedText) streamedText += cut;
+                  delta.content = cut;
+                }
               }
-              if (event.mediaPart) {
+              if (event.mediaPart && !streamStop?.reached) {
                 delta.media = [event.mediaPart];
               }
-              if (event.toolCallDelta && !hidesOwnToolCalls) {
+              if (event.toolCallDelta && !hidesOwnToolCalls && !streamStop?.reached) {
                 const part = event.toolCallDelta;
                 const calls = streamedToolParts.get(event.messageId) ?? new Map();
                 const seen = calls.get(part.index) ?? { id: false, name: false, arguments: false };

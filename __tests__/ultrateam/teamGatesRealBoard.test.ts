@@ -16,6 +16,8 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: async (conversationId: string) => ({ conversationId, requireApproval, flowSnapshot: {} }) }));
 jest.mock('@/backend/execution/flow/helperAgents/helperFlow', () => ({ findParentStep: () => ({ nodeId: 'chat', servers: [{ name: 'shell' }] }) }));
+const mockMayStart = jest.fn(async () => true);
+jest.mock('@/backend/services/accounts/hostAccess', () => ({ mayStartHostProgram: () => mockMayStart() }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { getFlow: async () => null } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [{ name: 'shell', transport: 'stdio', source: { type: 'marketplace', id: '@mario.andreschak/mcp-bash' } }] } }));
 
@@ -56,7 +58,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     folder = await mkdtemp(path.join(tmpdir(), 'team-gates-'));
     team = new BesideTeam(path.join(folder, 'board.sqlite'));
     await team.create({ mission: 'A tool', agents: [{ id: 'boss', role: 'coordinator' }, { id: 'ana', parentId: 'boss' }, { id: 'bea', parentId: 'boss' }, { id: 'rita', role: 'verifier', parentId: 'boss' }] });
-    gates = new TeamGates('team-1', team, async () => undefined);
+    gates = new TeamGates({ teamId: 'team-1' }, team, async () => undefined);
   });
   afterEach(async () => {
     gates.stop();
@@ -137,12 +139,27 @@ describe('a team\'s tests on the real board (#1965)', () => {
     gates.stop();
     const before = await mail('boss');
     const told = jest.spyOn(Object.getPrototypeOf(team.member('boss')) as { call: (name: string) => Promise<unknown> }, 'call');
-    gates = new TeamGates('team-1', team, async () => undefined);
+    gates = new TeamGates({ teamId: 'team-1' }, team, async () => undefined);
     gates.look();
     await waitUntil(() => told.mock.calls.some(([name]) => name === 'factory_message'), { waitingFor: 'the lead to be told again' });
     await Promise.all(told.mock.results.map((result) => result.value));
     told.mockRestore();
     expect(await mail('boss')).toBe(before);
+  }, 60_000);
+
+  it('wait for the right of the person the team works for, and the lead can go on without them', async () => {
+    const ran = path.join(folder, 'ran');
+    mockMayStart.mockResolvedValue(false);
+    try {
+      await handIn(`import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(ran)}, '');`);
+      gates.look();
+      await hears('boss', 'may not run programs');
+      expect((await task()).status).toBe('verification');
+      await team.member('boss').call('factory_change_task', { taskId: 'part-1', gates: [], reason: 'The review counts alone.' });
+      gates.look();
+      await statusBecomes('accepted');
+      expect(existsSync(ran)).toBe(false);
+    } finally { mockMayStart.mockResolvedValue(true); }
   }, 60_000);
 
   it('go on after a restart of FLUJO in the middle of a run', async () => {
@@ -156,7 +173,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     gates.look();
     await waitUntil(() => existsSync(started), { waitingFor: 'the test to start' });
     gates.stop();
-    gates = new TeamGates('team-1', team, async () => undefined);
+    gates = new TeamGates({ teamId: 'team-1' }, team, async () => undefined);
     gates.look();
     await writeFile(finish, '');
     await statusBecomes('accepted');
@@ -173,7 +190,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       resolvePendingApproval('chat-1', asked()[0].id, { approved: false });
       await hears('boss', 'did not allow');
       gates.stop();
-      gates = new TeamGates('team-1', team, async () => undefined);
+      gates = new TeamGates({ teamId: 'team-1' }, team, async () => undefined);
       gates.lookAgain();
       await waitUntil(() => asked().length === 1, { waitingFor: 'the question to come back' });
       resolvePendingApproval('chat-1', asked()[0].id, { approved: true });

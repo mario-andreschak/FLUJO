@@ -26,8 +26,12 @@ export const CHANGE_TOPICS = [
   'projects', 'saving', 'servers', 'teams',
   // Something was counted for the usage page.
   'usage',
+  // A shared value waits for a yes, or got its answer.
+  'values',
   // A newer FLUJO is there, or renewing it goes on.
   'versions',
+  // Another website asked to use FLUJO, or was allowed or taken back.
+  'websites',
   // A chat made a step, so files of its project may be different.
   'work',
   'workflows',

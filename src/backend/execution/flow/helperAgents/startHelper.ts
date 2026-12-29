@@ -20,6 +20,7 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { getConversationStates, workStartedAt } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
+import { chatAboveOf } from '../summarizeConversation';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { agentCapacityNow } from '../agentCapacityNow';
 import { providerPlaceKey } from '../backgroundPlaces';
@@ -214,7 +215,7 @@ function chatOf(parent: SharedState): { approvalConversationId?: string; owner: 
   const own = parent.conversationId!;
   return {
     approvalConversationId: parent.approvalConversationId ?? (parent.ephemeral ? undefined : own),
-    owner: parent.rootConversationId ?? own,
+    owner: parent.rootConversationId ?? chatAboveOf(parent) ?? own,
   };
 }
 
@@ -386,7 +387,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
           ? { prompt, resumeAsNewTurn: true }
           : { prompt, ...(request.checklist?.length ? { todos: request.checklist } : {}) });
       if (first.status !== 'completed' && first.status !== 'capped') {
-        if (signal.aborted) return { status: 'cancelled' };
+        if (signal.aborted || first.sharedState.isCancelled) return { status: 'cancelled' };
         return { status: 'failed', error: first.error?.message ?? 'The helper stopped before it answered.' };
       }
       if (!request.outputSchema) return { status: 'completed', outputText: first.outputText };

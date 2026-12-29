@@ -239,6 +239,16 @@ class Way {
 type Act = (...what: unknown[]) => unknown;
 const FILE_ACTS = ['appendFile', 'chmod', 'close', 'datasync', 'read', 'readFile', 'readv', 'stat', 'sync', 'truncate', 'utimes', 'write', 'writeFile', 'writev'];
 
+/** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */
+export async function removeLocks(dataFolder: string): Promise<void> {
+  const workspaces = path.join(dataFolder, 'workspaces');
+  for (const workspace of await fs.readdir(workspaces)) {
+    const db = path.join(workspaces, workspace, 'db');
+    const names = await fs.readdir(db, { recursive: true }).catch(() => []);
+    await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(path.join(db, name), { force: true })));
+  }
+}
+
 /**
  * The process of one FLUJO, although all of them run in this one: once it ended, its work hears nothing any more from the
  * disk, the network, a timer or a program. Work that went on would load its parts into the FLUJO that runs after it.
@@ -408,6 +418,15 @@ export const realSetup: ChatSetup = { answerer: { kind: 'agent', id: 'agent', na
 type Memory = Record<string | symbol, unknown>;
 
 /** What FLUJO keeps for all of its parts, by a name or by a symbol. */
+const OWN_ENVIRONMENT = ['FLUJO_DATA_DIR', 'FLUJO_WRITER_LEASE_IDLE_MS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'MODAL_CONFIG_PATH'];
+
+function setEnvironment(values: Record<string, string | undefined>): void {
+  for (const [name, value] of Object.entries(values)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+}
+
 const MEMORY_OF_FLUJO = /^(__flujo(?!_workspace_als$)|__mcp|flujo[.:])/i;
 
 /** A killed FLUJO starts again after a minute: until then an agent with memory keeps its place for the work that ended. */
@@ -426,13 +445,17 @@ export class RealChatServer {
   readonly way = new Way(() => this.port);
   address = '';
   private folder = '';
-  private readonly before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource, BroadcastChannel: globalThis.BroadcastChannel, folder: process.env.FLUJO_DATA_DIR, leaseIdle: process.env.FLUJO_WRITER_LEASE_IDLE_MS };
+  private readonly before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource, BroadcastChannel: globalThis.BroadcastChannel };
+  private readonly environmentBefore = Object.fromEntries(OWN_ENVIRONMENT.map(name => [name, process.env[name]]));
 
   static async start(): Promise<RealChatServer> {
     const server = new RealChatServer();
     server.folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-real-chats-'));
-    process.env.FLUJO_DATA_DIR = server.folder;
-    delete process.env.FLUJO_WRITER_LEASE_IDLE_MS;
+    setEnvironment({
+      FLUJO_DATA_DIR: server.folder, FLUJO_WRITER_LEASE_IDLE_MS: undefined,
+      CLAUDE_CONFIG_DIR: path.join(server.personFolder, '.claude'), CODEX_HOME: path.join(server.personFolder, '.codex'),
+      MODAL_CONFIG_PATH: path.join(server.personFolder, '.modal.toml'),
+    });
     await fs.mkdir(server.inDb(), { recursive: true });
     const provider = await listen(server.provider);
     server.address = await server.way.open();
@@ -480,7 +503,7 @@ export class RealChatServer {
     this.way.breakAll();
     this.ai.forgetOpen();
     await ended;
-    await this.removeLocks();
+    await removeLocks(this.folder);
     await meanwhile();
     await this.boot();
   }
@@ -506,27 +529,22 @@ export class RealChatServer {
     for (const server of [this.server, ...this.killed, this.provider]) await shut(server);
     Object.assign(globalThis, { fetch: this.before.fetch, EventSource: this.before.EventSource, BroadcastChannel: this.before.BroadcastChannel });
     this.forget();
-    process.env.FLUJO_DATA_DIR = this.before.folder;
-    process.env.FLUJO_WRITER_LEASE_IDLE_MS = this.before.leaseIdle;
+    setEnvironment(this.environmentBefore);
     for (const stop of this.stopWatching) stop();
-    await fs.rm(this.folder, { recursive: true, force: true, maxRetries: 10 });
+    for (const folder of [this.folder, this.personFolder]) await fs.rm(folder, { recursive: true, force: true, maxRetries: 10 });
+  }
+
+  /** Stands for the home folder, so that a walk never reads the talks and sign-ins of whoever runs the tests. */
+  private get personFolder(): string {
+    return `${this.folder}-person`;
   }
 
   /** Its threads end with it: Windows deletes no folder in which one of them has a file open. */
   private async end(): Promise<void> {
-    const keepers = (globalThis as { __flujoEarlierFiles?: Map<string, { close(): Promise<void> }> }).__flujoEarlierFiles?.values() ?? [];
+    type Kept = Map<string, { close(): Promise<void> }> | undefined;
+    const { __flujoEarlierFiles: files, __flujoConversationSearches: searches } = globalThis as { __flujoEarlierFiles?: Kept; __flujoConversationSearches?: Kept };
     await this.life.end();
-    await Promise.all([...keepers].map(keeper => keeper.close()));
-  }
-
-  /** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */
-  private async removeLocks(): Promise<void> {
-    const workspaces = path.join(this.folder, 'workspaces');
-    for (const workspace of await fs.readdir(workspaces)) {
-      const db = path.join(workspaces, workspace, 'db');
-      const names = await fs.readdir(db, { recursive: true }).catch(() => []);
-      await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(path.join(db, name), { force: true })));
-    }
+    await Promise.all([files, searches].flatMap(kept => [...kept?.values() ?? []]).map(thread => thread.close()));
   }
 
   private forget(): void {

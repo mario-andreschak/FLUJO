@@ -1,6 +1,7 @@
 import { awayWords } from '@/frontend/components/Fleet/problemWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { heldBackInWords } from '@/frontend/utils/heldBack';
 import { toldReason } from '@/frontend/utils/request';
 import { findStartupFailureHint } from '@/utils/mcp/startupFailureHint';
 import { addressOf, isForOthersToStart, type AppConfig, type AppState } from './appFacts';
@@ -25,7 +26,7 @@ export function useWhyBroken() {
   const { t, locale } = useI18n();
   const sentence = (app: AppConfig, { reason, output, errorCode, away }: Extract<AppState, { kind: 'broken' }>): string => {
     if (away) return awayWords(away, t, locale);
-    const refusal = toldReason({ errorCode });
+    const refusal = heldBackInWords(reason) ?? toldReason({ errorCode });
     if (refusal) return refusal;
     if (errorCode === 'stopped') return t('apps.broken.stopped');
     if (errorCode === 'sign_in_check') return t('apps.broken.signInCheck');

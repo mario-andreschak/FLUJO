@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { flowService } from '@/backend/services/flow';
+import { runsOneModel } from '@/shared/requestSettings';
 import { createLogger } from '@/utils/logger';
 import { isStorageError } from '@/utils/durableSave';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
@@ -31,12 +33,6 @@ import {
 
 const log = createLogger('app/v1/responses/service');
 
-export const responsesCorsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': '*',
-  'Access-Control-Allow-Headers': '*',
-};
-
 const STREAM_HEADERS = {
   'Content-Type': 'text/event-stream',
   'Cache-Control': 'no-cache',
@@ -45,8 +41,8 @@ const STREAM_HEADERS = {
 
 export const PREVIOUS_RESPONSE_GONE = 'FLUJO keeps a response only while it waits for your tool results. Send the whole conversation in input.';
 
-function errorResponse(status: number, code: string, message: string, param: string | null, type: string, headers: Record<string, string> = {}) {
-  return NextResponse.json({ error: { message, type, code, param } }, { status, headers: { ...responsesCorsHeaders, ...headers } });
+function errorResponse(status: number, code: string, message: string, param: string | null, type: string, headers?: Record<string, string>) {
+  return NextResponse.json({ error: { message, type, code, param } }, { status, headers });
 }
 
 function parsedChatRequest(translated: TranslatedResponsesRequest): ParsedChatCompletionRequest {
@@ -135,15 +131,12 @@ async function finalResponseOf(stream: ReadableStream<Uint8Array>, settled: Prom
   return settled;
 }
 
-const passedOn = (reply: Response): Response =>
-  new NextResponse(reply.body, { status: reply.status, headers: { ...Object.fromEntries(reply.headers.entries()), ...responsesCorsHeaders } });
-
 async function toResponsesReply(chat: Response, translated: TranslatedResponsesRequest, keeping: Keeping,
   { previousResponseId, id }: { previousResponseId?: string; id?: string } = {}): Promise<Response> {
-  if (chat.status >= 400) return passedOn(chat);
+  if (chat.status >= 400) return chat;
   const context = createResponseContext(translated.chat.model, translated.echo, previousResponseId, id);
   const bindings = translated.bindings;
-  const headers = { ...responsesCorsHeaders, ...leftOutHeaders({ tools: translated.ignoredTools, settings: translated.ignoredSettings }) };
+  const headers = leftOutHeaders({ tools: translated.ignoredTools, settings: translated.ignoredSettings });
   const conversationId = chat.headers.get(CONVERSATION_ID_HEADER) ?? undefined;
   const fleet = keeping.fleet;
   if (translated.chat.stream || fleet) {
@@ -207,7 +200,7 @@ async function tellNumbered(kept: NumberedAsk, body: JsonObject, peerId: string,
   const owner = claimChatIngress(ingress);
   try {
     const answer = await followNumbered(kept, { chat: translated.chat as ChatCompletionRequest, ingress, onAnswerEnd: seq => { end.seq = seq; } });
-    if (answer instanceof Response) return passedOn(answer);
+    if (answer instanceof Response) return answer;
     return await toResponsesReply(answer.chat, translated, {
       requestInput, answeredBefore: kept.answered.slice(0, kept.ask.answered), ...(answer.turn ? { turn: answer.turn } : {}),
       fleet: { peerId, openSteps: kept.fleet?.openSteps, answer, startedAt: kept.ask.askedAt },
@@ -288,7 +281,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
         ...(number ? { numbered: { id: number, input: requestInput } } : {}),
         onAnswerEnd: seq => { end.seq = seq; },
       });
-      if (answer instanceof Response) return passedOn(answer);
+      if (answer instanceof Response) return answer;
       return started(await toResponsesReply(answer.chat, translated, {
         requestInput, answeredBefore, ...(answer.turn ? { turn: answer.turn } : {}),
         fleet: { peerId: fleetPeer, ...(waiting?.fleet ? { openSteps: waiting.fleet.openSteps } : {}), answer, startedAt },
@@ -302,6 +295,13 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     const parsed = parsedChatRequest(translated);
     externalTurn = waiting ? continuedTurn(waiting)
       : isExternalChatRequest(request.method, parsed) ? await beginExternalChatTurn(parsed) : undefined;
+    if (translated.chat.stream && !runsOneModel(translated.chat.model) && !waiting?.conversationId && !externalTurn?.conversationId) {
+      const flowName = translated.chat.model.replace(/^flow-/, '');
+      if (!(await flowService.getFlowByName(flowName))) {
+        await externalTurn?.release();
+        return errorResponse(400, 'flow_not_found', `Flow not found: ${flowName}`, 'model', 'invalid_request_error');
+      }
+    }
     const chat = await runChat(parsed, ingress, externalTurn, waiting, end);
     if (chat.status >= 400) await externalTurn?.release();
     return started(await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(externalTurn ? { turn: externalTurn } : {}), end }, { previousResponseId }));

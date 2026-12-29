@@ -58,9 +58,10 @@ import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import { withModelCatalogEdit, type DeletedModel } from './catalogAdmission';
 import { modelApiName, withModelApiName } from '@/shared/types/model/apiName';
-import { AisNotReadableError, loadStoredModels, withKeysWhereNoneIsNeeded } from './storedModels';
+import { AisNotReadableError, loadStoredModels, withKeysWhereNoneIsNeeded, withPicturesThroughAntigravity } from './storedModels';
 import { v4 as uuidv4 } from 'uuid';
 import { noteItemSave, sameContent } from '@/backend/services/fleet/machineChanges';
+import { withFollowedFleetModelNames } from '@/backend/services/fleet/fleetModelNames';
 import { newRecordId } from '@/shared/recordId';
 import type { Flow } from '@/shared/types/flow';
 import type { DeletedSummary } from '@/shared/types/trash';
@@ -73,6 +74,8 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
 import { refusal, refusalOf } from '@/shared/refusal';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
+import { placesChosen, SharedValueWaitsError } from '@/backend/services/sharedValues/agreedPlaces';
 import { answerInTime } from './answerInTime';
 
 /** A Fleet model without the name FLUJO gives it after its machine's. */
@@ -147,12 +150,13 @@ class ModelService {
    * Load all models from storage. Throws `AisNotReadableError` when they cannot be read just now. A damaged file, which
    * no waiting repairs, counts as none, so the rest of FLUJO still opens.
    */
-  async loadModels(): Promise<Model[]> {
+  async loadModels(options?: { withoutFollowedNames?: boolean }): Promise<Model[]> {
     log.debug('loadModels: Entering method');
     try {
       const { models, healed } = await loadStoredModels();
       if (healed > 0) void this.saveHealedModelIds();
-      return withKeysWhereNoneIsNeeded(models);
+      const withKeys = withKeysWhereNoneIsNeeded(models);
+      return options?.withoutFollowedNames ? withKeys : await withFollowedFleetModelNames(withKeys);
     } catch (error) {
       log.warn('loadModels: Failed to load models:', error);
       if (error instanceof AisNotReadableError) throw error;
@@ -284,8 +288,9 @@ class ModelService {
       if (!modelToSave.reasoningEffortOptions?.length) delete modelToSave.reasoningEffortOptions;
       if (!modelToSave.reasoningEffortWire) delete modelToSave.reasoningEffortWire;
 
-      const saved = withModelApiName(modelToSave, models);
+      const [saved] = withPicturesThroughAntigravity([withModelApiName(modelToSave, models)]).models;
       await saveItem(StorageKey.MODELS, [...models, saved]);
+      await placesChosen({}, { models: [saved] });
       await noteModelSave(null, saved);
       return { success: true, model: saved, ...(keyNeeded ? { keyNeeded } : {}) };
     } catch (error) {
@@ -356,7 +361,7 @@ class ModelService {
     const models = await this.loadModels();
     const chosen = models.find(model => model.id === id);
     if (!chosen?.ApiKey) return [];
-    const readable = async ({ ApiKey }: Model) => await resolveAndDecryptApiKey(ApiKey) ?? ApiKey;
+    const readable = async ({ ApiKey }: Model) => await resolveAndDecryptApiKey(ApiKey, 'compared-here') ?? ApiKey;
     const key = await readable(chosen);
     const same = await Promise.all(models.map(async model =>
       model !== chosen && model.provider === chosen.provider && !isOwnerCredentialBoundModel(model) && Boolean(model.ApiKey) && await readable(model) === key));
@@ -466,7 +471,7 @@ class ModelService {
       }
 
       // Update all the models
-      const saved = withModelApiName(updatedModel, models);
+      const [saved] = withPicturesThroughAntigravity([withModelApiName(updatedModel, models)]).models;
       const replaced = models.map(m => m.id === model.id ? saved : m);
       const before = 'changes' in requested ? requested.changes.before : undefined;
       const updatedModels = before === undefined ? replaced : movedBefore(replaced, model.id, before);
@@ -476,6 +481,7 @@ class ModelService {
 
       // Save the changes
       await saveItem(StorageKey.MODELS, updatedModels);
+      await placesChosen({ models: [existingModel] }, { models: [saved] });
       await noteModelSave(existingModel, saved);
       
       // Log success
@@ -519,6 +525,7 @@ class ModelService {
           await discardTrashItem(trash.id);
           throw error;
         }
+        await placesChosen({ models: [model] }, {});
         await noteModelSave(model, null);
         return { success: true, deleted: { ...deleted, trashId: trash.id, standIn } };
       });
@@ -634,15 +641,18 @@ class ModelService {
       if (hostedCustomerModelRefusal({ provider, adapter })) return [];
       const usesNativeGemini = provider === 'gemini' && adapter === 'gemini';
       const usesCodex = provider === 'codex' && adapter === 'codex-cli';
-      const keyToUse = (given: string | undefined) => keyForDestination({
-        given, chosenHere: keyChosenHere, source: storedModel, wanted: { provider, adapter, baseUrl }, models,
-      });
+      const goesTo = placeOfModel({ provider, adapter, baseUrl, name: storedModel?.displayName || storedModel?.name || profile?.label });
+      const keyToUse = async (given: string | undefined) => {
+        const wanted = keyForDestination({ given, chosenHere: keyChosenHere, source: storedModel, wanted: { provider, adapter, baseUrl }, models });
+        await placesChosen({ models: storedModel ? [storedModel] : [] }, { keys: [{ text: wanted.key, place: goesTo }] });
+        return wanted;
+      };
 
       if (provider === 'antigravity-cli' && adapter === 'antigravity-cli') {
         if (baseUrl.trim()) return [];
-        const { key: selected, savedFor } = keyToUse(apiKey);
+        const { key: selected, savedFor } = await keyToUse(apiKey);
         if (savedFor) return [];
-        const key = selected.trim() ? await resolveAndDecryptApiKey(selected) : '';
+        const key = selected.trim() ? await resolveAndDecryptApiKey(selected, goesTo) : '';
         if (selected.trim() && (!key?.trim() || key.includes('${global:'))) throw new Error('Could not resolve the selected Antigravity API key.');
         const listed = await fetchAntigravityCliModels(key || '');
         return searchTerm?.trim() ? filterModels(listed, searchTerm) : listed;
@@ -651,8 +661,8 @@ class ModelService {
       if (usesCodex) {
         // Subscription discovery cannot send a stored key to an edited endpoint.
         if (baseUrl.trim()) return [];
-        const { key: selected } = keyToUse(apiKey || undefined);
-        const key = selected ? await resolveAndDecryptApiKey(selected) : null;
+        const { key: selected } = await keyToUse(apiKey || undefined);
+        const key = selected ? await resolveAndDecryptApiKey(selected, goesTo) : null;
         // Explicit API-billed connections use their API catalogue, never the subscription login.
         const listed = key
           ? await fetchModelsFromProvider('openai', 'https://api.openai.com/v1', key, 'openai')
@@ -671,10 +681,10 @@ class ModelService {
 
       // Resolve the credential before consulting the cache because catalogue
       // visibility can vary by account. Only its cache-lifetime keyed fingerprint enters the key.
-      const { key: selected, savedFor } = keyToUse(apiKey || undefined);
+      const { key: selected, savedFor } = await keyToUse(apiKey || undefined);
       if (savedFor) log.info('The stored key belongs to another destination; listing models without it');
       if (!selected) log.debug('Provider fetch will be unauthenticated', { modelFound: Boolean(storedModel) });
-      const resolvedApiKey = selected ? await resolveAndDecryptApiKey(selected) : null;
+      const resolvedApiKey = selected ? await resolveAndDecryptApiKey(selected, goesTo) : null;
 
       const credentialFingerprint = modelCache.credentialFingerprint(resolvedApiKey ?? '');
       const cacheIdentity = {
@@ -718,7 +728,7 @@ class ModelService {
     } catch (error) {
       // FLUJO's own reason for not using the computer's Antigravity sign-in, or for
       // why its CLI cannot list models (such as a missing Google sign-in), says what to do.
-      if (isAntigravitySignInError(error) || isAntigravityProblem(error)) throw error;
+      if (isAntigravitySignInError(error) || isAntigravityProblem(error) || error instanceof SharedValueWaitsError) throw error;
       if (ownerTransportRequired) {
         throw new Error('Owner-bound models require an authorized model-step transport.');
       }
@@ -816,7 +826,9 @@ class ModelService {
       const notSent = { ok: false, skipped: true, durationMs: 0, error: { message, ...why } };
       return { ok: false, model: modelName, baseUrl, provider, sdk: notSent, axios: notSent, diagnosis: message };
     }
-    let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey) : null;
+    const goesTo = placeOfModel({ provider, adapter, baseUrl, name: storedModel?.displayName || modelName });
+    await placesChosen({ models: storedModel ? [storedModel] : [] }, { keys: [{ text: configuredKey, place: goesTo }] });
+    let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey, goesTo) : null;
     if (adapter === 'antigravity-cli' && configuredKey.includes('${global:') && (!resolvedApiKey || resolvedApiKey.includes('${global:'))) {
       throw new Error('Could not resolve the selected Antigravity API key.');
     }
@@ -861,14 +873,14 @@ class ModelService {
 
   /** Remembers the answer only for the key that is saved, not for one that was just tried. */
   private async noteKeyAnswerOf({ id, ApiKey }: Model, key: string, answer: KeyAnswer): Promise<void> {
-    const [tried, saved] = await Promise.all([key, await resolveAndDecryptApiKey(ApiKey)].map(credentialFingerprint));
+    const [tried, saved] = await Promise.all([key, await resolveAndDecryptApiKey(ApiKey, 'compared-here')].map(credentialFingerprint));
     if (tried && tried === saved) await noteKeyAnswer(id, tried, answer);
   }
 
   /** What the service of an AI says about its saved key. */
   async checkSavedKey(modelId: string, signal?: AbortSignal): Promise<KeyAnswer> {
     const model = (await this.loadModels()).find(({ id }) => id === modelId);
-    const key = model?.ApiKey && !isOwnerCredentialBoundModel(model) ? await resolveAndDecryptApiKey(model.ApiKey) : null;
+    const key = model?.ApiKey && !isOwnerCredentialBoundModel(model) ? await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model)) : null;
     if (!model || !key) return 'unknown';
     const answer = await checkKeyOf(model, key, signal);
     await this.noteKeyAnswerOf(model, key, answer);
@@ -1010,7 +1022,7 @@ class ModelService {
       // --- Resolve + decrypt the API key (never logged, never returned) ---
       // Local-auth CLI connections use their host login only when the saved
       // key is empty. Failed nonempty credentials must never select that path.
-      const resolvedKey = await resolveAndDecryptApiKey(model.ApiKey);
+      const resolvedKey = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
       const decryptedApiKey =
         resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
       if (decryptedApiKey === null) {

@@ -67,7 +67,7 @@ export function HelperCard({ helper, says, isInTeam = false, onChanged }: Helper
       {(isWorking || canGoOn) && (
         <Buttons>
           {isWorking && (
-            <QuietButton size="small" disabled={isStopping} onClick={() => void stopChat(helper.id).then(onChanged)}>
+            <QuietButton size="small" disabled={isStopping} onClick={() => void stopChat(helper.id, helper.run).then(onChanged)}>
               {t(isStopping ? 'chat.talk.stopping' : 'chat.details.stop')}
             </QuietButton>
           )}

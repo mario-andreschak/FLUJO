@@ -1170,6 +1170,8 @@ export interface SharedState extends DebuggerStateView {
         chatTailMessageIds?: string[];
         /** What the steps of the agent had saved before, and its list of tasks, when that was something else. */
         saved?: Pick<SharedState, 'variables' | 'variableSources' | 'todos'>;
+        goalBefore?: 'active' | 'achieved';
+        versionBefore?: import('@/shared/types/conversationSummary').VersionOf;
         createdAt: number;
         undoneAt?: number;
     }>;

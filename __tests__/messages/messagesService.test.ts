@@ -56,7 +56,6 @@ describe('POST /v1/messages', () => {
     generateChatCompletion.mockResolvedValue(completion({ content: 'Hello' }));
     const response = await post({ model: 'model-Test', system: 'Be kind', max_tokens: 1024, messages: [{ role: 'user', content: 'Hi' }] });
     expect(response.status).toBe(200);
-    expect(response.headers.get('access-control-allow-origin')).toBe('*');
     expect(await response.json()).toMatchObject({
       type: 'message', role: 'assistant', model: 'model-Test', stop_reason: 'end_turn',
       content: [{ type: 'text', text: 'Hello' }],
@@ -235,7 +234,6 @@ describe('the Anthropic SDK with tools Anthropic defines (#1980)', () => {
     ] });
     expect(response.status).toBe(200);
     expect(response.headers.get('x-flujo-ignored-blocks')).toBe('hologram');
-    expect(response.headers.get('access-control-expose-headers')).toBe('x-flujo-ignored-tools, x-flujo-ignored-blocks');
   });
 
   it('answers a demand for a tool only Anthropic runs with an error that names it', async () => {

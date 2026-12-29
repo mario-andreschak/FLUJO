@@ -179,11 +179,11 @@ async function POST_handler(request: NextRequest) {
         rootsChanged = true;
         break;
       case 'remove':
-        await removeProject(stringField(body, 'project'));
+        await removeProject(stringField(body, 'project') ?? folder);
         rootsChanged = true;
         break;
       case 'activate':
-        await setActiveProject(stringField(body, 'project'));
+        await setActiveProject(stringField(body, 'project') ?? folder);
         rootsChanged = true;
         break;
       case 'bindChat': {

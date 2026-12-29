@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Checkbox, Stack, Switch, Typography } from '@mui/material';
+import { Alert, Stack, Switch, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { Fold, ItemRow, LongList, QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -95,7 +95,6 @@ export default function CopyPicker({
                   <ItemRow
                     checked={isChosen(entry)}
                     onSelect={() => choose([entry], !isChosen(entry))}
-                    leading={<Checkbox size="small" aria-hidden="true" checked={isChosen(entry)} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.5 }} />}
                     primary={itemLabel(entry, t)}
                   />
                 )}

@@ -21,6 +21,7 @@ import { hashPassword } from '@/backend/services/accounts/passwords';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import type { AccountUser } from '@/shared/types/accounts';
 import { TEST_LOG_N, useTemporaryDataDir } from './helpers';
+import { refusalIn } from '../helpers/refusals';
 
 /**
  * Two people, each with a personal workspace, against the real proxy and the
@@ -100,7 +101,7 @@ describe('two people cannot reach each other\'s workspaces', () => {
 
   async function expectNotFoundLikeUnknown(response: Response, workspace: string) {
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: `Unknown workspace: ${workspace}`, code: 'UNKNOWN_WORKSPACE' });
+    expect(await refusalIn(response)).toEqual({ error: `Unknown workspace: ${workspace}`, code: 'UNKNOWN_WORKSPACE' });
   }
 
   it.each(MATRIX)('%s: %s %s answers 404 for the other person (query, header, API token)', async (_action, method, route) => {
@@ -151,7 +152,7 @@ describe('two people cannot reach each other\'s workspaces', () => {
     handler.mockClear();
     for (const answer of [await proxy(bare()), await wrapped(bare())]) {
       expect(answer.status).toBe(400);
-      expect(await answer.json()).toMatchObject({
+      expect(await refusalIn(answer)).toMatchObject({
         code: 'WORKSPACE_NOT_NAMED', workspaces: ['anna-ws', 'ben-ws'], error: expect.stringContaining('?workspace=NAME'),
       });
     }
@@ -162,6 +163,7 @@ describe('two people cannot reach each other\'s workspaces', () => {
   it('asks for sign-in without a session, with a forged session cookie or a forged token', async () => {
     for (const anonymous of [
       request('GET', select('/api/flow', 'anna-ws')),
+      request('POST', select('/v1/chat/completions', 'anna-ws')),
       request('GET', select('/api/flow', 'anna-ws'), { cookie: 'flujo-session=flo_a1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }),
       request('GET', select('/api/flow', 'anna-ws'), { authorization: 'Bearer flo_v1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }),
     ]) {
