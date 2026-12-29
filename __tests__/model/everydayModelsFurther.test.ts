@@ -273,7 +273,7 @@ class KeyCheckedProvider {
       ...(this.costUsd !== undefined ? { cost: this.costUsd } : {}),
     };
 
-    const diagReq = /requestId\s*\*"([0-9a-f-]{36})\*"/.exec(msgText);
+    const diagReq = /requestId\s*\\*"([0-9a-f-]{36})\\*"/.exec(msgText);
     const receiptMatch = /(flujo-tool-[0-9a-f-]{36})/.exec(msgText);
     const toolName = body.tools?.[0]?.function?.name;
     if (this.supportsTools && diagReq && toolName && !receiptMatch) {
@@ -427,7 +427,13 @@ async function restartFlujo(workspace = 'default-workspace', address = '/models'
   const wsMod = require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
   wsMod.__resetWorkspaceSelectionForTests();
   globalThis.fetch = baseFetch;
+  await flujo.withApps(async () => {
+    await flujo.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
+      .pauseInstallations();
+    await flujo.part<typeof import('@/backend/init')>('backend/init').shutdownBackendServices('test-restart');
+  });
   await flujo.restart();
+  (globalThis as Record<string, unknown>).__flujo_shutdown_hooks_registered = true;
   baseFetch = globalThis.fetch;
   await signInStandIns.seedSignInHomes(flujo);
   resetBrowserWorkspace(workspace, address);
@@ -532,6 +538,7 @@ beforeAll(async () => {
   keyProvider = new KeyCheckedProvider();
   await keyProvider.start();
   flujo = await RealChatServer.start();
+  (globalThis as Record<string, unknown>).__flujo_shutdown_hooks_registered = true;
   baseFetch = globalThis.fetch;
   signInStandIns = await SignInAiStandIns.start(flujo);
 });
@@ -555,6 +562,11 @@ afterEach(async () => {
 afterAll(async () => {
   cleanup();
   restoreMedia?.();
+  await flujo.withApps(async () => {
+    await flujo.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
+      .pauseInstallations();
+    await flujo.part<typeof import('@/backend/init')>('backend/init').shutdownBackendServices('test-end');
+  });
   await signInStandIns.close();
   await flujo.close();
   await keyProvider.close();
@@ -685,6 +697,167 @@ const rows: FurtherRow[] = [
         ).toBe(true);
         expect(keyProvider.calls.some(c => c.auth === 'sk-live-good')).toBe(true);
 
+        view.unmount();
+      } finally {
+        await cleanupWorkspace(ws);
+      }
+    },
+  },
+  {
+    what: 'protects a masked shared secret across Show openly and Keep secret, and resolves two-window rename and edit conflicts on GlobalEnvSettings',
+    state: 'two windows changing and renaming shared values while an AI uses the secret shared key across reload and restart',
+    run: async () => {
+      const ws = await makeWorkspace(nextId('Shared Values Conflict'));
+      try {
+        resetBrowserWorkspace(ws, `/settings?workspace=${encodeURIComponent(ws)}&section=globalEnv`);
+        const { changeSharedValues } =
+          require('@/frontend/services/sharedValues') as typeof import('@/frontend/services/sharedValues');
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+        const { translate } = require('@/frontend/i18n/messages') as typeof import('@/frontend/i18n/messages');
+
+        await changeSharedValues({
+          action: 'setAll',
+          variables: {
+            TEAM_SECRET: { value: 'sk-live-good', metadata: { isSecret: true } },
+            API_REGION: { value: 'eu-west', metadata: { isSecret: false } },
+          },
+        });
+
+        const added = await modelService.addModel({
+          id: nextId('shared-conflict-ai'),
+          name: 'custom-gpt',
+          displayName: 'Conflict Team AI',
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl: keyProvider.baseUrl,
+          ApiKey: '${global:TEAM_SECRET}',
+        });
+        expect(added.success).toBe(true);
+        const teamAi = added.model!;
+
+        const loadGlobalEnvPage = () =>
+          (require('@/frontend/components/Settings/GlobalEnvSettings') as typeof import('@/frontend/components/Settings/GlobalEnvSettings')).default;
+        let view = await mountShell(h(loadGlobalEnvPage()));
+
+        await wait(
+          () => screen.queryAllByText('TEAM_SECRET').length > 0 && screen.queryByDisplayValue('eu-west') !== null,
+          'GlobalEnvSettings initial values',
+        );
+
+        // 1. Toggle TEAM_SECRET to "Show it openly" without typing: Save must be disabled so the hidden secret cannot be wiped,
+        //    and toggling back to "Keep it secret" must preserve the stored secret when saving another edit.
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'values.more', { name: 'TEAM_SECRET' }) }));
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('menuitem', { name: translate('en', 'values.showOpenly') }));
+        });
+        expect(screen.getByText(translate('en', 'values.typeAgain'))).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: translate('en', 'values.save') })).toBeDisabled();
+
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'values.more', { name: 'TEAM_SECRET' }) }));
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('menuitem', { name: translate('en', 'values.keepSecret') }));
+        });
+        await act(async () => {
+          fireEvent.change(screen.getByDisplayValue('eu-west'), { target: { value: 'eu-central' } });
+        });
+        const saveBtn1 = screen.getByRole('button', { name: translate('en', 'values.save') });
+        expect(saveBtn1).not.toBeDisabled();
+        await act(async () => {
+          fireEvent.click(saveBtn1);
+        });
+        await wait(
+          () => screen.queryByText(translate('en', 'settings.globalEnv.success')) !== null,
+          'saving API_REGION while preserving TEAM_SECRET',
+        );
+
+        // Prove TEAM_SECRET was not wiped: testing Conflict Team AI still authenticates with sk-live-good.
+        expect((await modelService.testModel({ modelId: teamAi.id })).ok).toBe(true);
+
+        // 2. Rename TEAM_SECRET -> PROD_SECRET and edit API_REGION -> us-east in Window 1 while Window 2 creates PROD_SECRET.
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'values.more', { name: 'TEAM_SECRET' }) }));
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('menuitem', { name: translate('en', 'values.rename') }));
+        });
+        await act(async () => {
+          fireEvent.change(screen.getByDisplayValue('TEAM_SECRET'), { target: { value: 'PROD_SECRET' } });
+          fireEvent.change(screen.getByDisplayValue('eu-central'), { target: { value: 'us-east' } });
+        });
+
+        await changeSharedValues({
+          action: 'setAll',
+          variables: {
+            PROD_SECRET: { value: 'from-second-window', metadata: { isSecret: false } },
+          },
+        });
+
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'values.save') }));
+        });
+        await wait(
+          () => screen.queryByRole('dialog', { name: translate('en', 'settings.globalEnv.meanwhile.title') }) !== null,
+          'ValuesChangedQuestion conflict dialog to appear',
+        );
+
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'settings.globalEnv.meanwhile.theirs') }));
+        });
+        await wait(
+          () =>
+            screen.queryByRole('dialog', { name: translate('en', 'settings.globalEnv.meanwhile.title') }) === null &&
+            screen.queryByDisplayValue('from-second-window') !== null &&
+            screen.queryByDisplayValue('us-east') !== null,
+          'GlobalEnvSettings to adopt theirs for PROD_SECRET and save us-east',
+        );
+        // Because the rename to PROD_SECRET was dropped in favor of Window 2, the banner must show plain "Saved" without claiming TEAM_SECRET was kept from a rename.
+        expect(screen.getByText(translate('en', 'settings.globalEnv.success'))).toBeInTheDocument();
+        expect(screen.queryByText(/The old name TEAM_SECRET is still stored/i)).toBeNull();
+
+        // 3. Another concurrent conflict resolved with "Save mine", then restart FLUJO and reload the page.
+        await act(async () => {
+          fireEvent.change(screen.getByDisplayValue('us-east'), { target: { value: 'ap-south' } });
+        });
+        await changeSharedValues({
+          action: 'setAll',
+          variables: {
+            API_REGION: { value: 'sa-east', metadata: { isSecret: false } },
+          },
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'values.save') }));
+        });
+        await wait(
+          () => screen.queryByRole('dialog', { name: translate('en', 'settings.globalEnv.meanwhile.title') }) !== null,
+          'second ValuesChangedQuestion conflict dialog',
+        );
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: translate('en', 'settings.globalEnv.meanwhile.mine') }));
+        });
+        await wait(
+          () =>
+            screen.queryByRole('dialog') === null &&
+            screen.queryByText(translate('en', 'settings.globalEnv.success')) !== null &&
+            screen.queryByDisplayValue('ap-south') !== null,
+          'Save mine to persist ap-south',
+        );
+        view.unmount();
+
+        await restartFlujo(ws, `/settings?workspace=${encodeURIComponent(ws)}&section=globalEnv`);
+        view = await mountShell(h(loadGlobalEnvPage()));
+        await wait(
+          () =>
+            screen.queryByDisplayValue('ap-south') !== null &&
+            screen.queryByDisplayValue('from-second-window') !== null &&
+            screen.queryAllByText('TEAM_SECRET').length > 0,
+          'shared values persisted after restart and reload',
+        );
+        const reloadedModelSvc = (require('@/frontend/services/model') as typeof import('@/frontend/services/model')).modelService;
+        expect((await reloadedModelSvc.testModel({ modelId: teamAi.id })).ok).toBe(true);
         view.unmount();
       } finally {
         await cleanupWorkspace(ws);

@@ -57,9 +57,9 @@ export function named(row: ValueRow, name: string, place: ValuePlace): ValueRow 
   return { ...row, name, isSecret: row.isSecret || LOOKS_SECRET[place](name) };
 }
 
-export function withSecrecy({ kept, ...row }: ValueRow, isSecret: boolean): ValueRow {
-  if (isSecret) return { ...row, ...(kept ? { kept } : {}), isSecret, isLost: false };
-  return { ...row, isSecret, isLost: kept !== undefined && !row.value };
+export function withSecrecy(row: ValueRow, isSecret: boolean): ValueRow {
+  if (isSecret) return { ...row, isSecret, isLost: false };
+  return { ...row, isSecret, isLost: row.kept !== undefined && !row.value };
 }
 
 /** Rows become one object by name, so a value without a name or a second one with the same name would be lost. */
@@ -72,7 +72,7 @@ export function problemOf(rows: readonly ValueRow[], row: ValueRow, place: Value
 
 export function valuesOf(rows: readonly ValueRow[]): SavedValues {
   return Object.fromEntries(rows.filter(({ name }) => name)
-    .map(({ name, value, kept, isSecret }) => [name, { value: value || kept || '', metadata: { isSecret } }]));
+    .map(({ name, value, kept, isSecret }) => [name, { value: value || (isSecret ? kept : '') || '', metadata: { isSecret } }]));
 }
 
 export function changesBetween(stored: Values, rows: readonly ValueRow[]): ValueChanges {
