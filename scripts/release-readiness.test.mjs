@@ -65,7 +65,7 @@ function github({ verify = [], full = [], cadence = [], head = HEAD, notInMain =
     }
     const byId = every().find(({ id }) => endpoint.startsWith(`actions/runs/${id}`));
     assert.ok(byId, `unexpected read ${endpoint}`);
-    if (endpoint.includes('jobs?filter=all')) return (byId.earlier ?? []).map((entry) => JSON.stringify({ id: 1, run_attempt: 1, ...entry })).join('\n');
+    if (endpoint.includes('jobs?filter=all')) return JSON.stringify({ jobs: (byId.earlier ?? []).map((entry) => ({ id: 1, run_attempt: 1, ...entry })) });
     if (endpoint.includes('/jobs?')) return JSON.stringify({ jobs: jobsOf(byId) });
     return withoutJobs(byId);
   };

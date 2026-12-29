@@ -24,7 +24,7 @@ import { textOf } from '@/frontend/chat/talk/messageContent';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
-import { PlayedAi, RealChatServer } from '../helpers/realChatServer';
+import { PlayedAi, RealChatServer, removeLocks } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 import { currentDataDir, makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
@@ -440,7 +440,7 @@ async function stopAllFleetRuntimes(): Promise<void> {
 async function restartHome(): Promise<void> {
   await stopAllFleetRuntimes();
   globalThis.fetch = baseFetch;
-  await home.restart();
+  await home.restart(async () => { for (const machine of [office, natPeer]) await removeLocks(machine.dir); });
   process.env.__NEXT_PRIVATE_ORIGIN = home.address;
   await seedPeerWorkspace(office, OFFICE_WORKSPACE);
   await seedPeerWorkspace(natPeer, NAT_WORKSPACE);

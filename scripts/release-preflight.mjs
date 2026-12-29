@@ -2,7 +2,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { appendFileSync } from 'node:fs';
-import { readGitHub } from './github-run-watch.mjs';
+import { attemptJobs, readGitHub } from './github-run-watch.mjs';
 import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { RELEASE_REPOSITORY } from './release-github.mjs';
 import { runReleaseCommand } from './npm-release.mjs';
@@ -63,7 +63,7 @@ export async function requireGreenMain({ run, sha, wait, log = console.log }) {
   const { exact, earlier } = checkToJudge({ runs, sha, onlyVersionCommitsSince: () => onlyVersionCommits });
   const judge = async (item, which) => {
     if (!item) return;
-    const jobs = (await api(`actions/runs/${item.id}/attempts/${item.run_attempt ?? 1}/jobs?per_page=100`, `reading the jobs of check ${item.id}`)).jobs ?? [];
+    const jobs = await attemptJobs({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt: item.run_attempt ?? 1, wait });
     if (!jobs.some((job) => FAILED.includes(job.conclusion))) return;
     const failure = await readAttemptFailure({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt: item.run_attempt ?? 1, jobs, wait });
     if (failure.glitch) return log(`::warning::${which} ${runUrl(item.id)} failed only on a passing glitch (${failure.summary}); the main check gate reruns it once.`);

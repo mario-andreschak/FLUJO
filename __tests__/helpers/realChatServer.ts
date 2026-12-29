@@ -239,6 +239,16 @@ class Way {
 type Act = (...what: unknown[]) => unknown;
 const FILE_ACTS = ['appendFile', 'chmod', 'close', 'datasync', 'read', 'readFile', 'readv', 'stat', 'sync', 'truncate', 'utimes', 'write', 'writeFile', 'writev'];
 
+/** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */
+export async function removeLocks(dataFolder: string): Promise<void> {
+  const workspaces = path.join(dataFolder, 'workspaces');
+  for (const workspace of await fs.readdir(workspaces)) {
+    const db = path.join(workspaces, workspace, 'db');
+    const names = await fs.readdir(db, { recursive: true }).catch(() => []);
+    await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(path.join(db, name), { force: true })));
+  }
+}
+
 /**
  * The process of one FLUJO, although all of them run in this one: once it ended, its work hears nothing any more from the
  * disk, the network, a timer or a program. Work that went on would load its parts into the FLUJO that runs after it.
@@ -493,7 +503,7 @@ export class RealChatServer {
     this.way.breakAll();
     this.ai.forgetOpen();
     await ended;
-    await this.removeLocks();
+    await removeLocks(this.folder);
     await meanwhile();
     await this.boot();
   }
@@ -535,16 +545,6 @@ export class RealChatServer {
     const { __flujoEarlierFiles: files, __flujoConversationSearches: searches } = globalThis as { __flujoEarlierFiles?: Kept; __flujoConversationSearches?: Kept };
     await this.life.end();
     await Promise.all([files, searches].flatMap(kept => [...kept?.values() ?? []]).map(thread => thread.close()));
-  }
-
-  /** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */
-  private async removeLocks(): Promise<void> {
-    const workspaces = path.join(this.folder, 'workspaces');
-    for (const workspace of await fs.readdir(workspaces)) {
-      const db = path.join(workspaces, workspace, 'db');
-      const names = await fs.readdir(db, { recursive: true }).catch(() => []);
-      await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(path.join(db, name), { force: true })));
-    }
   }
 
   private forget(): void {

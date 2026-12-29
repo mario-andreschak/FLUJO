@@ -278,6 +278,7 @@ return { a, b };`,
       await waitUntil(async () => (await workflowService.listRuns(branchId))[0]?.status === 'stopped', {
         waitingFor: 'chat Stop to stop background workflow',
       });
+      await waitUntil(() => !flujo.ai.isThinkingAbout(`wf-step-one-${tag}`), { waitingFor: 'the stopped helper to hang up' });
       expect(flujo.ai.isThinkingAbout(`wf-step-two-${tag}`)).toBe(false);
 
       // Person clicks Continue on the workflow -> helper 1 completes, helper 2 starts!
