@@ -13,6 +13,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { registerToolCall, releaseToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { newFolder } from '@/utils/newFolder';
 import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
@@ -341,10 +342,29 @@ export class CodexAdapter implements CompletionAdapter {
       transcript.push(message);
       onTranscriptMessage?.(message);
     };
+    const cancelScope = conversationId ?? runId;
+    const perCallControllers = new Map<string, AbortController>();
+    const ensureToolCallCancel = (id: string): AbortController | undefined => {
+      if (!cancelScope) return undefined;
+      let controller = perCallControllers.get(id);
+      if (!controller) {
+        controller = registerToolCall(cancelScope, id);
+        perCallControllers.set(id, controller);
+      }
+      return controller;
+    };
+    const clearToolCallCancel = (id: string): void => {
+      if (!perCallControllers.delete(id) || !cancelScope) return;
+      releaseToolCall(cancelScope, id);
+    };
+    const clearAllToolCallCancels = (): void => {
+      for (const id of [...perCallControllers.keys()]) clearToolCallCancel(id);
+    };
     const recordToolCall = (
       ti: Pick<ToolInteraction, 'id' | 'name' | 'argsJson'>,
       messageId?: string,
     ): void => {
+      ensureToolCallCancel(ti.id);
       unansweredTools.add(ti.id);
       recordMessage({
         role: 'assistant',
@@ -362,6 +382,7 @@ export class CodexAdapter implements CompletionAdapter {
       requestSignal?: AbortSignal,
     ): Promise<void> => {
       requestSignal?.throwIfAborted();
+      ensureToolCallCancel(ti.id);
       // Reserve the tool boundary before paced argument projection yields.
       unansweredTools.add(ti.id);
       const messageId = getStreamMessageId(`toolcall_${ti.id}`);
@@ -375,6 +396,7 @@ export class CodexAdapter implements CompletionAdapter {
       }); } finally { recordToolCall(ti, messageId); }
     };
     const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { failed: boolean; media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
+      clearToolCallCancel(ti.id);
       if (!unansweredTools.delete(ti.id)) return;
       recordMessage({
         role: 'tool',
@@ -538,8 +560,12 @@ export class CodexAdapter implements CompletionAdapter {
                 let localMedia: CallToolResult['content'] = [];
                 let isError = false;
                 let failed = false;
+                const perCallController = ensureToolCallCancel(callId);
+                const localSignal = perCallController && requestSignal
+                  ? AbortSignal.any([requestSignal, perCallController.signal])
+                  : (perCallController?.signal ?? requestSignal);
                 try {
-                  const localResult = await localExec(args ?? {}, { signal: requestSignal, toolCallId: callId });
+                  const localResult = await localExec(args ?? {}, { signal: localSignal, toolCallId: callId });
                   const split = splitToolResultMedia(localResult as CallToolResult);
                   localMedia = split.mediaItems;
                   failed = split.textResult?.isError === true;
@@ -549,6 +575,8 @@ export class CodexAdapter implements CompletionAdapter {
                   resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
                   isError = true;
                   failed = true;
+                } finally {
+                  clearToolCallCancel(callId);
                 }
                 requestSignal?.throwIfAborted();
                 recordToolResult({ id: callId, resultContent, failed, media: extractNativeMediaParts(localMedia) });
@@ -642,37 +670,46 @@ export class CodexAdapter implements CompletionAdapter {
             }
             log.debug('Codex tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
-            const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
-              freshness.tool.server,
-              originalTool,
-              effectiveArgs,
-              timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
-              onToolProgress
-                ? (progress) => onToolProgress({
-                    toolCallId: callId,
-                    name: readableName,
-                    progress: progress.progress,
-                    total: progress.total,
-                    message: progress.message,
-                  })
-                : undefined,
-              callerNodeId,
-              callSignal,
-              'model',
-              // Issue #413: the self-orchestrating adapters must derive the SAME
-              // run owner key as the normal ModelHandler path. Without it a
-              // Codex-driven Bash session landed under `caller:<nodeId>` and was
-              // never released when the run ended.
-              ownerScopeForRun({ runId, conversationId }),
-              conversationId ? { conversationId } : undefined,
-              ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
-            ));
+            const perCallController = ensureToolCallCancel(callId);
+            const mcpCallSignal = perCallController
+              ? AbortSignal.any([callSignal, perCallController.signal])
+              : callSignal;
+            let result: Awaited<ReturnType<typeof mcpService.callTool>>;
+            try {
+              result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
+                freshness.tool.server,
+                originalTool,
+                effectiveArgs,
+                timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
+                onToolProgress
+                  ? (progress) => onToolProgress({
+                      toolCallId: callId,
+                      name: readableName,
+                      progress: progress.progress,
+                      total: progress.total,
+                      message: progress.message,
+                    })
+                  : undefined,
+                callerNodeId,
+                mcpCallSignal,
+                'model',
+                // Issue #413: the self-orchestrating adapters must derive the SAME
+                // run owner key as the normal ModelHandler path. Without it a
+                // Codex-driven Bash session landed under `caller:<nodeId>` and was
+                // never released when the run ended.
+                ownerScopeForRun({ runId, conversationId }),
+                conversationId ? { conversationId } : undefined,
+                ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
+              ));
+            } finally {
+              clearToolCallCancel(callId);
+            }
             if (executionExtensionContext) {
               await assertExecutionExtensionCurrent(executionExtensionContext, { conversationId, runId });
             }
             await afterToolDispatch?.();
             if (runId) {
-              const cancelled = Boolean(callSignal.aborted || toolCancellationReason(result));
+              const cancelled = Boolean(mcpCallSignal.aborted || toolCancellationReason(result));
               recordStatisticsEvent(createStatisticsEvent({
                 type: 'tool.invocation',
                 runId,
@@ -1549,6 +1586,7 @@ export class CodexAdapter implements CompletionAdapter {
       // A handoff aborts the stream on purpose; only genuine errors propagate.
       if (handoffCalls.length === 0 && !endedByCaller) throw err;
     } finally {
+      clearAllToolCallCancels();
       signal?.removeEventListener('abort', onExternalAbort);
       const closingThread = ordinaryThread?.close().catch(error => {
         // Another process may still hold this Codex thread, so the next turn starts from the saved chat.

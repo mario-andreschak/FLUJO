@@ -15,7 +15,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(30_000);
+jest.setTimeout(35_000);
 
 let flujo: RealChatServer;
 let standIns: SignInAiStandIns;
@@ -73,7 +73,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     pending.set(elicitId, reply => {
       send({ id, result: { content: [{ type: 'text', text: JSON.stringify(reply.result ?? reply.error) }] } });
     });
-    send({ id, elicitId, method: 'elicitation/create', params: {
+    send({ id: elicitId, method: 'elicitation/create', params: {
       mode: 'form',
       message: 'Enter city',
       requestedSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
@@ -116,6 +116,7 @@ async function registerSignApp() {
     rootPath: folder,
     disabled: false,
   } as unknown as MCPServerConfig, { add: true }));
+  await flujo.withApps(apps => apps.updateServerConfig('flujo', { disabled: true })).catch(() => undefined);
 }
 
 export async function restartFlujo() {
@@ -158,7 +159,7 @@ beforeEach(() => {
 async function restChat() {
   await waitUntil(
     () => (globalThis.__flujoChatDelivery?.starts.size ?? 0) === 0 && (globalThis.__flujoChatDelivery?.deliveries.size ?? 0) === 0,
-    { waitingFor: 'chat starts and deliveries to settle' },
+    { timeoutMs: 12_000, waitingFor: 'chat starts and deliveries to settle' },
   );
   await flujo.rest();
 }
@@ -167,6 +168,10 @@ afterEach(async () => {
   jest.restoreAllMocks();
   standIns.resetFlags();
   flujo.ai.finishAll();
+  if ((globalThis.__flujoChatDelivery?.deliveries.size ?? 0) > 0 || (globalThis.__flujoChatDelivery?.starts.size ?? 0) > 0) {
+    const { stopChat } = flujo.part<typeof import('@/backend/execution/flow/stopChat')>('backend/execution/flow/stopChat');
+    for (const id of [chat, `${chat}-q`]) await stopChat(id, 'afterEach').catch(() => undefined);
+  }
   await restChat();
   if (hasPersonaDispatches) {
     const dispatcher = flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
@@ -182,9 +187,10 @@ afterEach(async () => {
   await saveItem(StorageKey.SPEECH_SETTINGS, {});
 });
 
-const upload = async (name: string, content: string | Buffer<ArrayBuffer>, type = 'text/plain'): Promise<FileReference> => {
+const upload = async (name: string, content: string | Buffer | Uint8Array, type = 'text/plain'): Promise<FileReference> => {
   const id = randomUUID();
-  const response = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, { method: 'PUT', body: content });
+  const body = typeof content === 'string' ? content : new Uint8Array(content);
+  const response = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, { method: 'PUT', body });
   expect(response.status).toBe(200);
   return response.json() as Promise<FileReference>;
 };
@@ -743,6 +749,69 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         expect(codexTurn.pictures.length).toBeGreaterThanOrEqual(2);
       }
     },
+
+
+  it.each(SIGN_IN_AIS)(
+    '%s: stopping mid-answer holds queued "after" message with file until promoted, and stopStep cancels a slow app tool',
+    async (ai) => {
+      const tag = `st-${ai}-${chats}`;
+
+      // 1. Stop mid-answer while an "after" message with a file is queued -> stays held until promoted!
+      standIns.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'st1',
+        text: `Long work ${tag}`,
+        when: 'now',
+        setup: setupWith(ai, { apps: [{ server: 'signapp' }] }),
+      });
+      await waitUntil(() => standIns.isThinkingAbout(`Long work ${tag}`), { waitingFor: 'st1 thinking' });
+
+      const txt = await upload(`held-${tag}.txt`, `HeldBody_${tag}`, 'text/plain');
+      await flujo.api().sendMessage(chat, {
+        clientId: 'st2',
+        text: `Queued after ${tag}`,
+        when: 'after',
+        files: [txt],
+      });
+
+      const runningSnap = await open(chat);
+      await flujo.api().stopChat(chat, { run: runningSnap.run?.id, messages: ['st1'] });
+      standIns.thinks = false;
+      await restChat();
+
+      expect((await open(chat)).outbox.map(e => e.clientId)).toEqual(['st2']);
+      await flujo.api().patchMessage(chat, 'st2', { when: 'now' });
+      await restChat();
+      expect((await open(chat)).outbox).toEqual([]);
+      expect(standIns.lastTurn()!.text).toContain(`Queued after ${tag}`);
+      expect(standIns.lastTurn()!.text).toContain(`HeldBody_${tag}`);
+
+      // 2. stopStep cancels a slow app tool while letting the sign-in AI finish the turn!
+      standIns.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'st3',
+        text: `Run slow step ${tag}`,
+        when: 'now',
+      });
+      await standIns.goOn(`Run slow step ${tag}`, {
+        toolCalls: [{ name: 'slow_step', args: {} }],
+      });
+      let stepId = '';
+      await waitUntil(async () => {
+        const working = (await open(chat)).run?.steps.find(s => s.state === 'working');
+        if (working) stepId = working.id;
+        return Boolean(stepId);
+      }, { timeoutMs: 8_000, waitingFor: 'slow_step working in run.steps' });
+
+      await flujo.api().stopStep(chat, stepId);
+      await waitUntil(
+        () => standIns.held.length > 0,
+        { timeoutMs: 8_000, waitingFor: 'AI to receive cancelled tool result' },
+      );
+      standIns.held.splice(0)[0]!.resolve({ text: `Step cancelled cleanly ${tag}` });
+      standIns.thinks = false;
+      await restChat();
+      expect((await open(chat)).messages.some(m => textOf(m).includes(`Step cancelled cleanly ${tag}`))).toBe(true);
+    },
   );
 });
-

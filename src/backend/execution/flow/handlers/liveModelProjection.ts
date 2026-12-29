@@ -8,6 +8,7 @@ import { appendOpenMessageDelta, clearOpenMessage, persistStreamedMessage } from
 import { createReplyToolCallIds } from '../toolCallIds';
 import type { EmitFn } from '@/shared/types/execution/events';
 import { requireFunctionToolCalls, type FlujoFunctionToolCall } from '@/shared/types/openai';
+import { toolAndAppOf } from '@/shared/utils/stepLineOf';
 import type { FlowExecutionAuthority, RunRecord } from '../types';
 import type { ModelCallInput } from '../types/modelHandler';
 import { withAppsOfCalls } from './appsOfCalls';
@@ -82,10 +83,23 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
     if (liveProjectionFailure) throw liveProjectionFailure;
   };
   // The calls of a program that runs its own tool loop: which it has made and which of them began.
-  const calls = new Map<string, { call: FlujoFunctionToolCall; began: boolean }>();
+  const calls = new Map<string, { call: FlujoFunctionToolCall; began: boolean; tool?: string; app?: string; appShownAs?: string }>();
   let toolsAreSaved = false;
   const noteCalls = async (message: FlujoChatMessage): Promise<void> => {
-    for (const call of requireFunctionToolCalls(message.tool_calls)) if (!calls.has(call.id)) calls.set(call.id, { call, began: false });
+    for (const call of requireFunctionToolCalls(message.tool_calls)) {
+      const mcpInfo = message.mcpToolCalls?.[call.id];
+      const split = mcpInfo ? undefined : toolAndAppOf({ toolName: call.function.name });
+      const app = mcpInfo?.serverName ?? split?.app;
+      const tool = mcpInfo?.toolName ?? (split?.app ? split.tool : undefined);
+      const existing = calls.get(call.id);
+      calls.set(call.id, {
+        call,
+        began: existing?.began ?? false,
+        ...(tool ? { tool } : {}),
+        ...(app ? { app } : {}),
+        ...(mcpInfo?.shownAs ? { appShownAs: mcpInfo.shownAs } : {}),
+      });
+    }
     const ended = message.role === 'tool' ? calls.get(message.tool_call_id) : undefined;
     if (!ended) return;
     calls.delete(ended.call.id);
@@ -109,16 +123,50 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
         clearOpenMessage(conversationId, message.id);
         enqueueLiveProjection(async () => {
           const named = await withAppsOfCalls(withNode, toolNameMap);
+          const priorCall = named.role === 'tool' ? calls.get(named.tool_call_id) : undefined;
+          const nodeRef = nodeId ? { nodeId } : undefined;
           await commitFlowDurableMutation(durableContext, async () => {
             // A native partial draft with this id is now durable and must survive
             // a later failure in the same self-orchestrating run.
             liveMessageIds.delete(message.id);
-            emit({ type: 'message', message: named, node: nodeId ? { nodeId } : undefined });
+            emit({ type: 'message', message: named, node: nodeRef });
+            for (const call of requireFunctionToolCalls(named.tool_calls)) {
+              const mcpInfo = named.mcpToolCalls?.[call.id];
+              const split = mcpInfo ? undefined : toolAndAppOf({ toolName: call.function.name });
+              const app = mcpInfo?.serverName ?? split?.app;
+              const tool = mcpInfo?.toolName ?? (split?.app ? split.tool : undefined);
+              emit({
+                type: 'tool:call',
+                node: nodeRef,
+                toolCallId: call.id,
+                name: call.function.name,
+                args: call.function.arguments,
+                ...(tool ? { tool } : {}),
+                ...(app ? { app } : {}),
+                ...(mcpInfo?.shownAs ? { appShownAs: mcpInfo.shownAs } : {}),
+              });
+            }
+            if (named.role === 'tool') {
+              const preview = typeof named.content === 'string'
+                ? (named.content.length > 500 ? `${named.content.slice(0, 500)}…` : named.content)
+                : '';
+              emit({
+                type: 'tool:result',
+                node: nodeRef,
+                toolCallId: named.tool_call_id,
+                name: priorCall?.call.function.name ?? '',
+                result: preview,
+                isError: named.toolFailed === true,
+                ...(priorCall?.tool ? { tool: priorCall.tool } : {}),
+                ...(priorCall?.app ? { app: priorCall.app } : {}),
+                ...(priorCall?.appShownAs ? { appShownAs: priorCall.appShownAs } : {}),
+              });
+            }
             // Fold under the SAME authority as the event.  The bus append is
             // independently fenced by conversationLog when it reaches disk.
             if (conversationId) persistStreamedMessage(conversationId, named);
           });
-          await noteCalls(withNode);
+          await noteCalls(named);
         });
       }
     : undefined;

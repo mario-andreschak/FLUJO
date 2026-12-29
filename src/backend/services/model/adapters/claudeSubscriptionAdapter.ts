@@ -4,6 +4,7 @@ import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { registerToolCall, releaseToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import OpenAI from 'openai';
 import { v4 as uuidv4, v5 as uuidv5 } from 'uuid';
@@ -657,11 +658,30 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       transcript.push(message);
       onTranscriptMessage?.(message);
     };
+    const cancelScope = conversationId ?? runId;
+    const perCallControllers = new Map<string, AbortController>();
+    const ensureToolCallCancel = (id: string): AbortController | undefined => {
+      if (!cancelScope) return undefined;
+      let controller = perCallControllers.get(id);
+      if (!controller) {
+        controller = registerToolCall(cancelScope, id);
+        perCallControllers.set(id, controller);
+      }
+      return controller;
+    };
+    const clearToolCallCancel = (id: string): void => {
+      if (!perCallControllers.delete(id) || !cancelScope) return;
+      releaseToolCall(cancelScope, id);
+    };
+    const clearAllToolCallCancels = (): void => {
+      for (const id of [...perCallControllers.keys()]) clearToolCallCancel(id);
+    };
     const unansweredTools = new Set<string>();
     const recordToolCall = (
       ti: Pick<ToolInteraction, 'id' | 'name' | 'argsJson'>,
       messageId?: string,
     ): void => {
+      ensureToolCallCancel(ti.id);
       unansweredTools.add(ti.id);
       recordMessage({
         role: 'assistant',
@@ -670,6 +690,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       }, messageId);
     };
     const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { failed: boolean; media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
+      clearToolCallCancel(ti.id);
       if (!unansweredTools.delete(ti.id)) return;
       recordMessage({
         role: 'tool',
@@ -877,11 +898,15 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             let localMedia: CallToolResult['content'] = [];
             let isError = false;
             let failed = false;
+            const perCallController = ensureToolCallCancel(callId);
+            const localSignal = perCallController && signal
+              ? AbortSignal.any([signal, perCallController.signal])
+              : (perCallController?.signal ?? signal);
             try {
               abortController.signal.throwIfAborted();
               await beforeToolDispatch?.(callId);
               abortController.signal.throwIfAborted();
-              const split = splitToolResultMedia(await localExec(args ?? {}, { signal, toolCallId: callId }) as CallToolResult);
+              const split = splitToolResultMedia(await localExec(args ?? {}, { signal: localSignal, toolCallId: callId }) as CallToolResult);
               localMedia = split.mediaItems;
               failed = split.textResult?.isError === true;
               resultContent = savedToolResult(split.textResult);
@@ -893,6 +918,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
               isError = true;
               failed = true;
+            } finally {
+              clearToolCallCancel(callId);
             }
             abortController.signal.throwIfAborted();
             if (toolScopeClosed) throw new Error('Claude tool scope has ended.');
@@ -960,29 +987,38 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             recordToolResult({ id: callId, resultContent: freshness.reason, failed: true });
             return { content: [{ type: 'text', text: freshness.reason }], isError: true };
           }
-          const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
-            freshness.tool.server,
-            originalTool,
-            effectiveArgs,
-            timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
-            onToolProgress
-              ? (progress) => { if (!toolScopeClosed && !abortController.signal.aborted) onToolProgress({
-                  toolCallId: callId,
-                  name: readableName,
-                  progress: progress.progress,
-                  total: progress.total,
-                  message: progress.message,
-                }); }
-              : undefined,
-            callerNodeId,
-            abortController.signal,
-            'model',
-            // Issue #413: same canonical run owner key as the ModelHandler and
-            // Codex paths, so run-owned Bash sessions are releasable here too.
-            ownerScopeForRun({ runId, conversationId }),
-            conversationId ? { conversationId } : undefined,
-            ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
-          ));
+          const perCallController = ensureToolCallCancel(callId);
+          const mcpCallSignal = perCallController
+            ? AbortSignal.any([abortController.signal, perCallController.signal])
+            : abortController.signal;
+          let result: Awaited<ReturnType<typeof mcpService.callTool>>;
+          try {
+            result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
+              freshness.tool.server,
+              originalTool,
+              effectiveArgs,
+              timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
+              onToolProgress
+                ? (progress) => { if (!toolScopeClosed && !abortController.signal.aborted) onToolProgress({
+                    toolCallId: callId,
+                    name: readableName,
+                    progress: progress.progress,
+                    total: progress.total,
+                    message: progress.message,
+                  }); }
+                : undefined,
+              callerNodeId,
+              mcpCallSignal,
+              'model',
+              // Issue #413: same canonical run owner key as the ModelHandler and
+              // Codex paths, so run-owned Bash sessions are releasable here too.
+              ownerScopeForRun({ runId, conversationId }),
+              conversationId ? { conversationId } : undefined,
+              ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
+            ));
+          } finally {
+            clearToolCallCancel(callId);
+          }
           // A cooperative MCP abort can still return after the run lease changed.
           // Reject that late result before statistics, resource writes or a
           // transcript message can observe it.
@@ -990,7 +1026,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           abortController.signal.throwIfAborted();
           if (toolScopeClosed) throw new Error('Claude tool scope has ended.');
           if (runId) {
-            const cancelled = Boolean(abortController.signal.aborted || toolCancellationReason(result));
+            const cancelled = Boolean(mcpCallSignal.aborted || toolCancellationReason(result));
             recordStatisticsEvent(createStatisticsEvent({
               type: 'tool.invocation',
               runId,
@@ -2067,6 +2103,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       // Close also cancels outstanding local callbacks, including queries
       // that naturally ended or threw without an external stop signal.
       abortController.abort();
+      clearAllToolCallCancels();
       const processExited = await finish(async () => {
         if (nativeOriginalProcessHost) {
           await nativeOriginalProcessHost.waitForExit();
