@@ -1054,7 +1054,8 @@ export class SchedulerService {
             onFire: bind(async ({ summary, cause, context, deliveryId }) => {
               this.startProblems.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
-              const record = await this.afterAnswer(await this.fire(execution, {
+              const ongoing = this.ongoingFoundStart(execution.id, 'mcp-poll');
+              const record = await this.afterAnswer(ongoing ? await ongoing.completion : await this.fire(execution, {
                 kind: 'mcp-poll',
                 summary,
                 cause,
@@ -1247,7 +1248,8 @@ export class SchedulerService {
             onFire: bind(async ({ summary, context, deliveryId }) => {
               this.startProblems.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
-              const record = await this.afterAnswer(await this.fire(execution, {
+              const ongoing = this.ongoingFoundStart(execution.id, 'url-watch');
+              const record = await this.afterAnswer(ongoing ? await ongoing.completion : await this.fire(execution, {
                 kind: 'url-watch',
                 summary,
                 context,
@@ -2863,8 +2865,18 @@ export class SchedulerService {
   }
 
   /** Whether a start is kept on disk until it has run. Nobody replays the line of a worker. */
-  private isWrittenDown({ payload, broughtBack }: Pick<SchedulerStart, 'payload' | 'broughtBack'>): boolean {
-    return !isWorkerMode() && (broughtBack === true || !this.isFoundAgain(payload.kind));
+  private isWrittenDown({ payload, broughtBack, startedAt }: Pick<SchedulerStart, 'payload' | 'broughtBack' | 'startedAt'>): boolean {
+    return !isWorkerMode() && (broughtBack === true || startedAt !== undefined || !this.isFoundAgain(payload.kind));
+  }
+
+  private ongoingFoundStart(executionId: string, kind: 'mcp-poll' | 'url-watch'): LiveStart | undefined {
+    return [...this.live.values()].find(
+      ({ start }) =>
+        start.executionId === executionId
+        && start.payload.kind === kind
+        && start.startedAt !== undefined
+        && !start.interruptedAt,
+    );
   }
 
   private launchStart(start: SchedulerStart, execution: PlannedExecution): LiveStart {
@@ -2961,42 +2973,44 @@ export class SchedulerService {
   private async recordAfterRestart({ start, execution }: LiveStart): Promise<RunRecord | undefined> {
     const { runId, conversationId, startedAt: firedAt, payload } = start;
     if (!conversationId || !firedAt) return undefined;
-    this.addRunning(execution.id, runId, firedAt);
-    try {
-      const result = await (await import('./whenAtRest')).resultAtRest(conversationId);
-      if (!result || result.sharedState.recovery?.classification === 'interrupted') return undefined;
-      const record = await this.recordFromResult(execution, result, { runId, conversationId, firedAt, payload });
-      return await this.finishFireRecord(execution, payload, record);
-    } finally {
-      this.removeRunning(execution.id, runId);
-    }
+    const result = await (await import('./whenAtRest')).resultAtRest(conversationId);
+    if (!result || result.sharedState.recovery?.classification === 'interrupted') return undefined;
+    const record = await this.recordFromResult(execution, result, { runId, conversationId, firedAt, payload });
+    return await this.finishFireRecord(execution, payload, record);
   }
 
   /** FLUJO ended while this run was going. Where its chat cannot go on, the run history says so. */
   private async closeInterruptedStart(live: LiveStart): Promise<RunRecord> {
-    const { start } = live;
-    const known = await findRunRecord(start.executionId, start.runId);
-    const ended = known ? undefined : await this.recordAfterRestart(live);
-    if (ended) {
-      await removeSchedulerStart(start.runId);
-      return ended;
+    const { start, execution } = live;
+    const tracksRun = !start.interruptedAt && Boolean(start.conversationId && start.startedAt);
+    if (tracksRun) this.addRunning(execution.id, start.runId, start.startedAt!);
+    try {
+      const known = await findRunRecord(start.executionId, start.runId);
+      const ended = known ? undefined : await this.recordAfterRestart(live);
+      if (ended) {
+        await removeSchedulerStart(start.runId);
+        return ended;
+      }
+      const record: RunRecord = known ?? {
+        runId: start.runId,
+        conversationId: start.conversationId ?? '',
+        firedAt: start.startedAt!,
+        status: 'error',
+        interrupted: true,
+        ...whatStarted(start.payload),
+        error: 'FLUJO stopped during this run.',
+      };
+      if (known ? !known.interrupted : start.interruptedAt) {
+        await removeSchedulerStart(start.runId);
+      } else if (!known) {
+        await appendRunRecord(start.executionId, record);
+        live.start = { ...start, interruptedAt: new Date().toISOString() };
+        await updateSchedulerStart(live.start);
+      }
+      return record;
+    } finally {
+      if (tracksRun) this.removeRunning(execution.id, start.runId);
     }
-    const record: RunRecord = known ?? {
-      runId: start.runId,
-      conversationId: start.conversationId ?? '',
-      firedAt: start.startedAt!,
-      status: 'error',
-      interrupted: true,
-      ...whatStarted(start.payload),
-      error: 'FLUJO stopped during this run.',
-    };
-    if (known ? !known.interrupted : start.interruptedAt) {
-      await removeSchedulerStart(start.runId);
-    } else if (!known) {
-      await appendRunRecord(start.executionId, record);
-      await updateSchedulerStart({ ...start, interruptedAt: new Date().toISOString() });
-    }
-    return record;
   }
 
   /** Writes a start down, then lets it run or wait. */

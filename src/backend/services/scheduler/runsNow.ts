@@ -1,3 +1,4 @@
+import isEmpty from 'lodash/isEmpty';
 import pick from 'lodash/pick';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
@@ -10,10 +11,16 @@ export async function runsNow(runs: readonly Pick<RunNow, 'runId' | 'since' | 'c
   return runs.map(run => {
     const work = run.conversationId && chatRunOf(run.conversationId);
     const chat = run.conversationId && chats.get(run.conversationId);
+    const liveWaits = work ? pick(work, 'retryAt', 'there', 'waitsFor', 'app', 'automation') : undefined;
+    const waits = liveWaits && !isEmpty(liveWaits)
+      ? liveWaits
+      : chat && chat.resumesAt !== undefined
+        ? { retryAt: chat.resumesAt }
+        : undefined;
     return {
       ...run,
       ...(chat ? { hasChat: true as const } : {}),
-      ...(work ? { waits: pick(work, 'retryAt', 'there', 'waitsFor', 'app', 'automation') } : chat && chat.resumesAt !== undefined ? { waits: { retryAt: chat.resumesAt } } : {}),
+      ...(waits ? { waits } : {}),
     };
   }).toSorted((a, b) => b.since.localeCompare(a.since));
 }

@@ -24,6 +24,8 @@ import '../../jest.setup.jsdom';
 import React from 'react';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
@@ -189,7 +191,7 @@ async function allAtRest(): Promise<void> {
         ({ state }) => state !== 'queued' && state !== 'running',
       );
     },
-    { waitingFor: 'agents with memory to finish' },
+    { waitingFor: 'agents with memory to finish', timeoutMs: 25_000 },
   );
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
@@ -226,7 +228,7 @@ async function waitForRuns(
       latest = page?.runs ?? [];
       return predicate(latest);
     },
-    { waitingFor },
+    { waitingFor, timeoutMs: 25_000 },
   );
   return latest;
 }
@@ -630,6 +632,188 @@ const rows: EverydayAutomationFurtherRow[] = [
         );
         page.unmount();
       } finally {
+        await cleanupAutomations(createdIds);
+      }
+    },
+  },
+  {
+    what: 'parks a run when the AI plan is used up until a later hour, survives a restart without duplicating work, resumes when the hour arrives, and pauses all automations when the monthly budget is spent',
+    state: 'AI plan used up until a certain hour across a schedule and a web-page watch, FLUJO restarted while waiting, and monthly spending limit reached',
+    run: async () => {
+      const createdIds: string[] = [];
+      let siteBody = 'release-v1';
+      const site: Server = createServer((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/plain' }).end(siteBody);
+      });
+      await new Promise<void>(resolve => site.listen(0, '127.0.0.1', resolve));
+      const siteUrl = `http://127.0.0.1:${(site.address() as AddressInfo).port}/feed.txt`;
+      let page: MountedAutomationsPage | undefined;
+
+      try {
+        // 1. Create a scheduled automation and a url-watch automation
+        const schedSaved = await pagePlannedExecutions().create({
+          name: 'Quota Digest',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Summarize quota digest gamma-plan',
+          tell: 'always',
+          trigger: { type: 'schedule', cron: `0 ${quietHour} * * *` },
+        });
+        expect(schedSaved.success).toBe(true);
+        const schedId = schedSaved.execution!.id;
+        createdIds.push(schedId);
+
+        const urlSaved = await pagePlannedExecutions().create({
+          name: 'Release Feed Watch',
+          enabled: true,
+          flowId: '',
+          modelId: PLAYED_MODEL.id,
+          prompt: 'Announce release feed delta-plan',
+          tell: 'always',
+          trigger: { type: 'url-watch', url: siteUrl, cron: `0 ${quietHour} * * *` },
+        });
+        expect(urlSaved.success).toBe(true);
+        const urlId = urlSaved.execution!.id;
+        createdIds.push(urlId);
+
+        // Wait for url-watch initial arm fetch to prime lastHash
+        await until(
+          async () => {
+            const { loadExecutionState } = flujo.part<typeof import('@/backend/services/scheduler/state')>(
+              'backend/services/scheduler/state',
+            );
+            return Boolean((await loadExecutionState(urlId)).lastHash);
+          },
+          'url-watch baseline hash primed',
+        );
+
+        // 2. Both automations fire while the AI reports its plan is used up for 2 hours!
+        flujo.ai.thinks = true;
+        expect((await pagePlannedExecutions().runNow(schedId)).success).toBe(true);
+        await until(
+          async () => {
+            if (flujo.ai.isThinkingAbout('Summarize quota digest gamma-plan')) {
+              await flujo.ai.goOn('Summarize quota digest gamma-plan', {
+                status: 429,
+                refusal: 'You have hit your usage limit. Resets in 2 hours.',
+              });
+            }
+            const cur = await entryOf(schedId);
+            return Boolean(cur.now?.[0]?.waits?.retryAt && cur.now[0].waits.retryAt > Date.now() + 3_600_000);
+          },
+          'Quota Digest parked with multi-hour retryAt',
+        );
+
+        // Trigger url-watch change by changing siteBody and re-arming via update
+        siteBody = 'release-v2';
+        await scheduler().update(urlId, { prompt: 'Announce release feed delta-plan-v2' });
+        await until(
+          async () => {
+            if (flujo.ai.isThinkingAbout('Announce release feed delta-plan-v2')) {
+              await flujo.ai.goOn('Announce release feed delta-plan-v2', {
+                status: 429,
+                refusal: 'You have hit your usage limit. Resets in 2 hours.',
+              });
+            }
+            const cur = await entryOf(urlId);
+            return Boolean(cur.now?.[0]?.waits?.retryAt && cur.now[0].waits.retryAt > Date.now() + 3_600_000);
+          },
+          'Release Feed Watch parked with multi-hour retryAt',
+        );
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        // 3. Mount AutomationsPage in jsdom: verify both show Working + retry wait words,
+        //    and switching off Quota Digest shows no "still working" stop prompt because it only waits for retryAt
+        page = await mountAutomationsPage(`/automation/triggers?automation=${encodeURIComponent(urlId)}`);
+        await until(
+          () => (document.body.textContent ?? '').includes('Release Feed Watch') && (document.body.textContent ?? '').includes('Working'),
+          'AutomationsPage shows Working state for quota-parked url-watch run',
+        );
+
+        // Restart FLUJO while BOTH quota-parked runs still have ~2 hours remaining before resumesAt!
+        const toldBeforeRestart = flujo.ai.told.filter(t => t.includes('delta-plan-v2')).length;
+        expect(toldBeforeRestart).toBeGreaterThanOrEqual(1);
+
+        page = await page.restartAndReload(`/automation/triggers?automation=${encodeURIComponent(urlId)}`);
+
+        // After restart (before resumesAt arrives), url-watch MUST NOT have fired a second duplicate run for release-v2,
+        // AND Release Feed Watch must still be tracked as running/waiting!
+        await flujo.rest();
+        const toldRightAfterRestart = flujo.ai.told.filter(t => t.includes('delta-plan-v2')).length;
+        expect(toldRightAfterRestart).toBe(toldBeforeRestart);
+
+        const urlAfterRestart = await entryOf(urlId);
+        expect(urlAfterRestart.status.running).toBe(true);
+        expect(urlAfterRestart.now?.[0]?.waits?.retryAt).toBeGreaterThan(Date.now() + 3_000_000);
+
+        // 4. Advance the saved pause resumesAt of both parked chats to now (simulating the reset hour arriving)
+        //    and let goOnWithLeftWork resume them!
+        for (const id of [schedId, urlId]) {
+          const entry = await entryOf(id);
+          const convId = entry.now![0].conversationId!;
+          const { loadConversationState } = flujo.part<typeof import('@/backend/execution/flow/loadConversationState')>(
+            'backend/execution/flow/loadConversationState',
+          );
+          const { persistConversationAtRest } = flujo.part<typeof import('@/backend/execution/flow/persistConversationState')>(
+            'backend/execution/flow/persistConversationState',
+          );
+          const chatState = (await loadConversationState(convId))!;
+          for (const input of chatState.pendingInputs ?? []) {
+            if (input.kind === 'pause') input.resumesAt = Date.now() - 1_000;
+          }
+          await persistConversationAtRest(convId, chatState);
+        }
+
+        await flujo.goOnWithLeftWork({ full: false });
+        await allAtRest();
+
+        const schedRuns = await waitForRuns(schedId, r => r.some(x => x.status === 'completed'), 'Quota Digest completed after reset hour');
+        const urlRuns = await waitForRuns(urlId, r => r.some(x => x.status === 'completed'), 'Release Feed Watch completed after reset hour');
+        expect(schedRuns.filter(x => x.status === 'completed')).toHaveLength(1);
+        expect(urlRuns.filter(x => x.status === 'completed')).toHaveLength(1);
+        // Exactly 1 more model call after reset hour (no duplicate 2nd run on restart!)
+        expect(flujo.ai.told.filter(t => t.includes('delta-plan-v2'))).toHaveLength(toldBeforeRestart + 1);
+
+        // 5. Monthly spending cap reached with pausesAutomations: true -> pauses all automations until next month and shows banner on page!
+        const { appendStatisticsEvent, createStatisticsEvent, flushStatisticsEvents } =
+          flujo.part<typeof import('@/backend/services/statistics')>('backend/services/statistics');
+        const { setMonthAmount, lookAtMonthAmount } =
+          flujo.part<typeof import('@/backend/services/statistics/monthAmount')>('backend/services/statistics/monthAmount');
+        await setMonthAmount({ usd: 1, timeZone: 'UTC', pausesAutomations: true });
+        await appendStatisticsEvent(
+          createStatisticsEvent({
+            type: 'model.attempt',
+            runId: nextId('cost-run'),
+            model: { id: PLAYED_MODEL.id },
+            provider: { id: 'openai' },
+            attempt: 1,
+            outcome: 'completed',
+            durationMs: 10,
+            usage: { totalTokens: 500, reportedCostUsd: 2.5 },
+          }),
+        );
+        await flushStatisticsEvents();
+        await lookAtMonthAmount();
+
+        page = await page.reload('/automation/triggers');
+        await until(
+          () => (document.body.textContent ?? '').includes('paused') && Boolean(screen.queryByRole('button', { name: 'Go on' })),
+          'Monthly budget pause banner with Go on button shown on AutomationsPage',
+        );
+        await clickEl(screen.getByRole('button', { name: 'Go on' }));
+        await until(
+          async () => !(await pagePlannedExecutions().list({ throwOnError: true })).paused,
+          'Clicking Go on resumes automations after monthly budget pause',
+        );
+        await setMonthAmount(undefined);
+      } finally {
+        page?.unmount();
+        const { setMonthAmount } =
+          flujo.part<typeof import('@/backend/services/statistics/monthAmount')>('backend/services/statistics/monthAmount');
+        await setMonthAmount(undefined).catch(() => undefined);
+        await new Promise<void>(resolve => site.close(() => resolve()));
         await cleanupAutomations(createdIds);
       }
     },
