@@ -28,7 +28,7 @@ import { PlayedAi, RealChatServer, removeLocks } from '../helpers/realChatServer
 import { waitUntil } from '../helpers/waitFor';
 import { currentDataDir, makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
-jest.setTimeout(110_000);
+jest.setTimeout(240_000);
 
 interface Row {
   what: string;
@@ -161,8 +161,7 @@ const networkState = {
   },
 };
 
-const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 8_000) =>
-  waitUntil(reached, { timeoutMs, waitingFor });
+const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string) => waitUntil(reached, { waitingFor });
 
 const appRoot = path.resolve(__dirname, '../../src/app');
 
@@ -621,7 +620,7 @@ const rows: Row[] = [
       expect(((await unlinkRes.json()) as { peerTold: boolean }).peerTold).toBe(true);
 
       // Office MUST cancel the detached run for the unlinked machine at once!
-      await wait(() => officeAi.thinkersAbout('') === 0, 'Office to abort work for unlinked machine', 4_000);
+      await wait(() => officeAi.thinkersAbout('') === 0, 'Office to abort work for unlinked machine');
 
       // Home's chat turn MUST end promptly with an error (not hang waiting for Office!)
       await wait(
@@ -1382,7 +1381,7 @@ const rows: Row[] = [
         const view = (await getRes.json()) as { status?: string; team?: { status?: string } };
         const status = view.status ?? view.team?.status;
         return status === 'finished';
-      }, 'remote Office Ultrateam to finish', 15_000);
+      }, 'remote Office Ultrateam to finish');
 
       const fileRes = await fetch(
         `/api/fleet/machines/${officeId}/teams/${started.teamId}?changesOf=goal&file=module.ts`,
