@@ -12,6 +12,7 @@ import {
   ENCRYPTION_UNLOCKED_EVENT,
   encryptionSessionStorageKey,
 } from '@/frontend/utils/encryptionLock';
+import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/contexts/StorageContext');
@@ -224,6 +225,17 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, []);
 
+  const loadGlobalEnvVars = useCallback(async () => {
+    try {
+      const response = await fetch('/api/env?includeSecrets=false');
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const { variables = {} } = await response.json();
+      setGlobalEnvVarsState(variables);
+    } catch (error) {
+      log.error('Failed to load environment variables:', error);
+    }
+  }, []);
+
   // Re-read settings after the user unlocks USER-mode encryption: the initial
   // (locked) boot fell back to defaults with settingsHydrated=false, so this
   // pulls in the real persisted values (incl. onboarding.completed) once the
@@ -234,23 +246,22 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     const onUnlocked = () => {
       log.info('Encryption unlocked signal received; reloading settings');
-      loadSettings();
+      void loadGlobalEnvVars();
+      void loadSettings();
     };
+    const unsubscribeWorkspace = onWorkspaceChanged(() => {
+      setGlobalEnvVarsState({});
+      void loadGlobalEnvVars();
+      void loadSettings();
+    });
     window.addEventListener(ENCRYPTION_UNLOCKED_EVENT, onUnlocked);
-    return () => window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, onUnlocked);
-  }, [loadSettings]);
+    return () => {
+      unsubscribeWorkspace();
+      window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, onUnlocked);
+    };
+  }, [loadGlobalEnvVars, loadSettings]);
 
   useEffect(() => {
-    const loadGlobalEnvVars = async () => {
-      try {
-        const response = await fetch('/api/env?includeSecrets=false');
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const { variables = {} } = await response.json();
-        setGlobalEnvVarsState(variables);
-      } catch (error) {
-        log.error('Failed to load environment variables:', error);
-      }
-    };
     const loadData = async () => {
       await Promise.all([loadGlobalEnvVars(), loadSettings()]);
       setIsHydrated(true);
@@ -258,7 +269,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     void makeSureFlujoStarts();
     void loadData();
-  }, [loadSettings]);
+  }, [loadGlobalEnvVars, loadSettings]);
 
   const setGlobalEnvVars = useCallback(async (
     vars: Record<string, ShownValue>,

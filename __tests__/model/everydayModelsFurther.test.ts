@@ -1,0 +1,700 @@
+/**
+ * @jest-environment ./jest.environment.jsdom.cjs
+ * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
+ */
+/**
+ * Second-round everyday combinations for AI models, usage, settings, shared values,
+ * passwords, backups, restores, and workspaces: the real pages in jsdom against the
+ * real FLUJO server, real routes, real runs, real files, two windows, reloads,
+ * slow or failing AI, year-old records, thousands of items, and restarts.
+ */
+const nodeGlobal = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
+for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
+  if (!(key in globalThis)) {
+    const desc = Object.getOwnPropertyDescriptor(nodeGlobal, key);
+    if (desc) Object.defineProperty(globalThis, key, desc);
+  }
+}
+for (const nodeKey of [
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'AbortController',
+  'AbortSignal',
+  'Blob',
+  'File',
+] as const) {
+  Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
+}
+(globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+
+import '../../jest.setup.jsdom';
+import React from 'react';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ChatSetup } from '@/shared/types/chatPage';
+import type { Model } from '@/shared/types/model';
+import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
+import { RealChatServer } from '../helpers/realChatServer';
+import { stubMatchMedia } from '../helpers/scrollStub';
+import { SignInAiStandIns } from '../helpers/signInAiStandIns';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.mock('react', () => {
+  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
+  for (const key of Object.getOwnPropertyNames(ng)) {
+    if (!(key in globalThis)) {
+      const desc = Object.getOwnPropertyDescriptor(ng, key);
+      if (desc) Object.defineProperty(globalThis, key, desc);
+    }
+  }
+  for (const nodeKey of [
+    'setTimeout',
+    'clearTimeout',
+    'setInterval',
+    'clearInterval',
+    'AbortController',
+    'AbortSignal',
+    'Blob',
+    'File',
+  ] as const) {
+    Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+    if (typeof window !== 'undefined') {
+      Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
+    }
+  }
+  (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??=
+    jest.requireActual('react');
+});
+jest.mock('react-dom', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??=
+    jest.requireActual('react-dom')
+));
+jest.mock('react-dom/client', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDomClient ??=
+    jest.requireActual('react-dom/client')
+));
+jest.mock('react/jsx-runtime', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).jsxRuntime ??=
+    jest.requireActual('react/jsx-runtime')
+));
+jest.mock('undici', () => {
+  const actual = jest.requireActual('undici');
+  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
+  return {
+    ...actual,
+    fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
+      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
+      const { dispatcher: _dispatcher, ...rest } = init;
+      return ng.fetch(input, rest);
+    },
+  };
+});
+jest.mock('openai', () => {
+  const actual = jest.requireActual('openai');
+  class ServerOpenAIInJsdom extends actual.default {
+    constructor(opts: Record<string, unknown> = {}) {
+      super({ dangerouslyAllowBrowser: true, ...opts });
+    }
+  }
+  return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
+});
+jest.mock('next/navigation', () => {
+  const pinnedReact =
+    ((((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>)
+      .react as typeof React) ?? jest.requireActual('react');
+  const listeners = new Set<() => void>();
+  let installed = false;
+  const ensureInstalled = () => {
+    if (installed || typeof window === 'undefined') return;
+    installed = true;
+    const tell = () => listeners.forEach(listener => listener());
+    window.addEventListener('popstate', tell);
+    for (const name of ['pushState', 'replaceState'] as const) {
+      const real = window.history[name].bind(window.history);
+      window.history[name] = (...args: Parameters<History['pushState']>) => {
+        real(...args);
+        tell();
+      };
+    }
+  };
+  return {
+    useRouter: () => {
+      ensureInstalled();
+      return {
+        push: (address: string) => window.history.pushState(null, '', address),
+        replace: (address: string) => window.history.replaceState(null, '', address),
+        back: () => window.history.back(),
+        refresh: () => undefined,
+        prefetch: async () => undefined,
+      };
+    },
+    usePathname: () => {
+      ensureInstalled();
+      return pinnedReact.useSyncExternalStore(
+        listener => {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        () => window.location.pathname,
+      );
+    },
+    useSearchParams: () => {
+      ensureInstalled();
+      const search = pinnedReact.useSyncExternalStore(
+        listener => {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        () => window.location.search,
+      );
+      return pinnedReact.useMemo(() => new URLSearchParams(search), [search]);
+    },
+  };
+});
+
+configure({ defaultHidden: true, asyncUtilTimeout: 10_000 });
+jest.setTimeout(60_000);
+
+const h = React.createElement;
+const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 8_000) =>
+  waitUntil(reached, { waitingFor, timeoutMs });
+
+interface ProviderCall {
+  path: string;
+  auth: string | undefined;
+  model?: string;
+  messages?: unknown[];
+  stream?: boolean;
+}
+
+interface CustomTurn {
+  status?: number;
+  headers?: Record<string, string>;
+  errorBody?: unknown;
+  content?: string | null;
+}
+
+class KeyCheckedProvider {
+  readonly calls: ProviderCall[] = [];
+  validKeys = new Set<string>(['sk-live-good']);
+  requireAuth = true;
+  supportsTools = true;
+  costUsd: number | undefined;
+  readonly scriptedByModel = new Map<string, CustomTurn[]>();
+  baseUrl = '';
+  private server!: Server;
+
+  async start(): Promise<void> {
+    this.server = createServer((req, res) => void this.handle(req, res));
+    await new Promise<void>(resolve => this.server.listen(0, '127.0.0.1', resolve));
+    this.baseUrl = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}/v1`;
+  }
+
+  async close(): Promise<void> {
+    this.server.closeAllConnections();
+    await new Promise<void>(resolve => this.server.close(() => resolve()));
+  }
+
+  reset(): void {
+    this.calls.length = 0;
+    this.validKeys = new Set(['sk-live-good']);
+    this.requireAuth = true;
+    this.supportsTools = true;
+    this.costUsd = undefined;
+    this.scriptedByModel.clear();
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+    const raw = Buffer.concat(chunks).toString('utf8');
+    const authHeader = req.headers.authorization;
+    const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice('Bearer '.length) : authHeader;
+    const url = req.url ?? '';
+
+    if (req.method === 'GET' && url.endsWith('/models')) {
+      this.calls.push({ path: '/models', auth: bearer });
+      if (this.requireAuth && (!bearer || !this.validKeys.has(bearer))) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'Invalid API key', code: 'invalid_api_key' } }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ object: 'list', data: [{ id: 'custom-gpt', object: 'model' }] }));
+      return;
+    }
+
+    const body = raw
+      ? (JSON.parse(raw) as {
+          model?: string;
+          messages?: Array<{ role?: string; content?: unknown }>;
+          stream?: boolean;
+          tools?: Array<{ function?: { name?: string } }>;
+        })
+      : {};
+    const msgText = JSON.stringify(body.messages ?? []);
+    const isNaming = msgText.includes(CHAT_NAME_INSTRUCTION);
+    if (!isNaming) {
+      this.calls.push({ path: url, auth: bearer, model: body.model, messages: body.messages, stream: body.stream });
+    }
+
+    if (this.requireAuth && (!bearer || !this.validKeys.has(bearer))) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Incorrect API key provided', code: 'invalid_api_key' } }));
+      return;
+    }
+
+    const scriptedKey = body.model && this.scriptedByModel.get(body.model)?.length
+      ? body.model
+      : this.scriptedByModel.get('*')?.length
+        ? '*'
+        : undefined;
+    if (!isNaming && scriptedKey) {
+      const turn = this.scriptedByModel.get(scriptedKey)!.shift()!;
+      if (turn.status && turn.status >= 400) {
+        res.writeHead(turn.status, { 'Content-Type': 'application/json', ...(turn.headers ?? {}) });
+        res.end(JSON.stringify(turn.errorBody ?? { error: { message: `HTTP ${turn.status}` } }));
+        return;
+      }
+    }
+
+    const usage = {
+      prompt_tokens: 40,
+      completion_tokens: 10,
+      total_tokens: 50,
+      ...(this.costUsd !== undefined ? { cost: this.costUsd } : {}),
+    };
+
+    const diagReq = /requestId\s*\*"([0-9a-f-]{36})\*"/.exec(msgText);
+    const receiptMatch = /(flujo-tool-[0-9a-f-]{36})/.exec(msgText);
+    const toolName = body.tools?.[0]?.function?.name;
+    if (this.supportsTools && diagReq && toolName && !receiptMatch) {
+      const call = {
+        id: `call_${this.calls.length}`,
+        index: 0,
+        type: 'function',
+        function: { name: toolName, arguments: JSON.stringify({ requestId: diagReq[1], payload: { values: [2, 3] } }) },
+      };
+      if (body.stream) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(
+          `data: ${JSON.stringify({
+            id: 'cmpl-tool',
+            object: 'chat.completion.chunk',
+            created: 1,
+            model: body.model ?? 'custom-gpt',
+            choices: [{ index: 0, delta: { role: 'assistant', content: null, tool_calls: [call] }, finish_reason: null }],
+          })}\n\n`,
+        );
+        res.write(
+          `data: ${JSON.stringify({
+            id: 'cmpl-tool',
+            object: 'chat.completion.chunk',
+            created: 1,
+            model: body.model ?? 'custom-gpt',
+            choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+            usage,
+          })}\n\n`,
+        );
+        res.end('data: [DONE]\n\n');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          id: 'cmpl-tool',
+          object: 'chat.completion',
+          created: 1,
+          model: body.model ?? 'custom-gpt',
+          choices: [{ index: 0, finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: [call] } }],
+          usage,
+        }),
+      );
+      return;
+    }
+
+    const replyText = receiptMatch
+      ? receiptMatch[1]
+      : isNaming
+        ? 'Everyday Chat'
+        : `Answered by ${body.model ?? 'custom'}.`;
+
+    if (body.stream) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(
+        `data: ${JSON.stringify({
+          id: 'cmpl-1',
+          object: 'chat.completion.chunk',
+          created: 1,
+          model: body.model ?? 'custom-gpt',
+          choices: [{ index: 0, delta: { role: 'assistant', content: replyText }, finish_reason: null }],
+        })}\n\n`,
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          id: 'cmpl-1',
+          object: 'chat.completion.chunk',
+          created: 1,
+          model: body.model ?? 'custom-gpt',
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          usage,
+        })}\n\n`,
+      );
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        id: 'cmpl-1',
+        object: 'chat.completion',
+        created: 1,
+        model: body.model ?? 'custom-gpt',
+        choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: replyText } }],
+        usage,
+      }),
+    );
+  }
+}
+
+let flujo: RealChatServer;
+let baseFetch: typeof fetch;
+let keyProvider: KeyCheckedProvider;
+let signInStandIns: SignInAiStandIns;
+let restoreMedia: (() => void) | undefined;
+let seq = 0;
+const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
+
+const aiSetup = (model: Pick<Model, 'id' | 'displayName' | 'name' | 'fallbackPolicy'>): ChatSetup => ({
+  answerer: {
+    kind: model.fallbackPolicy ? 'choice' : 'ai',
+    id: model.id,
+    name: model.displayName || model.name,
+  },
+  apps: [],
+  level: 'never',
+});
+
+function installFlujoOriginFetch(): void {
+  const origin = window.location.origin;
+  const wrapped: typeof fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === 'string') {
+      if (input.startsWith(origin) && (input.length === origin.length || input[origin.length] === '/')) {
+        return baseFetch(input.slice(origin.length) || '/', init);
+      }
+      return baseFetch(input, init);
+    }
+    if (input instanceof URL) {
+      if (input.origin === origin) return baseFetch(`${input.pathname}${input.search}`, init);
+      return baseFetch(input, init);
+    }
+    if (input.url.startsWith(origin) && (input.url.length === origin.length || input.url[origin.length] === '/')) {
+      return baseFetch(new Request(`${flujo.address}${input.url.slice(origin.length)}`, input), init);
+    }
+    return baseFetch(input, init);
+  };
+  globalThis.fetch = wrapped;
+  window.fetch = wrapped;
+}
+
+function chatApi() {
+  return (require('@/frontend/chat/api') as typeof import('@/frontend/chat/api')).createChatPageApi();
+}
+
+function resetBrowserWorkspace(workspace = 'default-workspace', address = '/models'): void {
+  const wsMod = require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
+  wsMod.__resetWorkspaceSelectionForTests();
+  installFlujoOriginFetch();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.localStorage.setItem(wsMod.WORKSPACE_STORAGE_KEY, workspace);
+  window.history.replaceState(null, '', address);
+  wsMod.initializeWorkspaceSelection();
+  globalThis.fetch = window.fetch;
+}
+
+async function restartFlujo(workspace = 'default-workspace', address = '/models'): Promise<void> {
+  cleanup();
+  const wsMod = require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
+  wsMod.__resetWorkspaceSelectionForTests();
+  globalThis.fetch = baseFetch;
+  await flujo.restart();
+  baseFetch = globalThis.fetch;
+  await signInStandIns.seedSignInHomes(flujo);
+  resetBrowserWorkspace(workspace, address);
+}
+
+async function makeWorkspace(title: string): Promise<string> {
+  const res = await baseFetch('/api/workspaces', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: title }),
+  });
+  expect(res.status).toBe(201);
+  return ((await res.json()) as { workspace: { name: string } }).workspace.name;
+}
+
+async function cleanupWorkspace(name: string): Promise<void> {
+  await baseFetch('/api/workspaces', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  }).catch(() => undefined);
+  await baseFetch(`/api/workspaces/deleted/${encodeURIComponent(name)}`, { method: 'DELETE' }).catch(() => undefined);
+}
+
+async function mountShell(children: React.ReactNode, options?: { container?: HTMLElement }) {
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const { ThemeProvider } = require('@/frontend/contexts/ThemeContext') as typeof import('@/frontend/contexts/ThemeContext');
+  const { StorageProvider } = require('@/frontend/contexts/StorageContext') as typeof import('@/frontend/contexts/StorageContext');
+  const { AllowanceProvider } = require('@/frontend/contexts/AllowanceContext') as typeof import('@/frontend/contexts/AllowanceContext');
+  const { AskFlujoProvider } = require('@/frontend/contexts/AskFlujoContext') as typeof import('@/frontend/contexts/AskFlujoContext');
+  const LookOnly = (require('@/frontend/access/LookOnly') as typeof import('@/frontend/access/LookOnly')).default;
+  const { SetupServicesContext, createSetupServices } =
+    require('@/frontend/chat/setup/services') as typeof import('@/frontend/chat/setup/services');
+
+  let view!: ReturnType<typeof render>;
+  await act(async () => {
+    view = render(
+      h(
+        I18nProvider,
+        null,
+        h(
+          ThemeProvider,
+          null,
+          h(
+            StorageProvider,
+            null,
+            h(
+              AllowanceProvider,
+              null,
+              h(
+                AskFlujoProvider,
+                null,
+                h(
+                  SetupServicesContext.Provider,
+                  { value: createSetupServices() },
+                  h(LookOnly, null, children),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      options,
+    );
+  });
+  return view;
+}
+
+beforeAll(async () => {
+  restoreMedia = stubMatchMedia(query => query.includes('min-width'));
+  window.scrollTo = () => undefined;
+  Element.prototype.scrollIntoView = () => undefined;
+  if (typeof globalThis.ResizeObserver === 'undefined') {
+    globalThis.ResizeObserver = class ResizeObserver {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+  }
+  if (typeof globalThis.IntersectionObserver === 'undefined') {
+    globalThis.IntersectionObserver = class IntersectionObserver {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    } as unknown as typeof IntersectionObserver;
+  }
+  if (typeof Blob.prototype.text !== 'function') {
+    Blob.prototype.text = function readBlobAsText() {
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(reader.error ?? new Error('FileReader failed'));
+        reader.readAsText(this);
+      });
+    };
+  }
+  const origAnchorClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function anchorClick() {
+    if (this.hasAttribute('download')) return;
+    origAnchorClick.call(this);
+  };
+  keyProvider = new KeyCheckedProvider();
+  await keyProvider.start();
+  flujo = await RealChatServer.start();
+  baseFetch = globalThis.fetch;
+  signInStandIns = await SignInAiStandIns.start(flujo);
+});
+
+beforeEach(() => {
+  keyProvider.reset();
+  signInStandIns.resetFlags();
+  signInStandIns.turns.length = 0;
+  resetBrowserWorkspace('default-workspace', '/models');
+});
+
+afterEach(async () => {
+  cleanup();
+  flujo.ai.finishAll();
+  await flujo.rest();
+  const wsMod = require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
+  wsMod.__resetWorkspaceSelectionForTests();
+  globalThis.fetch = baseFetch;
+});
+
+afterAll(async () => {
+  cleanup();
+  restoreMedia?.();
+  await signInStandIns.close();
+  await flujo.close();
+  await keyProvider.close();
+});
+
+interface FurtherRow {
+  what: string;
+  state: string;
+  run: () => Promise<void>;
+}
+
+const rows: FurtherRow[] = [
+  {
+    what: 'restarts into a password-locked workspace, unlocks through EncryptionAuthDialog, sees shared-value AI keys healthy on AiModelsPage and GlobalEnvSettings, and runs a chat',
+    state: 'password-protected workspace with a secret shared-value AI key (${global:TEAM_AI_KEY}) unlocked in the browser after a cold restart',
+    run: async () => {
+      const ws = await makeWorkspace(nextId('Locked Shared Key'));
+      try {
+        resetBrowserWorkspace(ws, `/settings?workspace=${encodeURIComponent(ws)}&section=encryption`);
+        const { changeSharedValues } =
+          require('@/frontend/services/sharedValues') as typeof import('@/frontend/services/sharedValues');
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+
+        await changeSharedValues({
+          action: 'setAll',
+          variables: {
+            TEAM_AI_KEY: { value: 'sk-live-good', metadata: { isSecret: true } },
+            TEAM_MOTTO: { value: 'Calm and accurate', metadata: { isSecret: false } },
+          },
+        });
+
+        const added = await modelService.addModel({
+          id: nextId('locked-shared-ai'),
+          name: 'custom-gpt',
+          displayName: 'Vault Team AI',
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl: keyProvider.baseUrl,
+          ApiKey: '${global:TEAM_AI_KEY}',
+        });
+        expect(added.success).toBe(true);
+        const vaultAi = added.model!;
+
+        const passphrase = 'everyday-vault-passphrase-2026!';
+        const initRes = await fetch('/api/encryption/secure', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'initialize', password: passphrase }),
+        });
+        expect(initRes.status).toBe(200);
+
+        await changeSharedValues({
+          action: 'setAll',
+          variables: {
+            TEAM_REGION: { value: 'eu-west', metadata: { isSecret: false } },
+          },
+        });
+
+        await restartFlujo(ws, `/models?workspace=${encodeURIComponent(ws)}&model=${encodeURIComponent(vaultAi.id)}`);
+        expect((await fetch('/api/model')).status).toBe(423);
+
+        const EncryptionAuthDialog =
+          (require('@/frontend/components/EncryptionAuthDialog') as typeof import('@/frontend/components/EncryptionAuthDialog')).default;
+        const AiModelsPage =
+          (require('@/frontend/components/models/page/AiModelsPage') as typeof import('@/frontend/components/models/page/AiModelsPage')).default;
+        const GlobalEnvSettings =
+          (require('@/frontend/components/Settings/GlobalEnvSettings') as typeof import('@/frontend/components/Settings/GlobalEnvSettings')).default;
+
+        const view = await mountShell(
+          h(React.Fragment, null, h(EncryptionAuthDialog), h(AiModelsPage), h(GlobalEnvSettings)),
+        );
+
+        let pwInput!: HTMLElement;
+        await wait(() => {
+          const found = screen.queryByLabelText(/Password of/i);
+          if (found) pwInput = found;
+          return Boolean(found);
+        }, 'EncryptionAuthDialog password input to appear');
+
+        await act(async () => {
+          fireEvent.change(pwInput, { target: { value: 'wrong-passphrase-attempt!' } });
+          fireEvent.submit(pwInput.closest('form')!);
+        });
+        await wait(
+          () => screen.queryByText(/not the password of/i) !== null,
+          'EncryptionAuthDialog to reject wrong password',
+        );
+
+        await act(async () => {
+          fireEvent.change(pwInput, { target: { value: passphrase } });
+          fireEvent.submit(pwInput.closest('form')!);
+        });
+
+        await wait(
+          () => screen.queryByLabelText(/Password of/i) === null,
+          'EncryptionAuthDialog to close after unlock',
+        );
+        await wait(
+          () => screen.queryAllByText('Vault Team AI').length > 0,
+          'AiModelsPage to render Vault Team AI after unlock',
+        );
+
+        // After unlocking in-place, StorageContext must have loaded globalEnvVars so:
+        // 1) GlobalEnvSettings shows TEAM_AI_KEY and TEAM_MOTTO, and
+        // 2) AiModelsPage does NOT falsely mark Vault Team AI as missing its key ("Needs a key").
+        await wait(
+          () =>
+            screen.queryAllByText('TEAM_AI_KEY').length > 0 &&
+            screen.queryAllByText('TEAM_MOTTO').length > 0 &&
+            screen.queryAllByText('TEAM_REGION').length > 0 &&
+            screen.queryAllByDisplayValue('eu-west').length > 0,
+          'GlobalEnvSettings to display saved shared values after unlock',
+        );
+        const { translate } = require('@/frontend/i18n/messages') as typeof import('@/frontend/i18n/messages');
+        expect(screen.queryByText(translate('en', 'aiModels.state.noKey'))).toBeNull();
+
+        const chatId = nextId('vault-unlocked-chat');
+        await chatApi().sendMessage(chatId, {
+          clientId: 'm-vault-1',
+          text: 'Check shared key after browser unlock',
+          when: 'after',
+          setup: aiSetup(vaultAi),
+        });
+        await flujo.rest();
+        const opened = await chatApi().openChat(chatId, {});
+        expect(
+          opened.messages.some(m => m.role === 'assistant' && String(m.content).includes('Answered by custom-gpt.')),
+        ).toBe(true);
+        expect(keyProvider.calls.some(c => c.auth === 'sk-live-good')).toBe(true);
+
+        view.unmount();
+      } finally {
+        await cleanupWorkspace(ws);
+      }
+    },
+  },
+];
+
+describe('second-round everyday work with AI models, usage, settings, backups, and workspaces', () => {
+  it.each(rows)('$what ($state)', async ({ run }) => {
+    await run();
+  });
+});
