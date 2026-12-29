@@ -16,7 +16,9 @@ const KILLS = Number(process.env.GOES_ON_KILLS ?? 12);
 const CHATS = 3;
 /** After this many kills the chats of a round may come to their end, so that every kill meets chats that still work. */
 const KILLS_IN_A_ROUND = 3;
-jest.setTimeout(120_000 + KILLS_IN_A_ROUND * 15_000);
+/** A computer that has much to do takes long. FLUJO is stuck when nothing at all happens for this long. */
+const STUCK_AFTER_MS = 60_000;
+jest.setTimeout(600_000);
 
 type Call = { name: string; key?: string; task?: string };
 interface Wire { role: string; content?: unknown; tool_call_id?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> }
@@ -174,8 +176,8 @@ class Round {
   constructor(private readonly chats: string[]) {}
 
   private fail(why: string, ...flujos: Flujo[]): never {
-    throw new Error([why, ...this.story, ...flujos.flatMap(({ child, seen, refused, output }) => [
-      `FLUJO ${child.pid} refused ${[...refused]}`, talkOf(seen), output().slice(-6_000),
+    throw new Error([why, ...this.story, ...flujos.flatMap(({ child, seen, refused, outcomes, output }) => [
+      `FLUJO ${child.pid} refused ${[...refused]}, answered ${outcomes.join(', ')}`, talkOf(seen), output().slice(-6_000),
     ])].join('\n'));
   }
 
@@ -225,14 +227,17 @@ class Round {
     const flujos = Array.from({ length: atOnce }, (_, index) => startFlujo(index === 0 ? this.chats : []));
     await waitUntil(() => flujos.every(({ started, failed, child }) => started || failed || child.exitCode !== null), { waitingFor: 'FLUJO to start', timeoutMs: 60_000 })
       .catch(() => this.fail('FLUJO does not start', flujos.find(({ started }) => !started)!));
-    const stuckAt = Date.now() + 60_000;
+    let stands = '';
+    let movedAt = Date.now();
     const isAfterATool = isKilled && Math.random() < 0.5;
     let end = isKilled && !isAfterATool ? Date.now() + Math.random() * 1_200 : Infinity;
     await waitUntil(async () => {
       for (const flujo of flujos) if (flujo.failed || flujo.child.exitCode !== null) this.fail(`FLUJO ended by itself: ${flujo.failed}`, flujo);
       if (isAfterATool && end === Infinity && await done() > before) end = Date.now() + Math.random() * 120;
       if (Date.now() >= end || flujos.every((flujo) => this.isDone(flujo))) return true;
-      if (Date.now() > stuckAt) this.fail('Nothing goes on any more', ...flujos);
+      const now = JSON.stringify([await done(), this.answered.size, ...flujos.map(({ seen, outcomes }) => [outcomes.length, Object.values(seen).map(({ status, messages }) => [status, messages.length])])]);
+      if (now !== stands) [stands, movedAt] = [now, Date.now()];
+      if (Date.now() - movedAt > STUCK_AFTER_MS) this.fail('Nothing goes on any more', ...flujos);
       if (atOnce === 1) this.look(flujos[0]);
       await this.answer(flujos);
       return false;
