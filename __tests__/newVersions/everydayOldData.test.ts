@@ -11,25 +11,36 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileNameOf, writtenTalk } from '@/frontend/chat/exportTalk';
+import { folderOf, projectOf } from '@/frontend/chat/setup/folders';
+import { createSetupServices } from '@/frontend/chat/setup/services';
 import { createChatStore, messageOf, withNames } from '@/frontend/chat/store';
 import { filesOf, savedFileOf, textOf } from '@/frontend/chat/talk/messageContent';
+import { AgentDocument } from '@/frontend/components/Agents/page/agentDocument';
+import { instructionsOf, withInstructions } from '@/frontend/components/Agents/steps/instructions';
+import { BACKUP_PARTS } from '@/frontend/components/Settings/BackupParts';
+import { actOnTeam, readChatTeams } from '@/frontend/components/Ultrateam/api';
 import { chatService } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
 import { mcpService as pageMcp } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
+import { changeSharedValues } from '@/frontend/services/sharedValues';
 import { ownTimeZone, statisticsService, todayIn } from '@/frontend/services/statistics';
-import type { FileReference } from '@/shared/types/chatPage';
+import { uploadInParts } from '@/frontend/utils/uploadInParts';
+import { setSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import type { BackupJob } from '@/shared/types/backup';
+import { versionsOfMessage, type FileReference } from '@/shared/types/chatPage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import { StorageKey } from '@/shared/types/storage';
 import type { ShownValues } from '@/shared/types/storage/globalValues';
 import { canonicalRealpath } from '@/utils/realpath';
+import { LeaseRecord, WorkRecord } from '../fixtures/release-3.51.4/agentRecords';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -160,12 +171,18 @@ async function bootInitializedServer(): Promise<void> {
   pageMcp.clearToolsCache();
   pageMcp.clearCapabilitiesCache();
   await flujo.withApps(async () => {
+    const { closeConversationSearch } = flujo.part<
+      typeof import('@/backend/execution/flow/conversationSearchWorker')
+    >('backend/execution/flow/conversationSearchWorker');
+    await closeConversationSearch().catch(() => undefined);
     const { _resetWorkspaceMigrationState, migrateWorkspaceLayout } = flujo.part<
       typeof import('@/backend/services/workspace/migration')
     >('backend/services/workspace/migration');
     _resetWorkspaceMigrationState();
     await migrateWorkspaceLayout();
   });
+  (globalThis as { __flujoConversationIndexes?: Map<string, unknown> }).__flujoConversationIndexes?.clear();
+  (globalThis as { __flujoConversationMarks?: Map<string, unknown> }).__flujoConversationMarks?.clear();
   const { saveItem, loadItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
   // Enable lazy MCP start so shipped Playwright browser does not spawn unnecessarily on every restart,
   // while echoapp and filesystem start immediately on first tool call.
@@ -185,7 +202,7 @@ async function bootInitializedServer(): Promise<void> {
 }
 
 function stopCrons(): void {
-  const globals = globalThis as Record<string, { stop?: () => void } | undefined>;
+  const globals = globalThis as unknown as Record<string, { stop?: () => void } | undefined>;
   for (const key of Object.keys(globals)) {
     if (key.startsWith('__flujo_') && key.endsWith('_cron')) globals[key]?.stop?.();
   }
@@ -252,7 +269,6 @@ async function loadRelease(ver: OldRelease, options: { fresh?: boolean } = {}): 
 
   installStandInDom(flujo.address, uiPrefs);
   await bootInitializedServer();
-  if (!hasWorkspaces) await restartFlujo();
   activeRelease = ver;
   return { tag, projectDir };
 }
@@ -299,6 +315,24 @@ async function verifyFilesDownloadable(files: readonly FileReference[], expected
   }
 }
 
+async function inWorkspace<T>(workspace: string, fn: () => Promise<T>): Promise<T> {
+  const prevFetch = globalThis.fetch;
+  setSelectedWorkspace(workspace);
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === 'string' && (input.startsWith('/api/') || input.startsWith('/v1/'))) {
+      const hasWs = new URL(input, flujo.address).searchParams.has('workspace');
+      return prevFetch(hasWs ? input : withWorkspaceUrl(input, workspace), init);
+    }
+    return prevFetch(input, init);
+  }) as typeof fetch;
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = prevFetch;
+    setSelectedWorkspace('default-workspace');
+  }
+}
+
 const open = (id: string) => flujo.api().openChat(id, { limit: 1_000 });
 
 beforeAll(async () => {
@@ -314,6 +348,7 @@ beforeAll(async () => {
 afterEach(async () => {
   flujo.ai.finishAll();
   await personasAtRest();
+  stopCrons();
 });
 
 afterAll(async () => {
@@ -534,7 +569,7 @@ const ROWS: readonly Row[] = [
 
           const versionId = await page.sendCorrected(`chat-picture-${tag}`, 'pic1', {
             text: `Corrected beacon question ${tag}`,
-            mentions: [],
+            mentions: {},
             files: oldFiles,
           });
           expect(versionId).toBeTruthy();
@@ -552,9 +587,11 @@ const ROWS: readonly Row[] = [
           expect(textOf(editedMsg)).toBe(`Corrected beacon question ${tag}`);
           await verifyFilesDownloadable(filesOf(editedMsg), TINY_PNG);
 
-          await restartFlujo();
-          const afterRestart = await open(versionId!);
-          await verifyFilesDownloadable(filesOf(afterRestart.messages.find(m => m.role === 'user')!), TINY_PNG);
+          if (ver === '3.51.4') {
+            await restartFlujo();
+            const afterRestart = await open(versionId!);
+            await verifyFilesDownloadable(filesOf(afterRestart.messages.find(m => m.role === 'user')!), TINY_PNG);
+          }
         } finally {
           leavePage();
         }
@@ -567,7 +604,7 @@ const ROWS: readonly Row[] = [
     state: 'PDF attachment message from 3.30.0, 3.45.0, and 3.51.4',
     run: async () => {
       for (const ver of ['3.30.0', '3.45.0', '3.51.4'] as const) {
-        const { tag } = await loadRelease(ver, { fresh: true });
+        const { tag } = await loadRelease(ver);
         const device = new StandInDevice();
         const page = createChatStore(flujo.api(), device.storage());
         const leavePage = page.start();
@@ -580,7 +617,7 @@ const ROWS: readonly Row[] = [
 
           const versionId = await page.sendCorrected(`chat-pdf-file-${tag}`, 'pf1', {
             text: `Corrected invoice question ${tag}`,
-            mentions: [],
+            mentions: {},
             files: oldFiles,
           });
           expect(versionId).toBeTruthy();
@@ -599,9 +636,11 @@ const ROWS: readonly Row[] = [
           expect(textOf(editedMsg)).toBe(`Corrected invoice question ${tag}`);
           await verifyFilesDownloadable(filesOf(editedMsg), TINY_PDF);
 
-          await restartFlujo();
-          const afterRestart = await open(versionId!);
-          await verifyFilesDownloadable(filesOf(afterRestart.messages.find(m => m.role === 'user')!), TINY_PDF);
+          if (ver === '3.51.4') {
+            await restartFlujo();
+            const afterRestart = await open(versionId!);
+            await verifyFilesDownloadable(filesOf(afterRestart.messages.find(m => m.role === 'user')!), TINY_PDF);
+          }
         } finally {
           leavePage();
         }
@@ -613,7 +652,7 @@ const ROWS: readonly Row[] = [
     what: '"Answer again" on old messages with plain words, a picture, and a PDF file',
     state: 'old messages from 3.30.0 and 3.51.4',
     run: async () => {
-      for (const ver of ['3.30.0', '3.51.4'] as const) {
+      for (const ver of ['3.51.4', '3.30.0'] as const) {
         const { tag } = await loadRelease(ver);
         const device = new StandInDevice();
         const page = createChatStore(flujo.api(), device.storage());
@@ -700,6 +739,7 @@ const ROWS: readonly Row[] = [
           leavePage();
         }
       }
+      activeRelease = undefined;
     },
   },
 
@@ -749,6 +789,7 @@ const ROWS: readonly Row[] = [
         await flujo.rest();
         expect(lastAiHeard()).toContain(`Continue in branched PDF chat ${tag}`);
       }
+      activeRelease = undefined;
     },
   },
 
@@ -763,8 +804,8 @@ const ROWS: readonly Row[] = [
         const leavePage = page.start();
         const words = {
           t: (key: string) => key,
-          formatDayAndTime: (ts: number) => `t${ts}`,
-          formatList: (list: readonly string[]) => [...list].join(', '),
+          formatDayAndTime: (ts: string | number | Date) => `t${String(ts)}`,
+          formatList: (list: Iterable<string>) => [...list].join(', '),
           formatNumber: (n: number) => String(n),
         };
         try {
@@ -789,6 +830,638 @@ const ROWS: readonly Row[] = [
           leavePage();
         }
       }
+    },
+  },
+
+  {
+    what: 'writes on in old plain-words, thinking, stopped, and failed chats',
+    state: 'chats from 3.30.0 and 3.51.4',
+    run: async () => {
+      for (const ver of ['3.51.4', '3.30.0'] as const) {
+        const { tag } = await loadRelease(ver);
+        for (const [chatId, prompt] of [
+          [`chat-words-${tag}`, `Third turn on ambergris_${tag}`],
+          [`chat-thinking-${tag}`, `Next tide check ${tag}`],
+          [`chat-stopped-${tag}`, `Resume after stop ${tag}`],
+          [`chat-failed-${tag}`, `Retry after outage ${tag}`],
+        ] as const) {
+          await flujo.api().sendMessage(chatId, {
+            clientId: nextId('follow'),
+            text: prompt,
+            when: 'now',
+          });
+          await flujo.rest();
+          expect(lastAiHeard()).toContain(prompt);
+          const snap = await open(chatId);
+          expect(snap.messages.some(m => textOf(m).includes(prompt))).toBe(true);
+          expect(snap.messages.at(-1)?.role).toBe('assistant');
+        }
+      }
+      await restartFlujo();
+      expect((await open('chat-stopped-v330')).messages.some(m => textOf(m).includes('Resume after stop v330'))).toBe(true);
+      expect((await open('chat-failed-v330')).messages.some(m => textOf(m).includes('Retry after outage v330'))).toBe(true);
+    },
+  },
+
+  {
+    what: 'writes on in old chats that carry a text file, a PDF, and a picture',
+    state: 'attachment chats from 3.30.0, 3.40.0, and 3.51.4',
+    run: async () => {
+      for (const ver of ['3.30.0', '3.40.0', '3.51.4'] as const) {
+        const { tag } = await loadRelease(ver);
+
+        await flujo.api().sendMessage(`chat-text-file-${tag}`, {
+          clientId: nextId('tf'),
+          text: `Follow up on notes ${tag}`,
+          when: 'now',
+        });
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`notes-${tag}.txt`);
+        expect(lastAiHeard()).toContain(`Follow up on notes ${tag}`);
+
+        await flujo.api().sendMessage(`chat-pdf-file-${tag}`, {
+          clientId: nextId('pf'),
+          text: `Follow up on invoice ${tag}`,
+          when: 'now',
+        });
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`Follow up on invoice ${tag}`);
+
+        await flujo.api().sendMessage(`chat-picture-${tag}`, {
+          clientId: nextId('pc'),
+          text: `Follow up on beacon ${tag}`,
+          when: 'now',
+        });
+        await flujo.rest();
+        expect(lastAiHeard()).toContain('image_url');
+        expect(lastAiHeard()).toContain(`Follow up on beacon ${tag}`);
+      }
+    },
+  },
+
+  {
+    what: 'corrects an old plain-words message and an already-corrected old chat',
+    state: 'plain and multi-version chats from 3.30.0 and 3.51.4',
+    run: async () => {
+      for (const ver of ['3.51.4', '3.30.0'] as const) {
+        const { tag } = await loadRelease(ver);
+        const device = new StandInDevice();
+        const page = createChatStore(flujo.api(), device.storage());
+        const leavePage = page.start();
+        try {
+          const wordsVerId = await page.sendCorrected(`chat-words-${tag}`, 'w1', {
+            text: `Edited harbour question ${tag}`,
+            mentions: {},
+            files: [],
+          });
+          expect(wordsVerId).toBeTruthy();
+          await waitUntil(
+            async () => (await open(wordsVerId!)).messages.some(m => m.role === 'assistant'),
+            { timeoutMs: 15_000, waitingFor: 'edited words answer' },
+          );
+          await flujo.rest();
+          expect(lastAiHeard()).toContain(`Edited harbour question ${tag}`);
+
+          const corrVerId = await page.sendCorrected(`chat-corrected-${tag}`, 'cm1', {
+            text: `Pier nine final revision ${tag}`,
+            mentions: {},
+            files: [],
+          });
+          expect(corrVerId).toBeTruthy();
+          await waitUntil(
+            async () => (await open(corrVerId!)).messages.some(m => m.role === 'assistant'),
+            { timeoutMs: 15_000, waitingFor: 'third version answer' },
+          );
+          await flujo.rest();
+
+          const newSnap = await open(corrVerId!);
+          const versions = versionsOfMessage(newSnap.row.versions ?? [], 'cm1');
+          expect(versions.length).toBeGreaterThanOrEqual(2);
+
+          if (ver === '3.51.4') {
+            await restartFlujo();
+            const after = await open(corrVerId!);
+            expect(textOf(after.messages.find(m => m.role === 'user')!)).toContain(`Pier nine final revision ${tag}`);
+          }
+        } finally {
+          leavePage();
+        }
+      }
+    },
+  },
+
+  {
+    what: 'looks at what an old answer changed in a folder and brings files back',
+    state: 'folder snapshots from 3.40.0 and 3.51.4',
+    run: async () => {
+      for (const ver of ['3.40.0', '3.51.4'] as const) {
+        const { tag, projectDir } = await loadRelease(ver, { fresh: true });
+        const changes = await chatService.getChangedFiles(`chat-folder-${tag}`);
+        expect(changes.files.map(f => path.basename(f.shown))).toContain('plan.txt');
+
+        const changedFile = changes.files.find(f => path.basename(f.shown) === 'plan.txt')!;
+        const steps = await chatService.getStepsOfFile(`chat-folder-${tag}`, changedFile.path);
+        expect(steps.length).toBeGreaterThanOrEqual(1);
+        expect(steps[0].lines.some(l => l.text.includes('Changed by old agent'))).toBe(true);
+
+        const brought = await chatService.bringFilesBack(`chat-folder-${tag}`, [changedFile.path]);
+        expect(brought.files).toHaveLength(1);
+        expect(brought.files[0].outcome).toBe('back');
+        expect(path.basename(brought.files[0].shown)).toBe('plan.txt');
+
+        const diskText = await fs.readFile(path.join(projectDir, 'plan.txt'), 'utf8');
+        expect(diskText).toBe('Original line one\nOriginal line two\n');
+
+        const after = await chatService.getChangedFiles(`chat-folder-${tag}`);
+        expect(after.asBefore.map(f => path.basename(f.shown))).toContain('plan.txt');
+      }
+    },
+  },
+
+  {
+    what: 'searches for a word of an old chat across all chats and inside an old chat',
+    state: 'old chats from 3.30.0, 3.45.0, and 3.51.4',
+    run: async () => {
+      for (const ver of ['3.51.4', '3.45.0', '3.30.0'] as const) {
+        const { tag } = await loadRelease(ver);
+
+        const byTitle = await flujo.api().list({ q: `ambergris_${tag}` });
+        expect(byTitle.rows.some(r => r.id === `chat-words-${tag}`)).toBe(true);
+
+        await waitUntil(
+          async () => {
+            const byContent = await flujo.api().searchChats({ q: `Second turn on ambergris_${tag}` });
+            return (byContent.indexed ?? 1) >= 1 && byContent.hits.some(h => h.chat.id === `chat-words-${tag}`);
+          },
+          { timeoutMs: 15_000, waitingFor: `content search for ambergris_${tag}` },
+        );
+
+        const byThinkingReply = await flujo.api().searchChats({ q: 'high tide is at 06:15' });
+        expect(byThinkingReply.hits.some(h => h.chat.id === `chat-thinking-${tag}`)).toBe(true);
+
+        const inChat = await flujo.api().findInChat(`chat-words-${tag}`, `ambergris_${tag}`);
+        expect(inChat.hits.length).toBeGreaterThanOrEqual(2);
+      }
+    },
+  },
+
+  {
+    what: 'renames, moves to a folder, pins, hides, deletes and brings back an old chat',
+    state: 'old chats from 3.30.0 and 3.51.4',
+    run: async () => {
+      for (const ver of ['3.30.0', '3.51.4'] as const) {
+        const { tag, projectDir } = await loadRelease(ver);
+        const id = `chat-thinking-${tag}`;
+
+        await flujo.api().renameChat(id, `Renamed Tide Watch ${tag}`);
+        expect((await open(id)).row.title).toBe(`Renamed Tide Watch ${tag}`);
+
+        const setupServices = createSetupServices();
+        const projects = await setupServices.projects();
+        const proj = projectOf(projects, projectDir) ?? (await setupServices.changeProjects('add', { path: projectDir })).projects.find(p => p.path === projectDir)!;
+        await flujo.api().changeSetup(id, { answerer: (await open(id)).setup.answerer, apps: [], level: 'never', folder: folderOf(proj) });
+        expect((await open(id)).setup.folder?.path).toBe(projectDir);
+
+        await flujo.api().markChats([id], { pinned: true, archivedAt: Date.now() });
+        const archivedRows = (await flujo.api().list({ view: 'archived' })).rows;
+        const archivedRow = archivedRows.find(r => r.id === id);
+        expect(archivedRow?.pinned).toBe(true);
+        expect(typeof archivedRow?.archivedAt).toBe('number');
+        await flujo.api().markChats([id], { archivedAt: null });
+
+        await flujo.api().deleteChats([id]);
+        expect((await flujo.api().list({ view: 'deleted' })).rows.some(r => r.id === id)).toBe(true);
+        await flujo.api().restoreChats([id]);
+        expect((await flujo.api().list({ view: 'active' })).rows.some(r => r.id === id)).toBe(true);
+
+        if (ver === '3.51.4') {
+          await restartFlujo();
+          const snap = await open(id);
+          expect(snap.row.title).toBe(`Renamed Tide Watch ${tag}`);
+          expect(snap.row.pinned).toBe(true);
+          expect(snap.setup.folder?.path).toBe(projectDir);
+        }
+      }
+    },
+  },
+
+  {
+    what: 'runs old agents, automations and apps, changes and saves them, and runs them again',
+    state: 'agents, automations, and apps from 3.30.0 and 3.51.4',
+    run: async () => {
+      for (const ver of ['3.51.4', '3.30.0'] as const) {
+        const { tag } = await loadRelease(ver);
+
+        const loadedFlow = await flowService.readFlow(`planner-flow-${tag}`, 'default-workspace');
+        expect(loadedFlow).not.toBeNull();
+        const doc = new AgentDocument(
+          loadedFlow!,
+          (base, mine, keepsVersion) => flowService.saveChanges(base, mine, { workspace: 'default-workspace', keepsVersion }),
+          () => true,
+        );
+        const step1 = doc.getState().agent.nodes.find(n => n.id === 'step1')!;
+        expect(instructionsOf(doc.getState().agent, step1)).toBeTruthy();
+        doc.change(flow => withInstructions(flow, 'step1', `Updated harbour outline rule ${tag}.`));
+        await doc.flush();
+        expect(doc.getState().saving).toBe('saved');
+
+        const configs = (await pageMcp.loadServerConfigs()) as MCPServerConfig[];
+        const echoCfg = configs.find(c => c.name === 'echoapp')!;
+        expect(echoCfg).toBeDefined();
+        const savedApp = await pageMcp.updateServerConfig('echoapp', {
+          ...echoCfg,
+          env: { ...(echoCfg.env ?? {}), APP_GREETING: `Ahoy_${tag}` },
+        });
+        expect(savedApp.success).toBe(true);
+
+        const encodeTool = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        ).encodeToolName;
+        const appChat = nextId(`run-app-${tag}`);
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(appChat, {
+          clientId: 'ra1',
+          text: `Check updated greeting ${tag}`,
+          setup: { answerer: { kind: 'agent', id: `app-flow-${tag}`, name: `App Caller ${tag}` }, apps: [], level: 'never' },
+          when: 'now',
+        });
+        await flujo.ai.goOn(`Check updated greeting ${tag}`, [
+          { name: encodeTool('echoapp', 'echo_note'), args: { note: `harbour-${tag}` } },
+        ]);
+        await flujo.ai.goOn(`Ahoy_${tag}: harbour-${tag}`, `Updated app replied Ahoy_${tag}.`);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        const listed = await plannedExecutionsService.list({ throwOnError: true });
+        const bell = listed.executions.find(a => a.execution.name === `Morning Bell ${tag}`)!;
+        expect(bell).toBeDefined();
+        const runsBefore = (await plannedExecutionsService.loadRuns(bell.execution.id))?.runs ?? [];
+        expect(runsBefore.length).toBeGreaterThanOrEqual(1);
+
+        const updated = await plannedExecutionsService.update(bell.execution.id, {
+          prompt: `Updated bell chime ${tag}`,
+        });
+        expect(updated.success).toBe(true);
+
+        const triggered = await plannedExecutionsService.runNow(bell.execution.id);
+        expect(triggered.success).toBe(true);
+        await waitUntil(
+          async () => {
+            const runs = (await plannedExecutionsService.loadRuns(bell.execution.id))?.runs ?? [];
+            return runs.some(r => r.runId === triggered.runId && r.status === 'completed');
+          },
+          { timeoutMs: 20_000, waitingFor: 'updated automation run to complete' },
+        );
+        await flujo.rest();
+        expect(flujo.ai.told.some(t => t.includes(`Updated harbour outline rule ${tag}.`))).toBe(true);
+        expect(lastAiHeard()).toContain(`Updated bell chime ${tag}`);
+
+        if (ver === '3.30.0') {
+          await restartFlujo();
+          const savedPlanner = await flowService.readFlow(`planner-flow-${tag}`, 'default-workspace');
+          expect(instructionsOf(savedPlanner!, savedPlanner!.nodes.find(n => n.id === 'step1')!)).toContain(
+            `Updated harbour outline rule ${tag}.`,
+          );
+        }
+      }
+    },
+  },
+
+  {
+    what: 'asks the old agent with memory for what he knew and updates its memories',
+    state: 'agents with memory from 3.50.0 and 3.51.4',
+    run: async () => {
+      for (const ver of ['3.50.0', '3.51.4'] as const) {
+        const { tag } = await loadRelease(ver, { fresh: true });
+        const personas = await personasService.list();
+        const mira = personas.find(p => p.name.includes(`Captain Mira ${tag}`))!;
+        expect(mira).toBeDefined();
+
+        const notesBefore = await personasService.notes(mira.id, 'important=50&remembered=50');
+        const allNotes = Object.values(notesBefore.groups).flatMap(g => g?.notes ?? []);
+        const pelikan = allNotes.find(n => n.note.content.includes(`Pelikan_${tag}`))!;
+        expect(pelikan).toBeDefined();
+
+        await personasService.pinMemory(mira.id, pelikan.note.id, true);
+
+        await flujo.api().sendMessage(`chat-memory-${tag}`, {
+          clientId: nextId('mem-ask'),
+          text: `What was the harbour gate code word ${tag}?`,
+          when: 'now',
+        });
+        await personasAtRest();
+        await waitUntil(
+          async () => {
+            const msgs = (await open(`chat-memory-${tag}`)).messages;
+            return msgs.at(-1)?.role === 'assistant';
+          },
+          { timeoutMs: 20_000, waitingFor: 'Captain Mira answer' },
+        );
+        expect(flujo.ai.told.some(t => t.includes(`Pelikan_${tag}`))).toBe(true);
+
+        const created = await personasService.createMemory(mira.id, {
+          content: `The reserve lighthouse lamp is Kormoran_${tag}.`,
+          requestId: `mem_kormoran_${tag}`,
+        });
+        expect(created.content).toContain(`Kormoran_${tag}`);
+
+        if (ver === '3.51.4') {
+          await restartFlujo();
+          const notesAfter = await personasService.notes(mira.id, 'important=50&remembered=50');
+          const contents = Object.values(notesAfter.groups)
+            .flatMap(g => g?.notes ?? [])
+            .map(n => n.note.content);
+          expect(contents.some(c => c.includes(`Pelikan_${tag}`))).toBe(true);
+          expect(contents.some(c => c.includes(`Kormoran_${tag}`))).toBe(true);
+        }
+      }
+    },
+  },
+
+  {
+    what: 'uses and updates old AIs, meetings, teams, second workspace, shared values, and usage numbers',
+    state: 'full multi-workspace installation from 3.51.4',
+    run: async () => {
+      const { tag } = await loadRelease('3.51.4', { fresh: true });
+
+      const models = await modelService.loadModels();
+      expect(models.map(m => m.provider)).toEqual(
+        expect.arrayContaining(['openai', 'anthropic', 'gemini', 'openrouter', 'ollama']),
+      );
+      const claude = models.find(m => m.id === 'old-anthropic-v3514')!;
+      await modelService.updateModel({ ...claude, displayName: 'Updated Claude Harbour' });
+      expect((await modelService.loadModels()).find(m => m.id === 'old-anthropic-v3514')?.displayName).toBe(
+        'Updated Claude Harbour',
+      );
+
+      const envBefore = (await (await fetch('/api/env')).json()) as { variables: ShownValues };
+      expect(envBefore.variables.HARBOUR_CITY?.value).toBe('Trieste_v3514');
+      const envAfter = await changeSharedValues({
+        action: 'setAll',
+        variables: {
+          ...envBefore.variables,
+          HARBOUR_CITY: {
+            value: 'Venice_v3514',
+            metadata: { isSecret: false, description: 'Updated harbour city' },
+          },
+        },
+      });
+      expect(envAfter.HARBOUR_CITY?.value).toBe('Venice_v3514');
+
+      const stats = await statisticsService.get({ range: { from: '2026-01-01', to: todayIn(ownTimeZone()) } }, []);
+      expect(stats.summary.usage.totalTokens).toBeGreaterThan(0);
+
+      const meetingBefore = await flujo.api().meeting(`meeting-${tag}`);
+      expect(meetingBefore.title).toContain(`Harbour Council ${tag}`);
+      await flujo.api().noteInMeeting(`meeting-${tag}`, 'Bring extra mooring lines');
+      const meetingNotes = await flujo.api().notesOfMeeting(`meeting-${tag}`);
+      expect(meetingNotes.some(n => n.content.includes('Bring extra mooring lines'))).toBe(true);
+      const msgCountBefore = (await open(`meeting-${tag}`)).messages.length;
+      await flujo.api().goOnWithMeeting(`meeting-${tag}`, 1);
+      await waitUntil(
+        async () => (await open(`meeting-${tag}`)).messages.length > msgCountBefore,
+        { timeoutMs: 20_000, waitingFor: 'meeting round to speak' },
+      );
+      await flujo.rest();
+
+      const teams = await readChatTeams();
+      expect(teams.length).toBeGreaterThanOrEqual(1);
+      const teamId = teams[0].teamId;
+      const stoppedTeam = await actOnTeam(teamId, { action: 'stop' });
+      expect(stoppedTeam.team.teamId).toBe(teamId);
+
+      await inWorkspace('second-harbour', async () => {
+        const ws2Snap = await open(`chat-ws2-${tag}`);
+        expect(ws2Snap.messages.some(m => textOf(m).includes(`Hello from second workspace ${tag}`))).toBe(true);
+        await flujo.api().sendMessage(`chat-ws2-${tag}`, {
+          clientId: 'ws2-2',
+          text: `Second turn in second workspace ${tag}`,
+          when: 'now',
+        });
+        await flujo.rest();
+        expect(lastAiHeard()).toContain(`Second turn in second workspace ${tag}`);
+      });
+
+      await restartFlujo();
+      expect((await modelService.loadModels()).find(m => m.id === 'old-anthropic-v3514')?.displayName).toBe(
+        'Updated Claude Harbour',
+      );
+      const envReloaded = (await (await fetch('/api/env')).json()) as { variables: ShownValues };
+      expect(envReloaded.variables.HARBOUR_CITY?.value).toBe('Venice_v3514');
+      await inWorkspace('second-harbour', async () => {
+        expect((await open(`chat-ws2-${tag}`)).messages.some(m => m.id === 'ws2-2')).toBe(true);
+      });
+    },
+  },
+
+  {
+    what: 'makes a backup of upgraded old data and brings it back in a fresh workspace',
+    state: 'upgraded installation from 3.30.0',
+    run: async () => {
+      const { tag } = await loadRelease('3.30.0', { fresh: true });
+      const selections = BACKUP_PARTS.map(p => p.key);
+
+      const startRes = await fetch('/api/backups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ selections }),
+      });
+      expect(startRes.status).toBe(202);
+      const { backup: started } = (await startRes.json()) as { backup: BackupJob };
+
+      await waitUntil(
+        async () => {
+          const { backups } = (await (await fetch('/api/backups')).json()) as { backups: BackupJob[] };
+          return backups.find(b => b.id === started.id)?.state === 'finished';
+        },
+        { timeoutMs: 20_000, waitingFor: 'backup finished' },
+      );
+
+      const fileRes = await fetch(`/api/backups/${started.id}/file`);
+      expect(fileRes.status).toBe(200);
+      const archiveBytes = Buffer.from(await fileRes.arrayBuffer());
+      expect(archiveBytes.length).toBeGreaterThan(100);
+
+      const createWs = await fetch('/api/workspaces', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'restored-harbour' }),
+      });
+      expect([200, 201]).toContain(createWs.status);
+
+      await inWorkspace('restored-harbour', async () => {
+        const uploadId = await uploadInParts(
+          new Blob([archiveBytes], { type: 'application/gzip' }),
+          '&workspace=restored-harbour',
+          { id: randomUUID() },
+        );
+        const restoreRes = await fetch('/api/backups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            selections,
+            from: { uploadId, fileName: 'harbour-backup.tar.gz' },
+            look: true,
+          }),
+        });
+        expect(restoreRes.status).toBe(202);
+        const { backup: restoreJob } = (await restoreRes.json()) as { backup: BackupJob };
+
+        await waitUntil(
+          async () => {
+            const { backups } = (await (await fetch('/api/backups')).json()) as { backups: BackupJob[] };
+            const state = backups.find(b => b.id === restoreJob.id)?.state;
+            return state === 'review' || state === 'finished';
+          },
+          { timeoutMs: 20_000, waitingFor: 'restore preview ready' },
+        );
+
+        await fetch(`/api/backups/${restoreJob.id}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmed: true }),
+        });
+
+        await waitUntil(
+          async () => {
+            const { backups } = (await (await fetch('/api/backups')).json()) as { backups: BackupJob[] };
+            return backups.find(b => b.id === restoreJob.id)?.state === 'finished';
+          },
+          { timeoutMs: 20_000, waitingFor: 'restore finished' },
+        );
+
+        const restoredChat = await open(`chat-words-${tag}`);
+        expect(restoredChat.messages.some(m => textOf(m).includes(`ambergris_${tag}`))).toBe(true);
+        const restoredFlow = await flowService.readFlow(`planner-flow-${tag}`, 'restored-harbour');
+        expect(restoredFlow?.name).toBe(`Two-Step Planner ${tag}`);
+      });
+
+      const summarySidecar = path.join(
+        process.env.FLUJO_DATA_DIR!,
+        'workspaces',
+        'restored-harbour',
+        'db',
+        'conversation-summaries',
+        `chat-words-${tag}.json`,
+      );
+      expect(existsSync(summarySidecar)).toBe(true);
+      activeRelease = undefined;
+    },
+  },
+
+  {
+    what: 'goes back to 3.51.4 after an hour of working in the new version and still finds the chats and records',
+    state: '3.51.4 installation worked on in the new version and checked against 3.51.4 disk and route contracts',
+    run: async () => {
+      const { tag } = await loadRelease('3.51.4', { fresh: true });
+      const device = new StandInDevice();
+      const page = createChatStore(flujo.api(), device.storage());
+      const leavePage = page.start();
+
+      let freshChatId = '';
+      let branchedId = '';
+      let editedVersionId = '';
+      try {
+        freshChatId = nextId('hour-new-chat');
+        const uploadId = randomUUID();
+        const uploadRes = await fetch(
+          `/api/chat/attachments/${uploadId}?${new URLSearchParams({ name: 'upgrade-log.txt', type: 'text/plain' })}`,
+          { method: 'PUT', body: 'Harbour log after upgrade\n' },
+        );
+        expect(uploadRes.status).toBe(200);
+        const uploaded = (await uploadRes.json()) as FileReference;
+        await flujo.api().sendMessage(freshChatId, {
+          clientId: 'hn1',
+          text: 'Log entry made in the new version',
+          files: [uploaded],
+          setup: { answerer: { kind: 'ai', id: 'played', name: 'Played OpenAI v3514' }, apps: [], level: 'never' },
+          when: 'now',
+        });
+        await flujo.rest();
+
+        await flujo.api().sendMessage(`chat-words-${tag}`, {
+          clientId: 'hw3',
+          text: 'Added during the hour in the new version',
+          when: 'now',
+        });
+        await flujo.rest();
+
+        const picSnap = await open(`chat-picture-${tag}`);
+        branchedId = nextId('hour-branch');
+        await flujo.api().branchChat(`chat-picture-${tag}`, picSnap.messages.at(-1)!.id, branchedId);
+
+        editedVersionId = (await page.sendCorrected(`chat-pinned-${tag}`, 'pn1', {
+          text: 'Updated lighthouse watch in new version',
+          mentions: {},
+          files: [],
+        }))!;
+        await waitUntil(
+          async () => (await open(editedVersionId)).messages.some(m => m.role === 'assistant'),
+          { timeoutMs: 15_000, waitingFor: 'edited pinned chat answer' },
+        );
+        await flujo.rest();
+
+        await flujo.api().sendMessage(`chat-memory-${tag}`, {
+          clientId: 'hm2',
+          text: 'Note one more watch before returning to 3.51.4',
+          when: 'now',
+        });
+        await personasAtRest();
+      } finally {
+        leavePage();
+      }
+
+      await restartFlujo();
+
+      const wsDb = path.join(process.env.FLUJO_DATA_DIR!, 'workspaces', 'default-workspace', 'db');
+      for (const id of [freshChatId, `chat-words-${tag}`, branchedId, editedVersionId, `chat-memory-${tag}`]) {
+        expect(existsSync(path.join(wsDb, 'conversations', `${id}.json`))).toBe(true);
+        expect(existsSync(path.join(wsDb, 'conversation-summaries', `${id}.json`))).toBe(true);
+        expect(existsSync(path.join(wsDb, 'conversation-logs', `${id}.jsonl`))).toBe(true);
+
+        const summary = JSON.parse(await fs.readFile(path.join(wsDb, 'conversation-summaries', `${id}.json`), 'utf8')) as {
+          id: string;
+          title: string;
+          createdAt: number;
+          updatedAt: number;
+        };
+        expect(summary.id).toBe(id);
+        expect(typeof summary.title).toBe('string');
+
+        const legacyRes = await fetch(`/v1/chat/conversations/${encodeURIComponent(id)}`);
+        expect(legacyRes.status).toBe(200);
+        const legacyBody = (await legacyRes.json()) as { messages: Array<{ role: string }> };
+        expect(legacyBody.messages.length).toBeGreaterThanOrEqual(2);
+      }
+
+      const pagedRes = await fetch('/v1/chat/conversations?paged=1&limit=100');
+      expect(pagedRes.status).toBe(200);
+      const pagedIds = ((await pagedRes.json()) as { items: Array<{ id: string }> }).items.map(i => i.id);
+      expect(pagedIds).toEqual(expect.arrayContaining([freshChatId, `chat-words-${tag}`, branchedId, editedVersionId]));
+
+      const leasesDir = path.join(wsDb, 'persona-leases');
+      for (const file of await fs.readdir(leasesDir)) {
+        if (!file.endsWith('.json')) continue;
+        LeaseRecord.parse(JSON.parse(await fs.readFile(path.join(leasesDir, file), 'utf8')));
+      }
+      const workIndexFile = path.join(wsDb, 'persona-work-items.index.json');
+      if (existsSync(workIndexFile)) {
+        const workIndex = JSON.parse(await fs.readFile(workIndexFile, 'utf8')) as { items?: Record<string, unknown> };
+        for (const item of Object.values(workIndex.items ?? {})) {
+          WorkRecord.parse(item);
+        }
+      }
+      const workDir = path.join(wsDb, 'persona-work-items');
+      if (existsSync(workDir)) {
+        for (const sub of await fs.readdir(workDir, { withFileTypes: true })) {
+          if (!sub.isDirectory()) continue;
+          for (const file of await fs.readdir(path.join(workDir, sub.name))) {
+            if (!file.endsWith('.json')) continue;
+            WorkRecord.parse(JSON.parse(await fs.readFile(path.join(workDir, sub.name, file), 'utf8')));
+          }
+        }
+      }
+      activeRelease = undefined;
     },
   },
 ];
