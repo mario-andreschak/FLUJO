@@ -683,6 +683,189 @@ const ROWS: readonly Row[] = [
     },
   ],
 
+  [
+    'slow or failing AI with Answer again and GoBackSheet on the page: mid-turn failure keeps FilesCard undoable, slow or failed retry still offers AnswerAgainFiles Undo/Redo, and GoBackSheet stops a slow run, refreshes on hand edits, and retries held files',
+    async () => {
+      const setup = createSetupServices();
+      const dir = await makeDir('slow-fail-goback');
+      const added = await setup.changeProjects('add', { path: dir });
+      const folder = folderOf(projectOf(added.projects, dir)!);
+
+      const invoiceFile = path.join(dir, 'invoice.txt');
+      await fs.writeFile(invoiceFile, '100 EUR\n', 'utf8');
+
+      const failChat = nextId('midturn-fail-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(failChat, {
+        clientId: 'mf1',
+        text: 'update invoice then fail',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('update invoice then fail', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'invoice.txt', content: '999 EUR wrong\n' } },
+      ]);
+      await goOn('update invoice then fail', { refusal: 'Provider overloaded' });
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      let win = await mountChatWindow({ chatId: failChat });
+      try {
+        const undoFailedTurn = await untilFound(
+          () => within(win.container).queryByRole('button', { name: 'Undo: invoice.txt' }),
+          'FilesCard Undo button on mid-turn failed run',
+        );
+        await clickButton(undoFailedTurn);
+        await until(async () => (await fs.readFile(invoiceFile, 'utf8')) === '100 EUR\n', 'invoice.txt reverted from failed turn FilesCard');
+      } finally {
+        win.unmount();
+      }
+
+      const retryChat = nextId('answer-again-fail-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(retryChat, {
+        clientId: 'aa1',
+        text: 'draft invoice v1',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('draft invoice v1', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'invoice.txt', content: '250 EUR attempt 1\n' } },
+      ]);
+      await goOn('draft invoice v1', 'First invoice answer.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      win = await mountChatWindow({ chatId: retryChat });
+      try {
+        const ansEl = await activateMessage(win.container, 'First invoice answer.');
+        flujo.ai.thinks = true;
+        await clickButton(within(ansEl).getByRole('button', { name: 'Answer again' }));
+        await until(() => flujo.ai.isThinkingAbout('draft invoice v1'), 'Attempt 2 thinking');
+
+        await goOn('draft invoice v1', { refusal: 'Model temporarily unavailable' });
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        await untilFound(
+          () => within(win.container).queryByText('The files changed by the earlier answer are still changed.'),
+          'AnswerAgainFiles card shown after Attempt 2 failed without assistant message',
+        );
+        const cardEl = within(win.container).getByText('The files changed by the earlier answer are still changed.').closest<HTMLElement>('[data-card]')
+          ?? win.container;
+        await clickButton(within(cardEl).getByRole('button', { name: 'Undo' }));
+        await until(async () => (await fs.readFile(invoiceFile, 'utf8')) === '100 EUR\n', 'invoice.txt undone via AnswerAgainFiles');
+        await until(
+          () => within(win.container).queryByText('The files changed by the earlier answer were taken back.') !== null,
+          'AnswerAgainFiles title updates to undone',
+        );
+
+        const v2Id = openedChatInUrl()!;
+        win = await win.reload(v2Id);
+        const redoCardEl = await untilFound(
+          () => within(win.container).queryByText('The files changed by the earlier answer were taken back.')?.closest<HTMLElement>('[data-card]') ?? null,
+          'AnswerAgainFiles undone card after reload',
+        );
+        await clickButton(within(redoCardEl).getByRole('button', { name: 'Redo' }));
+        await until(async () => (await fs.readFile(invoiceFile, 'utf8')) === '250 EUR attempt 1\n', 'invoice.txt redone via AnswerAgainFiles');
+      } finally {
+        win.unmount();
+      }
+
+      const heldDir = path.join(dir, 'held-gb');
+      const heldFile = path.join(heldDir, 'locked.txt');
+      const freeFile = path.join(dir, 'free-gb.txt');
+      await fs.mkdir(heldDir, { recursive: true });
+      await fs.writeFile(heldFile, 'before-gb\n', 'utf8');
+      await fs.writeFile(freeFile, 'free-before\n', 'utf8');
+
+      const gbChat = nextId('goback-ui-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(gbChat, {
+        clientId: 'gbu1',
+        text: 'turn one gb changes',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await goOn('turn one gb changes', [
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'held-gb/locked.txt', content: 'agent-locked\n' } },
+        { name: encodeTool('filesystem', 'write_file'), args: { path: 'free-gb.txt', content: 'agent-free\n' } },
+      ]);
+      await goOn('turn one gb changes', 'Turn 1 complete.');
+
+      await flujo.api().sendMessage(gbChat, {
+        clientId: 'gbu2',
+        text: 'turn two slow thinking',
+        when: 'now',
+        setup: filesSetup(folder),
+      });
+      await until(() => flujo.ai.isThinkingAbout('turn two slow thinking'), 'Turn 2 slow AI thinking');
+
+      win = await mountChatWindow({ chatId: gbChat });
+      try {
+        const u1El = await activateMessage(win.container, 'turn one gb changes');
+        await clickButton(within(u1El).getByRole('button', { name: 'Go back to here' }));
+        const dialog = await untilFound(() => screen.queryByRole('dialog', { name: 'Go back to here' }), 'GoBackSheet dialog');
+        await until(() => within(dialog).queryByText(/The agent is still working/i) !== null, 'GoBackSheet warns agent is working');
+
+        await clickButton(within(dialog).getByRole('button', { name: 'Stop the agent' }));
+        flujo.ai.thinks = false;
+        flujo.ai.forgetOpen();
+        await until(() => within(dialog).queryByRole('button', { name: 'Go back' }) !== null, 'GoBackSheet loads preview after Stop');
+
+        const foldSummary = within(dialog).getByText('free-gb.txt').closest('summary') ?? within(dialog).getByText('free-gb.txt');
+        await clickButton(foldSummary as HTMLElement);
+        await until(() => within(dialog).queryByText('agent-free') !== null, 'FileLines diff loaded inside GoBackSheet');
+
+        await fs.writeFile(freeFile, 'hand-edited-while-open\n', 'utf8');
+        await clickButton(within(dialog).getByRole('button', { name: 'Go back' }));
+        await until(
+          () => within(dialog).queryByText(/changed since: stays, and the earlier one is put next to it/i) !== null,
+          'GoBackSheet auto-refreshes preview showing hand-edited file fate',
+        );
+
+        if (process.platform !== 'win32') await fs.chmod(heldDir, 0o555);
+        try {
+          const goBackReady = await untilFound(
+            () => {
+              const btn = within(dialog).queryByRole<HTMLButtonElement>('button', { name: 'Go back' });
+              return btn && !btn.disabled ? btn : null;
+            },
+            'Go back button enabled after preview refresh',
+          );
+          await clickButton(goBackReady);
+          await until(() => screen.queryByRole('dialog', { name: 'Go back to here' }) === null, 'GoBackSheet closes after Go back');
+          await flujo.rest();
+
+          expect(await fs.readFile(freeFile, 'utf8')).toBe('hand-edited-while-open\n');
+          const dirNames = await fs.readdir(dir);
+          expect(dirNames.some(n => /^free-gb \(\d{4}-\d\d-\d\d \d\d\.\d\d\)\.txt$/.test(n))).toBe(true);
+          expect(within(win.container).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe('turn one gb changes');
+
+          if (process.platform !== 'win32') {
+            const tryAgainBtn = await untilFound(
+              () => within(win.container).queryByRole('button', { name: 'Try again' }),
+              'Try again button for held file after Go back',
+            );
+            await fs.chmod(heldDir, 0o755);
+            await clickButton(tryAgainBtn);
+            await until(async () => (await fs.readFile(heldFile, 'utf8')) === 'before-gb\n', 'held file restored after Try again');
+          }
+
+          win = await win.restartAndReload(gbChat);
+          await until(
+            () => within(win.container).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value === 'turn one gb changes',
+            'draft words still in message box after restart',
+          );
+        } finally {
+          if (process.platform !== 'win32') await fs.chmod(heldDir, 0o755).catch(() => undefined);
+        }
+      } finally {
+        win.unmount();
+      }
+    },
+  ],
+
 
 ];
 
