@@ -126,6 +126,7 @@ export function createChatSlashCommands(
         return context.conversationId ? ok : unavailable('chat.slash.unavailable.noConversation');
       case 'fork':
         if (!context.conversationId) return unavailable('chat.slash.unavailable.noConversation');
+        if (context.personaId) return unavailable('chat.slash.unavailable.forkPersona');
         if (context.readOnly) return unavailable('chat.slash.unavailable.readOnly');
         return context.messageCount > 0 ? ok : unavailable('chat.slash.unavailable.forkEmpty');
       case 'goal':

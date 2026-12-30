@@ -6,13 +6,18 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { draftOf, inputOf } from '@/frontend/components/automations/form/automationDraft';
+import { actionsFor } from '@/frontend/chat/list/rowActions';
 import { createSetupServices } from '@/frontend/chat/setup/services';
+import { messageMenuActions } from '@/frontend/chat/talk/MessageActions';
+import { createChatSlashCommands } from '@/frontend/components/Chat/chatSlashCommands';
 import { doneBy } from '@/frontend/components/automations/form/WhatPart';
 import { skillsOf } from '@/frontend/components/automations/form/useMemoryAgent';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
 import { helpersToPick } from '@/frontend/components/Agents/steps/helpersToPick';
 import { aisOfAgent, changeAiOfAgent } from '@/frontend/components/AgentWithMemory/agentAis';
-import { translate } from '@/frontend/i18n/messages';
+import { formatNumber } from '@/frontend/i18n/core';
+import { translate, translatePlural } from '@/frontend/i18n/messages';
+import { chatService } from '@/frontend/services/chat';
 import { deletionsService } from '@/frontend/services/deletions';
 import { flowService } from '@/frontend/services/flow';
 import { mcpService as pageMcp } from '@/frontend/services/mcp';
@@ -825,7 +830,6 @@ const rows: EverydayMemoryRow[] = [
       ).rejects.toThrow();
 
       const meetChatId = nextId('clara-tax-meet');
-      flujo.ai.defaultAnswer = 'Agreed on the book VAT treatment.';
       await flujo.api().sendMessage(meetChatId, {
         clientId: 'meet-1',
         text: 'Review book VAT across borders clara-meet-vat-1',
@@ -874,6 +878,112 @@ const rows: EverydayMemoryRow[] = [
       const notesAfterRestart = await personasService.notes(persona.id, '');
       const allNoteContents = Object.values(notesAfterRestart.groups).flatMap(g => g.notes.map(n => n.note.content));
       expect(allNoteContents.some(c => c.includes('fiscal year closes on 30 September'))).toBe(true);
+    },
+  },
+  {
+    what: 'keeps a chat with an agent with memory forward-only in message menus, chat-list actions, and slash commands while allowing second opinions across a restart',
+    state: 'resting chat with an agent with memory alongside a second AI',
+    run: async () => {
+      const altAi = await connectSecondAi(nextId('nora-critic'));
+      const role = await rolesService.create({
+        name: nextId('Contract Reviewer'),
+        prompt: 'Review contracts carefully.',
+      });
+      const { persona } = await personasService.create({
+        name: 'Nora',
+        mission: 'Check renewal clauses.',
+        roleVersionId: role.currentVersionId,
+        idempotencyKey: nextId('nora-forward-key'),
+        initialMemories: [{ content: 'Standard notice window is 60 days.' }],
+      });
+
+      const chatId = nextId('nora-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'nora-1',
+        text: 'Check clause 9 nora-q1',
+        when: 'after',
+        setup: { answerer: { kind: 'memory', id: persona.id, name: 'Nora' }, apps: [], level: 'never' },
+      });
+      await flujo.ai.goOn('nora-q1', 'Clause 9 gives a 60-day notice window.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+      await waitForAssistant(chatId, 'Clause 9 gives a 60-day notice window.');
+
+      const opened = await flujo.api().openChat(chatId, {});
+      const assistantMsg = opened.messages.find(m => m.role === 'assistant')!;
+      expect(assistantMsg).toBeDefined();
+
+      // 1) Message "More" menu in a forward-only Persona chat omits 'leave-out'/'take-in' (which server refuses with 409)
+      const personaMenu = messageMenuActions({ message: assistantMsg, isMine: false, onlyForward: true });
+      expect(personaMenu).not.toContain('leave-out');
+      expect(personaMenu).not.toContain('take-in');
+      expect(personaMenu).toContain('compare');
+      await expect(flujo.api().leaveOut(chatId, assistantMsg.id, true)).rejects.toThrow();
+
+      // 2) Chat list row carries personaId so row menu omits 'duplicate' (which server refuses with 409)
+      const list = await flujo.api().list({});
+      const noraRow = list.rows.find(r => r.id === chatId)!;
+      expect(noraRow.personaId).toBe(persona.id);
+      expect(actionsFor([noraRow]).has('duplicate')).toBe(false);
+      await expect(flujo.api().branchChat(chatId, assistantMsg.id, nextId('nora-copy'))).rejects.toThrow();
+
+      // 3) Slash commands disable /fork, /compact, and /ultrateam on Persona chats, while /goal creates an ongoing Persona goal
+      const slash = createChatSlashCommands(
+        {
+          conversationId: chatId,
+          title: noraRow.title,
+          personaId: persona.id,
+          personaName: 'Nora',
+          readOnly: false,
+          messageCount: opened.messages.length,
+          runState: 'idle',
+          queuedCount: 0,
+        },
+        {
+          startNewConversation: async () => undefined,
+          forkConversation: async () => null,
+        },
+        {
+          createGoal: (id, input) => personasService.createWorkItem(id, input),
+          getGoal: (id, workId) => personasService.getWorkItem(id, workId),
+          listGoals: (id) => personasService.listWorkItems(id),
+          requestCompaction: (id) => chatService.requestCompaction(id),
+          getChatGoal: (id) => chatService.getChatGoal(id),
+          setChatGoal: (id, text) => chatService.setChatGoal(id, text),
+          updateChatGoal: (id, action) => chatService.updateChatGoal(id, action),
+          clearChatGoal: (id) => chatService.clearChatGoal(id),
+          newId: () => randomUUID(),
+        },
+        {
+          t: (key, values) => translate('en', key, values),
+          tp: (key, count, values) => translatePlural('en', key, count, values),
+          formatNumber: (value) => formatNumber('en', value),
+        },
+      );
+      expect(slash.availability('fork').available).toBe(false);
+      expect(slash.availability('compact').available).toBe(false);
+      expect(slash.availability('ultrateam').available).toBe(false);
+      expect(slash.availability('goal').available).toBe(true);
+
+      // 4) Second opinion ("Compare") from another AI works on a Persona chat and survives a restart
+      flujo.ai.thinks = true;
+      await flujo.api().askAnotherAi(chatId, assistantMsg.id, {
+        answerers: [{ kind: 'ai', id: altAi.id, name: altAi.name }],
+        question: 'Anything else to check in clause 9 nora-opinion-q?',
+      });
+      await flujo.ai.goOn('nora-opinion-q', 'Second opinion: also verify automatic evergreen renewal.');
+      flujo.ai.finishAll();
+      await waitUntil(async () => {
+        const snap = await flujo.api().openChat(chatId, {});
+        return snap.messages.some(m => JSON.stringify(m.content).includes('evergreen renewal'));
+      }, { waitingFor: 'second opinion to appear in Nora chat' });
+
+      await restartFlujo();
+      const afterRestart = await flujo.api().openChat(chatId, {});
+      expect(afterRestart.messages.some(m => JSON.stringify(m.content).includes('evergreen renewal'))).toBe(true);
+      const noraRowAfterRestart = (await flujo.api().list({})).rows.find(r => r.id === chatId)!;
+      expect(actionsFor([noraRowAfterRestart]).has('duplicate')).toBe(false);
     },
   },
 ];

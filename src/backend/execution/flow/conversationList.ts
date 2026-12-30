@@ -417,6 +417,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(chat.folder ? { folder: chat.folder } : {}),
       ...(chat.ai ? { ai: chat.ai } : {}),
       ...(agentName ? { agentName } : {}),
+      ...(chat.personaId ? { personaId: chat.personaId } : {}),
       ...(chat.machine ? { machine: chat.machine } : {}),
       ...(from ? { from } : {}),
       ...(chat.broughtIn ? { broughtIn: chat.broughtIn } : {}),

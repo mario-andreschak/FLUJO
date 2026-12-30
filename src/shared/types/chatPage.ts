@@ -116,6 +116,7 @@ export interface ConversationListItem {
   };
   ai?: string;
   agentName?: string;
+  personaId?: string;
   machine?: string;
   /** A meeting that began in a chat, in another meeting or on another machine: the name of that. */
   from?: string;
