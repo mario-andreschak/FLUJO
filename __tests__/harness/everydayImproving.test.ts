@@ -503,6 +503,97 @@ afterAll(async () => {
   await ai.close();
 });
 
+let labAppCounterFile = '';
+
+async function ensureLabApp(): Promise<void> {
+  const folder = flujo.inDb('..', 'mcp-servers', 'labapp');
+  await fs.mkdir(folder, { recursive: true });
+  labAppCounterFile = path.join(folder, 'calls.txt');
+  const program = path.join(folder, 'server.mjs');
+  const source = [
+    "import { createInterface } from 'node:readline';",
+    "import { readFileSync, writeFileSync } from 'node:fs';",
+    `const counterFile = ${JSON.stringify(labAppCounterFile)};`,
+    'const pending = new Map();',
+    'let nextId = 9000;',
+    "const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');",
+    "createInterface({ input: process.stdin }).on('line', line => {",
+    '  if (!line.trim()) return;',
+    '  const msg = JSON.parse(line);',
+    '  if (msg.id !== undefined && !msg.method && pending.has(msg.id)) {',
+    '    const resolve = pending.get(msg.id);',
+    '    pending.delete(msg.id);',
+    '    resolve(msg);',
+    '    return;',
+    '  }',
+    '  const { id, method, params } = msg;',
+    "  if (method === 'initialize') {",
+    "    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'labapp', version: '1.0.0' } } });",
+    "  } else if (method === 'tools/list') {",
+    '    send({ id, result: { tools: [',
+    "      { name: 'big_output', description: 'Return a 76 KB archive body', inputSchema: { type: 'object', properties: {} } },",
+    "      { name: 'ask_form', description: 'Ask a city form', inputSchema: { type: 'object', properties: {} } },",
+    "      { name: 'count_call', description: 'Count real side-effect calls', inputSchema: { type: 'object', properties: {} } },",
+    '    ] } });',
+    "  } else if (method === 'tools/call' && params.name === 'big_output') {",
+    "    const body = 'HEAD ' + 'A'.repeat(38000) + ' ARCHIVE_CODE_5544 ' + 'B'.repeat(38000) + ' TAIL';",
+    "    send({ id, result: { content: [{ type: 'text', text: body }] } });",
+    "  } else if (method === 'tools/call' && params.name === 'ask_form') {",
+    '    const elicitId = ++nextId;',
+    '    pending.set(elicitId, reply => {',
+    "      send({ id, result: { content: [{ type: 'text', text: JSON.stringify(reply.result ?? reply.error) }] } });",
+    '    });',
+    "    send({ id, method: 'elicitation/create', params: {",
+    "      mode: 'form', message: 'Enter shipping city',",
+    "      requestedSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },",
+    '    } });',
+    "  } else if (method === 'tools/call' && params.name === 'count_call') {",
+    '    let n = 0;',
+    "    try { n = Number(readFileSync(counterFile, 'utf8')) || 0; } catch {}",
+    '    n += 1;',
+    "    writeFileSync(counterFile, String(n), 'utf8');",
+    "    send({ id, result: { content: [{ type: 'text', text: 'counted-' + n }] } });",
+    "  } else if (method === 'ping') {",
+    '    send({ id, result: {} });',
+    '  } else if (id !== undefined) {',
+    "    send({ id, error: { code: -32601, message: 'Method not found' } });",
+    '  }',
+    "}).on('close', () => process.exit(0));",
+  ].join('\n');
+  await fs.writeFile(program, source, 'utf8');
+  await flujo.withApps(apps =>
+    apps.updateServerConfig(
+      'labapp',
+      {
+        name: 'labapp',
+        transport: 'stdio',
+        command: process.execPath,
+        args: [program],
+        rootPath: folder,
+        disabled: false,
+      } as never,
+      { add: true },
+    ),
+  );
+}
+
+function encodedTool(server: string, tool: string): string {
+  const names = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+    'backend/execution/flow/handlers/toolNamespace',
+  );
+  return names.encodeToolName(server, tool);
+}
+
+async function uploadAttachment(name: string, content: string | Buffer, type = 'text/plain'): Promise<FileReference> {
+  const id = randomUUID();
+  const res = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, {
+    method: 'PUT',
+    body: content as BodyInit,
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()) as FileReference;
+}
+
 interface EverydayRow {
   what: string;
   state: string;
@@ -702,6 +793,119 @@ const rows: EverydayRow[] = [
       const current = await flowSvc().readFlow(reader.id);
       expect(current?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate).toContain('Always say please.');
       reloaded.unmount();
+    },
+  },
+  {
+    what: 'tests an example with a long attached document and an oversized tool result that the step searches with read_resource',
+    state: 'chat example with stored flujo://run document and 76 KB recorded tool output',
+    run: async () => {
+      await ensureLabApp();
+      const bigTool = encodedTool('labapp', 'big_output');
+
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const inspector = newAgent('Contract Inspector', {
+        name: 'Check Clauses',
+        model: PLAYED_MODEL,
+        instructions: 'Find the requested clause and archive code.',
+        apps: [{ name: 'labapp', tools: ['big_output'] }],
+      });
+      expect((await flowSvc().addFlow(inspector)).success).toBe(true);
+
+      ai.decide = question => {
+        if (
+          question.system.includes("You improve an agent's authored operational instructions") ||
+          question.system.startsWith('Extract one reusable lesson') ||
+          question.system.startsWith('You are a fixed evaluation instrument.') ||
+          question.raw.includes(CHAT_NAME_INSTRUCTION)
+        ) {
+          return undefined;
+        }
+        const toolText = question.toolMessages.map(m => m.content).join('\n');
+        if (question.tools.includes(bigTool) && !question.raw.includes(bigTool)) {
+          return { calls: [{ name: bigTool, args: {} }] };
+        }
+        const uris = [...new Set([...question.raw.matchAll(/flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/g)].map(m => m[0]))];
+        const needClause = !toolText.includes('thirty-day notice');
+        const needArchive = !toolText.includes('ARCHIVE_CODE_5544');
+        if (question.tools.includes('read_resource')) {
+          if (needClause) {
+            const docUri = uris.find(u => !u.includes('unsaved-')) ?? uris[0];
+            if (docUri && !toolText.includes(`Error:`)) {
+              return { calls: [{ name: 'read_resource', args: { uri: docUri, search_text: 'CLAUSE_9900' } }] };
+            }
+          }
+          if (needArchive) {
+            const toolUri = uris.find(u => u.includes('unsaved-')) ?? uris.at(-1);
+            if (toolUri && !toolText.includes(`"ARCHIVE_CODE_5544"`)) {
+              const tried = question.toolMessages.filter(m => m.content.includes('Error:')).length;
+              if (tried === 0) {
+                return { calls: [{ name: 'read_resource', args: { uri: toolUri, search_text: 'ARCHIVE_CODE_5544' } }] };
+              }
+            }
+          }
+        }
+        const found = [
+          toolText.includes('thirty-day notice') ? 'thirty-day notice' : 'clause-unreadable',
+          toolText.includes('ARCHIVE_CODE_5544') ? 'ARCHIVE_CODE_5544' : 'archive-unreadable',
+          question.system.includes('Always say please.') ? 'please' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return { say: `Summary: ${found}.` };
+      };
+
+      const longContract = `${'Section filler.\n'.repeat(27_000)}\nCLAUSE_9900: thirty-day notice\n`;
+      const docFile = await uploadAttachment('contract.txt', longContract, 'text/plain');
+      const chatId = nextId('contract-chat');
+      const setup: ChatSetup = {
+        answerer: { kind: 'agent', id: inspector.id, name: inspector.name },
+        apps: [],
+        level: 'never',
+      };
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'contract-msg-1',
+        text: 'Inspect CLAUSE_9900 and the archive code',
+        files: [docFile],
+        when: 'now',
+        setup,
+      } satisfies SendMessage);
+      await waitForAssistant(chatId, 'thirty-day notice ARCHIVE_CODE_5544');
+      await flujo.rest();
+
+      const page = await mountImprovePage(`/harness?flowId=${encodeURIComponent(inspector.id)}`);
+      const makeBtn = await screen.findByRole('button', { name: 'Make examples from my last chats' });
+      await act(async () => {
+        fireEvent.click(makeBtn);
+      });
+      await waitUntil(
+        () => screen.queryAllByRole('textbox', { name: 'What is asked' }).length === 1,
+        { waitingFor: 'the contract chat example to appear', timeoutMs: 15_000 },
+      );
+
+      const reqBox = screen.getByRole('textbox', { name: /The answer has to contain/i });
+      fireEvent.change(reqBox, { target: { value: 'thirty-day notice\nARCHIVE_CODE_5544\nplease' } });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Start the test' }));
+      });
+      const useBtn = await screen.findByRole('button', { name: 'Use the better version' });
+      expect(page.container.textContent).toContain('Better version: 100%');
+      const exampleFold = [...page.container.querySelectorAll('button[aria-expanded]')].find(btn =>
+        btn.textContent?.includes('Inspect CLAUSE_9900'),
+      )!;
+      await act(async () => {
+        fireEvent.click(exampleFold);
+      });
+      await waitUntil(() => Boolean(page.container.textContent?.includes('Summary: thirty-day notice ARCHIVE_CODE_5544 please.')), {
+        waitingFor: 'the expanded example answer to show both read_resource findings',
+        timeoutMs: 15_000,
+      });
+      await act(async () => { fireEvent.click(useBtn); });
+      await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
+        waitingFor: 'the better version of Contract Inspector to be active',
+        timeoutMs: 15_000,
+      });
+      page.unmount();
     },
   },
 ];

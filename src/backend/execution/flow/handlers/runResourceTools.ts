@@ -24,6 +24,7 @@ import { prepareImageInput } from './prepareImageInput';
 import { searchCompactionResource } from '@/backend/services/runResources/searchCompactionResource';
 import { searchStoredTextResource } from '@/backend/services/runResources/searchStoredText';
 import { NativeReadResourceError } from './nativeReadResourceError';
+import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 
 /**
  * Run-resource tools (Tier 3, issue #161).
@@ -315,7 +316,9 @@ async function executeReadResource(
     }
     return { success: false, error: `Not a run-resource URI: ${uri}` };
   }
-  if (ctx.conversationId && parsed.conversationId !== ctx.conversationId
+  const harnessTest = getHarnessExecution();
+  const allowedSource = Boolean(harnessTest?.sourceConversations?.has(parsed.conversationId));
+  if (ctx.conversationId && parsed.conversationId !== ctx.conversationId && !allowedSource
       && !(await startedFrom(ctx.conversationId, parsed.conversationId) && await fileSharedWithRuns(uri))) {
     return { success: false, error: `Run resource ${uri} is not part of this run.` };
   }
@@ -332,7 +335,7 @@ async function executeReadResource(
       if (typeof startChar !== 'number' || !Number.isSafeInteger(startChar) || startChar < 0) {
         return { success: false, error: 'start_char must be a non-negative safe integer.' };
       }
-      const access = { at: Date.now(), source: 'tool-read' as const, nodeId: ctx.node?.nodeId };
+      const access = harnessTest ? undefined : { at: Date.now(), source: 'tool-read' as const, nodeId: ctx.node?.nodeId };
       const bounded = await readRunResourceBounded(uri, { maxChars, startChar, expectedSha256, access });
       if (!bounded) {
         return { success: false, error: `Run resource not found: ${uri}` };
@@ -358,7 +361,7 @@ async function executeReadResource(
         if (entry.producedBy.source !== 'compaction-artifact') {
           return { success: true, data: await searchStoredTextResource({ entry, text: args.search_text, startChar, maxChars: maxChars ?? 12_000 }) };
         }
-        return { success: true, data: await searchCompactionResource({ uri, conversationId: ctx.conversationId,
+        return { success: true, data: await searchCompactionResource({ uri, conversationId: allowedSource ? parsed.conversationId : ctx.conversationId,
           text: args.search_text, startMessage: (args.start_message ?? 0) as number, maxChars: maxChars ?? 12_000 }) };
       }
       // Prefer text content; for binary/link kinds return a compact note rather
