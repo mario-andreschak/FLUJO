@@ -7,7 +7,6 @@ import { seedLegacyDefault } from './fixtures/legacyDefault';
 import { StorageKey } from '@/shared/types/storage';
 import type { EncryptionMetadata } from '@/utils/encryption/format';
 
-jest.setTimeout(60_000);
 let root: string;
 let data: string;
 let secretFile: string;

@@ -76,7 +76,7 @@ describe('users command line', () => {
     expect((await loadAccountsState()).mode).toBe('off');
     expect((await run(['on', '--data', dir])).stdout).toMatch(/on again/);
     expect((await loadAccountsState()).mode).toBe('on');
-  }, 120_000);
+  });
 
   describe('when the list of people is not there', () => {
     const list = () => path.join(dir, 'accounts', 'accounts.json');
@@ -87,7 +87,7 @@ describe('users command line', () => {
       resetAccountsStoreCache();
       await run(['init', 'root', ...passphrase], 'the first admin passphrase\n');
       expect((await loadAccountsState()).mode).toBe('on');
-    }, 60_000);
+    });
 
     const lose = () => fs.rm(path.join(dir, 'accounts'), { recursive: true, maxRetries: 10, retryDelay: 100 });
     const writeBoth = async (text: string) => { for (const file of [list(), `${list()}.bak`]) await fs.writeFile(file, text); };
@@ -111,7 +111,7 @@ describe('users command line', () => {
         expect(answer.stderr).toMatch(/users init[^]*users off/);
       }
       expect((await loadAccountsState()).mode).toBe('damaged');
-    }, 60_000);
+    });
 
     it.each(states)('turns sign-in off when asked to, and keeps what lay there (%s: %s)', async (problem, _how, happen) => {
       await happen();
@@ -120,7 +120,7 @@ describe('users command line', () => {
       expect((await loadAccountsState()).mode).toBe('off');
       const kept = (await fs.readdir(path.join(dir, 'accounts'))).filter(name => name.includes('.old-'));
       expect(kept).toHaveLength(problem === 'damaged' ? 2 : 0);
-    }, 60_000);
+    });
 
     it.each(states)('makes a new first person, and the other workspaces wait for an owner (%s: %s)', async (_problem, _how, happen) => {
       await happen();
@@ -131,14 +131,14 @@ describe('users command line', () => {
       expect(Object.keys(state.accounts!.workspaces)).toEqual(['default-workspace']);
       expect((await run(['assign', 'old-work', 'mia', '--data', dir])).code).toBe(0);
       expect((await loadAccountsState()).accounts!.workspaces['old-work']).toBeDefined();
-    }, 60_000);
+    });
 
     it('never writes a list the server would refuse', async () => {
       const before = await fs.readFile(list(), 'utf8');
       expect(await run(['add', 'ben', '--display-name', 'x'.repeat(101), ...passphrase], 'a passphrase nobody guesses\n')).toMatchObject({ code: 1 });
       expect(await fs.readFile(list(), 'utf8')).toBe(before);
       expect((await loadAccountsState()).mode).toBe('on');
-    }, 60_000);
+    });
 
     it('turns sign-in off where the list and the note are both gone while FLUJO runs', async () => {
       await lose();
@@ -146,7 +146,7 @@ describe('users command line', () => {
       expect(await loadAccountsState()).toMatchObject({ mode: 'damaged', problem: 'missing' });
       expect((await run(['off', '--data', dir])).code).toBe(0);
       expect((await loadAccountsState()).mode).toBe('off');
-    }, 60_000);
+    });
 
     it('goes on with another list only when asked to', async () => {
       const other = JSON.parse(await fs.readFile(list(), 'utf8')) as AccountsFile;
@@ -157,6 +157,6 @@ describe('users command line', () => {
       expect((await run(['list', '--data', dir])).stderr).toMatch(/users on/);
       expect((await run(['on', '--data', dir])).code).toBe(0);
       expect(await loadAccountsState()).toMatchObject({ mode: 'on', accounts: { users: [{ id: 'u_somebodyElse000000' }] } });
-    }, 60_000);
+    });
   });
 });

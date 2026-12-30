@@ -312,7 +312,7 @@ describe('waiting is bounded by the turn', () => {
     } finally {
       jest.useRealTimers();
     }
-  }, 30_000);
+  });
 
   test('an agy that gives no sign of life is stopped and the turn goes on with a fresh one', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'] });
@@ -338,7 +338,7 @@ describe('waiting is bounded by the turn', () => {
     } finally {
       jest.useRealTimers();
     }
-  }, 30_000);
+  });
 
   test('a turn stopped after a saved conversation was reopened keeps that conversation for the next turn', async () => {
     const id = '33333333-3333-4333-8333-333333333333';
@@ -382,7 +382,7 @@ describe('waiting is bounded by the turn', () => {
     } finally {
       jest.useRealTimers();
     }
-  }, 30_000);
+  });
 });
 
 describe('memory', () => {
@@ -657,7 +657,7 @@ describe('the computer\'s Google sign-in', () => {
     } finally {
       jest.useRealTimers();
     }
-  }, 30_000);
+  });
 
   test('a short-lived connection for sign-out is initialized, not authenticated, and stopped afterwards', async () => {
     const result = await withAntigravityConnection(antigravityAccountProfile(), 'sign-in', async connection => {

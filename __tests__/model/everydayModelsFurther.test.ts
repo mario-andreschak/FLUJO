@@ -118,8 +118,6 @@ jest.mock('next/navigation', () => {
 });
 
 configure({ defaultHidden: true, asyncUtilTimeout: 10_000 });
-jest.setTimeout(60_000);
-
 const h = React.createElement;
 const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 8_000) =>
   waitUntil(reached, { waitingFor, timeoutMs });

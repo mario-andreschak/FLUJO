@@ -162,7 +162,7 @@ describe('Cloudflare tunnel (fake cloudflared)', () => {
     expect(stopped?.address).toBeUndefined();
     await waitUntil(() => supervisor!.status().state === 'on', { waitingFor: 'the restarted tunnel', timeoutMs: 15_000 });
     expect(supervisor.status()).toMatchObject({ address: 'https://second-name.trycloudflare.com', restarts: 1 });
-  }, 20_000);
+  });
 
   it('runs a named tunnel with its token in the environment, never on the command line', async () => {
     await fake.setCloudflared({});

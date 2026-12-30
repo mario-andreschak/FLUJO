@@ -322,7 +322,7 @@ describe('mid-flight completion cancellation', () => {
     // The adapter WAS called and its signal aborted (that's what killed the hang).
     const input = createCompletionMock.mock.calls[0][0];
     expect(input.signal!.aborted).toBe(true);
-  }, 10000);
+  });
 
   it("aborts a subflow child's call when an ANCESTOR is cancelled (issue 109 ancestry)", async () => {
     seedState('conv-parent', { isCancelled: true });

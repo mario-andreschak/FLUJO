@@ -86,8 +86,6 @@ import { loadCollectionItem } from '@/utils/storage/backend';
 import { getWorkspaceDbDir } from '@/utils/workspace';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
-
 const done = (text: string, extra: Partial<HelperResult> = {}): HelperResult => ({
   status: 'completed', text, childConversationId: `child-${text}`, usage: { inputTokens: 10, outputTokens: 5 }, ...extra,
 });

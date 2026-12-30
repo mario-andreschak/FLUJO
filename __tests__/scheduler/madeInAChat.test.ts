@@ -7,8 +7,6 @@ import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 const tool = async (name: string, args: object, chat?: string, isOwner = false) => {
   const { internalCallTool } = jim.flujo.part<typeof import('@/backend/services/mcp/internalTools')>('backend/services/mcp/internalTools');

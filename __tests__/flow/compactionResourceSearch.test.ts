@@ -29,7 +29,7 @@ beforeAll(async () => {
   let sequence = 0;
   root = (await writeArchiveTree(messages, async (payload, sourceMessageCount) =>
     ({ resourceUri: (await store('node-' + sequence++, payload)).uri, sourceMessageCount })))!.resourceUri;
-}, 60_000);
+});
 afterAll(async () => {
   _setRunResourcesDirForTests(previous); _clearRunResourceSettingsCache();
   await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

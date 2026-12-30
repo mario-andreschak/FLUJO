@@ -11,9 +11,6 @@ import { itWithRealShell, requireRealShellResult } from '../helpers/childProcess
 import { bundledMcpEntry } from '../helpers/bundledMcpEntry';
 import { waitUntil } from '../helpers/waitFor';
 
-// On Windows the longer limit of all tests stays: starting a browser for the first time takes long there.
-if (process.platform !== 'win32') jest.setTimeout(30_000);
-
 function cleanEnv(extra: Record<string, string>): Record<string, string> {
   return {
     ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
@@ -202,7 +199,7 @@ describe('standalone stdio MCP packages', () => {
       await client.close();
       await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
-  }, 45_000);
+  });
 
   itWithRealShell('reports itself busy while a background command runs, and idle once it ends', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-mcp-bash-busy-'));

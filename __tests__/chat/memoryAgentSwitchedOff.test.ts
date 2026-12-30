@@ -1,8 +1,6 @@
 /** What waits in the chat of an agent with memory that is switched off. */
 import { chatWithJim } from '../helpers/chatWithJim';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 
 describe.each(['queue', 'related_only'] as const)('a message that waits for him while he is switched off (%s)', policy => {

@@ -42,8 +42,6 @@ import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/cla
 import { _clearAllSessionsForTests } from '@/backend/services/model/adapters/claudeSessionStore';
 import { _claudeSpareCountForTests, closeAllClaudeSpares } from '@/backend/services/model/adapters/claudeWarmProcess';
 
-jest.setTimeout(120_000);
-
 interface ModelRequest { system: string; messages: Array<{ role: string; content: unknown }> }
 interface PeerRecord {
   argv: string[];

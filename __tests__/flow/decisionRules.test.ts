@@ -56,8 +56,6 @@ import {
 import { entryConditionStartNodeId, recordVariableSource, variableCameFrom } from '@/utils/shared/edgeConditions';
 import { compileFlowSpec, flowToSpec } from '@/utils/shared/flowSpecCompiler';
 
-jest.setTimeout(30_000);
-
 const READ_TOOL = encodeToolName('srv', 'read_it');
 const WRITE_TOOL = encodeToolName('srv', 'write_it');
 // What the model sees in the request, which is not the name it calls back with here.

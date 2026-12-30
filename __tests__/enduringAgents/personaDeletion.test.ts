@@ -1263,5 +1263,5 @@ describe('Persona deletion policy', () => {
       expect(retainedSnapshot.intents.pending).not.toHaveProperty('intent_retained');
       expect(retainedSnapshot.intents.pending).toHaveProperty('other_intent_retained');
     });
-  }, 30_000);
+  });
 });

@@ -24,7 +24,6 @@ import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/acco
 import { accountsFixture, people } from '../accounts/fixtures';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
 const recipientPassword = 'recipient-envelope-test-passphrase';
 const localPassword = 'recipient-local-test-passphrase';
 let root: string;

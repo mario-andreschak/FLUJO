@@ -32,7 +32,6 @@ import {
 
 jest.mock('@/backend/utils/sleep', () => ({ sleep: jest.fn(jest.requireActual('@/backend/utils/sleep').sleep) }));
 
-jest.setTimeout(60_000);
 let sequence = 0;
 const fresh = <T>(task: () => Promise<T>) => runWithWorkspace(`persona-capture-${process.pid}-${++sequence}`, task);
 

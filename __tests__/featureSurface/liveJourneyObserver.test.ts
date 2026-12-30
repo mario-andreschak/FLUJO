@@ -49,4 +49,4 @@ test('live journey observer native controls execute without missing or skipped c
     expect(result.stdout).toMatch(new RegExp(`^# ${counter} 0\\s*$`, 'm'));
   }
   expect(result.stdout).not.toMatch(/^\s*(?:ok|not ok)\b.*#\s*(?:SKIP|TODO)\b/im);
-}, 35000);
+});

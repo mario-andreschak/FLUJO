@@ -13,8 +13,6 @@ import type { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
-
 const BOX = `m_${'b'.repeat(26)}`;
 
 /** The line to the machine. */

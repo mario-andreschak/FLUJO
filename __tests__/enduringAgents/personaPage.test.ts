@@ -19,8 +19,6 @@ import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 import { saveFinishedWork } from '../../scripts/lots-of-data/finishedWork';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 
-jest.setTimeout(120_000);
-
 let workspaces = 0;
 const fresh = (task: () => Promise<void>) => () => runWithWorkspace(`persona-page-${process.pid}-${workspaces += 1}`, task);
 const WORKS = 60;

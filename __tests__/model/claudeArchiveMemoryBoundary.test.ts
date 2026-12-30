@@ -28,7 +28,6 @@ import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/cla
 import { _setModelTurnArchiveDirForTests, archiveModelDispatch, readModelTurnSnapshot, updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
 import { flushStatisticsEvents } from '@/backend/services/statistics';
 
-jest.setTimeout(30_000);
 const canonical = [{ id: 'original', role: 'user' as const, content: 'retained history', timestamp: 1 }];
 let fixture: ArchiveOwnedFixture;
 let server: Server;

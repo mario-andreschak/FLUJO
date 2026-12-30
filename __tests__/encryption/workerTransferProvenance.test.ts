@@ -12,7 +12,6 @@ import { metadataRevision, newKeyring, serializeKeyring, type EncryptionMetadata
 import { sealOAuthCredential } from '@/backend/services/mcp/oauthCredentialStorage';
 import { captureWorkspaceSnapshot, writeWorkspaceSnapshotArchive } from '@/backend/services/workspace/snapshotArchive';
 
-jest.setTimeout(60_000);
 let root: string;
 let secretFile: string;
 let serialized: string;

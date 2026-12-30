@@ -5,8 +5,6 @@ import { matterOfEnd } from '@/shared/types/chatPage';
 import { chatWithJim, policies } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 
 it.each(policies)('takes each message once, now or when its work is done (%s)', async policy => {

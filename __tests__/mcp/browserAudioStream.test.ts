@@ -9,8 +9,6 @@ import {
   shutdownBrowserGateway,
 } from '../../mcp-servers/browser/src/gateway';
 
-jest.setTimeout(30_000);
-
 function failAfter(ms: number, message: string): Promise<never> {
   return new Promise((_, reject) => {
     const timer = setTimeout(() => reject(new Error(message)), ms);

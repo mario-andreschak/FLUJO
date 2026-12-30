@@ -186,7 +186,7 @@ it('reads a message of any size this computer can hold',async()=>{
   children.push(child);
   await expect(child.request('initialize',{})).resolves.toEqual({});
   expect(sizes).toEqual([20*1024*1024]);
-},60_000);
+});
 
 it('answers every one of many requests, and one it cannot answer ends nothing',async()=>{
   const callback=jest.fn(async(request:{params:unknown})=>{
@@ -275,7 +275,7 @@ it.each(['helper','helper-holding-output','helper-writing-output'])('a normal st
     await child.registration.close;
     expect(isRunning(helperPid)).toBe(false);
   } finally {endIfRunning(helperPid);}
-},60_000);
+});
 
 it('a helper that holds the output of a Codex that ended by itself does not hold up the end of the connection',async()=>{
   const child=await startOwnedCodexAppServer(options('helper-holding-output'));children.push(child);
@@ -289,7 +289,7 @@ it('a helper that holds the output of a Codex that ended by itself does not hold
     await child.registration.close;
     expect(isRunning(helperPid)).toBe(false);
   } finally {endIfRunning(helperPid);}
-},60_000);
+});
 
 it.each(['last-words','last-words-with-helper'])('reads everything Codex wrote before it ended (%s)',async mode=>{
   const lines:unknown[]=[];
@@ -299,14 +299,14 @@ it.each(['last-words','last-words-with-helper'])('reads everything Codex wrote b
   await child.registration.ended;
   expect(lines).toEqual(Array.from({length:200},(_,line)=>line));
   await child.registration.close;
-},60_000);
+});
 
 it.each(['program','working folder'])('fails at once with the real error when the %s Codex needs is missing',async missing=>{
   const input=options();const register=jest.fn(async()=>{});
   const place=missing==='program'?{executable:path.join(root,'missing-codex')}:{cwd:path.join(root,'missing-folder')};
   await expect(startOwnedCodexAppServer({...input,...place,register})).rejects.toMatchObject({code:'ENOENT'});
   expect(register).not.toHaveBeenCalled();
-},10_000);
+});
 
 it('closes the original child when registration fails without any wire input',async()=>{
   const input=options();

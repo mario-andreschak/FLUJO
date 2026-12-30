@@ -170,4 +170,4 @@ it('answers from months and from days exactly as from every single run', async (
     _setStatisticsDirForTests(previous);
     await fs.rm(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
-}, 120_000);
+});

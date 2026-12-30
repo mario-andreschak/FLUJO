@@ -74,11 +74,11 @@ it('ends at the next start what a killed FLUJO left at work, and nothing of a FL
   expect(running(other)).toBe(true);
   if (process.platform === 'win32') expect(running(damaged)).toBe(false);
   expect(await notes()).toEqual(['run-other', run].sort());
-}, 60_000);
+});
 
 it('gets a number of its own when a tool of another FLUJO started it', async () => {
   process.env.FLUJO_COMMAND = 'run-outer command-3';
   process.env.FLUJO_LAUNCHER = '1';
   const { run } = await start();
   expect(run).not.toContain('run-outer');
-}, 60_000);
+});

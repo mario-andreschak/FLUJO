@@ -8,8 +8,6 @@ import { StorageKey } from '@/shared/types/storage';
 import type { FlowRunResult } from '@/backend/execution/flow/runFlowContract';
 import { RealChatServer } from '../helpers/realChatServer';
 
-jest.setTimeout(30_000);
-
 let flujo: RealChatServer;
 
 const saveAi = async (name: string, baseUrl: string): Promise<void> => {

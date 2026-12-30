@@ -9,8 +9,6 @@ import { goneProcess } from '../helpers/goneProcess';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 let flujo: RealChatServer;
 let chat: string;
 let chats = 0;

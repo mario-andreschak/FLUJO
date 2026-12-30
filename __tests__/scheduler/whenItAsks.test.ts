@@ -7,8 +7,6 @@ import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 const used: string[] = [];
 let shop: Server;

@@ -8,8 +8,6 @@ import {
 import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { nextTurn } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
-
 it('admits a burst of independent writers concurrently and drains all of them before capture', async () => {
   await runWithWorkspace(`writer-burst-${process.pid}`, async () => {
     let release!: () => void;

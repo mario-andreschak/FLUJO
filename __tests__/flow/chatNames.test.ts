@@ -44,8 +44,6 @@ import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { PATCH } from '@/app/v1/chat/conversations/[conversationId]/route';
 
-jest.setTimeout(30_000);
-
 const MESSAGE = 'Ich möchte im Garten Tomaten anbauen, was muss ich im Frühling zuerst tun und was später?';
 const FIRST_WORDS = 'Ich möchte im Garten Tomaten anbauen, was muss ich im…';
 

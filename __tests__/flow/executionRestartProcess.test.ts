@@ -6,8 +6,6 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import os from 'node:os';
 
-jest.setTimeout(60_000);
-
 type Report = {
   kind: string;
   pid: number;

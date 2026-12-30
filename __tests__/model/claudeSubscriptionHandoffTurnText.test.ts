@@ -230,5 +230,5 @@ describe('ClaudeSubscriptionAdapter — end after a plain handoff (#1414)', () =
 
     await expectHandoffAnswer();
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(2_500);
-  }, 20_000);
+  });
 });

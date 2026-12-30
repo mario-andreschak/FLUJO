@@ -5,8 +5,6 @@ import type { HarnessCase, HarnessRun } from '@/shared/types/harness';
 import { ChatsWithAis } from '../helpers/chatsWithAis';
 
 jest.mock('@/utils/logger', () => ({ ...jest.requireActual('@/utils/logger'), createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
-jest.setTimeout(60_000);
-
 let ais: ChatsWithAis;
 beforeAll(async () => {
   ais = await ChatsWithAis.start();

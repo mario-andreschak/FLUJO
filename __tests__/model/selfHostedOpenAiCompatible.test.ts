@@ -15,8 +15,6 @@ import { withoutCutOffToolCalls } from '@/backend/services/model/adapters/cutOff
 import { readOpenAiCompatibleUsage } from '@/backend/services/model/adapters/openaiUsage';
 import type { CompletionResult } from '@/backend/services/model/adapters/types';
 
-jest.setTimeout(30_000);
-
 type WireBody = { stream?: boolean; stream_options?: { include_usage?: boolean }; messages?: unknown[] };
 type Reply = (body: WireBody, response: ServerResponse) => void;
 

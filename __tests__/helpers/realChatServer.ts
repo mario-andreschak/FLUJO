@@ -294,7 +294,13 @@ class Life {
     await waitUntil(() => this.diskWork === 0, { waitingFor: 'the disk to finish what it was told' });
     await Promise.all([...this.files].map(file => file.close()));
     for (let turn = 0; turn < 20; turn += 1) await nextTurn();
-    // Node 22 copies each of them with every promise, for as long as it is switched on.
+  }
+
+  /**
+   * Node 22 copies each of them with every promise, for as long as it is switched on. Work that heard that its line is gone
+   * still looks into them on its way to the disk, where it stops.
+   */
+  letGoOfContexts(): void {
     for (const context of this.contexts) context.disable();
   }
 
@@ -536,6 +542,7 @@ export class RealChatServer {
 
   /** FLUJO is killed and started again: it knows what is on disk, and nothing else. */
   async restart(meanwhile: () => Promise<void> = async () => undefined): Promise<void> {
+    const { life } = this;
     this.killed.push(this.server);
     this.server.close();
     const ended = this.end();
@@ -545,6 +552,7 @@ export class RealChatServer {
     await removeLocks(this.folder);
     await meanwhile();
     await this.boot();
+    life.letGoOfContexts();
   }
 
   /** Nobody works any more, nobody is about to go on with the answer of a person, and everything is saved. */
@@ -573,6 +581,7 @@ export class RealChatServer {
     this.forget();
     setEnvironment(this.environmentBefore);
     for (const stop of this.stopWatching) stop();
+    this.life.letGoOfContexts();
     for (const folder of [this.folder, this.personFolder]) await removeWithRetry(folder);
   }
 

@@ -85,7 +85,7 @@ describe('stdio server that writes a non-JSON line to stdout', () => {
     expect(retryScheduled(service, 'noisy')).toBe(false);
     expect(startedPids().filter(isRunning)).toHaveLength(1);
     expect(startedPids()).toHaveLength(1);
-  }, 30000);
+  });
 
   it('stops the old process before reconnecting after a real transport error', async () => {
     (configModule as unknown as { __configState: { configs: Array<{ env: Record<string, string> }> } })
@@ -104,5 +104,5 @@ describe('stdio server that writes a non-JSON line to stdout', () => {
     expect(isRunning(first)).toBe(false);
     expect(startedPids().filter(isRunning)).toHaveLength(1);
     expect(startedPids()).toHaveLength(2);
-  }, 30000);
+  });
 });

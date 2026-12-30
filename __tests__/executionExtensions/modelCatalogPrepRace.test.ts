@@ -16,8 +16,6 @@ import {
 } from '../enduringAgents/personaProcessBoundaryHarness';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), verbose: jest.fn() }) }));
-jest.setTimeout(120_000);
-
 const ordinary = { id: 'prep-race-model', name: 'ordinary', provider: 'openai' as const, adapter: 'openai' as const, ApiKey: '' };
 const bound = { ...ordinary, ownerCredentialBinding: { ownerId: 'owner-fixture', credentialId: 'credential-fixture' } };
 

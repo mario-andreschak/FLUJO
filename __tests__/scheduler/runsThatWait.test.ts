@@ -4,8 +4,6 @@ import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecutio
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(100_000);
-
 const jim = chatWithJim();
 const scheduler = () => jim.flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService();
 

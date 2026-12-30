@@ -37,8 +37,6 @@ jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
 import { _clearAllSessionsForTests } from '@/backend/services/model/adapters/claudeSessionStore';
 
-jest.setTimeout(120_000);
-
 type Block = StandInBlock;
 type Script = StandInScript;
 

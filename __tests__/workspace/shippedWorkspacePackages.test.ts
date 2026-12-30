@@ -198,7 +198,7 @@ describe('workspace copies of shipped application packages', () => {
     expect(evidence.warnings).toEqual([]);
     expect(evidence.runtimeError).toBeUndefined();
     expect(evidence.values).toEqual(['external dependency works']);
-  }, 35_000);
+  });
 
   it('preserves existing edits across repeated startup and application updates; future copies use the new template', async () => {
     await release('3.48.0');

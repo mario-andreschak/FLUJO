@@ -206,7 +206,7 @@ describe('packing the archived requests of a chat', () => {
     expect((await backup).filter(file => file.startsWith('turns.'))).toEqual(['turns.log']);
     expect(await withoutMedia()).toEqual(['turns.pack']);
     await expectAll(texts);
-  }, 60_000);
+  });
 
   it('keeps every request when it is stopped at any step, and finishes the rest later', async () => {
     const texts = await longChat(3, 5);

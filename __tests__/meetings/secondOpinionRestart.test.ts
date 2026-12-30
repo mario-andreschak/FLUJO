@@ -164,7 +164,7 @@ describe('a guest that was answering', () => {
     expect(await isOver(id, restarted)).toBe('completed');
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Blue-green.')]);
     expect(sent.map((messages) => messages.split(QUESTION).length - 1)).toEqual([1]);
-  }, 60_000);
+  });
 
   it('is not asked again when its whole answer was saved', async () => {
     const { id, restarted } = await cutOff(MODEL);
@@ -176,7 +176,7 @@ describe('a guest that was answering', () => {
     expect(await isOver(id, restarted)).toBe('completed');
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Canary.')]);
     expect(sent).toEqual([]);
-  }, 60_000);
+  });
 
   it.each([
     ['an AI that was reading', MODEL, calledTool(true)],
@@ -188,7 +188,7 @@ describe('a guest that was answering', () => {
     await restarted.healMeetings();
     expect(await isOver(id, restarted)).toBe('completed');
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Blue-green.')]);
-  }, 60_000);
+  });
 
   it.each([
     ['an AI whose tool was changing something', MODEL, calledTool(false)],
@@ -203,7 +203,7 @@ describe('a guest that was answering', () => {
     await restarted.resume(id);
     await restarted.runToCompletion(id);
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Blue-green.')]);
-  }, 60_000);
+  });
 });
 
 describe('a guest that is asked again after the chat went on', () => {
@@ -234,7 +234,7 @@ describe('a guest that is asked again after the chat went on', () => {
     expect(await isOver(id, meetingEngine)).toBe('completed');
     expect([QUESTION, 'We changed to canary.', 'And now it rains.', 'went on'].map(timesSaid)).toEqual([1, 1, 1, 2]);
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Blue-green.')]);
-  }, 60_000);
+  });
 
   it('reads as much as its AI can hold, is told what is missing, and does not get its own answer as news', async () => {
     answers = true;
@@ -245,7 +245,7 @@ describe('a guest that is asked again after the chat went on', () => {
     await meetingEngine.resume(id);
     expect(await isOver(id, meetingEngine)).toBe('completed');
     expect(['First we rest.', 'Then we go.', LONG, '[1 messages in between are left out', '[Second opinion from'].map(timesSaid)).toEqual([1, 1, 0, 1, 0]);
-  }, 60_000);
+  });
 
   it('is asked the same question when nothing was written since', async () => {
     const id = await ask([MODEL]);
@@ -256,7 +256,7 @@ describe('a guest that is asked again after the chat went on', () => {
     await meetingEngine.resume(id);
     expect(await isOver(id, meetingEngine)).toBe('completed');
     expect([QUESTION, 'went on'].map(timesSaid)).toEqual([1, 0]);
-  }, 60_000);
+  });
 });
 
 describe('a guest that starts from another chat', () => {
@@ -270,7 +270,7 @@ describe('a guest that starts from another chat', () => {
     for (const chat of own) expect((await loadConversationState(chat))!.messages[0]).toMatchObject({ id: 'u-1', content: QUESTION });
     expect(sent).toHaveLength(2);
     expect((await loadConversationState(CHAT))!.messages.filter((message) => !message.agentMessage)).toHaveLength(1);
-  }, 60_000);
+  });
 });
 
 describe('a second opinion nobody was asked for yet', () => {
@@ -285,7 +285,7 @@ describe('a second opinion nobody was asked for yet', () => {
     await waitUntil(async () => (await answersInTheChat()).length === 1);
     expect(sent).toHaveLength(1);
     expect(await getMeeting(waits)).toMatchObject({ status: 'draft' });
-  }, 60_000);
+  });
 
   it('goes on waiting for a Persona that is busy, and asks it once it is free', async () => {
     const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'jim', interruptionPolicy: 'queue' });
@@ -309,5 +309,5 @@ describe('a second opinion nobody was asked for yet', () => {
     expect(await isOver(id, restarted)).toBe('completed');
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Jim says yes.')]);
     expect((await getMeeting(id))!.error).toBeUndefined();
-  }, 60_000);
+  });
 });

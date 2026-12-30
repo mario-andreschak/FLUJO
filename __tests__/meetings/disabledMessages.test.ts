@@ -231,7 +231,7 @@ describe('a disabled message', () => {
     expect(names(asked.filter((turn) => WORD.test(turn.text)))).toEqual([]);
     expect(JSON.stringify(teamTurn.mock.calls)).not.toMatch(WORD);
     expect(await filesWithTheWord()).toEqual([]);
-  }, 60_000); // Five rounds and a team: 5 to 7 s alone, more on a busy computer.
+  });
 
   it('stays out when the round was stopped and goes on', async () => {
     await saveChatWithDisabled();

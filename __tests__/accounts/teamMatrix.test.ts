@@ -203,7 +203,7 @@ describe('three-role team matrix', () => {
     const ended = reader.read();
     await changeMember(ids.sales, { userId: ids.ben, remove: true }, people.anna);
     await expect(ended).rejects.toThrow(/authorization ended/i);
-  }, 10_000);
+  });
 
   describe('escalation attempts', () => {
     const call = (handlerFn: (request: Request) => Promise<Response>, method: string, person: Person, body: unknown) =>

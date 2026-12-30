@@ -8,7 +8,6 @@ import { buildLaunchEnv, forwardNextShutdown } from '../../scripts/launch-next.m
 
 jest.mock('@next/env', () => ({ __esModule: true, default: { loadEnvConfig: jest.fn() } }));
 
-jest.setTimeout(60000);
 let root: string;
 beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-instance-test-')); });
 afterEach(async () => {

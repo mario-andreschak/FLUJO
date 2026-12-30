@@ -4,8 +4,6 @@ import type { ChatPageWord } from '@/shared/types/chatPage';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
-
 /** As on a full disk, files can be made but nothing fits into them, until the returned function is called. */
 function fillDisk(): () => void {
   const open = fs.open.bind(fs);

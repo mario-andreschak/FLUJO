@@ -24,8 +24,6 @@ jest.mock('@/backend/services/packages/packageRegistry', () => ({
   fetchPackageManifest: jest.fn(),
 }));
 jest.mock('@/backend/utils/registryClient', () => ({ ...jest.requireActual('@/backend/utils/registryClient'), registryGetJson: jest.fn() }));
-jest.setTimeout(90_000);
-
 let fixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
 let home: string | undefined;
 let made: string;

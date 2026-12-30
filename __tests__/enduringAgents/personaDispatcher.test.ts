@@ -1613,7 +1613,6 @@ describe('Persona Flow dispatcher', () => {
       );
       expect(next.dispatch.state).toBe('completed');
     },
-    60_000,
   );
 
   it('drains queued work serially after the active dispatch completes', async () => {

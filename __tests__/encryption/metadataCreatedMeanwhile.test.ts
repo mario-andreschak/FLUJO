@@ -18,8 +18,6 @@ jest.mock('@/utils/storage/backend', () => {
   return { ...actual, loadItem: jest.fn(actual.loadItem) };
 });
 
-jest.setTimeout(60_000);
-
 const actualLoadItem = jest.requireActual<typeof import('@/utils/storage/backend')>('@/utils/storage/backend').loadItem;
 const loadItem = backend.loadItem as jest.MockedFunction<typeof backend.loadItem>;
 

@@ -9,8 +9,6 @@ import { StandInNetwork, StandInServer, standInSetup } from '../frontend/chat/st
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
-
 interface Tested {
   setup: ChatSetup;
   api(): ChatPageApi;

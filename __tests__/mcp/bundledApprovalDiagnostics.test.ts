@@ -105,4 +105,4 @@ test.each(['success', 'seed-success', 'publication-failure'] as const)('protecte
     }
     if (cleanup.length) throw new AggregateError(failed ? [primary, ...cleanup] : cleanup, 'Approval fixture cleanup failed.');
   }
-}, 60_000);
+});

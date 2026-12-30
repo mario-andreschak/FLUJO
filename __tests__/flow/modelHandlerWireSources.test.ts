@@ -72,4 +72,4 @@ it('continues on the OpenAI route after handoff projection and archives unchange
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     process.stdout.write(`FLUJO_WIRE_SOURCES_FIXTURE ${root}\n`);
   }
-}, 30_000);
+});

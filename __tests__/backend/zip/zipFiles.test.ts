@@ -83,7 +83,7 @@ describe('ZIP files of any size', () => {
       for await (const chunk of zipMemberChunks(input, members[69_999])) chunks.push(chunk);
       expect(Buffer.concat(chunks).toString()).toBe('69999');
     } finally { await input.close(); }
-  }, 120_000);
+  });
 
   it('holds a file and positions beyond 4 GB', async () => {
     await fs.writeFile(archive, '');

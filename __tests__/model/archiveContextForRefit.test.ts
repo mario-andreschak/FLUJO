@@ -45,7 +45,7 @@ it('searches exact roles and source identities across an archive larger than the
   ]);
   expect(result.matches[1].text).toContain('corrected destination Bogotá.');
   expect(messages[0].content).toContain('do not publish.');
-}, 30_000);
+});
 
 it('gives concurrent identical captures the same immutable readable URI', async () => {
   const messages: OpenAI.ChatCompletionMessageParam[] = [{ role: 'assistant', content: 'IMMUTABLE_RECEIPT' }];

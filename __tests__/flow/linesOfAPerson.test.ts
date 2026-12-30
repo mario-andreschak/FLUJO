@@ -22,8 +22,6 @@ import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterAppro
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { parseHumanTaskCall } from '@/utils/shared/humanStep';
 
-jest.setTimeout(30_000);
-
 /** Start -> Draft -> Ask -> Send -> End, as a person has it before drawing the way back. */
 const drawn = (id: string): Flow => ({
   ...agentOf([
