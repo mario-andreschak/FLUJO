@@ -116,7 +116,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       id: '',
       refused: 'chat.page.notDeleted',
     });
-    if (answer) list.copy.reset();
+    if (answer) list.reset();
   };
 
   return {

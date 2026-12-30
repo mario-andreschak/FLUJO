@@ -15,6 +15,7 @@ jest.mock('@/backend/services/fleet/shownServerName', () => ({ shownAppNames: as
 import { GET } from '@/app/api/needs-you/route';
 import { POST } from '@/app/api/needs-you/[id]/route';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
+import { renameAgentInConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { PendingInput } from '@/backend/execution/flow/pendingInputs';
@@ -173,6 +174,7 @@ it('lists the other chats when one cannot be read', async () => {
   await save('chat-1', { status: 'awaiting_tool_approval', pendingInputs: [question] });
   await save('damaged', { status: 'awaiting_tool_approval', pendingInputs: [form] });
   getConversationStates().delete('damaged');
+  renameAgentInConversationIndex('flow', 'Planner');
   await fs.writeFile(conversationStateFile('damaged'), '{"id":');
   expect((await matters()).map(({ id }) => id)).toEqual(['chat-1~question-1']);
 });
