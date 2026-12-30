@@ -28,9 +28,9 @@ test('a gate that leaves out a job it must wait for is refused, even when the re
 });
 
 test('a further job the gate lists must complete successfully too', () => {
-  assertFullDependencyResults({ ...needs(), 'antigravity-cli': { result: 'success' } });
+  assertFullDependencyResults({ ...needs(), 'desktop-systems': { result: 'success' } });
   for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
-    assert.throws(() => assertFullDependencyResults({ ...needs(), 'antigravity-cli': { result } }), /Required verification job antigravity-cli/);
+    assert.throws(() => assertFullDependencyResults({ ...needs(), 'desktop-systems': { result } }), /Required verification job desktop-systems/);
   }
 });
 
