@@ -6,7 +6,9 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { draftOf, inputOf } from '@/frontend/components/automations/form/automationDraft';
+import { createSetupServices } from '@/frontend/chat/setup/services';
 import { doneBy } from '@/frontend/components/automations/form/WhatPart';
+import { skillsOf } from '@/frontend/components/automations/form/useMemoryAgent';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
 import { helpersToPick } from '@/frontend/components/Agents/steps/helpersToPick';
 import { aisOfAgent, changeAiOfAgent } from '@/frontend/components/AgentWithMemory/agentAis';
@@ -664,6 +666,214 @@ const rows: EverydayMemoryRow[] = [
       flujo.ai.finishAll();
       await personasAtRest();
       await waitForAssistant(chatId, 'Confirmed by Rosa: Q4-Board.');
+    },
+  },
+  {
+    what: 'offers only real abilities — never internal memory upkeep or duplicate primary — in chat, meeting, and automation setup, and runs a chosen ability with memory across a restart',
+    state: 'agent with memory before and after adding a specialist ability',
+    run: async () => {
+      const role = await rolesService.create({
+        name: nextId('Accountant Role'),
+        prompt: 'Handle general accounting questions.',
+      });
+      const { persona } = await personasService.create({
+        name: 'Clara',
+        mission: 'Keep accounting accurate.',
+        roleVersionId: role.currentVersionId,
+        idempotencyKey: nextId('clara-ability-key'),
+        initialMemories: [{ content: 'Our VAT rate for books is 7 percent.' }],
+      });
+
+      const setupServices = createSetupServices();
+      // Before adding any specialist ability, startsOf must be empty and automation skills must have only main work
+      const initialStarts = await setupServices.startsOf({ kind: 'memory', id: persona.id, name: 'Clara' });
+      expect(initialStarts).toEqual([]);
+      expect(skillsOf(await personasService.getComposition(persona.id)).map(s => s.key)).toEqual([undefined]);
+
+      // Asking a chat to start at internal 'maintain_memory' is refused instead of hiding the chat as upkeep
+      const badChatId = nextId('clara-bad-slot');
+      await expect(
+        flujo.api().sendMessage(badChatId, {
+          clientId: 'bad-1',
+          text: 'Should be refused',
+          when: 'after',
+          setup: {
+            answerer: { kind: 'memory', id: persona.id, name: 'Clara' },
+            apps: [],
+            level: 'never',
+            options: { startAt: 'maintain_memory' },
+          },
+        }),
+      ).rejects.toThrow();
+
+      // Add a real specialist ability "Tax Check"
+      const taxFlow = newAgent('Tax Check', {
+        name: 'Audit VAT',
+        model: PLAYED_MODEL,
+        instructions: 'SPECIALIST_TAX_CHECK_PROMPT: check VAT against remembered rates.',
+      });
+      expect((await flowService.addFlow(taxFlow)).success).toBe(true);
+
+      const compBefore = await personasService.getComposition(persona.id);
+      const compAfter = await personasService.addBehavior(persona.id, {
+        expectedUpdatedAt: compBefore.expectedUpdatedAt,
+        sourceFlowRef: taxFlow.id,
+        mode: 'persona_copy',
+      });
+      const taxCard = compAfter.behaviorCards.find(c => c.name === 'Tax Check')!;
+      expect(taxCard).toBeDefined();
+
+      const startsWithSpecialist = await setupServices.startsOf({ kind: 'memory', id: persona.id, name: 'Clara' });
+      expect(startsWithSpecialist).toEqual([{ id: taxCard.slotKey, name: 'Tax Check' }]);
+      expect(skillsOf(compAfter).map(s => s.key)).toEqual([undefined, taxCard.slotKey]);
+
+      // Chat with Clara using her "Tax Check" ability: she gets the specialist prompt, her memory, AND memory tools!
+      const chatId = nextId('clara-tax-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'tax-1',
+        text: 'Please remember our fiscal year closes on 30 September. Also check our book order clara-vat-q1',
+        when: 'after',
+        setup: {
+          answerer: { kind: 'memory', id: persona.id, name: 'Clara' },
+          apps: [],
+          level: 'never',
+          options: { startAt: taxCard.slotKey },
+        },
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('clara-vat-q1'), {
+        waitingFor: 'Clara specialist ability turn',
+      });
+      const taxHeard = flujo.ai.told.find(t => t.includes('clara-vat-q1'))!;
+      expect(taxHeard).toContain('SPECIALIST_TAX_CHECK_PROMPT');
+      expect(taxHeard).toContain('Our VAT rate for books is 7 percent.');
+      await flujo.ai.goOn('clara-vat-q1', [
+        {
+          name: 'remember',
+          args: {
+            content: 'Our fiscal year closes on 30 September.',
+            user_words: 'Please remember our fiscal year closes on 30 September.',
+            kind: 'semantic',
+            scope: 'persona',
+            confidence: 1,
+            importance: 0.9,
+          },
+        },
+      ]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('Remembered, in the words of the user'), {
+        waitingFor: 'Clara specialist turn after remember tool call',
+      });
+      await flujo.ai.goOn('Remembered, in the words of the user', 'Books use 7 percent VAT and fiscal year close is saved.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+      await waitForAssistant(chatId, 'Books use 7 percent VAT and fiscal year close is saved.');
+
+      // Automation targeting Clara's "Tax Check" specialist ability runs with both the specialist prompt and memory
+      await ensureSchedulerStarted();
+      const taxScheduleRes = await plannedExecutionsService.create({
+        ...inputOf(
+          {
+            ...draftOf(),
+            ...doneBy({ kind: 'memory', id: persona.id, name: 'Clara' }, draftOf()),
+            flowId: compAfter.core!.effectiveFlowRef,
+            behaviorSlotKey: taxCard.slotKey,
+            trigger: dailyAtQuietHour,
+            prompt: 'Run quarterly VAT audit clara-tax-auto-1',
+          },
+          'Clara Tax Audit',
+        ),
+        saveConversations: true,
+      });
+      expect(taxScheduleRes.success).toBe(true);
+      const taxSchedule = taxScheduleRes.execution!;
+      try {
+        flujo.ai.thinks = true;
+        void plannedExecutionsService.runNow(taxSchedule.id);
+        await waitUntil(() => flujo.ai.isThinkingAbout('clara-tax-auto-1'), {
+          waitingFor: 'Clara specialist automation turn',
+        });
+        const autoHeard = flujo.ai.told.find(t => t.includes('clara-tax-auto-1'))!;
+        expect(autoHeard).toContain('SPECIALIST_TAX_CHECK_PROMPT');
+        expect(autoHeard).toContain('Our VAT rate for books is 7 percent.');
+        await flujo.ai.goOn('clara-tax-auto-1', 'Quarterly VAT audit complete.');
+        flujo.ai.finishAll();
+        await personasAtRest();
+      } finally {
+        await cleanupAutomations([taxSchedule.id]);
+      }
+
+      // Meeting: internal 'maintain_memory' seat is rejected, while Clara's "Tax Check" seat runs with memory!
+      const badMeetChatId = nextId('clara-bad-meet');
+      await expect(
+        flujo.api().sendMessage(badMeetChatId, {
+          clientId: 'bad-meet-1',
+          text: 'Should be refused',
+          when: 'after',
+          setup: {
+            answerer: { kind: 'meeting', id: 'meeting', name: 'Meeting' },
+            apps: [],
+            level: 'never',
+            meeting: {
+              participants: [
+                { id: 'mp-bad', name: 'Clara', personaId: persona.id, behaviorSlotKey: 'maintain_memory' },
+                { id: 'mp-peer', name: 'Reviewer', modelId: PLAYED_MODEL.id },
+              ],
+              policy: { maxRounds: 1 },
+            },
+          },
+        }),
+      ).rejects.toThrow();
+
+      const meetChatId = nextId('clara-tax-meet');
+      flujo.ai.defaultAnswer = 'Agreed on the book VAT treatment.';
+      await flujo.api().sendMessage(meetChatId, {
+        clientId: 'meet-1',
+        text: 'Review book VAT across borders clara-meet-vat-1',
+        when: 'after',
+        setup: {
+          answerer: { kind: 'meeting', id: 'meeting', name: 'Meeting' },
+          apps: [],
+          level: 'never',
+          meeting: {
+            participants: [
+              {
+                id: 'mp-clara',
+                name: 'Clara',
+                personaId: persona.id,
+                behaviorSlotKey: taxCard.slotKey,
+                behaviorName: 'Tax Check',
+              },
+              { id: 'mp-peer', name: 'Reviewer', modelId: PLAYED_MODEL.id },
+            ],
+            policy: { maxRounds: 1 },
+          },
+        },
+      });
+      let finalMeetingStatus = '';
+      await waitUntil(
+        async () => {
+          const rec = await flujo.api().meeting(meetChatId).catch(() => undefined);
+          if (!rec || rec.status === 'draft' || rec.status === 'running') return false;
+          finalMeetingStatus = rec.status;
+          return true;
+        },
+        { waitingFor: 'specialist meeting round 1 to complete' },
+      );
+      expect(finalMeetingStatus).toBe('completed');
+      const meetHeardByClara = flujo.ai.told.find(
+        t => t.includes('clara-meet-vat-1') && t.includes('SPECIALIST_TAX_CHECK_PROMPT'),
+      );
+      expect(meetHeardByClara).toBeDefined();
+      expect(meetHeardByClara!).toContain('Our VAT rate for books is 7 percent.');
+
+      await restartFlujo();
+      const listedIds = (await flujo.api().list({})).rows.map(r => r.id);
+      expect(listedIds).toEqual(expect.arrayContaining([chatId, meetChatId]));
+      const reopened = await flujo.api().openChat(chatId, {});
+      expect(reopened.setup?.options?.startAt).toBe(taxCard.slotKey);
+      const notesAfterRestart = await personasService.notes(persona.id, '');
+      const allNoteContents = Object.values(notesAfterRestart.groups).flatMap(g => g.notes.map(n => n.note.content));
+      expect(allNoteContents.some(c => c.includes('fiscal year closes on 30 September'))).toBe(true);
     },
   },
 ];

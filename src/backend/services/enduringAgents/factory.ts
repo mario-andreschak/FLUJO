@@ -490,7 +490,7 @@ async function preparePersonaCreationFlows(
   ));
   const preparedBehaviorFlows = await Promise.all(behaviorFlows.map(
     (flow) => requireRunnableGeneratedFlow(
-      bindDefaultModelToFlow(flow, defaultModelId),
+      bindDefaultModelToFlow(withDefaultPersonaAbilities(flow), defaultModelId),
       `Behavior Flow ${JSON.stringify(flow.name)}`,
     ),
   ));

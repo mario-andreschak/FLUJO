@@ -1,6 +1,6 @@
 import { useReading } from '@/frontend/hooks/useReading';
 import { personasService } from '@/frontend/services/personas';
-import type { PersonaComposition } from '@/shared/types/enduringAgent';
+import { MEMORY_UPKEEP_ROLE, type PersonaComposition } from '@/shared/types/enduringAgent';
 
 export interface Skill {
   /** Missing for the main work of the agent. */
@@ -11,16 +11,21 @@ export interface Skill {
   isReady: boolean;
 }
 
-function skillsOf({ core, coreFlowRef, behaviorCards }: PersonaComposition): Skill[] {
+export const skillKeyOf = (behaviorSlotKey: string | undefined): string | undefined =>
+  behaviorSlotKey === 'primary' ? undefined : behaviorSlotKey;
+
+export function skillsOf({ core, coreFlowRef, behaviorCards }: PersonaComposition): Skill[] {
   return [
     { flowId: core?.effectiveFlowRef ?? coreFlowRef ?? '', isReady: core?.readiness.state === 'ready' },
-    ...behaviorCards.map(card => ({
-      key: card.slotKey,
-      name: card.name,
-      description: card.description,
-      flowId: card.effectiveFlowRef ?? '',
-      isReady: card.readiness.state === 'ready',
-    })),
+    ...behaviorCards
+      .filter(({ slotKey }) => slotKey !== MEMORY_UPKEEP_ROLE && (slotKey !== 'primary' || !core))
+      .map(card => ({
+        key: card.slotKey,
+        name: card.name,
+        description: card.description,
+        flowId: card.effectiveFlowRef ?? '',
+        isReady: card.readiness.state === 'ready',
+      })),
   ];
 }
 
