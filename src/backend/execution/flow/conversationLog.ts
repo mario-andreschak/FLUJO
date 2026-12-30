@@ -10,6 +10,7 @@ import {
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import { SharedState } from './types';
+import { accumulateUsage } from './runUsage';
 import { getConversationStates } from './conversationStateRegistry';
 import { commitExecutionExtensionMutation, isExecutionProtectedState } from '@/backend/execution/extensions';
 import { persistConversationState } from './persistConversationState';
@@ -1100,9 +1101,17 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
   if (end) seedSequence(conversationId, ck(conversationId), reached.sequence);
   const recovered = context.list().filter(message => !isNestedStep(message));
 
+  const foldRecoveredUsage = (messages: readonly FlujoChatMessage[]) => {
+    const knownIds = new Set(before.map(message => message.id));
+    for (const message of messages) {
+      if (!knownIds.has(message.id)) accumulateUsage(state, () => undefined, message);
+    }
+  };
+
   if (covered) {
     Object.assign(chatHistory(state), { covered: reached, notStarted });
     if (recovered.length === before.length && recovered.every((message, index) => message === before[index])) return false;
+    foldRecoveredUsage(recovered);
     state.messages = recovered;
     log.info(`Recovered what ${conversationId} logged after it was last saved.`);
     return true;
@@ -1110,7 +1119,10 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
 
   const given = before.filter(message => message.role !== 'system' && !!message.id);
   const adopted = recovered.length > given.length && given.every(message => context.has(message.id));
-  if (adopted) state.messages = recovered;
+  if (adopted) {
+    foldRecoveredUsage(recovered);
+    state.messages = recovered;
+  }
   const inContext = new Set(state.messages?.map(message => message.id));
   const shown = mergeShownMessages(logged.list(), known.list(), id => logged.get(id)).map(message =>
     isInModelContext(message) && !inContext.has(message.id) ? { ...message, outOfContext: true as const } : message);

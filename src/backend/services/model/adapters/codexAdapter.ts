@@ -63,6 +63,7 @@ import {
   completedCodexCheckpoints,
   recordCodexSession,
   invalidateCodexSession,
+  requestCodexSessionFork,
 } from './codexSessionStore';
 import { extractMediaParts, extractNativeMediaParts } from './messageUtils';
 import { createRecordedAt } from './recordedAt';
@@ -945,6 +946,8 @@ export class CodexAdapter implements CompletionAdapter {
     let baselineSnapshot: CodexTokenSnapshot | undefined;
     let protocolBaseline: CodexUsageLike | undefined;
     let protocolTotal: CodexUsageLike | undefined;
+    let sdkTotalUsage: CodexUsageLike | undefined;
+    let sessionCleared = false;
     let forkCandidate: ReturnType<typeof findForkableCodexSession>;
     let sessionBefore: ReturnType<typeof findReusableCodexSession>;
     let unknownForkUsage = false;
@@ -1305,6 +1308,12 @@ export class CodexAdapter implements CompletionAdapter {
             await assertExecutionExtensionCurrent(executionExtensionContext, { conversationId, runId });
           }
           if (abortController.signal.aborted) throw new Error('Codex run cancelled by user.');
+          if (sessionTracking && !sessionCleared && !ordinaryThread) {
+            sessionCleared = true;
+            invalidateCodexSession(sessionTracking.key);
+            const forkOnly = sessionBefore && nodeId ? requestCodexSessionFork({ [nodeId]: sessionBefore })?.[nodeId] : undefined;
+            onCodexSessionChange?.(forkOnly);
+          }
           const { events } = await thread.runStreamed(nextTurnInput, {
             signal: turnAbortController.signal,
             ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}),
@@ -1318,6 +1327,12 @@ export class CodexAdapter implements CompletionAdapter {
               || ((event.type === 'item.started' || event.type === 'item.updated' || event.type === 'item.completed')
                 && (event.item.type === 'agent_message'
                   || (event.item.type === 'mcp_tool_call' && event.item.status !== 'failed')));
+            if (sessionTracking && !sessionCleared && (liveProgress || event.type === 'thread.started')) {
+              sessionCleared = true;
+              invalidateCodexSession(sessionTracking.key);
+              const forkOnly = sessionBefore && nodeId ? requestCodexSessionFork({ [nodeId]: sessionBefore })?.[nodeId] : undefined;
+              onCodexSessionChange?.(forkOnly);
+            }
             if (nativeToolPort && !nativeLiveObserved && liveProgress) {
               await onNativeSdkLive?.();
               nativeLiveObserved = true;
@@ -1601,6 +1616,7 @@ export class CodexAdapter implements CompletionAdapter {
           const snapshot = await readCodexTokenSnapshot(runtimeHome, capturedThreadId);
           if (snapshot && snapshot.timestamp >= invocationStartedAt) {
             contextUsage = snapshot.contextUsage;
+            sdkTotalUsage = snapshot.totalUsage;
             // Also captures work before steering/retries and intentional handoffs.
             usage = snapshot.totalUsage;
           }
@@ -1611,8 +1627,9 @@ export class CodexAdapter implements CompletionAdapter {
           }
         }
         if (sdkFallbackPath && resumeThreadId) {
+          const baselineTotal = baselineSnapshot?.totalUsage ?? sessionBefore?.totalUsage;
           usage = capturedThreadId === resumeThreadId
-            ? subtractKnownCodexUsage(usage, baselineSnapshot?.totalUsage) : undefined;
+            ? subtractKnownCodexUsage(usage, baselineTotal) : undefined;
           unknownResumedSdkUsage = usage === undefined;
         }
       } finally {
@@ -1681,11 +1698,12 @@ export class CodexAdapter implements CompletionAdapter {
         const checkpoints = completedNativeTurn && protocolTotal
           ? [...earlier, { turnId: completedNativeTurn, historyHash, seenMessageCount, totalUsage: protocolTotal }].slice(-32)
           : undefined;
+        const totalUsage = protocolTotal ?? sdkTotalUsage;
         const stored = recordCodexSession(sessionTracking.key, {
           adapter: sessionTracking.configuration.adapter,
           provider: sessionTracking.configuration.provider,
           threadId: capturedThreadId!,
-          ...(protocolTotal ? { totalUsage: protocolTotal } : {}),
+          ...(totalUsage ? { totalUsage } : {}),
           ...(checkpoints ? { checkpoints } : {}),
           ...(ordinaryThread?.nativeSessionId?.() ? { nativeSessionId: ordinaryThread.nativeSessionId() } : {}),
           ...(forkCandidate ? { forkedFrom: { threadId: forkCandidate.session.threadId, turnId: forkCandidate.checkpoint.turnId } }

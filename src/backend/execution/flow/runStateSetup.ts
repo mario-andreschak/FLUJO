@@ -378,7 +378,8 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   // there is no interactive approver. Persisted on the state so a resumed
   // 'pause' run keeps re-pausing (not failing) on later tool calls.
   sharedState.onApprovalRequired = input.onApprovalRequired ?? sharedState.onApprovalRequired ?? 'auto';
-  sharedState.approvalConversationId = input.approvalConversationId;
+  sharedState.approvalConversationId = input.approvalConversationId
+    ?? (resumingPausedLogicalRun ? sharedState.approvalConversationId : undefined);
 
   const previousLogicalRunId = sharedState.logicalRunId;
   if (!resumingPausedLogicalRun) {
