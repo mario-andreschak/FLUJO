@@ -2,6 +2,7 @@
 import type { ReactElement } from 'react';
 import { act, render } from '@testing-library/react';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
+import { reach } from '@/frontend/services/reach';
 import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 import type { ChangeTopic } from '@/shared/types/changes';
 import { ChangeStream, installChangeStream } from '../../helpers/changeStream';
@@ -15,8 +16,8 @@ const show = (state: DocumentVisibilityState) => act(async () => {
 
 let stream: ReturnType<typeof installChangeStream>;
 
-function Piece({ topics, read, apartMs = 2_000 }: { topics: ChangeTopic[]; read: () => unknown; apartMs?: number }) {
-  useUpToDate(topics, read, { apartMs });
+function Piece({ topics, read, apartMs = 2_000, workspace }: { topics: ChangeTopic[]; read: () => unknown; apartMs?: number; workspace?: string }) {
+  useUpToDate(topics, read, { apartMs, workspace });
   return null;
 }
 
@@ -180,6 +181,23 @@ it.each<[string, () => void]>([
   expect(read).toHaveBeenCalledTimes(failed + 1);
   await stream.quiet(120_000, passTime);
   expect(read).toHaveBeenCalledTimes(failed + 1);
+});
+
+it('listens again at once in every workspace when it hears that FLUJO is back', async () => {
+  const askers: Array<Parameters<typeof reach.ask>[0]> = [];
+  jest.spyOn(reach, 'ask').mockImplementation(async (tell) => { askers.push(tell); });
+  await openPage(<><Piece topics={['teams']} read={jest.fn()} /><Piece topics={['teams']} read={jest.fn()} workspace="second" /></>);
+  expect(stream.open().map(({ url }) => url.includes('workspace=second')).sort()).toEqual([false, true]);
+  const breakAll = () => act(async () => { for (const connection of stream.open()) connection.onerror?.(); });
+  for (let minute = 0; minute < 6; minute += 1) {
+    await breakAll();
+    await passTime(60_000);
+  }
+  await breakAll();
+  await passTime(1);
+  expect(stream.open()).toHaveLength(0);
+  await act(async () => { askers.at(-1)!(true); });
+  expect(stream.open()).toHaveLength(2);
 });
 
 it.each<[string, string]>([

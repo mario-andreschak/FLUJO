@@ -832,6 +832,12 @@ describe('the form', () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith('mail', { startRestriction: 'unrestricted' }));
   });
 
+  it('says in the form of a watched folder what becomes of files that change during a run', async () => {
+    renderPage([mail({ overlapStrategy: 'skip', trigger: { type: 'file-watch', path: 'C:\\Inbox', events: ['add'] } })], { address: '/automation/triggers?edit=mail' });
+    expect(await screen.findByRole('radio', { name: 'Collect the changed files for one more run' })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: 'Leave this start out' })).not.toBeInTheDocument();
+  });
+
   it('starts nothing by itself while a half-filled condition is open', async () => {
     const { update } = renderPage([mail()], { address: '/automation/triggers?edit=mail' });
     await press(/Start only if/);
@@ -1032,6 +1038,14 @@ it.each([
   expect(await screen.findByText(rule)).toBeInTheDocument();
   await press('Edit');
   expect(await button(choice)).toBeInTheDocument();
+});
+
+it.each([
+  ['a folder that is watched', { trigger: { type: 'file-watch', path: 'C:\\Inbox', events: ['add'] } }, 'Files that change during a run get one more run after it.'],
+  ['a time', {}, 'A start during a run is left out.'],
+])('says what becomes of a start during a run that is to be left out: %s', async (_what, more, rule) => {
+  renderPage([mail({ overlapStrategy: 'skip', ...more })]);
+  expect(await screen.findByText(rule)).toBeInTheDocument();
 });
 
 it('says that it needs FLUJO to be open, with the switch that starts FLUJO with the computer where there is one', async () => {

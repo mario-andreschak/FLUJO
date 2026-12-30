@@ -725,6 +725,27 @@ describe('a team on another machine (#1894)', () => {
     expect(within(screen.getByRole('listitem', { name: 'ana' })).getByRole('link', { name: 'Open chat' }).getAttribute('href')).toBe('/chat?conversation=c-ana');
     expect(screen.queryByText(/Runs on/)).toBeNull();
   });
+
+  it('asks the machine of the team again while the team works, rarely while it is paused, and no more once it is over', async () => {
+    jest.useFakeTimers();
+    let status: UltrateamView['status'] = 'working';
+    routes[fleetTeam] = () => ({ body: { team: teamView({ status }) } });
+    render(<UltrateamTeamView teamId={TEAM} machineId={HOST} />);
+    const readsWithin = async (ms: number) => {
+      const before = calls.filter(({ url }) => url === fleetTeam).length;
+      await act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+      return calls.filter(({ url }) => url === fleetTeam).length - before;
+    };
+    await readsWithin(0);
+    expect(await readsWithin(30_000)).toBe(10);
+    status = 'paused';
+    await readsWithin(3_000);
+    expect(await readsWithin(60_000)).toBe(2);
+    status = 'finished';
+    await readsWithin(30_000);
+    expect(await readsWithin(600_000)).toBe(0);
+    jest.useRealTimers();
+  });
 });
 
 describe('the graph replay', () => {

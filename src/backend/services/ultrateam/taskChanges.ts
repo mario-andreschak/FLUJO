@@ -1,6 +1,7 @@
 import type { BesideTeam } from 'flujo-factory/team';
 import type { TaskHistory } from 'flujo-factory/workflows';
 import { createLogger } from '@/utils/logger';
+import { tellChange } from '@/utils/workspaceChanges';
 import { goalAcceptance, repeatsText, type UltrateamChangeMaker, type UltrateamTaskChange, type UltrateamView } from '@/shared/types/ultrateam';
 import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { getLink } from '@/backend/services/fleet/links';
@@ -86,6 +87,7 @@ export async function changeUltrateamTask(teamId: string, input: TaskChangeInput
     }
     if (taskId === ULTRATEAM_GOAL_TASK) await keepUltrateamGoal(teamId, changed.problem);
     await keepChangeMaker(teamId, changed, by).catch((error) => log.warn('Who changed a task could not be noted; the change itself counts', { teamId, taskId, error }));
+    tellChange('teams');
     return changed;
   });
 }

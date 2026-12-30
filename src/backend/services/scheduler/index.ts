@@ -25,6 +25,7 @@ import { redactBackupCredentials } from '@/backend/services/workspace/backupExpo
 import {
   AutomationProblem,
   type AutomationReason,
+  type FileWatchEvent,
   isPersonaControlledPlannedExecution,
   isSwitchedOn,
   mcpEventDelivery,
@@ -322,6 +323,21 @@ const DROPPED_TEXT: Record<Dropped, string> = {
 
 const whatStarted = ({ summary, cause, kind, changeId }: Pick<TriggerFirePayload, 'summary' | 'cause' | 'kind' | 'changeId'>) =>
   ({ triggerSummary: summary, cause: cause ?? { kind }, ...(changeId ? { changeId } : {}) });
+
+type FileEvents = ReadonlyArray<{ event: FileWatchEvent; path: string }>;
+
+const ENOUGH_FILES_FOR_ONE_RUN = 500;
+
+const fileEventsOf = ({ context }: TriggerFirePayload): FileEvents => (context as { events?: FileEvents } | undefined)?.events ?? [];
+
+function fileEventsPayload(events: FileEvents): Pick<TriggerFirePayload, 'summary' | 'cause'> {
+  return {
+    summary: events.length === 1
+      ? `File ${events[0].event === 'unlink' ? 'deleted' : events[0].event === 'add' ? 'added' : 'changed'}`
+      : `${events.length} file changes`,
+    cause: { kind: 'file', count: events.length, ...(events.length === 1 ? { change: events[0].event } : {}) },
+  };
+}
 
 /** The failures a person can solve: by asking somebody who may more, at an app of the agent, or at the AI that was asked last. */
 async function failureReason(
@@ -972,11 +988,7 @@ export class SchedulerService {
               this.startProblems.delete(execution.id);
               const payload: TriggerFirePayload = {
                 kind: 'file',
-                summary:
-                  events.length === 1
-                    ? `File ${events[0].event === 'unlink' ? 'deleted' : events[0].event === 'add' ? 'added' : 'changed'}`
-                    : `${events.length} file changes`,
-                cause: { kind: 'file', count: events.length, ...(events.length === 1 ? { change: events[0].event } : {}) },
+                ...fileEventsPayload(events),
                 context: { watchedPath: trigger.path, events },
                 deliveryId: this.sourceDeliveryId(
                   execution,
@@ -2941,7 +2953,7 @@ export class SchedulerService {
           continue;
         }
         live.execution = current;
-        const outcome = await this.fireInternal(current, start.payload, start.runId, undefined, live);
+        const outcome = await this.fireInternal(current, live.start.payload, live.start.runId, undefined, live);
         if (typeof outcome !== 'string') {
           if (problem && this.startProblems.get(start.executionId)?.message === problem) {
             this.startProblems.delete(start.executionId);
@@ -3220,7 +3232,7 @@ export class SchedulerService {
       const { completion } = current.personaId
         ? await this.admitPersonaFire(current, intent.payload)
         : await this.queueFire(current, intent.payload);
-      const isInLine = current.personaId || (this.isWrittenDown(intent) && current.overlapStrategy !== 'skip');
+      const isInLine = current.personaId || this.isWrittenDown(intent);
       if (!isInLine) await completion;
       await removeDurableFileWatchIntent(intent.id);
       void completion.catch((error) => log.error(`File-watch continuation failed for ${executionId}:`, error));
@@ -3613,6 +3625,49 @@ export class SchedulerService {
     return runForAutomationStarter(startedBy, fireNow);
   }
 
+  private followUpFileStartOf(executionId: string, live: LiveStart, isAtWork: boolean): LiveStart | undefined {
+    const ahead = [...this.live.values()]
+      .filter((candidate) =>
+        candidate !== live
+        && !candidate.dropped
+        && candidate.state !== 'running'
+        && !candidate.start.startedAt
+        && candidate.start.executionId === executionId
+        && candidate.start.sequence < live.start.sequence,
+      )
+      .sort((left, right) => left.start.sequence - right.start.sequence);
+    return (isAtWork ? ahead : ahead.slice(1)).find(({ start: { payload } }) =>
+      payload.kind === 'file' && fileEventsOf(payload).length < ENOUGH_FILES_FOR_ONE_RUN);
+  }
+
+  private async foldFileEvents(waiting: LiveStart, incoming: TriggerFirePayload): Promise<void> {
+    if (waiting.dropped || waiting.state === 'running' || waiting.start.startedAt) return;
+    const prevEvents = fileEventsOf(waiting.start.payload);
+    const nextEvents = fileEventsOf(incoming);
+    const seen = new Set(prevEvents.map((entry) => `${entry.event}\0${entry.path}`));
+    const merged = [...prevEvents];
+    for (const entry of nextEvents) {
+      const key = `${entry.event}\0${entry.path}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(entry);
+    }
+    if (merged.length === prevEvents.length) return;
+    waiting.start = {
+      ...waiting.start,
+      payload: {
+        ...waiting.start.payload,
+        ...fileEventsPayload(merged),
+        context: { ...waiting.start.payload.context as object, ...incoming.context as object, events: merged },
+      },
+    };
+    this.conditionChecks.delete(waiting.start.runId);
+    if (this.isWrittenDown(waiting.start)) {
+      await updateSchedulerStart(waiting.start).catch((error) =>
+        log.warn(`Could not update waiting file-watch start ${waiting.start.runId}:`, error));
+    }
+  }
+
   /**
    * Overlap policy (issue #121): what becomes of a start that comes while an earlier run of its automation is not over.
    * Undefined when it may go on. Nothing chosen means that it waits.
@@ -3627,16 +3682,19 @@ export class SchedulerService {
     // A skipped event would be lost after the sender was told it arrived, and
     // "Run now" is somebody asking for this very run.
     const configuredStrategy: OverlapStrategy = execution.overlapStrategy ?? 'queue';
+    const isAtWork = this.isRunning(execution.id);
+    const followUpFile = configuredStrategy === 'skip' && payload.kind === 'file'
+      ? this.followUpFileStartOf(execution.id, live, isAtWork)
+      : undefined;
     const strategy: OverlapStrategy =
-      (configuredStrategy === 'skip' && (payload.kind === 'manual' || execution.trigger.type === 'mcp-event'))
+      (configuredStrategy === 'skip' && (payload.kind === 'manual' || execution.trigger.type === 'mcp-event' || (payload.kind === 'file' && !followUpFile)))
       || (configuredStrategy === 'error' && payload.kind === 'manual')
         ? 'queue'
         : configuredStrategy;
     if (strategy === 'parallel') return undefined;
-    const isAtWork = this.isRunning(execution.id);
-    if (!isAtWork && !(strategy === 'queue' && this.hasStartBefore(live))) return undefined;
+    if (!isAtWork && !followUpFile && !(strategy === 'queue' && this.hasStartBefore(live))) return undefined;
     const reason: AutomationReason = { kind: this.openRunsOf(execution.id).some(({ asks }) => asks) ? 'waits-for-answer' : 'still-running' };
-    return this.standBack(strategy, reason, execution, payload, runId, firedAt, live);
+    return this.standBack(strategy, reason, execution, payload, runId, firedAt, live, followUpFile);
   }
 
   private async standBack(
@@ -3647,6 +3705,7 @@ export class SchedulerService {
     runId: string,
     firedAt: string,
     live: LiveStart,
+    followUpFile?: LiveStart,
   ): Promise<RunRecord | 'again'> {
     if (strategy === 'skip') {
       const record: RunRecord = {
@@ -3660,6 +3719,10 @@ export class SchedulerService {
         error: 'Previous run still in progress',
         reason,
       };
+      if (followUpFile) {
+        await this.foldFileEvents(followUpFile, payload);
+        return record;
+      }
       this.recordSchedulerSkip(execution, runId, record.error!);
       const persisted = await this.recordUnstartedFire(execution, payload, record);
       log.info(`Skipped overlapping fire for "${execution.name}"`);
@@ -3814,6 +3877,10 @@ export class SchedulerService {
           }
         }
       }
+      if (live && live.start.payload !== payload) {
+        this.conditionChecks.delete(runId);
+        return 'again';
+      }
       if (!verdict?.fire) {
         const record: RunRecord = {
           runId,
@@ -3894,6 +3961,7 @@ export class SchedulerService {
       }
       const turn = live && !execution.emergency ? this.takeTurn(execution, payload, runId, firedAt, live) : undefined;
       if (turn) return turn;
+      if (live && live.start.payload !== payload) return 'again';
       const letOthersStart = isEmergency ? await prepareEmergency() : undefined;
       if (!superExclusive) letOthersStart?.();
       try {
@@ -3986,6 +4054,7 @@ export class SchedulerService {
 
     const turn = execution.emergency ? undefined : this.takeTurn(execution, payload, runId, firedAt, live);
     if (turn) return turn;
+    if (live.start.payload !== payload) return 'again';
 
     // Another automation, also one of an agent with memory, can work alone
     // without this scheduler's lock. Wait before registering scheduler state, so
