@@ -1177,7 +1177,7 @@ describe('sending pictures and files across outside client libraries and preserv
 
           const versionOne = await store.sendCorrected(convId, userMsg.id, {
             text: afterFirst,
-            mentions: [],
+            mentions: {},
             files: filesOf(userMsg),
             skills: userMsg.skills,
           });
@@ -1199,7 +1199,7 @@ describe('sending pictures and files across outside client libraries and preserv
 
           const versionTwo = await store.sendCorrected(versionOne, correctedOne.id, {
             text: afterSecond,
-            mentions: [],
+            mentions: {},
             files: filesOf(correctedOne),
             skills: correctedOne.skills,
           });
