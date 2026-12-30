@@ -1486,6 +1486,13 @@ createInterface({ input: process.stdin }).on('line', line => {
         // Window 1 shows "was deleted in another window." -> Window 2 Undoes deletion -> banner MUST clear automatically!
         page = await page.reload(`/mcp?server=${encodeURIComponent(yearOldName)}`);
         expect(await screen.findByRole('heading', { level: 2, name: yearOldName })).toBeInTheDocument();
+        let letSavesGo = () => {};
+        const isDeletedElsewhere = new Promise<void>(resolve => { letSavesGo = resolve; });
+        const ask = globalThis.fetch;
+        const asked = jest.spyOn(globalThis, 'fetch').mockImplementation(async (address, request) => {
+          if (request?.method === 'PUT') await isDeletedElsewhere;
+          return ask(address, request);
+        });
         fireEvent.click(screen.getByRole('button', { name: `More for ${yearOldName}` }));
         fireEvent.click(await screen.findByRole('menuitem', { name: 'Star' }));
 
@@ -1493,7 +1500,9 @@ createInterface({ input: process.stdin }).on('line', line => {
         expect(delRes.status).toBe(200);
         const delBody = await delRes.json() as { deleted?: { trashId?: string } };
         const trashId = delBody.deleted!.trashId!;
+        letSavesGo();
         expect(await screen.findByText(new RegExp(`“${yearOldName}” was deleted somewhere else`))).toBeInTheDocument();
+        asked.mockRestore();
 
         // Window 2 clicks Undo (restoring from trash) -> SSE reloads Window 1 -> stale warning banner MUST disappear!
         await trashService.restore(trashId);

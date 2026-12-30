@@ -344,16 +344,33 @@ export interface ChatListQuery {
 /** How many chats of a list ended, wait or could not go on, and how many of them nobody has looked at. */
 export type ChatNewsCount = Record<'finished' | 'waiting' | 'failed' | 'unread', number>;
 
+export function newsMarkOf(row: ConversationListItem): number {
+  const state = chatStateOf(row);
+  const kind = state === 'needs-you' ? 1 : state === 'failed' ? 2 : state === 'done' ? 3 : 0;
+  return kind + (isUnread(row) ? 4 : 0);
+}
+
+export function addNewsMark(count: ChatNewsCount, mark: number, step: 1 | -1 = 1): void {
+  const kind = mark & 3;
+  if (kind === 1) count.waiting += step;
+  else if (kind === 2) count.failed += step;
+  else if (kind === 3) count.finished += step;
+  if (mark & 4) count.unread += step;
+}
+
 export function countNews(rows: readonly ConversationListItem[]): ChatNewsCount {
   const count = { finished: 0, waiting: 0, failed: 0, unread: 0 };
-  for (const row of rows) {
-    const state = chatStateOf(row);
-    if (state === 'needs-you') count.waiting += 1;
-    else if (state === 'failed') count.failed += 1;
-    else if (state === 'done') count.finished += 1;
-    if (isUnread(row)) count.unread += 1;
-  }
+  for (const row of rows) addNewsMark(count, newsMarkOf(row));
   return count;
+}
+
+export function newsMarksOf(rows: readonly ConversationListItem[]): Record<string, number> {
+  const marks: Record<string, number> = {};
+  for (const row of rows) {
+    const mark = newsMarkOf(row);
+    if (mark) marks[row.id] = mark;
+  }
+  return marks;
 }
 
 /** What the chats have that a list can be filtered by. `name` is what a person reads. */
@@ -442,6 +459,7 @@ export interface ChatListAnswer {
   total: number;
   /** Of the whole list, when it was asked for by the time of its news. */
   news?: ChatNewsCount;
+  newsOf?: Record<string, number>;
   /** The list is made for the first time: more chats are being read and follow as changes. */
   isReading?: true;
   version: number;

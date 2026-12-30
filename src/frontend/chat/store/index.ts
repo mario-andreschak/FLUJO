@@ -4,7 +4,7 @@ import { readWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { onCameBack } from '@/frontend/services/changes';
 import { DEFAULT_WORKSPACE, getSelectedWorkspace, workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
-import { chatTimeOf, type ChatHelper, type ChatNewsCount, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
+import { chatTimeOf, type ChatHelper, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf, isRefusal } from './asking';
 import { createChanges } from './changes';
@@ -89,7 +89,7 @@ export function createChatStore(
           chats.copy(id)?.hasReached(at.chat!, before) ?? core.openedChat() !== id));
     },
     onStale() {
-      list.copy.reset();
+      list.reset();
       matters.copy.reset();
     },
   });
@@ -128,14 +128,14 @@ export function createChatStore(
   };
 
   const goOnFrom = (from: Positions, chat: string | undefined) => {
-    if (from.list !== undefined) list.copy.goesOnFrom(from.list);
+    if (from.list !== undefined) list.goesOnFrom(from.list);
     if (from.matters !== undefined) matters.copy.goesOnFrom(from.matters);
     if (from.chat !== undefined && chat !== undefined) chats.copy(chat)?.goesOnFrom(from.chat);
   };
 
   const take = (word: ChatPageWord, chat: string | undefined) => {
     switch (word.type) {
-      case 'list': return list.copy.take(word.data.from, word.data.version, word.data);
+      case 'list': return list.take(word.data);
       case 'matters': return matters.copy.take(word.data.from, word.data.version, word.data);
       case 'chat':
       case 'chat-reset':
@@ -160,7 +160,7 @@ export function createChatStore(
     onWord: take,
     onConnected: connected => core.setLocal({ connected }),
     onNewLife() {
-      list.copy.reset();
+      list.reset();
       matters.copy.reset();
       chats.resetAll();
     },
@@ -298,9 +298,7 @@ export function createChatStore(
       return { ...row, children };
     },
     filterChoices: () => api.filterChoices(),
-    async newsBetween(newsFrom: number, newsTo: number): Promise<ChatNewsCount | undefined> {
-      return (await api.list({ newsFrom, newsTo, limit: 1 })).news;
-    },
+    followNews: list.followNews,
     /** The chat with the newest answer of an automation. */
     async findAnswerOf(automation: string): Promise<string | undefined> {
       const { groups, rows } = await api.list({ automation, view: 'all', limit: 1 });

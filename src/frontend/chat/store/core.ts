@@ -319,6 +319,16 @@ export function createCore() {
       ownChanges.delete(change);
       touch(change);
     },
+    hasExtraNews(): boolean {
+      if (elsewhere.size > 0) return true;
+      for (const change of ownChanges) if (change.row) return true;
+      return false;
+    },
+    extraNewsIds(): Set<string> {
+      const ids = new Set<string>(elsewhere.keys());
+      for (const change of ownChanges) if (change.row) for (const id of change.chats) ids.add(id);
+      return ids;
+    },
     setProblem(about: ProblemAbout, id: string | undefined, problem: ChatProblem | undefined) {
       const key = problemId(about, id);
       const before = local.problems ?? state.getState().problems;

@@ -1485,10 +1485,11 @@ const ROWS: readonly Row[] = [
         expect(legacyBody.messages.length).toBeGreaterThanOrEqual(2);
       }
 
-      const pagedRes = await fetch('/v1/chat/conversations?paged=1&limit=100');
-      expect(pagedRes.status).toBe(200);
-      const pagedIds = ((await pagedRes.json()) as { items: Array<{ id: string }> }).items.map(i => i.id);
-      expect(pagedIds).toEqual(expect.arrayContaining([freshChatId, `chat-words-${tag}`, branchedId, editedVersionId]));
+      await waitUntil(async () => {
+        const pagedRes = await fetch('/v1/chat/conversations?paged=1&limit=100');
+        const pagedIds = ((await pagedRes.json()) as { items: Array<{ id: string }> }).items.map(i => i.id);
+        return [freshChatId, `chat-words-${tag}`, branchedId, editedVersionId].every(id => pagedIds.includes(id));
+      }, { waitingFor: 'the list to be read again after the restart' });
 
       const leasesDir = path.join(wsDb, 'persona-leases');
       for (const file of await fs.readdir(leasesDir)) {
