@@ -760,11 +760,16 @@ const rows: EverydayRow[] = [
       const cooldownBox = screen.getByRole('textbox', { name: 'Minutes to wait between two tests' });
       fireEvent.change(cooldownBox, { target: { value: '0' } });
       await act(async () => { fireEvent.blur(cooldownBox); });
+      await waitUntil(() => !(screen.getByRole('switch', { name: 'Improve by itself' }) as HTMLInputElement).disabled, {
+        waitingFor: 'cooldown save to finish',
+        timeoutMs: 15_000,
+      });
 
       const autoSwitch = screen.getByRole('switch', { name: 'Improve by itself' });
       await act(async () => { fireEvent.click(autoSwitch); });
       await waitUntil(() => (screen.getByRole('switch', { name: 'Improve by itself' }) as HTMLInputElement).checked, {
         waitingFor: 'Improve by itself to switch on',
+        timeoutMs: 15_000,
       });
 
       for (const idx of [1, 2, 3, 4]) {
@@ -906,6 +911,125 @@ const rows: EverydayRow[] = [
         timeoutMs: 15_000,
       });
       page.unmount();
+    },
+  },
+  {
+    what: 'changes the agent and an agent with memory by hand after putting a better version to use, sees Changed by you in use, and switches versions across a restart',
+    state: 'saved agent and agent with memory edited by hand after test promotion',
+    run: async () => {
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const { withInstructions, instructionsOf } = require('@/frontend/components/Agents/steps/instructions') as typeof import('@/frontend/components/Agents/steps/instructions');
+      const { personasService } = require('@/frontend/services/personas') as typeof import('@/frontend/services/personas');
+      const { rolesService } = require('@/frontend/services/roles') as typeof import('@/frontend/services/roles');
+
+      const support = newAgent('Support Writer', {
+        name: 'Reply',
+        model: PLAYED_MODEL,
+        instructions: 'Answer support tickets.',
+      });
+      const stepId = support.nodes.find(n => n.data.type === 'process')!.id;
+      expect((await flowSvc().addFlow(support)).success).toBe(true);
+
+      let page = await mountImprovePage(`/harness?flowId=${encodeURIComponent(support.id)}`);
+      const addExBtn = await screen.findByRole('button', { name: 'Add an example' });
+      await act(async () => { fireEvent.click(addExBtn); });
+      fireEvent.change(screen.getByRole('textbox', { name: 'What is asked' }), {
+        target: { value: 'How do I reset my password?' },
+      });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start the test' })); });
+      const useBtn = await screen.findByRole('button', { name: 'Use the better version' });
+      await act(async () => { fireEvent.click(useBtn); });
+      await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
+        waitingFor: 'Support Writer better version to be active',
+        timeoutMs: 15_000,
+      });
+
+      // Clicking "New test" right after promoting must NOT mark the empty form as dirty ("Start over")
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New test' })); });
+      expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull();
+
+      // Edit Support Writer's instructions by hand outside Improve
+      const beforeHand = (await flowSvc().readFlow(support.id))!;
+      await flowSvc().saveChanges(beforeHand, withInstructions(beforeHand, stepId, 'My custom hand-written instructions.'));
+
+      // Reload Improve page: "Changed by you" must appear and be "In use", and Version 2 must offer "Go back to these instructions"
+      page = await page.reload();
+      await screen.findByText(/Instructions 3 · Changed by you/);
+      expect(screen.getAllByRole('button', { name: 'Go back to these instructions' })).toHaveLength(2);
+
+      // Opening the earlier test via "Show its test" must NOT falsely say "The agent has the better version."
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show its test' })); });
+      await screen.findByRole('button', { name: 'Change and test again' });
+      expect(screen.queryByText(/The agent has the better version/)).toBeNull();
+
+      // Switch back to Version 2 ("Go back to these instructions"), then forward again to Version 3 ("Use these instructions")
+      const goBackBtns = screen.getAllByRole('button', { name: 'Go back to these instructions' });
+      await act(async () => { fireEvent.click(goBackBtns[0]); });
+      await waitUntil(
+        async () => {
+          const f = (await flowSvc().readFlow(support.id))!;
+          return instructionsOf(f, f.nodes.find(n => n.id === stepId)!) === 'Always say please.';
+        },
+        { waitingFor: 'Support Writer to go back to Version 2', timeoutMs: 15_000 },
+      );
+
+      const useForwardBtn = await screen.findByRole('button', { name: 'Use these instructions' });
+      await act(async () => { fireEvent.click(useForwardBtn); });
+      await waitUntil(
+        async () => {
+          const f = (await flowSvc().readFlow(support.id))!;
+          return instructionsOf(f, f.nodes.find(n => n.id === stepId)!) === 'My custom hand-written instructions.';
+        },
+        { waitingFor: 'Support Writer to move forward to hand-written Version 3', timeoutMs: 15_000 },
+      );
+      page.unmount();
+
+      // Now do the same for an agent with memory (Persona) whose authored core flow is edited by hand
+      const { stableEnduringAgentId } = flujo.part<typeof import('@/backend/services/enduringAgents/ids')>(
+        'backend/services/enduringAgents/ids',
+      );
+      let noraId = 'persona_nora_0';
+      for (let k = 0; k < 40; k++) {
+        const candidate = `persona_nora_${k}`;
+        const memId = stableEnduringAgentId('behavior', { personaId: candidate, slotKey: 'maintain_memory' });
+        const priId = stableEnduringAgentId('behavior', { personaId: candidate, slotKey: 'primary' });
+        if (memId < priId) {
+          noraId = candidate;
+          break;
+        }
+      }
+      const role = await rolesService.create({ name: 'Concierge', prompt: 'Help guests.' });
+      const { persona } = await personasService.create({
+        id: noraId,
+        name: 'Nora',
+        mission: 'Assist hotel guests',
+        roleVersionId: role.currentVersionId,
+      });
+
+      let pPage = await mountImprovePage(`/harness?personaId=${encodeURIComponent(persona.id)}`);
+      await screen.findByText(/Nora · primary/);
+      const pAdd = await screen.findByRole('button', { name: 'Add an example' });
+      await act(async () => { fireEvent.click(pAdd); });
+      fireEvent.change(screen.getByRole('textbox', { name: 'What is asked' }), {
+        target: { value: 'When is breakfast served?' },
+      });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start the test' })); });
+      const pUse = await screen.findByRole('button', { name: 'Use the better version' });
+      await act(async () => { fireEvent.click(pUse); });
+      await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
+        waitingFor: 'Nora better version to be active',
+        timeoutMs: 15_000,
+      });
+
+      const comp = await personasService.getComposition(persona.id);
+      const coreFlowId = comp.core?.effectiveFlowRef ?? comp.behaviorCards[0]!.effectiveFlowRef!;
+      const coreFlow = (await flowSvc().readFlow(coreFlowId))!;
+      const coreStep = coreFlow.nodes.find(n => n.data.type === 'process')!;
+      await flowSvc().saveChanges(coreFlow, withInstructions(coreFlow, coreStep.id, 'Nora hand-edited instructions.'));
+
+      pPage = await pPage.restartAndReload(`/harness?personaId=${encodeURIComponent(persona.id)}`);
+      await screen.findByText(/Instructions 3 · Changed by you/);
+      pPage.unmount();
     },
   },
 ];

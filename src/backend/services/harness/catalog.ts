@@ -1,5 +1,6 @@
 import { flowService } from '@/backend/services/flow';
 import { listPersonas, listBehaviorBindings, getBehaviorRevision } from '@/backend/services/enduringAgents/store';
+import { resolveEffectiveBehaviorRevision } from '@/backend/services/enduringAgents/behaviorFlowResolver';
 import type { Flow } from '@/shared/types/flow';
 import type { HarnessTarget } from '@/shared/types/harnessIntegration';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
@@ -22,9 +23,9 @@ export async function harnessTargetOptions(): Promise<HarnessTargetOption[]> {
   const flows = agentsToChoose(await flowService.loadFlows());
   const names = distinctFlowNames(flows);
   for (const flow of flows) add(flow, { kind: 'flow', flowId: flow.id }, names.get(flow.id)!);
-  const work = await Promise.all((await listPersonas()).map(async persona =>
-    Promise.all((await listBehaviorBindings(persona.id)).map(async binding =>
-      ({ persona, binding, revision: await getBehaviorRevision(binding.activeRevisionId) })))));
+  const work = await Promise.all((await listPersonas()).filter(persona => persona.provisioningState === 'ready').map(async persona =>
+    Promise.all((await listBehaviorBindings(persona.id)).sort((a, b) => Number(b.slotKey === 'primary') - Number(a.slotKey === 'primary')).map(async binding =>
+      ({ persona, binding, revision: await resolveEffectiveBehaviorRevision(persona.id, binding.slotKey).then(r => r.revision, () => getBehaviorRevision(binding.activeRevisionId)) })))));
   for (const { persona, binding, revision } of work.flat()) {
     if (revision) add(revision.flowSnapshot, { kind: 'persona', personaId: persona.id, behaviorId: binding.id }, `${persona.name} · ${binding.slotKey}`);
   }

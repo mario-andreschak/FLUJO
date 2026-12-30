@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import { useInterval } from '@/frontend/hooks/timing';
+import { flowService } from '@/frontend/services/flow';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { HarnessInput, HarnessInputDraft, HarnessRun, HarnessRunPage, HarnessRunRow, HarnessRunView } from '@/shared/types/harness';
 import type { RunAction } from './RunEvidence';
@@ -91,6 +92,10 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
     return () => window.removeEventListener('storage', onOtherWindow);
   }, [option, models]);
 
+  useEffect(() => {
+    if (option) setDraft(kept => kept && kept.basePrompt !== option.prompt ? { ...kept, basePrompt: option.prompt } : kept);
+  }, [option]);
+
   const working = run?.status === 'pending' && !run.paused;
   useInterval(() => {
     if (busy || !run || document.hidden) return;
@@ -117,10 +122,12 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   const open = (id: string) => perform(async () => setRun(await harnessRequest<HarnessRunView>(workspace, `/${id}`)));
   const act = (action: RunAction) => perform(async () => {
     setRun(await harnessRequest<HarnessRunView>(workspace, `/${run!.id}`, { body: { action } }));
+    if (action === 'promote') flowService.forgetFlows();
     await Promise.all([loadRuns(), loadProfiles()]);
   });
   const change = (action: ProfileAction) => perform(async () => {
     await harnessRequest(workspace, '/profiles', { body: action });
+    if (action.action === 'activate') flowService.forgetFlows();
     const data = await loadProfiles();
     const current = data.targets.find(item => item.id === selected);
     if (current) setDraft(kept => kept && { ...kept, basePrompt: current.prompt });
