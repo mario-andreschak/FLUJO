@@ -76,6 +76,7 @@ const host = globalThis as typeof globalThis & {
   __flujoConversationIndexes?: Map<string, ConversationIndex>;
   __flujoServerLife?: string;
   __flujoEveryChatListeners?: Set<(workspace: string, id: string) => void>;
+  __flujoWaitingStates?: WeakMap<ConversationSummary, Omit<SharedState, 'messages'>>;
 };
 
 /** Another one after every start of the server. */
@@ -181,7 +182,7 @@ function changed(index: ConversationIndex, id: string): void {
   }
 }
 
-const waitingStates = new WeakMap<ConversationSummary, Omit<SharedState, 'messages'>>();
+const waitingStates = host.__flujoWaitingStates ??= new WeakMap();
 
 export const waitingStateOf = (row: ConversationSummary): Omit<SharedState, 'messages'> | undefined => waitingStates.get(row);
 
