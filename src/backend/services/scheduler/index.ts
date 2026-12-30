@@ -25,6 +25,7 @@ import { redactBackupCredentials } from '@/backend/services/workspace/backupExpo
 import {
   AutomationProblem,
   type AutomationReason,
+  type FileWatchEvent,
   isPersonaControlledPlannedExecution,
   isSwitchedOn,
   mcpEventDelivery,
@@ -2937,7 +2938,7 @@ export class SchedulerService {
           continue;
         }
         live.execution = current;
-        const outcome = await this.fireInternal(current, start.payload, start.runId, undefined, live);
+        const outcome = await this.fireInternal(current, live.start.payload, live.start.runId, undefined, live);
         if (typeof outcome !== 'string') {
           if (problem && this.startProblems.get(start.executionId)?.message === problem) {
             this.startProblems.delete(start.executionId);
@@ -3216,7 +3217,7 @@ export class SchedulerService {
       const { completion } = current.personaId
         ? await this.admitPersonaFire(current, intent.payload)
         : await this.queueFire(current, intent.payload);
-      const isInLine = current.personaId || (this.isWrittenDown(intent) && current.overlapStrategy !== 'skip');
+      const isInLine = current.personaId || this.isWrittenDown(intent);
       if (!isInLine) await completion;
       await removeDurableFileWatchIntent(intent.id);
       void completion.catch((error) => log.error(`File-watch continuation failed for ${executionId}:`, error));
@@ -3613,6 +3614,54 @@ export class SchedulerService {
    * Overlap policy (issue #121): what becomes of a start that comes while an earlier run of its automation is not over.
    * Undefined when it may go on. Nothing chosen means that it waits.
    */
+  private followUpFileStartOf(executionId: string, live: LiveStart, isAtWork: boolean): LiveStart | undefined {
+    const ahead = [...this.live.values()]
+      .filter((candidate) =>
+        candidate !== live
+        && !candidate.dropped
+        && candidate.state !== 'running'
+        && !candidate.start.startedAt
+        && candidate.start.executionId === executionId
+        && candidate.start.sequence < live.start.sequence,
+      )
+      .sort((left, right) => left.start.sequence - right.start.sequence);
+    return (isAtWork ? ahead : ahead.slice(1)).find((candidate) => candidate.start.payload.kind === 'file');
+  }
+
+  private async foldFileEvents(waiting: LiveStart, incoming: TriggerFirePayload): Promise<void> {
+    if (waiting.dropped || waiting.state === 'running' || waiting.start.startedAt) return;
+    const prevCtx = waiting.start.payload.context as { watchedPath?: string; events?: Array<{ event: FileWatchEvent; path: string }> } | undefined;
+    const nextCtx = incoming.context as { watchedPath?: string; events?: Array<{ event: FileWatchEvent; path: string }> } | undefined;
+    const prevEvents = Array.isArray(prevCtx?.events) ? prevCtx.events : [];
+    const nextEvents = Array.isArray(nextCtx?.events) ? nextCtx.events : [];
+    if (nextEvents.length === 0) return;
+    const seen = new Set(prevEvents.map((entry) => `${entry.event}\0${entry.path}`));
+    const merged = [...prevEvents];
+    for (const entry of nextEvents) {
+      const key = `${entry.event}\0${entry.path}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(entry);
+    }
+    if (merged.length === prevEvents.length) return;
+    const summary = merged.length === 1
+      ? `File ${merged[0].event === 'unlink' ? 'deleted' : merged[0].event === 'add' ? 'added' : 'changed'}`
+      : `${merged.length} file changes`;
+    waiting.start = {
+      ...waiting.start,
+      payload: {
+        ...waiting.start.payload,
+        summary,
+        cause: { kind: 'file', count: merged.length, ...(merged.length === 1 ? { change: merged[0].event } : {}) },
+        context: { ...prevCtx, ...nextCtx, events: merged },
+      },
+    };
+    if (this.isWrittenDown(waiting.start)) {
+      await updateSchedulerStart(waiting.start).catch((error) =>
+        log.warn(`Could not update waiting file-watch start ${waiting.start.runId}:`, error));
+    }
+  }
+
   private takeTurn(
     execution: PlannedExecution,
     payload: TriggerFirePayload,
@@ -3623,16 +3672,19 @@ export class SchedulerService {
     // A skipped event would be lost after the sender was told it arrived, and
     // "Run now" is somebody asking for this very run.
     const configuredStrategy: OverlapStrategy = execution.overlapStrategy ?? 'queue';
+    const isAtWork = this.isRunning(execution.id);
+    const followUpFile = configuredStrategy === 'skip' && payload.kind === 'file'
+      ? this.followUpFileStartOf(execution.id, live, isAtWork)
+      : undefined;
     const strategy: OverlapStrategy =
-      (configuredStrategy === 'skip' && (payload.kind === 'manual' || execution.trigger.type === 'mcp-event'))
+      (configuredStrategy === 'skip' && (payload.kind === 'manual' || execution.trigger.type === 'mcp-event' || (payload.kind === 'file' && !followUpFile)))
       || (configuredStrategy === 'error' && payload.kind === 'manual')
         ? 'queue'
         : configuredStrategy;
     if (strategy === 'parallel') return undefined;
-    const isAtWork = this.isRunning(execution.id);
-    if (!isAtWork && !(strategy === 'queue' && this.hasStartBefore(live))) return undefined;
+    if (!isAtWork && !followUpFile && !(strategy === 'queue' && this.hasStartBefore(live))) return undefined;
     const reason: AutomationReason = { kind: this.openRunsOf(execution.id).some(({ asks }) => asks) ? 'waits-for-answer' : 'still-running' };
-    return this.standBack(strategy, reason, execution, payload, runId, firedAt, live);
+    return this.standBack(strategy, reason, execution, payload, runId, firedAt, live, followUpFile);
   }
 
   private async standBack(
@@ -3643,8 +3695,10 @@ export class SchedulerService {
     runId: string,
     firedAt: string,
     live: LiveStart,
+    followUpFile?: LiveStart,
   ): Promise<RunRecord | 'again'> {
     if (strategy === 'skip') {
+      if (followUpFile) await this.foldFileEvents(followUpFile, payload);
       const record: RunRecord = {
         runId,
         conversationId: '',

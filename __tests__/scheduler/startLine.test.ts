@@ -132,18 +132,19 @@ describe('a start that waits', () => {
     expect(mockRuns).toHaveLength(0);
 
     await Promise.resolve();
-    const replayed = scheduler.reconcileDurableFileWatchIntents(true);
-    await waitUntil(() => mockRuns.length === 1);
+    await scheduler.reconcileDurableFileWatchIntents(true);
+    await waitUntil(() => mockRuns.length === 1 && waiting(execution) === 1);
     expect(mockRuns[0].prompt.match(/"event": "add"/g)).toHaveLength(50);
-    expect(Object.keys((store.get('scheduler-file-watch-intents') as {
+    expect(startFiles()).toHaveLength(2);
+    expect((store.get('scheduler-file-watch-intents') as {
       pending: Record<string, unknown>;
-    }).pending)).toHaveLength(2);
+    }).pending).toEqual({});
 
     mockRuns[0].finish();
     await waitUntil(() => mockRuns.length === 2);
     expect(mockRuns[1].prompt.match(/"event": "add"/g)).toHaveLength(1);
     mockRuns[1].finish();
-    await replayed;
+    await waitUntil(() => startFiles().length === 0);
 
     expect(history(execution.id)).toHaveLength(2);
     expect((store.get('scheduler-file-watch-intents') as {
@@ -151,7 +152,7 @@ describe('a start that waits', () => {
     }).pending).toEqual({});
   });
 
-  it.each([['parallel', 2, 0], ['queue', 1, 1]] as const)('has the next changed files in the line while a run goes on: %s', async (overlapStrategy, atOnce, inLine) => {
+  it.each([['parallel', 2, 0], ['queue', 1, 1], ['skip', 1, 1]] as const)('has the next changed files in the line while a run goes on: %s', async (overlapStrategy, atOnce, inLine) => {
     const execution = await create({ trigger: { type: 'file-watch', path: 'C:\\watched', events: ['add'] }, overlapStrategy });
     const fire = mockFileFires.at(-1)!;
     const put = (name: string, observedAt: string) => fire({ events: [{ event: 'add', path: `C:\\watched\\${name}` }], observedAt });
