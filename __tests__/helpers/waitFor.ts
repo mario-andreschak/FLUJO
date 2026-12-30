@@ -60,11 +60,12 @@ export async function waitUntil(
 ): Promise<void> {
   assertRealTimers();
   const test = finishedTests;
+  const { currentTestName: name } = expect.getState();
   let waitedMs = 0;
   for (let turn = 0, asked = now(); !(await reached()); turn++, waitedMs += Math.min(now() - asked, COUNTED_MS), asked = now()) {
     const checkMs = now() - asked;
     if (finishedTests !== test) {
-      const ended = `Gave up waiting for ${waitingFor}: the test has ended`;
+      const ended = `Gave up waiting for ${waitingFor}: the test has ended${name ? ` (${name})` : ''}`;
       process.stderr.write(`${ended}\n`);
       throw new Error(ended);
     }

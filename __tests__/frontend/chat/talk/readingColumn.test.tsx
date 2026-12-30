@@ -292,6 +292,23 @@ describe('ReadingColumn', () => {
     expect(within(turn).getByText('Sending')).toBeTruthy();
   });
 
+  it('says when an agent with memory is busy elsewhere, for a waiting message and an answered question, and announces it', () => {
+    const says = '“Jim” is busy with something else right now. It answers here after that.';
+    const busy: ChatRun = { id: 'held-1', startedAt: 9000, steps: [], waitsFor: 'busy', agent: 'Jim' };
+    const { change } = show({ own: [own('waiting')] });
+    change({ own: [own('waiting')], run: busy });
+    const turn = screen.getByText('And now?').closest<HTMLElement>('[data-turn]')!;
+    expect(within(turn).getByText(says)).toBeTruthy();
+    expect(within(turn).queryByText('Sending')).toBeNull();
+    expect(within(turn).getByRole('button', { name: 'Take back' })).toBeTruthy();
+    expect(screen.getAllByRole('status')[0].textContent).toBe(says);
+    change({ own: [], pages: pagesOf([asks('1'), calls('2', 'q', 'question'), results('3', 'q', '"Go on?" = "Yes"')]), run: busy });
+    expect(screen.getAllByText(says)).toHaveLength(2);
+    expect(screen.queryByText('still working')).toBeNull();
+    change({ own: [], pages: pagesOf([asks('1'), calls('2', 'q', 'question'), results('3', 'q', '"Go on?" = "Yes"')]), run: { id: 'run-2', startedAt: 9500, steps: [] } });
+    expect(screen.queryByText(says)).toBeNull();
+  });
+
   it('announces when the work begins, waits, stops and ends, but not how it found the chat', () => {
     const run = { id: 'r', startedAt: 1000, steps: [] };
     const { change } = show({ run });

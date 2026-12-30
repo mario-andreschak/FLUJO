@@ -286,6 +286,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
           endedAt={loaded.at(-1)?.endedAt ?? 0}
           state={state}
           app={run?.app}
+          name={run?.agent}
           why={run?.waitsFor === 'machine' && run.there ? waitsWords(run, i18n) : undefined}
         />
       </div>
