@@ -17,15 +17,19 @@ import { createChatStore } from '@/frontend/chat/store';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
 import { addApp, addHelper, addStep, changeStep, makeStep, oneWay, withValues } from '@/frontend/components/Agents/steps/stepEdits';
+import { aisOfAgent, changeAiOfAgent } from '@/frontend/components/AgentWithMemory/agentAis';
 import { draftOf as automationDraftOf, inputOf as automationInputOf } from '@/frontend/components/automations/form/automationDraft';
 import { doneBy } from '@/frontend/components/automations/form/WhatPart';
 import { workflowTokens } from '@/frontend/components/Chat/WorkflowRun';
 import { readTeam } from '@/frontend/components/Ultrateam/api';
+import { VIEWS as ALL_NUMBERS_VIEWS } from '@/frontend/components/usage/all/AllNumbersPage';
 import { chatService } from '@/frontend/services/chat';
 import { deletionsService } from '@/frontend/services/deletions';
 import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
+import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
+import { rolesService } from '@/frontend/services/roles';
 import { ownTimeZone, statisticsService, todayIn } from '@/frontend/services/statistics';
 import { trashService } from '@/frontend/services/trash';
 import { workflowService } from '@/frontend/services/workflows';
@@ -37,9 +41,11 @@ import { summarizeTokenMeter } from '@/shared/utils/tokenUsage';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
 import { removeWithRetry } from '@/utils/transientFileRetry';
 import { StandInDevice } from '../frontend/chat/standInServer';
+import { takeNodeParts } from '../helpers/nodeParts';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
+takeNodeParts();
 jest.setTimeout(60_000);
 
 interface UsageSpec {
@@ -1433,6 +1439,362 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
         if (toDelete.length) await deleteThroughPage(toDelete).catch(() => undefined);
         await modelService.deleteModel(model.id).catch(() => undefined);
         for (const kind of ['flow', 'model']) {
+          for (const entry of await trashService.list(kind).catch(() => [])) {
+            await trashService.deleteForGood(entry.id).catch(() => undefined);
+          }
+        }
+      }
+    },
+  },
+  {
+    what: 'compares two versions of an agent with a helper, checks Helpers columns on All numbers, paginates and searches renamed or duplicate-named AIs and agents, and deletes an AI, agent and agent with memory across a restart',
+    state: 'two saved revisions of an agent calling a token-using helper, >12 AIs with duplicate names, an agent with memory whose inner runs roll up into one row, Trash (deleted) badges and permanent erasure',
+    run: async () => {
+      const tag = nextId('lifecycle');
+      const createdModelIds: string[] = [];
+      const createdFlowIds: string[] = [];
+      let personaId: string | undefined;
+
+      try {
+        const primaryModel = await addModel({
+          id: nextId('life-primary'),
+          name: 'shared-model-name',
+          displayName: `Twin Model ${tag}`,
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl: meteredAi.urlFor('priced'),
+        });
+        createdModelIds.push(primaryModel.id);
+
+        const twinModel = await addModel({
+          id: nextId('life-twin'),
+          name: 'shared-model-name',
+          displayName: `Twin Model ${tag}`,
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl: meteredAi.urlFor('priced'),
+        });
+        createdModelIds.push(twinModel.id);
+
+        // Add 10 more models so ranking has >10 rows for cursor pagination & search
+        for (let i = 0; i < 10; i += 1) {
+          const extra = await addModel({
+            id: nextId(`life-extra-${i}`),
+            name: `extra-gpt-${i}`,
+            displayName: `Catalog Meter ${tag} #${i}`,
+            provider: 'litellm',
+            adapter: 'openai',
+            baseUrl: meteredAi.urlFor('priced'),
+          });
+          createdModelIds.push(extra.id);
+          meteredAi.when({
+            match: `ping-extra-${tag}-${i}`,
+            once: true,
+            text: `Pong ${i}`,
+            usage: { promptTokens: 20 + i, completionTokens: 5, totalTokens: 25 + i, costUsd: 0.01 },
+          });
+          await flujo.api().sendMessage(nextId(`extra-chat-${i}`), {
+            clientId: 'e-1',
+            text: `ping-extra-${tag}-${i}`,
+            when: 'now',
+            setup: aiSetup(extra),
+          });
+        }
+        await flujo.rest();
+
+        // Run both Twin Models so Usage disambiguates their identical displayName by service
+        for (const [idx, m] of [primaryModel, twinModel].entries()) {
+          meteredAi.when({
+            match: `twin-ask-${tag}-${idx}`,
+            once: true,
+            text: `Twin reply ${idx}`,
+            usage: { promptTokens: 50, completionTokens: 10, totalTokens: 60, costUsd: 0.03 },
+          });
+          await flujo.api().sendMessage(nextId(`twin-chat-${idx}`), {
+            clientId: 'tw-1',
+            text: `twin-ask-${tag}-${idx}`,
+            when: 'now',
+            setup: aiSetup(m),
+          });
+        }
+        await flujo.rest();
+
+        // Helper that genuinely uses 95 tokens, plus an agent saved in two versions (keepsVersion: true)
+        const helper = newAgent(`Versioned Helper ${tag}`, {
+          name: 'Assist',
+          model: primaryModel,
+          instructions: `Assist versioned agent ${tag}.`,
+        });
+        expect((await flowService.addFlow(helper)).success).toBe(true);
+        createdFlowIds.push(helper.id);
+
+        let v1 = newAgent(`Release Writer ${tag}`, {
+          name: 'Draft',
+          model: primaryModel,
+          instructions: `Draft v1 for ${tag}.`,
+        });
+        const v1StepId = v1.nodes.find(n => n.data.type === 'process')!.id;
+        v1 = addHelper(v1, v1StepId, helper);
+        expect((await flowService.addFlow(v1)).success).toBe(true);
+        createdFlowIds.push(v1.id);
+
+        // Duplicate-named agent in a folder to verify folder disambiguation in rankings.flows
+        const duplicateFolderAgent = {
+          ...newAgent(`Release Writer ${tag}`, {
+            name: 'Draft',
+            model: primaryModel,
+            instructions: `Folder twin agent ${tag}.`,
+          }),
+          folder: 'Editorial',
+        };
+        expect((await flowService.addFlow(duplicateFolderAgent)).success).toBe(true);
+        createdFlowIds.push(duplicateFolderAgent.id);
+
+        // Run Version 1 (calls helper using 95 tokens; v1 itself uses 150 + 150 = 300 tokens)
+        meteredAi.when({
+          match: `Assist versioned agent ${tag}.`,
+          once: true,
+          text: `Helper note ${tag}`,
+          usage: { promptTokens: 75, completionTokens: 20, totalTokens: 95, costUsd: 0.04 },
+        });
+        meteredAi.when({
+          match: `Draft v1 for ${tag}.`,
+          once: true,
+          chooseTools: offered => {
+            const hTool = offered.find(n => n.startsWith('handoff_to_') && n.includes('versioned_helper'));
+            expect(hTool).toBeDefined();
+            return [{ name: hTool!, args: { prompt: `help-v1-${tag}`, task: `help-v1-${tag}` } }];
+          },
+          usage: { promptTokens: 120, completionTokens: 30, totalTokens: 150, costUsd: 0.07 },
+        });
+        meteredAi.when({
+          match: `Draft v1 for ${tag}.`,
+          once: true,
+          chooseTools: offered => {
+            const fin = offered.find(n => n.startsWith('handoff_to_') && n.includes('finish'));
+            return fin ? [{ name: fin, args: {} }] : [];
+          },
+          text: `Finished v1 ${tag}.`,
+          usage: { promptTokens: 125, completionTokens: 25, totalTokens: 150, costUsd: 0.07 },
+        });
+        await flujo.api().sendMessage(nextId('v1-chat'), {
+          clientId: 'v1-1',
+          text: `run-v1-${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: v1.id, name: v1.name }, apps: [], level: 'never' },
+        });
+
+        // Also run folder-twin agent once
+        meteredAi.when({
+          match: `Folder twin agent ${tag}.`,
+          once: true,
+          text: `Editorial twin done ${tag}.`,
+          usage: { promptTokens: 40, completionTokens: 10, totalTokens: 50, costUsd: 0.02 },
+        });
+        await flujo.api().sendMessage(nextId('folder-twin-chat'), {
+          clientId: 'ft-1',
+          text: `run-ft-${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: duplicateFolderAgent.id, name: duplicateFolderAgent.name }, apps: [], level: 'never' },
+        });
+        await flujo.rest();
+
+        // Save Version 2 of Release Writer with keepsVersion: true and run it (uses 120 tokens — fewer than v1's 300!)
+        const savedV1 = (await flowService.readFlow(v1.id))!;
+        const editedV2 = changeStep(savedV1, v1StepId, data =>
+          withValues(data, { promptTemplate: `Draft v2 leaner for ${tag}.` }),
+        );
+        const savedV2 = await flowService.saveChanges(savedV1, editedV2, { keepsVersion: true });
+
+        meteredAi.when({
+          match: `Draft v2 leaner for ${tag}.`,
+          once: true,
+          chooseTools: offered => {
+            const fin = offered.find(n => n.startsWith('handoff_to_') && n.includes('finish'));
+            return fin ? [{ name: fin, args: {} }] : [];
+          },
+          text: `Finished v2 ${tag}.`,
+          usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120, costUsd: 0.05 },
+        });
+        await flujo.api().sendMessage(nextId('v2-chat'), {
+          clientId: 'v2-1',
+          text: `run-v2-${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: savedV2.id, name: savedV2.name }, apps: [], level: 'never' },
+        });
+        await flujo.rest();
+
+        // Create and run an Agent with memory (Persona): inner flows roll up under persona's name & id
+        const role = await rolesService.create({
+          name: `Analyst Role ${tag}`,
+          prompt: `Keep memory notes for ${tag}.`,
+        });
+        const createdPersona = await personasService.create({
+          name: `Nora ${tag}`,
+          mission: `Track metrics ${tag}`,
+          roleVersionId: role.currentVersionId,
+          interruptionPolicy: 'queue',
+          appRefs: [],
+          behaviorFlowRefs: [],
+          idempotencyKey: randomUUID(),
+          initialMemories: [{ content: `Baseline ${tag}` }],
+        });
+        personaId = createdPersona.persona.id;
+        const allModels = await modelService.loadModels();
+        const [currentPersonaAi] = aisOfAgent(await personasService.getComposition(personaId), allModels).keys();
+        if (currentPersonaAi && currentPersonaAi !== primaryModel.id) {
+          await changeAiOfAgent(personaId, currentPersonaAi, primaryModel, allModels);
+        }
+        const personaChat = nextId('nora-chat');
+        await personasService.startConversation({
+          id: personaChat,
+          title: `Talk with Nora ${tag}`,
+          flowId: null,
+          personaTargetId: personaId,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        meteredAi.when({
+          match: `nora-ask-${tag}`,
+          once: true,
+          text: `Nora recorded ${tag}.`,
+          usage: { promptTokens: 85, completionTokens: 15, totalTokens: 100, costUsd: 0.05 },
+        });
+        await flujo.api().sendMessage(personaChat, {
+          clientId: 'n-1',
+          text: `nora-ask-${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'memory', id: personaId, name: createdPersona.persona.name }, apps: [], level: 'never' },
+        });
+        await waitUntil(async () => {
+          const snap = await chatService.getConversation(personaChat, { messageLimit: 20 }).catch(() => undefined);
+          return Boolean(snap?.messages.some(m => m.role === 'assistant' && textOf(m).includes(`Nora recorded ${tag}`)));
+        }, { waitingFor: 'Agent with memory Nora to answer', timeoutMs: 25_000 });
+        await flujo.rest();
+        await flushStatistics();
+
+        const today = todayIn(ownTimeZone());
+
+        // 1. All numbers -> Helpers view columns must NOT include 'tokens' (which would show 0 tokens for Versioned Helper even though it used 95 tokens!)
+        const helperCheck = await statisticsService.get({ range: { from: today, to: today } }, ['subflows', 'flows']);
+        const helperInFlows = helperCheck.rankings.flows.find(r => r.id === helper.id);
+        const helperInSubflows = helperCheck.rankings.subflows.find(r => r.id === helper.id);
+        expect(helperInFlows?.usage.totalTokens).toBe(95);
+        expect(helperInSubflows?.subflowCalls).toBe(1);
+        expect(helperInSubflows?.usage.totalTokens).toBe(0);
+        expect(ALL_NUMBERS_VIEWS.helpers[0]!.columns).not.toContain('tokens');
+
+        // 2. Compare two versions of Release Writer
+        const revStats = await statisticsService.get(
+          { range: { from: today, to: today }, flowIds: [v1.id] },
+          ['revisions'],
+        );
+        expect(revStats.rankings.revisions.length).toBe(2);
+        const [revSmaller, revLarger] = [...revStats.rankings.revisions].sort(
+          (a, b) => a.usage.totalTokens - b.usage.totalTokens,
+        );
+        expect(revLarger!.usage.totalTokens).toBeGreaterThanOrEqual(300);
+        expect(revSmaller!.usage.totalTokens).toBeGreaterThanOrEqual(120);
+        const comparison = await statisticsService.compare(
+          { range: { from: today, to: today }, flowIds: [v1.id] },
+          {
+            baselineRevisionIds: [revLarger!.id],
+            candidateRevisionIds: [revSmaller!.id],
+          },
+        );
+        expect(comparison.baseline.summary.usage.totalTokens).toBe(revLarger!.usage.totalTokens);
+        expect(comparison.candidate.summary.usage.totalTokens).toBe(revSmaller!.usage.totalTokens);
+        expect(comparison.warnings).toEqual(
+          expect.arrayContaining(['insufficient_baseline_samples', 'insufficient_candidate_samples']),
+        );
+        const tokenDelta = comparison.deltas.find(d => d.metric === 'totalTokens');
+        expect(tokenDelta?.absoluteDelta).toBe(revSmaller!.usage.totalTokens - revLarger!.usage.totalTokens);
+        expect(tokenDelta?.absoluteDelta).toBeLessThan(0);
+
+        // 3. Duplicate names disambiguated + >10 models paginated & searched + rename reflected live
+        const twinStats = await statisticsService.get(
+          { range: { from: today, to: today }, sort: { field: 'tokens', direction: 'desc' } },
+          ['models', 'flows'],
+        );
+        const twinRows = twinStats.rankings.models.filter(r => r.id === primaryModel.id || r.id === twinModel.id);
+        expect(twinRows).toHaveLength(2);
+        expect(twinRows[0]!.name).not.toBe(twinRows[1]!.name);
+
+        const folderTwinRows = twinStats.rankings.flows.filter(
+          r => r.id === v1.id || r.id === duplicateFolderAgent.id,
+        );
+        expect(folderTwinRows).toHaveLength(2);
+        expect(folderTwinRows[0]!.name).not.toBe(folderTwinRows[1]!.name);
+
+        const page1Res = await fetch(
+          `/api/statistics?${new URLSearchParams({
+            view: 'ranking',
+            dimension: 'models',
+            from: today,
+            to: today,
+            timeZone: ownTimeZone(),
+            sort: 'tokens',
+            direction: 'desc',
+            limit: '5',
+          })}`,
+        );
+        expect(page1Res.status).toBe(200);
+        const page1 = (await page1Res.json()) as { rows: Array<{ id: string }>; nextCursor?: string };
+        expect(page1.rows).toHaveLength(5);
+        expect(page1.nextCursor).toBeDefined();
+        const page2 = await statisticsService.getRanking(
+          { range: { from: today, to: today }, sort: { field: 'tokens', direction: 'desc' } },
+          { dimension: 'models', cursor: page1.nextCursor },
+        );
+        expect(page2.rows.length).toBeGreaterThanOrEqual(7);
+        expect(page2.rows.some(r => page1.rows.some(p => p.id === r.id))).toBe(false);
+
+        // Rename primaryModel -> Usage immediately shows the new name and search finds it
+        await modelService.updateModel({ ...primaryModel, displayName: `Renamed Meter ${tag}` });
+        const searched = await statisticsService.getRanking(
+          { range: { from: today, to: today } },
+          { dimension: 'models', search: [`Renamed Meter ${tag}`] },
+        );
+        expect(searched.rows.map(r => r.id)).toEqual([primaryModel.id]);
+
+        // 4. Agent with memory (Persona) rolled up into one row under Nora's name & filterable by flowIds: [personaId]
+        const noraRow = twinStats.rankings.flows.find(r => r.id === personaId);
+        expect(noraRow?.name).toBe(`Nora ${tag}`);
+        expect(noraRow?.usage.totalTokens).toBeGreaterThanOrEqual(100);
+        const filteredNora = await statisticsService.get(
+          { range: { from: today, to: today }, flowIds: [personaId] },
+          ['flows'],
+        );
+        expect(filteredNora.summary.usage.totalTokens).toBe(noraRow?.usage.totalTokens);
+
+        // 5. Move AI, agent and Persona to Trash -> isGone: true; erase Persona for good -> anonymized but tokens kept
+        await deleteThroughPage([
+          { id: twinModel.id, name: 'Twin Model', kind: 'ai' },
+          { id: duplicateFolderAgent.id, name: 'Release Writer', kind: 'agent' },
+          { id: personaId, name: createdPersona.persona.name, kind: 'agent-with-memory' },
+        ]);
+        const afterTrash = await statisticsService.get({ range: { from: today, to: today } }, ['models', 'flows', 'personas']);
+        expect(afterTrash.rankings.models.find(r => r.id === twinModel.id)?.isGone).toBe(true);
+        expect(afterTrash.rankings.flows.find(r => r.id === duplicateFolderAgent.id)?.isGone).toBe(true);
+        expect(afterTrash.rankings.personas.find(r => r.id === personaId)?.isGone).toBe(true);
+
+        const personaTrash = (await trashService.list('persona')).find(item => item.itemId === personaId);
+        expect(personaTrash).toBeDefined();
+        await trashService.deleteForGood(personaTrash!.id);
+        personaId = undefined;
+
+        await restartFlujo();
+        const afterErase = await statisticsService.get({ range: { from: today, to: today } }, ['personas', 'models']);
+        expect(afterErase.rankings.personas.find(r => r.id === createdPersona.persona.id)).toBeUndefined();
+        expect(afterErase.summary.usage.totalTokens).toBeGreaterThanOrEqual(afterTrash.summary.usage.totalTokens);
+      } finally {
+        if (personaId) {
+          await deleteThroughPage([{ id: personaId, name: 'Nora', kind: 'agent-with-memory' }]).catch(() => undefined);
+        }
+        const flowTrash: ThingToDelete[] = createdFlowIds.map(id => ({ id, name: 'Agent', kind: 'agent' }));
+        if (flowTrash.length) await deleteThroughPage(flowTrash).catch(() => undefined);
+        for (const id of createdModelIds) await modelService.deleteModel(id).catch(() => undefined);
+        for (const kind of ['persona', 'flow', 'model']) {
           for (const entry of await trashService.list(kind).catch(() => [])) {
             await trashService.deleteForGood(entry.id).catch(() => undefined);
           }

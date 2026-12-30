@@ -35,7 +35,7 @@ const RUNS: NumbersColumnName[] = ['runs', 'worked', 'failed', 'tokens', 'cost',
 const REQUESTS: NumbersColumnName[] = ['requests', 'requestsFailed', 'tokens', 'cost', 'requestTime', 'fullest'];
 const USES: NumbersColumnName[] = ['uses', 'usesWorked', 'usesFailed', 'useTime', 'sent', 'received', 'fromMemory'];
 /** What can be looked at besides the overview, and the tables it shows. */
-const VIEWS = {
+export const VIEWS = {
   overview: [],
   models: [{ rows: 'models', field: 'modelIds', columns: REQUESTS }],
   flows: [{ rows: 'flows', field: 'flowIds', columns: RUNS }],
@@ -45,7 +45,7 @@ const VIEWS = {
   services: [{ rows: 'providers', field: 'providerIds', columns: REQUESTS }, { rows: 'credentials', field: 'credentialIds', columns: REQUESTS }],
   machines: [{ rows: 'machines', field: 'machineIds', columns: ['requests', 'tokens', 'requestTime', 'uses', 'toolsFailed'] }],
   steps: [{ rows: 'nodes', field: 'nodeIds', columns: ['visits', 'runs', 'failed', 'tokens', 'toolsFailed'] }],
-  helpers: [{ rows: 'subflows', field: 'subflowIds', columns: ['helped', 'helpFailed', 'helpTime', 'tokens'] }],
+  helpers: [{ rows: 'subflows', field: 'subflowIds', columns: ['helped', 'helpFailed', 'helpTime'] }],
   compare: [],
 } satisfies Record<string, Table[]>;
 type View = keyof typeof VIEWS;
