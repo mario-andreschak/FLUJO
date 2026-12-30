@@ -1222,6 +1222,9 @@ const ROWS: UsageRow[] = [
           timeoutMs: 25_000,
         });
         await flujo.rest();
+        await waitUntil(async () => (await readTeam(teamId)).team.members.find(({ name }) => name === 'reviewer')?.turns === 2, {
+          waitingFor: 'the last turn of the team to be counted',
+        });
 
         const { team } = await readTeam(teamId);
         for (const member of team.members) {
