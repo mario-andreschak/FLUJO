@@ -65,8 +65,11 @@ beforeEach(async () => {
   jest.spyOn(mcpService, 'getClient').mockImplementation((name: string) => clients[name]);
   getConversationStates().set('chat', { conversationId: 'chat', flowId: 'agent', logicalRunId: 'run-1', status: 'running', messages: [] } as unknown as SharedState);
   await setAgentPermission('browser', { everyone: false, agents: [] });
+  // The time limit of a call passes only when a test lets it pass, however slow the computer is.
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'performance'] });
 });
 afterEach(async () => {
+  jest.useRealTimers();
   getConversationStates().clear();
   jest.restoreAllMocks();
   await restore();
@@ -83,8 +86,7 @@ it('asks for the browser in the chat, and the time the person takes does not cou
   const [question] = listPendingQuestions('chat');
   expect(question.questions[0]).toMatchObject({ permission: 'browser' });
   expect(getConversationStates().get('chat')!.pendingInputs).toMatchObject([{ kind: 'question', toolCallId: 'call-1' }]);
-  // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the tool's time limit of one second has to pass while the person thinks
-  await new Promise((resolve) => setTimeout(resolve, 1200));
+  await jest.advanceTimersByTimeAsync(60_000);
   resolvePendingQuestion('chat', question.questionId, [[PERMISSION_ANSWERS.agent]]);
   expect(await call).toMatchObject({ success: true, data: { content: [{ text: 'opened' }] } });
   expect(await openPageFromChat()).toMatchObject({ success: true });

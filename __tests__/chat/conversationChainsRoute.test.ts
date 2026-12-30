@@ -42,6 +42,8 @@ const writeConv = async (id: string, obj: Record<string, unknown>) => {
 };
 
 const getJson = async (query = '') => {
+  // Right after a start the list answers with what is read so far.
+  await (await import('@/backend/execution/flow/conversationIndex')).listConversationSummaries();
   const res = await GET(
     makeLocalRequest({ url: `http://localhost:4200/v1/chat/conversation-chains${query}` }),
   );
