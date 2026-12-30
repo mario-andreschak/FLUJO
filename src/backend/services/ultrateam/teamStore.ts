@@ -53,7 +53,6 @@ export interface UltrateamMemberRecord extends UltrateamMember {
   /** The instructions the current agent was last given; a change is passed on at its next turn. */
   instructionsSeen?: string;
   usage?: { inputTokens: number; outputTokens: number };
-  occupantUsage?: { inputTokens: number; outputTokens: number };
   lastError?: string;
   /** The code of the last error, where the person gets words of their own for it. */
   lastProblem?: FleetErrorCode;

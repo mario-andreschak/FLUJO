@@ -1,6 +1,7 @@
 import { ollamaAddresses } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
 import type { LocalAiCapability } from '@/shared/types/model/localAis';
+import { passedOnTo } from '@/shared/types/model/passedOn';
 import { createNdjsonParser } from '@/shared/utils/ndjson';
 
 const log = createLogger('backend/services/ollama');
@@ -57,29 +58,25 @@ export async function findOllama(): Promise<string> {
   return last;
 }
 
-async function readTags(url: string): Promise<OllamaTag[] | null> {
+/** List the models already pulled on the Ollama server. Empty array on any error. */
+export async function listTags(url: string): Promise<OllamaTag[]> {
   try {
     const res = await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(LISTS_WITHIN_MS) });
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const body = (await res.json()) as { models?: OllamaTag[] };
     return Array.isArray(body.models) ? body.models : [];
   } catch (err) {
     log.debug(`listTags failed: ${err instanceof Error ? err.message : String(err)}`);
-    return null;
+    return [];
   }
-}
-
-/** List the models already pulled on the Ollama server. Empty array on any error. */
-export async function listTags(url: string): Promise<OllamaTag[]> {
-  return (await readTags(url)) ?? [];
 }
 
 /** What FLUJO needs at least, so that an agent keeps its instructions, its apps and the chat in mind. */
 export const WHOLE_CONTEXT = 200_000;
 
 /** Where Ollama passes the questions to this model on to. Nothing for one that runs where that Ollama runs. */
-export const hostBehind = ({ remote_host: address }: Pick<OllamaTag, 'remote_host'>): string | undefined =>
-  (address && (URL.canParse(address) ? new URL(address).hostname : address.trim())) || undefined;
+export const hostBehind = ({ name, remote_host: address }: OllamaTag): string | undefined =>
+  passedOnTo({ name, passedOnTo: address && (URL.canParse(address) ? new URL(address).hostname : address) });
 
 /** The memory an AI may take, and the part of it that makes it answer quickly. */
 export interface RoomForAis { bytes: number; quickBytes: number }
@@ -114,7 +111,7 @@ async function describe(url: string, model: string): Promise<ModelInfo> {
   const { model_info, remote_host } = (await res.json()) as { model_info?: Record<string, unknown>; remote_host?: string };
   const info = (name: string) => Object.entries(model_info ?? {}).find(([key]) => key.endsWith(`.${name}`))?.[1];
   const length = info('context_length');
-  return { longest: typeof length === 'number' ? length : 0, bytesPerToken: bytesPerToken(info), passedOnTo: hostBehind({ remote_host }) };
+  return { longest: typeof length === 'number' ? length : 0, bytesPerToken: bytesPerToken(info), passedOnTo: hostBehind({ name: model, remote_host }) };
 }
 
 /** As many tokens as fit into the memory, but not so many that a quick AI becomes a slow one. Never fewer than FLUJO needs. */
@@ -127,57 +124,12 @@ function tokensThatFit({ longest, bytesPerToken: each }: ModelInfo, modelBytes: 
 
 const WHOLE_CONTEXT_COPY = '-flujo';
 
-export async function hostsBehindModels(url: string, names: readonly string[]): Promise<Map<string, string | undefined> | null> {
-  const unique = [...new Set(names.filter(Boolean))];
-  if (unique.length === 0) return new Map();
-  const tags = await readTags(url);
-  if (!tags) return null;
-  const byTag = new Map<string, string | undefined>();
-  for (const tag of tags) {
-    const host = hostBehind(tag);
-    byTag.set(tag.name, host);
-    if (tag.name.endsWith(':latest')) {
-      const short = tag.name.slice(0, -':latest'.length);
-      if (!byTag.has(short)) byTag.set(short, host);
-    }
-  }
-  const entries = await Promise.all(unique.map(async (name): Promise<[string, string | undefined] | null> => {
-    const base = name.endsWith(WHOLE_CONTEXT_COPY) ? name.slice(0, -WHOLE_CONTEXT_COPY.length) : name;
-    const withLatest = base.includes(':') ? base : `${base}:latest`;
-    const fromTag = byTag.get(name) ?? byTag.get(base) ?? byTag.get(withLatest);
-    if (fromTag) return [name, fromTag];
-    let confirmed = false;
-    for (const candidate of [...new Set([name, base, withLatest])]) {
-      const shown = await describe(url, candidate).then(
-        ({ passedOnTo: host }) => ({ ok: true as const, host }),
-        () => ({ ok: false as const, host: undefined }),
-      );
-      if (shown.host) return [name, shown.host];
-      if (shown.ok) {
-        confirmed = true;
-        if (candidate !== name || base === name) break;
-      }
-    }
-    return confirmed ? [name, undefined] : null;
-  }));
-  return new Map(entries.filter((entry): entry is [string, string | undefined] => entry !== null));
-}
-
 /** What this Ollama has: the models that run there, those of them that can hold the whole context, and what it only passes questions on to. */
 export async function listAis(url: string): Promise<Pick<LocalAiCapability, 'installedModels' | 'wholeContext' | 'passedOn'>> {
-  const rawTags = (await listTags(url)).map(tag => ({ name: tag.name, host: hostBehind(tag) }));
-  const rawOriginals = rawTags.filter(({ name }) => !name.endsWith(WHOLE_CONTEXT_COPY));
-  const described = await Promise.all(rawOriginals.map(({ name }) => describe(url, name).then(
-    ({ longest, passedOnTo }) => ({ longest, passedOnTo }),
-    () => ({ longest: 0, passedOnTo: undefined }),
-  )));
-  const originalHosts = new Map(rawOriginals.map(({ name, host }, index) => [name, host ?? described[index].passedOnTo]));
-  const tags = rawTags.map(({ name, host }) => ({
-    name,
-    host: host ?? (name.endsWith(WHOLE_CONTEXT_COPY) ? originalHosts.get(name.slice(0, -WHOLE_CONTEXT_COPY.length)) : originalHosts.get(name)),
-  }));
-  const originals = rawOriginals.map(({ name }, index) => ({ name, host: originalHosts.get(name), longest: described[index].longest }));
-  const able = originals.filter(({ longest }) => longest >= WHOLE_CONTEXT);
+  const tags = (await listTags(url)).map(tag => ({ name: tag.name, host: hostBehind(tag) }));
+  const originals = tags.filter(({ name }) => !name.endsWith(WHOLE_CONTEXT_COPY));
+  const lengths = await Promise.all(originals.map(({ name }) => describe(url, name).then(({ longest }) => longest, () => 0)));
+  const able = originals.filter((_, index) => lengths[index] >= WHOLE_CONTEXT);
   return {
     installedModels: tags.flatMap(({ name, host }) => host ? [] : [name]),
     wholeContext: able.flatMap(({ name, host }) => host ? [] : [name]),

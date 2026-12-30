@@ -132,10 +132,6 @@ export function occupantTurnsOf(member: Pick<UltrateamMemberRecord, 'occupantTur
   return member.occupantTurns ?? member.turns ?? 0;
 }
 
-function occupantUsageOf(member: Pick<UltrateamMemberRecord, 'occupantUsage' | 'formerOccupants' | 'usage'>): { inputTokens: number; outputTokens: number } {
-  return member.occupantUsage ?? (member.formerOccupants?.length ? undefined : member.usage) ?? { inputTokens: 0, outputTokens: 0 };
-}
-
 function wakeReason(actions: BoardAction[]): string {
   return actions.map((item) => 'unread' in item
     ? `${item.unread} unread message${item.unread === 1 ? '' : 's'} (read them with factory_inbox)`
@@ -264,7 +260,6 @@ export async function giveSeatFreshAgent(teamId: string, name: string, reason: U
       }],
       childConversationId: randomUUID(),
       occupantTurns: 0,
-      occupantUsage: { inputTokens: 0, outputTokens: 0 },
       conversationModel: undefined,
       conversationMachineId: undefined,
       instructionsSeen: undefined,
@@ -363,102 +358,6 @@ async function memberWaitsOrRuns(conversationId: string): Promise<boolean> {
     && (isWaitingForPerson(saved) || hasAllAnswers(saved) || Boolean(saved.pendingToolCalls?.length));
 }
 
-async function legacyOccupantUsage(
-  member: UltrateamMemberRecord,
-  convInput: number,
-  convOutput: number,
-  interrupted: boolean,
-): Promise<{ inputTokens: number; outputTokens: number }> {
-  if (member.occupantUsage || !member.formerOccupants?.length) return occupantUsageOf(member);
-  if (occupantTurnsOf(member) === 0) return { inputTokens: 0, outputTokens: 0 };
-  if (member.formerOccupants.some((former) => Boolean(former.machineId))) {
-    return interrupted ? { inputTokens: 0, outputTokens: 0 } : { inputTokens: convInput, outputTokens: convOutput };
-  }
-  let formerIn = 0;
-  let formerOut = 0;
-  for (const former of member.formerOccupants) {
-    const saved = getConversationStates().get(former.childConversationId)
-      ?? await loadConversationState(former.childConversationId).catch(() => undefined);
-    formerIn += saved?.usage?.promptTokens ?? 0;
-    formerOut += saved?.usage?.completionTokens ?? 0;
-  }
-  return {
-    inputTokens: Math.max(0, (member.usage?.inputTokens ?? 0) - formerIn),
-    outputTokens: Math.max(0, (member.usage?.outputTokens ?? 0) - formerOut),
-  };
-}
-
-async function reconcileSavedLocalUsage(teamId: string): Promise<void> {
-  const record = await loadUltrateam(teamId);
-  if (!record) return;
-  const settled = new Map<string, {
-    inputTokens: number;
-    outputTokens: number;
-    baseline: { inputTokens: number; outputTokens: number };
-    needsOccupantUsage: boolean;
-    hadTeamTurn: boolean;
-    completed: boolean;
-  }>();
-  for (const member of record.members) {
-    if (member.outside || member.machineId || isConversationExecutionLocked(member.childConversationId)) continue;
-    const saved = getConversationStates().get(member.childConversationId)
-      ?? await loadConversationState(member.childConversationId).catch(() => undefined);
-    if (!saved || saved.status === 'awaiting_tool_approval' || saved.status === 'running') continue;
-    const inputTokens = saved.usage?.promptTokens ?? 0;
-    const outputTokens = saved.usage?.completionTokens ?? 0;
-    const interrupted = saved.recovery?.classification === 'interrupted';
-    const baseline = await legacyOccupantUsage(member, inputTokens, outputTokens, interrupted);
-    const needsOccupantUsage = !member.occupantUsage && Boolean(member.formerOccupants?.length);
-    if (!needsOccupantUsage && inputTokens <= baseline.inputTokens && outputTokens <= baseline.outputTokens) continue;
-    const hadTeamTurn = occupantTurnsOf(member) > 0
-      || saved.messages.some((message) => typeof message.content === 'string' && message.content.includes("The team's goal:"));
-    settled.set(member.childConversationId, {
-      inputTokens,
-      outputTokens,
-      baseline,
-      needsOccupantUsage,
-      hadTeamTurn,
-      completed: saved.status === 'completed' || saved.status === 'capped',
-    });
-  }
-  if (settled.size === 0) return;
-  await mutateUltrateam(teamId, (current) => {
-    let changed = false;
-    const members = current.members.map((candidate) => {
-      const found = settled.get(candidate.childConversationId);
-      if (!found) return candidate;
-      const already = candidate.occupantUsage ?? found.baseline;
-      const deltaIn = Math.max(0, found.inputTokens - already.inputTokens);
-      const deltaOut = Math.max(0, found.outputTokens - already.outputTokens);
-      if (deltaIn === 0 && deltaOut === 0 && (!found.needsOccupantUsage || candidate.occupantUsage)) return candidate;
-      changed = true;
-      const uncountedFirst = occupantTurnsOf(candidate) === 0 && found.hadTeamTurn;
-      return {
-        ...candidate,
-        ...(uncountedFirst ? {
-          turns: (candidate.turns ?? 0) + 1,
-          occupantTurns: found.completed ? 1 : Math.max(1, occupantTurnsOf(candidate)),
-          conversationBegun: true,
-          conversationModel: candidate.model ?? '',
-          conversationMachineId: candidate.machineId ?? '',
-          instructionsSeen: candidate.instructions ?? '',
-        } : {}),
-        ...(deltaIn > 0 || deltaOut > 0 ? {
-          usage: {
-            inputTokens: (candidate.usage?.inputTokens ?? 0) + deltaIn,
-            outputTokens: (candidate.usage?.outputTokens ?? 0) + deltaOut,
-          },
-        } : {}),
-        occupantUsage: {
-          inputTokens: already.inputTokens + deltaIn,
-          outputTokens: already.outputTokens + deltaOut,
-        },
-      };
-    });
-    return changed ? { ...current, members } : undefined;
-  });
-}
-
 async function untilMemberTurnIsFree(
   conversationId: string,
   signal: AbortSignal,
@@ -481,7 +380,7 @@ async function untilMemberTurnIsFree(
   })());
 }
 
-async function runMember(live: LiveTeam, name: string, signal: AbortSignal, initialWaiting?: UltrateamMemberRecord): Promise<void> {
+async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Promise<void> {
   await ensureMemberToolSet(live, name);
   const handle = live.team.member(name);
   // Work that is still waiting after a pause, a failed turn or a stopped chat is taken up again at once.
@@ -503,59 +402,6 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal, init
   let unreachableInARow = 0;
   let unreachableSince: number | undefined;
   let toldUnreachable = false;
-  const finishWaitingLocalTurn = async (seat: UltrateamMemberRecord, first: boolean): Promise<boolean> => {
-    if (seat.machineId || !await untilMemberTurnIsFree(seat.childConversationId, signal, thenGoesOn)) return false;
-    if (signal.aborted) return true;
-    const saved = getConversationStates().get(seat.childConversationId)
-      ?? await loadConversationState(seat.childConversationId).catch(() => undefined);
-    const hadTeamTurn = !first || Boolean(saved?.messages.some((message) => typeof message.content === 'string' && message.content.includes("The team's goal:")));
-    const convInput = saved?.usage?.promptTokens ?? 0;
-    const convOutput = saved?.usage?.completionTokens ?? 0;
-    const completed = saved?.status === 'completed' || saved?.status === 'capped';
-    await mutateUltrateam(live.teamId, (current) => ({
-      ...current,
-      members: current.members.map((candidate) => {
-        if (candidate.name !== name) return candidate;
-        const sameSeat = candidate.childConversationId === seat.childConversationId;
-        const already = sameSeat ? occupantUsageOf(candidate) : occupantUsageOf(seat);
-        const deltaIn = Math.max(0, convInput - already.inputTokens);
-        const deltaOut = Math.max(0, convOutput - already.outputTokens);
-        const hasUsage = Boolean(candidate.usage || deltaIn > 0 || deltaOut > 0);
-        const counted = {
-          ...candidate,
-          ...(hadTeamTurn ? { turns: (candidate.turns ?? 0) + 1 } : {}),
-          ...(hasUsage ? {
-            usage: {
-              inputTokens: (candidate.usage?.inputTokens ?? 0) + deltaIn,
-              outputTokens: (candidate.usage?.outputTokens ?? 0) + deltaOut,
-            },
-          } : {}),
-        };
-        if (!sameSeat) return counted;
-        return {
-          ...counted,
-          conversationBegun: true,
-          ...(hasUsage ? {
-            occupantUsage: {
-              inputTokens: already.inputTokens + deltaIn,
-              outputTokens: already.outputTokens + deltaOut,
-            },
-          } : {}),
-          ...(hadTeamTurn ? {
-            occupantTurns: completed ? occupantTurnsOf(candidate) + 1 : Math.max(1, occupantTurnsOf(candidate)),
-            ...(first ? { conversationModel: seat.model ?? '', conversationMachineId: seat.machineId ?? '' } : {}),
-            instructionsSeen: seat.instructions ?? '',
-          } : {}),
-        };
-      }),
-    }));
-    live.team.notify();
-    again = await stillWaiting();
-    return true;
-  };
-  if (initialWaiting && !signal.aborted) {
-    await finishWaitingLocalTurn(initialWaiting, occupantTurnsOf(initialWaiting) === 0);
-  }
   while (!signal.aborted) {
     const wait = again ?? await (await stillWaiting() ? thenGoesOn(waitForWork()) : waitForWork());
     again = undefined;
@@ -570,7 +416,20 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal, init
     if (change) member = (await giveSeatFreshAgent(live.teamId, name, change))?.members.find((candidate) => candidate.name === name) ?? member;
     const first = occupantTurnsOf(member) === 0;
     const seat = member;
-    if (await finishWaitingLocalTurn(seat, first)) continue;
+    if (!seat.machineId && await untilMemberTurnIsFree(seat.childConversationId, signal, thenGoesOn)) {
+      if (signal.aborted) return;
+      const hadTeamTurn = !first || Boolean((await loadConversationState(seat.childConversationId).catch(() => undefined))
+        ?.messages.some((message) => typeof message.content === 'string' && message.content.includes("The team's goal:")));
+      await mutateUltrateam(live.teamId, (current) => ({
+        ...current,
+        members: current.members.map((candidate) => candidate.name === name && candidate.childConversationId === seat.childConversationId
+          ? { ...candidate, conversationBegun: true, ...(hadTeamTurn ? { occupantTurns: Math.max(1, occupantTurnsOf(candidate)) } : {}) }
+          : candidate),
+      }));
+      live.team.notify();
+      again = await stillWaiting();
+      continue;
+    }
     const turn: RunningTurn = { end: new AbortController(), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
     live.busy.set(name, turn);
     tellChange('teams');
@@ -604,39 +463,23 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal, init
     toldUnreachable = false;
     const failed = !taskChanged && (result.status === 'failed' || (result.status === 'cancelled' && Boolean(seat.machineId) && !signal.aborted));
     const error = result.status === 'failed' ? result.error ?? 'The turn failed.' : 'The turn was stopped on the member\'s machine.';
-    const savedAfter = !seat.machineId
-      ? (getConversationStates().get(seat.childConversationId) ?? await loadConversationState(seat.childConversationId).catch(() => undefined))
-      : undefined;
     const updated = await mutateUltrateam(live.teamId, (current) => ({
       ...current,
       members: current.members.map((candidate) => {
         if (candidate.name !== name) return candidate;
-        const sameSeat = candidate.childConversationId === seat.childConversationId;
-        const already = sameSeat ? occupantUsageOf(candidate) : occupantUsageOf(seat);
-        const deltaIn = savedAfter?.usage
-          ? Math.max(result.usage?.inputTokens ?? 0, (savedAfter.usage.promptTokens ?? 0) - already.inputTokens)
-          : (result.usage?.inputTokens ?? 0);
-        const deltaOut = savedAfter?.usage
-          ? Math.max(result.usage?.outputTokens ?? 0, (savedAfter.usage.completionTokens ?? 0) - already.outputTokens)
-          : (result.usage?.outputTokens ?? 0);
-        const nextOccupantUsage = {
-          inputTokens: already.inputTokens + deltaIn,
-          outputTokens: already.outputTokens + deltaOut,
-        };
         const counted = {
           ...candidate,
           turns: (candidate.turns ?? 0) + 1,
           usage: {
-            inputTokens: (candidate.usage?.inputTokens ?? 0) + deltaIn,
-            outputTokens: (candidate.usage?.outputTokens ?? 0) + deltaOut,
+            inputTokens: (candidate.usage?.inputTokens ?? 0) + (result.usage?.inputTokens ?? 0),
+            outputTokens: (candidate.usage?.outputTokens ?? 0) + (result.usage?.outputTokens ?? 0),
           },
         };
         // A turn of an agent that was replaced meanwhile still counts for the seat, never for the new agent.
-        if (!sameSeat) return counted;
-        if (taskChanged) return { ...counted, occupantUsage: nextOccupantUsage, occupantTurns: occupantTurnsOf(candidate), conversationBegun: true };
+        if (candidate.childConversationId !== seat.childConversationId) return counted;
+        if (taskChanged) return { ...counted, occupantTurns: occupantTurnsOf(candidate), conversationBegun: true };
         return {
           ...counted,
-          occupantUsage: nextOccupantUsage,
           occupantTurns: occupantTurnsOf(candidate) + (result.status === 'completed' ? 1 : 0),
           ...(first ? { conversationModel: seat.model ?? '', conversationMachineId: seat.machineId ?? '' } : {}),
           instructionsSeen: seat.instructions ?? '',
@@ -684,14 +527,14 @@ function noteGoesOn(live: LiveTeam, name: string, goesOn: boolean): void {
   else live.goesOn.delete(name);
 }
 
-function startLoop(live: LiveTeam, member: UltrateamMemberRecord, waitingOnStart = false): void {
+function startLoop(live: LiveTeam, member: UltrateamMemberRecord): void {
   if (live.loops.has(member.name) || member.outside) return;
   const isGone = Boolean(member.stopped || member.retired);
   noteGoesOn(live, member.name, !isGone && Boolean(member.failed));
   if (isGone || member.failed) return;
   const controller = new AbortController();
   live.loops.set(member.name, controller);
-  const run = bindToCurrentWorkspace(() => continueWorkOf(live, () => runForLinkedMachine(live.startedByMachine, () => runMember(live, member.name, controller.signal, waitingOnStart ? member : undefined))));
+  const run = bindToCurrentWorkspace(() => continueWorkOf(live, () => runForLinkedMachine(live.startedByMachine, () => runMember(live, member.name, controller.signal))));
   const ended = run()
     .catch((error) => log.warn('An Ultrateam member stopped unexpectedly; the next sweep starts it again', { teamId: live.teamId, member: member.name, error }))
     .finally(() => { if (live.loops.get(member.name) === controller) { live.loops.delete(member.name); live.ended.delete(member.name); } });
@@ -797,7 +640,6 @@ async function finish(live: LiveTeam): Promise<void> {
   if (!live.finishing) {
     live.accepted = false;
     const finishing = (async () => {
-      await reconcileSavedLocalUsage(live.teamId);
       const { result, hasFiles } = await readResult(live.team, live.teamId);
       const aboutFiles = hasFiles ? await wordsAboutFiles((await loadUltrateam(live.teamId))?.conversationId) : '';
       // The answer is saved as undelivered together with the team's end, so a restart in between still delivers it.
@@ -914,8 +756,6 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
   if (hasUltrateamEnded(record)) return;
   tellChatOfTeam(record);
   let live = liveTeam(record.teamId);
-  const wasLive = Boolean(live);
-  const pickedUpWaiting = new Set<string>();
   if (!live) {
     const team = openBoard(record.teamId);
     live = {
@@ -931,32 +771,19 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
       .catch((error) => { log.warn('What a team said before could not be read; its card starts with what comes now', { teamId: record.teamId, error }); return undefined; });
     current.recent.push(...before?.events ?? []);
     // A helper turn FLUJO picks up again after a restart needs its member's tools before the member's loop starts.
-    for (const member of record.members) {
-      if (!member.outside && !member.retired) {
-        await ensureMemberToolSet(current, member.name);
-        if (!member.machineId && await memberWaitsOrRuns(member.childConversationId)) pickedUpWaiting.add(member.name);
-      }
-    }
+    for (const member of record.members) if (!member.outside && !member.retired) await ensureMemberToolSet(current, member.name);
     current.release.push(team.subscribe(bindToCurrentWorkspace((batch: TeamBatch) => onBatch(current, batch)), { after: before?.cursor }));
     // The job may have been accepted, or its text changed, just before FLUJO was closed.
     const goal = await team.supervisor().call('factory_workflow', { action: 'get', taskId: ULTRATEAM_GOAL_TASK }).catch(() => null);
     if (goal?.changedAt) await keepUltrateamGoal(record.teamId, goal.problem);
-    await reconcileSavedLocalUsage(record.teamId);
     if (goal?.status === 'accepted') { await finish(current); return; }
     void countTasks(current);
   }
   live.isPaused = record.status === 'paused';
   if (record.status === 'working' && live.accepted) { await finish(live); return; }
   if (record.status === 'working') {
-    const startsNewLoops = record.members.some((member) => !member.outside && !member.retired && !live.loops.has(member.name));
-    if (wasLive && startsNewLoops) await reconcileSavedLocalUsage(record.teamId);
-    const latest = (!wasLive || startsNewLoops ? await loadUltrateam(record.teamId) : null) ?? record;
-    const current = await healFailedMembers(latest);
-    for (const member of current.members) {
-      const waiting = pickedUpWaiting.has(member.name)
-        || (wasLive && !live.loops.has(member.name) && !member.outside && !member.retired && !member.machineId && await memberWaitsOrRuns(member.childConversationId));
-      startLoop(live, member, waiting);
-    }
+    const current = await healFailedMembers(record);
+    for (const member of current.members) startLoop(live, member);
     await startOutsideMembers(live, current);
     await tellLeadAboutRetiredWork(live, current);
     live.gates.look();
@@ -1163,7 +990,6 @@ async function loopsEnd(live: LiveTeam): Promise<void> {
 }
 
 export async function stopUltrateam(teamId: string): Promise<UltrateamRecord | null> {
-  await reconcileSavedLocalUsage(teamId);
   const record = await mutateUltrateam(teamId, (current) => ['finished', 'stopped'].includes(current.status) ? undefined : { ...current, status: 'stopped', finishedAt: Date.now() });
   if (record?.status === 'stopped') {
     for (const member of record.members) {

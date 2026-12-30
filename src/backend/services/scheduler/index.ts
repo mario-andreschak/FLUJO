@@ -323,7 +323,13 @@ const DROPPED_TEXT: Record<Dropped, string> = {
 const whatStarted = ({ summary, cause, kind, changeId }: Pick<TriggerFirePayload, 'summary' | 'cause' | 'kind' | 'changeId'>) =>
   ({ triggerSummary: summary, cause: cause ?? { kind }, ...(changeId ? { changeId } : {}) });
 
-function fileEventsPayload(events: ReadonlyArray<{ event: FileWatchEvent; path: string }>): Pick<TriggerFirePayload, 'summary' | 'cause'> {
+type FileEvents = ReadonlyArray<{ event: FileWatchEvent; path: string }>;
+
+const ENOUGH_FILES_FOR_ONE_RUN = 500;
+
+const fileEventsOf = ({ context }: TriggerFirePayload): FileEvents => (context as { events?: FileEvents } | undefined)?.events ?? [];
+
+function fileEventsPayload(events: FileEvents): Pick<TriggerFirePayload, 'summary' | 'cause'> {
   return {
     summary: events.length === 1
       ? `File ${events[0].event === 'unlink' ? 'deleted' : events[0].event === 'add' ? 'added' : 'changed'}`
@@ -3615,10 +3621,6 @@ export class SchedulerService {
     return runForAutomationStarter(startedBy, fireNow);
   }
 
-  /**
-   * Overlap policy (issue #121): what becomes of a start that comes while an earlier run of its automation is not over.
-   * Undefined when it may go on. Nothing chosen means that it waits.
-   */
   private followUpFileStartOf(executionId: string, live: LiveStart, isAtWork: boolean): LiveStart | undefined {
     const ahead = [...this.live.values()]
       .filter((candidate) =>
@@ -3630,16 +3632,14 @@ export class SchedulerService {
         && candidate.start.sequence < live.start.sequence,
       )
       .sort((left, right) => left.start.sequence - right.start.sequence);
-    return (isAtWork ? ahead : ahead.slice(1)).find((candidate) => candidate.start.payload.kind === 'file');
+    return (isAtWork ? ahead : ahead.slice(1)).find(({ start: { payload } }) =>
+      payload.kind === 'file' && fileEventsOf(payload).length < ENOUGH_FILES_FOR_ONE_RUN);
   }
 
   private async foldFileEvents(waiting: LiveStart, incoming: TriggerFirePayload): Promise<void> {
     if (waiting.dropped || waiting.state === 'running' || waiting.start.startedAt) return;
-    const prevCtx = waiting.start.payload.context as { watchedPath?: string; events?: Array<{ event: FileWatchEvent; path: string }> } | undefined;
-    const nextCtx = incoming.context as { watchedPath?: string; events?: Array<{ event: FileWatchEvent; path: string }> } | undefined;
-    const prevEvents = Array.isArray(prevCtx?.events) ? prevCtx.events : [];
-    const nextEvents = Array.isArray(nextCtx?.events) ? nextCtx.events : [];
-    if (nextEvents.length === 0) return;
+    const prevEvents = fileEventsOf(waiting.start.payload);
+    const nextEvents = fileEventsOf(incoming);
     const seen = new Set(prevEvents.map((entry) => `${entry.event}\0${entry.path}`));
     const merged = [...prevEvents];
     for (const entry of nextEvents) {
@@ -3654,7 +3654,7 @@ export class SchedulerService {
       payload: {
         ...waiting.start.payload,
         ...fileEventsPayload(merged),
-        context: { ...prevCtx, ...nextCtx, events: merged },
+        context: { ...waiting.start.payload.context as object, ...incoming.context as object, events: merged },
       },
     };
     this.conditionChecks.delete(waiting.start.runId);
@@ -3664,6 +3664,10 @@ export class SchedulerService {
     }
   }
 
+  /**
+   * Overlap policy (issue #121): what becomes of a start that comes while an earlier run of its automation is not over.
+   * Undefined when it may go on. Nothing chosen means that it waits.
+   */
   private takeTurn(
     execution: PlannedExecution,
     payload: TriggerFirePayload,
@@ -3700,7 +3704,6 @@ export class SchedulerService {
     followUpFile?: LiveStart,
   ): Promise<RunRecord | 'again'> {
     if (strategy === 'skip') {
-      if (followUpFile) await this.foldFileEvents(followUpFile, payload);
       const record: RunRecord = {
         runId,
         conversationId: '',
@@ -3712,6 +3715,10 @@ export class SchedulerService {
         error: 'Previous run still in progress',
         reason,
       };
+      if (followUpFile) {
+        await this.foldFileEvents(followUpFile, payload);
+        return record;
+      }
       this.recordSchedulerSkip(execution, runId, record.error!);
       const persisted = await this.recordUnstartedFire(execution, payload, record);
       log.info(`Skipped overlapping fire for "${execution.name}"`);

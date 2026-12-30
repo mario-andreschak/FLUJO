@@ -70,12 +70,7 @@ import { deletedSummary, firstNames } from '@/backend/services/trash/deletedSumm
 import { stepModelIds } from '@/utils/shared/flowModelBoundary';
 import { aisOfAutomation } from '@/shared/types/plannedExecution';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
-import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
-import { tellChange } from '@/utils/workspaceChanges';
-import { hostsBehindModels } from '@/backend/services/ollama';
-import { normaliseOllamaRoot } from '@/backend/services/ollama/modelRegistry';
-import { mayAskOllama } from '@/shared/types/model/connection';
-import { isOnThisComputer } from '@/utils/paths';
+import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
 import { refusal, refusalOf } from '@/shared/refusal';
@@ -146,110 +141,6 @@ function requestedModel(requested: Model | SomeChanges, models: readonly Model[]
 /** How long to wait before trying again to write back healed model ids. */
 const MODEL_ID_HEAL_RETRY_MS = 5_000;
 const modelIdHeals = new Map<string, { running?: Promise<void>; retryAt: number }>();
-const ollamaHostChecks = new Map<string, { host: string | null; retryAt?: number }>();
-const ollamaRootProbes = new Map<string, Promise<Map<string, string | undefined> | null>>();
-const ollamaHostSaves = new Map<string, Promise<void>>();
-const ollamaCheckKey = (root: string, name: string) => `${root}\0${name}`;
-
-async function probeOllamaRoot(root: string, names: readonly string[]): Promise<Map<string, string | undefined> | null> {
-  const key = `${root}\0${[...new Set(names)].sort().join('\0')}`;
-  let running = ollamaRootProbes.get(key);
-  if (!running) {
-    running = hostsBehindModels(root, names).finally(() => ollamaRootProbes.delete(key));
-    ollamaRootProbes.set(key, running);
-  }
-  const found = await running;
-  const retryAt = Date.now() + MODEL_ID_HEAL_RETRY_MS;
-  for (const name of names) {
-    ollamaHostChecks.set(
-      ollamaCheckKey(root, name),
-      found?.has(name) ? { host: found.get(name) ?? null } : { host: null, retryAt },
-    );
-  }
-  return found;
-}
-
-function saveDiscoveredOllamaHosts(workspace: string, discovered: ReadonlyMap<string, string>): Promise<void> {
-  const existing = ollamaHostSaves.get(workspace);
-  const next = (existing ?? Promise.resolve()).catch(() => undefined).then(() =>
-    runWithWorkspace(workspace, () => withModelCatalogEdit(async () => {
-      const { models } = await loadStoredModels();
-      let changed = false;
-      const updated = models.map((item) => {
-        const host = !item.passedOnTo && mayAskOllama(item) ? discovered.get(item.id) : undefined;
-        if (!host) return item;
-        changed = true;
-        return { ...item, passedOnTo: host };
-      });
-      if (changed) {
-        await saveItem(StorageKey.MODELS, updated);
-        tellChange('models', workspace);
-      }
-    })).catch((error) => {
-      log.warn('Could not write back discovered remote hosts of Ollama models', error);
-    }),
-  ).finally(() => {
-    if (ollamaHostSaves.get(workspace) === next) ollamaHostSaves.delete(workspace);
-  });
-  ollamaHostSaves.set(workspace, next);
-  return next;
-}
-
-async function withOllamaPassedOn(models: Model[]): Promise<Model[]> {
-  const workspace = getCurrentWorkspace();
-  const now = Date.now();
-  const hereByRoot = new Map<string, Model[]>();
-  const awayByRoot = new Map<string, Model[]>();
-  let applied = models.map((model) => {
-    if (model.passedOnTo || !mayAskOllama(model) || !model.baseUrl) return model;
-    const root = normaliseOllamaRoot(model.baseUrl);
-    const cached = ollamaHostChecks.get(ollamaCheckKey(root, model.name));
-    if (cached && (cached.retryAt === undefined || now < cached.retryAt)) {
-      return cached.host ? { ...model, passedOnTo: cached.host } : model;
-    }
-    const target = isOnThisComputer(model.baseUrl) ? hereByRoot : awayByRoot;
-    const list = target.get(root) ?? [];
-    list.push(model);
-    target.set(root, list);
-    return model;
-  });
-
-  if (hereByRoot.size > 0) {
-    const discovered = new Map<string, string>();
-    await Promise.all([...hereByRoot.entries()].map(async ([root, group]) => {
-      const found = await probeOllamaRoot(root, group.map((item) => item.name));
-      if (!found) return;
-      for (const item of group) {
-        const host = found.get(item.name);
-        if (host) discovered.set(item.id, host);
-      }
-    }));
-    if (discovered.size > 0) {
-      applied = applied.map((item) => {
-        const host = discovered.get(item.id);
-        return host ? { ...item, passedOnTo: host } : item;
-      });
-      await saveDiscoveredOllamaHosts(workspace, discovered);
-    }
-  }
-
-  if (awayByRoot.size > 0) {
-    void (async () => {
-      const discovered = new Map<string, string>();
-      await Promise.all([...awayByRoot.entries()].map(async ([root, group]) => {
-        const found = await probeOllamaRoot(root, group.map((item) => item.name));
-        if (!found) return;
-        for (const item of group) {
-          const host = found.get(item.name);
-          if (host) discovered.set(item.id, host);
-        }
-      }));
-      if (discovered.size > 0) await saveDiscoveredOllamaHosts(workspace, discovered);
-    })();
-  }
-
-  return applied;
-}
 
 /**
  * ModelService class provides a clean interface for model-related operations
@@ -266,9 +157,7 @@ class ModelService {
       const { models, healed } = await loadStoredModels();
       if (healed > 0) void this.saveHealedModelIds();
       const withKeys = withKeysWhereNoneIsNeeded(models);
-      if (options?.withoutFollowedNames) return withKeys;
-      const withHosts = await withOllamaPassedOn(withKeys);
-      return await withFollowedFleetModelNames(withHosts);
+      return options?.withoutFollowedNames ? withKeys : await withFollowedFleetModelNames(withKeys);
     } catch (error) {
       log.warn('loadModels: Failed to load models:', error);
       if (error instanceof AisNotReadableError) throw error;
@@ -399,11 +288,6 @@ class ModelService {
       if (!modelToSave.reasoningEffort) delete modelToSave.reasoningEffort;
       if (!modelToSave.reasoningEffortOptions?.length) delete modelToSave.reasoningEffortOptions;
       if (!modelToSave.reasoningEffortWire) delete modelToSave.reasoningEffortWire;
-      if (!modelToSave.passedOnTo && mayAskOllama(modelToSave) && modelToSave.baseUrl) {
-        const root = normaliseOllamaRoot(modelToSave.baseUrl);
-        const passedOn = (await probeOllamaRoot(root, [modelToSave.name]))?.get(modelToSave.name);
-        if (passedOn) modelToSave.passedOnTo = passedOn;
-      }
 
       const [saved] = withPicturesThroughAntigravity([withModelApiName(modelToSave, models)]).models;
       await saveItem(StorageKey.MODELS, [...models, saved]);
@@ -522,7 +406,7 @@ class ModelService {
       }
 
       // Load current models
-      const models = await this.loadModels({ withoutFollowedNames: true });
+      const models = await this.loadModels();
       const { keyChosenHere, keyRefused: _refused, ...model } = requestedModel(requested, models) as ModelToSave;
       
       // Check if model exists
@@ -573,22 +457,6 @@ class ModelService {
       if (updatedModel.reasoningEffort === undefined) delete updatedModel.reasoningEffort;
       if (updatedModel.reasoningEffortOptions === undefined) delete updatedModel.reasoningEffortOptions;
       if (updatedModel.reasoningEffortWire === undefined) delete updatedModel.reasoningEffortWire;
-      const connectionChanged = updatedModel.name !== existingModel.name
-        || updatedModel.baseUrl !== existingModel.baseUrl
-        || updatedModel.provider !== existingModel.provider;
-      const rawPassedOnTo = 'changes' in requested ? requested.changes.passedOnTo : model.passedOnTo;
-      const explicitHost = typeof rawPassedOnTo === 'string' && rawPassedOnTo.trim()
-        && (!connectionChanged || 'changes' in requested || rawPassedOnTo.trim() !== existingModel.passedOnTo)
-        ? rawPassedOnTo.trim()
-        : undefined;
-      if ((connectionChanged && !explicitHost) || rawPassedOnTo === null || updatedModel.passedOnTo === undefined) {
-        delete updatedModel.passedOnTo;
-      }
-      if (!updatedModel.passedOnTo && mayAskOllama(updatedModel) && updatedModel.baseUrl) {
-        const root = normaliseOllamaRoot(updatedModel.baseUrl);
-        const passedOn = (await probeOllamaRoot(root, [updatedModel.name]))?.get(updatedModel.name);
-        if (passedOn) updatedModel.passedOnTo = passedOn;
-      }
 
       // Resolve the API key against the existing stored value. Critically, a masked
       // placeholder coming from the frontend means "unchanged" and must preserve the

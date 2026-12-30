@@ -122,9 +122,9 @@ async function loadRunFlow(): Promise<RunFlow> {
   return (await import('../runFlow')).runFlow;
 }
 
-function addUsage(total: HelperUsage, result: Pick<FlowRunResult, 'usage'>, before?: SharedState['usage']): void {
-  total.inputTokens += Math.max(0, (result.usage?.promptTokens ?? 0) - (before?.promptTokens ?? 0));
-  total.outputTokens += Math.max(0, (result.usage?.completionTokens ?? 0) - (before?.completionTokens ?? 0));
+function addUsage(total: HelperUsage, result: Pick<FlowRunResult, 'usage'>): void {
+  total.inputTokens += result.usage?.promptTokens ?? 0;
+  total.outputTokens += result.usage?.completionTokens ?? 0;
 }
 
 /** Native structured output, as `ModelHandler.askOnce` decides it. */
@@ -346,9 +346,6 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
   let schemaFailure: string | undefined;
 
   const runChild = async (signal: AbortSignal, touch: BackgroundAttempt['touch'], input: Partial<FlowRunInput>): Promise<FlowRunResult> => {
-    const before = (getConversationStates().get(childConversationId)
-      ?? await loadConversationState(childConversationId).catch(() => undefined))?.usage;
-    const beforeTotals = before ? { ...before } : undefined;
     const runFlow = await loadRunFlow();
     const result = await runFlow({
       ...(prepared.flowDefinition ? { flowDefinition: prepared.flowDefinition } : { flowId: prepared.flowId }),
@@ -371,7 +368,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
       abortSignal: signal,
       emit: (event) => { touch(event.type === 'recovery:retry' ? event.retryAt : undefined); childEmit(event); },
     });
-    addUsage(usage, result, beforeTotals);
+    addUsage(usage, result);
     progress('running');
     return result;
   };

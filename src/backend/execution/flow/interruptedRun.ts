@@ -2,7 +2,6 @@
 // from what it had saved (docs/architecture/goes-on-by-itself.md).
 import type OpenAI from 'openai';
 import { askOfConversation, isAskersTool, type KeptAsk } from '@/app/v1/responses/waitingResponses';
-import { requestCodexSessionFork } from '@/backend/services/model/adapters/codexSessionStore';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import type { RecoveryClassification } from '@/shared/types/execution/events';
 import { isHelperAtWork } from '@/backend/services/subflowTasks';
@@ -221,7 +220,6 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
     return;
   }
   const isTold = await keepForGoingOn(state);
-  state.codexSessions = requestCodexSessionFork(state.codexSessions);
   await bringHelpersAlong(state);
   parkWaitingChat(state);
   const isBroughtBack = isFromTrash(state.recovery);
@@ -234,7 +232,6 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
 
 async function settleWaiting(storageKey: StorageKey, state: SharedState): Promise<void> {
   await recoverMessagesFromLog(state);
-  state.codexSessions = requestCodexSessionFork(state.codexSessions);
   await bringHelpersAlong(state);
   markOwnRun(state.recovery!);
   await commitRecoveryTransition(storageKey, state, isWaitingForPerson(state) ? 'paused' : 'running');

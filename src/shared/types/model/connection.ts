@@ -23,14 +23,6 @@ const HOME_NETWORK = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)|^[^.:]+$|
 
 const hostOf = (address?: string): string => address && URL.canParse(address) ? new URL(address).hostname : '';
 
-export function mayAskOllama(
-  model: Pick<Model, 'provider' | 'baseUrl'> & Partial<Pick<Model, 'fallbackPolicy' | 'fleet' | 'a2a'>>,
-): boolean {
-  if (model.provider !== 'ollama' || model.fallbackPolicy || isFleetModel(model as Model) || isA2AModel(model as Model)) return false;
-  const host = hostOf(model.baseUrl);
-  return Boolean(host) && host !== 'ollama.com';
-}
-
 export function connectionOf(model: Model, models: readonly Model[] = []): Connection {
   if (model.fallbackPolicy) {
     const [first, then] = model.fallbackPolicy.modelIds.map(id => models.find(item => item.id === id)).filter(item => item !== undefined);

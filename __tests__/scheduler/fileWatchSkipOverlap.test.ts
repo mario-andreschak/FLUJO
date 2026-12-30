@@ -4,8 +4,6 @@ import { plannedExecutionsService } from '@/frontend/services/plannedExecutions'
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 describe('folder-watching automation that skips overlapping runs', () => {
   let flujo: RealChatServer;
   let seq = 0;
@@ -16,6 +14,13 @@ describe('folder-watching automation that skips overlapping runs', () => {
   };
 
   const runsOf = async (id: string) => (await plannedExecutionsService.loadRuns(id))?.runs ?? [];
+
+  const waitUntilOneStartHas = (id: string, files: string[]) => waitUntil(async () => {
+    const { listSchedulerStarts } = flujo.part<typeof import('@/backend/services/scheduler/startLine')>('backend/services/scheduler/startLine');
+    const starts = (await listSchedulerStarts()).filter(({ executionId, startedAt }) => executionId === id && !startedAt);
+    const filesOf = (context: unknown) => (context as { events: Array<{ path: string }> }).events.map((entry) => path.basename(entry.path)).sort();
+    return starts.length === 1 && filesOf(starts[0].payload.context).join() === files.join();
+  }, { waitingFor: `one start with ${files.join(' and ')}` });
 
   beforeAll(async () => {
     flujo = await RealChatServer.start();
@@ -69,22 +74,17 @@ describe('folder-watching automation that skips overlapping runs', () => {
 
       await fs.writeFile(path.join(watchedDir, 'second.txt'), 'two', 'utf8');
       await waitUntil(async () => (await entryOf(execution.id)).status.waitingStarts === 1, {
-        timeoutMs: 4_000,
         waitingFor: 'first change during the run to be counted as one waiting follow-up start before the run ends',
       });
 
       await fs.writeFile(path.join(watchedDir, 'third.txt'), 'three', 'utf8');
-      await waitUntil(async () => (await runsOf(execution.id)).some((run) => run.status === 'skipped'), {
-        timeoutMs: 4_000,
-        waitingFor: 'further change during the run to be counted as skipped before the run ends',
-      });
+      await waitUntilOneStartHas(execution.id, ['second.txt', 'third.txt']);
       expect((await entryOf(execution.id)).status.waitingStarts).toBe(1);
 
       const promptsBeforeFinish = flujo.ai.told.length;
       await flujo.ai.goOn('first.txt', 'Processed first.');
 
       await waitUntil(() => flujo.ai.told.length > promptsBeforeFinish && flujo.ai.isThinkingAbout('second.txt'), {
-        timeoutMs: 8_000,
         waitingFor: 'one follow-up run to start after the first run finishes',
       });
       const followUpPrompt = flujo.ai.told.at(-1)!;
@@ -107,7 +107,7 @@ describe('folder-watching automation that skips overlapping runs', () => {
 
       const finalRuns = await runsOf(execution.id);
       expect(finalRuns.filter((run) => run.status === 'completed')).toHaveLength(2);
-      expect(finalRuns.filter((run) => run.status === 'skipped')).toHaveLength(1);
+      expect(finalRuns).toHaveLength(2);
     } finally {
       await fetch(`/api/planned-executions/${execution.id}`, { method: 'DELETE' }).catch(() => undefined);
     }
@@ -148,7 +148,6 @@ describe('folder-watching automation that skips overlapping runs', () => {
 
       await fs.writeFile(path.join(watchedDir, 'meanwhile.txt'), 'changed during manual run', 'utf8');
       await waitUntil(async () => (await entryOf(execution.id)).status.waitingStarts === 1, {
-        timeoutMs: 4_000,
         waitingFor: 'file changed during manual run to wait as one follow-up start instead of being missed',
       });
 
@@ -156,7 +155,6 @@ describe('folder-watching automation that skips overlapping runs', () => {
       await manualPromise;
 
       await waitUntil(() => flujo.ai.isThinkingAbout('meanwhile.txt'), {
-        timeoutMs: 8_000,
         waitingFor: 'follow-up run for meanwhile.txt to start once manual run ends',
       });
       flujo.ai.thinks = false;
@@ -223,22 +221,17 @@ describe('folder-watching automation that skips overlapping runs', () => {
         waitingFor: 'third start condition check on urgent.txt',
       });
       await flujo.ai.goOn('urgent.txt', '{"fire":true,"reason":"urgent"}');
-      await waitUntil(async () => (await runsOf(execution.id)).some((run) => run.status === 'skipped'), {
-        timeoutMs: 4_000,
-        waitingFor: 'urgent.txt start to fold into boring.txt start while boring.txt is still checking condition',
-      });
+      await waitUntilOneStartHas(execution.id, ['boring.txt', 'urgent.txt']);
 
       await flujo.ai.goOn('Check conditional folder updates', 'First run finished.');
       await flujo.ai.goOn('boring.txt', '{"fire":false,"reason":"boring alone"}');
 
       await waitUntil(() => flujo.ai.isThinkingAbout('urgent.txt'), {
-        timeoutMs: 8_000,
         waitingFor: 'follow-up start to re-check AI condition on merged boring.txt + urgent.txt batch',
       });
       await flujo.ai.goOn('urgent.txt', '{"fire":true,"reason":"merged batch includes urgent.txt"}');
 
       await waitUntil(() => flujo.ai.isThinkingAbout('Check conditional folder updates'), {
-        timeoutMs: 8_000,
         waitingFor: 'follow-up run to start with merged batch',
       });
       const mergedPrompt = flujo.ai.told.at(-1)!;

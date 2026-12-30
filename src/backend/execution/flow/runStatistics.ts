@@ -57,10 +57,9 @@ export function createRunStatistics(context: RunStatisticsContext): {
     : undefined);
   // Every record names the run's agent, chat and person, so work past midnight or after a restart counts for them.
   const startedAt = () => state().statisticsRunStartedAt ?? startTime;
-  const runSource = () => state().source ?? input.source;
   const describeRun = () => describeStatisticsRun(logicalRunId, {
     context: {
-      source: runSource(),
+      source: input.source,
       flow: flowSnapshot(),
       plannedExecution,
       conversationId: effectiveConvId,
@@ -78,7 +77,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
       type: 'run.started',
       timestamp: new Date(startedAt()).toISOString(),
       runId: logicalRunId,
-      source: runSource(),
+      source: input.source,
       flow: flowSnapshot(),
       plannedExecution,
       conversationId: effectiveConvId,
@@ -96,7 +95,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
       recordStatisticsEvent(createStatisticsEvent({
         type: 'run.paused',
         runId: logicalRunId,
-        source: runSource(),
+        source: input.source,
         flow: flowSnapshot(),
         plannedExecution,
         pauseKind: result.status === 'paused_debug' ? 'debug' : 'approval',
@@ -116,7 +115,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
       recordStatisticsEvent(createStatisticsEvent({
         type: 'run.finished',
         runId: logicalRunId,
-        source: runSource(),
+        source: input.source,
         flow: flowSnapshot(),
         plannedExecution,
         outcome,

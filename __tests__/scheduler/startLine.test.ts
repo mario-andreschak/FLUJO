@@ -152,6 +152,28 @@ describe('a start that waits', () => {
     }).pending).toEqual({});
   });
 
+  it('shares thousands of files that change during a run between a few runs, each file once', async () => {
+    const execution = await create({ trigger: { type: 'file-watch', path: 'C:\\watched', events: ['add'] }, overlapStrategy: 'skip' });
+    const fire = mockFileFires.at(-1)!;
+    const added = (path: string) => ({ event: 'add' as const, path });
+    const photos = Array.from({ length: 1_200 }, (_, index) => `/watched/photo-${index}.jpg`);
+    await fire({ events: [added('/watched/first.txt')], observedAt: '2026-12-27T12:00:00.000Z' });
+    await waitUntil(() => mockRuns.length === 1);
+    for (let at = 0; at < photos.length; at += 50) {
+      await fire({ events: photos.slice(at, at + 50).map(added), observedAt: new Date(Date.UTC(2026, 11, 27, 13) + at).toISOString() });
+    }
+    await waitUntil(() => Object.keys((store.get('scheduler-file-watch-intents') as { pending: object }).pending).length === 0 && waiting(execution) === 3 && startFiles().length === 4);
+    for (let run = 0; run < 4; run += 1) {
+      await waitUntil(() => mockRuns.length === run + 1);
+      mockRuns[run].finish();
+    }
+    await waitUntil(() => startFiles().length === 0);
+
+    const told = mockRuns.slice(1).map(({ prompt }) => prompt.match(/photo-\d+\.jpg/g)!);
+    expect(told.map(names => names.length)).toEqual([500, 500, 200]);
+    expect(new Set(told.flat()).size).toBe(photos.length);
+  });
+
   it.each([['parallel', 2, 0], ['queue', 1, 1], ['skip', 1, 1]] as const)('has the next changed files in the line while a run goes on: %s', async (overlapStrategy, atOnce, inLine) => {
     const execution = await create({ trigger: { type: 'file-watch', path: 'C:\\watched', events: ['add'] }, overlapStrategy });
     const fire = mockFileFires.at(-1)!;

@@ -10,7 +10,6 @@ import {
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import { SharedState } from './types';
-import { accumulateUsage } from './runUsage';
 import { getConversationStates } from './conversationStateRegistry';
 import { commitExecutionExtensionMutation, isExecutionProtectedState } from '@/backend/execution/extensions';
 import { persistConversationState } from './persistConversationState';
@@ -1101,17 +1100,9 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
   if (end) seedSequence(conversationId, ck(conversationId), reached.sequence);
   const recovered = context.list().filter(message => !isNestedStep(message));
 
-  const foldRecoveredUsage = (messages: readonly FlujoChatMessage[]) => {
-    const knownIds = new Set(before.map(message => message.id));
-    for (const message of messages) {
-      if (!knownIds.has(message.id)) accumulateUsage(state, () => undefined, message);
-    }
-  };
-
   if (covered) {
     Object.assign(chatHistory(state), { covered: reached, notStarted });
     if (recovered.length === before.length && recovered.every((message, index) => message === before[index])) return false;
-    foldRecoveredUsage(recovered);
     state.messages = recovered;
     log.info(`Recovered what ${conversationId} logged after it was last saved.`);
     return true;
@@ -1119,10 +1110,7 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
 
   const given = before.filter(message => message.role !== 'system' && !!message.id);
   const adopted = recovered.length > given.length && given.every(message => context.has(message.id));
-  if (adopted) {
-    foldRecoveredUsage(recovered);
-    state.messages = recovered;
-  }
+  if (adopted) state.messages = recovered;
   const inContext = new Set(state.messages?.map(message => message.id));
   const shown = mergeShownMessages(logged.list(), known.list(), id => logged.get(id)).map(message =>
     isInModelContext(message) && !inContext.has(message.id) ? { ...message, outOfContext: true as const } : message);
@@ -1139,10 +1127,7 @@ export interface RecoveredConversationTranscript {
 
 /** A copy of `state` that also holds what was logged since it was saved. `state` stays as it is. */
 export async function withLoggedMessages(state: Readonly<SharedState>): Promise<SharedState> {
-  const view: SharedState = {
-    ...state,
-    ...(state.usage ? { usage: structuredClone(state.usage) } : {}),
-  };
+  const view = { ...state };
   if (!state.ephemeral && SAFE_ID.test(state.conversationId ?? '')) {
     await flushConversationLogForRead(state.conversationId!);
     if (await holdsWholeLog(state)) return view;

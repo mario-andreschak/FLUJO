@@ -58,7 +58,7 @@ describe('withOllamaLock', () => {
     setLoadedModel(root, 'qwen3.5:9b');
     const local = heldUntilReleased();
     const working = withOllamaLock(root, () => local.released);
-    const cloud = { id: 'cloud', name: 'my-writer', passedOnTo: 'ollama.com', provider: 'ollama', baseUrl: `${root}/v1`, ApiKey: '' } as Model;
+    const cloud = { id: 'cloud', name: 'gemma4:cloud', provider: 'ollama', baseUrl: `${root}/v1`, ApiKey: '' } as Model;
     const answer = oneOllamaModelAtATime(cloud, async () => 'answered', { beforeNoting: async () => undefined });
     expect(await Promise.race([answer, nextTurn()])).toBe('answered');
     expect(getLoadedModel(root)).toBe('qwen3.5:9b');
