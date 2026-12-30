@@ -170,6 +170,18 @@ describe('from a phone in the same network', () => {
   });
 });
 
+it('does not read a chat again that another part of the server has read', async () => {
+  await save('waiting', { status: 'awaiting_tool_approval', pendingToolCalls: [call('c1', 'send')] });
+  getConversationStates().delete('waiting');
+  let route = {} as { GET: typeof GET };
+  jest.isolateModules(() => { route = jest.requireActual('@/app/api/needs-you/route'); });
+  const opened = jest.spyOn(fs, 'open');
+  const answer = await (await route.GET(new Request('http://localhost/api/needs-you', { headers }) as never)).json() as MattersAnswer;
+  expect(answer.matters.map(({ chat }) => chat)).toEqual(['waiting']);
+  expect(opened.mock.calls.filter(([file]) => String(file).endsWith('waiting.json') && !String(file).includes('summaries'))).toEqual([]);
+  opened.mockRestore();
+});
+
 it('lists the other chats when one cannot be read', async () => {
   await save('chat-1', { status: 'awaiting_tool_approval', pendingInputs: [question] });
   await save('damaged', { status: 'awaiting_tool_approval', pendingInputs: [form] });
