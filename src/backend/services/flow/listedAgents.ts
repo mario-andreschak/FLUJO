@@ -116,3 +116,18 @@ export async function nameOfAgent(id: string): Promise<string | undefined> {
   await openListedAgents().catch(() => undefined);
   return listedAgentName(id);
 }
+
+export async function nameOfPersona(id: string): Promise<string | undefined> {
+  await openListedPersonas().catch(() => undefined);
+  return listedPersonaName(id);
+}
+
+export async function personaNameOfState(state: {
+  personaAttribution?: { personaId?: string };
+  personaTargetId?: string;
+  personaInstructionContext?: { personaName?: string };
+} | null | undefined): Promise<string | undefined> {
+  const personaId = state?.personaAttribution?.personaId ?? state?.personaTargetId;
+  if (!personaId) return undefined;
+  return (await nameOfPersona(personaId)) ?? state?.personaInstructionContext?.personaName;
+}

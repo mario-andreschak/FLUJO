@@ -12,6 +12,7 @@ import {
   snapshotBehaviorFlowDependencies,
 } from './behaviorRevisions';
 import { authoredCoreFlowRef } from './personaComposition';
+import { withDefaultPersonaAbilities } from './factory';
 import {
   activateBehaviorBindingRevision,
   createBehaviorRevision,
@@ -128,7 +129,8 @@ export async function resolvePersonaCoreRevision(
         `Persona Core Flow ${JSON.stringify(coreFlowRef)} no longer exists.`,
       );
     }
-    const flowSnapshot = await snapshotBehaviorFlowDependencies(authoredFlow);
+    const preparedFlow = !authoredFlow.personaOwnership ? withDefaultPersonaAbilities(authoredFlow) : authoredFlow;
+    const flowSnapshot = await snapshotBehaviorFlowDependencies(preparedFlow);
     const contentHash = hashBehaviorFlow(flowSnapshot);
     if (await (await import('../harness/profiles')).isHarnessBehaviorSelection(persona.id, binding.id, active.id, coreFlowRef, contentHash)) return active;
     if (

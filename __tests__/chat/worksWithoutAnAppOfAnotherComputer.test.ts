@@ -88,6 +88,7 @@ beforeAll(async () => {
     response.writeHead(code, { 'Content-Type': 'application/json' }).end(body && JSON.stringify(body));
   });
   await new Promise<void>(resolve => relay.listen(0, '127.0.0.1', resolve));
+  process.env.FLUJO_BASE_URL = `http://127.0.0.1:${(relay.address() as AddressInfo).port}`;
   const laptop = {
     machineId: LAPTOP, card: { machineId: LAPTOP, name: 'Laptop', publicKey: 'key', addresses: [] }, scopesGranted: [], scopesHeld: ['tools'],
     pairedAt: SINCE, unreachableSince: SINCE,

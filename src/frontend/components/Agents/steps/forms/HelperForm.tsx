@@ -39,7 +39,7 @@ export default function HelperForm({ step }: { step: FlowNode }) {
       <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
         <PickField
           label={t('agentEdit.helper.which')}
-          options={helpersToPick(agents, agent.id, t)}
+          options={helpersToPick(agents, agent.id, t, chosen?.id)}
           value={chosen?.id}
           placeholder={t('agentEdit.helper.choose')}
           error={agents && !chosen && values.subflowId ? t('agentEdit.helper.gone') : undefined}

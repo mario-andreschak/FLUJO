@@ -5,6 +5,7 @@ import { assertFlowExecutionCurrent } from '@/backend/execution/flow/executionAu
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { EmitFn } from '@/shared/types/execution/events';
 import { flowService } from '@/backend/services/flow/index';
+import { personaNameOfState } from '@/backend/services/flow/listedAgents';
 import { latestAnswer } from './conversationMessages';
 import type { FlowRunStatus } from './runFlowContract';
 import { withoutHelperNotes } from '@/shared/utils/helperResult';
@@ -39,8 +40,9 @@ export async function publishRunFlowEvent(
     if (!flowId) {
       return;
     }
-    let flowName: string | undefined = state.flowSnapshot?.name;
-    if (!state.flowSnapshot) {
+    const personaName = await personaNameOfState(state);
+    let flowName: string | undefined = personaName ?? state.flowSnapshot?.name;
+    if (!personaName && !state.flowSnapshot) {
       try {
         flowName = (await flowService.getFlow(flowId))?.name ?? undefined;
       } catch {
