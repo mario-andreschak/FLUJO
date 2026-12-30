@@ -9,6 +9,7 @@ import { draftOf, inputOf } from '@/frontend/components/automations/form/automat
 import { doneBy } from '@/frontend/components/automations/form/WhatPart';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
 import { helpersToPick } from '@/frontend/components/Agents/steps/helpersToPick';
+import { aisOfAgent, changeAiOfAgent } from '@/frontend/components/AgentWithMemory/agentAis';
 import { translate } from '@/frontend/i18n/messages';
 import { deletionsService } from '@/frontend/services/deletions';
 import { flowService } from '@/frontend/services/flow';
@@ -130,6 +131,26 @@ function encodedTool(server: string, tool: string): string {
     'backend/execution/flow/handlers/toolNamespace',
   );
   return names.encodeToolName(server, tool);
+}
+
+async function connectSecondAi(id: string): Promise<Model> {
+  const models = (await (await fetch('/api/model')).json()) as Model[];
+  const played = models.find(m => m.id === 'played')!;
+  const added: Model = {
+    id,
+    name: id,
+    provider: 'openai',
+    adapter: 'openai',
+    ApiKey: 'played',
+    baseUrl: played.baseUrl,
+  };
+  const res = await fetch('/api/model', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(added),
+  });
+  expect(res.status).toBe(201);
+  return added;
 }
 
 async function uploadFile(name: string, content: string, type = 'text/plain'): Promise<FileReference> {
@@ -409,6 +430,105 @@ const rows: EverydayMemoryRow[] = [
       } finally {
         await cleanupAutomations(createdAutomations);
       }
+    },
+  },
+  {
+    what: 'uses an existing saved agent for an agent with memory’s steps — shared and as its own copy when changing AI — without losing memory and task abilities',
+    state: 'agent with memory made from Helper and switched to a saved step-editor agent',
+    run: async () => {
+      const altAi = await connectSecondAi(nextId('iris-alt-ai'));
+      const invoiceReader = newAgent('Invoice Reader', {
+        name: 'Read Invoice',
+        model: PLAYED_MODEL,
+        instructions: 'Read invoices carefully and note payment facts.',
+      });
+      expect((await flowService.addFlow(invoiceReader)).success).toBe(true);
+
+      const helperRole = await rolesService.create({
+        name: nextId('Helper'),
+        prompt: 'Help with daily work.',
+      });
+      const { persona } = await personasService.create({
+        name: 'Iris',
+        mission: 'Track supplier invoices.',
+        roleVersionId: helperRole.currentVersionId,
+        idempotencyKey: nextId('iris-key'),
+      });
+
+      // Switch Iris's main steps to use the shared saved agent "Invoice Reader"
+      const beforeComp = await personasService.getComposition(persona.id);
+      await personasService.updateComposition(persona.id, {
+        expectedUpdatedAt: beforeComp.expectedUpdatedAt,
+        coreBinding: { mode: 'shared', sharedFlowRef: invoiceReader.id },
+      });
+
+      // Preview on Overview ("What it can do") still shows native memory & task abilities
+      const sharedPreview = await personasService.executionPreview(persona.id);
+      expect(sharedPreview.nativeAbilities).toEqual(
+        expect.arrayContaining(['remember', 'recall', 'work_item_list', 'report_activity_outcome']),
+      );
+
+      // Chat with Iris while using shared "Invoice Reader": tell her in own words to remember a payment
+      const chatId = nextId('iris-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'iris-1',
+        text: 'Please remember that invoice 409 is paid in full.',
+        when: 'after',
+        setup: { answerer: { kind: 'memory', id: persona.id, name: 'Iris' }, apps: [], level: 'never' },
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('invoice 409 is paid in full'), {
+        waitingFor: 'Iris to receive iris-1',
+      });
+      await flujo.ai.goOn('invoice 409 is paid in full', [
+        {
+          name: 'remember',
+          args: {
+            content: 'Invoice 409 is paid in full.',
+            user_words: 'Please remember that invoice 409 is paid in full.',
+            kind: 'semantic',
+            scope: 'persona',
+            confidence: 1,
+            importance: 0.9,
+          },
+        },
+      ]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('Remembered, in the words of the user'), {
+        waitingFor: 'Iris to receive remember tool result',
+      });
+      await flujo.ai.goOn('Remembered, in the words of the user', 'Noted that invoice 409 is paid.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+
+      // Change Iris's AI -> detaches shared "Invoice Reader" into Iris's own copy without touching "Invoice Reader"
+      const models = [PLAYED_MODEL, altAi];
+      const changed = await changeAiOfAgent(persona.id, PLAYED_MODEL.id, altAi, models);
+      expect(changed.length).toBeGreaterThan(0);
+      expect([...aisOfAgent(await personasService.getComposition(persona.id), models).keys()]).toEqual([altAi.id]);
+
+      const afterCopyComp = await personasService.getComposition(persona.id);
+      const copiedCoreFlowId = afterCopyComp.core!.effectiveFlowRef;
+      expect(copiedCoreFlowId).not.toBe(invoiceReader.id);
+      const copiedCoreFlow = (await flowService.readFlow(copiedCoreFlowId))!;
+      const copiedProcess = copiedCoreFlow.nodes.find(n => n.type === 'process')!;
+      expect(Array.isArray(copiedProcess.data.properties?.personaTools)).toBe(true);
+
+      // Enabling goal abilities via /core/reconcile works on the copied Core flow
+      const reconcileRes = await fetch(`/v1/personas/${encodeURIComponent(persona.id)}/core/reconcile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enableGoalAbilities: {
+            processNodeId: copiedProcess.id,
+            expectedFlowUpdatedAt: copiedCoreFlow.updatedAt ?? 0,
+          },
+        }),
+      });
+      expect(reconcileRes.status).toBe(200);
+
+      await restartFlujo();
+      const notes = await personasService.notes(persona.id, '');
+      expect(notes.groups.remembered.notes.some(n => n.note.content.includes('invoice 409 is paid in full'))).toBe(true);
     },
   },
 ];

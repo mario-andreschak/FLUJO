@@ -47,6 +47,7 @@ import {
   PersonaDomainNotFoundError,
   withPersonaDomainMutation,
 } from './domainMutation';
+import { withDefaultPersonaAbilities } from './factory';
 import { compositionAt } from './personaVersions';
 import {
   createBehaviorBindingIfAbsent,
@@ -618,6 +619,7 @@ export async function copyPersonaCompositionFlow(
         input.sourceFlowRef,
         persona.id,
         `${source.name} · ${persona.name}`,
+        input.target === 'core' ? { kind: 'core' } : undefined,
       );
       if (!cloned.success || !cloned.flow) {
         throw new PersonaDomainConflictError(
@@ -625,6 +627,14 @@ export async function copyPersonaCompositionFlow(
         );
       }
       copiedFlow = cloned.flow;
+      if (input.target === 'core' && !source.personaOwnership) {
+        const prepared = withDefaultPersonaAbilities(copiedFlow);
+        const saved = await flowService.saveFlow(prepared);
+        if (!saved.success) {
+          throw new PersonaDomainConflictError(saved.error || 'The Persona Flow copy could not be saved.');
+        }
+        copiedFlow = (await flowService.getFlow(copiedFlow.id)) ?? prepared;
+      }
 
       const current = persona.composition ?? {};
       let next: PersonaCompositionPreferences;
