@@ -168,6 +168,7 @@ const orNothing = read => { try { return read(); } catch (error) { if (isGone(er
 const safely = read => { try { return read(); } catch { return undefined; } };
 const milliseconds = nanoseconds => Number(nanoseconds) / 1e6;
 
+/** What stands in folders, as long as one question is looked into. The next one may be about a file that came since. */
 let namesIn;
 const forgetNames = () => { namesIn = undefined; };
 function entriesOf(dir) {
@@ -1837,7 +1838,10 @@ async function answer({ type, number, ...question }) {
 parentPort.on('message', message => {
   if (message.type === 'room') room = message;
   else if (message.type === 'there') parentPort.postMessage({ type: 'here' });
-  else void answer(message);
+  else {
+    forgetNames();
+    void answer(message);
+  }
 });
 parentPort.postMessage({ type: 'opened' });
 `;
