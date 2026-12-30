@@ -14,6 +14,7 @@ import {
   hashBehaviorFlow,
   snapshotBehaviorFlowDependencies,
 } from './behaviorRevisions';
+import { withDefaultPersonaAbilities } from './factory';
 import { resolvePersonaCoreRevision } from './personaCoreResolver';
 import {
   activateBehaviorBindingRevision,
@@ -155,7 +156,10 @@ export async function resolveEffectiveBehaviorRevision(
       );
     }
 
-    const validation = await validateFlowObjectForRun(captured.flow);
+    const preparedFlow = !captured.flow.personaOwnership
+      ? withDefaultPersonaAbilities(captured.flow)
+      : captured.flow;
+    const validation = await validateFlowObjectForRun(preparedFlow);
     if (!validation.isRunnable) {
       const details = validation.issues
         .filter((issue) => issue.severity === 'error')
@@ -173,7 +177,7 @@ export async function resolveEffectiveBehaviorRevision(
     let flowSnapshot;
     let contentHash;
     try {
-      flowSnapshot = await snapshotBehaviorFlowDependencies(captured.flow);
+      flowSnapshot = await snapshotBehaviorFlowDependencies(preparedFlow);
       contentHash = hashBehaviorFlow(flowSnapshot);
     } catch (error) {
       throw new BehaviorFlowResolutionError(

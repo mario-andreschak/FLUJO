@@ -16,6 +16,7 @@ import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import type { FleetDirectoryEntry, FleetOffers, LinkedMachine } from '@/shared/types/fleet';
 import type { ChatSetup, NewChat } from '@/shared/types/chatPage';
+import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent/memoryUpkeepRole';
 import type { Model } from '@/shared/types/model';
 import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
 import { getConversationModelCapabilities } from '@/shared/types/model/overrides';
@@ -149,7 +150,10 @@ export function createSetupServices(): SetupServices {
 
     async startsOf({ kind, id }) {
       if (kind === 'memory') {
-        return (await personasService.getComposition(id)).behaviorCards.map(({ slotKey, name }) => ({ id: slotKey, name }));
+        const { behaviorCards } = await personasService.getComposition(id);
+        return behaviorCards
+          .filter(({ slotKey }) => slotKey !== MEMORY_UPKEEP_ROLE && slotKey !== 'primary')
+          .map(({ slotKey, name }) => ({ id: slotKey, name }));
       }
       if (kind !== 'agent') return [];
       return ((await flowService.readFlows()).find(flow => flow.id === id)?.nodes ?? [])

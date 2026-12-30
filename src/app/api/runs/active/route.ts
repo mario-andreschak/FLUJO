@@ -4,6 +4,7 @@ import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { FlowInvocationSource } from '@/backend/execution/flow/types';
 import { flowService } from '@/backend/services/flow';
+import { personaNameOfState } from '@/backend/services/flow/listedAgents';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 
@@ -87,7 +88,7 @@ async function GET_handler(request: Request) {
       active.push({
         conversationId: state.conversationId,
         flowId: state.flowId,
-        flowName: await resolveFlowName(state.flowId, state.flowSnapshot?.name),
+        flowName: (await personaNameOfState(state)) ?? await resolveFlowName(state.flowId, state.flowSnapshot?.name),
         status: state.status,
         startedAt:
           typeof state.createdAt === 'number'

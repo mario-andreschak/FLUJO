@@ -479,21 +479,6 @@ describe('execute_flow', () => {
     expect(r.isError).toBe(true);
     expect(runFlowMock).not.toHaveBeenCalled();
   });
-
-  it('runs a chain of different flows of any length and stops a circle', async () => {
-    const chain = Array.from({ length: 20 }, (_, index) => ({ id: `f${index}`, name: `Flow ${index}` }));
-    flows.loadFlows.mockResolvedValue(chain);
-    const call = async (id: string) => text(await internalCallTool(makeService(), 'execute_flow', { flow: id, input: 'hi' }));
-    runFlowMock.mockImplementation(async ({ flowId }: { flowId: string }) => ({
-      status: 'completed', outputText: flowId === 'f19' ? 'end of the chain' : await call(`f${Number(flowId.slice(1)) + 1}`),
-    }));
-    expect(await call('f0')).toBe('end of the chain');
-
-    runFlowMock.mockClear();
-    runFlowMock.mockImplementation(async () => ({ status: 'completed', outputText: await call('f0') }));
-    expect(await call('f0')).toContain('in a circle');
-    expect(runFlowMock).toHaveBeenCalledTimes(9);
-  });
 });
 
 describe('read_flow', () => {

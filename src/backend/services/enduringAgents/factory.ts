@@ -95,7 +95,7 @@ function sha256(value: unknown): string {
   return createHash('sha256').update(canonicalJson(value)).digest('hex');
 }
 
-function withDefaultPersonaAbilities(source: Flow): Flow {
+export function withDefaultPersonaAbilities(source: Flow): Flow {
   const flow = structuredClone(source);
   for (const node of flow.nodes) {
     if (node.type !== 'process') continue;
@@ -490,7 +490,7 @@ async function preparePersonaCreationFlows(
   ));
   const preparedBehaviorFlows = await Promise.all(behaviorFlows.map(
     (flow) => requireRunnableGeneratedFlow(
-      bindDefaultModelToFlow(flow, defaultModelId),
+      bindDefaultModelToFlow(withDefaultPersonaAbilities(flow), defaultModelId),
       `Behavior Flow ${JSON.stringify(flow.name)}`,
     ),
   ));

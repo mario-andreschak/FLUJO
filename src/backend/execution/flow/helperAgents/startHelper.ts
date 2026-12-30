@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
+import { answersOnlyAfter, cannotAnswerNow, whileWaiting } from '@/backend/services/enduringAgents/waitingAgents';
 import { closestNamesHint, theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
-import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { Model } from '@/shared/types/model';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
@@ -19,6 +19,7 @@ import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
+import { callersWith } from '../flowCallChain';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { withConversationExecutionLock } from '../conversationExecutionLock';
 import { saveConversationFile } from '../conversationFiles';
@@ -145,13 +146,14 @@ async function serverToolNames(servers: Array<{ name: string; tools?: string[] }
   return { tools };
 }
 
-async function findSavedAgent(ref: string): Promise<Flow | undefined> {
-  return await flowService.getFlow(ref).catch(() => null)
-    ?? theOneMeant(ref, flowsMeantBy(ref, await flowService.loadFlows()));
+async function findSavedAgent(ref: string) {
+  const { ownAgentsMeantBy } = await import('@/backend/services/scheduler/wholeAgent');
+  return theOneMeant(ref, await ownAgentsMeantBy(ref));
 }
 
 interface PreparedHelper {
   flowId: string;
+  personaId?: string;
   flowDefinition?: Flow;
   model?: Model;
   label: string;
@@ -165,14 +167,25 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
   if (request.flow) {
     const saved = await findSavedAgent(request.flow);
     if (!saved) {
-      const names = (await flowService.loadFlows()).map(({ name }) => name);
+      const { listPersonas } = await import('@/backend/services/enduringAgents/store');
+      const [flows, personas] = await Promise.all([flowService.loadFlows(), listPersonas()]);
+      const names = [
+        ...flows.filter(({ personaOwnership }) => !personaOwnership).map(({ name }) => name),
+        ...personas.map(({ name }) => name),
+      ];
       return { error: `There is no saved agent called "${request.flow}".${closestNamesHint(request.flow, names)}` };
     }
-    const firstModel = saved.nodes.find((node) => node.type === 'process')?.data?.properties?.boundModel as string | undefined;
+    const firstModel = saved.flow?.nodes.find((node) => node.type === 'process')?.data?.properties?.boundModel as string | undefined;
     const label = request.label?.trim() || saved.name || 'Helper';
-    if (!toolSets) return { flowId: saved.id, model: resolveHelperModel(firstModel, models), label };
+    if (saved.isPersona) {
+      if (toolSets) return { error: `The agent with memory "${saved.name}" cannot take helper tool sets.` };
+      if (answersOnlyAfter(saved.id, callersWith(parent))) return { error: cannotAnswerNow(saved.name) };
+      return { flowId: saved.id, personaId: saved.id, model: resolveHelperModel(firstModel, models), label };
+    }
+    const flow = saved.flow!;
+    if (!toolSets) return { flowId: flow.id, model: resolveHelperModel(firstModel, models), label };
     // Tool sets live on the helper's own copy of the agent, never on the saved one.
-    const copy: Flow = structuredClone(saved);
+    const copy: Flow = structuredClone(flow);
     copy.id = helperFlowId(childConversationId);
     for (const node of copy.nodes) {
       if (node.type === 'process') node.data.properties = { ...(node.data.properties ?? {}), toolSets };
@@ -243,7 +256,7 @@ export async function ensureRestingHelperConversation(
     } catch {
       return false;
     }
-    if ('error' in prepared) return false;
+    if ('error' in prepared || prepared.personaId) return false;
     const { approvalConversationId, owner } = chatOf(parent);
     const now = Date.now();
     const base: SharedState = {
@@ -346,6 +359,65 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
   let schemaFailure: string | undefined;
 
   const runChild = async (signal: AbortSignal, touch: BackgroundAttempt['touch'], input: Partial<FlowRunInput>): Promise<FlowRunResult> => {
+    if (prepared.personaId) {
+      await copyFolderOfChat(parent.conversationId!, childConversationId);
+      const {
+        cancelPersonaFlowDispatchById,
+        submitPersonaFlowDispatch,
+        waitForPersonaFlowDispatch,
+      } = await import('@/backend/services/enduringAgents/personaDispatcher');
+      const submission = await submitPersonaFlowDispatch({
+        personaId: prepared.personaId,
+        idempotencyKey: `helper:${childConversationId}:${randomUUID()}`,
+        kind: 'interactive_chat',
+        source: { kind: 'chat', sourceId: childConversationId },
+        relationKey: childConversationId,
+        relatedAction: 'steer',
+        summary: prepared.label || 'Workflow helper',
+        flowInput: {
+          ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
+          ...(input.messages !== undefined ? { messages: input.messages } : {}),
+          ...(input.resumeAsNewTurn !== undefined ? { resumeAsNewTurn: input.resumeAsNewTurn } : {}),
+          ...(input.todos !== undefined ? { todos: input.todos } : {}),
+          source: 'internal',
+          mode: 'conversation',
+          conversationId: childConversationId,
+          title: prepared.label || buildConversationTitle(prompt),
+          flujo: true,
+          requireApproval: approvalLevelOf(parent),
+          onApprovalRequired: parent.onApprovalRequired,
+          debug: false,
+          userTurn: true,
+          chainDepth: (parent.chainDepth ?? 0) + 1,
+        },
+      }, { waitForCompletion: false });
+      let record = submission.dispatch;
+      if (record.state !== 'completed' && record.state !== 'error' && record.state !== 'cancelled') {
+        const onAbort = () => {
+          void cancelPersonaFlowDispatchById({
+            personaId: prepared.personaId!,
+            dispatchId: record.id,
+            reason: 'Caller cancelled helper.',
+          }).catch(() => undefined);
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        try {
+          record = await whileWaiting(callersWith(parent), prepared.personaId, () => waitForPersonaFlowDispatch(submission.dispatch.id));
+        } finally {
+          signal.removeEventListener('abort', onAbort);
+        }
+      }
+      progress('running');
+      const isCancelled = record.state === 'cancelled' || signal.aborted;
+      const isFailed = record.state === 'error' || isCancelled;
+      return {
+        status: isFailed ? 'error' : 'completed',
+        outputText: record.outcome?.outputText ?? '',
+        runId: record.outcome?.runId ?? record.id,
+        ...(record.error ? { error: { message: record.error.message, code: record.error.code } } : {}),
+        sharedState: { isCancelled } as SharedState,
+      } as FlowRunResult;
+    }
     const runFlow = await loadRunFlow();
     const result = await runFlow({
       ...(prepared.flowDefinition ? { flowDefinition: prepared.flowDefinition } : { flowId: prepared.flowId }),

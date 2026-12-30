@@ -1,4 +1,5 @@
 // Files the problems a run nobody watched reported as one ticket per conversation (#1701).
+import { personaNameOfState } from '@/backend/services/flow/listedAgents';
 import { createLogger } from '@/utils/logger';
 import type { ProblemReport, ProblemReportKind } from '@/shared/types/execution/problemReport';
 import type { SharedState } from './types';
@@ -43,7 +44,7 @@ export async function fileProblemReportTicket(state: SharedState): Promise<void>
   if (!conversationId) return;
   try {
     const { ticketService } = await import('@/backend/services/ticket');
-    const flowName = state.statisticsFlowName ?? state.flowSnapshot?.name;
+    const flowName = (await personaNameOfState(state)) ?? state.statisticsFlowName ?? state.flowSnapshot?.name;
     const result = await ticketService.upsertConversationTicket({
       conversationId,
       label: PROBLEM_REPORT_TICKET_LABEL,

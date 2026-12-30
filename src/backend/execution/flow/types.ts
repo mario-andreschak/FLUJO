@@ -1586,7 +1586,7 @@ export interface SharedState extends DebuggerStateView {
      * each other in an endless circle.
      */
     runDepth?: number;
-    /** The flows above this run, from the top one to the one that started it. */
+    /** The agents above this run, from the top one to the one that started it: ids of flows and of agents with memory. */
     callerFlowIds?: string[];
 
     /**
