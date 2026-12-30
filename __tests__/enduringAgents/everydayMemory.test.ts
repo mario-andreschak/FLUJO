@@ -24,6 +24,7 @@ import { mcpService as pageMcp } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { rolesService } from '@/frontend/services/roles';
+import { workflowService } from '@/frontend/services/workflows';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { Translator } from '@/frontend/i18n';
 import type { FileReference } from '@/shared/types/chatPage';
@@ -61,6 +62,11 @@ function scheduler() {
 }
 
 async function ensureSchedulerStarted(workspace?: string): Promise<void> {
+  flujo
+    .part<typeof import('@/backend/execution/flow/ultracode/ultracodeTools')>(
+      'backend/execution/flow/ultracode/ultracodeTools',
+    )
+    .registerUltracodeToolSets();
   (globalThis as { __flujo_shutdown_hooks_registered?: boolean }).__flujo_shutdown_hooks_registered = true;
   const res = await fetch(withWorkspaceUrl('/api/planned-executions/reconcile', workspace), {
     method: 'POST',
@@ -984,6 +990,106 @@ const rows: EverydayMemoryRow[] = [
       expect(afterRestart.messages.some(m => JSON.stringify(m.content).includes('evergreen renewal'))).toBe(true);
       const noraRowAfterRestart = (await flujo.api().list({})).rows.find(r => r.id === chatId)!;
       expect(actionsFor([noraRowAfterRestart]).has('duplicate')).toBe(false);
+    },
+  },
+  {
+    what: 'calls an agent with memory as a helper inside a workflow script with its memory intact and never hints \"<Name> Core\" on typos',
+    state: 'background workflow calling an agent with memory by name and id across a restart',
+    run: async () => {
+      const role = await rolesService.create({
+        name: nextId('Release Keeper'),
+        prompt: 'Keep track of release freeze dates.',
+      });
+      const { persona } = await personasService.create({
+        name: 'Vera',
+        mission: 'Guard release freeze rules.',
+        roleVersionId: role.currentVersionId,
+        idempotencyKey: nextId('vera-workflow-key'),
+        initialMemories: [{ content: 'Code freeze begins every Thursday at 18:00 UTC.' }],
+      });
+
+      const chatId = nextId('vera-wf-chat');
+      await workflowService.setChatUltracode(chatId, 'on');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'wf-1',
+        text: 'ultracode check freeze rules with Vera vera-wf-start',
+        when: 'after',
+        setup: { answerer: { kind: 'ai', id: PLAYED_MODEL.id, name: PLAYED_MODEL.name }, apps: [], level: 'never' },
+      });
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('vera-wf-start'), {
+        waitingFor: 'workflow host turn to reach AI',
+      });
+      await flujo.ai.goOn('vera-wf-start', [
+        {
+          name: 'run_workflow',
+          args: {
+            script: `export const meta = { name: 'Check Freeze Rules', phases: [{ title: 'Ask Vera' }] };
+phase('Ask Vera');
+const missed = await agent('Typo check', { flow: 'Ver', label: 'Typo' });
+const byName = await agent('When does code freeze start vera-helper-1?', { flow: 'Vera', label: 'Ask Vera' });
+const byId = await agent('Confirm freeze day vera-helper-2?', { flow: '${persona.id}', label: 'Confirm Vera' });
+return { missed, byName, byId };`,
+          },
+        },
+      ]);
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('The workflow runs in the background'), {
+        waitingFor: 'workflow host turn after run_workflow result',
+      });
+      await flujo.ai.goOn('The workflow runs in the background', 'Running the freeze check workflow.');
+
+      await waitUntil(
+        () => flujo.ai.told.some(t => t.includes('vera-helper-1') && !t.includes('vera-wf-start')),
+        { waitingFor: 'Vera workflow helper 1 to receive question' },
+      );
+      const helper1Prompt = flujo.ai.told.find(t => t.includes('vera-helper-1') && !t.includes('vera-wf-start'))!;
+      expect(helper1Prompt).toContain('Code freeze begins every Thursday at 18:00 UTC.');
+      await flujo.ai.goOn('Code freeze begins every Thursday at 18:00 UTC.', 'Thursday at 18:00 UTC.');
+      // Vera's post-activity memory maintenance runs between her two activities while flujo.ai.thinks is true
+      await flujo.ai.goOn('Thursday at 18:00 UTC.', 'No new notes.');
+
+      await waitUntil(
+        () => flujo.ai.told.some(t => t.includes('vera-helper-2') && !t.includes('vera-wf-start')),
+        { waitingFor: 'Vera workflow helper 2 to receive question' },
+      );
+      expect(flujo.ai.told.find(t => t.includes('vera-helper-2') && !t.includes('vera-wf-start'))!).toContain(
+        'Code freeze begins every Thursday at 18:00 UTC.',
+      );
+      await flujo.ai.goOn('Code freeze begins every Thursday at 18:00 UTC.', 'Confirmed: Thursday.');
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('Thursday at 18:00 UTC.'), {
+        waitingFor: 'workflow result delivered back to host chat',
+      });
+      await flujo.ai.goOn('Thursday at 18:00 UTC.', 'Vera confirmed code freeze is Thursday at 18:00 UTC.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+
+      const runs = await workflowService.listRuns(chatId);
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({
+        status: 'completed',
+        result: {
+          missed: null,
+          byName: 'Thursday at 18:00 UTC.',
+          byId: 'Confirmed: Thursday.',
+        },
+      });
+      const typoCall = runs[0]!.helpers.find(c => c.label === 'Typo');
+      expect(typoCall?.error).toContain('Vera');
+      expect(typoCall?.error).not.toContain('Vera Core');
+
+      await restartFlujo();
+      const runsAfterRestart = await workflowService.listRuns(chatId);
+      expect(runsAfterRestart[0]).toMatchObject({
+        status: 'completed',
+        result: {
+          missed: null,
+          byName: 'Thursday at 18:00 UTC.',
+          byId: 'Confirmed: Thursday.',
+        },
+      });
     },
   },
 ];
