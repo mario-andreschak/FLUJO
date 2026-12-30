@@ -473,7 +473,7 @@ beforeEach(async () => {
   toolExecutions = 0;
   gates.clear();
   for (const machine of [home, office]) machine.run(() => forgetRouteChecks());
-  await fs.rm(officeKeptDir(), { recursive: true, force: true }).catch(() => undefined);
+  await fs.rm(officeKeptDir(), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
   await office.run(async () => resetKeptAppCallsMemory());
 });
 
