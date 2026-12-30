@@ -18,16 +18,15 @@ import { createLogger } from '@/utils/logger';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace, getWorkspaceDataDir, listWorkspaces, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
-import { machineAnswers } from './client';
+import { nudgePeer } from './client';
 import type { FleetPrincipal } from './internalAuth';
-import { getLink } from './links';
 import { LONGEST_CALL_MS } from './patientFetch';
 import { installState } from './store';
+import { FLEET_APP_CALL_HEADER, FLEET_APP_CALL_KEPT, type KeptAppProgress } from './wire';
+
+export { FLEET_APP_CALL_HEADER, FLEET_APP_CALL_KEPT, type KeptAppProgress };
 
 const log = createLogger('backend/services/fleet/keptAppCalls');
-
-export const FLEET_APP_CALL_HEADER = 'mcp-flujo-call';
-export const FLEET_APP_CALL_KEPT = 'kept';
 
 const FILE_END = '.json.gz';
 const CALL_NUMBER = /^(?:resp|call)_[A-Za-z0-9_-]{1,128}$/;
@@ -37,12 +36,6 @@ export const isAppCallNumber = (value: unknown): value is string =>
 
 export function keptAppCallWaitMs(): number {
   return LONGEST_CALL_MS;
-}
-
-export interface KeptAppProgress {
-  progress: number;
-  total?: number;
-  message?: string;
 }
 
 export type KeptAppOutcome =
@@ -140,8 +133,13 @@ async function listFiles(): Promise<string[]> {
 async function writeRecordFile(file: string, record: StoredAppCall): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID().slice(0, 8)}.tmp`;
-  await pipeline(Readable.from([JSON.stringify(record)]), createGzip(), createWriteStream(temporary, { flush: true }));
-  await replaceFileWithRetry(temporary, file, { label: 'kept-app-call-replace' });
+  try {
+    await pipeline(Readable.from([JSON.stringify(record)]), createGzip(), createWriteStream(temporary, { flush: true }));
+    await replaceFileWithRetry(temporary, file, { label: 'kept-app-call-replace' });
+  } catch (error) {
+    await fs.rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 async function readRecordFile(file: string): Promise<StoredAppCall | undefined> {
@@ -411,9 +409,7 @@ async function parseToolCallBody(request: Request): Promise<'too-large' | Parsed
 }
 
 function nudgePeerWhenDetached(peerId: string): void {
-  void getLink(peerId)
-    .then(link => (link ? machineAnswers(link) : false))
-    .catch(() => undefined);
+  void nudgePeer(peerId);
 }
 
 async function startOrFollowKeptAppCall(input: {
@@ -442,7 +438,7 @@ async function startOrFollowKeptAppCall(input: {
 
     const stored = await readStored(peerId, serverName, callId);
     if (stored?.status === 'done') {
-      return { kind: 'response', response: streamOutcome(stored.outcome, parsed.rpcId) };
+      return { kind: 'response', response: streamOutcome(stored.outcome, parsed.rpcId, stored.progress) };
     }
     if (stored?.status === 'running') {
       return { kind: 'response', response: jsonError(409, 'fleet_cut_off', 'FLUJO on this machine restarted while this tool call ran.') };

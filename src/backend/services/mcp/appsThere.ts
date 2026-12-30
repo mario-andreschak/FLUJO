@@ -1,8 +1,11 @@
 // Apps of other computers (docs/features/fleet.md, "Use here"). Their calls go through the relay of this FLUJO, whose
 // answer says in `problem` why the other computer cannot be called.
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { hasResumedLinkedAppCall } from '@/backend/services/fleet/callAppThere';
 import { FleetError, lockedThere } from '@/backend/services/fleet/errors';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
+import { serverRelayOf } from '@/backend/services/fleet/relayPaths';
 import { urlOn } from '@/backend/services/fleet/targetUrl';
 import { problemInBody } from '@/backend/services/fleet/wire';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
@@ -28,7 +31,8 @@ async function endWhenGone(machineId: string | null, call: AbortController, answ
 async function askThere(input: Parameters<typeof fetch>[0], init: RequestInit): Promise<Response> {
   const call = new AbortController();
   const answered = new AbortController();
-  endWhenGone(machineOfAppRelayUrl(String(input)), call, answered.signal).catch(() => undefined);
+  const raw = input instanceof Request ? input.url : String(input);
+  endWhenGone(machineOfAppRelayUrl(raw), call, answered.signal).catch(() => undefined);
   try {
     return await fetch(input, { ...init, signal: init.signal ? AbortSignal.any([init.signal, call.signal]) : call.signal });
   } finally {
@@ -37,10 +41,17 @@ async function askThere(input: Parameters<typeof fetch>[0], init: RequestInit): 
 }
 
 function atThisFlujo(input: Parameters<typeof fetch>[0]): Parameters<typeof fetch>[0] {
-  const raw = typeof input === 'string' || input instanceof URL ? String(input) : null;
-  if (!raw || !machineOfAppRelayUrl(raw)) return input;
+  const raw = input instanceof Request ? input.url : String(input);
+  if (!machineOfAppRelayUrl(raw)) return input;
+  let origin: string;
+  try {
+    origin = localOrigin();
+  } catch {
+    return input;
+  }
   const parsed = new URL(raw, 'http://fleet.invalid');
-  return urlOn(localOrigin(), `${parsed.pathname}${parsed.search}`).href;
+  const rewritten = urlOn(origin, `${parsed.pathname}${parsed.search}`).href;
+  return input instanceof Request ? new Request(rewritten, input) : input instanceof URL ? new URL(rewritten) : rewritten;
 }
 
 /** The call fails with the reason why the other computer cannot be called, not with a number that could mean anything. */
@@ -86,4 +97,31 @@ export async function awayFailure(config: MCPServerConfig, error: unknown): Prom
     ...(clockAheadMs ? { clockAheadMs } : {}),
   };
   return { success: false, error: reason.message, errorCode: code, away };
+}
+
+export interface RemoteAppForCall {
+  config: MCPServerConfig | null;
+  resuming: boolean;
+  app?: {
+    relay: { machineId: string; server: string };
+    connect: () => Promise<Client | undefined>;
+  };
+}
+
+export async function remoteAppForCall(
+  protectedDispatch: boolean,
+  loadConfig: () => Promise<MCPServerConfig | null>,
+  connect: () => Promise<Client | undefined>,
+  conversationId: string | undefined,
+  toolName: string,
+): Promise<RemoteAppForCall> {
+  if (protectedDispatch) return { config: null, resuming: false };
+  const config = await loadConfig();
+  const relay = config && 'serverUrl' in config ? serverRelayOf(config.serverUrl) : null;
+  if (!relay) return { config, resuming: false };
+  return {
+    config,
+    resuming: hasResumedLinkedAppCall(relay, conversationId, toolName),
+    app: { relay, connect },
+  };
 }

@@ -14,15 +14,15 @@ export async function isBackSoon(app: string, { conversationId, signal }: Callin
   if (!away) return false;
   const { machineId, machine = '', code, since } = away;
   if (code !== 'PEER_UNREACHABLE') return false;
-  const [{ getLink }, { machineAnswers }, { isAway }] = await Promise.all([
+  const [{ getLink }, { fleetReachability, machineAnswers }] = await Promise.all([
     import('@/backend/services/fleet/links'),
     import('@/backend/services/fleet/client'),
-    import('@/backend/services/fleet/reachReports'),
   ]);
   const link = await getLink(machineId);
   if (!link) return false;
-  if (!isAway(link)) return true;
   const started = Date.parse(since);
+  const lastSeen = fleetReachability?.(link)?.lastSeenAt;
+  if (lastSeen !== undefined && Number.isFinite(started) && Date.parse(lastSeen) > started) return true;
   const until = (Number.isFinite(started) ? Math.min(started, Date.now()) : 0) + SHORT_BREAK_MS;
   if (Date.now() >= until) return false;
   const over = conversationId ? tellWait(conversationId, machine, APP_AWAY_WAIT_STATUS) : undefined;

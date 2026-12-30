@@ -36,6 +36,14 @@ export const PROBLEM_MARK = 'x-flujo-fleet-problem';
 export const UNDELIVERED_MARK = 'x-flujo-fleet-undelivered';
 /** Set on an early answer (earlyAnswer.ts): its body carries the real answer's status and headers, then its body. */
 export const FRAMED_MARK = 'x-flujo-fleet-framed';
+export const FLEET_APP_CALL_HEADER = 'mcp-flujo-call';
+export const FLEET_APP_CALL_KEPT = 'kept';
+
+export interface KeptAppProgress {
+  progress: number;
+  total?: number;
+  message?: string;
+}
 
 /**
  * The headers of a protocol route's own answer that a calling FLUJO reads: how to take the body in, and the fleet

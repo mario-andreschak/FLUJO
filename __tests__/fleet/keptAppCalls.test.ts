@@ -11,6 +11,12 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { DELETE as proxyDelete, GET as proxyGet, POST as proxyPost } from '@/app/mcp-proxy/[server]/route';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
+import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
+import { continueAnsweredChat } from '@/backend/execution/flow/pendingInputs';
+import type { SharedState } from '@/backend/execution/flow/types';
 import {
   BrokenRemoteAppCallError,
   callAppThere,
@@ -30,9 +36,10 @@ import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin'
 import type { FleetRequestInit } from '@/backend/services/fleet/patientFetch';
 import { handleCard, handlePair, handleRpc } from '@/backend/services/fleet/protocol';
 import { forgetRouteChecks } from '@/backend/services/fleet/routes';
-import { relayMcpPath } from '@/backend/services/fleet/use';
+import { relayMcpPath, relayMcpUrl } from '@/backend/services/fleet/use';
 import { CARD_PATH, PAIR_PATH, RPC_PATH } from '@/backend/services/fleet/wire';
 import { mcpService } from '@/backend/services/mcp';
+import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
 import { ensureWorkspaceDirs, runWithWorkspace } from '@/utils/workspace';
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
@@ -699,5 +706,159 @@ describe('kept app calls across broken lines', () => {
     await waitUntil(async () => (await keptFilesOnOffice()).length === 0, {
       waitingFor: 'all kept files of the unlinked peer to be deleted',
     });
+  });
+
+  it('resumes an AI program linked app call across Home restart while Office is still offline for minutes without falsely failing in tool discovery', async () => {
+    const basePath = relayMcpPath(SERVER_NAME);
+    const callId = 'resp_cli_offline_resume';
+    const remoteServerKey = 'remote_office_laboratory_application_server_key';
+    const offeredName = encodeToolName(remoteServerKey, 'echo_job');
+    const truncatedCliName = `${remoteServerKey}__echo_job`.slice(0, 54);
+    expect(truncatedCliName).toHaveLength(54);
+    expect(truncatedCliName).not.toBe(`${remoteServerKey}__echo_job`);
+
+    await home.run(() =>
+      runWithWorkspace(WORKSPACE, async () => {
+        await mcpService.updateServerConfig(
+          remoteServerKey,
+          {
+            name: remoteServerKey,
+            transport: 'streamable',
+            serverUrl: relayMcpUrl(officeId, SERVER_NAME),
+            disabled: false,
+          },
+          { createOnly: true },
+        );
+        const started = await fleetFetch(officeId, basePath, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            [FLEET_APP_CALL_HEADER]: callId,
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'echo_job', arguments: { tag: 'after-offline-restart' } },
+          }),
+        });
+        expect(started.status).toBe(200);
+        await started.body?.cancel();
+      }),
+    );
+
+    await waitUntil(async () => (await doneRecordsOnOffice()).length === 1, {
+      waitingFor: 'Office to persist finished answer before Home resumes offline',
+    });
+    expect(toolExecutions).toBe(1);
+
+    officeOffline = true;
+    await home.run(() =>
+      runWithWorkspace(WORKSPACE, async () => {
+        await mcpService.disconnectServer(remoteServerKey);
+      }),
+    );
+
+    const chatId = 'chat-cli-offline-resume';
+    const state = {
+      conversationId: chatId,
+      logicalRunId: 'run-cli-offline-resume',
+      status: 'awaiting_tool_approval',
+      pendingInputs: [],
+      callsElsewhere: ['tc_cli_1'],
+      linkedCalls: {
+        tc_cli_1: {
+          machineId: officeId,
+          callAs: SERVER_NAME,
+          server: SERVER_NAME,
+          tool: 'echo_job',
+          id: callId,
+        },
+      },
+      toolNameMap: {
+        [offeredName]: {
+          server: remoteServerKey,
+          tool: 'echo_job',
+          clientGeneration: 1,
+          schemaHash: 'schema-before-restart',
+        },
+      },
+      offeredToolNames: [offeredName],
+      messages: [
+        { id: 'u1', role: 'user', content: 'Run echo_job on Office', timestamp: 1 },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '',
+          timestamp: 2,
+          tool_calls: [
+            {
+              id: 'tc_cli_1',
+              type: 'function',
+              function: { name: truncatedCliName, arguments: JSON.stringify({ tag: 'after-offline-restart' }) },
+            },
+          ],
+        },
+      ],
+    } as unknown as SharedState;
+
+    continueAnsweredChat(state);
+    expect(state.debugPendingToolCalls).toHaveLength(1);
+    expect(state.debugPendingToolCalls![0]!.function.name).toBe(offeredName);
+
+    const waitingEvents: string[] = [];
+    const unsubscribe = executionEventBus.subscribe(chatId, event => {
+      if (event.type === 'model:status' && event.kind === FLEET_UNREACHABLE_STATUS && event.state) {
+        waitingEvents.push(event.state);
+      }
+    });
+
+    try {
+      let resumedSettled = false;
+      const resumedPromise = home
+        .run(() =>
+          runWithWorkspace(WORKSPACE, async () => {
+            getConversationStates().set(chatId, state);
+            return ModelHandler.processToolCalls({
+              toolCalls: state.debugPendingToolCalls!,
+              toolNameMap: state.toolNameMap,
+              offeredToolNames: state.offeredToolNames,
+              conversationId: chatId,
+              runId: state.logicalRunId,
+            });
+          }),
+        )
+        .finally(() => {
+          resumedSettled = true;
+        });
+
+      await waitUntil(() => waitingEvents.includes('waiting') || resumedSettled, {
+        waitingFor: 'resumed tool call to wait for offline Office instead of failing in toolOfNow',
+      });
+      expect(resumedSettled).toBe(false);
+      expect(waitingEvents).toContain('waiting');
+
+      officeOffline = false;
+      const outcome = await resumedPromise;
+      expect(outcome.success).toBe(true);
+      if (outcome.success) {
+        expect(outcome.value.toolCallMessages).toHaveLength(1);
+        const toolMsg = outcome.value.toolCallMessages[0]!;
+        expect(toolMsg.role === 'tool' && toolMsg.tool_call_id).toBe('tc_cli_1');
+        expect(String(toolMsg.content)).toContain('echo:after-offline-restart');
+      }
+      expect(toolExecutions).toBe(1);
+      await waitUntil(async () => (await keptFilesOnOffice()).length === 0, {
+        waitingFor: 'Office kept file to be cleaned up after resumed CLI call took it',
+      });
+    } finally {
+      unsubscribe();
+      await home.run(() =>
+        runWithWorkspace(WORKSPACE, async () => {
+          getConversationStates().delete(chatId);
+        }),
+      );
+    }
   });
 });

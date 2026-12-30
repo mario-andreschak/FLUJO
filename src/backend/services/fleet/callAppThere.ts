@@ -18,10 +18,10 @@ import type { MCPServiceResponse } from '@/shared/types/mcp';
 import { askUntilEnded, newAskNumber, type EndedOutcome } from './askUntilEnded';
 import { fleetFetch } from './client';
 import { FleetError, isFleetError, lockedThere } from './errors';
-import { FLEET_APP_CALL_HEADER, FLEET_APP_CALL_KEPT, type KeptAppProgress } from './keptAppCalls';
 import { getLink, linkName } from './links';
 import { LONGEST_CALL_MS } from './patientFetch';
-import { relayMcpPath } from './use';
+import { relayMcpPath } from './relayPaths';
+import { FLEET_APP_CALL_HEADER, FLEET_APP_CALL_KEPT, type KeptAppProgress } from './wire';
 
 const SILENT_MS = 4 * KEEPALIVE_MS;
 const MAX_RETRY_WAIT_MS = 5_000;
@@ -59,12 +59,16 @@ class EarlyToolRefusal extends Error {
   }
 }
 
-function callContext(conversationId?: string): { state?: SharedState; toolCallId?: string } {
+function callContext(
+  conversationId?: string,
+  explicit?: { runId?: string; toolCallId?: string },
+): { state?: SharedState; toolCallId?: string } {
   const inFlight = ownToolCallInFlight() ?? toolCallOfRun();
-  const toolCallId = inFlight?.toolCallId;
+  const toolCallId = explicit?.toolCallId ?? inFlight?.toolCallId;
+  const runId = explicit?.runId ?? inFlight?.runId;
   const chatId = conversationId ?? inFlight?.conversationId;
-  const state = (inFlight?.runId || chatId)
-    ? liveRunState({ runId: inFlight?.runId, conversationId: chatId })
+  const state = (runId || chatId)
+    ? liveRunState({ runId, conversationId: chatId })
     : undefined;
   return { state, toolCallId };
 }
@@ -85,8 +89,9 @@ export function hasResumedLinkedAppCall(
   relay: { machineId: string; server: string },
   conversationId?: string,
   toolName?: string,
+  explicit?: { runId?: string; toolCallId?: string },
 ): boolean {
-  const { state, toolCallId } = callContext(conversationId);
+  const { state, toolCallId } = callContext(conversationId, explicit);
   return matchingBefore(state, toolCallId, relay, toolName) !== undefined;
 }
 
@@ -305,7 +310,6 @@ export async function callAppThere(input: CallAppThereInput): Promise<{ result: 
           });
         } else {
           const params = await getPrepared();
-          const meta = isObject(params._meta) ? { ...params._meta, progressToken: 1 } : { progressToken: 1 };
           response = await fleetFetch(machine.id, basePath, {
             method: 'POST',
             headers: {
@@ -317,7 +321,7 @@ export async function callAppThere(input: CallAppThereInput): Promise<{ result: 
               jsonrpc: '2.0',
               id: 1,
               method: 'tools/call',
-              params: { ...params, _meta: meta },
+              params: { ...params, _meta: { progressToken: 1 } },
             }),
             signal: effectiveSignal,
             timeoutMs: LONGEST_CALL_MS,

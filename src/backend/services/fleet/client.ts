@@ -804,21 +804,47 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
   }
 }
 
-/**
- * Whether the machine itself answers right now, at one of its addresses or on any other way calls reach it (its open
- * line here, another machine that passes calls on), however long its other answers take.
- */
-export async function machineAnswers(link: FleetLinkRecord): Promise<boolean> {
-  if (await machineCardAnswers(link)) return true;
+async function probeMachine(link: FleetLinkRecord): Promise<{ route: FleetRoute; address?: string; relayVia?: string } | null> {
+  if (await machineCardAnswers(link)) return { route: 'direct' };
   const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
   const ask = { method: 'GET', path: REACH_CARD_PATH, headers: {}, background: true, timeoutMs: CHECK_TIMEOUT_MS };
   try {
     const delivered = await sendOnce(link, ask, CHECK_TIMEOUT_MS, signal, true, newRouteNotes(),
       newRelayCall(true));
     const { card, signature } = await callerResponse(delivered.response).json() as FleetReachCardAnswer;
-    return isValidCard(card, signature) && card.machineId === link.machineId && card.publicKey === link.card.publicKey;
+    return isValidCard(card, signature) && card.machineId === link.machineId && card.publicKey === link.card.publicKey
+      ? delivered
+      : null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+/**
+ * Whether the machine itself answers right now, at one of its addresses or on any other way calls reach it (its open
+ * line here, another machine that passes calls on), however long its other answers take.
+ */
+export async function machineAnswers(link: FleetLinkRecord): Promise<boolean> {
+  return (await probeMachine(link)) !== null;
+}
+
+export async function noteBackIfAnswering(link: FleetLinkRecord): Promise<boolean> {
+  const reached = await probeMachine(link);
+  if (!reached) return false;
+  if (reached.route === 'direct' && !reached.address) noteLinkSeen(link, 'direct');
+  else noteReached(link, reached.route, reached);
+  return true;
+}
+
+export async function nudgePeer(machineId: string): Promise<void> {
+  try {
+    const link = await activeLink(machineId);
+    const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
+    const ask = { method: 'GET', path: REACH_CARD_PATH, headers: {}, background: true, timeoutMs: CHECK_TIMEOUT_MS };
+    const delivered = await sendOnce(link, ask, CHECK_TIMEOUT_MS, signal, true, newRouteNotes(), newRelayCall(true));
+    await delivered.response.body?.cancel();
+  } catch {
+    /* best-effort wake-up */
   }
 }
 

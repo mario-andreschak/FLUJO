@@ -1,7 +1,7 @@
 import { FLEET_HEADERS, type FleetRpcReplyChunk, type FleetRpcRequest } from '@/shared/types/fleet';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { noteIncomingCall } from './activity';
-import { machineAnswers, noteLinkSeen, passOn } from './client';
+import { noteBackIfAnswering, noteLinkSeen, passOn } from './client';
 import { runFleetRpc } from './dispatch';
 import { earlyAnswer, wantsEarlyAnswer } from './earlyAnswer';
 import { FleetError } from './errors';
@@ -191,7 +191,7 @@ export async function handleRpc(request: Request): Promise<Response> {
     }
     if (rpc.relayTo && rpc.relayTo !== me) throw FleetError.of('INVALID_REQUEST', 'This call names another machine to pass it to.');
     if (isAway(verified.link)) {
-      void machineAnswers(verified.link).then(ok => { if (ok) noteLinkSeen(verified.link, 'direct'); }).catch(() => undefined);
+      void noteBackIfAnswering(verified.link).catch(() => undefined);
     }
     if (!rpc.background) noteIncomingCall(verified.from);
     return await answer(request, rpc, verified.from, signal => runFleetRpc(rpc, verified.link, signal, { onUnlinkNotice: acceptUnlinkNotice, onRelink: acceptRelink }));

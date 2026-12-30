@@ -253,26 +253,9 @@ export async function callTool(
             ? (resolvedArgs as Record<string, unknown>)
             : {};
           const normalizedArgs = normalizeToolArguments(argsRecord);
-          const fleetCaller = linkedMachineMark();
           const params = {
             name: toolName,
             arguments: normalizedArgs,
-            ...(callerNodeId || ownerScope || folders.cwd || folders.roots || folders.runPass || fleetCaller
-              ? {
-                  _meta: {
-                    flujo: {
-                      ...(callerNodeId ? { callerNodeId } : {}),
-                      ...(ownerScope ? { ownerScope } : {}),
-                      ...(ownerScope && ownCall ? { toolCallId: ownCall.toolCallId } : {}),
-                      ...(fleetCaller ? { fleetCaller } : {}),
-                      ...(folders.runPass ? { runPass: folders.runPass } : {}),
-                      ...(folders.cwd ? { cwd: folders.cwd } : {}),
-                      ...(folders.roots ? { roots: folders.roots } : {}),
-                      ...(folders.ownFilesOnly ? { ownFilesOnly: true } : {}),
-                    },
-                  },
-                }
-              : {}),
           };
           await assertBundledFlujoWorkloadEffectCurrent();
           keptFiles = await keepFilesOfCall({

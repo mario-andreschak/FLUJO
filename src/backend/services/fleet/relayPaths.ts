@@ -1,3 +1,5 @@
+import { FleetError } from './errors';
+
 export type RelayRoute = { kind: 'model' } | { kind: 'tool-server'; server: string };
 
 const RELAY_ORIGIN = 'http://relay.invalid';
@@ -30,4 +32,11 @@ export function serverRelayOf(url: unknown): { machineId: string; server: string
   } catch {
     return null;
   }
+}
+
+export function relayMcpPath(server: string): string {
+  if (!server || server.length > 128 || /[\u0000-\u001f/\\]/.test(server)) {
+    throw FleetError.of('INVALID_REQUEST', 'That is not an app name.');
+  }
+  return `/mcp-proxy/${encodeURIComponent(server)}`;
 }

@@ -8,6 +8,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { deleteCollectionItem, listCollectionItems, saveCollectionItem } from '@/utils/storage/backend';
+import { workspaceCacheKey } from '@/utils/workspace';
 import { saveWhileAnswering } from './saveChatLater';
 import type { SharedState } from './types';
 
@@ -106,7 +107,7 @@ async function untilItIsStopped(machineId: string, id: string, server?: string):
  * unlocked, and FLUJO was closed meanwhile.
  */
 export function stopLinkedRun(machineId: string, id: string, server?: string): Promise<void> {
-  const key = `${machineId}:${server ?? ''}:${id}`;
+  const key = workspaceCacheKey(machineId, server ?? '', id);
   const active = stopping.get(key);
   if (active) return active;
   const run = (async () => {
