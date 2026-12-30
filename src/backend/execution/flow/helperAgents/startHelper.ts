@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import { closestNamesHint, theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
-import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { Model } from '@/shared/types/model';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
@@ -145,35 +144,9 @@ async function serverToolNames(servers: Array<{ name: string; tools?: string[] }
   return { tools };
 }
 
-interface FoundSavedAgent {
-  flow?: Flow;
-  personaId?: string;
-  name: string;
-}
-
-async function findSavedAgent(ref: string): Promise<FoundSavedAgent | undefined> {
-  const { getPersona } = await import('@/backend/services/enduringAgents/store');
-  const directPersona = await getPersona(ref).catch(() => null);
-  if (directPersona) {
-    const coreFlow = directPersona.composition?.coreFlowRef
-      ? await flowService.getFlow(directPersona.composition.coreFlowRef).catch(() => null)
-      : null;
-    return { personaId: directPersona.id, name: directPersona.name, ...(coreFlow ? { flow: coreFlow } : {}) };
-  }
-  const directFlow = await flowService.getFlow(ref).catch(() => null);
-  if (directFlow) {
-    if (directFlow.personaOwnership?.personaId) {
-      const owner = await getPersona(directFlow.personaOwnership.personaId).catch(() => null);
-      if (owner) return { personaId: owner.id, name: owner.name, flow: directFlow };
-    }
-    return { flow: directFlow, name: directFlow.name };
-  }
+async function findSavedAgent(ref: string) {
   const { ownAgentsMeantBy } = await import('@/backend/services/scheduler/wholeAgent');
-  const matched = theOneMeant(ref, await ownAgentsMeantBy(ref));
-  if (!matched) return undefined;
-  return matched.isPersona
-    ? { personaId: matched.id, name: matched.name, ...(matched.flow ? { flow: matched.flow } : {}) }
-    : matched.flow ? { flow: matched.flow, name: matched.name } : undefined;
+  return theOneMeant(ref, await ownAgentsMeantBy(ref));
 }
 
 interface PreparedHelper {
@@ -202,9 +175,9 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
     }
     const firstModel = saved.flow?.nodes.find((node) => node.type === 'process')?.data?.properties?.boundModel as string | undefined;
     const label = request.label?.trim() || saved.name || 'Helper';
-    if (saved.personaId) {
+    if (saved.isPersona) {
       if (toolSets) return { error: `The agent with memory "${saved.name}" cannot take helper tool sets.` };
-      return { flowId: saved.personaId, personaId: saved.personaId, model: resolveHelperModel(firstModel, models), label };
+      return { flowId: saved.id, personaId: saved.id, model: resolveHelperModel(firstModel, models), label };
     }
     const flow = saved.flow!;
     if (!toolSets) return { flowId: flow.id, model: resolveHelperModel(firstModel, models), label };
@@ -384,6 +357,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
 
   const runChild = async (signal: AbortSignal, touch: BackgroundAttempt['touch'], input: Partial<FlowRunInput>): Promise<FlowRunResult> => {
     if (prepared.personaId) {
+      await copyFolderOfChat(parent.conversationId!, childConversationId);
       const {
         cancelPersonaFlowDispatchById,
         submitPersonaFlowDispatch,
@@ -401,6 +375,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
           ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
           ...(input.messages !== undefined ? { messages: input.messages } : {}),
           ...(input.resumeAsNewTurn !== undefined ? { resumeAsNewTurn: input.resumeAsNewTurn } : {}),
+          ...(input.todos !== undefined ? { todos: input.todos } : {}),
           source: 'internal',
           mode: 'conversation',
           conversationId: childConversationId,
@@ -414,7 +389,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
         },
       }, { waitForCompletion: false });
       let record = submission.dispatch;
-      if (record.state !== 'completed' && record.state !== 'error' && record.state !== 'cancelled' && record.state !== 'waiting') {
+      if (record.state !== 'completed' && record.state !== 'error' && record.state !== 'cancelled') {
         const onAbort = () => {
           void cancelPersonaFlowDispatchById({
             personaId: prepared.personaId!,

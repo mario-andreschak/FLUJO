@@ -345,6 +345,7 @@ export type SerializablePersonaFlowRunInput = Pick<
   | 'debug'
   | 'continueDebug'
   | 'resumeAsNewTurn'
+  | 'todos'
   | 'userTurn'
   | 'parentRunId'
   | 'lane'
@@ -475,6 +476,8 @@ export interface SubmitPersonaFlowDispatchOptions {
 export interface WaitForPersonaFlowDispatchOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Also return once the run rests waiting for a person or a timed pause. */
+  untilAtRest?: boolean;
 }
 
 export interface PersonaFlowDispatchSubmission {
@@ -2514,10 +2517,18 @@ export class PersonaFlowDispatcher {
     fence: PersonaLeaseFence,
     requested: TerminalDispatchRequest,
   ): Promise<PersonaFlowDispatchRecord> {
-    return this.changeAsOne(record.id, async () => {
-      if (record.flowInput?.conversationId) await chatSaved(record.flowInput.conversationId);
+    const conversationId = record.flowInput?.conversationId;
+    const hadWaited = record.resumeRequestedAt !== undefined || record.state === 'waiting';
+    const terminal = await this.changeAsOne(record.id, async () => {
+      if (conversationId) await chatSaved(conversationId);
       return this.performTerminalCommit(record, fence, requested);
     });
+    if (conversationId && hadWaited) {
+      void import('@/backend/execution/flow/bringResult')
+        .then(({ bringResult }) => this.inWorkspace(() => bringResult(conversationId)))
+        .catch(() => undefined);
+    }
+    return terminal;
   }
 
   /** Whoever waits for this dispatch goes on once all of the change is made. */
@@ -3976,7 +3987,18 @@ export class PersonaFlowDispatcher {
     dispatchId: string,
     options: WaitForPersonaFlowDispatchOptions = {},
   ): Promise<PersonaFlowDispatchRecord> {
-    return this.until(dispatchId, ({ state }) => isTerminalDispatch(state), options);
+    return this.until(
+      dispatchId,
+      ({ state, waitingReason, outcome }) => isTerminalDispatch(state)
+        || Boolean(
+          options.untilAtRest
+          && state === 'waiting'
+          && waitingReason !== 'interrupted'
+          && waitingReason !== 'delivery'
+          && outcome !== undefined,
+        ),
+      options,
+    );
   }
 
   private async until(

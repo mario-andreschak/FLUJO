@@ -15,10 +15,11 @@ export const skillKeyOf = (behaviorSlotKey: string | undefined): string | undefi
   behaviorSlotKey === 'primary' ? undefined : behaviorSlotKey;
 
 export function skillsOf({ core, coreFlowRef, behaviorCards }: PersonaComposition): Skill[] {
+  const main = core ?? behaviorCards.find(({ slotKey }) => slotKey === 'primary');
   return [
-    { flowId: core?.effectiveFlowRef ?? coreFlowRef ?? '', isReady: core?.readiness.state === 'ready' },
+    { flowId: main?.effectiveFlowRef ?? coreFlowRef ?? '', isReady: main?.readiness.state === 'ready' },
     ...behaviorCards
-      .filter(({ slotKey }) => slotKey !== MEMORY_UPKEEP_ROLE && (slotKey !== 'primary' || !core))
+      .filter(({ slotKey }) => slotKey !== MEMORY_UPKEEP_ROLE && slotKey !== 'primary')
       .map(card => ({
         key: card.slotKey,
         name: card.name,

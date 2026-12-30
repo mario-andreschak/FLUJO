@@ -113,6 +113,11 @@ describe('chat slash commands (#1225)', () => {
     expect(archived.availability('goal')).toEqual({ available: false, reason: 'This chat is read-only.' });
     expect(archived.availability('new').available).toBe(false);
 
+    const anonymizedArchive = setup({ ...flowChat, personaId: undefined, readOnly: true }).host;
+    for (const cmd of ['new', 'fork', 'compact', 'goal', 'ultrateam'] as const) {
+      expect(anonymizedArchive.availability(cmd)).toEqual({ available: false, reason: 'This chat is read-only.' });
+    }
+
     const none = setup({ ...flowChat, conversationId: null }).host;
     expect(none.availability('status').available).toBe(false);
     expect(none.availability('goal')).toEqual({ available: false, reason: 'Open or start a chat first.' });

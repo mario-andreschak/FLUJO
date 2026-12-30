@@ -692,8 +692,6 @@ async function requireOwnAgent(ref: string, isOwner = true): Promise<OwnAgent> {
   if (agent) return agent;
   const { listPersonas } = await import('@/backend/services/enduringAgents/store');
   const [all, personas] = await Promise.all([flowService.loadFlows(), isOwner ? listPersonas() : Promise.resolve([])]);
-  const flow = theOneMeant(ref, flowsMeantBy(ref, agentsToChoose(all)));
-  if (flow) return { id: flow.id, name: flow.name, flow };
   throw new NotOneMeantError(
     `No flow named or with id "${ref}".${closestNamesHint(ref, [...agentsToChoose(all).map(({ name }) => name), ...personas.map(({ name }) => name)])} Use list_flows to see all of them.`,
   );
@@ -759,7 +757,7 @@ async function executeFlow(args: Record<string, unknown>, ownerScope?: string, s
         };
         signal?.addEventListener('abort', onAbort, { once: true });
         try {
-          return await waitForPersonaFlowDispatch(cur.id);
+          return await waitForPersonaFlowDispatch(cur.id, { untilAtRest: true });
         } finally {
           signal?.removeEventListener('abort', onAbort);
         }
@@ -876,12 +874,35 @@ function formatFlowDefinition(flow: Flow): Record<string, unknown> {
   };
 }
 
-async function readFlow(args: Record<string, unknown>): Promise<CallToolResult> {
+async function personaCoreFlow(worker: OwnAgent): Promise<Flow | undefined> {
+  if (worker.flow) return worker.flow;
+  const { resolvePersonaCoreRevision } = await import('@/backend/services/enduringAgents/personaCoreResolver');
+  return resolvePersonaCoreRevision(worker.id).then(revision => revision.flowSnapshot, () => undefined);
+}
+
+async function readFlow(args: Record<string, unknown>, isOwner = true): Promise<CallToolResult> {
   const ref = String(args?.flow ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   }
-  const flow = await requireFlow(ref);
+  const flows = await flowService.loadFlows();
+  if (isOwner && !flows.some(candidate => candidate.id === ref)) {
+    const worker = theOneMeant(ref, await ownAgentsMeantBy(ref));
+    const core = worker?.isPersona ? await personaCoreFlow(worker) : undefined;
+    if (worker?.isPersona && core) {
+      return textResult({
+        ...formatFlowDefinition({
+          ...core,
+          id: worker.id,
+          name: worker.name,
+          ...(worker.mission ? { description: worker.mission } : {}),
+        }),
+        hasMemory: true,
+        note: 'This agent has memory. Call execute_flow with its name or id so it runs with its memory.',
+      });
+    }
+  }
+  const flow = await requireFlow(ref, flows);
   return textResult({
     ...formatFlowDefinition(flow),
     note: 'This is the compiled flow (node ids, not FlowSpec keys). To change it, author a fresh FlowSpec and call update_flow — it replaces the whole definition while keeping this flow id.',
@@ -931,8 +952,9 @@ async function explainFlow(args: Record<string, unknown>, isOwner = true): Promi
   if (!ref) return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   const flows = await flowService.loadFlows();
   const worker = isOwner ? theOneMeant(ref, await ownAgentsMeantBy(ref)) : undefined;
-  const flow = worker?.isPersona && worker.flow
-    ? { ...worker.flow, name: worker.name, ...(worker.mission ? { description: worker.mission } : {}) }
+  const core = worker?.isPersona ? await personaCoreFlow(worker) : undefined;
+  const flow = worker?.isPersona && core
+    ? { ...core, name: worker.name, ...(worker.mission ? { description: worker.mission } : {}) }
     : await requireFlow(ref, flows);
   const executions = await getSchedulerService().list().catch((error) => {
     log.warn('explain_flow could not load planned executions; omitting Waves context', error);
@@ -1726,7 +1748,7 @@ async function updatePlannedExecution(args: Record<string, unknown>, ownerScope:
   let worker: Flow | undefined;
   const flowRef = String(args?.flowId ?? args?.flow ?? '').trim();
   if (flowRef) {
-    const { id, flow } = await requireOwnAgent(flowRef);
+    const { id, flow } = await requireOwnAgent(flowRef, isOwner);
     Object.assign(patch, { flowId: id, modelId: undefined }, target.personaId && { personaId: undefined, behaviorSlotKey: undefined });
     worker = flow;
   }
@@ -1786,7 +1808,7 @@ async function createPlannedExecution(args: Record<string, unknown>, ownerScope:
   if (!flowRef && fromChat?.flowId === undefined) {
     return textResult({ error: 'Provide "flow": a flow name or id to run.' }, true);
   }
-  const worker = flowRef || fromChat?.flowId ? await requireOwnAgent(flowRef || fromChat!.flowId!) : undefined;
+  const worker = flowRef || fromChat?.flowId ? await requireOwnAgent(flowRef || fromChat!.flowId!, isOwner) : undefined;
   const flow = worker?.flow;
   const whoAndWhere: ChosenForAutomation = worker && worker.id !== fromChat?.flowId
     ? { flowId: worker.id, workFolder: fromChat?.workFolder, approvalPolicy: fromChat?.approvalPolicy }
@@ -2164,7 +2186,7 @@ export async function internalCallTool(
       case 'explain_flow':
         return await explainFlow(args, isOwner);
       case 'read_flow':
-        return await readFlow(args);
+        return await readFlow(args, isOwner);
       case 'update_flow':
         return await updateFlow(args);
       case 'list_flow_versions':

@@ -1,5 +1,6 @@
 import omit from 'lodash/omit';
 import uniqBy from 'lodash/uniqBy';
+import { authoredCoreFlowRef } from '@/backend/services/enduringAgents/personaComposition';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
 import { flowsMeantBy } from '@/shared/types/flow/apiName';
@@ -34,7 +35,7 @@ export async function forTheWholeAgent<T extends Partial<PlannedExecution>>(work
     ...(worker ? {
       ...omit(work, 'modelId', 'given', 'behaviorSlotKey') as T,
       personaId: worker.id,
-      flowId: flowId === worker.id ? worker.composition?.coreFlowRef ?? '' : flowId,
+      flowId: flowId === worker.id ? authoredCoreFlowRef(worker) ?? '' : flowId,
     } : work),
     ...(starter ? { trigger: { ...trigger, source: { personaId: starter.id } } } : {}),
   };
@@ -54,8 +55,12 @@ export interface OwnAgent { id: string; name: string; apiName?: string; flow?: F
 export async function ownAgentsMeantBy(ref: string): Promise<OwnAgent[]> {
   const [{ flowService }, { listPersonas }] = await services();
   const [flows, withMemory] = await Promise.all([flowService.loadFlows(), listPersonas()]);
-  const whole = new Map(withMemory.map(({ id, name, mission, composition }): [string, OwnAgent] =>
-    [id, { id, name, mission, isPersona: true, flow: flows.find(flow => flow.id === composition?.coreFlowRef) }]));
+  const whole = new Map(withMemory.map(({ id, name, mission, composition }): [string, OwnAgent] => {
+    const coreId = authoredCoreFlowRef({ composition });
+    const flow = (coreId ? flows.find(candidate => candidate.id === coreId) : undefined)
+      ?? flows.find(candidate => candidate.personaOwnership?.personaId === id && candidate.personaOwnership.kind === 'core');
+    return [id, { id, name, mission, isPersona: true, flow }];
+  }));
   const agents = flows.map((flow): OwnAgent => ({ id: flow.id, name: flow.name, apiName: flow.apiName, flow }));
   return uniqBy(flowsMeantBy(ref, [...agents, ...whole.values()])
     .map(agent => whole.get(agent.flow?.personaOwnership?.personaId ?? '') ?? agent), 'id');

@@ -150,9 +150,9 @@ export function createSetupServices(): SetupServices {
 
     async startsOf({ kind, id }) {
       if (kind === 'memory') {
-        const { core, behaviorCards } = await personasService.getComposition(id);
+        const { behaviorCards } = await personasService.getComposition(id);
         return behaviorCards
-          .filter(({ slotKey }) => slotKey !== MEMORY_UPKEEP_ROLE && (slotKey !== 'primary' || !core))
+          .filter(({ slotKey }) => slotKey !== MEMORY_UPKEEP_ROLE && slotKey !== 'primary')
           .map(({ slotKey, name }) => ({ id: slotKey, name }));
       }
       if (kind !== 'agent') return [];

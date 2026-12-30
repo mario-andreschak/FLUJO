@@ -66,7 +66,7 @@ export function messageMenuActions({
   return [
     ...(isMine || meeting ? [] : ['compare' as const]),
     ...(canReadAloud() ? [readAloud === message.id ? 'stop-reading' as const : 'read-aloud' as const] : []),
-    ...(onlyForward ? [] : [message.disabled ? 'take-in' as const : 'leave-out' as const]),
+    ...(onlyForward || meeting ? [] : [message.disabled ? 'take-in' as const : 'leave-out' as const]),
     'copy-link',
     ...(isMine || meeting ? [] : ['open-request' as const]),
   ];

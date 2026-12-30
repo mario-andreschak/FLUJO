@@ -120,7 +120,7 @@ export function createChatSlashCommands(
       case 'help':
         return ok;
       case 'new':
-        return context.personaId && context.readOnly ? unavailable('chat.slash.unavailable.readOnly') : ok;
+        return context.readOnly ? unavailable('chat.slash.unavailable.readOnly') : ok;
       case 'status':
       case 'context':
         return context.conversationId ? ok : unavailable('chat.slash.unavailable.noConversation');
@@ -139,6 +139,7 @@ export function createChatSlashCommands(
       case 'compact':
         if (!context.conversationId) return unavailable('chat.slash.unavailable.noConversation');
         if (context.personaId) return unavailable('chat.slash.unavailable.compactPersona');
+        if (context.readOnly) return unavailable('chat.slash.unavailable.readOnly');
         return context.messageCount > 0 ? ok : unavailable('chat.slash.unavailable.compactEmpty');
       case 'ultracode':
       case 'workflows':
