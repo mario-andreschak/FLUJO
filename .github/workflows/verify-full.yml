@@ -1069,15 +1069,30 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
+  # The systems people sit at, macOS and Windows, one machine for all suites of a system: GitHub has few Macs, and
+  # releases waited while every suite asked for one of its own (#1852). A suite runs after a failed one too.
+  #
   # The official Antigravity CLI, spoken to over ACP (`agy acp`), against a local
   # stand-in model on macOS and Windows (the test-isolated job runs it on
   # Linux): tool isolation, continuity across a restart, crash safety,
   # steering, and effort levels from the model list agy sends over ACP. It is the
   # release in scripts/agy-checked-release.json; newest-antigravity.yml tests newer ones.
-  antigravity-cli:
-    name: Antigravity CLI (${{ matrix.os }})
+  #
+  # The Claude Code bundled with the Agent SDK for each desktop system, run by
+  # FLUJO's Claude adapter and flow engine against a local stand-in of
+  # Anthropic's service (#1092, #1096, #756): approvals, resumed sessions,
+  # instructions per turn, compaction, steering, usage, the subscription numbers
+  # and that no Claude Code process outlives its turn. Linux runs the same
+  # suites in test-isolated. No account or key is needed.
+  #
+  # FLUJO's system key (#1443) against the real key store of each desktop
+  # system: Windows data protection and the macOS login Keychain. Store and
+  # read back, restart, replace the data key, move an existing install, recover
+  # a lost key, re-protect a restored workspace. No person has to try it.
+  desktop-systems:
+    name: Desktop systems (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -1095,64 +1110,17 @@ jobs:
       - run: npm ci --include=dev
       - name: Run the official Antigravity CLI against the local stand-in model
         run: node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/antigravityCliIntegration.test.ts
-
-  # The Claude Code bundled with the Agent SDK for each desktop system, run by
-  # FLUJO's Claude adapter and flow engine against a local stand-in of
-  # Anthropic's service (#1092, #1096, #756): approvals, resumed sessions,
-  # instructions per turn, compaction, steering, usage, the subscription numbers
-  # and that no Claude Code process outlives its turn. Linux runs the same
-  # suites in test-isolated. No account or key is needed.
-  claude-code:
-    name: Claude Code (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && '["macos-latest","windows-latest"]' || '["windows-latest"]') }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '22.23.4'
-          cache: npm
-      - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 22.23.4 --record
-      - run: npm ci --include=dev
       - name: Run the bundled Claude Code against the local stand-in of Anthropic's service
+        if: ${{ !cancelled() }}
         run: node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/claudeCodeStandIn.test.ts __tests__/chat/claudeFlowStandIn.test.ts
-
-  # FLUJO's system key (#1443) against the real key store of each desktop
-  # system: Windows data protection and the macOS login Keychain. Store and
-  # read back, restart, replace the data key, move an existing install, recover
-  # a lost key, re-protect a restored workspace. No person has to try it.
-  system-key-store:
-    name: System key store (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && '["macos-latest","windows-latest"]' || '["windows-latest"]') }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '22.23.4'
-          cache: npm
-      - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 22.23.4 --record
-      - run: npm ci --include=dev
       - name: Build the standalone MCP packages
+        if: ${{ !cancelled() }}
         run: npm run build:mcp
       - name: Prove the system key against the real key store
+        if: ${{ !cancelled() }}
         run: node scripts/check-system-key-store.mjs
 
-  # The same on Linux, headless: a throwaway GNOME keyring under its own D-Bus
+  # The system key on Linux, headless: a throwaway GNOME keyring under its own D-Bus
   # session, then that keyring locked, then a session without a keyring service
   # and no session at all (Docker, servers), where FLUJO keeps basic protection.
   system-key-store-linux:
@@ -1191,7 +1159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && '["ubuntu-latest","macos-15-intel"]' || '["ubuntu-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1532,7 +1500,7 @@ jobs:
   verification:
     name: verification
     if: always()
-    needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, test-part, test-isolated-part, mcp-artifact-smoke, npm-package-acceptance, operator-runbook, antigravity-consumer, antigravity-cli, installed-windows-acceptance, image-acceptance, system-key-store, system-key-store-linux, contributor-guide, first-use-journey, feature-steps, browser-checks, scripted-pilot, claude-code, chat-burst-load, build-on-node-22]
+    needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, test-part, test-isolated-part, mcp-artifact-smoke, npm-package-acceptance, operator-runbook, antigravity-consumer, desktop-systems, installed-windows-acceptance, image-acceptance, system-key-store-linux, contributor-guide, first-use-journey, feature-steps, browser-checks, scripted-pilot, chat-burst-load, build-on-node-22]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

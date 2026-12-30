@@ -8,7 +8,7 @@ system (on Linux in a throwaway GNOME keyring, then locked, without a keyring
 service and without a session), and the broad qualification must run it.
 
 Enforced by:
-- `assertSystemKeyStoreJobs` in `scripts/workflow-contract.mjs`
+- `assertDesktopSystemsJob` and `assertLinuxKeyringJob` in `scripts/workflow-contract.mjs`
 - `scripts/workflow-contract.test.mjs`
 - `scripts/check-system-key-store.test.mjs`
 - `__tests__/encryption/secretServiceStore.test.ts`

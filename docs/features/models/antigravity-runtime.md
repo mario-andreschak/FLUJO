@@ -336,7 +336,7 @@ computer. It covers a FLUJO tool with approval, a handoff, Stop, a conversation
 over several turns with a FLUJO restart, a crash of agy, effort levels, agy's
 updater and usage reporting staying off, attempts to use agy's own tools,
 hostile settings in the home folder, steering, and Google's error answers. The
-`test-isolated` job runs it on Linux; the `antigravity-cli` job of
+`test-isolated` job runs it on Linux; the `desktop-systems` job of
 `verify-full.yml` runs it on macOS and Windows. Both download the release named
 in `scripts/agy-checked-release.json` from Google and compare it with the
 SHA-256 recorded there, so a new agy never turns a pull request red. The release
