@@ -19,6 +19,7 @@ import {
   compareChats,
   countNews,
   isInChatList,
+  newsMarksOf,
   chatOfEnd,
   isUnread,
   matterOfEnd,
@@ -577,7 +578,7 @@ export class StandInServer {
       rows,
       ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),
       total: all.length,
-      ...(query.newsFrom === undefined ? {} : { news: countNews(all) }),
+      ...(query.newsFrom === undefined ? {} : { news: countNews(all), newsOf: newsMarksOf(all) }),
       ...(this.isReading ? { isReading: true as const } : {}),
       version: this.listVersion,
     };

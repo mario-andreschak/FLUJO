@@ -1,9 +1,10 @@
 // Everything that waits for a person right now, from every chat, helper, Persona, meeting and automation.
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import { assertExecutionConversationAccess, assertExecutionStateAccess } from '@/backend/execution/extensions';
+import { followAppNames } from '@/backend/execution/flow/appNamesInChat';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
-import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { openConversationIndex, waitingStateOf } from '@/backend/execution/flow/conversationIndex';
 import { conversationNow } from '@/backend/execution/flow/conversationList';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/humanTask';
@@ -157,7 +158,9 @@ const savedStates = new WeakMap<ConversationSummary, Promise<WaitingChat | undef
 function savedState(id: string, row: ConversationSummary | undefined): Promise<WaitingChat | undefined> {
   const known = row && savedStates.get(row);
   if (known) return known;
-  const reading = loadConversationFileMetadata<SharedState>(id).then((state) => state && { ...state, messages: undefined });
+  const readAlready = row && waitingStateOf(row);
+  const reading = (readAlready ? followAppNames({ ...readAlready }) : loadConversationFileMetadata<SharedState>(id))
+    .then((state) => state && { ...state, messages: undefined });
   if (row) {
     savedStates.set(row, reading);
     reading.catch(() => savedStates.delete(row));
@@ -199,7 +202,13 @@ export async function openMattersOf(id: string, namesOfApps: typeof shownAppName
   const suggests = row !== undefined && waitingNotesByChat().has(id) && conversationNow(row).status !== 'running';
   const waits = row?.waitingFor !== undefined && !isBeginningAgain(chatRunOf(id));
   if (!waits && !suggests && live.length === 0) return { matters: [], onlyHere: false };
-  const [state, appNames] = await Promise.all([waitingChat(id, row), namesOfApps()]);
+  const state = await waitingChat(id, row);
+  const hasApproval = [
+    ...(state?.pendingInputs ?? []).filter(isAsked),
+    ...(state && waits ? heldApprovals(state, row.waitingSince) : []),
+    ...live,
+  ].some((input) => !input.helper && input.kind === 'approval');
+  const appNames: AppNames = hasApproval ? await namesOfApps() : new Map();
   const saved = state && waits ? mattersOf(id, state, row, appNames) : [];
   const unsaved = live.map((input) => state?.pendingInputs?.filter(isAsked).find((known) => known.id === input.id) ?? input)
     .filter((input) => !input.helper && !saved.some((matter) => matter.id === matterId(id, input.id)));

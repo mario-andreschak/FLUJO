@@ -14,7 +14,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { DamagedFileError, loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { workspaceCacheKey } from '@/utils/workspace';
-import { knownConversationSummaries, listConversationSummaries } from '../conversationIndex';
+import { openConversationIndex, openWholeConversationIndex, watchConversationIndex } from '../conversationIndex';
 import type { SharedState } from '../types';
 
 const log = createLogger('backend/execution/flow/chatSetup/lastChoices');
@@ -47,7 +47,32 @@ const firstLooks = host.__flujoFirstLookAtChoices ??= new Map();
 const thisWorkspace = () => workspaceCacheKey('last-choices');
 
 /** Mostly one of the newest chats says so, and nobody waits until all are read. */
-const areThereChats = async () => (await knownConversationSummaries()).some(isAPersonsChat) || (await listConversationSummaries()).some(isAPersonsChat);
+async function areThereChats(): Promise<boolean> {
+  const chats = await openConversationIndex();
+  const hasPersonsChat = () => [...chats.ids()].some((id) => {
+    const chat = chats.get(id);
+    return chat !== undefined && isAPersonsChat(chat);
+  });
+  if (hasPersonsChat() || !chats.isReading) return hasPersonsChat();
+  return new Promise<boolean>((resolve) => {
+    const stop = watchConversationIndex((id) => {
+      const chat = chats.get(id);
+      if (chat && isAPersonsChat(chat)) {
+        stop();
+        resolve(true);
+      }
+    });
+    if (hasPersonsChat()) {
+      stop();
+      resolve(true);
+      return;
+    }
+    void openWholeConversationIndex().then(() => {
+      stop();
+      resolve(hasPersonsChat());
+    });
+  });
+}
 
 async function begin(): Promise<Stored> {
   const found = firstLooks.get(thisWorkspace()) ?? { ...nothingKnown(), hadChats: await areThereChats() };
