@@ -34,7 +34,6 @@ import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } fr
  * mcpService back, and this file must not be pulled into index.ts's module-init.
  */
 import { createLogger } from '@/utils/logger';
-import { AsyncLocalStorage } from 'async_hooks';
 import type { Tool, CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { appCalled, type MCPServerConfig, type MCPServiceResponse, type MCPToolResponse } from '@/shared/types/mcp';
 import type { ToolCallSource, ToolListAudience } from './appsProtocol';
@@ -56,7 +55,6 @@ import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
 import { plannedNextRun, scheduleNextRuns } from '@/backend/services/scheduler/triggers/schedule';
 import { restsUntilLater, type PlannedExecution, type TriggerConfig } from '@/shared/types/plannedExecution';
 import { runFlow } from '@/backend/execution/flow/runFlow';
-import { callsGoInACircle, CIRCLE_MESSAGE } from '@/backend/execution/flow/flowCallChain';
 import { randomUUID } from 'node:crypto';
 import partition from 'lodash/partition';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
@@ -65,7 +63,9 @@ import { handOverWaitingRun } from './flowToolContinuations';
 import { runOfOwnerScope } from './ownerScope';
 import { choicesOfChat, type ChosenForAutomation } from '@/backend/services/scheduler/choicesOfAutomation';
 import { inFolderOfAsker } from '@/backend/services/projects/chatFolder';
+import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { chatOfPerson, zoneOfPerson } from '@/backend/services/scheduler/personOfChat';
+import { answersOnlyAfter, whileWaiting } from '@/backend/services/enduringAgents/waitingAgents';
 import { concernsAgentWithMemory, ownAgentsMeantBy, type OwnAgent } from '@/backend/services/scheduler/wholeAgent';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { toolCallInFlightOf, withToolCallOfRun } from './toolCallsInFlight';
@@ -123,13 +123,6 @@ import {
 
 import { harnessToolDefinitions, isHarnessTool, callHarnessTool } from './harnessTools';
 const log = createLogger('backend/services/mcp/internalTools');
-
-declare global {
-  var __flujo_execute_flow_chain: AsyncLocalStorage<string[]> | undefined;
-}
-
-/** The flows that started each other through execute_flow, in the calls of one run; Next.js loads this file more than once. */
-const executeFlowChain = global.__flujo_execute_flow_chain ??= new AsyncLocalStorage<string[]>();
 
 /** read_conversation bounds (same rationale as the terminal output cap). */
 const READ_CONVERSATION_DEFAULT_LIMIT = 50;
@@ -703,6 +696,14 @@ async function assertMayUse(work: Partial<PlannedExecution>, isOwner: boolean): 
   throw new NotOneMeantError('Only the person this FLUJO belongs to can use an agent with memory in an automation, on the page Automations. Do not take another flow instead, it would work without the memory.');
 }
 
+/** The agents in whose work this tool is called. The call comes from another program, so only its run says who that is. */
+function callersOf(ownerScope: string | undefined, chat: SharedState | undefined): string[] {
+  const source = runOfOwnerScope(ownerScope);
+  const run = source && liveRunState(source);
+  const withMemory = [run, chat].flatMap(state => state?.personaAttribution?.personaId ?? state?.personaTargetId ?? []);
+  return [...run?.callerFlowIds ?? [], ...(run ? [run.flowId] : []), ...new Set(withMemory)];
+}
+
 async function executeFlow(args: Record<string, unknown>, ownerScope?: string, signal?: AbortSignal, isOwner = true): Promise<CallToolResult> {
   const ref = String(args?.flow ?? '').trim();
   if (!ref) {
@@ -713,11 +714,13 @@ async function executeFlow(args: Record<string, unknown>, ownerScope?: string, s
     if (!isOwner) {
       throw new NotOneMeantError('Only the person this FLUJO belongs to can run an agent with memory.');
     }
-    const chain = [...executeFlowChain.getStore() ?? [], worker.id];
-    if (callsGoInACircle(chain)) return textResult({ error: CIRCLE_MESSAGE }, true);
     const conversationId = randomUUID();
     const asker = await chatOfPerson(ownerScope);
-    return executeFlowChain.run(chain, async () => {
+    const callers = callersOf(ownerScope, asker);
+    if (answersOnlyAfter(worker.id, callers)) {
+      return textResult({ error: `"${worker.name}" cannot answer now: it does one thing at a time, and that work is waiting for you. Go on without it.` }, true);
+    }
+    return whileWaiting(callers, worker.id, async () => {
       await assertBundledFlujoWorkloadEffectCurrent();
       const {
         cancelPersonaFlowDispatchById,
@@ -774,38 +777,35 @@ async function executeFlow(args: Record<string, unknown>, ownerScope?: string, s
   }
   const flow = worker.flow ?? await requireFlow(ref);
 
-  const chain = [...executeFlowChain.getStore() ?? [], flow.id];
-  if (callsGoInACircle(chain)) return textResult({ error: CIRCLE_MESSAGE }, true);
-
   // A flow that may wait for a person runs saved, so it can stop and come back (#1095).
   const isSaved = !getHarnessExecution() && await runMayWaitForPerson(flow, (id) => resolveFlow(id));
   const conversationId = isSaved ? randomUUID() : undefined;
   const asker = await chatOfPerson(ownerScope);
-  return executeFlowChain.run(chain, async () => {
-    await assertBundledFlujoWorkloadEffectCurrent();
-    const result = await inFolderOfAsker(asker?.conversationId, conversationId, (runId) => runFlow({
-      flowId: flow.id,
-      prompt: String(args?.input ?? ''),
-      source: 'internal',
-      mode: isSaved ? 'conversation' : 'ephemeral',
-      ...(runId ? { conversationId: runId } : {}),
-      ...(isSaved ? { userTurn: true } : {}),
-      flujo: true,
-      requireApproval: false,
-      ...(signal ? { abortSignal: signal } : {}),
-    }));
-    if (result.flowNotFound) {
-      return textResult({ error: result.error?.message ?? `Flow not found: ${result.flowNotFound.name}` }, true);
-    }
-    if (result.status === 'error') {
-      return textResult({ error: result.error?.message ?? 'Unknown error during flow execution.' }, true);
-    }
-    if (result.status === 'awaiting_tool_approval' && conversationId) {
-      // Stopped for a person: say so, never an empty success. It goes on in FLUJO.
-      return textResult((await handOverWaitingRun(conversationId, result.sharedState, ownerScope)).text);
-    }
-    return textResult(result.outputText ?? '');
-  });
+  const callers = callersOf(ownerScope, asker);
+  await assertBundledFlujoWorkloadEffectCurrent();
+  const result = await inFolderOfAsker(asker?.conversationId, conversationId, (runId) => runFlow({
+    flowId: flow.id,
+    prompt: String(args?.input ?? ''),
+    source: 'internal',
+    mode: isSaved ? 'conversation' : 'ephemeral',
+    ...(runId ? { conversationId: runId } : {}),
+    ...(isSaved ? { userTurn: true } : {}),
+    flujo: true,
+    requireApproval: false,
+    ...(callers.length > 0 ? { callerFlowIds: callers } : {}),
+    ...(signal ? { abortSignal: signal } : {}),
+  }));
+  if (result.flowNotFound) {
+    return textResult({ error: result.error?.message ?? `Flow not found: ${result.flowNotFound.name}` }, true);
+  }
+  if (result.status === 'error') {
+    return textResult({ error: result.error?.message ?? 'Unknown error during flow execution.' }, true);
+  }
+  if (result.status === 'awaiting_tool_approval' && conversationId) {
+    // Stopped for a person: say so, never an empty success. It goes on in FLUJO.
+    return textResult((await handOverWaitingRun(conversationId, result.sharedState, ownerScope)).text);
+  }
+  return textResult(result.outputText ?? '');
 }
 
 async function deleteFlow(args: Record<string, unknown>): Promise<CallToolResult> {

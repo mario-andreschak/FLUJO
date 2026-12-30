@@ -350,6 +350,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   // Record the spawning run's id so cancellation propagates down the run tree
   // (issue #109): the loop guard below walks this chain, and cancelling the
   // top conversation stops every descendant subflow at its next iteration.
+  if (input.callerFlowIds) sharedState.callerFlowIds = input.callerFlowIds;
   if (input.parentRunId) {
     sharedState.parentRunId = input.parentRunId;
     const caller = FlowExecutor.conversationStates.get(input.parentRunId);

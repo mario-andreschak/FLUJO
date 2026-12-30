@@ -54,7 +54,6 @@ const quietHour = (new Date().getHours() + 12) % 24;
 const dailyAtQuietHour = { type: 'schedule' as const, cron: `0 ${quietHour} * * *` };
 
 let flujo: RealChatServer;
-let prevFlujoBaseUrl: string | undefined;
 let seq = 0;
 const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
 
@@ -229,9 +228,7 @@ async function cleanupAutomations(ids: readonly string[]): Promise<void> {
 }
 
 beforeAll(async () => {
-  prevFlujoBaseUrl = process.env.FLUJO_BASE_URL;
   flujo = await RealChatServer.start();
-  process.env.FLUJO_BASE_URL = flujo.address;
   const { passphrase, unlockPrivateFixtureInCurrentWorkspace } =
     require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
   await unlockPrivateFixtureInCurrentWorkspace();
@@ -251,8 +248,6 @@ afterAll(async () => {
   await personasAtRest().catch(() => undefined);
   await (globalThis as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
   await flujo.close();
-  if (prevFlujoBaseUrl === undefined) delete process.env.FLUJO_BASE_URL;
-  else process.env.FLUJO_BASE_URL = prevFlujoBaseUrl;
 });
 
 interface EverydayMemoryRow {
@@ -561,6 +556,58 @@ const rows: EverydayMemoryRow[] = [
       await restartFlujo();
       const notes = await personasService.notes(persona.id, '');
       expect(notes.groups.remembered.notes.some(n => n.note.content.includes('invoice 409 is paid in full'))).toBe(true);
+    },
+  },
+  {
+    what: 'tells an agent with memory at once when the one it asks is waiting for this very answer, instead of both waiting for each other',
+    state: 'two agents with memory that ask each other back, directly and through an agent without memory, and one that asks itself',
+    run: async () => {
+      const role = await rolesService.create({ name: nextId('Colleague'), prompt: 'Ask your colleagues.' });
+      const withFlujo = async (name: string) => {
+        const { persona } = await personasService.create({
+          name, mission: 'Work with colleagues.', roleVersionId: role.currentVersionId, idempotencyKey: nextId('colleague'),
+        });
+        await personasService.grantApp(persona.id, { mcpServerName: 'flujo' });
+        return persona;
+      };
+      const [nora, otto] = [await withFlujo(nextId('Nora')), await withFlujo(nextId('Otto'))];
+      const messenger = newAgent(nextId('Messenger'), {
+        name: 'Ask', model: PLAYED_MODEL, instructions: 'Ask whom you are told to ask.',
+        apps: [{ server: 'flujo', name: 'FLUJO', tools: ['execute_flow'] }],
+      });
+      expect((await flowService.addFlow(messenger)).success).toBe(true);
+      const ask = (flow: string, input: string) => [{ name: encodedTool('flujo', 'execute_flow'), args: { flow, input } }];
+      const hears = async (words: string) => {
+        await waitUntil(() => flujo.ai.isThinkingAbout(words), { waitingFor: `an agent to hear "${words}"` });
+      };
+
+      const chatId = nextId('nora-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'nora-1', text: 'Plan the week plan-1', when: 'after',
+        setup: { answerer: { kind: 'memory', id: nora.id, name: nora.name }, apps: [], level: 'never' },
+      });
+      await hears('plan-1');
+      await flujo.ai.goOn('plan-1', ask(nora.name, 'ask-myself-1'));
+      await hears('cannot answer now');
+      await flujo.ai.goOn('cannot answer now', ask(otto.name, 'to-otto-1'));
+      await hears('to-otto-1');
+      await flujo.ai.goOn('to-otto-1', ask(nora.name, 'back-to-nora-1'));
+      await hears('cannot answer now');
+      await flujo.ai.goOn('to-otto-1', ask(messenger.name, 'to-messenger-1'));
+      await hears('to-messenger-1');
+      await flujo.ai.goOn('to-messenger-1', ask(nora.name, 'messenger-to-nora-1'));
+      await hears('cannot answer now');
+      await flujo.ai.goOn('to-messenger-1', 'messenger-done-1');
+      await hears('messenger-done-1');
+      await flujo.ai.goOn('to-otto-1', 'otto-done-1');
+      await hears('otto-done-1');
+      await flujo.ai.goOn('otto-done-1', 'The week is planned.');
+      await waitForAssistant(chatId, 'The week is planned.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+      const reachedNora = flujo.ai.told.filter(told => /ask-myself-1|back-to-nora-1|messenger-to-nora-1/.test(told) && !/plan-1|to-otto-1|to-messenger-1/.test(told));
+      expect(reachedNora).toEqual([]);
     },
   },
   {

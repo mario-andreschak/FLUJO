@@ -16,7 +16,8 @@ export function callsGoInACircle(flowIds: readonly string[], length = flowIds.le
 
 /** Whether the run of this state is one round too many of flows that start each other. */
 export function startsInACircle(state: SharedState, flowId = state.flowId): boolean {
-  return callsGoInACircle([...state.callerFlowIds ?? [], flowId], (state.runDepth ?? 0) + 1);
+  const chain = [...state.callerFlowIds ?? [], flowId];
+  return callsGoInACircle(chain, Math.max(chain.length, (state.runDepth ?? 0) + 1));
 }
 
 export const CIRCLE_MESSAGE = 'These agents keep starting each other in a circle, so FLUJO stopped here. Change one of them so that the work comes to an end.';
