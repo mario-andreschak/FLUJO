@@ -2,6 +2,8 @@
 // answer says in `problem` why the other computer cannot be called.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { FleetError, lockedThere } from '@/backend/services/fleet/errors';
+import { localOrigin } from '@/backend/services/fleet/localOrigin';
+import { urlOn } from '@/backend/services/fleet/targetUrl';
 import { problemInBody } from '@/backend/services/fleet/wire';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
@@ -34,10 +36,18 @@ async function askThere(input: Parameters<typeof fetch>[0], init: RequestInit): 
   }
 }
 
+function atThisFlujo(input: Parameters<typeof fetch>[0]): Parameters<typeof fetch>[0] {
+  const raw = typeof input === 'string' || input instanceof URL ? String(input) : null;
+  if (!raw || !machineOfAppRelayUrl(raw)) return input;
+  const parsed = new URL(raw, 'http://fleet.invalid');
+  return urlOn(localOrigin(), `${parsed.pathname}${parsed.search}`).href;
+}
+
 /** The call fails with the reason why the other computer cannot be called, not with a number that could mean anything. */
 export const fetchFromThere: typeof fetch = async (input, init) => {
+  const target = atThisFlujo(input);
   const { method } = typeof init?.body === 'string' ? JSON.parse(init.body) as { method?: string } : {};
-  const response = await (method && method !== 'tools/call' ? askThere(input, init!) : fetch(input, init));
+  const response = await (method && method !== 'tools/call' ? askThere(target, init!) : fetch(target, init));
   if (response.ok) return response;
   if (response.status === 423) throw lockedThere();
   const problem = problemInBody(await response.clone().json().catch(() => null));

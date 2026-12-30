@@ -15,6 +15,7 @@ import { sendAnswersLeft } from './askForMatters';
 import { startIntroductions, stopIntroductions } from './introductions';
 import { startKeepingInStep, stopKeepingInStep } from './keepInStep';
 import { registerJoinInvite } from './invites';
+import { sweepAllKeptAppCalls } from './keptAppCalls';
 import { acceptRelink, acceptUnlinkNotice, askMachinesThatAreComingBack } from './links';
 import { machineThatMayReturn, readActiveLink, readAllLinks } from './linkStore';
 import { patientFetch, type FleetFetch } from './patientFetch';
@@ -187,6 +188,7 @@ export async function startFleetRuntime(): Promise<void> {
     }),
     lookRegularly(RECHECK_MS, protectKey),
     lookRegularly(RECHECK_MS, async () => await askMachinesThatAreComingBack() > 0 ? 'something' : 'nothing'),
+    lookRegularly(RECHECK_MS, async () => await sweepAllKeptAppCalls() ? 'something' : 'nothing'),
   );
   reconsiderSoon();
   void protectKey().catch(() => undefined);

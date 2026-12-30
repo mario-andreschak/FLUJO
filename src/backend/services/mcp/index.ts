@@ -161,6 +161,8 @@ import {
 import { revokeMcpAppRuntimeBrokerForServer } from '@/backend/mcpApps/runtimeBroker';
 import { appGone, appOff } from './appRefusals';
 import { refusalOf } from '@/shared/refusal';
+import { hasResumedLinkedAppCall } from '@/backend/services/fleet/callAppThere';
+import { serverRelayOf } from '@/backend/services/fleet/relayPaths';
 
 // Define a type for tool arguments
 type ToolArgs = Record<string, unknown>;
@@ -1630,6 +1632,9 @@ export class MCPService {
     }
 
     let client = this.getClient(serverName);
+    const serverConfig = !protectedDispatch ? await this.getServerConfig(serverName) : null;
+    const remoteRelay = serverConfig && 'serverUrl' in serverConfig ? serverRelayOf(serverConfig.serverUrl) : null;
+    const resumingRemote = remoteRelay !== null && hasResumedLinkedAppCall(remoteRelay, trustedContext?.conversationId, toolName);
 
     // Self-heal BEFORE invoking the tool, and only when there is NO client in the map
     // (e.g. right after a FLUJO restart, or a dropped connection that cleared the map).
@@ -1646,12 +1651,16 @@ export class MCPService {
     const acquire = () => this.acquireServerLease(
       serverName, executionExtensionContext, { tool: toolName, chatFolders: async () => carried },
     );
-    const { lease, refusal, ownFiles, error: leaseError } = protectedDispatch ? await acquire() : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
+    const { lease, refusal, ownFiles, error: leaseError } = protectedDispatch
+      ? await acquire()
+      : resumingRemote && !client
+      ? await leaseForPerson(serverConfig, { tool: toolName, chatFolders: async () => carried }, async () => ({ success: true }))
+      : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
     if (refusal) return { ...refusal, toolName };
     const handedOver = { ...carried, ...ownFiles };
     if (lease) {
       client = lease.client;
-    } else if (!client) {
+    } else if (!client && !resumingRemote) {
       log.warn(
         `callTool: Lease acquisition for ${serverName} failed: ${leaseError}`,
       );
@@ -1747,11 +1756,19 @@ export class MCPService {
           errorType: 'mcp-isolation', statusCode: error instanceof McpIsolationError && error.code !== 'ISOLATION_UNAVAILABLE' ? 403 : 503 };
       }
       await assertBundledFlujoWorkloadEffectCurrent();
+      const remoteApp = remoteRelay ? {
+        relay: remoteRelay,
+        connect: async () => {
+          await this.connectServer(serverName);
+          return this.getClient(serverName);
+        },
+      } : undefined;
       const result = await withToolCallInFlight(serverName, { timeout, signal, toolName }, async (limit, callSignal) => {
         for (let round = 0; ; round += 1) {
           const outcome = await callToolFunction(
             client, serverName, toolName, effectiveArgs, limit, onProgress, callSignal, source, callerNodeId, ownerScope,
             executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, handedOver,
+            remoteApp,
           );
           // URLElicitationRequiredError (-32042): the server needs the person to
           // open a link first. Ask in the calling run, then try the call again.

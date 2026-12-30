@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { stopWaitingRun } from '@/app/v1/agentRuns/waitingRuns';
 import { getConversationStates, workspacesWithConversations } from '@/backend/execution/flow/conversationStateRegistry';
 import { machineOfMark } from '@/backend/services/fleet/fleetCaller';
+import { stopAppCallsOfPeer } from '@/backend/services/fleet/keptAppCalls';
 import { cancelClientToolTurn } from '@/backend/services/model/clientTools/clientToolTurns';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_WORKSPACE, listWorkspaces, runWithWorkspace } from '@/utils/workspace';
@@ -34,6 +35,7 @@ export async function cancelWaitingResponse(request: Request, responseId: string
 }
 
 export async function stopWorkOfPeer(peerId: string): Promise<void> {
+  await stopAppCallsOfPeer(peerId);
   const workspaces = new Set<string>([
     DEFAULT_WORKSPACE,
     ...workspacesWithConversations(),

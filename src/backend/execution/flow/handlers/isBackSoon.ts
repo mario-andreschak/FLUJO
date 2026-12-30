@@ -13,11 +13,18 @@ export async function isBackSoon(app: string, { conversationId, signal }: Callin
   const { away } = await mcpService.getServerStatus(app);
   if (!away) return false;
   const { machineId, machine = '', code, since } = away;
-  const until = Date.parse(since) + SHORT_BREAK_MS;
-  if (code !== 'PEER_UNREACHABLE' || Date.now() >= until) return false;
-  const [{ getLink }, { machineAnswers }] = await Promise.all([import('@/backend/services/fleet/links'), import('@/backend/services/fleet/client')]);
+  if (code !== 'PEER_UNREACHABLE') return false;
+  const [{ getLink }, { machineAnswers }, { isAway }] = await Promise.all([
+    import('@/backend/services/fleet/links'),
+    import('@/backend/services/fleet/client'),
+    import('@/backend/services/fleet/reachReports'),
+  ]);
   const link = await getLink(machineId);
   if (!link) return false;
+  if (!isAway(link)) return true;
+  const started = Date.parse(since);
+  const until = (Number.isFinite(started) ? Math.min(started, Date.now()) : 0) + SHORT_BREAK_MS;
+  if (Date.now() >= until) return false;
   const over = conversationId ? tellWait(conversationId, machine, APP_AWAY_WAIT_STATUS) : undefined;
   try {
     while (Date.now() < until && !signal?.aborted) {

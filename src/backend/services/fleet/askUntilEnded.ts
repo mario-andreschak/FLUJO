@@ -9,12 +9,19 @@ import { FLEET_ASK_NOT_KNOWN, type FleetErrorText } from '@/shared/fleetModels';
 import { fleetReachability } from './client';
 import { endsByItself } from './errors';
 import { getLink } from './links';
+import { whenBack } from './whenBack';
 
 const LOOK_AGAIN_MS = 1_000;
 
 export const newAskNumber = (): string => `resp_${uuidv4().replace(/-/g, '')}`;
 
-export interface QuestionThere {
+export interface EndedOutcome {
+  ended: boolean;
+  responseId?: string;
+  mark?: { kept?: boolean; conversationId?: string };
+}
+
+export interface QuestionThere<Outcome extends EndedOutcome = FleetResponseOutcome> {
   machine: { id: string; name: string };
   /** Its number there. */
   id: string;
@@ -31,11 +38,12 @@ export interface QuestionThere {
   signal?: AbortSignal;
   /** False: without that machine somebody else answers. */
   waits: boolean;
+  maxWaitMs?: number;
   /**
    * Asks, or with no `body` only for what became of it, and reads the answer as far as it comes. That machine tells it
    * from its beginning each time. Call `heard` as soon as it answers.
    */
-  send(id: string, body: Record<string, unknown> | undefined, heard: () => void): Promise<FleetResponseOutcome>;
+  send(id: string, body: Record<string, unknown> | undefined, heard: () => void): Promise<Outcome>;
   /** Grows with everything that was not known here before. */
   news(): number;
   onKept?(id: string): void;
@@ -64,11 +72,34 @@ async function wasHeardSince(machineId: string, since: number): Promise<boolean>
   return lastSeenAt !== undefined && Date.parse(lastSeenAt) > since;
 }
 
-export async function askUntilEnded(question: QuestionThere): Promise<FleetResponseOutcome> {
+export async function waitForMachine(
+  machineId: string,
+  waitMs: number,
+  options: { isThere?: boolean; signal?: AbortSignal; whileAway?: () => void; unref?: boolean } = {},
+): Promise<void> {
+  const { isThere = false, signal, whileAway, unref = false } = options;
+  const since = Date.now();
+  const cameBack = new AbortController();
+  const stopListening = isThere ? () => undefined : whenBack(machineId)(() => cameBack.abort());
+  const wake = signal ? AbortSignal.any([signal, cameBack.signal]) : cameBack.signal;
+  try {
+    for (let left = waitMs; left > 0; left -= LOOK_AGAIN_MS) {
+      await pause(Math.min(left, LOOK_AGAIN_MS), undefined, { signal: wake, ...(unref ? { ref: false } : {}) })
+        .catch(() => signal?.throwIfAborted());
+      if (cameBack.signal.aborted) return;
+      whileAway?.();
+      if (!isThere && await wasHeardSince(machineId, since)) return;
+    }
+  } finally {
+    stopListening();
+  }
+}
+
+export async function askUntilEnded<Outcome extends EndedOutcome = FleetResponseOutcome>(question: QuestionThere<Outcome>): Promise<Outcome> {
   const { machine, body, signal } = question;
   let { id, isKept = false } = question;
   let mayHaveArrived = question.isAsked === true;
-  let lastHeard: FleetResponseOutcome | undefined;
+  let lastHeard: Outcome | undefined;
   let failures = 0;
   let isAway = false;
   let saidWhy: string | undefined;
@@ -77,14 +108,11 @@ export async function askUntilEnded(question: QuestionThere): Promise<FleetRespo
     if (isAway) question.onReachable(true);
     isAway = false;
   };
-  const rest = async (isThere: boolean) => {
-    const since = Date.now();
-    for (let left = tryAgainMs(failures); left > 0; left -= LOOK_AGAIN_MS) {
-      await pause(Math.min(left, LOOK_AGAIN_MS), undefined, { signal }).catch(() => signal?.throwIfAborted());
-      question.whileAway?.();
-      if (!isThere && await wasHeardSince(machine.id, since)) return;
-    }
-  };
+  const rest = (isThere: boolean) => waitForMachine(
+    machine.id,
+    Math.min(question.maxWaitMs ?? Infinity, tryAgainMs(failures)),
+    { isThere, signal, whileAway: question.whileAway },
+  );
   for (let askedAnew = 0; ;) {
     const known = question.news();
     const onlyAsksAfterIt = mayHaveArrived && !question.changesNothing;
