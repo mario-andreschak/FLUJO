@@ -69,6 +69,6 @@ export function installApprovedGoalMcp(fixtureDirectory: string, terminalOnly: b
     }
     if (path.dirname(privateDirectory) !== privateParent || !/^flujo-goal-mcp-grant-[A-Za-z0-9]+$/.test(path.basename(privateDirectory))
       || fs.lstatSync(privateDirectory).isSymbolicLink()) throw new Error('Unsafe private goal fixture cleanup');
-    fs.rmSync(privateDirectory, { recursive: true, force: true });
+    fs.rmSync(privateDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } };
 }

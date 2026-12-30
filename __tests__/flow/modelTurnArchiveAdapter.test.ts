@@ -59,7 +59,7 @@ describe('model-turn outcomes at real SDK boundaries', () => {
   afterEach(async () => {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     _setModelTurnArchiveDirForTests(previousDir);
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   function fixture() {

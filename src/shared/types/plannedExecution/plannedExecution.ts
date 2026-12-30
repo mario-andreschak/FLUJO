@@ -334,7 +334,7 @@ export interface RunNow {
   /** It waits for the answer of a person. Until then it is not over, and the next start has its turn after it. */
   asks?: true;
   /** What its chat says that it waits for. */
-  waits?: Pick<ChatRun, 'retryAt' | 'there' | 'waitsFor' | 'app' | 'automation'>;
+  waits?: Pick<ChatRun, 'retryAt' | 'there' | 'waitsFor' | 'app' | 'automation' | 'agent'>;
 }
 
 /** One start of the day or the week is worth making up for. Of many a day the next one comes soon anyway. */

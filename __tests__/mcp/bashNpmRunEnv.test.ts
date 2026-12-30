@@ -111,7 +111,7 @@ afterEach(async () => {
   _resetBashShellCacheForTests();
   mockedSpawn.mockClear();
   mockedRoots.mockReset();
-  await fsp.rm(tempRoot, { recursive: true, force: true });
+  await fsp.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('bash MCP server hands children a launchable Windows environment', () => {

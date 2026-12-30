@@ -25,7 +25,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (earlier === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = earlier;
-  await fs.rm(folder, { recursive: true, force: true });
+  await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 beforeEach(() => chats.clear());
 

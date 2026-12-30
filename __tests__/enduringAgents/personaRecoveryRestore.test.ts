@@ -65,7 +65,7 @@ describe('unfinished recovery folders without an owner', () => {
 
     const left = await fs.readdir(root);
     expect(names.filter(name => left.includes(name))).toEqual(names.slice(1));
-    for (const name of names.slice(1)) await fs.rm(path.join(root, name), { recursive: true });
+    for (const name of names.slice(1)) await fs.rm(path.join(root, name), { recursive: true, maxRetries: 10, retryDelay: 100 });
   }));
 });
 

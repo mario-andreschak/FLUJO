@@ -52,10 +52,10 @@ beforeEach(async () => {
   await chat.calls('filesystem', 'write_file', { path: outside(), content: 'privat neu\n', overwrite: true });
 });
 afterEach(async () => {
-  await fs.rm(path.join(getDataDir(), 'accounts'), { recursive: true, force: true });
+  await fs.rm(path.join(getDataDir(), 'accounts'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await fs.rm(path.join(getDataDir(), 'workspaces', '.sign-in.json'), { force: true });
   resetAccountsStoreCache();
-  await fs.rm(path.dirname(chat.folder), { recursive: true, force: true });
+  await fs.rm(path.dirname(chat.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const ofChat = (route: string) => `/v1/chat/conversations/${chat.id}${route}`;

@@ -52,7 +52,7 @@ describe('Persona runtime observability', () => {
   });
 
   beforeEach(async () => {
-    await fs.rm(tempRoot, { recursive: true, force: true });
+    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.mkdir(tempRoot, { recursive: true });
     _setPersonaRuntimeEventLogRootForTests(tempRoot);
   });
@@ -63,7 +63,7 @@ describe('Persona runtime observability', () => {
 
   afterAll(async () => {
     _setPersonaRuntimeEventLogRootForTests(previousRoot);
-    await fs.rm(tempRoot, { recursive: true, force: true });
+    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('serializes concurrent appends monotonically and deduplicates eventId retries', async () => {

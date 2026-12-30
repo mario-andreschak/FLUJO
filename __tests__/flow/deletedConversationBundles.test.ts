@@ -42,6 +42,6 @@ it('keeps a deleted conversation tombstoned across separate module copies so an 
     startupCancellation.unmarkConversationDeleted(conversationId);
     if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previousDataDir;
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

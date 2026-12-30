@@ -26,7 +26,7 @@ describe('direct workspace migration metadata', () => {
     else process.env.FLUJO_DATA_DIR = priorDataDir;
     if (priorAppRoot === undefined) delete process.env.FLUJO_APP_ROOT;
     else process.env.FLUJO_APP_ROOT = priorAppRoot;
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('preserves file timestamps because payloads are renamed rather than copied', async () => {

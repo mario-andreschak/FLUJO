@@ -66,7 +66,7 @@ describe('stdio server that writes a non-JSON line to stdout', () => {
   afterEach(async () => {
     await service.disconnectServer('noisy').catch(() => undefined);
     for (const pid of startedPids()) if (isRunning(pid)) process.kill(pid);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('keeps one process and a working connection', async () => {

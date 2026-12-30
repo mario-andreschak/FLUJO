@@ -19,7 +19,7 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('a canonical-path refusal drains the pending named identity before closing the descriptor', async () => {

@@ -45,7 +45,7 @@ afterEach(async () => {
   await flujo.saveIndexesNow();
   if (before === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = before;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('shows the newest first and says how many there are', async () => {

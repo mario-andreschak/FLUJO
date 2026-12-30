@@ -638,7 +638,7 @@ const ROWS: Row[] = [
       } finally {
         const store = flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
         await store.removeProject(projectPath).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   },

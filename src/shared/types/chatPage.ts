@@ -641,7 +641,7 @@ export interface ChatRun {
   /** Why another machine does not answer. */
   there?: FleetErrorText;
   /** What keeps the AI from going on with its answer. */
-  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'machine-soon' | 'app' | 'place' | 'memory' | 'automation' | 'test';
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'machine-soon' | 'app' | 'place' | 'memory' | 'busy' | 'automation' | 'test';
   held?: HeldWork;
   /** The app that is updated, or the computer that has to be reachable, before the work can go on. */
   app?: string;
@@ -649,6 +649,8 @@ export interface ChatRun {
   waitingCall?: string;
   /** The automation that works alone, so that everything else waits. */
   automation?: string;
+  /** The agent with memory that works elsewhere right now. */
+  agent?: string;
 }
 
 /**

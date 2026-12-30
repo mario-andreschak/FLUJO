@@ -2,6 +2,7 @@ import type {
   ChangeAnswer, FileReference, OutboxEntry, Positions, SendAnswer, SendMessage, StopChat,
 } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { isHeldBeforeItBegan } from '@/shared/chatRun';
 import { isTimeZone } from '@/utils/shared/timeZone';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
 import { currentStarter } from '@/backend/services/accounts/context';
@@ -272,19 +273,24 @@ export async function stopWork(chat: string, { run, messages }: StopChat): Promi
     throw noSuchChat();
   }
   const working = chatRunOf(chat);
+  const notBegun = working === undefined || isHeldBeforeItBegan(working) || working.waitsFor === 'busy';
+  const hasWaitingMessage = async () => (outboxOf(chat) ?? await inOutboxLane(chat, () => openOutbox(chat)))
+    .messages.some(({ clientId }) => messages.includes(clientId));
+  const isBusyWait = working?.waitsFor === 'busy' && run === undefined && (messages.length === 0 || await hasWaitingMessage());
   const isRunningHelper = working === undefined && run === undefined
     && (state.parentRunId !== undefined || state.parentConversationId !== undefined || state.source === 'subflow')
     && state.status === 'running';
   const isMeant = (run !== undefined && isWorkOf(chat, run))
     || messages.some(id => isWorkingOn(chat, id) || isStartingWith(chat, id))
-    || (working === undefined && isWaitingChat(state) && (run === undefined || run === heldRunOf(state)?.id))
+    || (notBegun && isWaitingChat(state) && (run === undefined || run === heldRunOf(state)?.id))
+    || isBusyWait
     || isRunningHelper
     || (working === undefined && run === undefined && await worksBeside(chat));
   if (isMeant) {
     const { status, body } = await stopChat(chat, `chat-stop-${Date.now()}`);
     if (status >= 400) throw new ChatRequestError(status, body.error ?? 'The work could not be stopped.');
     await holdTeams(chat);
-  } else if (working === undefined && outboxOf(chat)?.messages.some(({ clientId }) => messages.includes(clientId))) {
+  } else if (notBegun && outboxOf(chat)?.messages.some(({ clientId }) => messages.includes(clientId))) {
     await holdMessages(chat);
   }
   return { at: await positionsOf(chat) };

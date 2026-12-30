@@ -1809,7 +1809,7 @@ const rows: EverydayRow[] = [
             method: 'DELETE',
           }).catch(() => undefined);
         }
-        await fs.rm(tempFolder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(tempFolder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   },

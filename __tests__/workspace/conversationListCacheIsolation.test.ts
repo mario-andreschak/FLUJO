@@ -34,7 +34,7 @@ describe('conversation list summary-cache workspace isolation', () => {
   afterAll(async () => {
     if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previousDataDir;
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('does not reuse same-named, same-stat conversation metadata across workspaces', async () => {

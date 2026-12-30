@@ -35,7 +35,7 @@ describe('owner credentials at real proxy and handler admission', () => {
     delete process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN;
   });
   afterEach(() => {
-    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

@@ -83,7 +83,7 @@ rl.createInterface({input:process.stdin}).on('line', async line => {
     if(finalCleanup==='unknown') throw new Error('Owned cleanup unknown; grant workspace retained: '+workspace);
    }
    if(!/^flujo-mcp-reaping-[A-Za-z0-9]+$/.test(path.relative(path.resolve(os.tmpdir()),workspace))) throw new Error('Unsafe cleanup path');
-   fs.rmSync(workspace,{recursive:true,force:true});
+   fs.rmSync(workspace,{recursive:true,force:true, maxRetries: 10, retryDelay: 100});
   }
  }
 })().catch(error=>{console.error(error);process.exitCode=1;});

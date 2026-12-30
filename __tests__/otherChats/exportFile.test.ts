@@ -10,7 +10,7 @@ import { ofChatGpt, ofClaude } from './exports';
 
 let folder: string;
 beforeEach(async () => { folder = await fs.mkdtemp(path.join(os.tmpdir(), 'export-file-')); });
-afterEach(() => fs.rm(folder, { recursive: true, force: true }));
+afterEach(() => fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 async function chatsOf(bytes: Buffer | string): Promise<Array<{ source?: ChatSource; parts: TalkPart[] }>> {
   const file = path.join(folder, 'export');

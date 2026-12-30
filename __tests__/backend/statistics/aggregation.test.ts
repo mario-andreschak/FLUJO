@@ -29,7 +29,7 @@ describe('statistics aggregation', () => {
     await flushStatisticsEvents();
     _setStatisticsDirForTests(previousDir);
     _clearStatisticsAggregateCacheForTests();
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function seedRun(runId = 'run-1', day = '2026-07-30') {

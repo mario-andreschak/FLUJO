@@ -51,6 +51,6 @@ module.exports = async function probeFifo(readStableFile, forceBlocking = false)
     if (path.dirname(resolved) !== path.resolve(os.tmpdir()) || !path.basename(resolved).startsWith('flujo-stable-fifo-')) {
       throw new Error('Unsafe FIFO fixture cleanup');
     }
-    await fs.rm(resolved, { recursive: true, force: true });
+    await fs.rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 };

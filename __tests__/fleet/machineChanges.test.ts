@@ -469,7 +469,7 @@ describe('files in a project folder', () => {
   afterEach(async () => {
     if (rootsBefore === undefined) delete process.env.FLUJO_FS_ROOTS;
     else process.env.FLUJO_FS_ROOTS = rootsBefore;
-    await fs.rm(folder, { recursive: true, force: true });
+    await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const inProject = (task: () => Promise<void>) => inWorkspace(async () => {

@@ -70,7 +70,7 @@ describe('standalone stdio MCP packages', () => {
       }));
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -108,7 +108,7 @@ describe('standalone stdio MCP packages', () => {
       }
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -131,7 +131,7 @@ describe('standalone stdio MCP packages', () => {
       expect(await write(path.join(own, '.git', 'config'))).not.toMatchObject({ isError: true });
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -154,7 +154,7 @@ describe('standalone stdio MCP packages', () => {
       }));
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -200,7 +200,7 @@ describe('standalone stdio MCP packages', () => {
       }
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 45_000);
 
@@ -228,7 +228,7 @@ describe('standalone stdio MCP packages', () => {
       await waitForNotices([true, false]);
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 45_000);
 
@@ -294,7 +294,7 @@ describe('standalone stdio MCP packages', () => {
       expect(runtimePayload.output).toMatch(/^v\d+/);
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -349,7 +349,7 @@ describe('standalone stdio MCP packages', () => {
         await client.callTool({ name: 'browser_close', arguments: { sessionId: secondSessionId } }).catch(() => undefined);
       }
       await client.close();
-      await fs.rm(dataDir, { recursive: true, force: true });
+      await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

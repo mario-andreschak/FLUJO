@@ -381,7 +381,7 @@ describe('the numbers of the changes', () => {
 
 it('writes nothing into a workspace that was removed', async () => {
   await saveChat(server, 'chat');
-  await fs.rm(inDb(), { recursive: true });
+  await fs.rm(inDb(), { recursive: true, maxRetries: 10, retryDelay: 100 });
   await server.indexes.saveIndexesNow();
   await expect(fs.stat(inDb())).rejects.toMatchObject({ code: 'ENOENT' });
 });

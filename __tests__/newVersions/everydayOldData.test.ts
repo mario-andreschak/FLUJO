@@ -1609,7 +1609,7 @@ const ROWS: readonly Row[] = [
         leaveSetup();
       }
 
-      await fs.rm(path.join(wsDb, 'conversation-marks'), { recursive: true, force: true });
+      await fs.rm(path.join(wsDb, 'conversation-marks'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       (globalThis as { __flujoConversationMarks?: Map<string, unknown> }).__flujoConversationMarks?.clear();
       installStandInDom(flujo.address, {
         'flujo-ui:chat-sidebar:pinned': [editedId],

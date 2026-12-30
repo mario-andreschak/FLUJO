@@ -9,7 +9,7 @@ describe('browser artifact safety', () => {
 
   afterEach(async () => {
     process.env = { ...savedEnv };
-    await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
+    await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })));
   });
 
   async function temp(prefix: string): Promise<string> {

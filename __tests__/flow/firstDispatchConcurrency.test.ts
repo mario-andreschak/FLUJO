@@ -115,7 +115,7 @@ afterAll(async () => {
   else process.env.FLUJO_DATA_DIR = previousDataDir;
   if (previousParentDataDir === undefined) delete process.env.FLUJO_PARENT_DATA_DIR;
   else process.env.FLUJO_PARENT_DATA_DIR = previousParentDataDir;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPATCH_300 === '1' ? [[false, 300]] as const : []), [true, 1], [true, 16], [true, 64]] as const)('measures saved-flow first dispatch (protected=%s, concurrency=%i)', async (protectedRun, count) => {

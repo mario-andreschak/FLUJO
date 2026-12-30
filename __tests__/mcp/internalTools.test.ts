@@ -1436,7 +1436,7 @@ describe('list_conversations', () => {
   afterAll(async () => {
     delete (global as { __flujo_test_data_dir?: string }).__flujo_test_data_dir;
     delete (global as { __flujo_test_workspace_dir?: string }).__flujo_test_workspace_dir;
-    await fsp.rm(dataDir, { recursive: true, force: true });
+    await fsp.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('returns summaries newest-first without message bodies, reporting dead running states as error', async () => {

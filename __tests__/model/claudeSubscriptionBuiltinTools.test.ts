@@ -204,7 +204,7 @@ it('routes a native Claude tool-use ID through the durable Worker port without h
     expect(callToolMock).not.toHaveBeenCalled();
   } finally {
     _setNativeToolJournalRootForTests(undefined);
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

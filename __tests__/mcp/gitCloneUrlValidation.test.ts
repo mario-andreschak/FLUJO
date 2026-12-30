@@ -42,7 +42,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await fs.rm(saveDir, { recursive: true, force: true });
+  await fs.rm(saveDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 beforeEach(() => {
@@ -132,7 +132,7 @@ describe('POST /api/git action=clone URL validation', () => {
       req({ action: 'clone', repoUrl: 'https://github.com/foo/bar.git', savePath: target })
     ).finally(async () => {
       for (const name of Object.keys(git)) delete process.env[name];
-      await fs.rm(github, { recursive: true, force: true });
+      await fs.rm(github, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     });
     expect(res.status).toBe(200);
     const body = await res.json();

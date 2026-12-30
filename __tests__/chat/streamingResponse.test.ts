@@ -83,7 +83,7 @@ describe('Conversation sequence refusal in completion responses', () => {
   });
   afterEach(async () => {
     _setConversationLogDirForTests(previous);
-    await sequenceFs.rm(directory, { recursive: true, force: true });
+    await sequenceFs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('returns typed503 before opening a stream or submitting execution and preserves the paused owner', async () => {

@@ -1442,7 +1442,7 @@ createInterface({ input: process.stdin }).on('line', line => {
           await apps.disconnectServer(bundleName);
           return flujo.part<typeof import('@/backend/services/mcp/repositoryFolder')>('backend/services/mcp/repositoryFolder').placeOfFolder(root!);
         });
-        await fs.rm(unpackedPlace, { recursive: true, force: true });
+        await fs.rm(unpackedPlace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
         page = await page.restartAndReload(`/mcp?server=${encodeURIComponent(bundleName)}`);
         expect(await screen.findByRole('heading', { level: 2, name: bundleName })).toBeInTheDocument();

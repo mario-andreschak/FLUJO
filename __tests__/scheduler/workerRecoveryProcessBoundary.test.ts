@@ -18,7 +18,7 @@ afterEach(async () => {
   }
   // Allocated by this test, never an operator installation or copied runtime.
   if (!path.basename(sandbox).startsWith('flujo-worker-recovery-boundary-')) throw new Error('Unsafe fixture cleanup');
-  await fs.rm(sandbox, { recursive: true, force: true });
+  await fs.rm(sandbox, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function start(phase: string, id: string, epoch = '1') {

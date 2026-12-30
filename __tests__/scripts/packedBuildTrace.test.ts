@@ -117,6 +117,6 @@ test('npm omits build profiling output while retaining the production payload', 
       || !path.basename(resolved).startsWith('flujo-packed-build-trace-')) {
       throw new Error('Refusing cleanup outside the allocated package fixture.');
     }
-    rmSync(resolved, { recursive: true, force: true });
+    rmSync(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }, 10 * 60_000);

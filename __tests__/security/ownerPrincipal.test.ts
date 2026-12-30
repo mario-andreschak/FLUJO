@@ -26,7 +26,7 @@ beforeEach(() => {
 afterEach(() => {
   const relative = path.relative(path.resolve(os.tmpdir()), directory);
   if (!/^flujo-owner-principal-[A-Za-z0-9]+$/.test(relative)) throw new Error('Unsafe principal test cleanup');
-  fs.rmSync(directory, { recursive: true, force: true });
+  fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   if (savedPolicyPath === undefined) delete process.env.FLUJO_OWNER_AUTH_FILE;
   else process.env.FLUJO_OWNER_AUTH_FILE = savedPolicyPath;
 });

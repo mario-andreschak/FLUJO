@@ -45,7 +45,7 @@ describe('worker snapshot restore', () => {
     });
     global.__flujo_worker_snapshot_restore = undefined;
     global.__flujo_worker_bootstrap_status = undefined;
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function archive(options: {
@@ -182,7 +182,7 @@ describe('worker snapshot restore', () => {
         await expect(restoreConfiguredWorkerSnapshot()).rejects.toThrow(scenario === 'wrong-digest' ? 'SHA-256' : 'decryption failed');
         await expect(fs.stat(destination)).rejects.toMatchObject({ code: 'ENOENT' });
       }
-    } finally { await fs.rm(exported.stagingDir, { recursive: true, force: true }); }
+    } finally { await fs.rm(exported.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it('authenticates the encrypted envelope before checking the plaintext ZIP digest', async () => {

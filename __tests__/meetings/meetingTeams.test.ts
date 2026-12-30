@@ -150,7 +150,7 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const id of meetingIds) for (const team of await listMeetingUltrateams(id)) await stopUltrateam(team.teamId);
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
 });
 
 describe('a team the meeting voted for', () => {

@@ -12,7 +12,7 @@ beforeAll(async () => {
 afterEach(() => { jest.restoreAllMocks(); });
 afterAll(async () => {
   _setConversationLogDirForTests(previousDirectory);
-  await fs.rm(directory, { recursive: true, force: true });
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 const entry = (seq: number) => ({ type: 'run:start', conversationId: 'bounded', seq, timestamp: seq, flowId: 'f' });
 const write = (value: string) => fs.writeFile(path.join(directory, 'bounded.jsonl'), value);

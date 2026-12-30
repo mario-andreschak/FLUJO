@@ -498,6 +498,7 @@ export default defineConfig([
     plugins: { flujo },
     rules: {
       'flujo/no-fixed-sleep-in-tests': 'error',
+      'flujo/remove-test-folders-patiently': 'error',
       'flujo/page-tests-share-environment': 'error',
     },
   },

@@ -16,6 +16,6 @@ it('creates a folder in one far too deep for the short paths of Windows, and giv
     await expect(fs.readdir(deep)).resolves.toEqual([path.basename(folder)]);
     await expect(newFolder(prefix)).resolves.not.toBe(folder);
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

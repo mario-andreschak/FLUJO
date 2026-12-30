@@ -187,7 +187,7 @@ it('asks for the file of an app that came back from a backup, and installs it in
   await mcpService.disconnectServer('hello-bundle');
   expect((await look(await bundle())).review.existing).toMatchObject({ serverName: 'hello-bundle', hasFiles: true });
   await saveItem(StorageKey.MCP_SERVERS, ordinaryBackupData('mcpServers', await loadItem(StorageKey.MCP_SERVERS, {})));
-  await fs.rm(mcpbRoot(), { recursive: true });
+  await fs.rm(mcpbRoot(), { recursive: true, maxRetries: 10, retryDelay: 100 });
   expect(await installation()).toMatchObject({ kind: 'install', needsInstall: true, needsFile: true });
   expect((await look(await bundle())).review.existing).toMatchObject({ serverName: 'hello-bundle', hasFiles: false });
 

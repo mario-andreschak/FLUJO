@@ -18,7 +18,7 @@ beforeEach(async () => {
   mockTellChange.mockClear();
 });
 
-afterEach(() => fs.rm(path.dirname(folder), { recursive: true, force: true }));
+afterEach(() => fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 /** A FLUJO that remembers nothing of the one before. */
 async function startFlujo() {
@@ -106,7 +106,7 @@ it('tells an open page when missing days were added up, so its note goes', async
   expect(mockTellChange).toHaveBeenCalledTimes(1);
   await flujo.packStatistics();
   expect(mockTellChange).toHaveBeenCalledTimes(1);
-  await fs.rm(path.join(folder, 'columns'), { recursive: true });
+  await fs.rm(path.join(folder, 'columns'), { recursive: true, maxRetries: 10, retryDelay: 100 });
   await flujo.packStatistics();
   expect(mockTellChange).toHaveBeenCalledWith('usage', expect.any(String));
   expect(mockTellChange).toHaveBeenCalledTimes(2);

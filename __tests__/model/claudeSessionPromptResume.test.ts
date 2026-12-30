@@ -57,7 +57,7 @@ interface PeerRecord {
 let root: string;
 let records: PeerRecord[];
 beforeAll(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-claude-prompt-resume-')); });
-afterAll(async () => { await fs.rm(root, { recursive: true, force: true }); });
+afterAll(async () => { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 beforeEach(async () => {
   _clearAllSessionsForTests();
   records = [];
@@ -227,7 +227,7 @@ it('never resumes across a change of instruction policy', async () => {
 it('starts a new session with this turn\'s instructions when the saved conversation is gone', async () => {
   const turn = conversation('per-turn');
   await turn('Answer in English.', 'Remember ticket 123.');
-  await fs.rm(path.join(mockClaude.home, 'projects'), { recursive: true, force: true });
+  await fs.rm(path.join(mockClaude.home, 'projects'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   const second = await turn('Responde en español.', 'Which ticket?');
   expect(second.peer.resume).toBeUndefined();
   expect(second.lifecycle).toMatchObject({ resumeReason: 'transcript-missing-or-changed' });

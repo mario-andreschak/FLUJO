@@ -80,5 +80,5 @@ let cleanup;
   if (launch && !cleanup) console.log(JSON.stringify({ cleanup: (await launch.close()).outcome }));
   const relative = path.relative(tempRoot, workspace);
   if (!/^flujo-mcp-probe-[A-Za-z0-9]+$/.test(relative)) throw new Error('Unsafe probe cleanup target');
-  fs.rmSync(workspace, { recursive: true, force: true });
+  fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 } })();
