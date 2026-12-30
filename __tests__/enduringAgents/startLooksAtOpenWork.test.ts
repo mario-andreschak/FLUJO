@@ -35,6 +35,10 @@ jest.mock('@/backend/services/enduringAgents/indexing', () => {
   const actual = jest.requireActual('@/backend/services/enduringAgents/indexing');
   return { ...actual, getMailboxIndex: jest.fn(actual.getMailboxIndex) };
 });
+/** It looks at the last work of each Persona in the background, after the start. */
+jest.mock('@/backend/services/enduringAgents/behaviorMaintenance', () => ({
+  ...jest.requireActual('@/backend/services/enduringAgents/behaviorMaintenance'), admitMissedBehaviorMaintenanceRuns: jest.fn(async () => undefined),
+}));
 const repairs = jest.mocked(listPersonaRuntimeBundle);
 
 let workspaces = 0;
