@@ -18,8 +18,8 @@ it.each([
   [model({ provider: 'openai', adapter: 'openai', baseUrl: 'http://localhost:11434/v1' }), { kind: 'here' }],
   [model({ provider: 'openai', adapter: 'openai', baseUrl: 'http://workshop:8000/v1', ApiKey: 'x' }), { kind: 'ownServer', name: 'workshop' }],
   [model({ provider: 'ollama', adapter: 'openai', baseUrl: 'http://localhost:11434/v1', name: 'qwen3.5:9b-flujo' }), { kind: 'here' }],
-  [model({ provider: 'ollama', adapter: 'openai', baseUrl: 'http://localhost:11434/v1', name: 'gemma4:cloud' }), { kind: 'cloud', name: 'ollama.com' }],
-  [model({ provider: 'openai', adapter: 'openai', baseUrl: 'http://192.168.1.7:11434/v1', name: 'gpt-oss:120b-cloud-flujo' }), { kind: 'cloud', name: 'ollama.com' }],
+  [model({ provider: 'ollama', adapter: 'openai', baseUrl: 'http://localhost:11434/v1', name: 'gemma4:cloud' }), { kind: 'here' }],
+  [model({ provider: 'openai', adapter: 'openai', baseUrl: 'http://192.168.1.7:11434/v1', name: 'my-writer', passedOnTo: 'ollama.com' }), { kind: 'cloud', name: 'ollama.com' }],
   [model({ provider: 'ollama', adapter: 'openai', baseUrl: 'http://workshop:11434/v1', name: 'my-writer', passedOnTo: 'ollama.com' }), { kind: 'cloud', name: 'ollama.com' }],
   [model({ provider: 'ollama', adapter: 'openai', baseUrl: 'http://localhost:11434/v1', name: 'my-writer', passedOnTo: 'workshop' }), { kind: 'ownServer', name: 'workshop' }],
   [model({ provider: 'ollama', adapter: 'openai', baseUrl: 'https://ollama.com/v1', name: 'gemma4:31b', ApiKey: 'x' }), { kind: 'key', service: 'Ollama', isMissing: false }],
@@ -30,9 +30,9 @@ it.each([
 });
 
 it('never says that an AI on the internet costs nothing because it is asked here', () => {
-  const inCloud = model({ provider: 'ollama', adapter: 'openai', baseUrl: 'http://localhost:11434/v1', name: 'gemma4:cloud' });
+  const inCloud = model({ provider: 'ollama', adapter: 'openai', baseUrl: 'http://localhost:11434/v1', name: 'my-writer', passedOnTo: 'ollama.com' });
   expect(modelBilling(inCloud)).toBe('api');
-  expect(modelBilling({ ...inCloud, name: 'gemma4:31b' })).toBe('local');
+  expect(modelBilling({ ...inCloud, passedOnTo: undefined })).toBe('local');
   expect(paymentOf(inCloud, [])).toBe('perUse');
   expect(callCost({ model: inCloud, usage: undefined })).toEqual({ source: 'unknown' });
   expect(connectionLine(connectionOf(inCloud), { t: (key, values) => translate('en', key, values) })).toBe('Answers on the internet at ollama.com, through Ollama');

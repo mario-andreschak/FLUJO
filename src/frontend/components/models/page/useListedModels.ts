@@ -60,7 +60,10 @@ export function useListedModels(connection: Pick<Model, 'id' | 'name' | 'provide
 }
 
 export const listedModel = (listed: ListedModels, name: string | undefined): NormalizedModel | undefined =>
-  listed.kind === 'listed' ? listed.models.find(({ id }) => id === name) : undefined;
+  listed.kind === 'listed'
+    ? listed.models.find(({ id }) => id === name)
+      ?? (name && !name.includes(':') ? listed.models.find(({ id }) => id === `${name}:latest`) : undefined)
+    : undefined;
 
 /** Everything the provider says about one model. A model chosen from the list drops what was known about the one before. */
 export function factsOfListed(model: NormalizedModel, isChosen: boolean): Partial<Model> {
