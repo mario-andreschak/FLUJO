@@ -7,6 +7,7 @@ import { getLink, listLinks } from '@/backend/services/fleet/links';
 import { copyFolderOfChat, placeInFolder, setFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
 import { WorkspaceMutationError } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 import { isQuickChatEnabled } from '@/backend/services/workspace/modelAccess';
 import { getMeeting } from '@/backend/services/meetings/store';
 import { levelOfMeeting } from '@/backend/execution/meeting/levelOfMeeting';
@@ -344,6 +345,7 @@ export async function addUltrateamTask(teamId: string, input: { name?: unknown; 
     return operation;
   });
   if (assigned) {
+    tellChange('teams');
     await tellLead(record, `The person added a task for ${assigned.name}: ${assigned.problem}\nIt is on the board as a part of the team's job. Put its result together with the other parts.`);
   }
 }
@@ -353,9 +355,11 @@ export async function messageUltrateamLead(teamId: string, text: unknown, taskId
   const { record, message, about } = await teamToChange(teamId, () => ({ message: textOf(text, 'the message'), about: stringChange(taskId, 'taskId', 128) }));
   const lead = record.members.find((member) => member.role === 'lead')!;
   try {
-    return await onOpenBoard(teamId, (team) => team.supervisor().call('factory_message', {
+    const sent = await onOpenBoard(teamId, (team) => team.supervisor().call('factory_message', {
       recipient: lead.name, text: message, ...(about.set && about.value ? { taskId: about.value } : {}),
     }));
+    tellChange('teams');
+    return sent;
   } catch (error) {
     throw boardRefused('The message did not reach the lead', error);
   }

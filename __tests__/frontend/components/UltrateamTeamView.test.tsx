@@ -619,6 +619,7 @@ describe('a team on another machine (#1894)', () => {
     const away = () => ({ status: 503, body: { problem: { code: 'PEER_UNREACHABLE', message: 'The machine cannot be reached.', detail: 'http://10.0.0.7:4312 ECONNREFUSED', at: '' } } });
     const events = routes[`${fleetTeam}/events`];
     routes[fleetTeam] = routes[`${fleetTeam}/events`] = away;
+    stream.changed('fleet');
     await act(async () => { await jest.advanceTimersByTimeAsync(4_000); });
     const line = await screen.findByText(/^Studio PC is not reachable\. This is how it stood: /);
     expect(screen.getAllByRole('alert')).toEqual([line.closest('[role="alert"]')]);
