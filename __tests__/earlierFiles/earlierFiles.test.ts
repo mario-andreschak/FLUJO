@@ -247,11 +247,12 @@ itWithRealShell('every program that goes on is followed, also when another one o
 describe('whatever way a tool is called', () => {
   it('there is one place that asks an app, and it keeps the files before', async () => {
     const all = await fs.readdir(path.join(process.cwd(), 'src'), { recursive: true });
-    const asking = await Promise.all(all.filter(name => name.endsWith('.ts')).map(async name => {
-      const text = await fs.readFile(path.join(process.cwd(), 'src', name), 'utf8');
-      return /\b(client|modernTasks|session)\.callTool\(|method: 'tools\/call'/i.test(text) ? [name.split(path.sep).join('/')] : [];
-    }));
-    expect(asking.flat()).toEqual(['backend/services/mcp/tools.ts']);
+    const texts = await Promise.all(all.filter(name => name.endsWith('.ts')).map(async name => ({
+      name: name.split(path.sep).join('/'), text: await fs.readFile(path.join(process.cwd(), 'src', name), 'utf8'),
+    })));
+    const filesWith = (pattern: RegExp) => texts.filter(({ text }) => pattern.test(text)).map(({ name }) => name).sort();
+    expect(filesWith(/\b(client|modernTasks|session)\.callTool\(|method: 'tools\/call'/i)).toEqual(['backend/services/fleet/callAppThere.ts', 'backend/services/mcp/tools.ts']);
+    expect(filesWith(/(?<!function )\bcallAppThere\(/)).toEqual(['backend/services/mcp/tools.ts']);
   });
 
   it('a helper changes files for its chat, which can take them back', async () => {

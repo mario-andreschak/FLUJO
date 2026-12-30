@@ -4,11 +4,26 @@ import type { AddressInfo } from 'node:net';
 import { problemFrom, FleetError } from '@/backend/services/fleet/errors';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
-import type { FleetErrorCode, FleetLinkRecord } from '@/shared/types/fleet';
+import type { FleetErrorCode, FleetLinkRecord, FleetProblem } from '@/shared/types/fleet';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(180_000);
+
+/** The app is asked over the link to the laptop. Its address here is for everything else, for example its list of tools. */
+jest.mock('@/backend/services/fleet/client', () => {
+  const actual = jest.requireActual<typeof import('@/backend/services/fleet/client')>('@/backend/services/fleet/client');
+  const { FleetError: Refusal } = jest.requireActual<typeof import('@/backend/services/fleet/errors')>('@/backend/services/fleet/errors');
+  return {
+    ...actual,
+    fleetFetch: async (...[machine, path, init]: Parameters<typeof actual.fleetFetch>) => {
+      if (!path.startsWith('/mcp-proxy/')) return actual.fleetFetch(machine, path, init);
+      const { status, body } = mockLaptopAnswers(init?.method ?? 'GET', String(init?.body ?? ''));
+      if (body && 'problem' in body) throw new Refusal(body.problem as FleetProblem);
+      return new Response(body && JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    },
+  };
+});
 
 const LAPTOP = `m_${'a'.repeat(26)}`;
 const SINCE = '2026-11-02T08:00:00.000Z';
@@ -56,16 +71,21 @@ function answerOf({ id, method, params }: { id?: number; method: string; params?
   return { jsonrpc: '2.0', id, ...(results[method] ? { result: results[method] } : { error: { code: -32601, message: 'Method not found' } }) };
 }
 
+/** What the laptop answers, whichever way it is asked. */
+function mockLaptopAnswers(method: string, asked: string, hasKey = true): { status: number; body?: object } {
+  if (refusal && !(refusal.unlessKey && hasKey)) return refusal;
+  if (method !== 'POST') return { status: 405 };
+  const body = answerOf(JSON.parse(asked));
+  return { status: body ? 200 : 202, body };
+}
+
 beforeAll(async () => {
   flujo = await RealChatServer.start();
   relay = createServer(async (request, response) => {
     const parts: Buffer[] = [];
     for await (const part of request) parts.push(part as Buffer);
-    const answer = (code: number, body?: object) => response.writeHead(code, { 'Content-Type': 'application/json' }).end(body && JSON.stringify(body));
-    if (refusal && !(refusal.unlessKey && request.headers.authorization)) return void answer(refusal.status, refusal.body);
-    if (request.method !== 'POST') return void answer(405);
-    const said = answerOf(JSON.parse(Buffer.concat(parts).toString('utf8')));
-    return void answer(said ? 200 : 202, said);
+    const { status: code, body } = mockLaptopAnswers(request.method!, Buffer.concat(parts).toString('utf8'), Boolean(request.headers.authorization));
+    response.writeHead(code, { 'Content-Type': 'application/json' }).end(body && JSON.stringify(body));
   });
   await new Promise<void>(resolve => relay.listen(0, '127.0.0.1', resolve));
   const laptop = {
