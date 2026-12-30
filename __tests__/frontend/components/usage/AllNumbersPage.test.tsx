@@ -216,7 +216,7 @@ it('shows helper call counts and time on the Helpers tab without an untrue 0 tok
       subflows: [row('helper-1', {
         name: 'Field Scout',
         subflowCalls: 2,
-        subflowDuration: { count: 2, totalMs: 1_400, minMs: 500, maxMs: 900, averageMs: 700, p50Ms: 700, p95Ms: 900 },
+        subflowDuration: { count: 2, totalMs: 1_400, averageMs: 700 },
       })],
     },
   }));

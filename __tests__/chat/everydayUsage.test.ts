@@ -801,9 +801,9 @@ const ROWS: UsageRow[] = [
             files: [],
             updatedAt: Date.now(),
           });
-          expect(latestNote?.lines.join('\n')).toContain('"input":"320"');
-          expect(latestNote?.lines.join('\n')).toContain('"output":"80"');
-          expect(latestNote?.lines.join('\n')).toContain('"total":"10000"');
+          expect(latestNote?.lines?.join('\n')).toContain('"input":"320"');
+          expect(latestNote?.lines?.join('\n')).toContain('"output":"80"');
+          expect(latestNote?.lines?.join('\n')).toContain('"total":"10000"');
         } finally {
           leavePage();
         }
@@ -1011,10 +1011,7 @@ const ROWS: UsageRow[] = [
           allModelCalls.filter(c => !c.isNaming).reduce((s, c) => s + (c.usage?.totalTokens ?? 0), 0),
         );
 
-        await deleteThroughPage([
-          { id: againId, name: 'Chat', kind: 'chat' },
-          { id: branchId, name: 'Branch', kind: 'chat' },
-        ]);
+        await flujo.api().deleteChats([againId, branchId]);
         for (const entry of await trashService.list('chat')) {
           await trashService.deleteForGood(entry.id);
         }
@@ -1357,13 +1354,13 @@ return checked;`,
         });
         expect((await plannedExecutionsService.runNow(createdAutomationId)).success).toBe(true);
         await waitUntil(async () => {
-          const runs = (await plannedExecutionsService.loadRuns(createdAutomationId!)).runs;
+          const runs = (await plannedExecutionsService.loadRuns(createdAutomationId!))?.runs ?? [];
           return runs.some(r => r.status === 'completed');
         }, { waitingFor: 'automation run to complete', timeoutMs: 25_000 });
         await flujo.rest();
         await flushStatistics();
 
-        const autoRun = (await plannedExecutionsService.loadRuns(createdAutomationId)).runs[0]!;
+        const autoRun = (await plannedExecutionsService.loadRuns(createdAutomationId))!.runs[0]!;
         expect(autoRun.usage).toMatchObject({ promptTokens: 110, completionTokens: 30, totalTokens: 140 });
         expect(autoRun.usage?.costUsd).toBeCloseTo(0.09, 6);
 
@@ -1551,9 +1548,9 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
 
         // 1. Chat Details: per-step breakdown (byNode) + model turns list
         const conv = await chatService.getConversation(chatId, { messageLimit: 1 });
-        expect(conv.usage?.byNode[step1Id]?.totalTokens).toBeGreaterThanOrEqual(440);
-        expect(conv.usage?.byNode[step1Id]?.costUsd).toBeGreaterThanOrEqual(0.24 - 1e-6);
-        expect(conv.usage?.byNode[step2Id]?.totalTokens).toBeGreaterThanOrEqual(390);
+        expect(conv.usage?.byNode?.[step1Id]?.totalTokens).toBeGreaterThanOrEqual(440);
+        expect(conv.usage?.byNode?.[step1Id]?.costUsd).toBeGreaterThanOrEqual(0.24 - 1e-6);
+        expect(conv.usage?.byNode?.[step2Id]?.totalTokens).toBeGreaterThanOrEqual(390);
         const sumOfSteps = Object.values(conv.usage?.byNode ?? {}).reduce((sum, n) => sum + n.totalTokens, 0);
         expect(conv.usage?.totalTokens).toBe(sumOfSteps);
         const turns = (await chatService.getModelTurns(chatId)).turns;
@@ -2536,7 +2533,7 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
         );
         expect(flakyStats.summary.providerErrors).toBeGreaterThanOrEqual(1);
         expect(flakyStats.summary.errorClasses.rate_limit).toBeGreaterThanOrEqual(1);
-        expect(flakyStats.summary.steering.empty_reply_retry).toBeGreaterThanOrEqual(1);
+        expect(flakyStats.summary.steering?.empty_reply_retry).toBeGreaterThanOrEqual(1);
 
         const overallStats = await statisticsService.get({ range: { from: today, to: today } }, []);
         expect(overallStats.summary.cancelled).toBeGreaterThanOrEqual(1);
@@ -2550,6 +2547,373 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
         for (const id of createdModelIds) await modelService.deleteModel(id).catch(() => undefined);
         for (const entry of await trashService.list('model').catch(() => [])) {
           await trashService.deleteForGood(entry.id).catch(() => undefined);
+        }
+      }
+    },
+  },
+  {
+    what: 'signs in with a subscription plan shared by two AIs, reaches its 0% limit, keeps the last reading across a failed refresh, and sees 100% left again an hour later across a restart',
+    state: 'two subscription-plan models sharing one account login whose 5-hour window hits 0%, fails one refresh, expires after an hour, and refills to 100%',
+    run: async () => {
+      const tag = nextId('plan-limit');
+      const createdModelIds: string[] = [];
+      const refreshPlan = async (modelIds: string[]): Promise<WorkspaceAllowance> => {
+        const res = await fetch('/api/model/allowance', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ modelIds }),
+        });
+        expect(res.status).toBe(200);
+        return (await res.json()) as WorkspaceAllowance;
+      };
+      const readPlan = async (): Promise<WorkspaceAllowance> => {
+        const res = await fetch('/api/model/allowance');
+        expect(res.status).toBe(200);
+        return (await res.json()) as WorkspaceAllowance;
+      };
+
+      try {
+        const sonnet = await addModel({
+          id: nextId('plan-sonnet'),
+          name: 'claude-sonnet-4-6',
+          displayName: `Plan Sonnet ${tag}`,
+          provider: 'claude-subscription',
+          adapter: 'claude-cli',
+          ApiKey: 'sk-ant-oat01-played-plan-token',
+          baseUrl: '',
+        });
+        createdModelIds.push(sonnet.id);
+
+        const opus = await addModel({
+          id: nextId('plan-opus'),
+          name: 'claude-opus-4-6',
+          displayName: `Plan Opus ${tag}`,
+          provider: 'claude-subscription',
+          adapter: 'claude-cli',
+          ApiKey: 'sk-ant-oat01-played-plan-token',
+          baseUrl: '',
+        });
+        createdModelIds.push(opus.id);
+
+        // 1. Fresh plan reading: 72% left on 5-hour window, 41% left on 7-day window -> tightest is 41% ('ok')
+        claudePlanState.failUsage = false;
+        claudePlanState.fiveHourUtil = 28;
+        claudePlanState.fiveHourResetsAt = new Date(Date.now() + 60 * 60_000).toISOString();
+        claudePlanState.sevenDayUtil = 59;
+        claudePlanState.calls.length = 0;
+
+        const initialSnap = await refreshPlan([sonnet.id, opus.id]);
+        const initialRows = initialSnap.models.filter(m => m.modelId === sonnet.id || m.modelId === opus.id);
+        expect(initialRows).toHaveLength(2);
+        for (const row of initialRows) {
+          expect(row.billing).toBe('subscription');
+          expect(isSubscriptionAllowance(row)).toBe(true);
+          expect(row.status).toBe('available');
+        }
+        expect(initialRows[0]!.accountGroup).toBeDefined();
+        expect(initialRows[0]!.accountGroup).toBe(initialRows[1]!.accountGroup);
+
+        const groupedInitial = groupAllowances(initialRows, Date.now());
+        expect(groupedInitial).toHaveLength(1);
+        expect(tightestLimit(groupedInitial[0]!)?.remainingPercent).toBe(41);
+        expect(allowanceLevel(41)).toBe('ok');
+
+        // Chat while plan has plenty left -> background chat naming runs normally
+        const okChat = nextId('plan-ok-chat');
+        await flujo.api().sendMessage(okChat, {
+          clientId: 'pok-1',
+          text: `Plan question with quota ${tag}`,
+          when: 'now',
+          setup: aiSetup(sonnet),
+        });
+        await flujo.rest();
+        await flushStatistics();
+        expect(claudePlanState.calls.some(c => !c.isNaming)).toBe(true);
+        expect(claudePlanState.calls.some(c => c.isNaming)).toBe(true);
+
+        const today = todayIn(ownTimeZone());
+        const usageToday = await statisticsService.getUsage(
+          { from: today, to: today },
+          'models',
+          { field: 'tokens', direction: 'desc' },
+        );
+        const sonnetUsage = usageToday.rows.find(r => r.id === sonnet.id)!;
+        expect(sonnetUsage).toBeDefined();
+        expect(sonnetUsage.billing).toBe('subscription');
+        expect(sonnetUsage.cost).toBeUndefined();
+        expect(sonnetUsage.usage.totalTokens).toBeGreaterThan(0);
+
+        // 2. Plan reaches 0% left ('critical') -> background chat naming is skipped so remaining quota is not wasted
+        claudePlanState.fiveHourUtil = 100;
+        claudePlanState.fiveHourResetsAt = new Date(Date.now() + 60 * 60_000).toISOString();
+        const zeroSnap = await refreshPlan([sonnet.id, opus.id]);
+        const zeroRows = zeroSnap.models.filter(m => m.modelId === sonnet.id || m.modelId === opus.id);
+        const groupedZero = groupAllowances(zeroRows, Date.now());
+        expect(groupedZero).toHaveLength(1);
+        expect(tightestLimit(groupedZero[0]!)?.remainingPercent).toBe(0);
+        expect(allowanceLevel(0)).toBe('critical');
+
+        claudePlanState.calls.length = 0;
+        const criticalChat = nextId('plan-crit-chat');
+        await flujo.api().sendMessage(criticalChat, {
+          clientId: 'pcrit-1',
+          text: `Plan question at zero ${tag}`,
+          when: 'now',
+          setup: aiSetup(sonnet),
+        });
+        await flujo.rest();
+        expect(claudePlanState.calls.some(c => !c.isNaming)).toBe(true);
+        expect(claudePlanState.calls.some(c => c.isNaming)).toBe(false);
+
+        // 3. Transient refresh failure preserves the last known 0% reading while flagging refreshFailed
+        claudePlanState.failUsage = true;
+        const failedSnap = await refreshPlan([sonnet.id, opus.id]);
+        const failedRows = failedSnap.models.filter(m => m.modelId === sonnet.id || m.modelId === opus.id);
+        expect(failedRows[0]!.refreshFailed).toBe(true);
+        expect(tightestLimit(failedRows[0]!)?.remainingPercent).toBe(0);
+
+        // 4. An hour later: expired 5-hour window drops to null until refreshed, then shows 100% left again
+        advanceClockForward(65 * 60_000);
+        const expiredWindows = currentAllowanceWindows(zeroRows[0]!.windows, Date.now());
+        const fiveHourExpired = expiredWindows.find(w => w.id === 'five_hour' || w.id.includes('5'));
+        expect(fiveHourExpired?.remainingPercent).toBeNull();
+
+        claudePlanState.failUsage = false;
+        claudePlanState.fiveHourUtil = 0;
+        claudePlanState.fiveHourResetsAt = new Date(Date.now() + 5 * 3600_000).toISOString();
+        claudePlanState.sevenDayUtil = 0;
+        const refilledSnap = await refreshPlan([sonnet.id, opus.id]);
+        const refilledRows = refilledSnap.models.filter(m => m.modelId === sonnet.id || m.modelId === opus.id);
+        const groupedRefilled = groupAllowances(refilledRows, Date.now());
+        expect(groupedRefilled).toHaveLength(1);
+        expect(groupedRefilled[0]!.refreshFailed).toBeFalsy();
+        expect(tightestLimit(groupedRefilled[0]!)?.remainingPercent).toBe(100);
+        expect(allowanceLevel(100)).toBe('ok');
+
+        // 5. Restart FLUJO -> passive GET still identifies both models as subscription-plan models
+        await restartFlujo();
+        const afterRestart = await readPlan();
+        const afterRows = afterRestart.models.filter(m => m.modelId === sonnet.id || m.modelId === opus.id);
+        expect(afterRows).toHaveLength(2);
+        for (const row of afterRows) {
+          expect(row.billing).toBe('subscription');
+          expect(isSubscriptionAllowance(row)).toBe(true);
+        }
+      } finally {
+        claudePlanState.failUsage = false;
+        for (const id of createdModelIds) await modelService.deleteModel(id).catch(() => undefined);
+        for (const entry of await trashService.list('model').catch(() => [])) {
+          await trashService.deleteForGood(entry.id).catch(() => undefined);
+        }
+      }
+    },
+  },
+  {
+    what: 'sets a monthly spending amount without and with automations rest, reaches it, closes the notice, raises it, rolls into the next month, and takes it away across restarts',
+    state: 'fresh calendar month combining a local AI at $0 and a priced AI crossing $1.00 and $2.50 limits before rolling into the 1st of next month',
+    run: async () => {
+      const tag = nextId('month-budget');
+      const createdModelIds: string[] = [];
+      let createdAutomationId: string | undefined;
+
+      // Move forward into a fresh calendar month so earlier rows' dollar amounts do not mix in
+      const nowDate = new Date();
+      const freshMonthMs = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth() + 2, 3, 12, 0, 0);
+      if (freshMonthMs > Date.now()) {
+        advanceClockForward(freshMonthMs - Date.now());
+      }
+
+      const readMonth = async (): Promise<MonthSpending> => {
+        const res = await fetch(monthSpendingAddress());
+        expect(res.status).toBe(200);
+        return (await res.json()) as MonthSpending;
+      };
+
+      try {
+        meteredAi.namingUsage = null;
+        const pricedModel = await addModel({
+          id: nextId('budget-priced-ai'),
+          name: 'openrouter/budget-pro',
+          displayName: `Budget Pro ${tag}`,
+          provider: 'openrouter',
+          adapter: 'openai',
+          baseUrl: meteredAi.urlFor('budget'),
+        });
+        createdModelIds.push(pricedModel.id);
+
+        const localPort = new URL(meteredAi.origin).port;
+        const localModel = await addModel({
+          id: nextId('budget-local-ai'),
+          name: 'llama3.2:latest',
+          displayName: `Budget Local ${tag}`,
+          provider: 'ollama',
+          adapter: 'openai',
+          ApiKey: '',
+          baseUrl: `http://127.0.0.1:${localPort}/ollama-budget/v1`,
+        });
+        createdModelIds.push(localModel.id);
+
+        const quietHour = (new Date().getHours() + 12) % 24;
+        const autoDraft = {
+          ...automationDraftOf(),
+          ...doneBy({ kind: 'ai', id: pricedModel.id, name: pricedModel.displayName || pricedModel.name }, automationDraftOf()),
+          trigger: { type: 'schedule' as const, cron: `0 ${quietHour} * * *` },
+          prompt: `budget-auto-${tag}`,
+        };
+        const createdAuto = await plannedExecutionsService.create(automationInputOf(autoDraft, `Budget Auto ${tag}`));
+        expect(createdAuto.success).toBe(true);
+        createdAutomationId = createdAuto.execution!.id;
+
+        // 1. Fresh month starts at $0 with no limit set
+        await saveMonthAmount({ usd: null });
+        const initial = await readMonth();
+        const activeMonth = initial.month;
+        expect(initial.usd).toBe(0);
+        expect(initial.amount).toBeUndefined();
+        expect(initial.isForYou).toBe(true);
+
+        // 2. Set $1.00 per month WITHOUT "automations rest"
+        const configured = await saveMonthAmount({ usd: 1.0 });
+        expect(configured.amount).toMatchObject({ usd: 1.0, timeZone: ownTimeZone() });
+        expect(configured.amount?.pausesAutomations).toBeUndefined();
+
+        // Local AI on this computer adds tokens without adding estimated dollar spending
+        meteredAi.when({
+          match: `local-free-${tag}`,
+          once: true,
+          text: `Local answer ${tag}`,
+          usage: { promptTokens: 90, completionTokens: 30, totalTokens: 120 },
+        });
+        await flujo.api().sendMessage(nextId('budget-local-chat'), {
+          clientId: 'bl-1',
+          text: `local-free-${tag}`,
+          when: 'now',
+          setup: aiSetup(localModel),
+        });
+        await flujo.rest();
+        await flushStatistics();
+        expect((await readMonth()).usd).toBe(0);
+
+        // Spend $0.40 -> below $1.00 limit, no notice
+        const budgetChat = nextId('budget-priced-chat');
+        meteredAi.when({
+          match: `spend-040-${tag}`,
+          once: true,
+          text: `Spent forty cents ${tag}`,
+          usage: { promptTokens: 100, completionTokens: 25, totalTokens: 125, costUsd: 0.4 },
+        });
+        await flujo.api().sendMessage(budgetChat, {
+          clientId: 'bp-1',
+          text: `spend-040-${tag}`,
+          when: 'now',
+          setup: aiSetup(pricedModel),
+        });
+        await flujo.rest();
+        await flushStatistics();
+        const afterForty = await readMonth();
+        expect(afterForty.usd).toBeCloseTo(0.4, 6);
+        expect(afterForty.isNews).toBeUndefined();
+
+        // Spend $0.90 more ($1.30 total >= $1.00) -> notice appears, automations do NOT rest
+        meteredAi.when({
+          match: `spend-090-${tag}`,
+          once: true,
+          text: `Spent ninety cents ${tag}`,
+          usage: { promptTokens: 150, completionTokens: 50, totalTokens: 200, costUsd: 0.9 },
+        });
+        await flujo.api().sendMessage(budgetChat, {
+          clientId: 'bp-2',
+          text: `spend-090-${tag}`,
+          when: 'now',
+        });
+        await flujo.rest();
+        await flushStatistics();
+
+        await waitUntil(async () => (await readMonth()).isNews === true, {
+          waitingFor: 'monthly spending notice after crossing $1.00',
+        });
+        const crossedNoPause = await readMonth();
+        expect(crossedNoPause.usd).toBeCloseTo(1.3, 6);
+        expect(crossedNoPause.isNews).toBe(true);
+        expect((await plannedExecutionsService.list({ throwOnError: true })).paused).toBe(false);
+
+        // Close the notice and restart FLUJO -> stays closed across restart
+        const dismissed = await closeMonthNote();
+        expect(dismissed.isNews).toBeUndefined();
+        await restartFlujo();
+        meteredAi.namingUsage = null;
+        const afterDismissRestart = await readMonth();
+        expect(afterDismissRestart.usd).toBeCloseTo(1.3, 6);
+        expect(afterDismissRestart.isNews).toBeUndefined();
+
+        // 3. Enable "automations rest" at $1.00 -> since $1.30 is already spent, automations rest immediately
+        await saveMonthAmount({ usd: 1.0, pausesAutomations: true });
+        const restingNow = await plannedExecutionsService.list({ throwOnError: true });
+        expect(restingNow.paused).toBe(true);
+        expect(restingNow.goesOnAt).toBeDefined();
+
+        // 4. Raise the monthly amount to $2.50 -> automations wake up and notice clears
+        const raised = await saveMonthAmount({ usd: 2.5, pausesAutomations: true });
+        expect(raised.isNews).toBeUndefined();
+        const resumedList = await plannedExecutionsService.list({ throwOnError: true });
+        expect(resumedList.paused).toBe(false);
+        expect(resumedList.goesOnAt).toBeUndefined();
+
+        // 5. Spend $1.50 more ($2.80 total >= $2.50) -> notice appears and automations rest again across a restart
+        meteredAi.when({
+          match: `spend-150-${tag}`,
+          once: true,
+          text: `Spent one fifty ${tag}`,
+          usage: { promptTokens: 200, completionTokens: 60, totalTokens: 260, costUsd: 1.5 },
+        });
+        await flujo.api().sendMessage(budgetChat, {
+          clientId: 'bp-3',
+          text: `spend-150-${tag}`,
+          when: 'now',
+        });
+        await flujo.rest();
+        await flushStatistics();
+
+        await waitUntil(async () => (await plannedExecutionsService.list({ throwOnError: true })).paused === true, {
+          waitingFor: 'automations to rest after crossing raised $2.50 amount',
+        });
+        await restartFlujo();
+        const restingAfterRestart = await plannedExecutionsService.list({ throwOnError: true });
+        expect(restingAfterRestart.paused).toBe(true);
+        expect(restingAfterRestart.goesOnAt).toBeDefined();
+        expect((await readMonth()).isNews).toBe(true);
+
+        // 6. Cross into the 1st of the next calendar month -> spending resets to $0 and automations resume by themselves
+        const resumeMs = Date.parse(restingAfterRestart.goesOnAt!);
+        expect(Number.isFinite(resumeMs)).toBe(true);
+        if (resumeMs >= Date.now()) {
+          advanceClockForward(resumeMs - Date.now() + 60_000);
+        }
+        const nextMonthState = await readMonth();
+        expect(nextMonthState.month > activeMonth).toBe(true);
+        expect(nextMonthState.usd).toBe(0);
+        expect(nextMonthState.isNews).toBeUndefined();
+        expect(nextMonthState.amount?.usd).toBe(2.5);
+        expect((await plannedExecutionsService.list({ throwOnError: true })).paused).toBe(false);
+
+        // 7. Take the monthly spending amount away and restart -> stays removed
+        const cleared = await saveMonthAmount({ usd: null });
+        expect(cleared.amount).toBeUndefined();
+        await restartFlujo();
+        const afterClearRestart = await readMonth();
+        expect(afterClearRestart.amount).toBeUndefined();
+        expect(afterClearRestart.isNews).toBeUndefined();
+        expect((await plannedExecutionsService.list({ throwOnError: true })).paused).toBe(false);
+      } finally {
+        await saveMonthAmount({ usd: null }).catch(() => undefined);
+        if (createdAutomationId) {
+          await deleteThroughPage([{ id: createdAutomationId, name: 'Budget Auto', kind: 'automation' }]).catch(() => undefined);
+        }
+        for (const id of createdModelIds) await modelService.deleteModel(id).catch(() => undefined);
+        for (const kind of ['automation', 'model']) {
+          for (const entry of await trashService.list(kind).catch(() => [])) {
+            await trashService.deleteForGood(entry.id).catch(() => undefined);
+          }
         }
       }
     },

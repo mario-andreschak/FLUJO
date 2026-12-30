@@ -35,7 +35,7 @@ const addDiscardedUsage = (totals: UsageTotals, emit: EmitFn, msg: FlujoChatMess
  * node) and emits the usage event. A call that reported no usage is counted,
  * so a total of 0 reads as "not reported" rather than "nothing used".
  */
-export const accumulateUsage = (sharedState: SharedState, emit: EmitFn, msg: FlujoChatMessage) => {
+export const accumulateUsage = (sharedState: Pick<SharedState, 'usage'>, emit: EmitFn, msg: FlujoChatMessage) => {
   if (!msg.usage && !msg.usageNotReported && !msg.discardedUsage) return;
   const totals: UsageTotals = sharedState.usage ?? {
     promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0, byNode: {},
@@ -93,7 +93,7 @@ export const accumulateUsage = (sharedState: SharedState, emit: EmitFn, msg: Flu
 };
 
 export function usageOfMessages(messages: readonly FlujoChatMessage[]): UsageTotals | undefined {
-  const state = { messages: [] } as unknown as SharedState;
+  const state: Pick<SharedState, 'usage'> = {};
   for (const message of messages) {
     if (!message.depth) accumulateUsage(state, () => undefined, message);
   }
