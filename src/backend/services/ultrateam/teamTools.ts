@@ -3,6 +3,7 @@ import { addStepToolSetResolver, registerToolSet, type ToolSetOutcome } from '@/
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { PlacesInChats } from '@/backend/execution/flow/grownChat';
 import { createLogger } from '@/utils/logger';
+import { tellChange } from '@/utils/workspaceChanges';
 import { checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
 import { attachTeamToMeeting } from './meetingSink';
 import { hasUltrateamEnded, listChatUltrateams, type UltrateamRecord } from './teamStore';
@@ -199,6 +200,7 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
       const sent = await withUltrateamBoard(team.teamId, (board) => board.supervisor().call('factory_message', {
         recipient: args.recipient, text: args.text, ...(args.kind ? { kind: args.kind } : {}), ...(args.replyTo ? { replyTo: args.replyTo } : {}),
       }));
+      tellChange('teams');
       return { success: true, data: sent };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
