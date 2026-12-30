@@ -2,18 +2,6 @@
  * @jest-environment ./jest.environment.jsdom.cjs
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
-const nodeGlobal = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
-  if (!(key in globalThis)) {
-    const desc = Object.getOwnPropertyDescriptor(nodeGlobal, key);
-    if (desc) Object.defineProperty(globalThis, key, desc);
-  }
-}
-for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
-  Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
-}
-(globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
-
 import '../../jest.setup.jsdom';
 import React from 'react';
 import { createHash } from 'node:crypto';
@@ -28,20 +16,7 @@ import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('react', () => {
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-  for (const key of Object.getOwnPropertyNames(ng)) {
-    if (!(key in globalThis)) {
-      const desc = Object.getOwnPropertyDescriptor(ng, key);
-      if (desc) Object.defineProperty(globalThis, key, desc);
-    }
-  }
-  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
-    Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    if (typeof window !== 'undefined') {
-      Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    }
-  }
-  (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+  jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts();
   return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
 });
 jest.mock('react-dom', () => (
@@ -242,10 +217,58 @@ describe('building the chat list while a page is open', () => {
         waitingFor: 'the still-reading note to go once all chats are read',
       });
 
+      const { listConversationSummaries } = flujo.part<typeof import('@/backend/execution/flow/conversationIndex')>(
+        'backend/execution/flow/conversationIndex',
+      );
+      await listConversationSummaries();
+
+      await act(async () => {
+        await store.deleteChats(['chat-01']);
+      });
+      await waitUntil(
+        () => screen.queryByText(/74 finished/) !== null && screen.queryByText(/1 could not go on/) === null,
+        { timeoutMs: 8_000, waitingFor: 'SinceLastVisit to drop the deleted failed chat without re-querying' },
+      );
+
       const newsRequests = listRequests.filter(url => url.includes('newsFrom='));
       expect(newsRequests).toHaveLength(1);
       const openedMoreThanOnce = [...chatOpens.entries()].filter(([, count]) => count > 1);
       expect(openedMoreThanOnce).toEqual([]);
+
+      const baseApi = createChatPageApi();
+      let releaseMark = () => {};
+      const markGate = new Promise<void>(resolve => { releaseMark = resolve; });
+      let markHeld = false;
+      const secondStore = createChatStore({
+        ...baseApi,
+        markChats: async (ids, marks, oldPins) => {
+          markHeld = true;
+          await markGate;
+          return baseApi.markChats(ids, marks, oldPins);
+        },
+      }, new StandInDevice().storage());
+      const stopSecond = secondStore.start();
+      const seenCounts: number[] = [];
+      const stopFollow = secondStore.followNews(awayFrom, now + 1_000, count => seenCounts.push(count.finished));
+      let marking: Promise<unknown> | undefined;
+      try {
+        await waitUntil(() => secondStore.getState().list.loaded && seenCounts.includes(74), {
+          waitingFor: 'second window to load the first page and 74 news items',
+        });
+        expect(secondStore.getState().rows.has('chat-70')).toBe(false);
+        marking = secondStore.markChats(['chat-70'], { pinned: true });
+        await waitUntil(() => markHeld, { waitingFor: 'optimistic markChats on unloaded chat-70 to be in flight' });
+        secondStore.changeDraft('new', { text: 'check' });
+        expect(seenCounts).toEqual([74]);
+        releaseMark();
+        await marking;
+        expect(seenCounts).toEqual([74]);
+      } finally {
+        releaseMark();
+        await marking?.catch(() => undefined);
+        stopFollow();
+        stopSecond();
+      }
     } finally {
       releaseWave.forEach(release => release());
       rendered.unmount();
@@ -284,9 +307,16 @@ describe('building the chat list while a page is open', () => {
     let firstLookTimers = 0;
     const realSetTimeout = globalThis.setTimeout;
     jest.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: TimerHandler, ms?: number, ...rest: unknown[]) => {
-      if (ms === 1_000 && (new Error().stack ?? '').includes('conversationIndex')) firstLookTimers += 1;
+      if (ms !== undefined && ms <= 1_000 && (new Error().stack ?? '').includes('conversationIndex')) firstLookTimers += 1;
       return realSetTimeout(fn, ms, ...rest);
     }) as typeof setTimeout);
+
+    let lastChoicesReads = 0;
+    const realReadFile = fs.readFile.bind(fs);
+    jest.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof fs.readFile>) => {
+      if (String(args[0]).endsWith('last_choices.json')) lastChoicesReads += 1;
+      return realReadFile(...args);
+    }) as typeof fs.readFile);
 
     let releasePerson = () => {};
     const personGate = new Promise<void>(resolve => { releasePerson = resolve; });
@@ -337,6 +367,9 @@ describe('building the chat list while a page is open', () => {
         newChatAnswered = true;
         return response.json() as Promise<{ level: string }>;
       });
+      await waitUntil(() => lastChoicesReads >= 2, {
+        waitingFor: 'new-chat to enter areThereChats while person-chat is still held',
+      });
       releasePerson();
       await waitUntil(() => olderReached, { waitingFor: 'reading to reach older-chat.json' });
       await waitUntil(() => newChatAnswered, { timeoutMs: 3_000, waitingFor: 'new-chat to answer while older-chat is still held' });
@@ -374,7 +407,7 @@ describe('building the chat list while a page is open', () => {
     }
     await clearBuiltList();
 
-    const { openWholeConversationIndex, watchConversationIndex } = flujo.part<
+    const { listConversationSummaries, openWholeConversationIndex, watchConversationIndex } = flujo.part<
       typeof import('@/backend/execution/flow/conversationIndex')
     >('backend/execution/flow/conversationIndex');
     const { saveIndexesNow } = flujo.part<typeof import('@/utils/storage/folderIndex')>('utils/storage/folderIndex');
@@ -450,6 +483,7 @@ describe('building the chat list while a page is open', () => {
         timeoutMs: 8_000,
         waitingFor: 'the updated chat title to appear',
       });
+      await listConversationSummaries();
       await saveIndexesNow();
       const upgraded = await fs.readFile(indexPath, 'utf8');
       expect(upgraded.startsWith(`[{"version":${CONVERSATION_SUMMARY_VERSION}}`)).toBe(true);

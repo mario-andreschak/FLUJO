@@ -294,6 +294,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
             if (hasNoChatHere(id)) {
               if (row && isInChatList(row, window)) addNewsMark(shown, newsMarkOf(row), 1);
             } else {
+              if (!row && !core.server.row(id)) continue;
               const before = marks.get(id) ?? 0;
               const next = markFor(row);
               if (before !== next) {

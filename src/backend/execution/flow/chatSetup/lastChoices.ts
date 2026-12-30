@@ -67,7 +67,7 @@ async function areThereChats(): Promise<boolean> {
       resolve(true);
       return;
     }
-    void openWholeConversationIndex().then(() => {
+    void openWholeConversationIndex().finally(() => {
       stop();
       resolve(hasPersonsChat());
     });

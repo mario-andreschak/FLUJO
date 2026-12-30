@@ -159,7 +159,7 @@ function savedState(id: string, row: ConversationSummary | undefined): Promise<W
   const known = row && savedStates.get(row);
   if (known) return known;
   const readAlready = row && waitingStateOf(row);
-  const reading = (readAlready ? followAppNames({ ...readAlready }) : loadConversationFileMetadata<SharedState>(id))
+  const reading = (readAlready ? followAppNames(readAlready) : loadConversationFileMetadata<SharedState>(id))
     .then((state) => state && { ...state, messages: undefined });
   if (row) {
     savedStates.set(row, reading);

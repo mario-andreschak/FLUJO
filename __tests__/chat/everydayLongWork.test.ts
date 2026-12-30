@@ -12,7 +12,7 @@ import { createChatStore } from '@/frontend/chat/store';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
 import { chatService } from '@/frontend/services/chat';
 import { workflowService } from '@/frontend/services/workflows';
-import type { FileReference } from '@/shared/types/chatPage';
+import type { ChatNewsCount, FileReference } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
 import { summarizeTokenMeter } from '@/shared/utils/tokenUsage';
@@ -869,7 +869,7 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
   },
   {
     what: 'asks at night via a Human step, survives restart with approval, expires overdue Human deadlines, and summarizes news on next-day return',
-    state: 'multi-step agent with Human approval and expiring Human step across restart, WhatGoesOn (goesOn.ts), and SinceLastVisit (newsBetween)',
+    state: 'multi-step agent with Human approval and expiring Human step across restart, WhatGoesOn (goesOn.ts), and SinceLastVisit (followNews)',
     run: async () => {
       const tag = `night-${chats}`;
       const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
@@ -950,10 +950,15 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
         expect(doesSomethingGoOn(page.getState())).toBe(true);
         expect(chatsThatAsk(page.getState()).some(m => m.chat === expireChat)).toBe(false);
 
-        // SinceLastVisit (newsBetween) counts what happened overnight while the person was away!
-        const news = await page.newsBetween(leftAt, Date.now() + 1_000);
-        expect(news).toBeDefined();
-        expect((news?.waiting ?? 0) + (news?.finished ?? 0) + (news?.failed ?? 0)).toBeGreaterThanOrEqual(1);
+        // SinceLastVisit (followNews) counts what happened overnight while the person was away!
+        let news: ChatNewsCount | undefined;
+        const stopNews = page.followNews(leftAt, Date.now() + 1_000, next => { news = next; });
+        try {
+          await waitUntil(() => news !== undefined, { waitingFor: 'SinceLastVisit news count' });
+          expect((news?.waiting ?? 0) + (news?.finished ?? 0) + (news?.failed ?? 0)).toBeGreaterThanOrEqual(1);
+        } finally {
+          stopNews();
+        }
 
         // Person approves Night Gate -> deploy step runs once!
         const matter = (await flujo.api().needsYou()).matters.find(m => m.chat === askChat)!;

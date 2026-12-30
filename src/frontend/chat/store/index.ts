@@ -4,7 +4,7 @@ import { readWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { onCameBack } from '@/frontend/services/changes';
 import { DEFAULT_WORKSPACE, getSelectedWorkspace, workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
-import { chatTimeOf, type ChatHelper, type ChatNewsCount, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
+import { chatTimeOf, type ChatHelper, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf, isRefusal } from './asking';
 import { createChanges } from './changes';
@@ -299,9 +299,6 @@ export function createChatStore(
     },
     filterChoices: () => api.filterChoices(),
     followNews: list.followNews,
-    async newsBetween(newsFrom: number, newsTo: number): Promise<ChatNewsCount | undefined> {
-      return (await api.list({ newsFrom, newsTo, limit: 1 })).news;
-    },
     /** The chat with the newest answer of an automation. */
     async findAnswerOf(automation: string): Promise<string | undefined> {
       const { groups, rows } = await api.list({ automation, view: 'all', limit: 1 });

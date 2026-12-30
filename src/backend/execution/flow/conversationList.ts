@@ -477,10 +477,11 @@ export async function chatsInList(
     ? await deletedRowMaker(personas)
     : { chats: live, rowOf: rowMaker(live, marks) };
   const { version, isReading } = live;
+  const ids = [...chats.ids()];
   const rows: ConversationListItem[] = [];
   const archivedThatWait: ConversationListItem[] = [];
-  await inShortTurns(chats.ids(), id => {
-    if (!eachHelper && rootOf(chats, id) !== id) return;
+  await inShortTurns(ids, id => {
+    if (!chats.get(id) || (!eachHelper && rootOf(chats, id) !== id)) return;
     const row = rowOf(id);
     if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
     else if (chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' })) archivedThatWait.push(row);
