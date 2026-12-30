@@ -65,6 +65,7 @@ let mcpPort = 0;
 
 let officeOffline = false;
 let freezeOfficeStreams = false;
+let isOfficeTooOldToKeepCalls = false;
 const openStreams = new Set<AbortController>();
 const frozenChunks: Array<() => void> = [];
 
@@ -295,8 +296,17 @@ function startOfficeLoopbackServer(): Promise<string> {
   });
 }
 
-async function ownRoutes(incoming: Request): Promise<Response> {
+function asAnOlderFlujoReadsIt(incoming: Request): Request {
+  const url = new URL(incoming.url);
+  for (const name of ['call', 'after']) url.searchParams.delete(name);
+  const headers = new Headers(incoming.headers);
+  headers.delete(FLEET_APP_CALL_HEADER);
+  return requestOf(url.toString(), { method: incoming.method, headers, body: incoming.body, signal: incoming.signal });
+}
+
+async function ownRoutes(asked: Request): Promise<Response> {
   return runWithWorkspace(WORKSPACE, async () => {
+    const incoming = isOfficeTooOldToKeepCalls ? asAnOlderFlujoReadsIt(asked) : asked;
     const url = new URL(incoming.url);
     if (url.pathname === CARD_PATH) return handleCard(incoming);
     if (url.pathname.startsWith('/mcp-proxy/')) {
@@ -465,6 +475,7 @@ afterAll(async () => {
 beforeEach(async () => {
   officeOffline = false;
   freezeOfficeStreams = false;
+  isOfficeTooOldToKeepCalls = false;
   for (const ctrl of [...openStreams]) ctrl.abort();
   openStreams.clear();
   for (const release of frozenChunks.splice(0)) release();
@@ -650,6 +661,31 @@ describe('kept app calls across broken lines', () => {
     await waitUntil(async () => (await keptFilesOnOffice()).length === 0, {
       waitingFor: 'Office dead running record to be cleaned up after cut-off report',
     });
+  });
+
+  it('says that nobody knows how the call ended when the line breaks and the other machine has an older FLUJO', async () => {
+    isOfficeTooOldToKeepCalls = true;
+    const call = home.run(() =>
+      runWithWorkspace(WORKSPACE, () =>
+        callAppThere({
+          relay: { machineId: officeId, server: SERVER_NAME },
+          toolName: 'gated_job',
+          prepare: async () => ({
+            kind: 'ready',
+            params: { name: 'gated_job', arguments: { gateId: 'older-office', answer: 'NEVER' } },
+          }),
+          timeoutMs: 0,
+          hasInFlightLimit: false,
+        }),
+      ),
+    );
+    await waitUntil(() => gates.has('older-office'), { waitingFor: 'the app of the older Office to work' });
+
+    for (const line of [...openStreams]) line.abort();
+    openStreams.clear();
+
+    await expect(call).rejects.toBeInstanceOf(BrokenRemoteAppCallError);
+    expect(toolExecutions).toBe(1);
   });
 
   it('aborts running app calls and deletes kept files when a peer is unlinked', async () => {
