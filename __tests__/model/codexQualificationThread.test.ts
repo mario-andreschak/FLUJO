@@ -42,7 +42,7 @@ beforeEach(async()=>{directory=await fs.mkdtemp(path.join(os.tmpdir(),'codex-own
 afterEach(async()=>{
   for(const process of registrations.splice(0)){process.requestStop();await process.close;}
   if(path.dirname(path.resolve(directory))!==path.resolve(os.tmpdir()) || !path.basename(directory).startsWith('codex-owned-thread-'))throw new Error('Unexpected fixture cleanup path');
-  await fs.rm(directory,{recursive:true,force:true});
+  await fs.rm(directory,{recursive:true,force:true, maxRetries: 10, retryDelay: 100});
 });
 function input(overrides:Partial<Parameters<typeof createQualificationCodexThread>[0]>={}) {
   const env:NodeJS.ProcessEnv={NODE_ENV:'test'};

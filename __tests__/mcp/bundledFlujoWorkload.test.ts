@@ -620,7 +620,7 @@ test.each(['lifecycle', 'transient-private-reads', 'crossgraph-positive','invent
       // the actual production retirement preserved it.
       fs.unlinkSync(path.join(workloadDirectory, 'unknown.json'));
     }
-    if (preservedUnknown) { fs.rmSync(preservedUnknown, { recursive: true, force: true }); preservedUnknown = undefined; }
+    if (preservedUnknown) { fs.rmSync(preservedUnknown, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); preservedUnknown = undefined; }
     expect(fs.readdirSync(workloadDirectory)).toEqual([]);
     expect((await resolveBundledFlujoWorkloadRequest(request())).kind).toBe('denied');
     for (const fd of foreignDescriptors) expect(fs.fstatSync(fd).isFile()).toBe(true);
@@ -637,7 +637,7 @@ test.each(['lifecycle', 'transient-private-reads', 'crossgraph-positive','invent
     try { await retireQuarantinedAuthority?.(); } catch (error) { cleanupErrors.push(error); }
     try { await transport?.close(); } catch (error) { cleanupErrors.push(error); }
     for (const fd of foreignDescriptors) { try { fs.closeSync(fd); } catch (error) { cleanupErrors.push(error); } }
-    if (cleanupErrors.length === 0) try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (error) { cleanupErrors.push(error); }
+    if (cleanupErrors.length === 0) try { fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch (error) { cleanupErrors.push(error); }
     if (cleanupErrors.length) throw new AggregateError(primaryFailed ? [primaryError, ...cleanupErrors] : cleanupErrors,
       'Workload fixture cleanup failed.', primaryFailed ? { cause: primaryError } : undefined);
     stamp('cleanup:settled');

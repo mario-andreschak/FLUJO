@@ -20,7 +20,7 @@ beforeEach(() => {
   jest.mocked(closeSync).mockReset().mockImplementation(disk.closeSync);
 });
 afterEach(() => jest.restoreAllMocks());
-afterAll(() => disk.rmSync(directory, { recursive: true, force: true }));
+afterAll(() => disk.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 function scan(content: string, bufferBytes = 7) {
   disk.writeFileSync(filename, content);
   return scanConversationLogSequence(filename, { bufferBytes });

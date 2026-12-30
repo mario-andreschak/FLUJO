@@ -73,7 +73,7 @@ async function removeOwnedFixture(identity: FixtureIdentity, hasPendingOwner: ()
   if (hasPendingOwner()) throw new Error('Preserving fixture with pending recovery ownership');
   await verifyOwnedFixture(identity);
   if (hasPendingOwner()) throw new Error('Preserving fixture with pending recovery ownership');
-  await fs.rm(identity.root, { recursive: true, force: false });
+  await fs.rm(identity.root, { recursive: true, force: false, maxRetries: 10, retryDelay: 100 });
 }
 
 async function withIndependentCleanup(

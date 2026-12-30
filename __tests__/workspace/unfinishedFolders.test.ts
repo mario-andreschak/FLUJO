@@ -23,7 +23,7 @@ describe('folders a killed FLUJO left half-finished', () => {
   afterEach(async () => {
     setOrDelete('FLUJO_DATA_DIR', saved.data);
     setOrDelete('FLUJO_LOCAL_INSTANCE_DIR', saved.instances);
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function leftIn(parent: string, ...names: string[]) {

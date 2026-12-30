@@ -156,7 +156,7 @@ describe('folder access (#1492)', () => {
     } finally {
       if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
       else process.env.FLUJO_DATA_DIR = previous;
-      await fs.rm(dataRoot, { recursive: true, force: true });
+      await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

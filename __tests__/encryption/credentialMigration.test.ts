@@ -66,7 +66,7 @@ afterEach(async () => {
   global.__flujo_encryption_sessions = undefined;
   for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   // Absolute generated fixture root is outside the owned checkout.
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 async function pending(step: 'journal_written' | 'record_written' | 'before_commit') {
   const inventory = await preflightCredentialMigration(options);

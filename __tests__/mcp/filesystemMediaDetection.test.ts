@@ -43,7 +43,7 @@ describe('filesystem media detection (#365)', () => {
 
   afterEach(async () => {
     _clearTouchedFilesForTests();
-    await fsp.rm(testDir, { recursive: true, force: true });
+    await fsp.rm(testDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('detects and returns PNG images as image media content', async () => {

@@ -333,7 +333,7 @@ afterAll(async () => {
   await flujo?.close();
   if (beforeBaseUrl === undefined) delete process.env.FLUJO_BASE_URL;
   else process.env.FLUJO_BASE_URL = beforeBaseUrl;
-  if (tempRoot) await fs.rm(tempRoot, { recursive: true, force: true });
+  if (tempRoot) await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 type Row = readonly [title: string, run: () => Promise<void>];
@@ -738,7 +738,7 @@ const ROWS: readonly Row[] = [
         const savedDevice = win.device;
         win.unmount();
         await restartFlujo(async () => {
-          await fs.rm(snapDir, { recursive: true, force: true });
+          await fs.rm(snapDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
         });
         win = await mountChatWindow({ chatId, details: 'files', device: savedDevice });
         await until(() => {
@@ -1516,7 +1516,7 @@ const ROWS: readonly Row[] = [
         }
       } finally {
         globalThis.fetch = rawFetch;
-        await fs.rm(path.join(getDataDir(), 'accounts'), { recursive: true, force: true });
+        await fs.rm(path.join(getDataDir(), 'accounts'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
         await fs.rm(path.join(getDataDir(), 'workspaces', '.sign-in.json'), { force: true });
         resetAccountsStoreCache();
       }

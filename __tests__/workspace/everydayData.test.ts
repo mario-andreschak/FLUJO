@@ -155,7 +155,7 @@ async function cleanupWorkspace(name: string): Promise<void> {
     body: JSON.stringify({ name }),
   }).catch(() => undefined);
   await realFetch(`/api/workspaces/deleted/${encodeURIComponent(name)}`, { method: 'DELETE' }).catch(() => undefined);
-  await fs.rm(path.join(process.env.FLUJO_DATA_DIR!, 'workspaces', name), { recursive: true, force: true }).catch(() => undefined);
+  await fs.rm(path.join(process.env.FLUJO_DATA_DIR!, 'workspaces', name), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
 }
 
 interface DataRow {
@@ -810,7 +810,7 @@ const rows: DataRow[] = [
         flujo.ai.thinks = false;
         await cleanupWorkspace(liveWs);
         await cleanupWorkspace(otherWs);
-        await fs.rm(rootDir, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(rootDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   },

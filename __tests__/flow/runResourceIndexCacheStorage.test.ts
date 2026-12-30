@@ -67,7 +67,7 @@ afterEach(async () => {
   if (path.dirname(path.resolve(root)) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('flujo-resource-index-cache-')) {
     throw new Error('Unsafe resource-index fixture cleanup');
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('retains a new disk publication when an evicted cold reader finishes its older snapshot later', async () => {

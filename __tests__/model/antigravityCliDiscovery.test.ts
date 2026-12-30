@@ -36,7 +36,7 @@ beforeEach(async () => {
   jest.mocked(listAntigravityModels).mockResolvedValue(listed());
   jest.mocked(antigravitySignInGeneration).mockReturnValue(0);
 });
-afterEach(async () => { await fs.rm(mockRoot, { recursive: true, force: true }); });
+afterEach(async () => { await fs.rm(mockRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 test('the list comes from agy\'s ACP model list, grouped by effort, and is cached by version, profile and sign-in, never by a token', async () => {
   const models = await fetchAntigravityCliModels('api-key');

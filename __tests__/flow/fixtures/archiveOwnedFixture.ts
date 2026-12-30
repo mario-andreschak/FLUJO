@@ -46,5 +46,5 @@ export async function removeArchiveOwnedFixture(owned: ArchiveOwnedFixture): Pro
       || !same(current, owned.identity) || !same(parent, owned.parentIdentity)) {
     throw new Error('Owned archive fixture identity changed; preserving it');
   }
-  await fs.rm(resolved, { recursive: true, force: false });
+  await fs.rm(resolved, { recursive: true, force: false, maxRetries: 10, retryDelay: 100 });
 }

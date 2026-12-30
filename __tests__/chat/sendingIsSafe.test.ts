@@ -699,7 +699,7 @@ it('repairs a plain file in place of the outbox folder and releases the shared s
   const folder = flujo.inDb('chat-outbox');
   const parent = path.dirname(folder);
   const before = new Set(await fs.readdir(parent));
-  await fs.rm(folder, { recursive: true, force: true });
+  await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await fs.writeFile(folder, 'not an outbox folder');
 
   const scan = startChatDelivery();
@@ -730,7 +730,7 @@ it('a message the agent could not take says so, and the ones behind it wait, als
   await isWorkingOn('first');
   await send('second', { files: [await upload('plan.txt', 'Dig the hole on Tuesday.')] });
   await send('third');
-  await fs.rm(flujo.inDb('run-resources', chat), { recursive: true });
+  await fs.rm(flujo.inDb('run-resources', chat), { recursive: true, maxRetries: 10, retryDelay: 100 });
   await finish('first');
   await flujo.rest();
   expect(await waiting()).toEqual(['second failed', 'third waiting']);

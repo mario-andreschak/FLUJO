@@ -44,5 +44,5 @@ it('starts a chat in a folder with the calls of the example', async () => {
   const { folderOfWork } = await import('@/backend/services/projects/projectStore');
   expect(message).toMatchObject({ appendMessages: true, conversation_id: expect.any(String) });
   expect(await folderOfWork(message!.conversation_id!)).toBe(folder);
-  await fs.rm(folder, { recursive: true });
+  await fs.rm(folder, { recursive: true, maxRetries: 10, retryDelay: 100 });
 });

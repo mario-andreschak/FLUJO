@@ -28,7 +28,7 @@ describe('model route workspace isolation', () => {
   afterAll(async () => {
     if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previousDataDir;
-    await fs.rm(dataRoot, { recursive: true, force: true });
+    await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('keeps concurrent model reads in their requested workspaces', async () => {

@@ -127,7 +127,7 @@ export async function restartFlujo() {
   )._resetAntigravityPoolForTests().catch(() => undefined);
   await flujo.restart(async () => {
     const leases = path.join(flujo.inDb('claude-sessions-v2'), 'leases');
-    await fs.rm(leases, { recursive: true, force: true }).catch(() => undefined);
+    await fs.rm(leases, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
   });
   await standIns.seedSignInHomes(flujo);
 }
@@ -850,7 +850,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         }
       } finally {
         await removeProject(project).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   );
@@ -1166,7 +1166,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         expect((await open(branchId)).row.status).toBe('completed');
       } finally {
         await removeProject(project).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   );

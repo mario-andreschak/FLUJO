@@ -250,7 +250,7 @@ describe('bundled browser MCP', () => {
     } finally {
       if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
       else process.env.FLUJO_DATA_DIR = previousDataDir;
-      await fs.rm(dataDir, { recursive: true, force: true });
+      await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -348,7 +348,7 @@ describe('bundled browser MCP', () => {
       expect(contexts[1].close).toHaveBeenCalledTimes(1);
       await expect(fs.readFile((result.structuredContent as { path: string }).path)).resolves.toEqual(png);
     } finally {
-      await fs.rm(dataDir, { recursive: true, force: true });
+      await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -464,7 +464,7 @@ describe('bundled browser MCP', () => {
       expect(page.close).toHaveBeenCalledTimes(1);
       expect(context.close).not.toHaveBeenCalled();
     } finally {
-      await fs.rm(profileDir, { recursive: true, force: true });
+      await fs.rm(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -570,8 +570,8 @@ describe('bundled browser MCP', () => {
         activeExtensionIds: ['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],
       });
     } finally {
-      await fs.rm(extensionDir, { recursive: true, force: true });
-      await fs.rm(profileDir, { recursive: true, force: true });
+      await fs.rm(extensionDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await fs.rm(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

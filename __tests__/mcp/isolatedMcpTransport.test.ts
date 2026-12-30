@@ -84,7 +84,7 @@ afterEach(() => {
   }
   const relative = path.relative(fixtureParent, directory);
   if (!/^flujo-mcp-transport-test-[A-Za-z0-9]+$/.test(relative)) throw new Error('Unsafe transport test cleanup');
-  fs.rmSync(directory, { recursive: true, force: true });
+  fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test.each(['v1', 'v2'])('%s factory selects only the isolated attach command and clears SDK account defaults', async era => {

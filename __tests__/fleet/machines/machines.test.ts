@@ -112,7 +112,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise<void>((resolve) => { cardServer.close(() => resolve()); });
-  await fs.rm(cloudDir, { recursive: true, force: true });
+  await fs.rm(cloudDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 beforeEach(async () => {
@@ -141,7 +141,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   process.env = { ...saved };
-  await fs.rm(dataDir, { recursive: true, force: true });
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function refFor(machineKey: string, url = address): FleetProviderMachineRef {

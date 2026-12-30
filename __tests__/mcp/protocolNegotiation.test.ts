@@ -70,7 +70,7 @@ describe('stdio protocol negotiation through the MCP service', () => {
   afterEach(async () => {
     for (const name of ['modern', 'classic', 'quitter']) await service.disconnectServer(name).catch(() => undefined);
     for (const pid of startedPids()) if (isRunning(pid)) process.kill(pid);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('speaks 2026-07-28 with a modern server on a single process', async () => {

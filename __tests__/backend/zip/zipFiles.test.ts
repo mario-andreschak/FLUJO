@@ -16,7 +16,7 @@ describe('ZIP files of any size', () => {
     root = await fs.mkdtemp(path.join(tmpdir(), 'flujo-zip-'));
     archive = path.join(root, 'archive.zip');
   });
-  afterEach(() => fs.rm(root, { recursive: true, force: true }));
+  afterEach(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   async function contents(): Promise<Record<string, string>> {
     const input = await openZipInput(archive);

@@ -143,7 +143,7 @@ beforeEach(async () => {
     return { installed: true, config: { transport: 'stdio', rootPath, args: ['./dist/index.js'] } };
   });
 });
-afterEach(async () => { await fs.rm(mockWorkspace, { recursive: true, force: true }); });
+afterEach(async () => { await fs.rm(mockWorkspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 it('exports only recipes and location metadata, with no env/header credentials', () => {
   const config = server({ env: { API_KEY: { value: 'private-token', metadata: { isSecret: true } } } });
@@ -516,7 +516,7 @@ it('starts the rebuilt bundled filesystem process and reads/writes only the targ
     await expect(fs.access(path.join(sourceFiles, 'worker-result.txt'))).rejects.toThrow();
   } finally {
     try { await client.close(); } finally {
-      try { owner.restore(); } finally { await fs.rm(sourceRoot, { recursive: true, force: true }); }
+      try { owner.restore(); } finally { await fs.rm(sourceRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
     }
   }
 }, REAL_BUNDLED_SERVER_TIMEOUT_MS);

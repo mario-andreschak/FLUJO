@@ -163,7 +163,7 @@ afterEach(async () => {
   for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill();
   await Promise.all(children.map(child => (child.exitCode === null && child.signalCode === null
     ? new Promise(resolve => child.once('exit', resolve)) : undefined)));
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('signing in through agy --login', () => {

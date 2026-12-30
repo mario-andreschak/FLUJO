@@ -48,7 +48,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await askEarlierFiles('forgetAll', {});
-  await fs.rm(path.dirname(chat.folder), { recursive: true, force: true });
+  await fs.rm(path.dirname(chat.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const goBack = async (id = chat.id) =>
@@ -148,7 +148,7 @@ describe('keeping a large file', () => {
     const filmIsKept = begin(film);
     expect(await Promise.race([filmIsKept, begin(chat.at('Notiz.txt'))])).toBe(chat.at('Notiz.txt'));
     await filmIsKept;
-    await fs.rm(disk, { recursive: true });
+    await fs.rm(disk, { recursive: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('ends with the call when somebody stops it, and what was begun is ended', async () => {

@@ -36,7 +36,7 @@ beforeEach(async () => {
   await chat.write('R-1001.pdf', Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 1, 2, 3]));
   await chat.write('Fotos/Laden.jpg', Buffer.alloc(300 * 1024, 7));
 });
-afterEach(() => fs.rm(path.dirname(chat.folder), { recursive: true, force: true }));
+afterEach(() => fs.rm(path.dirname(chat.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const listed = async (selection: Parameters<typeof changedFiles>[0] = { chat: chat.id }) =>
   Object.fromEntries((await changedFiles(selection)).files.map(({ shown, kind }) => [shown, kind]));
@@ -224,7 +224,7 @@ itWithRealShell('takes everything of an answer back but what a program did later
   const other = await chatInFolder(`${chat.id}-other`);
   await other.calls('filesystem', 'write_file', { path: 'Neu.txt', content: 'von der KI\n' });
   const elsewhere = await bringBackFiles({ chat: other.id }, { chat: other.id, again: all.id });
-  await fs.rm(path.dirname(other.folder), { recursive: true, force: true });
+  await fs.rm(path.dirname(other.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   expect(elsewhere.id).not.toBe(all.id);
 });
 

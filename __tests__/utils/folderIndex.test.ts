@@ -39,7 +39,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   jest.restoreAllMocks();
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function saved(words: Record<string, string>): Promise<void> {
@@ -172,7 +172,7 @@ it('waits longer each time the storage refuses it', async () => {
 
 it('writes nothing for a folder that is gone', async () => {
   await saved({ one: 'one' });
-  await fs.rm(root, { recursive: true });
+  await fs.rm(root, { recursive: true, maxRetries: 10, retryDelay: 100 });
   const index = open();
   index.set('one', 'one', undefined);
   await index.save();

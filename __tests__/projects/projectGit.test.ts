@@ -35,7 +35,7 @@ describe('project Git integration', () => {
   });
 
   afterEach(async () => {
-    await fs.rm(parent, { recursive: true, force: true });
+    await fs.rm(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('reports branch, changes, branches and the main worktree', async () => {

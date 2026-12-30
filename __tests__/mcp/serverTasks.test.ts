@@ -137,7 +137,7 @@ describe('durable MCP server Tasks', () => {
     if (previousRoot === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previousRoot;
     const absolute = path.resolve(root), relative = path.relative(path.resolve(os.tmpdir()), absolute);
     if (!relative.startsWith('flujo-server-tasks-') || path.isAbsolute(relative) || relative.includes(path.sep)) throw new Error('Unsafe cleanup');
-    await fs.rm(absolute, { recursive: true, force: true });
+    await fs.rm(absolute, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     jest.restoreAllMocks();
   });
   it('writes the durable handle before running, encrypts results and retrieves after store recreation', async () => {

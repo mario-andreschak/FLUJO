@@ -35,7 +35,7 @@ beforeAll(async () => {
   project = await canonicalRealpath(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-cut-off-')));
   await fs.writeFile(path.join(project, 'old.txt'), 'before');
 });
-afterAll(() => fs.rm(project, { recursive: true, force: true }));
+afterAll(() => fs.rm(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 /** The app does this and then says nothing any more, until FLUJO is gone. */
 async function appDoes(chat: SharedState, toolCallId: string, change: () => Promise<unknown>): Promise<void> {

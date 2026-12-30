@@ -47,6 +47,6 @@ it('saving or renaming an Antigravity model immediately returns picture abilitie
   } finally {
     if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previous;
-    await fs.rm(temp, { recursive: true, force: true });
+    await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

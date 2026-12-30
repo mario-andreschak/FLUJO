@@ -55,7 +55,7 @@ afterEach(() => {
   }
   const relative = path.relative(fixtureParent, root);
   if (!/^flujo-host-consent-[A-Za-z0-9]+$/.test(relative) || fs.lstatSync(root).isSymbolicLink()) throw new Error('Unsafe owned fixture cleanup');
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('requires a separate grant and accepts the matching explicit package revision', async () => {

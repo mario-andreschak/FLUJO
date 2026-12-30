@@ -77,7 +77,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await (await import('@/utils/storage/folderIndex')).saveIndexesNow();
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('POST /v1/chat/conversations path-traversal guard (issue #126)', () => {

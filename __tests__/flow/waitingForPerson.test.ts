@@ -2141,7 +2141,7 @@ describe('an AI that takes no more work', () => {
 
 describe('a result that comes later', () => {
   beforeEach(async () => {
-    await fs.rm(path.dirname(flujo.conversationLogFile('any')), { recursive: true, force: true });
+    await fs.rm(path.dirname(flujo.conversationLogFile('any')), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     startFlujo();
     globals.__flujoRunOwner = goneProcess(1);
   });

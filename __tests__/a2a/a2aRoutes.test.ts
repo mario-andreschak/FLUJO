@@ -205,7 +205,7 @@ describe('A2A server and connected outside agents', () => {
     }
     delete process.env.FLUJO_DATA_DIR;
     delete process.env.FLUJO_PORT;
-    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
   });
 
   it('serves a standards-compliant A2A Agent Card at /.well-known/agent-card.json and /v1/a2a/card', async () => {

@@ -37,7 +37,7 @@ beforeEach(async () => {
 afterEach(async () => {
   jest.restoreAllMocks();
   if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('flujo-codex-allowance-')) throw new Error('Unsafe allowance fixture cleanup');
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 function options(mode = 'normal', signal = new AbortController().signal) {
   return { executable: process.execPath, args: ['-e', fixture, path.join(root, 'wire'), mode],

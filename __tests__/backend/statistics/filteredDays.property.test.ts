@@ -153,11 +153,11 @@ it('answers from months and from days exactly as from every single run', async (
         await packStatistics();
         _clearStatisticsAggregateCacheForTests();
         const fromMonths = await answers(range, [...questions, {}], timeZone);
-        await fs.rm(path.join(folder, 'months'), { recursive: true });
+        await fs.rm(path.join(folder, 'months'), { recursive: true, maxRetries: 10, retryDelay: 100 });
         _clearStatisticsAggregateCacheForTests();
         const fromColumns = await answers(range, [...questions, {}], timeZone);
         expect(fromMonths).toEqual(fromColumns);
-        await fs.rm(path.join(folder, 'columns'), { recursive: true });
+        await fs.rm(path.join(folder, 'columns'), { recursive: true, maxRetries: 10, retryDelay: 100 });
         _clearStatisticsAggregateCacheForTests();
         const everything = { sources: ['chat', 'schedule', 'subflow'] } satisfies StatisticsFilters;
         const fromRuns = await answers(range, [...questions, everything], timeZone);
@@ -168,6 +168,6 @@ it('answers from months and from days exactly as from every single run', async (
   } finally {
     disk.mockRestore();
     _setStatisticsDirForTests(previous);
-    await fs.rm(parent, { recursive: true, force: true });
+    await fs.rm(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }, 120_000);

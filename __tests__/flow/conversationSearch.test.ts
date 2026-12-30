@@ -455,7 +455,7 @@ describe('the index', () => {
   });
 
   it.each<[string, () => Promise<unknown>]>([
-    ['was deleted', () => fs.rm(path.dirname(file()), { recursive: true })],
+    ['was deleted', () => fs.rm(path.dirname(file()), { recursive: true, maxRetries: 10, retryDelay: 100 })],
     ['was cut short', async () => fs.truncate(file(), Math.floor((await fs.stat(file())).size / 3))],
     ['is something else', () => fs.writeFile(file(), 'This is not an index at all. '.repeat(500))],
     ['is damaged in the middle', async () => {

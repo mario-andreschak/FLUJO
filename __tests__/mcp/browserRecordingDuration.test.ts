@@ -172,7 +172,7 @@ describe('browser recording duration, disk limit and kept sessions (#1390)', () 
     jest.restoreAllMocks();
     mockLaunchBrowser.mockReset();
     process.env = { ...savedEnv };
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   function useFakeClock() {

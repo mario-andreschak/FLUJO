@@ -29,7 +29,7 @@ describe('a snapshot of a workspace of any size', () => {
     NAMES.forEach((name, index) => { if (before[index] === undefined) delete process.env[name]; else process.env[name] = before[index]; });
     globalThis.__flujo_worker_snapshot_restore = undefined;
     globalThis.__flujo_worker_bootstrap_status = undefined;
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   /** Files that only claim their size, so the test needs no room for them. */

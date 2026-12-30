@@ -17,7 +17,7 @@ afterEach(async () => {
   if (path.dirname(fixture) !== path.resolve(os.tmpdir()) || !path.basename(fixture).startsWith('flujo-model-hints-')) {
     throw new Error('Unsafe fixture cleanup');
   }
-  await fs.rm(fixture, { recursive: true, force: true });
+  await fs.rm(fixture, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('public hints come from the bounded descriptor without reopening content by pathname', async () => {

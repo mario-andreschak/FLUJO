@@ -181,7 +181,7 @@ class EventSource {
     const announced = this.announced();
     if (announced && isRunning(announced.pid)) process.kill(announced.pid);
     if (this.child?.pid && isRunning(this.child.pid)) this.child.kill();
-    fs.rmSync(this.dir, { recursive: true, force: true });
+    fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 

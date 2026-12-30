@@ -36,7 +36,7 @@ describe('restricted Codex credential/runtime isolation', () => {
     if (path.dirname(directory) !== path.resolve(os.tmpdir()) || !path.basename(directory).startsWith('codex-boundary-')) {
       throw new Error('Unsafe test cleanup');
     }
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const selectedModel = { slug: 'gpt-6-sol', model_messages: { instructions_template: 'synthetic fixture' },

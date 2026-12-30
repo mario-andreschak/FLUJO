@@ -35,7 +35,7 @@ afterEach(() => {
   for (const descriptor of ownedDescriptors) disk.closeSync(descriptor);
   ownedDescriptors.clear();
   _setConversationLogDirForTests(previous);
-  disk.rmSync(directory, { recursive: true, force: true });
+  disk.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('releases cold slots after success, ENOENT, failed open, and a read failure with known close', () => {

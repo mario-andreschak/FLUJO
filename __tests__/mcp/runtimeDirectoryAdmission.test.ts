@@ -49,7 +49,7 @@ describe('isolated MCP runtime directory admission', () => {
     if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('flujo-runtime-admission-')) {
       throw new Error('Unexpected runtime fixture cleanup target.');
     }
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   function seedDirectories(): void {
@@ -122,7 +122,7 @@ describe('isolated MCP runtime directory admission', () => {
     const admission = await admitTree();
     const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-late-save-'));
     try { await fs.promises.mkdir(path.join(elsewhere, 'waiting-responses'), { recursive: true }); }
-    finally { fs.rmSync(elsewhere, { recursive: true, force: true }); }
+    finally { fs.rmSync(elsewhere, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
     await admission.verify();
     expect(callsHere(mkdir)).toEqual([userdata, container, anchor, home].map(folder => [folder, { mode: 0o700 }]));
     for (const directory of [userdata, container, anchor, home]) expect(fs.lstatSync(directory).isDirectory()).toBe(true);

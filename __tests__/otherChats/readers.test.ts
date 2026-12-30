@@ -11,7 +11,7 @@ import { linesOf, partsOf } from './look';
 const samples = path.join(__dirname, 'samples');
 let folder: string;
 beforeEach(async () => { folder = await fs.mkdtemp(path.join(os.tmpdir(), 'other-chats-')); });
-afterEach(() => fs.rm(folder, { recursive: true, force: true }));
+afterEach(() => fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 async function chatFile(file: string) {
   const { size, mtimeMs } = await fs.stat(file);

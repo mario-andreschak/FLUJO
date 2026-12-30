@@ -423,7 +423,7 @@ describe('bash shell selection (issues #225, #327)', () => {
       restoreEnv('SystemRoot', originalSystemRoot);
       restoreEnv('PATHEXT', originalPathExt);
       _resetBashShellCacheForTests();
-      await fsp.rm(tempDir, { recursive: true, force: true });
+      await fsp.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -468,7 +468,7 @@ describe('bash shell selection (issues #225, #327)', () => {
       restoreEnv('SystemRoot', originalSystemRoot);
       restoreEnv('windir', originalWindir);
       _resetBashShellCacheForTests();
-      await fsp.rm(tempDir, { recursive: true, force: true });
+      await fsp.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -493,7 +493,7 @@ describe('bash shell selection (issues #225, #327)', () => {
       restoreEnv('PATH', originalPath);
       restoreEnv('PATHEXT', originalPathExt);
       _resetBashShellCacheForTests();
-      await fsp.rm(tempDir, { recursive: true, force: true });
+      await fsp.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

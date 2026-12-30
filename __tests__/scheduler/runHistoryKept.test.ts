@@ -37,7 +37,7 @@ describe('the run history of an automation', () => {
   afterEach(async () => {
     if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previous;
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('finds the runs of a span of time, also those that moved to older pages', async () => {

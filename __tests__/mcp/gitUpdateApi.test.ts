@@ -81,8 +81,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await fs.rm(repoDir, { recursive: true, force: true });
-  await fs.rm(plainDir, { recursive: true, force: true });
+  await fs.rm(repoDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(plainDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const LOCAL_SHA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -256,7 +256,7 @@ describe('POST /api/git action=pullUpdates', () => {
     await publish('one');
     execFileSync('git', ['clone', '-q', '--depth', '1', pathToFileURL(origin).href, clone]);
   });
-  afterEach(() => fs.rm(nodePath.dirname(clone), { recursive: true, force: true }));
+  afterEach(() => fs.rm(nodePath.dirname(clone), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const withRealGit = () => simpleGit.mockImplementation(jest.requireActual('simple-git').simpleGit);
   afterEach(() => simpleGit.mockImplementation(mocked));
 
@@ -304,7 +304,7 @@ describe('POST /api/git action=pullUpdates', () => {
 
   it('returns 500 with the git error message when the fetch fails', async () => {
     withRealGit();
-    await fs.rm(origin, { recursive: true });
+    await fs.rm(origin, { recursive: true, maxRetries: 10, retryDelay: 100 });
 
     const res = await POST(req({ action: 'pullUpdates', savePath: clone }));
     expect(res.status).toBe(500);

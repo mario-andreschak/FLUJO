@@ -28,7 +28,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (before === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = before;
-  await rm(folder, { recursive: true, force: true });
+  await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const request = (address: string, body?: unknown) => new NextRequest(`http://localhost:4200${address}workspace=default-workspace`, {

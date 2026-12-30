@@ -6,7 +6,7 @@ import { copyFolder } from '@/utils/copyFolder';
 
 let root: string;
 beforeEach(async () => { root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-copy-folder-'))); });
-afterEach(() => fs.rm(root, { recursive: true, force: true }));
+afterEach(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 it('copies files with their times and rights, empty folders, and links as links', async () => {
   const source = path.join(root, 'app');

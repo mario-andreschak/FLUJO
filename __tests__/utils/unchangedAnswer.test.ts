@@ -23,7 +23,7 @@ beforeEach(async () => {
   await fs.writeFile(file(), 'one');
   read.mockClear();
 });
-afterEach(() => fs.rm(folder, { recursive: true, force: true }));
+afterEach(() => fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 it('stands while none of its files changes, and counts again with each of them', async () => {
   await know();

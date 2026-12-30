@@ -28,7 +28,7 @@ describe('the settings of one app', () => {
   afterEach(async () => {
     if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previous;
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('are found without reading the settings of all apps again for each app', async () => {

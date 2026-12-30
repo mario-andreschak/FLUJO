@@ -62,12 +62,12 @@ afterEach(async () => {
   FlowExecutor.conversationStates.clear();
   await (await import('@/utils/storage/folderIndex')).saveIndexesNow();
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('GET /v1/chat/conversation-chains (issue #405)', () => {
   it('returns an empty projection before any conversation exists', async () => {
-    await fs.rm(convDir, { recursive: true, force: true });
+    await fs.rm(convDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
     const { status, body } = await getJson();
     expect(status).toBe(200);

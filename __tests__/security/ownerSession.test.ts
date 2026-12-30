@@ -34,7 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
-  fs.rmSync(directory, { recursive: true, force: true });
+  fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   if (savedPolicy === undefined) delete process.env.FLUJO_OWNER_AUTH_FILE;
   else process.env.FLUJO_OWNER_AUTH_FILE = savedPolicy;
   if (savedOrigin === undefined) delete process.env.FLUJO_OWNER_BROWSER_ORIGIN;
