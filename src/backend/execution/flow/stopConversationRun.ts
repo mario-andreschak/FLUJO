@@ -13,6 +13,7 @@ import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { answerStoppedCalls } from '@/backend/execution/flow/stoppedCalls';
 import { CallStopped } from '@/shared/utils/stoppedCall';
 import { stopStart } from '@/backend/execution/flow/chatDelivery';
+import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { holdMessages } from '@/backend/execution/flow/chatOutbox';
 import { abortConversationRuns } from '@/backend/execution/flow/cancellationCoordinator';
 import { clearSteeringInbox } from '@/backend/execution/flow/steeringInbox';
@@ -88,7 +89,7 @@ export async function endStandingPersonaRun(conversationId: string, activityId: 
       setRecoveryTransition(chat, 'cancelled', { ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now() });
       return endStandingRun(chat, dropPendingInputs(chat));
     });
-    executionEventBus.emit(conversationId, { type: 'run:done', status: 'error' });
+    if (chatRunOf(conversationId)) executionEventBus.emit(conversationId, { type: 'run:done', status: 'error' });
   });
 }
 
