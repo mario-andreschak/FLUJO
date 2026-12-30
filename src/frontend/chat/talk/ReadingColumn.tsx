@@ -45,7 +45,10 @@ function makeTurnOfOwn({ clientId, text, files, skills, acceptedAt, to, writtenB
     id: clientId, role: 'user', content: text, timestamp: acceptedAt, meetingTo: to, writtenBy,
     ...(skills?.length ? { skills: [...skills] } : {}),
     media: files?.map(({ name, mimeType, href, uri }) => ({
-      type: mimeType?.startsWith('image/') ? 'image' as const : 'file' as const, name, mimeType, url: href ?? uri,
+      type: mimeType?.startsWith('image/') ? 'image' as const : 'file' as const,
+      ...(name ? { name } : {}),
+      ...(mimeType && !mimeType.endsWith('/*') ? { mimeType } : {}),
+      url: href ?? uri,
     })),
   };
   return {

@@ -124,12 +124,27 @@ export function mediaOf(message: FlujoChatMessage): ModelMediaPart[] {
   return [...attached, ...(message.media ?? [])];
 }
 
+const MEDIA_MIME: Partial<Record<ModelMediaPart['type'], string>> = {
+  image: 'image/*',
+  audio: 'audio/*',
+  video: 'video/*',
+};
+
 /** The files of a message, the way another message takes them along. */
 export function filesOf(message: FlujoChatMessage): FileReference[] {
   return mediaOf(message).flatMap((part, index) => {
-    const { name = '', mimeType, resourceUri } = part;
+    const { name = '', mimeType = MEDIA_MIME[part.type], resourceUri } = part;
     const href = mediaDataUrl(part);
-    return href ? [{ id: `${message.id}:${index}`, uri: resourceUri ?? href, href, name, mimeType }] : [];
+    const uri = resourceUri ?? (href && /^https?:\/\//i.test(href) ? undefined : href);
+    return href
+      ? [{
+          id: `${message.id}:${index}`,
+          ...(uri ? { uri } : {}),
+          href,
+          name,
+          ...(mimeType ? { mimeType } : {}),
+        }]
+      : [];
   });
 }
 
