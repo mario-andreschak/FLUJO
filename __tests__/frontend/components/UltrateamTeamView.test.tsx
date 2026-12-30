@@ -26,7 +26,6 @@ jest.mock('@xyflow/react', () => ({
 import { UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 import TalkGraph from '@/frontend/components/Ultrateam/TalkGraph';
 import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
-import { keepUpToDate } from '@/frontend/services/changes';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
 import { showDetails } from '../../helpers/showDetails';
 
@@ -620,7 +619,6 @@ describe('a team on another machine (#1894)', () => {
     const away = () => ({ status: 503, body: { problem: { code: 'PEER_UNREACHABLE', message: 'The machine cannot be reached.', detail: 'http://10.0.0.7:4312 ECONNREFUSED', at: '' } } });
     const events = routes[`${fleetTeam}/events`];
     routes[fleetTeam] = routes[`${fleetTeam}/events`] = away;
-    stream.changed('fleet');
     await act(async () => { await jest.advanceTimersByTimeAsync(4_000); });
     const line = await screen.findByText(/^Studio PC is not reachable\. This is how it stood: /);
     expect(screen.getAllByRole('alert')).toEqual([line.closest('[role="alert"]')]);
@@ -728,43 +726,25 @@ describe('a team on another machine (#1894)', () => {
     expect(screen.queryByText(/Runs on/)).toBeNull();
   });
 
-  it('ignores rpc and unrelated machine fleet events while refreshing on swarm events for the team machine', async () => {
-    let now = 1_700_000_000_000;
-    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
-    let projectTicks = 0;
-    const stopProbe = keepUpToDate(() => ['projects'], () => { projectTicks += 1; return true; }, 0);
-    try {
-      let currentStatus: UltrateamView['status'] = 'working';
-      routes[fleetTeam] = () => ({ body: { team: teamView({ status: currentStatus }) } });
-      render(<UltrateamTeamView teamId={TEAM} machineId={HOST} />);
-      expect(await screen.findByText('Working')).toBeInTheDocument();
-      await waitFor(() => expect(stream.open().some((s) => s.url.includes('fleet='))).toBe(true));
-
-      const countTeamReads = () => calls.filter((call) => call.url === fleetTeam).length;
-      const readsBefore = countTeamReads();
-      const ticksBefore = projectTicks;
-      currentStatus = 'paused';
-      now += 3_000;
-
-      for (const s of stream.open()) {
-        s.say('fleet', { id: 'ev-rpc', at: '2026-12-30T00:00:01Z', kind: 'rpc', toMachineId: HOST, text: 'GET /api/ultrateam' });
-        s.say('fleet', { id: 'ev-other-machine', at: '2026-12-30T00:00:02Z', kind: 'swarm', toMachineId: 'm_laptop', swarmId: TEAM, text: 'Changed elsewhere' });
-        s.say('fleet', { id: 'ev-other-team', at: '2026-12-30T00:00:03Z', kind: 'swarm', toMachineId: HOST, swarmId: 'team-other', text: 'Changed other team' });
-      }
-      stream.changed('projects');
-      await waitFor(() => expect(projectTicks).toBeGreaterThan(ticksBefore));
-      expect(countTeamReads()).toBe(readsBefore);
-      expect(screen.getByText('Working')).toBeInTheDocument();
-
-      for (const s of stream.open()) {
-        s.say('fleet', { id: 'ev-match', at: '2026-12-30T00:00:04Z', kind: 'swarm', toMachineId: HOST, swarmId: TEAM, text: 'Paused team' });
-      }
-      expect(await screen.findByText('Paused')).toBeInTheDocument();
-      expect(countTeamReads()).toBeGreaterThan(readsBefore);
-    } finally {
-      stopProbe();
-      nowSpy.mockRestore();
-    }
+  it('asks the machine of the team again while the team works, rarely while it is paused, and no more once it is over', async () => {
+    jest.useFakeTimers();
+    let status: UltrateamView['status'] = 'working';
+    routes[fleetTeam] = () => ({ body: { team: teamView({ status }) } });
+    render(<UltrateamTeamView teamId={TEAM} machineId={HOST} />);
+    const readsWithin = async (ms: number) => {
+      const before = calls.filter(({ url }) => url === fleetTeam).length;
+      await act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+      return calls.filter(({ url }) => url === fleetTeam).length - before;
+    };
+    await readsWithin(0);
+    expect(await readsWithin(30_000)).toBe(10);
+    status = 'paused';
+    await readsWithin(3_000);
+    expect(await readsWithin(60_000)).toBe(2);
+    status = 'finished';
+    await readsWithin(30_000);
+    expect(await readsWithin(600_000)).toBe(0);
+    jest.useRealTimers();
   });
 });
 

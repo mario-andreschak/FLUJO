@@ -1,23 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isAway } from '@/frontend/components/Fleet/problemWords';
-import { useIsVisible } from '@/frontend/hooks/useIsVisible';
-import { useLatest } from '@/frontend/hooks/useLatest';
-import { keepUpToDate } from '@/frontend/services/changes';
-import { listen } from '@/frontend/services/oneStream';
+import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { serverNow } from '@/frontend/services/serverClock';
-import type { FleetErrorCode, FleetEvent, FleetMachineView } from '@/shared/types/fleet';
+import type { FleetErrorCode, FleetMachineView } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import { actOnTeam, readEventsPage, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace, type TeamRead } from './api';
 import { messagesOf, type MessageEvent } from './replay';
 import { reasonOf, reasonText, RequestError } from '@/frontend/utils/request';
 
 const EVENTS_PER_PAGE = 1_000;
-const READS_APART_MS = 2_000;
-const TEAM_FLEET_KINDS = new Set<FleetEvent['kind']>([
-  'machine.linked', 'machine.unlinked', 'machine.introduced', 'machine.named', 'machine.state', 'machine.reachable', 'machine.created', 'machine.deleted',
-  'swarm', 'problem', 'copy', 'in-step',
-]);
+const FAR_WORKING_MS = 3_000;
+const FAR_PAUSED_MS = 30_000;
 
 /** Changes the team; false when it did not work (the team view then says why). `task`: the task that was changed or made. */
 export type Act = (action: UltrateamAction) => Promise<{ task?: string } | false>;
@@ -33,55 +28,24 @@ export interface TeamMachines {
   linkedHere: string[];
 }
 
-/** Reads now and whenever FLUJO's event stream reports a change for this team's workspace or linked machine. */
-function useTeamChanges(teamId: string, place: TeamPlace, read: () => Promise<boolean>) {
-  const onMachine = Boolean(place.machineId);
-  const latest = useLatest(read);
-  const isVisible = useIsVisible();
-  useEffect(() => {
-    const stopChanges = keepUpToDate(
-      () => (onMachine ? ['fleet'] : ['teams']),
-      () => latest.current(),
-      READS_APART_MS,
-      onMachine ? undefined : place.workspace,
-    );
-    if (!onMachine || !isVisible) return stopChanges;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let ended = false;
-    let failures = 0;
-    let stopFleet: (() => void) | undefined;
-    const openFleet = () => {
-      stopFleet = listen({
-        wish: () => ({ fleet: {} }),
-        hear: (word) => {
-          if (word.type === 'hello') failures = 0;
-          if (word.type === 'fleet' && TEAM_FLEET_KINDS.has(word.data.kind)) {
-            const eventMachine = word.data.machineId ?? word.data.toMachineId;
-            if ((!eventMachine || eventMachine === place.machineId) && (!word.data.swarmId || word.data.swarmId === teamId)) {
-              stopChanges.checkAgain();
-            }
-          }
-        },
-        lost: () => {
-          stopFleet?.();
-          if (ended) return;
-          timer = setTimeout(openFleet, Math.min(60_000, 1_000 * 2 ** failures));
-          failures += 1;
-        },
-      });
-    };
-    openFleet();
-    return () => {
-      ended = true;
-      clearTimeout(timer);
-      stopFleet?.();
-      stopChanges();
-    };
-  }, [onMachine, place.machineId, place.workspace, teamId, isVisible, latest]);
+/**
+ * Reads now and after each change of the team. A linked machine does not tell this window what changes there, so it is
+ * asked again as long as the team is not over.
+ */
+function useTeamChanges(teamId: string, place: TeamPlace, status: UltrateamView['status'] | undefined, read: () => Promise<boolean>) {
+  const isFar = Boolean(place.machineId);
+  useUpToDate(isFar ? [] : ['teams'], read, {
+    of: `${place.machineId}/${place.workspace}/${teamId}`,
+    ...(isFar ? {} : { workspace: place.workspace }),
+  });
+  useInterval(
+    () => { if (document.visibilityState === 'visible') void read(); },
+    isFar && status === 'working' ? FAR_WORKING_MS : isFar && status === 'paused' ? FAR_PAUSED_MS : null,
+  );
 }
 
 /** The team's messages: its history is read once, page by page, and then only what is new. */
-function useTeamMessages(teamId: string, place: TeamPlace) {
+function useTeamMessages(teamId: string, place: TeamPlace, status: UltrateamView['status'] | undefined) {
   const [state, setState] = useState<{ teamId: string; messages: MessageEvent[]; problem: string | null }>({ teamId, messages: [], problem: null });
   const cursor = useRef<{ teamId: string; value: string | null }>({ teamId, value: null });
   const reading = useRef(0);
@@ -102,7 +66,7 @@ function useTeamMessages(teamId: string, place: TeamPlace) {
       return false;
     }
   }, [teamId, place]);
-  useTeamChanges(teamId, place, read);
+  useTeamChanges(teamId, place, status, read);
   useEffect(() => () => { reading.current += 1; }, []);
   return state.teamId === teamId ? state : { teamId, messages: [], problem: null };
 }
@@ -173,9 +137,9 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
       },
     );
   }, [teamId, place]);
-  useTeamChanges(teamId, place, load);
+  useTeamChanges(teamId, place, team?.status, load);
   useEffect(() => () => { reading.current += 1; }, []);
-  const { messages, problem: historyProblem } = useTeamMessages(teamId, place);
+  const { messages, problem: historyProblem } = useTeamMessages(teamId, place, team?.status);
   const machines = useMemo(() => teamMachines(place, linked, t('ultrateam.member.thisMachine'), answer?.machines), [place, linked, t, answer?.machines]);
 
   const act = useCallback<Act>(async (action) => {

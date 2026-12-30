@@ -61,7 +61,7 @@ function makeChannel(workspace?: string, onEmpty?: () => void): Channel {
   function expectWord(): void {
     if (!isMain) return;
     reach.expectWord(signOfLifeEvery * 1.5, (cameBack) => {
-      if (cameBack) tryNow();
+      if (cameBack) tryAtOnce();
       else if (saidHello) broke();
       else expectWord();
     });
@@ -76,7 +76,7 @@ function makeChannel(workspace?: string, onEmpty?: () => void): Channel {
   const askWhetherItIsThere = () => {
     if (!isMain) return;
     void reach.ask((cameBack) => {
-      if (cameBack) tryNow();
+      if (cameBack) tryAtOnce();
       else if (stopHearing) expectWord();
     });
   };
