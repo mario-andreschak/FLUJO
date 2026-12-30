@@ -1,3 +1,4 @@
+import { draftFileOf } from '@/frontend/chat/store/sending';
 import { reach } from '@/frontend/services/reach';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { StandInDevice, StandInServer } from '../../chat/standInServer';
@@ -210,6 +211,26 @@ describe('files', () => {
     const { store } = await openBox({ server, chat: 'a' });
     act(() => { store.addDraftFiles('a', [new File(['1'], 'report.docx')]); });
     expect(await screen.findByText(/^Text extracted · .*1,000/)).toBeInTheDocument();
+  });
+
+  it('shows a picture with only a web address as sent as image instead of 0 B, even when local file storage fails', async () => {
+    const device = new StandInDevice();
+    const baseStorage = device.storage();
+    jest.spyOn(device, 'storage').mockReturnValue({
+      ...baseStorage,
+      readFile: () => Promise.reject(new Error('IndexedDB unavailable')),
+    });
+    const { store, container } = await openBox({ server: openedChat(), chat: 'a', device });
+    act(() => {
+      store.changeDraft('a', {
+        files: [draftFileOf({ id: 'm1:0', href: 'https://images.example.test/sunrise.png', name: '', mimeType: 'image/*' })],
+      });
+    });
+    expect(await screen.findByText('Picture')).toBeInTheDocument();
+    expect(screen.getByText('Sent as image')).toBeInTheDocument();
+    expect(screen.queryByText('0 B')).toBeNull();
+    await waitFor(() => expect(container.querySelector('img')?.getAttribute('src')).toBe('https://images.example.test/sunrise.png'));
+    expect(screen.getByRole('button', { name: 'Remove Picture' })).toBeInTheDocument();
   });
 
   it('says how many there are only while some of them are out of sight', async () => {

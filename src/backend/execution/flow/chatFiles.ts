@@ -58,8 +58,25 @@ async function keepUpload(chat: string, file: FileReference): Promise<FileRefere
   return { ...file, ...(effectiveMimeType ? { mimeType: effectiveMimeType } : {}), size: kept.size, uri: kept.uri, href: contentUrl(kept) };
 }
 
+const isWebAddress = (address: string | undefined): address is string => {
+  if (!address || !/^https?:\/\//i.test(address)) return false;
+  try {
+    const { protocol } = new URL(address);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+function keepWebPicture(file: FileReference): FileReference | undefined {
+  const href = isWebAddress(file.href) ? file.href : isWebAddress(file.uri) ? file.uri : undefined;
+  if (!href || (file.mimeType !== undefined && !file.mimeType.toLowerCase().startsWith('image/'))) return undefined;
+  const { uri: _uri, ...kept } = file;
+  return { ...kept, href, mimeType: file.mimeType ?? 'image/*' };
+}
+
 const keepFile = async (chat: string, file: FileReference): Promise<FileReference> =>
-  await keepAgain(chat, file) ?? await keepWholeFile(chat, file) ?? await keepUpload(chat, file);
+  await keepAgain(chat, file) ?? await keepWholeFile(chat, file) ?? keepWebPicture(file) ?? await keepUpload(chat, file);
 
 /** Moves an upload into the files of the chat. Asked again, it finds what was kept. */
 async function keep(chat: string, file: FileReference, { upload, id, isText }: { upload: string; id: string; isText: boolean }): Promise<RunResourceEntry> {
@@ -85,9 +102,24 @@ export async function keepFiles(chat: string, files: readonly FileReference[]): 
 
 /** The files of a message as the talk shows them. */
 export const mediaOfFiles = (files: readonly FileReference[]): ModelMediaPart[] =>
-  files.map(({ name, mimeType, href, uri }) => ({ type: mediaTypeFromMime(mimeType), name, mimeType, url: href, resourceUri: uri }));
+  files.map(({ name, mimeType, href, uri }) => ({
+    type: mediaTypeFromMime(mimeType),
+    ...(name ? { name } : {}),
+    ...(mimeType && !mimeType.endsWith('/*') ? { mimeType } : {}),
+    url: href,
+    ...(uri ? { resourceUri: uri } : {}),
+  }));
 
 async function attachmentOf(chat: string, file: FileReference): Promise<Attachment> {
+  if (!file.uri && isWebAddress(file.href) && (file.mimeType ?? 'image/*').toLowerCase().startsWith('image/')) {
+    return {
+      id: file.id,
+      type: 'image',
+      content: file.href,
+      ...(file.name ? { originalName: file.name } : {}),
+      ...(file.mimeType && !file.mimeType.endsWith('/*') ? { mimeType: file.mimeType } : {}),
+    };
+  }
   const entry = file.uri ? await fileFromPerson(file.uri) : undefined;
   const path = entry && await getRunResourceLocalPath(entry.uri);
   if (!path) throw notHere(file);
