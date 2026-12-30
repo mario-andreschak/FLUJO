@@ -78,6 +78,17 @@ import {
   prepareResumedSessionTranscript,
 } from '../sessionTranscriptPolicy';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import {
+  classifyStatisticsError,
+  createStatisticsEvent,
+  recordStatisticsEvent,
+} from '@/backend/services/statistics';
+import {
+  newStatisticsInvocationId,
+  startStatisticsTimer,
+} from '@/backend/services/statistics/metadata';
+import { knownStatisticsRun } from '@/backend/services/statistics/runContext';
+import type { StatisticsSubflowOutcome } from '@/shared/types/statistics';
 
 const log = createLogger('backend/execution/flow/nodes/SubflowNode');
 const nativePreparedSubflows = new WeakMap<
@@ -888,6 +899,8 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       // depth and maxChainDepth stays effective for nested signals (issue #117).
       chainDepth: sharedState.chainDepth ?? 0,
       parentRunId: sharedState.conversationId,
+      parentLogicalRunId: sharedState.logicalRunId,
+      parentCancelled: () => Boolean(sharedState.isCancelled),
       // One approval gate (#1284): a child follows the parent's setting and,
       // since it cannot pause on its own, asks live in the conversation the
       // person is viewing instead of running tools unasked.
@@ -1183,8 +1196,57 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
     // All current Subflow executions resolve a job list, including the ordinary
     // one-child case. Deprecated fan-out/map settings also normalize here for
     // compatibility with saved flows.
+    const invocationTimer = startStatisticsTimer();
+    const recordLaneInvocation = (
+      subflow: { id: string; name?: string },
+      outcome: StatisticsSubflowOutcome,
+      details?: { error?: unknown; childRunId?: string },
+    ): void => {
+      if (!prepResult.parentLogicalRunId) return;
+      try {
+        const durationMs = invocationTimer.elapsedMs();
+        const parentRun = knownStatisticsRun(prepResult.parentLogicalRunId);
+        recordStatisticsEvent(createStatisticsEvent({
+          type: 'subflow.invocation',
+          runId: prepResult.parentLogicalRunId,
+          run: parentRun?.context,
+          personaAttribution: parentRun?.personaAttribution ?? prepResult.personaAttribution,
+          node: prepResult.nodeId ? {
+            id: prepResult.nodeId,
+            ...(prepResult.nodeName ? { name: prepResult.nodeName } : {}),
+          } : undefined,
+          subflow,
+          mode: 'inline',
+          invocationId: newStatisticsInvocationId(),
+          childRunId: details?.childRunId,
+          outcome,
+          durationMs,
+          waitMs: 0,
+          phases: { subflowWait: 0, subflowExecution: durationMs },
+          errorClass: outcome === 'error' ? classifyStatisticsError(details?.error) : undefined,
+        }));
+      } catch {
+        // Metadata instrumentation never changes subflow behaviour.
+      }
+    };
+
     if (prepResult.lanes && prepResult.lanes.length > 0) {
-      return this.execJobs(prepResult, runFlow, nodeRef, runInput);
+      const jobsResult = await this.execJobs(prepResult, runFlow, nodeRef, runInput);
+      if (!jobsResult.waiting?.length) {
+        const cancelled = Boolean(prepResult.parentCancelled?.());
+        for (const [index, lane] of prepResult.lanes.entries()) {
+          const laneOutcome = jobsResult.lanes?.[index];
+          if (laneOutcome?.waiting?.length) continue;
+          const name = laneOutcome?.subflowName ?? lane.subflowName ?? prepResult.subflowName;
+          const ok = laneOutcome ? laneOutcome.success : jobsResult.success;
+          recordLaneInvocation(
+            { id: lane.subflowId, ...(name ? { name } : {}) },
+            cancelled ? 'cancelled' : ok ? 'completed' : 'error',
+            { error: laneOutcome?.error ?? jobsResult.error, childRunId: laneOutcome?.conversationId },
+          );
+        }
+      }
+      return jobsResult;
     }
 
     // Map-over-list that resolved ZERO items: nothing to map. Fold a clean empty
@@ -1245,6 +1307,11 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
     });
 
     if (result.status === 'error') {
+      recordLaneInvocation(
+        { id: prepResult.subflowId, ...(prepResult.subflowName ? { name: prepResult.subflowName } : {}) },
+        prepResult.parentCancelled?.() || result.sharedState?.isCancelled ? 'cancelled' : 'error',
+        { error: result.error?.message, childRunId: result.runId },
+      );
       return {
         success: false,
         error: result.error?.message || 'Subflow execution failed',
@@ -1252,6 +1319,11 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         subStatus: result.status,
       };
     }
+    recordLaneInvocation(
+      { id: prepResult.subflowId, ...(prepResult.subflowName ? { name: prepResult.subflowName } : {}) },
+      prepResult.parentCancelled?.() || result.sharedState?.isCancelled ? 'cancelled' : 'completed',
+      { childRunId: result.runId },
+    );
     return {
       success: true,
       outputText: result.outputText,

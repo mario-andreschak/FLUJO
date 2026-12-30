@@ -1973,6 +1973,8 @@ export interface SubflowNodePrepResult extends BasePrepResult {
     chainDepth?: number;
     /** Parent conversation id, for nesting provenance. */
     parentRunId?: string;
+    parentLogicalRunId?: string;
+    parentCancelled?: () => boolean;
     /** The level of the parent run; a child asks through the same gate (#1284). */
     requireApproval?: ApprovalLevel;
     /** Where the child asks for approval live: the conversation the person views. */

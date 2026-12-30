@@ -15,6 +15,8 @@ import path from 'node:path';
 import { createBoxCommands, type CommandNote } from '@/frontend/chat/box/useCommands';
 import { createChatStore } from '@/frontend/chat/store';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
+import { newAgent } from '@/frontend/components/Agents/create/newAgent';
+import { addApp, addHelper, addStep, changeStep, makeStep, oneWay, withValues } from '@/frontend/components/Agents/steps/stepEdits';
 import { draftOf as automationDraftOf, inputOf as automationInputOf } from '@/frontend/components/automations/form/automationDraft';
 import { doneBy } from '@/frontend/components/automations/form/WhatPart';
 import { workflowTokens } from '@/frontend/components/Chat/WorkflowRun';
@@ -38,7 +40,7 @@ import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(180_000);
+jest.setTimeout(60_000);
 
 interface UsageSpec {
   promptTokens: number;
@@ -58,6 +60,7 @@ interface ScriptedReply {
   text?: string | null;
   finishReason?: 'stop' | 'length' | 'tool_calls';
   toolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
+  chooseTools?: (offeredTools: string[]) => Array<{ name: string; args: Record<string, unknown> }>;
   usage?: UsageSpec | null;
   cutStream?: boolean;
 }
@@ -81,7 +84,14 @@ class MeteredAiServer {
 
   async start(): Promise<void> {
     this.server = createServer((req, res) => {
-      void this.handle(req, res);
+      void this.handle(req, res).catch(err => {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: err instanceof Error ? err.message : String(err) } }));
+        } else {
+          res.destroy();
+        }
+      });
     });
     await new Promise<void>(resolve => this.server.listen(0, '127.0.0.1', resolve));
     this.origin = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
@@ -127,8 +137,13 @@ class MeteredAiServer {
           messages?: unknown[];
           input?: unknown;
           instructions?: unknown;
+          tools?: Array<{ name?: string; function?: { name?: string } }>;
         })
       : {};
+    const offeredTools = (body.tools ?? []).flatMap(t => {
+      const name = t.function?.name ?? t.name;
+      return name ? [name] : [];
+    });
     const promptText = JSON.stringify([body.instructions ?? null, body.messages ?? body.input ?? []]);
     const isNaming = promptText.includes(CHAT_NAME_INSTRUCTION);
     const silentEndpoint = endpoint === 'silent';
@@ -194,10 +209,11 @@ class MeteredAiServer {
       return;
     }
 
+    const resolvedTools = rule?.chooseTools ? rule.chooseTools(offeredTools) : rule?.toolCalls;
     this.respond(res, body.stream === true, isResponses, {
-      text: rule?.toolCalls ? (rule.text ?? null) : (rule?.text ?? 'Metered answer.'),
-      finishReason: rule?.finishReason ?? (rule?.toolCalls ? 'tool_calls' : 'stop'),
-      toolCalls: rule?.toolCalls,
+      text: resolvedTools?.length ? (rule?.text ?? null) : (rule?.text ?? 'Metered answer.'),
+      finishReason: rule?.finishReason ?? (resolvedTools?.length ? 'tool_calls' : 'stop'),
+      toolCalls: resolvedTools,
       usage: effectiveUsage,
     });
   }
@@ -1059,7 +1075,7 @@ const ROWS: UsageRow[] = [
             args: {
               script: `export const meta = { name: 'Schema Audit ${tag}', phases: [{ title: 'Audit' }] };
 phase('Audit');
-const checked = await agent('wf-schema-${tag}', {
+const checked = await agent('wf-' + 'schema-${tag}', {
   label: 'Auditor',
   phase: 'Audit',
   schema: { type: 'object', properties: { count: { type: 'number' } }, required: ['count'] },
@@ -1209,6 +1225,214 @@ return checked;`,
         }
         await modelService.deleteModel(model.id).catch(() => undefined);
         for (const kind of ['automation', 'model']) {
+          for (const entry of await trashService.list(kind).catch(() => [])) {
+            await trashService.deleteForGood(entry.id).catch(() => undefined);
+          }
+        }
+      }
+    },
+  },
+  {
+    what: 'lets a multi-step agent with an app tool, a saved helper and a workflow helper work, and compares per-step details, By agent, By app, Helpers and single calls across a restart',
+    state: 'two-step saved agent calling an MCP app tool, a saved Subflow helper and a background workflow helper with distinct step and helper token usage',
+    run: async () => {
+      const tag = nextId('steps-helpers');
+      const model = await addModel({
+        id: nextId('steps-ai'),
+        name: 'custom-steps-gpt',
+        displayName: `Steps Meter ${tag}`,
+        provider: 'litellm',
+        adapter: 'openai',
+        baseUrl: meteredAi.urlFor('priced'),
+      });
+      let helperFlowId: string | undefined;
+      let mainFlowId: string | undefined;
+
+      try {
+        const helperAgent = newAgent(`Helper Specialist ${tag}`, {
+          name: 'Inspect',
+          model,
+          instructions: `Inspect helper input ${tag}.`,
+        });
+        expect((await flowService.addFlow(helperAgent)).success).toBe(true);
+        helperFlowId = helperAgent.id;
+
+        let mainAgent = newAgent(`Two-Step Researcher ${tag}`, {
+          name: 'Gather',
+          model,
+          instructions: `Gather facts with app and helper for ${tag}.`,
+        });
+        const step1Id = mainAgent.nodes.find(n => n.data.type === 'process')!.id;
+        mainAgent = addApp(mainAgent, step1Id, {
+          server: 'usageapp',
+          name: 'usageapp',
+          tools: ['lookup_fact'],
+        });
+        mainAgent = addHelper(mainAgent, step1Id, helperAgent);
+
+        const step2 = makeStep('process', {
+          label: 'Synthesize',
+          properties: {
+            boundModel: model.id,
+            modelName: model.name,
+            nameIsCustom: true,
+            promptTemplate: `Synthesize findings and launch Field Scout for ${tag}.`,
+            ultracode: 'always',
+          },
+        });
+        mainAgent = addStep(mainAgent, step2);
+        const step2Id = step2.id;
+        mainAgent = {
+          ...mainAgent,
+          edges: mainAgent.edges.map(e => (e.source === step1Id && e.target === step2Id ? oneWay(e) : e)),
+        };
+        mainAgent = changeStep(mainAgent, step1Id, data => withValues(data, { nameIsCustom: true }));
+        expect((await flowService.addFlow(mainAgent)).success).toBe(true);
+        mainFlowId = mainAgent.id;
+
+        // Saved helper's own model call (90 + 20 = 110 tokens, $0.05)
+        meteredAi.when({
+          match: `Inspect helper input ${tag}.`,
+          once: true,
+          text: `Specialist verified ${tag}.`,
+          usage: { promptTokens: 90, completionTokens: 20, totalTokens: 110, costUsd: 0.05 },
+        });
+        // Workflow helper "Field Scout" call (75 + 25 = 100 tokens, $0.04)
+        meteredAi.when({
+          match: `field-scout-prompt-${tag}`,
+          once: true,
+          text: `Field Scout report ${tag}.`,
+          usage: { promptTokens: 75, completionTokens: 25, totalTokens: 100, costUsd: 0.04 },
+        });
+        // Step 1 call 1: calls usageapp lookup_fact
+        meteredAi.when({
+          match: `Gather facts with app and helper for ${tag}.`,
+          once: true,
+          chooseTools: offered => {
+            const appTool = offered.find(n => n.includes('lookup_fact'));
+            expect(appTool).toBeDefined();
+            return [{ name: appTool!, args: { topic: `billing-${tag}` } }];
+          },
+          usage: { promptTokens: 120, completionTokens: 30, totalTokens: 150, costUsd: 0.08 },
+        });
+        // Step 1 call 2: calls guided helper ("Helper Specialist") via handoff_to_*
+        meteredAi.when({
+          match: `Gather facts with app and helper for ${tag}.`,
+          once: true,
+          chooseTools: offered => {
+            const helperTool = offered.find(n => n.startsWith('handoff_to_') && n.includes('helper_specialist'));
+            expect(helperTool).toBeDefined();
+            return [{ name: helperTool!, args: { prompt: `check-${tag}`, task: `check-${tag}` } }];
+          },
+          usage: { promptTokens: 140, completionTokens: 20, totalTokens: 160, costUsd: 0.09 },
+        });
+        // Step 1 call 3 (after Helper Specialist returns): hands off to Step 2 (Synthesize)
+        meteredAi.when({
+          match: `Gather facts with app and helper for ${tag}.`,
+          once: true,
+          chooseTools: offered => {
+            const synthTool = offered.find(n => n.startsWith('handoff_to_') && n.includes('synthesize'));
+            expect(synthTool).toBeDefined();
+            return [{ name: synthTool!, args: {} }];
+          },
+          usage: { promptTokens: 110, completionTokens: 20, totalTokens: 130, costUsd: 0.07 },
+        });
+        // Step 2 call 1: launches workflow helper "Field Scout"
+        meteredAi.when({
+          match: `Synthesize findings and launch Field Scout for ${tag}.`,
+          once: true,
+          toolCalls: [{
+            name: 'run_workflow',
+            args: {
+              script: `export const meta = { name: 'Scout Sweep ${tag}', phases: [{ title: 'Scout' }] };
+phase('Scout');
+return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag}', phase: 'Scout' });`,
+            },
+          }],
+          usage: { promptTokens: 160, completionTokens: 30, totalTokens: 190, costUsd: 0.10 },
+        });
+        // Step 2 call 2+ (after run_workflow and after background workflow delivery): hands off to Finish if offered, else plain answer
+        meteredAi.when({
+          match: `Synthesize findings and launch Field Scout for ${tag}.`,
+          text: `All findings synthesized for ${tag}.`,
+          chooseTools: offered => {
+            const finish = offered.find(n => n.startsWith('handoff_to_') && n.includes('finish'));
+            return finish ? [{ name: finish, args: {} }] : [];
+          },
+          usage: { promptTokens: 180, completionTokens: 20, totalTokens: 200, costUsd: 0.11 },
+        });
+
+        const chatId = nextId('agent-steps-chat');
+        await flujo.api().sendMessage(chatId, {
+          clientId: 's-1',
+          text: `run-research-${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'agent', id: mainAgent.id, name: mainAgent.name },
+            apps: [],
+            level: 'never',
+          },
+        });
+        await waitUntil(async () => (await workflowService.listRuns(chatId))[0]?.status === 'completed', {
+          waitingFor: 'Step 2 workflow helper Field Scout to complete',
+          timeoutMs: 25_000,
+        });
+        await flujo.rest();
+        await flushStatistics();
+
+        // 1. Chat Details: per-step breakdown (byNode) + model turns list
+        const conv = await chatService.getConversation(chatId, { messageLimit: 1 });
+        expect(conv.usage?.byNode[step1Id]?.totalTokens).toBeGreaterThanOrEqual(440);
+        expect(conv.usage?.byNode[step1Id]?.costUsd).toBeGreaterThanOrEqual(0.24 - 1e-6);
+        expect(conv.usage?.byNode[step2Id]?.totalTokens).toBeGreaterThanOrEqual(390);
+        const sumOfSteps = Object.values(conv.usage?.byNode ?? {}).reduce((sum, n) => sum + n.totalTokens, 0);
+        expect(conv.usage?.totalTokens).toBe(sumOfSteps);
+        const turns = (await chatService.getModelTurns(chatId)).turns;
+        expect(turns.filter(t => t.node.nodeId === step1Id).length).toBeGreaterThanOrEqual(3);
+        expect(turns.filter(t => t.node.nodeId === step2Id).length).toBeGreaterThanOrEqual(2);
+
+        // 2. Usage & All numbers: steps, apps, tools, helpers, and single calls
+        const today = todayIn(ownTimeZone());
+        const allStats = await statisticsService.get(
+          { range: { from: today, to: today }, modelIds: [model.id] },
+          ['flows', 'nodes', 'apps', 'tools', 'subflows'],
+        );
+        expect(allStats.rankings.apps.find(r => r.id === 'usageapp')?.toolCalls).toBe(1);
+        expect(allStats.rankings.tools.find(r => r.id.includes('lookup_fact'))?.toolCalls).toBe(1);
+        expect(allStats.rankings.nodes.find(r => r.id === step1Id)?.nodeVisits).toBeGreaterThanOrEqual(1);
+        expect(allStats.rankings.nodes.find(r => r.id === step2Id)?.nodeVisits).toBeGreaterThanOrEqual(1);
+
+        // Both the saved Subflow helper AND the workflow helper ("Field Scout") must appear in Helpers (subflows)!
+        const subflowStats = await statisticsService.get(
+          { range: { from: today, to: today } },
+          ['subflows'],
+        );
+        const savedHelperRow = subflowStats.rankings.subflows.find(r => r.id === helperAgent.id);
+        const workflowHelperRow = subflowStats.rankings.subflows.find(r => r.name === `Field Scout ${tag}`);
+        expect(savedHelperRow?.subflowCalls).toBe(1);
+        expect(workflowHelperRow?.subflowCalls).toBe(1);
+
+        // Single tool uses & Single calls of helpers
+        const toolDetails = await statisticsService.getDetails({ range: { from: today, to: today } }, { kind: 'tools', limit: 50 });
+        expect(toolDetails.rows.some(r => r.kind === 'tool' && r.toolId.includes('lookup_fact') && r.outcome === 'completed')).toBe(true);
+
+        const helperDetails = await statisticsService.getDetails({ range: { from: today, to: today } }, { kind: 'subflows', limit: 50 });
+        expect(helperDetails.rows.some(r => r.kind === 'subflow' && r.subflowId === helperAgent.id && r.outcome === 'completed')).toBe(true);
+        expect(helperDetails.rows.some(r => r.kind === 'subflow' && r.subflowName === `Field Scout ${tag}` && r.outcome === 'completed')).toBe(true);
+
+        // Restart FLUJO and verify everything still holds
+        await restartFlujo();
+        const afterRestart = await statisticsService.get({ range: { from: today, to: today } }, ['subflows', 'apps']);
+        expect(afterRestart.rankings.apps.find(r => r.id === 'usageapp')?.toolCalls).toBe(1);
+        expect(afterRestart.rankings.subflows.find(r => r.id === helperAgent.id)?.subflowCalls).toBe(1);
+        expect(afterRestart.rankings.subflows.find(r => r.name === `Field Scout ${tag}`)?.subflowCalls).toBe(1);
+      } finally {
+        const toDelete: ThingToDelete[] = [];
+        if (mainFlowId) toDelete.push({ id: mainFlowId, name: 'Two-Step Researcher', kind: 'agent' });
+        if (helperFlowId) toDelete.push({ id: helperFlowId, name: 'Helper Specialist', kind: 'agent' });
+        if (toDelete.length) await deleteThroughPage(toDelete).catch(() => undefined);
+        await modelService.deleteModel(model.id).catch(() => undefined);
+        for (const kind of ['flow', 'model']) {
           for (const entry of await trashService.list(kind).catch(() => [])) {
             await trashService.deleteForGood(entry.id).catch(() => undefined);
           }
