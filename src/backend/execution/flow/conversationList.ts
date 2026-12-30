@@ -9,7 +9,7 @@ import sortBy from 'lodash/sortBy';
 import { choosesConversationsInList, exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
-import { currentAgentNameOf, openListedAgents } from '@/backend/services/flow/listedAgents';
+import { currentAgentNameOf, openListedAgents, openListedPersonas } from '@/backend/services/flow/listedAgents';
 import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
 import { openWaitingNotes, suggestedAt, waitingNotesByChat } from '@/backend/services/pendingInputs/waitingNotes';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -535,7 +535,7 @@ export async function readChatList(
 
 /** Everything the chats can be filtered by, also of those in the archive and in the trash. */
 export async function readChatFilterChoices(personas: boolean): Promise<ChatFilterChoices> {
-  const [live, { chats: deleted }] = await Promise.all([openChats(personas), openDeletedChats(personas)]);
+  const [live, { chats: deleted }] = await Promise.all([openChats(personas), openDeletedChats(personas), openListedPersonas().catch(() => undefined)]);
   const found = { agent: new Map<string, string>(), ai: new Map<string, string>(), folder: new Map<string, string>(), machine: new Map<string, string>() };
   for (const chats of [live, deleted]) {
     for (const id of chats.ids()) {
