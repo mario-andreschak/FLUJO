@@ -126,6 +126,17 @@ describe('runToolScript', () => {
     expect(outcome.error).toMatch(/memory/i);
   });
 
+  it('takes an answer of a hundred megabytes, which once ended the whole app', async () => {
+    const text = 'x'.repeat(100 * 1024 * 1024);
+    const outcome = await runToolScript({
+      code: 'return (await tools.mcp_filesystem.read_file({})).length;',
+      bindings,
+      invoke: async () => ({ ok: true, value: text }),
+      limits: { memoryBytes: 512 * 1024 * 1024 },
+    });
+    expect(outcome).toMatchObject({ ok: true, result: text.length });
+  });
+
   it('stops when the run is stopped', async () => {
     const controller = new AbortController();
     const pending = runToolScript({
@@ -221,9 +232,9 @@ describe('sandbox sizing', () => {
 
   it('scales interpreter memory with the machine within fixed bounds', () => {
     const gb = 1024 ** 3;
-    expect(defaultScriptMemoryBytes(2 * gb)).toBe(32 * 1024 * 1024);
-    expect(defaultScriptMemoryBytes(16 * gb)).toBe(128 * 1024 * 1024);
-    expect(defaultScriptMemoryBytes(256 * gb)).toBe(256 * 1024 * 1024);
+    expect(defaultScriptMemoryBytes(1 * gb)).toBe(64 * 1024 * 1024);
+    expect(defaultScriptMemoryBytes(16 * gb)).toBe(512 * 1024 * 1024);
+    expect(defaultScriptMemoryBytes(256 * gb)).toBe(1024 * 1024 * 1024);
   });
 
   it('scales program and tool-call concurrency with the processors', () => {
