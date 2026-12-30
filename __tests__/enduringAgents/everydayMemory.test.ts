@@ -1763,13 +1763,14 @@ return { missed, byName, byId };`,
         await flujo.ai.goOn('99.4 percent', 'Carrier SLA goal achieved at 99.4 percent.');
         flujo.ai.finishAll();
         await personasAtRest();
+        await waitUntil(async () => (await personasService.getWorkItem(persona.id, goalItem.id)).status === 'completed', {
+          waitingFor: 'the goal to be finished',
+        });
       } finally {
         clockMod._setPersonaRuntimeClockForTests(undefined);
       }
 
-      const finishedGoal = await personasService.getWorkItem(persona.id, goalItem.id);
-      expect(finishedGoal.status).toBe('completed');
-      expect(finishedGoal.goal?.state).toBe('completed');
+      expect((await personasService.getWorkItem(persona.id, goalItem.id)).goal?.state).toBe('completed');
 
       // 5) Inspect History and HistoryDetails across restart
       await restartFlujo();
