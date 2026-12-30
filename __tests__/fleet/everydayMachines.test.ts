@@ -19,6 +19,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 import { execFileSync } from 'node:child_process';
 import { existsSync, promises as fsp, mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { textOf } from '@/frontend/chat/talk/messageContent';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -1437,6 +1438,14 @@ const rows: Row[] = [
         const names = await fsp.readdir(officeKeptDir).catch(() => [] as string[]);
         return names.filter(name => name.endsWith('.json.gz'));
       };
+      const finishedOnOffice = async (): Promise<string[]> => {
+        const names = await keptFilesOnOffice();
+        const states = await Promise.all(names.map(async name => {
+          const packed = await fsp.readFile(path.join(officeKeptDir, name)).catch(() => undefined);
+          return packed && (JSON.parse(gunzipSync(packed).toString('utf8')) as { status: string }).status;
+        }));
+        return names.filter((_name, index) => states[index] === 'done');
+      };
       const linesIn = async (file: string): Promise<string[]> => {
         const text = await fsp.readFile(file, 'utf8').catch(() => '');
         return text.split('\n').filter(Boolean);
@@ -1495,7 +1504,7 @@ const rows: Row[] = [
 
       letTimePass(90_000);
       await fsp.writeFile(releaseA, 'go\n', 'utf8');
-      await wait(async () => (await keptFilesOnOffice()).length === 1, 'Office to persist finished answer A while line is gone');
+      await wait(async () => (await finishedOnOffice()).length === 1, 'Office to persist finished answer A while line is gone');
 
       await office.run(async () => {
         const { stopFleetRuntime } = home.part<typeof import('@/backend/services/fleet/runtime')>(
@@ -1568,7 +1577,7 @@ const rows: Row[] = [
       networkState.officeDown = true;
       networkState.breakOpenOfficeStreams();
       await fsp.writeFile(releaseB, 'go\n', 'utf8');
-      await wait(async () => (await keptFilesOnOffice()).length === 1, 'Office to persist finished answer B');
+      await wait(async () => (await finishedOnOffice()).length === 1, 'Office to persist finished answer B');
 
       await restartHome();
       networkState.officeDown = false;
@@ -1675,7 +1684,7 @@ const rows: Row[] = [
       networkState.officeDown = true;
       networkState.breakOpenOfficeStreams();
       await fsp.writeFile(releaseD, 'go\n', 'utf8');
-      await wait(async () => (await keptFilesOnOffice()).length === 1, 'Office to keep task D while line is gone');
+      await wait(async () => (await finishedOnOffice()).length === 1, 'Office to keep task D while line is gone');
       const runD = (await home.api().openChat(chatD, { limit: 20 })).run!;
       await home.api().stopChat(chatD, { run: runD.id, messages: [] });
       await wait(async () => (await home.api().openChat(chatD, { limit: 20 })).run === undefined, 'Home chat D to stop locally');
