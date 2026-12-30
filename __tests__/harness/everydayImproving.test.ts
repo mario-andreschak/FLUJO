@@ -298,14 +298,20 @@ function deletionsSvc() {
 
 async function harnessAtRest(): Promise<void> {
   await flujo.rest();
-  const driver = () => flujo.part<typeof import('@/backend/services/harness/driver')>('backend/services/harness/driver');
-  const runStore = () => flujo.part<typeof import('@/backend/services/harness/runStore')>('backend/services/harness/runStore');
+  const mem = () =>
+    globalThis as typeof globalThis & {
+      __flujoHarnessDrivers?: Map<string, unknown>;
+      __flujoHarnessRounds?: Set<string>;
+      __flujoHarnessWorkers?: Map<string, { running: boolean; timer?: ReturnType<typeof setTimeout> }>;
+      __flujoHarnessComparisons?: Map<string, unknown>;
+    };
   await waitUntil(
-    async () => {
-      const openIds = await runStore().openHarnessRunIds();
-      return openIds.every(id => driver().drivenHarnessRun(id) === undefined);
-    },
-    { waitingFor: 'open harness drivers to settle' },
+    () =>
+      !mem().__flujoHarnessDrivers?.size &&
+      !mem().__flujoHarnessRounds?.size &&
+      !mem().__flujoHarnessComparisons?.size &&
+      [...(mem().__flujoHarnessWorkers?.values() ?? [])].every(w => !w.running),
+    { waitingFor: 'open harness drivers and background rounds to settle', timeoutMs: 30_000 },
   );
   const dispatcher = () =>
     flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
@@ -316,7 +322,7 @@ async function harnessAtRest(): Promise<void> {
       (await dispatcher().listPersonaFlowDispatches()).every(
         ({ state }) => state !== 'queued' && state !== 'running',
       ),
-    { waitingFor: 'the agents with memory to finish' },
+    { waitingFor: 'the agents with memory to finish', timeoutMs: 30_000 },
   );
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
@@ -330,8 +336,10 @@ async function restartFlujo(): Promise<void> {
   cleanup();
   await flujo.restart();
   flowSvc().forgetFlows();
-  flujo.part<typeof import('@/backend/services/harness/worker')>('backend/services/harness/worker').startHarnessWorker();
-  await flujo.part<typeof import('@/backend/services/harness/driver')>('backend/services/harness/driver').resumeHarnessRuns();
+  await flujo.withApps(async () => {
+    flujo.part<typeof import('@/backend/services/harness/worker')>('backend/services/harness/worker').startHarnessWorker();
+    await flujo.part<typeof import('@/backend/services/harness/driver')>('backend/services/harness/driver').resumeHarnessRuns();
+  });
 }
 
 async function talkOf(chatId: string): Promise<string[]> {
@@ -586,6 +594,113 @@ const rows: EverydayRow[] = [
       await waitForAssistant(backChat, 'Here is your answer.');
       const lastReply = (await talkOf(backChat)).at(-1)!;
       expect(lastReply).not.toContain('please');
+      reloaded.unmount();
+    },
+  },
+  {
+    what: 'makes examples from chats with pictures and PDFs (also picture-only) and improves by itself from new picture chats',
+    state: 'examples with pictures, PDFs, and automatic improvement switched on',
+    run: async () => {
+      const fixturesDir = path.join(__dirname, '..', 'fixtures', 'chat-attachments');
+      const upload = async (name: string, content: string | Buffer, type: string): Promise<FileReference> => {
+        const id = randomUUID();
+        const res = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, {
+          method: 'PUT',
+          body: content as BodyInit,
+        });
+        expect(res.status).toBe(200);
+        return (await res.json()) as FileReference;
+      };
+
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const reader = newAgent('Receipt Reader', {
+        name: 'Inspect',
+        model: PLAYED_MODEL,
+        instructions: 'Read the attached receipt or invoice.',
+      });
+      const stepId = reader.nodes.find(n => n.data.type === 'process')!.id;
+      expect((await flowSvc().addFlow(reader)).success).toBe(true);
+
+      const setup: ChatSetup = {
+        answerer: { kind: 'agent', id: reader.id, name: reader.name },
+        apps: [],
+        level: 'never',
+      };
+      const bmpBytes = await fs.readFile(path.join(fixturesDir, 'sample.bmp'));
+      const pdfBytes = await fs.readFile(path.join(fixturesDir, 'sample.pdf'));
+
+      const initialTurns: Array<{ text: string; file: FileReference }> = [
+        { text: 'What total is on receipt one?', file: await upload('receipt-1.bmp', bmpBytes, 'image/bmp') },
+        { text: '', file: await upload('receipt-only.bmp', bmpBytes, 'image/bmp') },
+        { text: 'Check invoice three PDF', file: await upload('invoice-3.pdf', pdfBytes, 'application/pdf') },
+        { text: 'Read the date on slip four', file: await upload('slip-4.bmp', bmpBytes, 'image/bmp') },
+      ];
+      for (const [idx, turn] of initialTurns.entries()) {
+        const chatId = nextId('media-chat');
+        await flujo.api().sendMessage(chatId, {
+          clientId: `media-msg-${idx}`,
+          text: turn.text,
+          files: [turn.file],
+          when: 'now',
+          setup,
+        } satisfies SendMessage);
+        await waitForAssistant(chatId, 'Here is your answer.');
+      }
+      await flujo.rest();
+
+      const page = await mountImprovePage(`/harness?flowId=${encodeURIComponent(reader.id)}`);
+      const makeBtn = await screen.findByRole('button', { name: 'Make examples from my last chats' });
+      await act(async () => { fireEvent.click(makeBtn); });
+
+      await waitUntil(
+        () => screen.queryAllByRole('textbox', { name: 'What is asked' }).length === 4,
+        { waitingFor: 'all four picture and PDF chat turns to become examples', timeoutMs: 25_000 },
+      );
+
+      const askedCountBefore = ai.asked.length;
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start the test' })); });
+      await screen.findByRole('button', { name: 'Use the better version' });
+
+      const probeRequests = ai.asked.slice(askedCountBefore).filter(q => q.raw.includes('image_url'));
+      expect(probeRequests.length).toBeGreaterThan(0);
+
+      // Now switch on "Improve by itself" with 0-minute cooldown and send 4 new picture chats
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Settings for improving by itself' })); });
+      const cooldownBox = screen.getByRole('textbox', { name: 'Minutes to wait between two tests' });
+      fireEvent.change(cooldownBox, { target: { value: '0' } });
+      await act(async () => { fireEvent.blur(cooldownBox); });
+
+      const autoSwitch = screen.getByRole('switch', { name: 'Improve by itself' });
+      await act(async () => { fireEvent.click(autoSwitch); });
+      await waitUntil(() => (screen.getByRole('switch', { name: 'Improve by itself' }) as HTMLInputElement).checked, {
+        waitingFor: 'Improve by itself to switch on',
+      });
+
+      for (const idx of [1, 2, 3, 4]) {
+        const chatId = nextId('auto-media-chat');
+        const pic = await upload(`auto-pic-${idx}.bmp`, bmpBytes, 'image/bmp');
+        await flujo.api().sendMessage(chatId, {
+          clientId: `auto-media-${idx}`,
+          text: `Inspect automatic picture number ${idx}`,
+          files: [pic],
+          when: 'now',
+          setup,
+        } satisfies SendMessage);
+        await waitForAssistant(chatId, 'Here is your answer.');
+      }
+
+      await waitUntil(
+        async () => {
+          const current = await flowSvc().readFlow(reader.id);
+          const prompt = current?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate ?? '';
+          return prompt.includes('Always say please.');
+        },
+        { waitingFor: 'automatic improvement to adopt the better version from picture chats', timeoutMs: 30_000 },
+      );
+
+      const reloaded = await page.restartAndReload(`/harness?flowId=${encodeURIComponent(reader.id)}`);
+      const current = await flowSvc().readFlow(reader.id);
+      expect(current?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate).toContain('Always say please.');
       reloaded.unmount();
     },
   },
