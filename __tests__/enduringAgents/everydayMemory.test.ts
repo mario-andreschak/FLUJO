@@ -92,6 +92,8 @@ async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
       'backend/services/enduringAgents/personaDispatcher',
     )
     .reconcilePersonaFlowDispatches({ waitForIdle: false });
+  const chats = flujo.part<typeof import('@/backend/execution/flow/conversationIndex')>('backend/execution/flow/conversationIndex');
+  await waitUntil(async () => !(await chats.openConversationIndex()).isReading, { waitingFor: 'all chats to be read again' });
 }
 
 async function personasAtRest(): Promise<void> {
@@ -598,6 +600,17 @@ const rows: EverydayMemoryRow[] = [
       await hears('to-messenger-1');
       await flujo.ai.goOn('to-messenger-1', ask(nora.name, 'messenger-to-nora-1'));
       await hears('cannot answer now');
+      const { startHelper } = flujo.part<typeof import('@/backend/execution/flow/helperAgents/startHelper')>('backend/execution/flow/helperAgents/startHelper');
+      const { FlowExecutor } = flujo.part<typeof import('@/backend/execution/flow/FlowExecutor')>('backend/execution/flow/FlowExecutor');
+      const parentConversationId = [...FlowExecutor.conversationStates.values()].find(({ flowId }) => flowId === messenger.id)!.conversationId!;
+      expect(await flujo.withApps(() => startHelper({ parentConversationId, prompt: 'nora-helps-1', flow: nora.id, deliverToParent: false })))
+        .toMatchObject({ status: 'failed', error: expect.stringContaining('cannot answer now') });
+      const helped = flujo.withApps(() => startHelper({ parentConversationId, prompt: 'to-helper-1', deliverToParent: false }));
+      await hears('to-helper-1');
+      await flujo.ai.goOn('to-helper-1', ask(nora.name, 'helper-to-nora-1'));
+      await waitUntil(() => flujo.ai.thinkersAbout('cannot answer now') === 2, { waitingFor: 'the helper to hear that Nora cannot answer' });
+      await flujo.ai.goOn('to-helper-1', 'helper-done-1');
+      expect(await helped).toMatchObject({ status: 'completed' });
       await flujo.ai.goOn('to-messenger-1', 'messenger-done-1');
       await hears('messenger-done-1');
       await flujo.ai.goOn('to-otto-1', 'otto-done-1');
@@ -606,7 +619,7 @@ const rows: EverydayMemoryRow[] = [
       await waitForAssistant(chatId, 'The week is planned.');
       flujo.ai.finishAll();
       await personasAtRest();
-      const reachedNora = flujo.ai.told.filter(told => /ask-myself-1|back-to-nora-1|messenger-to-nora-1/.test(told) && !/plan-1|to-otto-1|to-messenger-1/.test(told));
+      const reachedNora = flujo.ai.told.filter(told => /ask-myself-1|back-to-nora-1|messenger-to-nora-1|helper-to-nora-1|nora-helps-1/.test(told) && !/plan-1|to-otto-1|to-messenger-1|to-helper-1/.test(told));
       expect(reachedNora).toEqual([]);
     },
   },
@@ -1050,6 +1063,9 @@ const rows: EverydayMemoryRow[] = [
       expect(meetHeardByClara).toBeDefined();
       expect(meetHeardByClara!).toContain('Our VAT rate for books is 7 percent.');
 
+      await waitUntil(async () => (await flujo.api().list({})).rows.some(({ id }) => id === meetChatId), {
+        waitingFor: 'the chat of the meeting to come to rest',
+      });
       await restartFlujo();
       const listedIds = (await flujo.api().list({})).rows.map(r => r.id);
       expect(listedIds).toEqual(expect.arrayContaining([chatId, meetChatId]));
@@ -1102,10 +1118,10 @@ const rows: EverydayMemoryRow[] = [
       expect(messageMenuActions({ message: assistantMsg, isMine: false, meeting: {} })).not.toContain('leave-out');
       await expect(flujo.api().leaveOut(chatId, assistantMsg.id, true)).rejects.toThrow();
 
-      // 2) Chat list row carries personaId so row menu omits 'duplicate' (which server refuses with 409)
+      // 2) Chat list row says that an agent with memory answers, so row menu omits 'duplicate' (which server refuses with 409)
       const list = await flujo.api().list({});
       const noraRow = list.rows.find(r => r.id === chatId)!;
-      expect(noraRow.personaId).toBe(persona.id);
+      expect(noraRow.withMemory).toBe(true);
       expect(actionsFor([noraRow]).has('duplicate')).toBe(false);
       await expect(flujo.api().branchChat(chatId, assistantMsg.id, nextId('nora-copy'))).rejects.toThrow();
 
@@ -1744,10 +1760,14 @@ return { missed, byName, byId };`,
       try {
         flujo.ai.thinks = true;
         await personasService.controlWorkItem(persona.id, goalItem.id, 'retry');
-        await waitUntil(() => flujo.ai.isThinkingAbout('theo-goal-sla'), {
-          waitingFor: 'Theo ongoing goal round after day change',
-        });
-        await flujo.ai.goOn('theo-goal-sla', [
+        // Theo looks through earlier rounds first. What he reads there quotes the goal, but writes the end of its line differently.
+        const upkeep = 'With this the chat is read to its end';
+        const goalRound = 'theo-goal-sla\\n';
+        await waitUntil(async () => {
+          if (flujo.ai.isThinkingAbout(upkeep)) await flujo.ai.goOn(upkeep, 'No new notes.');
+          return flujo.ai.isThinkingAbout(goalRound);
+        }, { waitingFor: 'Theo ongoing goal round after day change' });
+        await flujo.ai.goOn(goalRound, [
           {
             name: 'report_activity_outcome',
             args: {
@@ -1972,7 +1992,7 @@ return { missed, byName, byId };`,
           confirmation: 'DELETE',
         });
         const archivedTwinRow = (await flujo.api().list({})).rows.find(r => r.id === twinChatId)!;
-        expect(archivedTwinRow.personaArchived).toBe(true);
+        expect(archivedTwinRow.withMemory).toBe(true);
         expect(actionsFor([archivedTwinRow]).has('duplicate')).toBe(false);
 
         // 5) Delete Omar while a scheduled automation references him, restart FLUJO, then restore Omar!

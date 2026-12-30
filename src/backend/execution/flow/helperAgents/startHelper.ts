@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
+import { answersOnlyAfter, cannotAnswerNow, whileWaiting } from '@/backend/services/enduringAgents/waitingAgents';
 import { closestNamesHint, theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
@@ -18,6 +19,7 @@ import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
+import { callersWith } from '../flowCallChain';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { withConversationExecutionLock } from '../conversationExecutionLock';
 import { saveConversationFile } from '../conversationFiles';
@@ -177,6 +179,7 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
     const label = request.label?.trim() || saved.name || 'Helper';
     if (saved.isPersona) {
       if (toolSets) return { error: `The agent with memory "${saved.name}" cannot take helper tool sets.` };
+      if (answersOnlyAfter(saved.id, callersWith(parent))) return { error: cannotAnswerNow(saved.name) };
       return { flowId: saved.id, personaId: saved.id, model: resolveHelperModel(firstModel, models), label };
     }
     const flow = saved.flow!;
@@ -399,7 +402,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
         };
         signal.addEventListener('abort', onAbort, { once: true });
         try {
-          record = await waitForPersonaFlowDispatch(record.id);
+          record = await whileWaiting(callersWith(parent), prepared.personaId, () => waitForPersonaFlowDispatch(submission.dispatch.id));
         } finally {
           signal.removeEventListener('abort', onAbort);
         }

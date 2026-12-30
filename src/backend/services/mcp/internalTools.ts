@@ -65,7 +65,8 @@ import { choicesOfChat, type ChosenForAutomation } from '@/backend/services/sche
 import { inFolderOfAsker } from '@/backend/services/projects/chatFolder';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { chatOfPerson, zoneOfPerson } from '@/backend/services/scheduler/personOfChat';
-import { answersOnlyAfter, whileWaiting } from '@/backend/services/enduringAgents/waitingAgents';
+import { callersWith } from '@/backend/execution/flow/flowCallChain';
+import { answersOnlyAfter, cannotAnswerNow, whileWaiting } from '@/backend/services/enduringAgents/waitingAgents';
 import { concernsAgentWithMemory, ownAgentsMeantBy, type OwnAgent } from '@/backend/services/scheduler/wholeAgent';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { toolCallInFlightOf, withToolCallOfRun } from './toolCallsInFlight';
@@ -700,8 +701,9 @@ async function assertMayUse(work: Partial<PlannedExecution>, isOwner: boolean): 
 function callersOf(ownerScope: string | undefined, chat: SharedState | undefined): string[] {
   const source = runOfOwnerScope(ownerScope);
   const run = source && liveRunState(source);
-  const withMemory = [run, chat].flatMap(state => state?.personaAttribution?.personaId ?? state?.personaTargetId ?? []);
-  return [...run?.callerFlowIds ?? [], ...(run ? [run.flowId] : []), ...new Set(withMemory)];
+  const callers = run ? callersWith(run) : [];
+  const withMemory = chat?.personaAttribution?.personaId ?? chat?.personaTargetId;
+  return withMemory && !callers.includes(withMemory) ? [...callers, withMemory] : callers;
 }
 
 async function executeFlow(args: Record<string, unknown>, ownerScope?: string, signal?: AbortSignal, isOwner = true): Promise<CallToolResult> {
@@ -718,7 +720,7 @@ async function executeFlow(args: Record<string, unknown>, ownerScope?: string, s
     const asker = await chatOfPerson(ownerScope);
     const callers = callersOf(ownerScope, asker);
     if (answersOnlyAfter(worker.id, callers)) {
-      return textResult({ error: `"${worker.name}" cannot answer now: it does one thing at a time, and that work is waiting for you. Go on without it.` }, true);
+      return textResult({ error: cannotAnswerNow(worker.name) }, true);
     }
     return whileWaiting(callers, worker.id, async () => {
       await assertBundledFlujoWorkloadEffectCurrent();

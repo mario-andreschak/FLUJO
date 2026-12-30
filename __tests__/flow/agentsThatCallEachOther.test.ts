@@ -33,19 +33,35 @@ const agentThatCalls = async (name: string) => {
   return agent;
 };
 
+async function firstAsks(agents: Awaited<ReturnType<typeof agentThatCalls>>[], chatId: string, text: string): Promise<string> {
+  flujo.ai.thinks = true;
+  await flujo.api().sendMessage(chatId, {
+    clientId: 'first', text, when: 'after',
+    setup: { answerer: { kind: 'agent', id: agents[0].id, name: agents[0].name }, apps: [], level: 'never' },
+  });
+  return flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>('backend/execution/flow/handlers/toolNamespace').encodeToolName('flujo', 'execute_flow');
+}
+
+it('lets a long chain of different agents come to its end', async () => {
+  const names = Array.from({ length: 12 }, (_, index) => `Link ${String(index).padStart(2, '0')}`);
+  const tool = await firstAsks(await Promise.all(names.map(agentThatCalls)), 'long-chain', 'word-00');
+  for (const next of names.slice(1)) {
+    const at = Number(next.slice(-2));
+    await flujo.ai.goOn(`word-${String(at - 1).padStart(2, '0')}`, [{ name: tool, args: { flow: next, input: `word-${next.slice(-2)}` } }]);
+  }
+  await flujo.ai.goOn('word-11', 'end of the chain');
+  await waitUntil(() => flujo.ai.isThinkingAbout('end of the chain'), { waitingFor: 'the agent before the last one to hear its answer' });
+  flujo.ai.finishAll();
+  await flujo.rest();
+  expect((await flujo.api().openChat('long-chain', {})).messages.at(-1)).toMatchObject({ role: 'assistant', content: 'Done.' });
+  expect(flujo.ai.told.filter(told => told.includes(CIRCLE_MESSAGE))).toEqual([]);
+});
+
 it.each([
   ['itself', ['Alone']],
   ['each other', ['Anna', 'Bert']],
 ])('stops agents that call %s again and again with execute_flow', async (_whom, names) => {
-  const agents = await Promise.all(names.map(agentThatCalls));
-  const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>('backend/execution/flow/handlers/toolNamespace');
-  const tool = encodeToolName('flujo', 'execute_flow');
-  flujo.ai.thinks = true;
-  const chatId = `circle-${names[0]}`;
-  await flujo.api().sendMessage(chatId, {
-    clientId: 'first', text: 'round-0', when: 'after',
-    setup: { answerer: { kind: 'agent', id: agents[0].id, name: agents[0].name }, apps: [], level: 'never' },
-  });
+  const tool = await firstAsks(await Promise.all(names.map(agentThatCalls)), `circle-${names[0]}`, 'round-0');
   let round = 0;
   const heardIt = () => flujo.ai.told.some(told => told.includes(CIRCLE_MESSAGE));
   while (!heardIt() && round < 40) {

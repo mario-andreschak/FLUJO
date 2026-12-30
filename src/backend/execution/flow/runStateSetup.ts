@@ -1,6 +1,7 @@
 // Opens the state object a run works on and installs this invocation's inputs on it.
 import type { RequestedApproval } from '@/shared/types/approval';
 import { recordVariableSource } from '@/utils/shared/edgeConditions';
+import { callersWith } from './flowCallChain';
 import { seedTodoItems } from './handlers/todoTool';
 import { installUltracodeTurn } from './ultracode/ultracodeTurn';
 import { installExecutionExtensionContext } from '@/backend/execution/extensions';
@@ -355,7 +356,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
     sharedState.parentRunId = input.parentRunId;
     const caller = FlowExecutor.conversationStates.get(input.parentRunId);
     sharedState.parentLogicalRunId = caller?.logicalRunId;
-    if (caller) sharedState.callerFlowIds = [...caller.callerFlowIds ?? [], caller.flowId];
+    if (caller) sharedState.callerFlowIds = callersWith(caller);
     // Conversation-level parent link (issue #182): formalize the subflow
     // parentage at the conversation record so the chat sidebar can render
     // Flow->Subflow->... chains without reverse-engineering run internals.

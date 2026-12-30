@@ -30,7 +30,7 @@ export function actionsFor(rows: readonly ConversationListItem[]): ReadonlySet<R
     ...(rows.every(canTryAgain) ? ['retry'] as const : []),
     ...stop,
     ...(single && !isAutomationRow(rows[0]) ? ['rename'] as const : []),
-    ...(single && rows[0].source !== 'meeting' && !rows[0].personaId && !rows[0].personaArchived ? ['duplicate'] as const : []),
+    ...(single && rows[0].source !== 'meeting' && !rows[0].withMemory ? ['duplicate'] as const : []),
     rows.every(row => row.pinned) ? 'unpin' : 'pin',
     rows.every(row => row.archivedAt !== undefined) ? 'unarchive' : 'archive',
     'delete',

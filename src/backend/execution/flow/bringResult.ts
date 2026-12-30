@@ -2,7 +2,6 @@
 // (docs/architecture/goes-on-by-itself.md).
 import { continueWorkOf } from '@/backend/services/accounts/context';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
-import { personaNameOfState } from '@/backend/services/flow/listedAgents';
 import { createLogger } from '@/utils/logger';
 import { ChatRequestError } from './chatRequestError';
 import { loadConversationState, loadConversationStateReadOnly } from './loadConversationState';
@@ -54,6 +53,7 @@ function cameTo(state: SharedState): string {
 async function bring(state: SharedState, { conversationId, messageId, startedBy, linkedMachine }: ResultReceiver): Promise<void> {
   const { writeToAgent } = await import('./chatMessages');
   const senderConversationId = state.conversationId!;
+  const { personaNameOfState } = await import('@/backend/services/flow/listedAgents');
   const senderName = (await personaNameOfState(state)) ?? state.title ?? senderConversationId;
   const receiver = await chatThatListens(conversationId);
   const result = await resultForChat(receiver.state, receiver.id, messageId, cameTo(state));

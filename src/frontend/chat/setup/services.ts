@@ -16,7 +16,7 @@ import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import type { FleetDirectoryEntry, FleetOffers, LinkedMachine } from '@/shared/types/fleet';
 import type { ChatSetup, NewChat } from '@/shared/types/chatPage';
-import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
+import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent/memoryUpkeepRole';
 import type { Model } from '@/shared/types/model';
 import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
 import { getConversationModelCapabilities } from '@/shared/types/model/overrides';

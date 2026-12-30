@@ -1,6 +1,7 @@
 import { useReading } from '@/frontend/hooks/useReading';
 import { personasService } from '@/frontend/services/personas';
-import { MEMORY_UPKEEP_ROLE, type PersonaComposition } from '@/shared/types/enduringAgent';
+import type { PersonaComposition } from '@/shared/types/enduringAgent';
+import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent/memoryUpkeepRole';
 
 export interface Skill {
   /** Missing for the main work of the agent. */

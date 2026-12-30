@@ -12,6 +12,9 @@ export function answersOnlyAfter(asked: string, callers: readonly string[]): boo
   return callers.some(caller => seen.has(caller));
 }
 
+export const cannotAnswerNow = (name: string): string =>
+  `"${name}" cannot answer now: it does one thing at a time, and that work is waiting for you. Go on without it.`;
+
 export async function whileWaiting<T>(callers: readonly string[], asked: string, work: () => Promise<T>): Promise<T> {
   for (const caller of callers) waitsFor.set(caller, [...waitsFor.get(caller) ?? [], asked]);
   try {
