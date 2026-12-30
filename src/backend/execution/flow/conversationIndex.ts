@@ -562,7 +562,7 @@ export function renameAgentInConversationIndex(flowId: string, agentName: string
   if (!index) return;
   const before = index.version;
   for (const [id, summary] of index.summaries.entries) {
-    if (summary.flowId !== flowId || summary.agentName === agentName) continue;
+    if (summary.flowId !== flowId || summary.personaId || summary.agentName === agentName) continue;
     index.summaries.entries.set(id, { ...summary, agentName });
     changed(index, id);
   }
@@ -644,7 +644,8 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       break;
     case 'node:enter': {
       const { nodeName, nodeType } = news.node;
-      if (nodeName && nodeType !== 'finish' && index.summaries.entries.get(id)?.agentName) index.steps.set(id, nodeName);
+      const summary = index.summaries.entries.get(id);
+      if (nodeName && nodeType !== 'finish' && (summary?.agentName || summary?.personaId)) index.steps.set(id, nodeName);
       thinks();
       break;
     }
