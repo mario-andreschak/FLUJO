@@ -49,6 +49,8 @@ function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {
 export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   /** What a new chat begins with is not known yet, so nothing of `setup` counts. */
   isLooking: boolean;
+  /** Those who take part in the meeting are not known yet. */
+  isGathering: boolean;
   /** Several are to answer: this one with somebody else, or those of the last meeting. The chat is one of them until `leaveMeeting`. */
   beginMeeting(withWhom?: Answerer, folder?: Folder): void;
   leaveMeeting(): void;
@@ -60,6 +62,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   /** Where the meeting works that is being set up. */
   const [meeting, setMeeting] = useState<Pick<ChatSetup, 'folder'>>();
   const isWithMeeting = meeting !== undefined;
+  const [gatherings, setGatherings] = useState(0);
 
   const { value: usual, readAgain: lookAgain } = useReading(isWanted ? `${needsAgent}` : null, () => services.newChat(), WHAT_COUNTS);
   const chosen = useMemo(
@@ -95,12 +98,13 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
 
   const beginMeeting = useCallback((withWhom?: Answerer, folder?: Folder) => {
     setMeeting({ folder: folder ?? setup.folder });
+    setGatherings(now => now + 1);
     void ask(() => Promise.all([everybody(services), usual ?? services.newChat()])).then(([all, first]) => {
       if (!folder && !usual && !('folder' in chosen)) setMeeting(now => now && { folder: now.folder ?? first.folder });
       const { meeting: plan = EMPTY_PLAN } = { ...first, ...getState().drafts.get(NEW_CHAT)?.setup };
       const who = isSomebody(setup.answerer) ? setup.answerer : first.answerer;
       return change({ meeting: readyPlan(withWhom ? { ...plan, participants: [memberOf(withWhom)] } : plan, all, who) });
-    }, () => undefined);
+    }, () => undefined).finally(() => setGatherings(now => now - 1));
   }, [ask, change, chosen, getState, services, setup, usual]);
 
   return {
@@ -110,6 +114,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
     isWorking: false,
     ...(missing ? { missing } : {}),
     isLooking,
+    isGathering: gatherings > 0,
     beginMeeting,
     leaveMeeting: useCallback(() => setMeeting(undefined), []),
   };

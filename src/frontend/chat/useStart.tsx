@@ -87,7 +87,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const tried = useBrowserValue(triedAgent, undefined);
   const actions = useChatActions();
   const { changeDraft } = actions;
-  const { isLooking, beginMeeting, leaveMeeting, ...inHand } = useSetupOfNewChat(isShown);
+  const { isLooking, isGathering, beginMeeting, leaveMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
   const mayWrite = useMay('edit');
   const canUseFolders = useCanUseFolders();
@@ -174,6 +174,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             about: <AboutMeeting />,
             isWritten: !isBoxEmpty,
             isReady: !isLooking,
+            isGathering,
             onStart() {
               box.current?.send();
               closeSetup();
