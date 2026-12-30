@@ -179,11 +179,12 @@ export function assertBrowserChecksJob(workflow) {
  * a Mac too. A run on a branch leaves them out: GitHub has few Macs. Spelled exactly the way verify-full.yml writes it.
  */
 export const macRowsMatrix = (withMac) => {
-  const onBranches = withMac.filter(os => os !== 'macos-latest');
+  const onBranches = withMac.filter(os => !os.startsWith('macos'));
   return `\${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && '${JSON.stringify(withMac)}' || '${JSON.stringify(onBranches)}') }}`;
 };
 const MAC_AND_WINDOWS = macRowsMatrix(['macos-latest', 'windows-latest']);
-const LINUX_AND_MAC = macRowsMatrix(['ubuntu-latest', 'macos-latest']);
+/** The guide says the same for every Mac, and GitHub often has none with an Apple chip free (#1852). */
+const LINUX_AND_MAC = macRowsMatrix(['ubuntu-latest', 'macos-15-intel']);
 
 const ANTIGRAVITY_SUITE = 'node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/antigravityCliIntegration.test.ts';
 const CLAUDE_CODE_SUITES = 'node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/claudeCodeStandIn.test.ts __tests__/chat/claudeFlowStandIn.test.ts';

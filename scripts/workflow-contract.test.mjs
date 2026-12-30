@@ -561,9 +561,10 @@ test('the full check runs its Mac rows on main and on a release tag, and leaves 
   for (const id of ['desktop-systems', 'contributor-guide']) {
     const expression = jobs[id].strategy.matrix.os.replace(/^\$\{\{|\}\}$/g, '');
     const systems = ref => new Function('github', 'startsWith', 'fromJSON', `return ${expression}`)({ ref }, (text, start) => text.startsWith(start), JSON.parse);
-    assert.ok(systems('refs/heads/main').includes('macos-latest'), `${id} on main`);
+    const isMac = os => os.startsWith('macos');
+    assert.ok(systems('refs/heads/main').some(isMac), `${id} on main`);
     assert.deepEqual(systems('refs/tags/v3.52.0'), systems('refs/heads/main'), id);
-    assert.deepEqual(systems('refs/heads/try-something'), systems('refs/heads/main').filter(os => os !== 'macos-latest'), id);
+    assert.deepEqual(systems('refs/heads/try-something'), systems('refs/heads/main').filter(os => !isMac(os)), id);
   }
 });
 
