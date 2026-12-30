@@ -2162,6 +2162,113 @@ const rows: Row[] = [
       }
     },
   },
+  {
+    what: 'says what a normal chat says while a meeting goes on again after a restart',
+    state: 'chat page opened during the post-restart hold before the interrupted round resumes',
+    run: async () => {
+      const holdRoom = nextId('restart-hold-room');
+      const holdSetup: ChatSetup = {
+        answerer: { kind: 'meeting', id: 'meeting', name: '' },
+        apps: [],
+        level: 'never',
+        meeting: {
+          participants: [
+            { id: 'ada', name: 'Ada', flowId: 'agent' },
+            { id: 'ben', name: 'Ben', flowId: 'agent' },
+          ],
+          policy: { maxRounds: 1, concurrencyLimit: 1 },
+        },
+      };
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(holdRoom, {
+        clientId: 'hold-open',
+        text: 'Pick the release day.',
+        when: 'now',
+        setup: holdSetup,
+      });
+      await answerAi('You are Ada', 'Ada picks Tuesday.');
+      await wait(async () => (await saidIn(holdRoom)).includes('Ada: Ada picks Tuesday.'), 'Ada speech recorded');
+      await wait(() => flujo.ai.isThinkingAbout('You are Ben'), 'Ben turn started before restart');
+
+      cleanup();
+      await killInMemoryTeamsForRestart();
+      await stopAllFleetRuntimes();
+      globalThis.fetch = baseFetch;
+      await flujo.restart(async () => {
+        if (office) await removeLocks(office.dir);
+        const meetingPath = flujo.inDb('meetings', `${holdRoom}.json`);
+        const raw = JSON.parse(await fs.readFile(meetingPath, 'utf8')) as {
+          personaReservationIntent?: Record<string, unknown>;
+        };
+        if (raw.personaReservationIntent) {
+          delete raw.personaReservationIntent.owner;
+          raw.personaReservationIntent.expiresAt = Date.now() + 25_000;
+          await fs.writeFile(meetingPath, JSON.stringify(raw));
+        }
+      });
+      process.env.__NEXT_PRIVATE_ORIGIN = flujo.address;
+      if (office) await seedOfficeWorkspace();
+      installTwoMachineFetch();
+      await bootUltrateam();
+
+      const view = await mountChatPage({ chatId: holdRoom });
+      try {
+        await untilFound(
+          () => talkText().includes('Ada picks Tuesday.') && view.store.getState().work.get(holdRoom)?.meeting !== undefined,
+          'Ada speech and meeting state loaded after restart',
+        );
+        await untilFound(
+          () =>
+            screen.queryByRole('region', { name: 'Who speaks now' }) ??
+            screen.queryByRole('button', { name: 'Go on' }),
+          'meeting end card rendered after restart',
+        );
+        expect(screen.queryByRole('button', { name: 'Go on' })).toBeNull();
+        expect(
+          within(screen.getByRole('region', { name: 'Who speaks now' })).queryByText(
+            'FLUJO was closed while this chat worked. It goes on from here.',
+          ),
+        ).toBeTruthy();
+        expect(flujo.ai.isThinkingAbout('You are Ben')).toBe(false);
+
+        const store = flujo.part<typeof import('@/backend/services/meetings/store')>('backend/services/meetings/store');
+        const { meetingEngine } = flujo.part<typeof import('@/backend/execution/meeting')>('backend/execution/meeting');
+        const held = (await store.getMeeting(holdRoom))!;
+        await store.saveMeeting({
+          ...held,
+          personaReservationIntent: { ...held.personaReservationIntent!, expiresAt: Date.now() - 1 },
+        });
+        await meetingEngine.healMeetings();
+
+        await untilFound(
+          () => {
+            const region = screen.queryByRole('region', { name: 'Who speaks now' });
+            return (
+              flujo.ai.isThinkingAbout('You are Ben') &&
+              Boolean(region?.textContent?.includes('Ben')) &&
+              !region?.textContent?.includes('FLUJO was closed while this chat worked. It goes on from here.')
+            );
+          },
+          'Ben resumes speaking once the hold ends',
+        );
+
+        await answerAi('You are Ben', 'Ben confirms Tuesday.');
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await roomEnds(holdRoom);
+
+        await untilFound(
+          () =>
+            talkText().includes('Ben confirms Tuesday.') &&
+            Boolean(screen.queryByRole('button', { name: 'One more round' })),
+          'completed round on ChatPage after post-restart resumption',
+        );
+      } finally {
+        view.unmount();
+      }
+    },
+  },
 ];
 
 jest.setTimeout(240_000);
