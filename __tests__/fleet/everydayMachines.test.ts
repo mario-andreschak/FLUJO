@@ -442,6 +442,17 @@ let clockAheadMs = 0;
 function letTimePass(ms: number): void {
   clockAheadMs += ms;
 }
+/** Writes down that it runs, and gives its answer once it is let go. */
+const GATED_TASK = `const fs = require("node:fs");
+const [, , runs, release, answer, pid] = process.argv;
+fs.appendFileSync(runs, "run\\n");
+if (pid) fs.writeFileSync(pid, String(process.pid));
+const waiting = setInterval(() => {
+  if (!fs.existsSync(release)) return;
+  clearInterval(waiting);
+  process.stdout.write(fs.readFileSync(answer, "utf8"));
+}, 20);
+`;
 async function restartHome(): Promise<void> {
   await stopAllFleetRuntimes();
   globalThis.fetch = baseFetch;
@@ -1431,14 +1442,10 @@ const rows: Row[] = [
         return text.split('\n').filter(Boolean);
       };
       const gatedNodeCommand = async (runsFile: string, releaseFile: string, answerText: string, pidFile?: string): Promise<string> => {
-        const task = path.join(officeProjectsRoot, `${nextId('task')}.cjs`);
-        await fsp.writeFile(task, [
-          'const fs = require("node:fs");',
-          `fs.appendFileSync(${JSON.stringify(runsFile)}, "run\\n");`,
-          ...(pidFile ? [`fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`] : []),
-          `const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(releaseFile)})) { clearInterval(timer); process.stdout.write(${JSON.stringify(answerText)}); } }, 25);`,
-        ].join('\n'));
-        return `node ${path.basename(task)}`;
+        const program = path.join(officeProjectsRoot, 'gated-task.cjs'), answerFile = path.join(officeProjectsRoot, `${nextId('answer')}.txt`);
+        await fsp.writeFile(program, GATED_TASK);
+        await fsp.writeFile(answerFile, answerText);
+        return ['node', ...[program, runsFile, releaseFile, answerFile, ...(pidFile ? [pidFile] : [])].map(file => path.basename(file))].join(' ');
       };
 
       const runsA = path.join(officeProjectsRoot, nextId('runs-a') + '.txt');
