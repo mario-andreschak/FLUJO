@@ -6,6 +6,7 @@ import { forgetCorrection } from './chatVersions';
 import { delegatedHumanTasks } from './humanTask';
 import { letGoOfLinkedWork } from './linkedAsk';
 import { dropPendingInputs } from './pendingInputs';
+import { usageOfMessages } from './runUsage';
 import type { SharedState } from './types';
 
 /**
@@ -45,6 +46,7 @@ export function removeFromChat(
   letGoOfLinkedWork(state);
   forgetCorrection(state, removed);
   state.status = 'completed';
+  state.usage = usageOfMessages(remaining);
   state.currentNodeId = remaining.findLast(message => message.processNodeId)?.processNodeId;
   state.lastUserMessageAt = state.messages.findLast(message => message.role === 'user')?.timestamp;
 

@@ -20,6 +20,7 @@ import { bringToRest } from './interruptedRun';
 import { loadConversationStateReadOnly } from './loadConversationState';
 import { filesNamedIn, messageForCopy } from './messagesOfCopy';
 import { persistConversationState } from './persistConversationState';
+import { usageOfMessages } from './runUsage';
 import { savedAtTheBeginning, savedUpTo, type SavedBySteps } from './savedBySteps';
 import { eventsOfShownMessages, isInModelContext, shownMessages } from './shownMessages';
 import type { SharedState } from './types';
@@ -105,12 +106,14 @@ async function writeCopy(
   const saved: SavedBySteps = isToTheEnd
     ? structuredClone({ variables, variableSources, todos })
     : await savedUpTo(source.conversationId!, source, part);
+  const usage = leftOut.length === 0 && source.usage ? structuredClone(source.usage) : usageOfMessages(part);
   const now = Date.now();
   const copy: SharedState = {
     conversationId,
     ...origin,
     ...await setupForCopy(source, conversationId),
     ...saved,
+    ...(usage ? { usage } : {}),
     ...(source.learnedTools?.length ? { learnedTools: structuredClone(source.learnedTools) } : {}),
     trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
     messages: [],

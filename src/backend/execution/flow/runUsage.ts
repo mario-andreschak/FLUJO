@@ -91,3 +91,11 @@ export const accumulateUsage = (sharedState: SharedState, emit: EmitFn, msg: Flu
     ...(msgCacheWrite ? { cacheWriteTokens: msgCacheWrite } : {}),
   });
 };
+
+export function usageOfMessages(messages: readonly FlujoChatMessage[]): UsageTotals | undefined {
+  const state = { messages: [] } as unknown as SharedState;
+  for (const message of messages) {
+    if (!message.depth) accumulateUsage(state, () => undefined, message);
+  }
+  return state.usage;
+}
