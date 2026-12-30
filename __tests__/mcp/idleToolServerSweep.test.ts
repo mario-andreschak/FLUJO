@@ -117,7 +117,7 @@ describe('closing tool servers nobody uses', () => {
       await runWithWorkspace(workspace, () => service.disconnectAll('test cleanup'));
     }
     for (const pid of startedPids()) if (isRunning(pid)) process.kill(pid);
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     jest.restoreAllMocks();
   });
 

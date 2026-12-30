@@ -34,7 +34,7 @@ beforeAll(async () => {
 afterAll(async () => {
   _setRunResourcesDirForTests(previous);
   _clearRunResourceSettingsCache();
-  await fs.rm(directory, { recursive: true, force: true });
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('search_text inside a stored tool result', () => {

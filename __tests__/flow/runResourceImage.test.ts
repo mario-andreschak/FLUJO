@@ -22,7 +22,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   _setRunResourcesDirForTests(previous); _clearRunResourceSettingsCache();
-  await fs.rm(directory, { recursive: true, force: true });
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 it('delivers bounded native pixels from an exact region of the original 8K image', async () => {
   const outcome = await executeRunResourceTool('read_resource', { uri: entry.uri,

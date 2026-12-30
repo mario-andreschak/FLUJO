@@ -105,6 +105,6 @@ it('serializes a route login push with an in-flight watcher step across separate
     routeCopy.stopLoginRoaming();
     if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previousDataDir;
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

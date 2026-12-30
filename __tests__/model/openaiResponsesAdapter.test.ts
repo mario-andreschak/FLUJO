@@ -676,7 +676,7 @@ describe('complete native output replay', () => {
       await expect(ownerIn(path.join(root, 'a'))).resolves.toBe(owner);
       await expect(ownerIn(path.join(root, 'b'))).resolves.not.toBe(owner);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

@@ -25,7 +25,7 @@ describe('backend/frontend/shared import direction', () => {
     }
   });
 
-  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   it.each([
     "import { value } from '@/backend/value';",

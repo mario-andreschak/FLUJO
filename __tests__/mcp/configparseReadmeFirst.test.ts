@@ -68,7 +68,7 @@ version = "0.5.0"
 
 let repoPath: string;
 beforeEach(async () => { repoPath = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-configparse-')); });
-afterEach(() => fs.rm(repoPath, { recursive: true, force: true }));
+afterEach(() => fs.rm(repoPath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const repoFiles = (files: Record<string, string>) =>
   Promise.all(Object.entries(files).map(([name, content]) => fs.writeFile(path.join(repoPath, name), content)));
@@ -83,7 +83,7 @@ describe('parseRepositoryConfig: README explicit config wins over language heuri
       expect(await checkFileExists(repository, 'gradlew')).toEqual({ exists: false });
       expect(await checkFileExists(repository, 'build.gradle')).toEqual({ exists: true });
       expect(await checkFileExists(repository, 'build.gradle', true)).toEqual({ exists: true, content: 'plugins {}' });
-    } finally { await fs.rm(repository, { recursive: true }); }
+    } finally { await fs.rm(repository, { recursive: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it('preserves the uvx env object and ignores dashboard npm build tools', async () => {

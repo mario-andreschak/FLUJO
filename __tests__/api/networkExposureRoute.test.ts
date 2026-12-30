@@ -41,7 +41,7 @@ afterEach(async () => {
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
-  await fs.rm(dataDir, { recursive: true, force: true });
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const choose = (body: unknown) => PATCH(new Request('http://localhost/api/network-exposure', { method: 'PATCH', body: JSON.stringify(body) }));

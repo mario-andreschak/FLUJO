@@ -64,7 +64,7 @@ let stage = 'restore';
     } catch (error) { primaryError = error; throw error; }
     finally {
       const cleanup = await Promise.allSettled([captured.dispose?.(),
-        reexported && require('node:fs/promises').rm(reexported.stagingDir, { recursive: true, force: true })]);
+        reexported && require('node:fs/promises').rm(reexported.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })]);
       if (!primaryError) { const failed = cleanup.find(result => result.status === 'rejected'); if (failed) throw failed.reason; }
     }
   });

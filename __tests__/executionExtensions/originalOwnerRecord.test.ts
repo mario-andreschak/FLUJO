@@ -35,7 +35,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   if (previous === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previous;
-  await fs.rm(directory, { recursive: true, force: true });
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 async function enroll(owner = task, id = 'enrollment') {
   await mutateOriginalOwnerBook(owner, async book => { book.accounts = [account]; book.enrollments.push(enrollment(id, owner)); startRun(book, id, 'run'); });

@@ -75,7 +75,7 @@ afterEach(() => {
     if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }
   if (path.dirname(directory) !== fixtureParent || !/^flujo-trusted-transport-[A-Za-z0-9]+$/.test(path.basename(directory)) || fs.lstatSync(directory).isSymbolicLink()) throw new Error('Unsafe owned fixture cleanup');
-  fs.rmSync(directory, { recursive: true, force: true });
+  fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test.each(['v1', 'v2'])('%s factory binds fixed parameters and suppresses both SDK inherited defaults', async era => {

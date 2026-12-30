@@ -45,7 +45,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(dataDir, { recursive: true, force: true });
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe.each(VERSIONS)('an agent made with the library of protocol %s', (version) => {

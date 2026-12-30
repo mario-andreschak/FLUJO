@@ -22,7 +22,7 @@ async function withArchive<T>(look: (file: string) => Promise<T>, bytes?: Buffer
   try {
     if (bytes) await fs.writeFile(file, bytes);
     return await look(file);
-  } finally { await fs.rm(folder, { recursive: true, force: true }); }
+  } finally { await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 }
 
 export const capturePersonaRecovery = (options?: PersonaRecoveryCaptureOptions) =>

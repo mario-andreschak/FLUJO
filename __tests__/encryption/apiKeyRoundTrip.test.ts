@@ -50,7 +50,7 @@ beforeEach(async () => {
 afterEach(async () => {
   delete process.env.FLUJO_DATA_DIR;
   clearGlobalEncryptionState();
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('encryptApiKey / decryptApiKey round-trip', () => {

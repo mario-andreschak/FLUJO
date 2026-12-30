@@ -197,7 +197,7 @@ export async function createPersonaProcessEnvironment(
 export async function removePersonaProcessEnvironment(
   environment: PersonaProcessEnvironment,
 ): Promise<void> {
-  await fs.rm(environment.sandboxRoot, { recursive: true, force: true });
+  await fs.rm(environment.sandboxRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
 export interface PersonaProcessClient {

@@ -110,7 +110,7 @@ async function run(script: string, args?: unknown) {
 const promptsAsked = () => startHelper.mock.calls.map(([request]) => (request as HelperRequest).prompt);
 
 beforeEach(async () => {
-  await rm(path.join(getWorkspaceDbDir(), 'conversation-workflows'), { recursive: true, force: true });
+  await rm(path.join(getWorkspaceDbDir(), 'conversation-workflows'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   tasks.clear();
   events.length = 0;
   startHelper.mockReset();

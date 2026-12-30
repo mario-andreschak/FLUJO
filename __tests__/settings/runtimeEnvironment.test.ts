@@ -37,7 +37,7 @@ describe('runtime environment settings file', () => {
   });
 
   afterEach(async () => {
-    await fs.rm(testRoot, { recursive: true, force: true });
+    await fs.rm(testRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     if (savedRuntimeEnvironmentDir === undefined) delete process.env.FLUJO_RUNTIME_ENV_DIR;
     else process.env.FLUJO_RUNTIME_ENV_DIR = savedRuntimeEnvironmentDir;
   });

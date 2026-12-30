@@ -29,14 +29,14 @@ describe('meeting event log', () => {
   });
 
   beforeEach(async () => {
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.mkdir(tempDir, { recursive: true });
     _setMeetingEventLogDirForTests(tempDir);
   });
 
   afterAll(async () => {
     _setMeetingEventLogDirForTests(previousDir);
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('serializes concurrent appends into monotonic durable sequence order', async () => {
@@ -209,14 +209,14 @@ describe('MeetingEventBus', () => {
   });
 
   beforeEach(async () => {
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.mkdir(tempDir, { recursive: true });
     _setMeetingEventLogDirForTests(tempDir);
   });
 
   afterAll(async () => {
     _setMeetingEventLogDirForTests(previousDir);
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('reads only the end of a long log for one new event, and nothing when there is none', async () => {

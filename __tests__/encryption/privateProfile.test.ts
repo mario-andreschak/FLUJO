@@ -43,7 +43,7 @@ afterEach(async () => {
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 test('fresh local use needs no custom password and survives restart with default encryption', async () => {
   let { secure } = await modules();

@@ -147,7 +147,7 @@ afterEach(async () => {
     else process.env[key] = value;
   }
   restart();
-  await Promise.all(roots.map(root => fs.rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.map(root => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })));
 });
 
 if (!scenario) {

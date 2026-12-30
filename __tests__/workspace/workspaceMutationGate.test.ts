@@ -522,7 +522,7 @@ it('composes the native per-key queue and atomic writer under recovery without a
     if (savedParent === undefined) delete process.env.FLUJO_PARENT_DATA_DIR; else process.env.FLUJO_PARENT_DATA_DIR = savedParent;
     const relative = path.relative(path.resolve(os.tmpdir()), fixture);
     if (!/^flujo-recovery-queue-[A-Za-z0-9]+$/.test(relative)) throw new Error('Unsafe owned recovery fixture cleanup');
-    await fs.rm(fixture, { recursive: true, force: true });
+    await fs.rm(fixture, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

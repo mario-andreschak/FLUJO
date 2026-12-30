@@ -60,7 +60,7 @@ describe('bounded native rollout reader', () => {
   });
   afterEach(async () => {
     jest.restoreAllMocks();
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('reads the latest complete event past large tool output and a partial live write', async () => {

@@ -71,7 +71,7 @@ const lastLease = () => mockLeases.at(-1)!;
 const nativeEvent = (prompt: FakePrompt) => prompt.binding.update({ sessionUpdate: 'tool_call', toolCallId: 'native', name: 'read_file', title: 'File x', kind: 'read' });
 
 beforeAll(async () => { mockRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-antigravity-adapter-')); });
-afterAll(async () => { await fs.rm(mockRoot, { recursive: true, force: true }); });
+afterAll(async () => { await fs.rm(mockRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 beforeEach(() => {
   jest.clearAllMocks();
   mockLeases.length = 0;

@@ -38,7 +38,7 @@ describe('usage numbers for any range of days', () => {
     jest.restoreAllMocks();
     await flushStatisticsEvents();
     _setStatisticsDirForTests(previous);
-    await fs.rm(path.dirname(folder), { recursive: true, force: true });
+    await fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   /** Writes records the way the recorder does, many at once. */
@@ -234,7 +234,7 @@ describe('usage numbers for any range of days', () => {
       const sizes = await Promise.all(again.flat().map(async file => (await fs.stat(file)).size));
       diskMissing(sizes.reduce((total, size) => total + size, 1));
     };
-    const withoutMonths = () => fs.rm(path.join(folder, 'months'), { recursive: true });
+    const withoutMonths = () => fs.rm(path.join(folder, 'months'), { recursive: true, maxRetries: 10, retryDelay: 100 });
     beforeEach(() => diskMissing(0));
 
     it('keep their numbers when the records are packed and when they are gone', async () => {
@@ -246,7 +246,7 @@ describe('usage numbers for any range of days', () => {
       expect(await readStatisticsEvents('2026-07-10')).toHaveLength(3);
 
       for (const day of ['2026-07-10', '2026-07-11']) await fs.rm(path.join(folder, `${day}.jsonl.gz`));
-      await fs.rm(path.join(folder, 'totals'), { recursive: true });
+      await fs.rm(path.join(folder, 'totals'), { recursive: true, maxRetries: 10, retryDelay: 100 });
       expect(await numbers()).toEqual(before);
       await withoutMonths();
       expect(await numbers()).toEqual(before);
@@ -440,7 +440,7 @@ describe('usage numbers for any range of days', () => {
       await write(...run('b', '2026-07-11'), ...run('c', '2026-07-12'));
       const before = await numbers();
       await fs.mkdir(path.join(folder, '2026-07-11.jsonl.gz.tmp'));
-      await fs.rm(path.join(folder, 'columns'), { recursive: true });
+      await fs.rm(path.join(folder, 'columns'), { recursive: true, maxRetries: 10, retryDelay: 100 });
       await withoutMonths();
       diskMissing(1);
       expect(await packStatistics()).toEqual({ packed: 1 });
@@ -452,7 +452,7 @@ describe('usage numbers for any range of days', () => {
     describe('of a finished month', () => {
       const monthFile = () => path.join(folder, 'months', '2026-07');
       const onlyMonths = async () => {
-        for (const kind of ['columns', 'totals']) await fs.rm(path.join(folder, kind), { recursive: true, force: true });
+        for (const kind of ['columns', 'totals']) await fs.rm(path.join(folder, kind), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       };
       const july = { from: '2026-06-15', to: '2026-08-15' };
       const context = { flow: { id: 'agent-1' }, personId: 'person-1', startedAt: '2026-07-10T10:00:00.000Z' };
@@ -558,7 +558,7 @@ describe('usage numbers for any range of days', () => {
         await write(...history());
         const request = { range: july, filters: { modelIds: ['ai-1'], flowIds: ['agent-1'] } };
         await packStatistics();
-        await fs.rm(path.join(folder, 'columns'), { recursive: true });
+        await fs.rm(path.join(folder, 'columns'), { recursive: true, maxRetries: 10, retryDelay: 100 });
         expect((await ask(request)).isPreparing).toBe(true);
         const read = jest.spyOn(fs, 'readFile');
         expect((await aggregateStatistics(request)).isPreparing).toBe(true);

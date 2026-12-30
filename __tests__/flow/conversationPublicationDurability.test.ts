@@ -55,7 +55,7 @@ afterEach(() => {
   jest.mocked(persistConversationSummary).mockReset().mockResolvedValue(undefined);
   expect(getConversationPublicationDiagnostics()).toMatchObject({ writers: 0, allocationBytes: 0, retainedBytes: 0, chains: 0 });
 });
-afterAll(async () => { _setConversationLogDirForTests(previous); await fs.rm(directory, { recursive: true, force: true }); });
+afterAll(async () => { _setConversationLogDirForTests(previous); await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 it('captures bus messages before authority waits and keeps submission sequence order', async () => {
   const value = state(), blocked = gate();

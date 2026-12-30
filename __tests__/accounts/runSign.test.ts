@@ -133,7 +133,7 @@ describe('the app FLUJO, when people sign in', () => {
   it('goes on with the work that runs while the list of people is gone, and nobody else gets in', async () => {
     const client = await connect();
     expect(await as(anna, () => use(client, 'anna-ws'))).toMatchObject({ status: 200 });
-    await fs.rm(path.dirname(accountsFilePath()), { recursive: true });
+    await fs.rm(path.dirname(accountsFilePath()), { recursive: true, maxRetries: 10, retryDelay: 100 });
     expect(await as(anna, () => use(client, 'anna-ws'))).toMatchObject({ status: 200 });
     expect(await as(anna, () => use(client, 'admin-ws'))).toMatchObject({ status: 404 });
     expect(await callFlujo('/api/mcp/flujo/flows', 'anna-ws', {})).toMatchObject({ status: 503, code: 'ACCOUNTS_DAMAGED' });

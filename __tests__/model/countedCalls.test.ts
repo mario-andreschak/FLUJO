@@ -46,7 +46,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   _setStatisticsDirForTests(previousFolder);
-  await rm(folder, { recursive: true, force: true });
+  await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const openAi = (id: string, name = 'fixture'): Model => ({ id, name, ApiKey: 'stored', provider: 'openai', adapter: 'openai', baseUrl: `${origin}/v1` });

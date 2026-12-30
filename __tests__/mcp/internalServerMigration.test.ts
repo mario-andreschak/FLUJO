@@ -381,7 +381,7 @@ describe('shipped MCP package migration (#347)', () => {
     delete servers.filesystem;
     storage.set(StorageKey.MCP_SERVERS, servers);
     const deletedPackage = path.join(getWorkspaceDataDir(), 'mcp-servers', 'filesystem');
-    await fs.rm(deletedPackage, { recursive: true, force: true });
+    await fs.rm(deletedPackage, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
     saveItemMock.mockClear();
     await migrateShippedMcpServers();
@@ -399,7 +399,7 @@ describe('shipped MCP package migration (#347)', () => {
     storage.set(StorageKey.MCP_SERVERS, servers);
     for (const name of ['bash', 'browser']) {
       const root = path.join(getWorkspaceDataDir(), 'mcp-servers', name);
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       await fs.mkdir(root);
       await fs.writeFile(path.join(root, 'package.json'), '{"name":"custom-user-package"}');
     }
@@ -407,7 +407,7 @@ describe('shipped MCP package migration (#347)', () => {
     for (const name of ['bash', 'browser']) {
       await expect(fs.readFile(path.join(getWorkspaceDataDir(), 'mcp-servers', name, 'package.json'), 'utf8'))
         .resolves.toBe('{"name":"custom-user-package"}');
-      await fs.rm(path.join(getWorkspaceDataDir(), 'mcp-servers', name), { recursive: true });
+      await fs.rm(path.join(getWorkspaceDataDir(), 'mcp-servers', name), { recursive: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -427,7 +427,7 @@ describe('shipped MCP package migration (#347)', () => {
     finally {
       if (previous === undefined) delete process.env.FLUJO_APP_ROOT;
       else process.env.FLUJO_APP_ROOT = previous;
-      await fs.rm(alias, { recursive: true });
+      await fs.rm(alias, { recursive: true, maxRetries: 10, retryDelay: 100 });
     }
     expect((storage.get(StorageKey.MCP_SERVERS) as Record<string, Record<string, unknown>>).bash).toMatchObject({
       rootPath: path.join('mcp-servers', 'bash'), cwd: path.join('mcp-servers', 'bash'), args: ['./dist/index.js', '--kept'],

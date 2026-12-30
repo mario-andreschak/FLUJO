@@ -95,7 +95,7 @@ describe('old work of an agent with memory', () => {
     expect((await listPersonaFlowDispatches(persona.id))[0].flowInput).toBeUndefined();
     expect(await read()).toEqual(now);
 
-    await fs.rm(folder(), { recursive: true });
+    await fs.rm(folder(), { recursive: true, maxRetries: 10, retryDelay: 100 });
     expect(await read()).toEqual({ result: 'The second one', removed: true });
     expect(await readPersonaHistoryDetails(persona.id, 'history_unknown')).toBeNull();
   }));

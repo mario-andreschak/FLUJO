@@ -45,7 +45,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
   if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = previousDataDir;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('storage reads (mcp_servers.json and every other stored item)', () => {

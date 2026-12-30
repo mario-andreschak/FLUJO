@@ -42,7 +42,7 @@ describe('filesystem creation permissions', () => {
     if (path.dirname(resolved) !== parent || !path.basename(resolved).startsWith('flujo-file-permissions-')) {
       throw new Error('Refusing cleanup outside the owned permission fixture.');
     }
-    await fs.rm(resolved, { recursive: true, force: true });
+    await fs.rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it.each(modes)('preserves %s content when creating a file', async (_name, mode) => {

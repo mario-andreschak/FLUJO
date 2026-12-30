@@ -48,7 +48,7 @@ describe('backups of any size', () => {
     jest.restoreAllMocks();
     await saveIndexesNow();
     process.env.FLUJO_DATA_DIR = before;
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const request = (route: string, method = 'GET', body?: unknown, headers: Record<string, string> = {}) =>
@@ -409,7 +409,7 @@ describe('backups of any size', () => {
     const made = await finished((await start({ selections: ['chatHistory'] })).id);
     expect(made).toMatchObject({ state: 'finished', leftOut: [] });
 
-    await fs.rm(folder, { recursive: true });
+    await fs.rm(folder, { recursive: true, maxRetries: 10, retryDelay: 100 });
     await runWithWorkspace(workspace, () => deleteRunResources('many'));
     let lists = 0;
     const rename = fs.rename.bind(fs);

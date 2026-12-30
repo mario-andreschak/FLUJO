@@ -57,7 +57,7 @@ afterEach(async () => {
   for (const name of ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) {
     if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name];
   }
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const TIME = Date.parse('2025-06-01T10:00:00.000Z');

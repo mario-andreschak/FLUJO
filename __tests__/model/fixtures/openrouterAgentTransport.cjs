@@ -110,5 +110,5 @@ const server = http.createServer(async (req, res) => {
   const tempRoot = path.resolve(os.tmpdir());
   assert.equal(path.dirname(cleanupTarget), tempRoot);
   assert.ok(path.basename(cleanupTarget).startsWith('flujo-agent-transport-'));
-  fs.rmSync(cleanupTarget, { recursive: true, force: true });
+  fs.rmSync(cleanupTarget, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });

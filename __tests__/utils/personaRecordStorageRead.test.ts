@@ -30,14 +30,14 @@ afterEach(async () => {
   if (path.dirname(path.resolve(mockStorageRoot)) !== path.resolve(os.tmpdir()) || !path.basename(mockStorageRoot).startsWith('flujo-persona-storage-read-')) {
     throw new Error('Unsafe Persona storage fixture cleanup');
   }
-  await fs.rm(mockStorageRoot, { recursive: true, force: true });
+  await fs.rm(mockStorageRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 describe.each([
   ['a saved item', () => loadItem('models' as StorageKey, 'nothing yet')],
   ['a saved item for a backup', () => loadItemForBackup('models' as StorageKey, 'nothing yet')],
   ['a chat', () => withConversationSnapshot('chat', async state => state ?? 'nothing yet')],
 ])('reading %s while the data folder is missing', (_what, read) => {
-  beforeEach(() => fs.rm(mockStorageRoot, { recursive: true }));
+  beforeEach(() => fs.rm(mockStorageRoot, { recursive: true, maxRetries: 10, retryDelay: 100 }));
 
   it('brings the folder back', async () => {
     expect(await read()).toBe('nothing yet');

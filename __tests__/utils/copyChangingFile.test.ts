@@ -15,7 +15,7 @@ describe('copying a file another program still writes', () => {
   });
   afterEach(async () => {
     jest.restoreAllMocks();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('copies the whole file', async () => {

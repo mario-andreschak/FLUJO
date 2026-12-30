@@ -17,7 +17,7 @@ beforeEach(async () => {
   jest.mocked(v8.getHeapStatistics).mockImplementation(jest.requireActual('node:v8').getHeapStatistics);
   jest.mocked(assertCredentialStoreReady).mockReset().mockResolvedValue(undefined);
 });
-afterEach(async () => { jest.restoreAllMocks(); expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 }); await fs.rm(mockDirectory, { recursive: true, force: true }); });
+afterEach(async () => { jest.restoreAllMocks(); expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 }); await fs.rm(mockDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 it('keeps complete large snapshot messages and admission through consumer adoption', async () => {
   const state = { messages: Array.from({ length: 1500 }, (_, id) => ({ id, content: 'x'.repeat(100) })) };
   const raw = JSON.stringify(state); await fs.writeFile(file(), raw);

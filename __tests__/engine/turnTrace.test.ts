@@ -30,7 +30,7 @@ function loadWithTraceFile(file: string | undefined): TurnTraceModule {
 describe('turnTrace', () => {
   let directory: string;
   beforeEach(() => { directory = mkdtempSync(path.join(os.tmpdir(), 'flujo-turn-trace-')); });
-  afterEach(() => { jest.restoreAllMocks(); rmSync(directory, { recursive: true, force: true }); });
+  afterEach(() => { jest.restoreAllMocks(); rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
   it('is a pure pass-through when no trace file is configured', async () => {
     const trace = loadWithTraceFile(undefined);

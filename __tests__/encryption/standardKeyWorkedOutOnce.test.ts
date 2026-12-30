@@ -37,7 +37,7 @@ afterEach(async () => {
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const metadata = async () => (await loadItem<EncryptionMetadata | null>(StorageKey.ENCRYPTION_KEY, null))!;

@@ -19,7 +19,7 @@ test('an ordinary owned file remains readable with the platform descriptor flags
     if (path.dirname(directory) !== path.resolve(os.tmpdir()) || !path.basename(directory).startsWith('flujo-stable-ordinary-')) {
       throw new Error('Unsafe fixture cleanup');
     }
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 posix('a regular file swapped to a FIFO is rejected before the deadline and its descriptor is closed', async () => {

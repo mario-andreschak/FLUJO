@@ -37,7 +37,7 @@ describe('direct workspace migration startup behavior', () => {
     else process.env.FLUJO_APP_ROOT = priorAppRoot;
     if (priorBaseUrl === undefined) delete process.env.FLUJO_BASE_URL;
     else process.env.FLUJO_BASE_URL = priorBaseUrl;
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('removes obsolete journals and staging from the old migration engine', async () => {

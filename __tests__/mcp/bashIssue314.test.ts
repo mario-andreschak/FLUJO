@@ -98,7 +98,7 @@ async function withNoShells(body: () => Promise<void>): Promise<void> {
   try {
     await withShellEnv({ PATH: empty, Path: empty, PATHEXT: '.EXE' }, body);
   } finally {
-    await fsp.rm(empty, { recursive: true, force: true });
+    await fsp.rm(empty, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 
@@ -177,7 +177,7 @@ describe('issue #314 — an explicit shell is never silently downgraded', () => 
         },
       );
     } finally {
-      await fsp.rm(empty, { recursive: true, force: true });
+      await fsp.rm(empty, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -211,7 +211,7 @@ describe('issue #314 — the WSL bash relay is never selected as "bash"', () => 
         },
       );
     } finally {
-      await fsp.rm(tempDir, { recursive: true, force: true });
+      await fsp.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -267,7 +267,7 @@ describe('issue #314 — the WSL bash relay is never selected as "bash"', () => 
         },
       );
     } finally {
-      await fsp.rm(tempDir, { recursive: true, force: true });
+      await fsp.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

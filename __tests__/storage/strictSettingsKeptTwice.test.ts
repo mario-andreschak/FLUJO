@@ -21,7 +21,7 @@ afterEach(async () => {
   for (const [key, value] of Object.entries(environment)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const fileOf = (key: StorageKey) => path.join(getWorkspaceDbDir(), `${key}.json`);

@@ -36,7 +36,7 @@ describe('metadata-only statistics store', () => {
   afterEach(async () => {
     await flushStatisticsEvents();
     _setStatisticsDirForTests(previousDir);
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const runStarted = (runId: string, timestamp = '2026-07-30T12:00:00.000Z') =>
@@ -210,8 +210,8 @@ describe('metadata-only statistics store', () => {
       process.env.FLUJO_DATA_DIR = originalDataDir;
       _setStatisticsDirForTests(tempDir);
       await Promise.all([
-        fs.rm(firstRoot, { recursive: true, force: true }),
-        fs.rm(secondRoot, { recursive: true, force: true }),
+        fs.rm(firstRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+        fs.rm(secondRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
       ]);
     }
   });
@@ -385,7 +385,7 @@ describe('metadata-only statistics store', () => {
 
   it('drops a late record of a workspace that is gone for good, and its folder stays gone', async () => {
     const gone = (globalThis as unknown as { __flujo_gone_workspaces: Set<string> }).__flujo_gone_workspaces;
-    await fs.rm(tempDir, { recursive: true });
+    await fs.rm(tempDir, { recursive: true, maxRetries: 10, retryDelay: 100 });
     gone.add('side');
     try {
       runWithWorkspace('side', () => recordStatisticsEvent(runStarted('late')));

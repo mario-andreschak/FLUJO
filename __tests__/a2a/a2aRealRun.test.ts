@@ -163,7 +163,7 @@ afterAll(async () => {
   server.closeAllConnections();
   await new Promise<void>((resolve) => { server.close(() => resolve()); });
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
 });
 
 function request(

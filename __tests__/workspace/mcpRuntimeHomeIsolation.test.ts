@@ -45,7 +45,7 @@ afterAll(async () => {
   else process.env.FLUJO_DATA_DIR = priorDataDir;
   if (priorPlaywrightBrowsersPath === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH;
   else process.env.PLAYWRIGHT_BROWSERS_PATH = priorPlaywrightBrowsersPath;
-  await fs.rm(dataRoot, { recursive: true, force: true });
+  await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 afterEach(() => {
@@ -342,6 +342,6 @@ it('starts an app also where the data was taken along to', async () => {
     await expect(fs.readFile(path.join(cwd, 'notes.txt'), 'utf8')).resolves.toBe('mine');
   } finally {
     process.env.FLUJO_PARENT_DATA_DIR = process.env.FLUJO_DATA_DIR = dataRoot;
-    await fs.rm(to, { recursive: true, force: true });
+    await fs.rm(to, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

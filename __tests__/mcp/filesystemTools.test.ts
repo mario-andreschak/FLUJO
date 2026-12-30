@@ -215,7 +215,7 @@ describe('filesystem operations', () => {
   afterEach(async () => {
     _setRipgrepExecutableForTests(undefined);
     mockedSpawn.mockClear();
-    await fsp.rm(dir, { recursive: true, force: true });
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     mockedRoots.mockReset();
   });
 
@@ -672,7 +672,7 @@ describe('filesystem #254 TOCTOU guard + BOM', () => {
     mockedRoots.mockResolvedValue([dir]);
   });
   afterEach(async () => {
-    await fsp.rm(dir, { recursive: true, force: true });
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     mockedRoots.mockReset();
   });
 
@@ -799,7 +799,7 @@ describe('filesystem #287 enhancements', () => {
     _clearTouchedFilesForTests();
   });
   afterEach(async () => {
-    await fsp.rm(dir, { recursive: true, force: true });
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     mockedRoots.mockReset();
     _clearTouchedFilesForTests();
   });
@@ -982,7 +982,7 @@ describe('filesystem #287 enhancements', () => {
       expect(res.success).toBe(false);
       expect(res.statusCode).toBe(403);
     } finally {
-      await fsp.rm(other, { recursive: true, force: true });
+      await fsp.rm(other, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -995,7 +995,7 @@ describe('filesystem #254 TOCTOU guard + BOM', () => {
     mockedRoots.mockResolvedValue([dir]);
   });
   afterEach(async () => {
-    await fsp.rm(dir, { recursive: true, force: true });
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     mockedRoots.mockReset();
   });
 

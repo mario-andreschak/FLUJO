@@ -49,7 +49,7 @@ describe('Original account durable transfer and administrative recovery', () => 
     await owner.restore();
     if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previous;
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const account = () => createOriginalOwnerAccount(request(), { modelId: 'model', routingHeaders: {} });
   const enroll = (id: string) => enrollOriginalOwnerTask(request(), { personaId: 'persona', taskId: 'task', accountId: id,

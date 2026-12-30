@@ -61,7 +61,7 @@ describe('local test dependency isolation', () => {
   });
 
   afterEach(() => {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
+    fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('accepts a lockfile-complete local install and ignores absent optional packages', () => {
@@ -76,7 +76,7 @@ describe('local test dependency isolation', () => {
   it('rejects an incomplete checkout even when its parent has a working Jest binary', () => {
     const checkout = path.join(tempRoot, 'nested', 'checkout');
     createCompleteFixture(checkout);
-    fs.rmSync(path.join(checkout, 'node_modules', 'jest'), { recursive: true, force: true });
+    fs.rmSync(path.join(checkout, 'node_modules', 'jest'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     const parentJest = path.join(tempRoot, 'node_modules', 'jest', 'bin', 'jest.js');
     fs.mkdirSync(path.dirname(parentJest), { recursive: true });
     fs.writeFileSync(parentJest, 'module.exports = {};', 'utf8');

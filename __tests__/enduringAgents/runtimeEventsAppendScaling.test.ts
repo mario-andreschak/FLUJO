@@ -43,7 +43,7 @@ describe('Persona runtime event append scaling (#454)', () => {
 
   afterAll(async () => {
     _setPersonaRuntimeEventLogRootForTests(previousRoot);
-    await fs.rm(tempRoot, { recursive: true, force: true });
+    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('appends with flat per-append cost, bounded memory, and no full-log re-parse', async () => {

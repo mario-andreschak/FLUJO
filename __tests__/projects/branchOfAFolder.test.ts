@@ -17,7 +17,7 @@ beforeEach(async () => {
   await simpleGit(folder).raw(['init', '-b', 'main']);
   tellSetup.mockClear();
 });
-afterEach(() => fs.rm(folder, { recursive: true, force: true }));
+afterEach(() => fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const parts = () => ({
   ...require('@/backend/services/projects/lookForBranch') as typeof import('@/backend/services/projects/lookForBranch'),
@@ -64,7 +64,7 @@ it('is read without starting a program that the settings of the repository name'
 
 it('is not looked for again in a folder that has none', async () => {
   const { knownBranch, lookForBranch } = parts();
-  await fs.rm(path.join(folder, '.git'), { recursive: true });
+  await fs.rm(path.join(folder, '.git'), { recursive: true, maxRetries: 10, retryDelay: 100 });
   lookForBranch(folder, 'one');
   await isTold('one');
   expect(knownBranch(folder)).toBeNull();

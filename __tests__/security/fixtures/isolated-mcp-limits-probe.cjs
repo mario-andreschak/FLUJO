@@ -61,6 +61,6 @@ Promise.all(awaits).then(async()=>{for(const child of children)if(child.pid)chil
     await probe('memory', `const retained=[];for(let i=0;i<512;i++)retained.push(Buffer.alloc(1024*1024,1));console.log('unexpected-unbounded-allocation');`);
   } finally {
     if (!/^flujo-mcp-limits-[A-Za-z0-9]+$/.test(path.relative(parent, workspace))) throw new Error('Unsafe probe cleanup');
-    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 })().catch(() => { console.error('Controlled MCP resource-limit probe failed'); process.exitCode = 1; });

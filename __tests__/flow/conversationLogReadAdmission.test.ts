@@ -11,7 +11,7 @@ let directory: string; let previous: string;
 beforeEach(() => { jest.mocked(v8.getHeapStatistics).mockImplementation(jest.requireActual('node:v8').getHeapStatistics); });
 beforeAll(async () => { directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-canonical-admission-')); previous = _setConversationLogDirForTests(directory); });
 afterEach(() => { jest.restoreAllMocks(); expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 }); });
-afterAll(async () => { _setConversationLogDirForTests(previous); await fs.rm(directory, { recursive: true, force: true }); });
+afterAll(async () => { _setConversationLogDirForTests(previous); await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const entry = (seq: number, text = '') => ({ type: 'run:start', conversationId: 'canonical', seq, timestamp: seq, flowId: text || 'f' });
 const write = (id: string, text: string) => fs.writeFile(path.join(directory, `${id}.jsonl`), text);
 it('preserves all events/order and giant UTF-8 lines across buffers while skipping malformed tail only', async () => {

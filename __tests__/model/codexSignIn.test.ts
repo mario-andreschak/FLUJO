@@ -58,7 +58,7 @@ afterEach(async () => {
   expect(released).toHaveBeenCalledTimes(acquired.mock.calls.length);
   expect(logged.join('\n')).not.toMatch(/auth\.openai\.com|ABCD-12345/);
   process.env = { ...before };
-  await fs.rm(folder, { recursive: true, force: true });
+  await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('shows the page of OpenAI, and is signed in when Codex says so', async () => {

@@ -232,14 +232,14 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     for (const host of hosts.splice(0)) {
       if (host.pid) { try { process.kill(host.pid, 'SIGKILL'); } catch { /* already stopped */ } }
       if (host.controlDir && /^flujo-mcp-isolation-[A-Za-z0-9]+$/.test(path.relative(os.tmpdir(), host.controlDir))) {
-        fs.rmSync(host.controlDir, { recursive: true, force: true });
+        fs.rmSync(host.controlDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     }
     for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
     if (!/^flujo-sandbox-shutdown-[A-Za-z0-9]+$/.test(path.relative(os.tmpdir(), fixture))) throw new Error('Unsafe fixture cleanup');
-    fs.rmSync(fixture, { recursive: true, force: true });
+    fs.rmSync(fixture, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('normal exit: the application shutdown removes the sandbox, its processes and its control folder', async () => {
@@ -298,7 +298,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
       await shutdownBackendServices('exit with two workspaces');
       expect(closing).toHaveLength(2);
     } finally {
-      fs.rmSync(other, { recursive: true, force: true });
+      fs.rmSync(other, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 30_000);
 
