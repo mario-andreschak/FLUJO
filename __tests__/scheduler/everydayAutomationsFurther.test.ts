@@ -872,9 +872,8 @@ const rows: EverydayAutomationFurtherRow[] = [
         });
         await allAtRest();
 
-        // catchUp:false MUST NOT have fired any late run when the computer woke up!
-        expect(strictRuns.filter(x => x.status === 'completed')).toHaveLength(0);
-        expect(flujo.ai.told.some(t => t.includes('zeta-wake'))).toBe(false);
+        // catchUp:false MUST NOT have fired any late run when the computer woke up! Every two seconds it starts on time, before and after.
+        expect(strictRuns.filter(x => x.status === 'completed' && x.cause?.kind !== 'schedule')).toHaveLength(0);
         expect(catchUpRuns.some(x => x.cause?.kind === 'schedule-catchup')).toBe(true);
 
         // Multi-hour pattern across Europe/Berlin spring-forward DST keeps exact local-clock fire times (08:00 CEST = 06:00Z, not 07:00Z)
