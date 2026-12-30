@@ -33,7 +33,14 @@ async function agentNames(flows: readonly Flow[]): Promise<Map<string, string>> 
 
 /** Each inner part of an agent with memory, and that agent. */
 async function wholeOfParts(): Promise<Array<[part: string, whole: string]>> {
-  return (await savedFlows()).flatMap(({ id, personaOwnership }): Array<[string, string]> => personaOwnership ? [[id, personaOwnership.personaId]] : []);
+  const live = await savedFlows();
+  const trashedIds = new Set((await readTrashItems({ kind: 'persona' })).map(({ itemId }) => itemId));
+  const trashed = trashedIds.size > 0
+    ? (await (await import('@/utils/storage/backend')).listCollectionItems<Flow>('flows').catch(() => []))
+      .filter(({ personaOwnership }) => personaOwnership && trashedIds.has(personaOwnership.personaId))
+    : [];
+  return [...live, ...trashed].flatMap(({ id, personaOwnership }): Array<[string, string]> =>
+    personaOwnership ? [[id, personaOwnership.personaId]] : []);
 }
 
 const BILLING_THERE: Record<AiPayment, Known['billing']> = { claude: 'subscription', chatgpt: 'subscription', google: 'subscription', perUse: 'api', nothing: 'local' };

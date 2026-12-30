@@ -491,6 +491,27 @@ async function flushStatistics(): Promise<void> {
   await flujo.part<typeof import('@/backend/services/statistics')>('backend/services/statistics').flushStatisticsEvents();
 }
 
+async function personasAtRest(): Promise<void> {
+  await flujo.rest();
+  const dispatcher = () =>
+    flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+      'backend/services/enduringAgents/personaDispatcher',
+    );
+  await waitUntil(
+    async () =>
+      (await dispatcher().listPersonaFlowDispatches()).every(
+        ({ state }) => state !== 'queued' && state !== 'running',
+      ),
+    { waitingFor: 'agents with memory to finish', timeoutMs: 25_000 },
+  );
+  await flujo
+    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
+      'backend/services/enduringAgents/behaviorMaintenance',
+    )
+    .reconcileBehaviorMaintenanceRuns();
+  await flujo.rest();
+}
+
 function registerLongWorkTools(): void {
   flujo.part<typeof import('@/backend/execution/flow/ultracode/ultracodeTools')>(
     'backend/execution/flow/ultracode/ultracodeTools',
@@ -1670,7 +1691,7 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
           const snap = await chatService.getConversation(personaChat, { messageLimit: 20 }).catch(() => undefined);
           return Boolean(snap?.messages.some(m => m.role === 'assistant' && textOf(m).includes(`Nora recorded ${tag}`)));
         }, { waitingFor: 'Agent with memory Nora to answer', timeoutMs: 25_000 });
-        await flujo.rest();
+        await personasAtRest();
         await flushStatistics();
 
         const today = todayIn(ownTimeZone());
@@ -1795,6 +1816,136 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
         if (flowTrash.length) await deleteThroughPage(flowTrash).catch(() => undefined);
         for (const id of createdModelIds) await modelService.deleteModel(id).catch(() => undefined);
         for (const kind of ['persona', 'flow', 'model']) {
+          for (const entry of await trashService.list(kind).catch(() => [])) {
+            await trashService.deleteForGood(entry.id).catch(() => undefined);
+          }
+        }
+      }
+    },
+  },
+  {
+    what: 'deletes an agent with memory to the trash, still sees it rolled up as one deleted agent on By agent and when filtering by it across a restart, then restores it',
+    state: 'agent with memory whose owned core and behavior flows stay hidden from live agents while it waits in the trash',
+    run: async () => {
+      const tag = nextId('trashed-persona');
+      const model = await addModel({
+        id: nextId('vera-ai'),
+        name: 'vera-gpt',
+        displayName: `Vera Meter ${tag}`,
+        provider: 'litellm',
+        adapter: 'openai',
+        baseUrl: meteredAi.urlFor('priced'),
+      });
+      let personaId: string | undefined;
+
+      try {
+        const role = await rolesService.create({
+          name: `Archivist Role ${tag}`,
+          prompt: `Keep archive notes for ${tag}.`,
+        });
+        const created = await personasService.create({
+          name: `Vera ${tag}`,
+          mission: `Archive reports ${tag}`,
+          roleVersionId: role.currentVersionId,
+          interruptionPolicy: 'queue',
+          appRefs: [],
+          behaviorFlowRefs: [],
+          idempotencyKey: randomUUID(),
+          initialMemories: [{ content: `Archive seed ${tag}` }],
+        });
+        personaId = created.persona.id;
+        const allModels = await modelService.loadModels();
+        const [currentAi] = aisOfAgent(await personasService.getComposition(personaId), allModels).keys();
+        if (currentAi && currentAi !== model.id) {
+          await changeAiOfAgent(personaId, currentAi, model, allModels);
+        }
+
+        const chatId = nextId('vera-chat');
+        await personasService.startConversation({
+          id: chatId,
+          title: `Talk with Vera ${tag}`,
+          flowId: null,
+          personaTargetId: personaId,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        meteredAi.when({
+          match: `vera-question-${tag}`,
+          once: true,
+          text: `Vera archived ${tag}.`,
+          usage: { promptTokens: 110, completionTokens: 30, totalTokens: 140, costUsd: 0.07 },
+        });
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'v-1',
+          text: `vera-question-${tag}`,
+          when: 'now',
+          setup: { answerer: { kind: 'memory', id: personaId, name: created.persona.name }, apps: [], level: 'never' },
+        });
+        await waitUntil(async () => {
+          const snap = await chatService.getConversation(chatId, { messageLimit: 20 }).catch(() => undefined);
+          return Boolean(snap?.messages.some(m => m.role === 'assistant' && textOf(m).includes(`Vera archived ${tag}`)));
+        }, { waitingFor: 'Vera to answer', timeoutMs: 25_000 });
+        await personasAtRest();
+        await flushStatistics();
+
+        const today = todayIn(ownTimeZone());
+        const beforeTrash = await statisticsService.getUsage(
+          { from: today, to: today },
+          'flows',
+          { field: 'tokens', direction: 'desc' },
+        );
+        const liveRow = beforeTrash.rows.find(r => r.id === personaId);
+        expect(liveRow?.name).toBe(`Vera ${tag}`);
+        expect(liveRow?.isGone).toBeUndefined();
+        const tokensBefore = liveRow!.usage.totalTokens;
+        expect(tokensBefore).toBeGreaterThanOrEqual(140);
+
+        // Move Vera to Trash: By agent (flows) MUST still roll up her inner flows under personaId with isGone: true!
+        await deleteThroughPage([{ id: personaId, name: created.persona.name, kind: 'agent-with-memory' }]);
+        await flushStatistics();
+
+        const checkWhileInTrash = async () => {
+          const byAgent = await statisticsService.getUsage(
+            { from: today, to: today },
+            'flows',
+            { field: 'tokens', direction: 'desc' },
+          );
+          const deletedRow = byAgent.rows.find(r => r.id === personaId);
+          expect(deletedRow?.name).toBe(`Vera ${tag}`);
+          expect(deletedRow?.isGone).toBe(true);
+          expect(deletedRow?.usage.totalTokens).toBeGreaterThanOrEqual(tokensBefore);
+
+          const filtered = await statisticsService.get(
+            { range: { from: today, to: today }, flowIds: [personaId!] },
+            ['flows'],
+          );
+          expect(filtered.summary.usage.totalTokens).toBe(deletedRow?.usage.totalTokens);
+          expect(filtered.rankings.flows.find(r => r.id === personaId)?.isGone).toBe(true);
+        };
+
+        await checkWhileInTrash();
+        await restartFlujo();
+        await checkWhileInTrash();
+
+        // Restore Vera from Trash -> live again (isGone cleared)
+        const trashItem = (await trashService.list('persona')).find(item => item.itemId === personaId);
+        expect(trashItem).toBeDefined();
+        await trashService.restore(trashItem!.id);
+
+        const afterRestore = await statisticsService.getUsage(
+          { from: today, to: today },
+          'flows',
+          { field: 'tokens', direction: 'desc' },
+        );
+        const restoredRow = afterRestore.rows.find(r => r.id === personaId);
+        expect(restoredRow?.name).toBe(`Vera ${tag}`);
+        expect(restoredRow?.isGone).toBeUndefined();
+      } finally {
+        if (personaId) {
+          await deleteThroughPage([{ id: personaId, name: 'Vera', kind: 'agent-with-memory' }]).catch(() => undefined);
+        }
+        await modelService.deleteModel(model.id).catch(() => undefined);
+        for (const kind of ['persona', 'model']) {
           for (const entry of await trashService.list(kind).catch(() => [])) {
             await trashService.deleteForGood(entry.id).catch(() => undefined);
           }
