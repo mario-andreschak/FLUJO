@@ -234,6 +234,7 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
 
 async function settleWaiting(storageKey: StorageKey, state: SharedState): Promise<void> {
   await recoverMessagesFromLog(state);
+  state.codexSessions = requestCodexSessionFork(state.codexSessions);
   await bringHelpersAlong(state);
   markOwnRun(state.recovery!);
   await commitRecoveryTransition(storageKey, state, isWaitingForPerson(state) ? 'paused' : 'running');
