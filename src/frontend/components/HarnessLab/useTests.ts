@@ -65,8 +65,12 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
     harnessRequest<HarnessRunPage & { models: ModelOption[] }>(workspace, onlyOf.current ? `?${new URLSearchParams({ profileId: onlyOf.current })}` : '', { signal }).then(data => {
       setModels(data.models);
       // The newest page comes first again; pages that were asked for stay below it.
-      setRuns(shown => [...data.runs, ...shown.filter(row => data.runs.length > 0 && row.createdAt < data.runs.at(-1)!.createdAt)]);
-      setNext(current => older.current ? current : data.next);
+      const last = data.runs.at(-1);
+      const seen = new Set(data.runs.map(row => row.id));
+      setRuns(shown => [...data.runs, ...shown.filter(row => last !== undefined && !seen.has(row.id)
+        && (row.createdAt < last.createdAt || (row.createdAt === last.createdAt && row.id < last.id)))]);
+      if (data.next === null) older.current = false;
+      setNext(current => data.next === null ? null : older.current ? current : data.next);
       return data;
     }), [workspace]);
 
@@ -133,12 +137,18 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
     if (current) setDraft(kept => kept && { ...kept, basePrompt: current.prompt });
   });
   const again = () => perform(async () => {
-    const full = await harnessRequest<HarnessRun>(workspace, `/${run!.id}?download=1`);
-    const { targets: found } = await loadProfiles();
+    const [full, { targets: found }, list] = await Promise.all([
+      harnessRequest<HarnessRun>(workspace, `/${run!.id}?download=1`),
+      loadProfiles(),
+      loadRuns(),
+    ]);
     const same = found.find(item => JSON.stringify(item.target) === JSON.stringify(full.input.target));
+    const modelId = list.models.some(({ id }) => id === full.input.modelId)
+      ? full.input.modelId
+      : newDraft(same, list.models).modelId;
     setSelected(same?.id ?? '');
-    setReplaced(kept.current!.read(same?.id) && draftFor(same, models, kept.current!));
-    write({ ...full.input, target: same?.target, basePrompt: same?.prompt ?? full.input.basePrompt }, same);
+    setReplaced(kept.current!.read(same?.id) && draftFor(same, list.models, kept.current!));
+    write({ ...full.input, modelId, target: same?.target, basePrompt: same?.prompt ?? full.input.basePrompt }, same);
     setRun(undefined);
   });
   const start = (request: { id: string; input: HarnessInputDraft }) => perform(async () => {
@@ -156,7 +166,10 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   const showOlder = () => perform(async () => {
     const page = await harnessRequest<HarnessRunPage>(workspace, `?${new URLSearchParams({ cursor: next!, ...(onlyOf.current ? { profileId: onlyOf.current } : {}) })}`);
     older.current = true;
-    setRuns(shown => [...shown, ...page.runs]);
+    setRuns(shown => {
+      const seen = new Set(shown.map(row => row.id));
+      return [...shown, ...page.runs.filter(row => !seen.has(row.id))];
+    });
     setNext(page.next);
   });
   const remove = ({ id, name }: { id: string; name: string }) => perform(async () => {

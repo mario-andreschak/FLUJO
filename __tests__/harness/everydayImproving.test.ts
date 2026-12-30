@@ -1224,6 +1224,219 @@ const rows: EverydayRow[] = [
       }
     },
   },
+  {
+    what: 'browses a long history with older-version and same-millisecond tests, re-runs a test whose AI was deleted, and deletes then restores an agent with queued automatic improvements',
+    state: '35 historical tests including FLUJO 3.51 records, a damaged legacy record, a deleted AI model, and an agent moved to Trash with 4 queued observations',
+    run: async () => {
+      const { saveCollectionItem, loadCollectionItem, deleteCollectionItem } = flujo.part<typeof import('@/utils/storage/backend')>(
+        'utils/storage/backend',
+      );
+      const { saveHarnessRun } = flujo.part<typeof import('@/backend/services/harness/runStore')>(
+        'backend/services/harness/runStore',
+      );
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const { deletionsService } = require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions');
+
+      const baseTime = Date.now() - 100_000;
+      const sameTick = baseTime - 30_000;
+      const makeHistoricalRun = (id: string, name: string, createdAt: number, modelId = PLAYED_MODEL.id) => ({
+        id,
+        createdAt,
+        updatedAt: createdAt + 1,
+        status: 'completed' as const,
+        origin: 'manual' as const,
+        lessonScope: 'scratch',
+        model: { id: modelId, name: modelId, provider: 'openai', adapter: 'openai' },
+        callsStarted: 3,
+        callsCompleted: 3,
+        modelCallsStarted: 3,
+        modelCallsCompleted: 3,
+        totalTokens: 50,
+        unknownUsageCalls: 0,
+        modelTimeMs: 10,
+        selectedId: 'baseline',
+        decision: { eligible: false, reasons: ['present-is-best'] },
+        input: {
+          name,
+          domain: '',
+          modelId,
+          basePrompt: 'Answer clearly.',
+          rounds: 1,
+          reuseLessons: false,
+          realTools: [],
+          realReads: true,
+          cases: [{ id: 'c1', split: 'train' as const, input: 'Ping history item', required: [], forbidden: [] }],
+        },
+        candidates: [
+          {
+            id: 'baseline',
+            round: 0,
+            scope: 'baseline' as const,
+            prompt: 'Answer clearly.',
+            promptHash: 'h0',
+            rationale: 'Baseline',
+            probes: [],
+            quality: 1,
+            compliance: 1,
+          },
+        ],
+      });
+
+      const uuidOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+      // 29 newer tests + #30 and #31 sharing the exact same createdAt millisecond + 3 older tests = 34 packed runs
+      for (let i = 1; i <= 29; i++) {
+        await saveHarnessRun(
+          makeHistoricalRun(uuidOf(i), `Recent History ${i}`, baseTime - i * 100) as never,
+        );
+      }
+      await saveHarnessRun(makeHistoricalRun('00000000-0000-4000-8000-ffffffffffff', 'Same Tick Newer', sameTick) as never);
+      await saveHarnessRun(makeHistoricalRun('00000000-0000-4000-8000-aaaaaaaaaaaa', 'Same Tick Older', sameTick) as never);
+      for (let i = 1; i <= 3; i++) {
+        await saveHarnessRun(
+          makeHistoricalRun(uuidOf(100 + i), `Older History ${i}`, sameTick - i * 1000) as never,
+        );
+      }
+
+      // FLUJO <= 3.51 legacy record with a deleted AI model & English reason + a damaged legacy record
+      const legacyRun = {
+        ...makeHistoricalRun('00000000-0000-4000-8000-000000003510', 'Legacy Retired Model Test', sameTick - 9_000, 'deleted-old-ai'),
+        decision: { eligible: false, reasons: ['Baseline remained strongest on legacy checks.'] },
+      };
+      await saveCollectionItem('harness-experiments', legacyRun.id, legacyRun);
+      await saveCollectionItem('harness-experiments', 'damaged-legacy-record', { broken: true });
+      await deleteCollectionItem('harness-index-state', 'ready');
+
+      // Restart so FLUJO migrates the 3.51 legacy test and skips the damaged record
+      await restartFlujo();
+
+      const page = await mountImprovePage('/harness');
+      const showOlderBtn = await screen.findByText('Show older ones');
+      expect(screen.queryByText('Same Tick Newer')).not.toBeNull();
+      expect(screen.queryByText('Same Tick Older')).toBeNull();
+
+      await act(async () => { fireEvent.click(showOlderBtn); });
+      await screen.findByText('Same Tick Older');
+      await screen.findByText('Legacy Retired Model Test');
+      expect(screen.queryByText('Show older ones')).toBeNull();
+
+      // Delete one recent test and click Undo (triggers loadRuns refresh): Same Tick Older must NOT disappear
+      const delRecent = screen.getByLabelText('Delete the test “Recent History 1”');
+      await act(async () => { fireEvent.click(delRecent); });
+      const undoBtn = await screen.findByText(/^Undo/);
+      await act(async () => { fireEvent.click(undoBtn); });
+      await screen.findByText('Recent History 1');
+      expect(screen.queryByText('Same Tick Older')).not.toBeNull();
+      expect(screen.queryByText('Show older ones')).toBeNull();
+
+      // Open the migrated FLUJO 3.51 test whose AI model was deleted, see its legacy English reason, and click Change and test again
+      const legacyRow = screen.getByText('Legacy Retired Model Test');
+      await act(async () => { fireEvent.click(legacyRow); });
+      await screen.findByText(/Baseline remained strongest on legacy checks\./);
+      await waitUntil(
+        () => {
+          const btn = screen.queryByText('Change and test again')?.closest('button');
+          return Boolean(btn && !btn.disabled);
+        },
+        { waitingFor: 'Change and test again button to be enabled', timeoutMs: 15_000 },
+      );
+      await act(async () => { fireEvent.click(screen.getByText('Change and test again').closest('button')!); });
+
+      // Because 'deleted-old-ai' is gone, the form falls back to the active model so Start the test works immediately
+      await waitUntil(
+        () => {
+          const btn = screen.queryByText('Start the test')?.closest('button');
+          return Boolean(btn && !btn.disabled);
+        },
+        { waitingFor: 'Start the test button to be enabled', timeoutMs: 15_000 },
+      );
+      await act(async () => { fireEvent.click(screen.getByText('Start the test').closest('button')!); });
+      await waitUntil(
+        () => Boolean(screen.queryByText('Change and test again')?.closest('button')),
+        { waitingFor: 're-run of legacy test with active model to finish', timeoutMs: 15_000 },
+      );
+      page.unmount();
+
+      // Now verify deleting and Undoing an agent that has Improve by itself on + 4 queued observations
+      const bot = newAgent('Trashable Bot', {
+        name: 'Assist',
+        model: PLAYED_MODEL,
+        instructions: 'Answer concisely.',
+      });
+      const stepId = bot.nodes.find(n => n.data.type === 'process')!.id;
+      expect((await flowSvc().addFlow(bot)).success).toBe(true);
+
+      const { configureHarnessProfile, getHarnessProfile } = flujo.part<typeof import('@/backend/services/harness/profiles')>(
+        'backend/services/harness/profiles',
+      );
+      const profile = await configureHarnessProfile(
+        { kind: 'flow', flowId: bot.id, nodeId: stepId },
+        { automatic: true, modelId: PLAYED_MODEL.id, cooldownMinutes: 5, rounds: 1 },
+      );
+
+      const setup: ChatSetup = {
+        answerer: { kind: 'agent', id: bot.id, name: bot.name },
+        apps: [],
+        level: 'never',
+      };
+      for (const idx of [1, 2, 3, 4]) {
+        const chatId = nextId('trash-bot-chat');
+        await flujo.api().sendMessage(chatId, {
+          clientId: `trash-bot-msg-${idx}`,
+          text: `Help customer request number ${idx} for trashable bot`,
+          when: 'now',
+          setup,
+        } satisfies SendMessage);
+        await waitForAssistant(chatId, 'Here is your answer.');
+      }
+      await flujo.rest();
+
+      // Delete the agent into Trash
+      const delId = randomUUID();
+      for await (const state of deletionsService.delete(delId, [{ kind: 'agent', id: bot.id, name: bot.name }])) {
+        if (state?.isDone) {
+          expect(state.deleted).toHaveLength(1);
+          break;
+        }
+      }
+      expect(await flowSvc().readFlow(bot.id)).toBeNull();
+
+      // Expire the cooldown while the agent is in Trash and wake the worker: it must rest quietly without losing observations or counting failures
+      const { loadCollectionItem: loadCol, saveCollectionItem: saveCol } = flujo.part<typeof import('@/utils/storage/backend')>(
+        'utils/storage/backend',
+      );
+      const qBefore = await loadCol<{ pending: string[]; nextRunAt?: number; failures?: number }>('harness-queues', profile.id, { pending: [] });
+      expect(qBefore.pending).toHaveLength(4);
+      await saveCol('harness-queues', profile.id, { ...qBefore, nextRunAt: 0 });
+      const { startHarnessWorker } = flujo.part<typeof import('@/backend/services/harness/worker')>(
+        'backend/services/harness/worker',
+      );
+      flujo.withApps(() => startHarnessWorker());
+      await harnessAtRest();
+
+      const qWhileTrashed = await loadCollectionItem<{ pending: string[]; failures?: number; waitingForTarget?: boolean }>(
+        'harness-queues',
+        profile.id,
+        { pending: [] },
+      );
+      expect(qWhileTrashed.pending).toHaveLength(4);
+      expect(qWhileTrashed.failures).toBeUndefined();
+      expect((await getHarnessProfile(profile.id))?.lastErrorCode).toBeUndefined();
+
+      // Undo the agent deletion: restoreFlow wakes the worker and the 4 preserved observations improve the restored agent!
+      for await (const state of deletionsService.undo(delId)) {
+        if (state?.undo?.isDone) break;
+      }
+
+      await waitUntil(
+        async () => {
+          const restored = await flowSvc().readFlow(bot.id);
+          const prompt = restored?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate ?? '';
+          return prompt.includes('Always say please.');
+        },
+        { waitingFor: 'restored agent to automatically adopt improved instructions from preserved queue', timeoutMs: 25_000 },
+      );
+    },
+  },
 ];
 
 describe('everyday work in Improve agents', () => {

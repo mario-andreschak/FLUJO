@@ -21,7 +21,7 @@ import { getHarnessExecution, harnessDigest } from './executionScope';
 
 const log = createLogger('backend/services/harness/worker');
 
-interface Queue { pending: string[]; job?: { id: string; observations: string[] }; nextRunAt?: number; failures?: number }
+interface Queue { pending: string[]; job?: { id: string; observations: string[] }; nextRunAt?: number; failures?: number; waitingForTarget?: boolean }
 /** So many new requests make one round of improvement; half of them are kept back for the check. */
 const ROUND = 4;
 const queues = 'harness-queues';
@@ -63,6 +63,7 @@ export async function observeHarnessConversation(state: SharedState, admission: 
       const observation: HarnessObservation = { id, profileId: profile.id, sourceRunId, createdAt: Date.now(), ...turn, source: admission.source };
       await saveCollectionItem(observations(profile.id), id, observation);
       queue.pending.push(id);
+      delete queue.waitingForTarget;
       // Leave the same post-conversation quiet period for Persona memory maintenance.
       if (queue.pending.length === ROUND && !queue.job) queue.nextRunAt = Math.max(queue.nextRunAt ?? 0, Date.now() + profile.policy.cooldownMinutes * 60000);
       await saveQueue(profile.id, queue);
@@ -73,6 +74,15 @@ export async function observeHarnessConversation(state: SharedState, admission: 
   if (queuedEvidence) startHarnessWorker();
 }
 
+async function isTargetReady(profile: HarnessProfile): Promise<boolean> {
+  if (profile.target.kind === 'persona') {
+    const persona = await (await import('@/backend/services/enduringAgents/store')).getPersona(profile.target.personaId);
+    return Boolean(persona && !['disabled', 'error'].includes(persona.lifecycleState));
+  }
+  const flow = await (await import('@/backend/services/flow')).flowService.getFlow(profile.target.flowId);
+  return Boolean(flow?.nodes.some(node => node.id === profile.target.nodeId && node.type === 'process'));
+}
+
 /**
  * One round for one step: a test with the newest requests, and its better version put to use when it has one.
  * Older requests wait for a round of their own.
@@ -80,12 +90,13 @@ export async function observeHarnessConversation(state: SharedState, admission: 
  */
 export async function drainHarnessProfile(profile: HarnessProfile): Promise<boolean> {
   if (!profile.policy.automatic) return true;
-  if (profile.target.kind === 'persona') {
-    const persona = await (await import('@/backend/services/enduringAgents/store')).getPersona(profile.target.personaId);
-    if (!persona || ['disabled', 'error'].includes(persona.lifecycleState)) return false;
+  if (profile.target.kind === 'persona' && !(await isTargetReady(profile))) {
+    await withQueue(profile.id, async queue => { queue.waitingForTarget = true; await saveQueue(profile.id, queue); });
+    return true;
   }
   const job = await withQueue(profile.id, async queue => {
     if ((queue.nextRunAt ?? 0) > Date.now()) return undefined;
+    delete queue.waitingForTarget;
     if (!queue.job && queue.pending.length >= ROUND) {
       queue.job = { id: randomUUID(), observations: queue.pending.splice(-ROUND) };
       await saveQueue(profile.id, queue);
@@ -102,6 +113,17 @@ export async function drainHarnessProfile(profile: HarnessProfile): Promise<bool
       if (run) await endRound(profile.id, run);
     }
   } catch (error) {
+    if (error instanceof HarnessError && (error.code === 'agent-gone' || error.code === 'step-gone') && !(await loadHarnessRun(job.id))) {
+      await withQueue(profile.id, async queue => {
+        if (queue.job?.id === job.id) {
+          queue.pending.push(...job.observations);
+          delete queue.job;
+        }
+        queue.waitingForTarget = true;
+        await saveQueue(profile.id, queue);
+      });
+      return true;
+    }
     await updateHarnessProfile(profile.id, current => { current.lastErrorCode = error instanceof HarnessError ? error.code : undefined; });
     throw error;
   }
@@ -180,7 +202,9 @@ const rounds = root.__flujoHarnessRounds ??= new Set();
 /** When this profile has something to do, or undefined while it has to wait for new evidence. */
 async function dueAt(profile: HarnessProfile): Promise<number | undefined> {
   const queue = await getQueue(profile.id);
-  return queue.job || queue.pending.length >= ROUND ? queue.nextRunAt ?? 0 : undefined;
+  if (!(queue.job || queue.pending.length >= ROUND)) return undefined;
+  if (queue.waitingForTarget && !(await isTargetReady(profile))) return undefined;
+  return queue.nextRunAt ?? 0;
 }
 
 /** Every step works for itself, so one that waits for its AI holds up none of the others. */
