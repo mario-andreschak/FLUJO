@@ -415,11 +415,11 @@ function Get-ManagedNodeSpec {
         default { throw "FLUJO requires 64-bit Windows; unsupported architecture: $Architecture" }
     }
     $hashes = @{
-        x64 = 'd2046d28c2c3dcd211ac5145c0bf30e2047ef9dfb306693c8c6e2eccd8b95fa5'
-        arm64 = 'a0c807319fede24c4a0d8f84564c82a619bd313b16b10c007c383c2609e99171'
+        x64 = '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'
+        arm64 = 'e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f'
     }
-    $folder = "node-v24.22.1-win-$arch"
-    return [PSCustomObject]@{ Folder = $folder; Sha256 = $hashes[$arch]; Url = "https://nodejs.org/dist/v24.22.1/$folder.zip" }
+    $folder = "node-v24.24.0-win-$arch"
+    return [PSCustomObject]@{ Folder = $folder; Sha256 = $hashes[$arch]; Url = "https://nodejs.org/dist/v24.24.0/$folder.zip" }
 }
 
 function Install-ManagedNode {
@@ -432,7 +432,7 @@ function Install-ManagedNode {
     New-Item -ItemType Directory -Path $staging | Out-Null
     $archive = Join-Path $staging 'node.zip'
     try {
-        Write-Step 'Downloading verified Node.js 24.22.1 (includes npm)'
+        Write-Step 'Downloading verified Node.js 24.24.0 (includes npm)'
         $download = @{ Uri = $spec.Url; OutFile = $archive; UseBasicParsing = $true }
         if ($installerEnvironment['HTTPS_PROXY']) { $download.Proxy = $installerEnvironment['HTTPS_PROXY'] }
         Invoke-WebRequest @download

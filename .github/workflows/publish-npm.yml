@@ -46,10 +46,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           package-manager-cache: false
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: node scripts/npm-release.mjs check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,10 +77,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           package-manager-cache: false
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - name: Step aside when another run already releases this version
         run: node scripts/release-preflight.mjs claim
         env:
@@ -103,10 +103,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           package-manager-cache: false
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - name: Refuse the release when main's check is red
         run: node scripts/release-preflight.mjs main-green
         env:
@@ -130,10 +130,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           package-manager-cache: false
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - name: Refuse the release when no full check proved this commit
         run: node scripts/release-preflight.mjs full-check
         env:
@@ -153,10 +153,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           package-manager-cache: false
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: node scripts/npm-release.mjs check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -202,10 +202,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           package-manager-cache: false
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: node scripts/npm-release.mjs check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -239,10 +239,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           package-manager-cache: false
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
@@ -283,10 +283,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           package-manager-cache: false
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: npm install --global npm@11.21.0 --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -321,10 +321,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           package-manager-cache: false
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           artifact-ids: ${{ needs.prepare.outputs.artifact_id }}

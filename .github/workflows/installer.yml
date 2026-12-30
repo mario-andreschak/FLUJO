@@ -284,7 +284,7 @@ jobs:
       - name: Back up, restart, upgrade and restore with the installed application
         shell: pwsh
         run: |
-          $runtime = Join-Path $env:LOCALAPPDATA 'FLUJO-cli\runtime\node-v24.22.1-win-x64\node.exe'
+          $runtime = Join-Path $env:LOCALAPPDATA 'FLUJO-cli\runtime\node-v24.24.0-win-x64\node.exe'
           $runtimeArguments = if (Test-Path -LiteralPath $runtime) { @('--node', $runtime) } else { @() }
           $appRoot = Join-Path (Join-Path $env:RUNNER_TEMP 'FLUJO fresh install') 'app\node_modules\flujo-ai'
           $report = Join-Path $env:RUNNER_TEMP 'flujo-install-evidence\packaged-acceptance.json'
