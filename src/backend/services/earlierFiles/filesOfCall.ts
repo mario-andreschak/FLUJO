@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { realFolderOf } from '@/backend/services/approvals/chatPlace';
+import { leadsTo, realFolderOf } from '@/backend/services/approvals/chatPlace';
 import type { TouchedFiles } from '@/backend/services/approvals/needsApproval';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { chatAboveOf } from '@/backend/execution/flow/summarizeConversation';
@@ -61,7 +61,8 @@ interface Touched {
   isElsewhere: boolean;
 }
 
-const isFolder = (folder: string) => fs.stat(folder).then(stat => stat.isDirectory(), () => false);
+const isFolder = async (folder: string) =>
+  await fs.stat(folder).then(stat => stat.isDirectory(), () => false) && await leadsTo(folder) === folder;
 const isInside = (folder: string, file: string) => {
   const rest = path.relative(folder, file);
   return !/^\.\.([\\/]|$)/.test(rest) && !path.isAbsolute(rest);
