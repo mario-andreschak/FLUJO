@@ -96,7 +96,7 @@ async function onEachDisk(work: (turn: DiskTurn) => Promise<void>): Promise<void
       });
     } finally {
       setEnvironmentData('flujo-ci-root', '');
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }
 }
