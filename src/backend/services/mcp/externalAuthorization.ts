@@ -9,12 +9,14 @@ import {
   type ValidatedUrlElicitationRequest,
 } from "mcp-stdio-oauth/client";
 import type {
+  MCPServiceResponse,
   MCPStdioOAuthAuthorization,
   MCPStdioOAuthStatus,
 } from "@/shared/types/mcp";
 import { createLogger } from "@/utils/logger";
 import { tellChange } from "@/utils/workspaceChanges";
 import { bindToCurrentWorkspace, getCurrentWorkspace } from "@/utils/workspace";
+import { BundledFlujoWorkloadError } from "../security/bundledFlujoWorkload";
 import { connectionCacheKey, isSameApp } from "./connectionNames";
 
 const log = createLogger("backend/services/mcp/externalAuthorization");
@@ -562,6 +564,40 @@ export function confirmExternalAuthorization(
   // with a newly-created session for the same server. The URL is returned only
   // for this consent response and is never cached as readiness.
   return prompt;
+}
+
+export async function checkExternalAuthorizationForToolCall(
+  client: Client | undefined,
+  serverName: string,
+  toolName: string,
+): Promise<MCPServiceResponse | null> {
+  if (!client || !serverSupportsExternalAuthorization(client)) return null;
+  try {
+    const authorization = await getExternalAuthorizationStatus(client, serverName, { force: true });
+    if (!authorization.blockingAuthorization) return null;
+    const requiredAuthorization = authorization.blockingAuthorization;
+    const error =
+      requiredAuthorization.message ||
+      `${requiredAuthorization.label} authorization is required. Open the MCP page to authenticate before running this flow.`;
+    log.warn(`callTool: blocked ${serverName}/${toolName}: ${error}`);
+    return {
+      success: false,
+      error,
+      errorType: "stdio-oauth-required",
+      statusCode: 428,
+      requiresAuthentication: true,
+    };
+  } catch (authorizationError) {
+    if (authorizationError instanceof BundledFlujoWorkloadError) throw authorizationError;
+    const detail = authorizationError instanceof Error ? authorizationError.message : String(authorizationError);
+    log.warn(`callTool: mcp-stdio-oauth readiness check failed for ${serverName}: ${detail}`);
+    return {
+      success: false,
+      error: `Could not verify account readiness for '${serverName}': ${detail}`,
+      errorType: "stdio-oauth-status",
+      statusCode: 503,
+    };
+  }
 }
 
 export function clearExternalAuthorizationState(serverName: string): void {

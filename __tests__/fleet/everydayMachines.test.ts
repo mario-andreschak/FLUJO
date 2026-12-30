@@ -24,6 +24,7 @@ import { textOf } from '@/frontend/chat/talk/messageContent';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
+import { isRunning } from '../helpers/isRunning';
 import { PlayedAi, RealChatServer, removeLocks } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 import { currentDataDir, makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
@@ -436,17 +437,23 @@ async function stopAllFleetRuntimes(): Promise<void> {
   }
   stopRuntime();
 }
+const realNow = Date.now.bind(Date);
+let clockAheadMs = 0;
+function letTimePass(ms: number): void {
+  clockAheadMs += ms;
+}
 async function restartHome(): Promise<void> {
   await stopAllFleetRuntimes();
   globalThis.fetch = baseFetch;
+  installTwoMachineFetch();
   await home.restart(async () => { for (const machine of [office, natPeer]) await removeLocks(machine.dir); });
   process.env.__NEXT_PRIVATE_ORIGIN = home.address;
   await seedPeerWorkspace(office, OFFICE_WORKSPACE);
   await seedPeerWorkspace(natPeer, NAT_WORKSPACE);
-  installTwoMachineFetch();
 }
 
 beforeAll(async () => {
+  jest.spyOn(Date, 'now').mockImplementation(() => realNow() + clockAheadMs);
   process.env.FLUJO_FLEET_SEAL_SECRET = SEAL_SECRET;
   const http = require('node:http') as typeof import('node:http');
   officeAi = installAiReplies(new PlayedAi());
@@ -1400,6 +1407,275 @@ const rows: Row[] = [
           return runWithWorkspace(OFFICE_WORKSPACE, async () => Boolean((await loadUltrateam(started.teamId))?.fleetSummary));
         });
       }, 'remote Office Ultrateam fleetSummary to persist');
+    },
+  },
+  {
+    what: 'delivers the finished answer of an app on another machine after the line was gone for more than a minute and across a restart on either side, never runs the app twice, cleans up once taken, and stops there when stopped here',
+    state: 'kept app call on Office survives >1 minute line break, Office restart and Home restart without running twice, cleans its file once taken, and stops on Office once reachable after Stop on Home',
+    run: async () => {
+      const officeId = await linkHomeToOffice('Office App Host');
+      const useBashRes = await homeOwnerFetch(`/api/fleet/machines/${officeId}/use`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'tool-server', id: 'bash' }),
+      });
+      expect(useBashRes.status).toBe(201);
+      const { localId: remoteBashKey } = (await useBashRes.json()) as { localId: string };
+
+      const officeKeptDir = path.join(office.dir, 'workspaces', OFFICE_WORKSPACE, 'kept-app-calls');
+      const keptFilesOnOffice = async (): Promise<string[]> => {
+        const names = await fsp.readdir(officeKeptDir).catch(() => [] as string[]);
+        return names.filter(name => name.endsWith('.json.gz'));
+      };
+      const linesIn = async (file: string): Promise<string[]> => {
+        const text = await fsp.readFile(file, 'utf8').catch(() => '');
+        return text.split('\n').filter(Boolean);
+      };
+      const gatedNodeCommand = async (runsFile: string, releaseFile: string, answerText: string, pidFile?: string): Promise<string> => {
+        const task = path.join(officeProjectsRoot, `${nextId('task')}.cjs`);
+        await fsp.writeFile(task, [
+          'const fs = require("node:fs");',
+          `fs.appendFileSync(${JSON.stringify(runsFile)}, "run\\n");`,
+          ...(pidFile ? [`fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`] : []),
+          `const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(releaseFile)})) { clearInterval(timer); process.stdout.write(${JSON.stringify(answerText)}); } }, 25);`,
+        ].join('\n'));
+        return `node ${path.basename(task)}`;
+      };
+
+      const runsA = path.join(officeProjectsRoot, nextId('runs-a') + '.txt');
+      const releaseA = path.join(officeProjectsRoot, nextId('release-a') + '.txt');
+      const taskA = await gatedNodeCommand(runsA, releaseA, 'OFFICE_APP_SURVIVED_LINE_GONE');
+      homeAi.reply(
+        turn => turn.includes('Run long task A on Office bash') && !turn.includes('OFFICE_APP_SURVIVED_LINE_GONE'),
+        (_turn, tools) => ({
+          calls: [
+            {
+              name: toolNamed(tools, 'run'),
+              args: {
+                command: taskA,
+                cwd: officeProjectsRoot,
+                yieldAfter: -1,
+              },
+            },
+          ],
+        }),
+      );
+      homeAi.reply(
+        turn => turn.includes('OFFICE_APP_SURVIVED_LINE_GONE'),
+        'Home received OFFICE_APP_SURVIVED_LINE_GONE from Office.',
+      );
+
+      const chatA = nextId('fleet-app-line-gone');
+      await home.api().sendMessage(chatA, {
+        clientId: 'alg-1',
+        text: 'Run long task A on Office bash',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'Played' },
+          apps: [{ server: remoteBashKey, tools: ['run'] }],
+          level: 'never',
+        },
+      });
+
+      await wait(async () => (await linesIn(runsA)).length === 1, 'Office bash app to start task A');
+
+      networkState.officeDown = true;
+      networkState.breakOpenOfficeStreams();
+
+      await wait(async () => {
+        const opened = await home.api().openChat(chatA, { limit: 20 });
+        return opened.run?.waitsFor === 'machine';
+      }, 'Home chat A to report waiting for Office');
+
+      letTimePass(90_000);
+      await fsp.writeFile(releaseA, 'go\n', 'utf8');
+      await wait(async () => (await keptFilesOnOffice()).length === 1, 'Office to persist finished answer A while line is gone');
+
+      await office.run(async () => {
+        const { stopFleetRuntime } = home.part<typeof import('@/backend/services/fleet/runtime')>(
+          'backend/services/fleet/runtime',
+        );
+        const { mcpService } = home.part<typeof import('@/backend/services/mcp')>('backend/services/mcp');
+        const { resetKeptAppCallsMemory } = home.part<typeof import('@/backend/services/fleet/keptAppCalls')>(
+          'backend/services/fleet/keptAppCalls',
+        );
+        stopFleetRuntime();
+        await mcpService.disconnectAll('this computer closes');
+        await resetKeptAppCallsMemory();
+      });
+
+      letTimePass(60_000);
+      await office.run(async () => {
+        const { sweepAllKeptAppCalls } = home.part<typeof import('@/backend/services/fleet/keptAppCalls')>(
+          'backend/services/fleet/keptAppCalls',
+        );
+        await sweepAllKeptAppCalls();
+      });
+      expect((await keptFilesOnOffice()).length).toBe(1);
+
+      networkState.officeDown = false;
+      await home.rest();
+
+      const talkA = (await home.api().messages(chatA, { limit: 30 })).messages.map(textOf).join('\n');
+      expect(talkA).toContain('Home received OFFICE_APP_SURVIVED_LINE_GONE from Office.');
+      expect(talkA).not.toContain('outcome is unknown');
+      expect(talkA).not.toContain('nobody knows whether it finished');
+      expect(await linesIn(runsA)).toEqual(['run']);
+      await wait(async () => (await keptFilesOnOffice()).length === 0, 'Office to clean up answer A once Home took it');
+
+      const runsB = path.join(officeProjectsRoot, nextId('runs-b') + '.txt');
+      const releaseB = path.join(officeProjectsRoot, nextId('release-b') + '.txt');
+      const taskB = await gatedNodeCommand(runsB, releaseB, 'OFFICE_APP_AFTER_HOME_RESTART');
+      homeAi.reply(
+        turn => turn.includes('Run long task B across Home restart') && !turn.includes('OFFICE_APP_AFTER_HOME_RESTART'),
+        (_turn, tools) => ({
+          calls: [
+            {
+              name: toolNamed(tools, 'run'),
+              args: {
+                command: taskB,
+                cwd: officeProjectsRoot,
+                yieldAfter: -1,
+              },
+            },
+          ],
+        }),
+      );
+      homeAi.reply(
+        turn => turn.includes('OFFICE_APP_AFTER_HOME_RESTART'),
+        'Home resumed and received OFFICE_APP_AFTER_HOME_RESTART.',
+      );
+
+      const chatB = nextId('fleet-app-home-restart');
+      await home.api().sendMessage(chatB, {
+        clientId: 'ahr-1',
+        text: 'Run long task B across Home restart',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'Played' },
+          apps: [{ server: remoteBashKey, tools: ['run'] }],
+          level: 'never',
+        },
+      });
+
+      await wait(async () => (await linesIn(runsB)).length === 1, 'Office bash app to start task B');
+      networkState.officeDown = true;
+      networkState.breakOpenOfficeStreams();
+      await fsp.writeFile(releaseB, 'go\n', 'utf8');
+      await wait(async () => (await keptFilesOnOffice()).length === 1, 'Office to persist finished answer B');
+
+      await restartHome();
+      networkState.officeDown = false;
+      await home.rest();
+
+      const talkB = (await home.api().messages(chatB, { limit: 30 })).messages.map(textOf).join('\n');
+      expect(talkB).toContain('Home resumed and received OFFICE_APP_AFTER_HOME_RESTART.');
+      expect(talkB).not.toContain('nobody knows whether it finished');
+      expect(talkB).not.toContain('outcome is unknown');
+      expect(await linesIn(runsB)).toEqual(['run']);
+      await wait(async () => (await keptFilesOnOffice()).length === 0, 'Office to clean up answer B once resumed Home took it');
+
+      const runsC = path.join(officeProjectsRoot, nextId('runs-c') + '.txt');
+      const releaseC = path.join(officeProjectsRoot, nextId('release-c') + '.txt');
+      const pidFileC = path.join(officeProjectsRoot, nextId('pid-c') + '.txt');
+      const taskC = await gatedNodeCommand(runsC, releaseC, 'NEVER_FINISHED', pidFileC);
+
+      homeAi.reply(
+        turn => turn.includes('Run task C then Stop while line is gone'),
+        (_turn, tools) => ({
+          calls: [
+            {
+              name: toolNamed(tools, 'run'),
+              args: {
+                command: taskC,
+                cwd: officeProjectsRoot,
+                yieldAfter: -1,
+              },
+            },
+          ],
+        }),
+      );
+
+      const chatC = nextId('fleet-app-stop-offline');
+      await home.api().sendMessage(chatC, {
+        clientId: 'aso-1',
+        text: 'Run task C then Stop while line is gone',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'Played' },
+          apps: [{ server: remoteBashKey, tools: ['run'] }],
+          level: 'never',
+        },
+      });
+
+      let pidC = 0;
+      await wait(async () => {
+        const raw = await fsp.readFile(pidFileC, 'utf8').catch(() => '');
+        const parsed = Number(raw.trim());
+        if (Number.isInteger(parsed) && parsed > 0 && isRunning(parsed)) {
+          pidC = parsed;
+          return true;
+        }
+        return false;
+      }, 'Office bash child process C to report its live pid');
+
+      networkState.officeDown = true;
+      networkState.breakOpenOfficeStreams();
+
+      await wait(async () => {
+        const opened = await home.api().openChat(chatC, { limit: 20 });
+        return opened.run?.waitsFor === 'machine';
+      }, 'Home chat C to report waiting for Office before Stop');
+
+      const runC = (await home.api().openChat(chatC, { limit: 20 })).run!;
+      await home.api().stopChat(chatC, { run: runC.id, messages: [] });
+      await wait(async () => (await home.api().openChat(chatC, { limit: 20 })).run === undefined, 'Home chat C to stop locally');
+      expect(isRunning(pidC)).toBe(true);
+
+      networkState.officeDown = false;
+      await wait(() => !isRunning(pidC), 'Office child process C to be stopped once Home and Office see each other again');
+      await wait(async () => (await keptFilesOnOffice()).length === 0, 'Office to have no kept answer for stopped task C');
+
+      const runsD = path.join(officeProjectsRoot, nextId('runs-d') + '.txt');
+      const releaseD = path.join(officeProjectsRoot, nextId('release-d') + '.txt');
+      const taskD = await gatedNodeCommand(runsD, releaseD, 'STOPPED_ACROSS_RESTART');
+      homeAi.reply(
+        turn => turn.includes('Run task D then Stop and restart Home'),
+        (_turn, tools) => ({
+          calls: [
+            {
+              name: toolNamed(tools, 'run'),
+              args: {
+                command: taskD,
+                cwd: officeProjectsRoot,
+                yieldAfter: -1,
+              },
+            },
+          ],
+        }),
+      );
+      const chatD = nextId('fleet-app-stop-restart');
+      await home.api().sendMessage(chatD, {
+        clientId: 'asr-1',
+        text: 'Run task D then Stop and restart Home',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'ai', id: 'played', name: 'Played' },
+          apps: [{ server: remoteBashKey, tools: ['run'] }],
+          level: 'never',
+        },
+      });
+      await wait(async () => (await linesIn(runsD)).length === 1, 'Office bash app to start task D');
+      networkState.officeDown = true;
+      networkState.breakOpenOfficeStreams();
+      await fsp.writeFile(releaseD, 'go\n', 'utf8');
+      await wait(async () => (await keptFilesOnOffice()).length === 1, 'Office to keep task D while line is gone');
+      const runD = (await home.api().openChat(chatD, { limit: 20 })).run!;
+      await home.api().stopChat(chatD, { run: runD.id, messages: [] });
+      await wait(async () => (await home.api().openChat(chatD, { limit: 20 })).run === undefined, 'Home chat D to stop locally');
+      await restartHome();
+      expect((await keptFilesOnOffice()).length).toBe(1);
+      networkState.officeDown = false;
+      await wait(async () => (await keptFilesOnOffice()).length === 0, 'restarted Home to deliver unheard stop to Office');
     },
   },
 ];

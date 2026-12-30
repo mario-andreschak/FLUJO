@@ -19,7 +19,7 @@ import { ownToolCallInFlight, withToolCallInFlight } from './toolCallsInFlight';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import { getHarnessExecution, harnessResourceSnapshot } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
-import { awayFailure } from './appsThere';
+import { awayFailure, remoteAppForCall } from './appsThere';
 import { executionApprovalFailure } from './executionApproval';
 import { executionRefusal, startRefusal } from './startRefusal';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -150,6 +150,7 @@ import {
 } from "./trustedToolContext";
 import {
   cancelExternalAuthorization,
+  checkExternalAuthorizationForToolCall,
   clearExternalAuthorizationState,
   confirmExternalAuthorization,
   declineExternalAuthorization,
@@ -1630,6 +1631,13 @@ export class MCPService {
     }
 
     let client = this.getClient(serverName);
+    const remote = await remoteAppForCall(
+      protectedDispatch,
+      () => this.getServerConfig(serverName),
+      async () => { await this.connectServer(serverName); return this.getClient(serverName); },
+      trustedContext?.conversationId,
+      toolName,
+    );
 
     // Self-heal BEFORE invoking the tool, and only when there is NO client in the map
     // (e.g. right after a FLUJO restart, or a dropped connection that cleared the map).
@@ -1646,12 +1654,16 @@ export class MCPService {
     const acquire = () => this.acquireServerLease(
       serverName, executionExtensionContext, { tool: toolName, chatFolders: async () => carried },
     );
-    const { lease, refusal, ownFiles, error: leaseError } = protectedDispatch ? await acquire() : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
+    const { lease, refusal, ownFiles, error: leaseError } = protectedDispatch
+      ? await acquire()
+      : remote.resuming && !client
+      ? await leaseForPerson(remote.config, { tool: toolName, chatFolders: async () => carried }, async () => ({ success: true }))
+      : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
     if (refusal) return { ...refusal, toolName };
     const handedOver = { ...carried, ...ownFiles };
     if (lease) {
       client = lease.client;
-    } else if (!client) {
+    } else if (!client && !remote.resuming) {
       log.warn(
         `callTool: Lease acquisition for ${serverName} failed: ${leaseError}`,
       );
@@ -1680,44 +1692,8 @@ export class MCPService {
       // Fail closed before invoking a side-effecting tool. This gate is shared by
       // chat, normal flows, scheduled runs, polls, and MCP Apps, so a background
       // execution can never discover account setup by opening UI after the fact.
-      if (client && serverSupportsExternalAuthorization(client)) {
-        try {
-          const authorization = await getExternalAuthorizationStatus(
-            client,
-            serverName,
-            { force: true },
-          );
-          if (authorization.blockingAuthorization) {
-            const requiredAuthorization = authorization.blockingAuthorization;
-            const error =
-              requiredAuthorization.message ||
-              `${requiredAuthorization.label} authorization is required. Open the MCP page to authenticate before running this flow.`;
-            log.warn(`callTool: blocked ${serverName}/${toolName}: ${error}`);
-            return {
-              success: false,
-              error,
-              errorType: "stdio-oauth-required",
-              statusCode: 428,
-              requiresAuthentication: true,
-            };
-          }
-        } catch (authorizationError) {
-          if (authorizationError instanceof BundledFlujoWorkloadError) throw authorizationError;
-          const detail =
-            authorizationError instanceof Error
-              ? authorizationError.message
-              : String(authorizationError);
-          log.warn(
-            `callTool: mcp-stdio-oauth readiness check failed for ${serverName}: ${detail}`,
-          );
-          return {
-            success: false,
-            error: `Could not verify account readiness for '${serverName}': ${detail}`,
-            errorType: "stdio-oauth-status",
-            statusCode: 503,
-          };
-        }
-      }
+      const blocked = await checkExternalAuthorizationForToolCall(client, serverName, toolName);
+      if (blocked) return blocked;
 
       const trustedToolConfig = source === "model"
         && toolName === "create_ticket_for_human"
@@ -1752,6 +1728,7 @@ export class MCPService {
           const outcome = await callToolFunction(
             client, serverName, toolName, effectiveArgs, limit, onProgress, callSignal, source, callerNodeId, ownerScope,
             executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, handedOver,
+            remote.app,
           );
           // URLElicitationRequiredError (-32042): the server needs the person to
           // open a link first. Ask in the calling run, then try the call again.

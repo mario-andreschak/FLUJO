@@ -1,7 +1,7 @@
 import { FLEET_HEADERS, type FleetRpcReplyChunk, type FleetRpcRequest } from '@/shared/types/fleet';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { noteIncomingCall } from './activity';
-import { noteLinkSeen, passOn } from './client';
+import { noteBackIfAnswering, noteLinkSeen, passOn } from './client';
 import { runFleetRpc } from './dispatch';
 import { earlyAnswer, wantsEarlyAnswer } from './earlyAnswer';
 import { FleetError } from './errors';
@@ -9,6 +9,7 @@ import { challengedCard } from './challenge';
 import { thisMachineId } from './identity';
 import { acceptReplyChunks, inboxRequestEncrypted, inboxRequestNamesCalls, inboxRequestRun, openInboxStream, wasNeverDelivered } from './inbox';
 import { acceptPairRequest, acceptRelink, acceptUnlinkNotice } from './links';
+import { isAway } from './reachReports';
 import { verifyFleetRequest, type FleetSignatureHeaders } from './signing';
 import { installState } from './store';
 import { asksToConnectAgain, fleetProblemResponse, isFleetProblem, parseRpcRequest, UNDELIVERED_MARK, UNLINK_PATH } from './wire';
@@ -189,6 +190,9 @@ export async function handleRpc(request: Request): Promise<Response> {
       return await answer(request, rpc, verified.from, signal => passOn(verified.to, { headers: signatureHeaders(request), body: text }, rpc, signal));
     }
     if (rpc.relayTo && rpc.relayTo !== me) throw FleetError.of('INVALID_REQUEST', 'This call names another machine to pass it to.');
+    if (isAway(verified.link)) {
+      void noteBackIfAnswering(verified.link).catch(() => undefined);
+    }
     if (!rpc.background) noteIncomingCall(verified.from);
     return await answer(request, rpc, verified.from, signal => runFleetRpc(rpc, verified.link, signal, { onUnlinkNotice: acceptUnlinkNotice, onRelink: acceptRelink }));
   } catch (error) {

@@ -54,6 +54,7 @@ import { untilAnswered } from '@/backend/services/mcp/answerEnd';
 import { holdServers } from '@/backend/services/mcp/mcpLeasePool';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
+import { handleKeptAppCallRequest } from '@/backend/services/fleet/keptAppCalls';
 
 // Proxy forwarding and downstream MCP services use Node APIs — never the edge runtime.
 export const runtime = 'nodejs';
@@ -147,6 +148,8 @@ async function handle(request: Request, serverName: string): Promise<Response> {
   const principal = await readFleetPrincipal(request);
   const locked = principal && await assertUnlocked();
   if (locked) return locked;
+  const kept = principal && await handleKeptAppCallRequest(request, serverName, principal);
+  if (kept) return kept;
   if (!(await isServerExposed(serverName, principal ? { linkedMachine: principal.scopes } : {}))) {
     return jsonError(404, `MCP server '${serverName}' is not found or not exposed.`);
   }
