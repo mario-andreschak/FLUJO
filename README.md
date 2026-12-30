@@ -1,6 +1,6 @@
 # FLUJO
 
-[![Version](https://img.shields.io/badge/version-3.52.2-green.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-3.52.3-green.svg)](package.json)
 
 FLUJO gives you one place to ask an AI for work, see what it did, and come back when it needs you.
 
