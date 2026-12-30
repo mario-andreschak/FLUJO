@@ -997,6 +997,19 @@ const ROWS: UsageRow[] = [
         });
         expect(againAfter.usage?.costUsd).toBeCloseTo(0.20, 6);
 
+        // Correcting the very last message (where leftOut is empty) drops that last message's usage too
+        const trimLastId = nextId('trim-last-usage');
+        const againSnap = await flujo.api().openChat(againId, { limit: 50 });
+        const lastMsg = againSnap.messages.at(-1)!;
+        await flujo.api().correctMessage(againId, lastMsg.id, trimLastId);
+        const trimLastConv = await chatService.getConversation(trimLastId, { messageLimit: 1 });
+        expect(trimLastConv.usage).toMatchObject({
+          promptTokens: 120,
+          completionTokens: 30,
+          totalTokens: 150,
+        });
+        expect(trimLastConv.usage?.costUsd).toBeCloseTo(0.12, 6);
+
         // 8. Delete the chats (and empty trash), restart FLUJO: historical Usage totals for the AI remain intact!
         await flushStatistics();
         const allModelCalls = meteredAi.calls.filter(c => c.promptText.includes(tag) || (c.isNaming && c.promptText.includes(tag)));
@@ -2060,6 +2073,13 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
           );
           expect(filtered.summary.usage.totalTokens).toBe(deletedRow?.usage.totalTokens);
           expect(filtered.rankings.flows.find(r => r.id === personaId)?.isGone).toBe(true);
+
+          const singleRuns = await statisticsService.getDetails(
+            { range: { from: today, to: today }, flowIds: [personaId!] },
+            { kind: 'runs', limit: 20 },
+          );
+          expect(singleRuns.rows.length).toBeGreaterThanOrEqual(1);
+          expect(singleRuns.rows.every(r => r.kind === 'run' && r.flowName === `Vera ${tag}`)).toBe(true);
         };
 
         await checkWhileInTrash();

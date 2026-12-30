@@ -97,6 +97,41 @@ const nativePreparedSubflows = new WeakMap<
 >();
 const consumedNativeSubflows = new WeakSet<SubflowNodePrepResult>();
 
+function recordSubflowNodeInvocation(
+  prepResult: SubflowNodePrepResult,
+  subflow: { id: string; name?: string },
+  outcome: StatisticsSubflowOutcome,
+  durationMs: number,
+  details?: { error?: unknown; childRunId?: string; waitMs?: number },
+): void {
+  if (!prepResult.parentLogicalRunId) return;
+  try {
+    const waitMs = details?.waitMs ?? 0;
+    const parentRun = knownStatisticsRun(prepResult.parentLogicalRunId);
+    recordStatisticsEvent(createStatisticsEvent({
+      type: 'subflow.invocation',
+      runId: prepResult.parentLogicalRunId,
+      run: parentRun?.context,
+      personaAttribution: parentRun?.personaAttribution ?? prepResult.personaAttribution,
+      node: prepResult.nodeId ? {
+        id: prepResult.nodeId,
+        ...(prepResult.nodeName ? { name: prepResult.nodeName } : {}),
+      } : undefined,
+      subflow,
+      mode: 'inline',
+      invocationId: newStatisticsInvocationId(),
+      childRunId: details?.childRunId,
+      outcome,
+      durationMs,
+      waitMs,
+      phases: { subflowWait: waitMs, subflowExecution: durationMs },
+      errorClass: outcome === 'error' ? classifyStatisticsError(details?.error) : undefined,
+    }));
+  } catch {
+    // Metadata instrumentation never changes subflow behaviour.
+  }
+}
+
 function isNativeRootExecutionContext(
   context: SharedState['executionExtensionContext'],
 ): boolean {
@@ -438,6 +473,8 @@ function prepFromInvocation(
     depth: invocation.depth,
     chainDepth: invocation.chainDepth,
     parentRunId: invocation.parentRunId ?? invocation.parentConversationId,
+    parentLogicalRunId: sharedState.logicalRunId,
+    parentCancelled: () => Boolean(sharedState.isCancelled),
     personaAttribution: sharedState.personaAttribution,
     executionAuthority: subflowExecutionAuthority(sharedState.executionAuthority),
     parentFlowSnapshot: sharedState.flowSnapshot,
@@ -1196,57 +1233,8 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
     // All current Subflow executions resolve a job list, including the ordinary
     // one-child case. Deprecated fan-out/map settings also normalize here for
     // compatibility with saved flows.
-    const invocationTimer = startStatisticsTimer();
-    const recordLaneInvocation = (
-      subflow: { id: string; name?: string },
-      outcome: StatisticsSubflowOutcome,
-      details?: { error?: unknown; childRunId?: string },
-    ): void => {
-      if (!prepResult.parentLogicalRunId) return;
-      try {
-        const durationMs = invocationTimer.elapsedMs();
-        const parentRun = knownStatisticsRun(prepResult.parentLogicalRunId);
-        recordStatisticsEvent(createStatisticsEvent({
-          type: 'subflow.invocation',
-          runId: prepResult.parentLogicalRunId,
-          run: parentRun?.context,
-          personaAttribution: parentRun?.personaAttribution ?? prepResult.personaAttribution,
-          node: prepResult.nodeId ? {
-            id: prepResult.nodeId,
-            ...(prepResult.nodeName ? { name: prepResult.nodeName } : {}),
-          } : undefined,
-          subflow,
-          mode: 'inline',
-          invocationId: newStatisticsInvocationId(),
-          childRunId: details?.childRunId,
-          outcome,
-          durationMs,
-          waitMs: 0,
-          phases: { subflowWait: 0, subflowExecution: durationMs },
-          errorClass: outcome === 'error' ? classifyStatisticsError(details?.error) : undefined,
-        }));
-      } catch {
-        // Metadata instrumentation never changes subflow behaviour.
-      }
-    };
-
     if (prepResult.lanes && prepResult.lanes.length > 0) {
-      const jobsResult = await this.execJobs(prepResult, runFlow, nodeRef, runInput);
-      if (!jobsResult.waiting?.length) {
-        const cancelled = Boolean(prepResult.parentCancelled?.());
-        for (const [index, lane] of prepResult.lanes.entries()) {
-          const laneOutcome = jobsResult.lanes?.[index];
-          if (laneOutcome?.waiting?.length) continue;
-          const name = laneOutcome?.subflowName ?? lane.subflowName ?? prepResult.subflowName;
-          const ok = laneOutcome ? laneOutcome.success : jobsResult.success;
-          recordLaneInvocation(
-            { id: lane.subflowId, ...(name ? { name } : {}) },
-            cancelled ? 'cancelled' : ok ? 'completed' : 'error',
-            { error: laneOutcome?.error ?? jobsResult.error, childRunId: laneOutcome?.conversationId },
-          );
-        }
-      }
-      return jobsResult;
+      return this.execJobs(prepResult, runFlow, nodeRef, runInput);
     }
 
     // Map-over-list that resolved ZERO items: nothing to map. Fold a clean empty
@@ -1282,6 +1270,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       showSteps: prepResult.showSteps,
       foldingEvents: !!childEmit,
     });
+    const invocationTimer = startStatisticsTimer();
     const result = await runFlow({
       flowId: prepResult.subflowId,
       ...pinnedSubflowDefinition(prepResult, prepResult.subflowId!),
@@ -1307,10 +1296,12 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
     });
 
     if (result.status === 'error') {
-      recordLaneInvocation(
+      recordSubflowNodeInvocation(
+        prepResult,
         { id: prepResult.subflowId, ...(prepResult.subflowName ? { name: prepResult.subflowName } : {}) },
         prepResult.parentCancelled?.() || result.sharedState?.isCancelled ? 'cancelled' : 'error',
-        { error: result.error?.message, childRunId: result.runId },
+        invocationTimer.elapsedMs(),
+        { error: result.error, childRunId: result.runId },
       );
       return {
         success: false,
@@ -1319,9 +1310,11 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         subStatus: result.status,
       };
     }
-    recordLaneInvocation(
+    recordSubflowNodeInvocation(
+      prepResult,
       { id: prepResult.subflowId, ...(prepResult.subflowName ? { name: prepResult.subflowName } : {}) },
       prepResult.parentCancelled?.() || result.sharedState?.isCancelled ? 'cancelled' : 'completed',
+      invocationTimer.elapsedMs(),
       { childRunId: result.runId },
     );
     return {
@@ -1810,6 +1803,11 @@ export async function runSubflowLanes(
 
     const runLane = async (i: number): Promise<void> => {
       const lane = lanes[i];
+      const laneTimer = startStatisticsTimer();
+      const laneSubflow = {
+        id: lane.subflowId,
+        ...((lane.subflowName ?? prepResult.subflowName) ? { name: lane.subflowName ?? prepResult.subflowName } : {}),
+      };
       // Pre-generate the lane's conversation id so the live view can deep-link
       // into the lane's sidebar conversation (issue #157). Safe: runFlow treats
       // a fresh caller-supplied id as memory-miss → storage-miss → create-new.
@@ -1972,6 +1970,13 @@ export async function runSubflowLanes(
               error, laneId: durableLane.id, conversationId: durableLane.conversationId, sessionKey: durableLane.sessionKey,
             };
             if (parentState) await persistSubflowParent(parentState);
+            recordSubflowNodeInvocation(
+              prepResult,
+              laneSubflow,
+              child?.isCancelled || prepResult.parentCancelled?.() ? 'cancelled' : 'error',
+              laneTimer.elapsedMs(),
+              { error: child?.lastError ?? error, childRunId: durableLane.conversationId },
+            );
             return;
           }
           continueWaitingChild = true;
@@ -2040,6 +2045,8 @@ export async function runSubflowLanes(
           throw new ExecutionExtensionError('execution_subflow_child_authority_required');
         }
       }
+      const laneWaitMs = laneTimer.elapsedMs();
+      const laneExecTimer = startStatisticsTimer();
       try {
         // Briefed jobs carry their own input. Unbriefed jobs fall back to the
         // Subflow node's configured shared input.
@@ -2164,6 +2171,13 @@ export async function runSubflowLanes(
                 sessionKey: lane.sessionKey,
                 ...(r.problemReports?.length ? { problemReports: r.problemReports } : {}),
               };
+        recordSubflowNodeInvocation(
+          prepResult,
+          laneSubflow,
+          cancelled || prepResult.parentCancelled?.() ? 'cancelled' : r.status === 'error' ? 'error' : 'completed',
+          laneExecTimer.elapsedMs(),
+          { error: r.error, childRunId: r.runId ?? laneConversationId, waitMs: laneWaitMs },
+        );
         if (durableLane) {
           durableLane.status = r.status === 'error' ? (cancelled ? 'cancelled' : 'error') : 'completed';
           durableLane.outputText = r.status === 'error' ? undefined : upwardOutputText;
@@ -2195,6 +2209,13 @@ export async function runSubflowLanes(
           conversationId: laneConversationId,
           sessionKey: lane.sessionKey,
         };
+        recordSubflowNodeInvocation(
+          prepResult,
+          laneSubflow,
+          prepResult.parentCancelled?.() || parentChainCancelled() ? 'cancelled' : 'error',
+          laneExecTimer.elapsedMs(),
+          { error: err, childRunId: laneConversationId, waitMs: laneWaitMs },
+        );
         if (durableLane) {
           durableLane.status = 'error';
           durableLane.outputText = undefined;

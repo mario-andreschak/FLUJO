@@ -173,9 +173,10 @@ export async function foundRows<Row extends Pick<StatisticsRankingRow, 'id' | 'n
 /** Single runs and helper calls carry the same names as the tables. */
 export async function describedDetails(rows: StatisticsDetailRow[]): Promise<StatisticsDetailRow[]> {
   if (rows.every(({ kind }) => kind === 'tool')) return rows;
-  const agents = await knownNow('flows');
+  const [agents, whole] = await Promise.all([knownNow('flows'), wholeNow()]);
+  const nameOf = (id = '') => agents.get(whole.get(id) ?? id)?.name;
   return rows.map((row) => {
-    if (row.kind === 'run') return { ...row, flowName: agents.get(row.flowId ?? '')?.name ?? row.flowName };
-    return row.kind === 'subflow' ? { ...row, subflowName: agents.get(row.subflowId)?.name ?? row.subflowName } : row;
+    if (row.kind === 'run') return { ...row, flowName: nameOf(row.flowId) ?? row.flowName };
+    return row.kind === 'subflow' ? { ...row, subflowName: nameOf(row.subflowId) ?? row.subflowName } : row;
   });
 }

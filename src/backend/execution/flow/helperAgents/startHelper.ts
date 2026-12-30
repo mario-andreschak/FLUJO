@@ -359,6 +359,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
   };
   let json: unknown;
   let schemaFailure: string | undefined;
+  let lastChildError: unknown;
   let lastChildRunId: string | undefined;
   const parentRunId = parent.logicalRunId ?? parent.conversationId;
   const knownParent = parent.logicalRunId ? knownStatisticsRun(parent.logicalRunId) : undefined;
@@ -485,12 +486,16 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
         messages: [{ role: 'user', content: schemaRetryPrompt(check.reasons, schema) }],
         resumeAsNewTurn: true,
       });
-      if (again.status !== 'completed' && again.status !== 'capped') return { ok: false, error: again.error?.message ?? 'The helper stopped.' };
+      if (again.status !== 'completed' && again.status !== 'capped') {
+        lastChildError = again.error;
+        return { ok: false, error: again.error?.message ?? 'The helper stopped.' };
+      }
       text = again.outputText;
       check = checkAgainstSchema(text, schema);
       if (check.ok) { json = check.json; return { ok: true, text }; }
       const fingerprint = text.trim();
       if (seenAnswers.has(fingerprint)) {
+        lastChildError = { code: 'schema_validation' };
         return { ok: false, error: `The helper gave the same invalid answer again: ${check.reasons.join('; ')}` };
       }
       seenAnswers.add(fingerprint);
@@ -516,6 +521,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
           : { prompt, ...(request.checklist?.length ? { todos: request.checklist } : {}) });
       if (first.status !== 'completed' && first.status !== 'capped') {
         if (signal.aborted || first.sharedState.isCancelled) return { status: 'cancelled' };
+        lastChildError = first.error;
         return { status: 'failed', error: first.error?.message ?? 'The helper stopped before it answered.' };
       }
       if (!request.outputSchema) return { status: 'completed', outputText: first.outputText };
@@ -549,7 +555,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     return { ...base, status: 'cancelled' };
   }
   const failureMessage = schemaFailure ?? finished.error ?? 'The helper failed.';
-  recordHelperInvocation(finished.failureReason === 'stalled' ? 'timeout' : 'error', new Error(failureMessage));
+  recordHelperInvocation(finished.failureReason === 'stalled' ? 'timeout' : 'error', lastChildError ?? new Error(failureMessage));
   return { ...base, status: 'failed', error: failureMessage,
     ...(finished.failureReason ? { failureReason: finished.failureReason } : {}) };
 }

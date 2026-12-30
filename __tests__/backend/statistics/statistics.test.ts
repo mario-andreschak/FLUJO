@@ -5,6 +5,7 @@ import {
   _setStatisticsDirForTests,
   anonymizeStatisticsPersonaAttribution,
   appendStatisticsEvent,
+  classifyStatisticsError,
   createStatisticsEvent,
   credentialFingerprint,
   flushStatisticsEvents,
@@ -439,6 +440,64 @@ describe('metadata-only statistics store', () => {
     const keyBytes = await fs.readFile(path.join(tempDir, '.installation-key'));
     expect(keyBytes.toString('utf8')).not.toContain(secretA);
     expect(keyBytes.toString('utf8')).not.toContain(secretB);
+  });
+
+  it('starts a fresh line after a truncated day log even when the first append fails', async () => {
+    const dayFile = path.join(tempDir, '2026-07-30.jsonl');
+    await fs.writeFile(dayFile, `${JSON.stringify(runStarted('before'))}\n{"truncated":`, 'utf8');
+
+    const append = fs.appendFile.bind(fs);
+    let failNext = true;
+    const appendSpy = jest.spyOn(fs, 'appendFile').mockImplementation(async (...args) => {
+      if (failNext && String(args[0]) === dayFile) {
+        failNext = false;
+        throw Object.assign(new Error('transient lock'), { code: 'EBUSY' });
+      }
+      return append(...args);
+    });
+
+    try {
+      await expect(appendStatisticsEvent(runStarted('first-try'))).rejects.toMatchObject({ code: 'EBUSY' });
+      await appendStatisticsEvent(runStarted('second-try'));
+    } finally {
+      appendSpy.mockRestore();
+    }
+
+    const events = await readStatisticsEvents('2026-07-30');
+    expect(events.map(e => e.runId)).toEqual(['before', 'second-try']);
+  });
+
+  it('classifies HTTP status codes, nested run/model error details and causes without misclassifying default 500 run envelopes', () => {
+    expect(classifyStatisticsError({ status: 401 })).toBe('authentication');
+    expect(classifyStatisticsError({ status: 403 })).toBe('authorization');
+    expect(classifyStatisticsError({ status: 429 })).toBe('rate_limit');
+    expect(classifyStatisticsError({ status: 408 })).toBe('timeout');
+    expect(classifyStatisticsError({ status: 504 })).toBe('timeout');
+    expect(classifyStatisticsError({ status: 503 })).toBe('provider');
+    expect(classifyStatisticsError({ statusCode: 429 })).toBe('rate_limit');
+    expect(classifyStatisticsError({
+      message: 'Something went wrong',
+      details: { message: 'Something went wrong' },
+      statusCode: 500,
+    })).toBe('unknown');
+    expect(classifyStatisticsError({
+      message: 'Timed out waiting',
+      details: { message: 'Timed out waiting', code: 'ETIMEDOUT' },
+      statusCode: 500,
+    })).toBe('timeout');
+    expect(classifyStatisticsError({
+      message: '502 Bad Gateway',
+      details: { message: '502 Bad Gateway', status: 502 },
+      statusCode: 502,
+    })).toBe('provider');
+    expect(classifyStatisticsError({
+      type: 'model',
+      code: 'api_error',
+      details: { status: 429 },
+    })).toBe('rate_limit');
+    expect(classifyStatisticsError(
+      Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }),
+    )).toBe('network');
   });
 });
 

@@ -101,12 +101,14 @@ async function writeCopy(
   source: Readonly<SharedState>, part: readonly FlujoChatMessage[], leftOut: readonly FlujoChatMessage[], conversationId: string, origin: Origin,
 ): Promise<void> {
   await deleteConversationLog(conversationId);
-  const isToTheEnd = part.at(-1)?.id === shownMessages(source).at(-1)?.id;
+  const shown = shownMessages(source);
+  const isToTheEnd = part.at(-1)?.id === shown.at(-1)?.id;
+  const isWholeChat = part.length === shown.length && part.every((message, index) => message.id === shown[index]?.id);
   const { variables, variableSources, todos } = source;
   const saved: SavedBySteps = isToTheEnd
     ? structuredClone({ variables, variableSources, todos })
     : await savedUpTo(source.conversationId!, source, part);
-  const usage = leftOut.length === 0 && source.usage ? structuredClone(source.usage) : usageOfMessages(part);
+  const usage = isWholeChat && source.usage ? structuredClone(source.usage) : usageOfMessages(part);
   const now = Date.now();
   const copy: SharedState = {
     conversationId,
